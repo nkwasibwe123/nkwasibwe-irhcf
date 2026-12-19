@@ -111,7 +111,7 @@ async function createHarness() {
   app.use("/bridge", createWorkflowBridgeRouter({
     pool,
     engine,
-    tokenProvider: () => "unit-test-bridge-secret"
+    tokenProvider: () => "unit-test-bridge-secret-1234567890"
   }));
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve, reject) => {
@@ -139,7 +139,7 @@ test("bridge creates one task for repeated requestId and prevents cross-account 
   const headers = {
     "content-type": "application/json",
     connection: "close",
-    authorization: "Bearer unit-test-bridge-secret"
+    authorization: "Bearer unit-test-bridge-secret-1234567890"
   };
   const body = { requestId: "req-unique-001", userId: "user-1", task: "Build a test project" };
 
@@ -177,7 +177,7 @@ test("bridge requires authentication and only exposes verified task summaries", 
 
   const headers = {
     "content-type": "application/json",
-    authorization: "Bearer unit-test-bridge-secret"
+    authorization: "Bearer unit-test-bridge-secret-1234567890"
   };
   const created = await fetch(harness.baseUrl + "/v1/tasks", {
     method: "POST", headers,
