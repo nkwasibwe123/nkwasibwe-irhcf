@@ -50,6 +50,7 @@ class SelfImprovementBuildWorker {
     allowBillableProviderUsage = false,
     providerConfigured = false,
     sandboxConfigured = false,
+    sandboxHealthCheck,
     pollIntervalMs = 60000,
     logger = console
   } = {}) {
@@ -62,6 +63,7 @@ class SelfImprovementBuildWorker {
     this.allowBillableProviderUsage = allowBillableProviderUsage === true;
     this.providerConfigured = providerConfigured === true;
     this.sandboxConfigured = sandboxConfigured === true;
+    this.sandboxHealthCheck = sandboxHealthCheck;
     this.pollIntervalMs = Math.max(15000, Number(pollIntervalMs) || 60000);
     this.logger = logger;
     this.running = false;
@@ -75,7 +77,8 @@ class SelfImprovementBuildWorker {
   get isAuthorized() {
     return this.enabled && this.allowBillableProviderUsage &&
       this.providerConfigured && this.sandboxConfigured &&
-      typeof this.lifecycleRuntime?.start === "function";
+      typeof this.lifecycleRuntime?.start === "function" &&
+      typeof this.sandboxHealthCheck === "function";
   }
 
   get disabledReason() {
@@ -84,6 +87,7 @@ class SelfImprovementBuildWorker {
     if (!this.providerConfigured) return "OpenAI provider is not configured for the lifecycle adapters";
     if (!this.sandboxConfigured) return "Isolated sandbox runner is not configured";
     if (typeof this.lifecycleRuntime?.start !== "function") return "Capability lifecycle runtime is unavailable";
+    if (typeof this.sandboxHealthCheck !== "function") return "Sandbox readiness probe is unavailable";
     return null;
   }
 
@@ -125,6 +129,13 @@ class SelfImprovementBuildWorker {
     let client = null;
     let proposal = null;
     try {
+      const sandboxHealth = await this.sandboxHealthCheck();
+      if (sandboxHealth?.ready !== true) {
+        this.lastRunAt = new Date().toISOString();
+        this.lastResult = { skipped: true, started: 0, reason: "sandbox_not_ready" };
+        this.lastError = String(sandboxHealth?.reason || "Sandbox runner health check failed.").slice(0, 500);
+        return { ...this.lastResult, details: this.lastError };
+      }
       const reconciled = await this.reconcileActive();
       client = await this.pool.connect();
       await client.query("BEGIN");
