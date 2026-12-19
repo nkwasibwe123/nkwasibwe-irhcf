@@ -43,6 +43,29 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
     }
   });
 
+  router.get("/proposals/:id/build", authenticateToken, async (req,res) => {
+    const id=String(req.params.id||"").slice(0,120);
+    try {
+      const found=await pool.query(
+        "SELECT id,build_status,build_lifecycle_id,build_requested_at,build_error FROM self_improvement_proposals WHERE id=$1 AND user_id=$2 LIMIT 1",
+        [id,req.user.id]
+      );
+      if(!found.rows.length) return res.status(404).json({success:false,code:"IMPROVEMENT_PROPOSAL_NOT_FOUND",error:"Improvement proposal not found."});
+      const build=found.rows[0];
+      if(!build.build_lifecycle_id) return res.json({success:true,build,lifecycle:null});
+      const store=selfImprovementBuildWorker?.lifecycleRuntime?.store;
+      if(typeof store?.get!=="function") return res.status(503).json({success:false,code:"LIFECYCLE_STORE_UNAVAILABLE",error:"Candidate lifecycle details are temporarily unavailable."});
+      const lifecycle=await store.get(build.build_lifecycle_id);
+      if(!lifecycle || Number(lifecycle.ownerUserId)!==Number(req.user.id)) {
+        return res.status(404).json({success:false,code:"CANDIDATE_LIFECYCLE_NOT_FOUND",error:"Candidate lifecycle record not found."});
+      }
+      return res.json({success:true,build,lifecycle});
+    } catch(error) {
+      console.error("[SELF_IMPROVEMENT] Candidate build read failed:",String(error?.message||error).slice(0,300));
+      return res.status(500).json({success:false,code:"CANDIDATE_BUILD_READ_FAILED",error:"Could not load candidate build details."});
+    }
+  });
+
   router.post("/proposals", authenticateToken, async (req,res) => {
     const p=buildImprovementProposal({target:req.body?.target,reason:req.body?.reason,changes:req.body?.changes,evidence:req.body?.evidence});
     if(!p.reason) return res.status(400).json({success:false,code:"IMPROVEMENT_REASON_REQUIRED",error:"A reason based on observed evidence is required."});
