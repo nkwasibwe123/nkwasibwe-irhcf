@@ -43,7 +43,7 @@ class IRHCFSearchEngine {
   constructor({ providers = [], maxDocuments = MAX_DOCUMENTS, providerTimeoutMs = DEFAULT_PROVIDER_TIMEOUT_MS } = {}) {
     this.providers = providers.filter(p => p && typeof p.search === "function");
     this.maxDocuments = Math.max(1, Math.min(Number(maxDocuments) || MAX_DOCUMENTS, MAX_DOCUMENTS));
-    this.providerTimeoutMs = Math.max(500, Math.min(Number(providerTimeoutMs) || DEFAULT_PROVIDER_TIMEOUT_MS, 30000));
+    this.providerTimeoutMs = Math.max(50, Math.min(Number(providerTimeoutMs) || DEFAULT_PROVIDER_TIMEOUT_MS, 30000));
     this.documents = new Map();
   }
   listProviders() {
