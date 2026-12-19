@@ -58,8 +58,10 @@ function classifyRequestedCapabilities(task) {
 }
 
 function buildUserRequirementManifest(task) {
-  const sourceText = String(task ?? "").replace(/\u0000/g, "").trim();
-  if (!sourceText) throw new Error("A task description is required.");
+  const sourceText = String(task ?? "");
+  if (!sourceText.trim()) throw new Error("A task description is required.");
+  if (sourceText.includes("\u0000")) throw new Error("Task text contains a null byte and cannot be stored safely.");
+  if (sourceText.length > 100000) throw new Error("Task text exceeds the 100000-character storage limit; nothing was truncated.");
   // Keep every original character in sourceText. Segments are an additional
   // checklist, never a replacement or lossy summary of the user's message.
   const segments = [];
