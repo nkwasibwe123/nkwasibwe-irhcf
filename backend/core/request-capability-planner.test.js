@@ -90,10 +90,10 @@ test("preserves long single-line user requests without truncation", () => {
 
 
 test("preserves leading and trailing whitespace exactly and rejects unsafe oversized or null-byte input", () => {
-  const message = "  Build this carefully\\nKeep every requirement.  ";
+  const message = "  Build this carefully\nKeep every requirement.  ";
   const manifest = buildUserRequirementManifest(message);
   assert.equal(manifest.sourceText, message);
   assert.equal(manifest.sourceLength, message.length);
   assert.throws(() => buildUserRequirementManifest("x".repeat(100001)), /100000-character storage limit/);
-  assert.throws(() => buildUserRequirementManifest("safe\\u0000unsafe"), /null byte/);
+  assert.throws(() => buildUserRequirementManifest("safe\u0000unsafe"), /null byte/);
 });
