@@ -17,8 +17,12 @@ function verifyRequirementCoverage(manifest, result) {
     };
   }
   const byId = new Map();
+  const duplicateIds = [];
   for (const item of coverage) {
-    if (item && typeof item.id === "string" && !byId.has(item.id)) byId.set(item.id, item);
+    if (item && typeof item.id === "string") {
+      if (byId.has(item.id)) duplicateIds.push(item.id);
+      else byId.set(item.id, item);
+    }
   }
   const missing = [];
   const blocked = [];
@@ -37,7 +41,7 @@ function verifyRequirementCoverage(manifest, result) {
     if (!evidence) invalidEvidence.push(requirement.id);
   }
   const unexpected = [...byId.keys()].filter(id => !manifest.requirements.some(item => item.id === id));
-  const verified = !missing.length && !blocked.length && !invalidEvidence.length;
+  const verified = !missing.length && !blocked.length && !invalidEvidence.length && !unexpected.length && !duplicateIds.length;
   return {
     verified,
     reason: verified
@@ -49,7 +53,8 @@ function verifyRequirementCoverage(manifest, result) {
       missing,
       blocked,
       invalidEvidence,
-      unexpected
+      unexpected,
+      duplicateIds
     }
   };
 }
