@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { classifyRequestedCapabilities, buildRequestCapabilityPlan } = require("./request-capability-planner");
+const { classifyRequestedCapabilities, buildRequestCapabilityPlan, buildUserRequirementManifest } = require("./request-capability-planner");
 
 test("quickly classifies multi-capability software requests", () => {
   const result = classifyRequestedCapabilities("Build a website, test it, fix bugs and deploy it");
@@ -67,4 +67,23 @@ test("rejects empty tasks and preserves user text boundaries", () => {
   const plan = buildRequestCapabilityPlan({ task });
   assert.equal(plan.userTaskPreserved, true);
   assert.deepEqual(plan.requiredCapabilities, [{ name: "reasoning", category: "core", declaredAvailable: true, registered: false, enabled: false, state: "VERIFY_OR_COMPOSE" }]);
+});
+
+
+test("builds a lossless requirement checklist for every non-empty user message line", () => {
+  const message = "Build the dashboard\\n- Keep the original request\\nKoresha Ikinyarwanda kandi ntusige na kimwe!";
+  const manifest = buildUserRequirementManifest(message);
+  assert.equal(manifest.sourceText, message);
+  assert.equal(manifest.sourceLength, message.length);
+  assert.equal(manifest.requirementCount, 3);
+  assert.deepEqual(manifest.requirements.map(item => item.id), ["REQ-001", "REQ-002", "REQ-003"]);
+  assert.ok(manifest.requirements.every(item => item.status === "PENDING"));
+  assert.equal(manifest.sourceSha256.length, 64);
+});
+
+test("preserves long single-line user requests without truncation", () => {
+  const message = "x".repeat(100500);
+  const manifest = buildUserRequirementManifest(message);
+  assert.equal(manifest.sourceText, message);
+  assert.equal(manifest.sourceLength, 100500);
 });
