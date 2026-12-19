@@ -286,7 +286,7 @@ class TaskEngine {
         Buffer.byteLength(item.content, "utf8") <= 512000)
       .map(item => ({
         name: item.name,
-        mimeType: typeof item.mimeType === "string" ? item.mimeType.slice(0, 160) : "application/octet-stream",
+        mime_type: typeof item.mimeType === "string" ? item.mimeType.slice(0, 160) : "application/octet-stream",
         content: item.content,
         bytes: Buffer.byteLength(item.content, "utf8"),
         verification: typeof item.verification === "string" ? item.verification.slice(0, 500) : null
