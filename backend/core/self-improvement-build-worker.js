@@ -66,8 +66,9 @@ class SelfImprovementBuildWorker {
     }
     if (this.active) return { skipped: true, reason: "build_queue_already_running" };
     this.active = true;
-    const client = await this.pool.connect();
+    let client = null;
     try {
+      client = await this.pool.connect();
       await client.query("BEGIN");
       const selected = await client.query(
         `SELECT id,user_id,target,reason,changes,evidence
@@ -122,14 +123,14 @@ class SelfImprovementBuildWorker {
       this.lastError = null;
       return this.lastResult;
     } catch (error) {
-      await client.query("ROLLBACK").catch(() => {});
+      if (client) await client.query("ROLLBACK").catch(() => {});
       this.lastRunAt = new Date().toISOString();
       this.lastError = String(error?.message || error).slice(0, 500);
       this.logger.error?.("[SELF_IMPROVEMENT_BUILD] Queueing failed:", this.lastError);
       throw error;
     } finally {
       this.active = false;
-      client.release();
+      client?.release();
     }
   }
 
