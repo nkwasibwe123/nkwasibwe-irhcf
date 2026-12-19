@@ -24,6 +24,8 @@ The backend implementation must expose a private service-to-service route, separ
 
 The internal route must use a separate secret from JWT signing keys. Never place a user's JWT or the bridge secret inside workflow input, task metadata, logs, or result payloads. Secrets belong only in the workflow/backend secret stores.
 
+The workflow's `userId` input is trusted only when a backend endpoint has authenticated the user and launched the Render Flow server-to-server. Direct end-user triggering of the Render Workflow must not be exposed. That authenticated launcher is not implemented yet; keep the bridge secret unset and do not deploy this flow for user traffic until the launcher is built and tested.
+
 ## Lifecycle mapping
 
 | Task Engine state | Workflow behavior |
