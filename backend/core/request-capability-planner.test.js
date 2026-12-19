@@ -43,6 +43,24 @@ test("detects sensitive and external side-effect requests for approval gates", (
   assert.equal(plan.approvalGates.externalActions, true);
 });
 
+
+test("detects specialized product modules that are not in the built-in capability registry", () => {
+  const plan = buildRequestCapabilityPlan({
+    task: "Build an e-commerce storefront with a shopping cart and secure checkout"
+  });
+  assert.ok(plan.missingCapabilities.includes("ecommerce_storefront"));
+  assert.equal(plan.executionStrategy, "BUILD_MISSING_MODULE_IN_ISOLATED_WORKSPACE");
+  assert.equal(plan.buildPlan.required, true);
+});
+
+test("detects requested media and social product modules independently of generic coding", () => {
+  const video = buildRequestCapabilityPlan({ task: "Create a video editor application with a timeline" });
+  const social = buildRequestCapabilityPlan({ task: "Build a social network with friends feed and private messaging" });
+  assert.ok(video.missingCapabilities.includes("video_editor_module"));
+  assert.ok(social.missingCapabilities.includes("social_network"));
+  assert.ok(social.missingCapabilities.includes("messaging_platform"));
+});
+
 test("rejects empty tasks and preserves user text boundaries", () => {
   assert.throws(() => buildRequestCapabilityPlan({ task: " " }), /required/);
   const task = "x".repeat(110000);
