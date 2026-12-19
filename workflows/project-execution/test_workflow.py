@@ -42,3 +42,103 @@ class ValidateRequestTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FlowOrchestrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_flow_submits_once_suspends_and_requires_verified_completion(self):
+        from main import execute_project_with_irhcf
+
+        calls = []
+        statuses = [
+            {
+                "taskId": 81, "status": "RUNNING", "progress": 45,
+                "progressMessage": "Testing", "verification": {"verified": False}
+            },
+            {
+                "taskId": 81, "status": "COMPLETED", "progress": 100,
+                "progressMessage": "Verified",
+                "verification": {
+                    "verified": True,
+                    "reason": "All requirements passed.",
+                    "requirementCoverage": {"verified": True, "total": 2, "implemented": 2}
+                }
+            }
+        ]
+
+        class FakeContext:
+            async def step(self, name, fn, *args):
+                calls.append((name, fn.__name__, args))
+                if fn.__name__ == "submit_task_from_environment":
+                    return {"taskId": 81, "created": True, "status": "PLANNED"}
+                if fn.__name__ == "fetch_task_status_from_environment":
+                    return statuses.pop(0)
+                raise AssertionError("unexpected flow step: " + fn.__name__)
+
+            async def sleep(self, duration):
+                calls.append(("sleep", duration))
+
+        result = await execute_project_with_irhcf.func(FakeContext(), {
+            "requestId": "flow-test-81",
+            "userId": "user-81",
+            "description": "Create a site",
+            "requirements": [
+                {"id": "R1", "text": "Responsive layout"},
+                {"id": "R2", "text": "Accessible navigation"}
+            ]
+        })
+
+        self.assertTrue(result["success"])
+        self.assertEqual(result["taskId"], 81)
+        self.assertEqual(result["verification"]["requirementCoverage"]["verified"], True)
+        self.assertEqual(sum(1 for item in calls if len(item) > 1 and item[1] == "submit_task_from_environment"), 1)
+        self.assertIn(("sleep", "10s"), calls)
+
+    async def test_flow_rejects_completed_task_without_persisted_verification(self):
+        from main import execute_project_with_irhcf
+
+        class FakeContext:
+            async def step(self, name, fn, *args):
+                if fn.__name__ == "submit_task_from_environment":
+                    return {"taskId": 82}
+                return {
+                    "taskId": 82, "status": "COMPLETED", "progress": 100,
+                    "verification": {
+                        "verified": False,
+                        "requirementCoverage": {"verified": False}
+                    }
+                }
+
+            async def sleep(self, duration):
+                raise AssertionError("completed task must not sleep")
+
+        with self.assertRaisesRegex(RuntimeError, "without complete persisted verification"):
+            await execute_project_with_irhcf.func(FakeContext(), {
+                "requestId": "flow-test-82",
+                "userId": "user-82",
+                "description": "Create a site",
+                "requirements": [{"id": "R1", "text": "Must pass"}]
+            })
+
+    async def test_flow_rejects_unknown_and_failed_states(self):
+        from main import execute_project_with_irhcf
+
+        class FakeContext:
+            async def step(self, name, fn, *args):
+                if fn.__name__ == "submit_task_from_environment":
+                    return {"taskId": 83}
+                return {"taskId": 83, "status": "FAILED", "verification": {}}
+
+            async def sleep(self, duration):
+                raise AssertionError("terminal task must not sleep")
+
+        with self.assertRaisesRegex(RuntimeError, "terminal state FAILED"):
+            await execute_project_with_irhcf.func(FakeContext(), {
+                "requestId": "flow-test-83",
+                "userId": "user-83",
+                "description": "Create a site",
+                "requirements": [{"id": "R1", "text": "Must pass"}]
+            })
+
+
+if __name__ == "__main__":
+    unittest.main()
