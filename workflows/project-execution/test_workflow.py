@@ -40,10 +40,6 @@ class ValidateRequestTests(unittest.TestCase):
         )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FlowOrchestrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_flow_submits_once_suspends_and_requires_verified_completion(self):
         from main import execute_project_with_irhcf
