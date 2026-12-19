@@ -6,40 +6,62 @@ function asJson(value, maxBytes = 12000) {
   return encoded.length > maxBytes ? encoded.slice(0, maxBytes) + "…" : encoded;
 }
 
-function buildCandidateTask(proposal) {
+function capabilityName(target) {
+  const slug = String(target || "capability").toLowerCase()
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48) || "capability";
+  return "improvement_" + slug;
+}
+
+function buildLifecycleGoal(proposal) {
   return [
-    "IRHCF GUARDED SELF-IMPROVEMENT: create an isolated, reviewable candidate only.",
-    "Analyze the proposal and its evidence. Research relevant open-source approaches when research tools are available.",
-    "Produce reusable candidate source files and focused automated tests as task artifacts.",
-    "Run tests and security checks only in an approved isolated sandbox. If no sandbox or required tool is available, report BLOCKED; do not claim verification.",
-    "Do not modify production files, register/enable capabilities, change credentials, spend additional funds, publish, merge, or deploy.",
-    "Do not promote the candidate or change production until explicit human approval is recorded.",
-    "Return evidence: files created, exact test commands/results, security findings, dependency/license review, and remaining risks.",
-    "",
-    "PROPOSAL:",
-    "Target: " + String(proposal.target || "").slice(0, 300),
-    "Reason: " + String(proposal.reason || "").slice(0, 3000),
+    "Build a reusable, isolated software capability to address this evidence-backed IRHCF improvement.",
+    "Reason: " + String(proposal.reason || "").slice(0, 2500),
     "Requested changes: " + asJson(proposal.changes),
-    "Observed evidence: " + asJson(proposal.evidence)
+    "Observed evidence: " + asJson(proposal.evidence),
+    "Create complete source and Node.js tests. Research trustworthy open-source references and review licenses.",
+    "Run functional tests, security review and regression checks only through the configured isolated sandbox.",
+    "Repair failed checks within the bounded lifecycle limit. If any required adapter or sandbox is unavailable, stop as BLOCKED.",
+    "Never edit production code, register/enable the capability, change credentials, publish, merge or deploy."
   ].join("\n");
+}
+
+function candidateOutcome(record) {
+  const artifacts = Array.isArray(record?.artifacts) ? record.artifacts : [];
+  const hasCandidate = artifacts.some(item => item?.kind === "unpublished_candidate");
+  if (hasCandidate) {
+    return {
+      status: "CANDIDATE_READY_FOR_REVIEW",
+      error: "Lifecycle produced an unpublished candidate. Human review and explicit promotion remain required."
+    };
+  }
+  const blocker = Array.isArray(record?.blockers) ? record.blockers.at(-1) : null;
+  return {
+    status: record?.status === "failed" ? "FAILED" : "BLOCKED",
+    error: String(blocker?.reason || record?.error || "Lifecycle ended without a release candidate.").slice(0, 1000)
+  };
 }
 
 class SelfImprovementBuildWorker {
   constructor({
     pool,
+    lifecycleRuntime,
     enabled = false,
     allowBillableProviderUsage = false,
     providerConfigured = false,
+    sandboxConfigured = false,
     pollIntervalMs = 60000,
     logger = console
   } = {}) {
-    if (!pool || typeof pool.connect !== "function") {
-      throw new Error("SelfImprovementBuildWorker requires a PostgreSQL pool with connect().");
+    if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
+      throw new Error("SelfImprovementBuildWorker requires a PostgreSQL pool.");
     }
     this.pool = pool;
+    this.lifecycleRuntime = lifecycleRuntime;
     this.enabled = enabled === true;
     this.allowBillableProviderUsage = allowBillableProviderUsage === true;
     this.providerConfigured = providerConfigured === true;
+    this.sandboxConfigured = sandboxConfigured === true;
     this.pollIntervalMs = Math.max(15000, Number(pollIntervalMs) || 60000);
     this.logger = logger;
     this.running = false;
@@ -51,52 +73,61 @@ class SelfImprovementBuildWorker {
   }
 
   get isAuthorized() {
-    return this.enabled && this.allowBillableProviderUsage && this.providerConfigured;
+    return this.enabled && this.allowBillableProviderUsage &&
+      this.providerConfigured && this.sandboxConfigured &&
+      typeof this.lifecycleRuntime?.start === "function";
   }
 
   get disabledReason() {
     if (!this.enabled) return "IRHCF_AUTONOMOUS_BUILD_ENABLED is not true";
     if (!this.allowBillableProviderUsage) return "Explicit billable-provider usage approval is not configured";
-    if (!this.providerConfigured) return "No supported AI provider is configured";
+    if (!this.providerConfigured) return "OpenAI provider is not configured for the lifecycle adapters";
+    if (!this.sandboxConfigured) return "Isolated sandbox runner is not configured";
+    if (typeof this.lifecycleRuntime?.start !== "function") return "Capability lifecycle runtime is unavailable";
     return null;
+  }
+
+  async persistOutcome(proposalId, record) {
+    const outcome = candidateOutcome(record);
+    await this.pool.query(
+      `UPDATE self_improvement_proposals
+       SET build_status=$2, build_error=$3, updated_at=CURRENT_TIMESTAMP
+       WHERE id=$1 AND build_status='RUNNING'`,
+      [proposalId, outcome.status, outcome.error]
+    );
+    return outcome;
+  }
+
+  async reconcileActive() {
+    const active = await this.pool.query(
+      `SELECT id,build_lifecycle_id
+       FROM self_improvement_proposals
+       WHERE build_status='RUNNING' AND build_lifecycle_id IS NOT NULL
+       ORDER BY build_requested_at ASC
+       LIMIT 25`
+    );
+    let reconciled = 0;
+    for (const proposal of active.rows || []) {
+      const record = await this.lifecycleRuntime.store.get(proposal.build_lifecycle_id);
+      if (!record || record.status === "running") continue;
+      await this.persistOutcome(proposal.id, record);
+      reconciled += 1;
+    }
+    return reconciled;
   }
 
   async tick() {
     if (!this.isAuthorized) {
-      return { skipped: true, reason: this.disabledReason, queued: 0 };
+      return { skipped: true, reason: this.disabledReason, started: 0 };
     }
     if (this.active) return { skipped: true, reason: "build_queue_already_running" };
     this.active = true;
     let client = null;
+    let proposal = null;
     try {
+      const reconciled = await this.reconcileActive();
       client = await this.pool.connect();
       await client.query("BEGIN");
-      const reconciledResult = await client.query(
-        `UPDATE self_improvement_proposals AS proposal
-         SET build_status = CASE
-               WHEN task.status = 'COMPLETED' AND EXISTS (
-                 SELECT 1 FROM task_artifacts AS artifact
-                 WHERE artifact.task_id = task.id AND artifact.user_id = task.user_id AND artifact.verified = TRUE
-               ) THEN 'CANDIDATE_CREATED_UNVERIFIED'
-               ELSE 'BLOCKED'
-             END,
-             build_error = CASE
-               WHEN task.status = 'COMPLETED' AND EXISTS (
-                 SELECT 1 FROM task_artifacts AS artifact
-                 WHERE artifact.task_id = task.id AND artifact.user_id = task.user_id AND artifact.verified = TRUE
-               ) THEN 'Candidate artifacts were persisted; isolated lifecycle verification and human review are still required.'
-               WHEN task.status = 'COMPLETED'
-                 THEN 'Task completed without persisted candidate artifacts; no candidate is recorded.'
-               ELSE COALESCE(task.error, 'Candidate task did not complete successfully.')
-             END,
-             updated_at = CURRENT_TIMESTAMP
-         FROM tasks AS task
-         WHERE proposal.build_status = 'QUEUED'
-           AND proposal.build_task_id = task.id
-           AND task.status IN ('COMPLETED','FAILED','CANCELLED')
-         RETURNING proposal.id`
-      );
-      const reconciled = Number(reconciledResult.rowCount ?? reconciledResult.rows?.length ?? 0);
       const selected = await client.query(
         `SELECT id,user_id,target,reason,changes,evidence
          FROM self_improvement_proposals
@@ -109,51 +140,71 @@ class SelfImprovementBuildWorker {
       if (!selected.rows.length) {
         await client.query("COMMIT");
         this.lastRunAt = new Date().toISOString();
-        this.lastResult = { queued: 0, reconciled, reason: "no_eligible_proposals" };
+        this.lastResult = { started: 0, reconciled, reason: "no_eligible_proposals" };
         this.lastError = null;
         return this.lastResult;
       }
 
-      const proposal = selected.rows[0];
-      const inserted = await client.query(
-        `INSERT INTO tasks
-          (user_id,task,status,priority,attempts,max_attempts,progress,checkpoint,metadata,next_run_at,created_at,updated_at)
-         VALUES ($1,$2,'PLANNED',20,0,2,0,'{}'::jsonb,$3::jsonb,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
-         RETURNING id`,
-        [
-          proposal.user_id,
-          buildCandidateTask(proposal),
-          JSON.stringify({
-            origin: "autonomous_self_improvement",
-            proposalId: proposal.id,
-            candidateOnly: true,
-            productionMutationAllowed: false,
-            promotionRequiresHumanApproval: true
-          })
-        ]
-      );
-      const taskId = inserted.rows[0]?.id;
-      if (!taskId) throw new Error("Candidate task insert did not return an id.");
+      proposal = selected.rows[0];
+      const started = await this.lifecycleRuntime.start({
+        capability: capabilityName(proposal.target),
+        goal: buildLifecycleGoal(proposal),
+        reason: proposal.reason,
+        constraints: [
+          "Candidate only; never modify production or the capability registry.",
+          "Use the configured isolated sandbox for tests and security checks.",
+          "No deployment, merge, publication, credentials changes or additional spending.",
+          "A human must review and explicitly approve any promotion."
+        ],
+        ownerUserId: Number(proposal.user_id),
+        sourceProposalId: String(proposal.id)
+      });
+      const lifecycleId = started.record?.id;
+      if (!lifecycleId) throw new Error("Capability lifecycle did not return a durable lifecycle ID.");
 
       await client.query(
         `UPDATE self_improvement_proposals
-         SET build_status='QUEUED', build_task_id=$2,
+         SET build_status='RUNNING', build_lifecycle_id=$2,
              build_requested_at=CURRENT_TIMESTAMP, build_error=NULL,
              updated_at=CURRENT_TIMESTAMP
          WHERE id=$1`,
-        [proposal.id, taskId]
+        [proposal.id, lifecycleId]
       );
       await client.query("COMMIT");
 
+      // Completion is observed independently of the worker poll. If this process
+      // restarts, reconcileActive() resumes observation from the durable record.
+      Promise.resolve(started.completion)
+        .then(record => this.persistOutcome(proposal.id, record))
+        .catch(error => {
+          this.pool.query(
+            `UPDATE self_improvement_proposals
+             SET build_status='FAILED', build_error=$2, updated_at=CURRENT_TIMESTAMP
+             WHERE id=$1 AND build_status='RUNNING'`,
+            [proposal.id, String(error?.message || error).slice(0, 1000)]
+          ).catch(() => {});
+        });
+
       this.lastRunAt = new Date().toISOString();
-      this.lastResult = { queued: 1, reconciled, proposalId: proposal.id, taskId };
+      this.lastResult = {
+        started: 1, reconciled, proposalId: proposal.id,
+        lifecycleId, reused: started.reused === true
+      };
       this.lastError = null;
       return this.lastResult;
     } catch (error) {
       if (client) await client.query("ROLLBACK").catch(() => {});
+      if (proposal?.id) {
+        await this.pool.query(
+          `UPDATE self_improvement_proposals
+           SET build_status='BLOCKED', build_error=$2, updated_at=CURRENT_TIMESTAMP
+           WHERE id=$1 AND build_status='NOT_REQUESTED'`,
+          [proposal.id, String(error?.message || error).slice(0, 1000)]
+        ).catch(() => {});
+      }
       this.lastRunAt = new Date().toISOString();
       this.lastError = String(error?.message || error).slice(0, 500);
-      this.logger.error?.("[SELF_IMPROVEMENT_BUILD] Queueing failed:", this.lastError);
+      this.logger.error?.("[SELF_IMPROVEMENT_BUILD] Lifecycle start failed:", this.lastError);
       throw error;
     } finally {
       this.active = false;
@@ -171,7 +222,7 @@ class SelfImprovementBuildWorker {
     this.timer = setInterval(() => this.tick().catch(() => {}), this.pollIntervalMs);
     if (typeof this.timer.unref === "function") this.timer.unref();
     this.tick().catch(() => {});
-    this.logger.info?.("[SELF_IMPROVEMENT_BUILD] Guarded candidate queue started.");
+    this.logger.info?.("[SELF_IMPROVEMENT_BUILD] Lifecycle candidate worker started.");
     return this;
   }
 
@@ -187,6 +238,8 @@ class SelfImprovementBuildWorker {
       enabled: this.enabled,
       authorized: this.isAuthorized,
       disabledReason: this.disabledReason,
+      providerConfigured: this.providerConfigured,
+      sandboxConfigured: this.sandboxConfigured,
       pollIntervalMs: this.pollIntervalMs,
       active: this.active,
       lastRunAt: this.lastRunAt,
@@ -196,4 +249,4 @@ class SelfImprovementBuildWorker {
   }
 }
 
-module.exports = { SelfImprovementBuildWorker, buildCandidateTask };
+module.exports = { SelfImprovementBuildWorker, buildLifecycleGoal, capabilityName, candidateOutcome };
