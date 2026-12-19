@@ -6,6 +6,7 @@ on:
       - "workflows/project-execution/**"
       - "workflows/project-execution/INTEGRATION_CONTRACT.md"
       - "backend/core/task-engine.js"
+      - "backend/core/task-engine.test.js"
       - "backend/routes/workflow-bridge.js"
       - "backend/routes/workflow-bridge.test.js"
       - "backend/server.js"
@@ -60,4 +61,4 @@ jobs:
           node --check backend/routes/workflow-bridge.js
           node --check backend/server.js
       - name: Run workflow bridge tests
-        run: node --test backend/routes/workflow-bridge.test.js
+        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js
