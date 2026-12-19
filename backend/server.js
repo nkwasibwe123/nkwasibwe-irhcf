@@ -57,6 +57,7 @@ const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-wo
 const { createCapabilityLifecycleRuntime } = require("./capabilities/capability-lifecycle-runtime");
 const { createCapabilityLifecycleAdapters } = require("./capabilities/lifecycle-ai-adapters");
 const { runIsolatedCommand, getRunnerConfig, checkSandboxRunner } = require("./capabilities/sandbox-runner");
+const { createLocalModelGenerator } = require("./core/local-llm-provider");
 const { WorkerSupervisor } = require("./core/worker-supervisor");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
@@ -32553,12 +32554,21 @@ const autonomousBuildEnabled =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ENABLED || "").toLowerCase() === "true";
 const autonomousBuildUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE || "").toLowerCase() === "true";
+let localModelGenerator = null;
+try {
+  localModelGenerator = createLocalModelGenerator();
+} catch (error) {
+  console.warn("[SELF_IMPROVEMENT_BUILD] Local model configuration is invalid:", String(error?.message || error).slice(0, 300));
+}
+const localModelConfigured = localModelGenerator?.configured === true;
 const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
   search: searchIRHCF,
-  generateText: (messages, options = {}) => callOpenAIWithTimeout(messages, {
-    temperature: typeof options.temperature === "number" ? options.temperature : 0.1,
-    maxTokens: options.maxTokens || 3500
-  }),
+  generateText: (messages, options = {}) => localModelConfigured
+    ? localModelGenerator.generateText(messages, options)
+    : callOpenAIWithTimeout(messages, {
+        temperature: typeof options.temperature === "number" ? options.temperature : 0.1,
+        maxTokens: options.maxTokens || 3500
+      }),
   runner: runIsolatedCommand
 });
 const selfImprovementLifecycleRuntime = createCapabilityLifecycleRuntime({
@@ -32576,7 +32586,8 @@ const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
   lifecycleRuntime: selfImprovementLifecycleRuntime,
   enabled: autonomousBuildEnabled,
   allowBillableProviderUsage: autonomousBuildUsageApproved,
-  providerConfigured: Boolean(OPENAI_API_KEY),
+  providerConfigured: Boolean(localModelConfigured || OPENAI_API_KEY),
+  localProviderConfigured: localModelConfigured,
   sandboxConfigured: autonomousSandboxConfigured,
   sandboxHealthCheck: () => checkSandboxRunner(),
   pollIntervalMs: Number(process.env.IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS) || 60000,
