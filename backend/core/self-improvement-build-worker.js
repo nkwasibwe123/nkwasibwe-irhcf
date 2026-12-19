@@ -74,12 +74,19 @@ class SelfImprovementBuildWorker {
       const reconciledResult = await client.query(
         `UPDATE self_improvement_proposals AS proposal
          SET build_status = CASE
-               WHEN task.status = 'COMPLETED' THEN 'CANDIDATE_CREATED_UNVERIFIED'
+               WHEN task.status = 'COMPLETED' AND EXISTS (
+                 SELECT 1 FROM task_artifacts AS artifact
+                 WHERE artifact.task_id = task.id AND artifact.user_id = task.user_id AND artifact.verified = TRUE
+               ) THEN 'CANDIDATE_CREATED_UNVERIFIED'
                ELSE 'BLOCKED'
              END,
              build_error = CASE
+               WHEN task.status = 'COMPLETED' AND EXISTS (
+                 SELECT 1 FROM task_artifacts AS artifact
+                 WHERE artifact.task_id = task.id AND artifact.user_id = task.user_id AND artifact.verified = TRUE
+               ) THEN 'Candidate artifacts were persisted; isolated lifecycle verification and human review are still required.'
                WHEN task.status = 'COMPLETED'
-                 THEN 'Candidate task completed; generated artifacts still require isolated lifecycle verification and human review.'
+                 THEN 'Task completed without persisted candidate artifacts; no candidate is recorded.'
                ELSE COALESCE(task.error, 'Candidate task did not complete successfully.')
              END,
              updated_at = CURRENT_TIMESTAMP
