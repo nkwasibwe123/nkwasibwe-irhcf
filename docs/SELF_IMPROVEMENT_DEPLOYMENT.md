@@ -29,7 +29,7 @@ For free, self-hosted discovery, configure `SEARXNG_BASE_URL` and set `IRHCF_CAP
 
 ## Isolated runner requirements
 
-The runner is a security boundary because it executes generated, untrusted code. Do not deploy it as an ordinary Node web service unless its host can provide a real container runtime and the required isolation controls.
+The current PR contains a backend client adapter (`backend/capabilities/sandbox-runner.js`), not a deployable sandbox-runner server. The Render workspace audit also found no separate runner service. The adapter cannot execute code by itself. A runner implementation and hosting boundary must be built and verified before autonomous candidate building can be enabled. The runner is a security boundary because it executes generated, untrusted code. Do not deploy it as an ordinary Node web service unless its host can provide a real container runtime and the required isolation controls.
 
 The runner must:
 - run each job in a fresh, disposable container or microVM;
@@ -41,7 +41,7 @@ The runner must:
 - kill the actual job container on timeout and clean temporary files;
 - expose only the authenticated execution API and a minimal health endpoint.
 
-The included runner invokes Docker through the host `docker` CLI. A normal hosted web service does not automatically provide a Docker daemon or privileged container support. Verify the host's capabilities before deploying it; do not weaken isolation to make deployment succeed.
+A normal hosted web service does not automatically provide a Docker daemon or privileged container support. The existing adapter does not provision Docker or a microVM. Verify the chosen host's capabilities before deploying a runner; do not weaken isolation to make deployment succeed.
 
 ## Activation sequence
 
@@ -68,4 +68,4 @@ The included runner invokes Docker through the host `docker` CLI. A normal hoste
 
 Record the deployed commit, deployment ID, environment, runner identity/health result, local model identity, proposal ID, lifecycle ID, sandbox execution result, test output, security/regression results, and timestamp. A green CI run or a configured environment variable alone is not sufficient evidence.
 
-**Status:** readiness runbook only. No production activation or deployment is performed by this document.
+**Status:** readiness runbook only. The backend adapter exists, but a deployable runner service, its isolated execution environment, and the local-model endpoint are not yet present in the audited production workspace. No production activation or deployment is performed by this document.
