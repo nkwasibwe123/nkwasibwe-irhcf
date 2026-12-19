@@ -12,7 +12,7 @@ function normalizeText(value, limit = MAX_TEXT_LENGTH) {
 }
 function tokenize(value) {
   return normalizeText(value).toLowerCase().normalize("NFKD")
-    .replace(/[\u0300-\\u036f]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .match(/[\p{L}\p{N}]+/gu) || [];
 }
 function normalizeUrl(value) {
