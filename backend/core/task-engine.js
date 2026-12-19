@@ -21,6 +21,7 @@
 const crypto = require("crypto");
 const express = require("express");
 const { buildTaskArtifacts, requestedArtifacts } = require("./task-artifacts");
+const { buildRequestCapabilityPlan } = require("./request-capability-planner");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
@@ -1583,18 +1584,41 @@ function createTaskRouter({
 
   router.post("/", authenticateToken, async (req, res) => {
     try {
+      const taskText = req.body?.task || req.body?.message;
+      let capabilityRegistry = [];
+      if (engine.pool?.query) {
+        try {
+          const registryResult = await engine.pool.query(
+            "SELECT name, enabled FROM capabilities ORDER BY name ASC"
+          );
+          capabilityRegistry = registryResult.rows || [];
+        } catch (registryError) {
+          // Capability preflight must never prevent a user task from being queued.
+          console.warn("[TASK ENGINE] Capability preflight using built-in contract only:", registryError?.message || registryError);
+        }
+      }
+      const capabilityPlan = buildRequestCapabilityPlan({
+        task: taskText,
+        registry: capabilityRegistry
+      });
+      const suppliedMetadata = req.body?.metadata && typeof req.body.metadata === "object" &&
+        !Array.isArray(req.body.metadata) ? req.body.metadata : {};
       const created = await engine.createTask({
         userId: req.user.id,
-        task: req.body?.task || req.body?.message,
+        task: taskText,
         sessionId: req.body?.sessionId || null,
         priority: req.body?.priority,
-        metadata: req.body?.metadata,
+        metadata: {
+          ...suppliedMetadata,
+          requestCapabilityPlan: capabilityPlan
+        },
         maxAttempts: req.body?.maxAttempts
       });
 
       return res.status(201).json({
         success: true,
-        task: created
+        task: created,
+        capabilityPlan
       });
     } catch (error) {
       return res.status(400).json({
