@@ -1,18 +1,19 @@
 "use strict";
 
-/** IRHCF-owned local index plus optional federated web-search adapters. */
+/** IRHCF local index plus bounded, federated web-search adapters. */
 const MAX_QUERY_LENGTH = 1000;
 const MAX_DOCUMENTS = 50000;
 const MAX_TEXT_LENGTH = 100000;
 const MAX_RESULTS = 50;
+const DEFAULT_PROVIDER_TIMEOUT_MS = 12000;
 
 function normalizeText(value, limit = MAX_TEXT_LENGTH) {
-  return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
+  return String(value ?? "").replace(/\\s+/g, " ").trim().slice(0, limit);
 }
 function tokenize(value) {
   return normalizeText(value).toLowerCase().normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .match(/[\p{L}\p{N}]+/gu) || [];
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .match(/[\\p{L}\\p{N}]+/gu) || [];
 }
 function normalizeUrl(value) {
   try {
@@ -23,11 +24,26 @@ function normalizeUrl(value) {
     return url.toString();
   } catch { return null; }
 }
+function withTimeout(promise, timeoutMs, providerName) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error("Search provider timed out.");
+        error.code = "SEARCH_PROVIDER_TIMEOUT";
+        error.provider = providerName;
+        reject(error);
+      }, timeoutMs);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
 
 class IRHCFSearchEngine {
-  constructor({ providers = [], maxDocuments = MAX_DOCUMENTS } = {}) {
+  constructor({ providers = [], maxDocuments = MAX_DOCUMENTS, providerTimeoutMs = DEFAULT_PROVIDER_TIMEOUT_MS } = {}) {
     this.providers = providers.filter(p => p && typeof p.search === "function");
     this.maxDocuments = Math.max(1, Math.min(Number(maxDocuments) || MAX_DOCUMENTS, MAX_DOCUMENTS));
+    this.providerTimeoutMs = Math.max(500, Math.min(Number(providerTimeoutMs) || DEFAULT_PROVIDER_TIMEOUT_MS, 30000));
     this.documents = new Map();
   }
   listProviders() {
@@ -74,40 +90,53 @@ class IRHCFSearchEngine {
     return ranked.sort((a, b) => b.score - a.score)
       .slice(0, Math.max(1, Math.min(limit, MAX_RESULTS)));
   }
+  async searchProvider(provider, query, limit, language) {
+    const name = normalizeText(provider.name || "web_provider", 80);
+    const response = await withTimeout(
+      provider.search({ query, limit, language, timeoutMs: this.providerTimeoutMs }),
+      this.providerTimeoutMs,
+      name
+    );
+    const items = Array.isArray(response) ? response : response?.results;
+    if (!Array.isArray(items)) return { name, results: [], error: null };
+    const results = [];
+    for (const item of items.slice(0, limit)) {
+      const url = normalizeUrl(item?.url || item?.uri);
+      const title = normalizeText(item?.title, 500);
+      if (!url || !title) continue;
+      results.push({
+        title, url, snippet: normalizeText(item?.snippet || item?.description || item?.text, 2000),
+        source: name,
+        score: Number.isFinite(Number(item.score)) ? Number(item.score) : 0,
+        retrievedAt: new Date().toISOString()
+      });
+    }
+    return { name, results, error: null };
+  }
   async search(query, { limit = 10, web = true, language = "auto" } = {}) {
     const cleanQuery = normalizeText(query, MAX_QUERY_LENGTH);
     if (!cleanQuery) throw new Error("A search query is required.");
     const safeLimit = Math.max(1, Math.min(Number(limit) || 10, MAX_RESULTS));
     const localResults = this.searchLocal(cleanQuery, safeLimit);
-    const webResults = [];
+    let webResults = [];
     const providerErrors = [];
-    if (web) {
-      for (const provider of this.providers) {
-        try {
-          const response = await provider.search({ query: cleanQuery, limit: safeLimit, language });
-          const items = Array.isArray(response) ? response : response?.results;
-          if (!Array.isArray(items)) continue;
-          for (const item of items.slice(0, safeLimit)) {
-            const url = normalizeUrl(item?.url || item?.uri);
-            const title = normalizeText(item?.title, 500);
-            if (!url || !title) continue;
-            webResults.push({
-              title, url, snippet: normalizeText(item?.snippet || item?.description || item?.text, 2000),
-              source: normalizeText(provider.name || "web_provider", 80),
-              score: Number.isFinite(Number(item.score)) ? Number(item.score) : 0,
-              retrievedAt: new Date().toISOString()
-            });
-          }
-        } catch (error) {
-          providerErrors.push({
-            provider: normalizeText(provider.name || "web_provider", 80),
-            code: normalizeText(error?.code || "SEARCH_PROVIDER_FAILED", 100)
-          });
-        }
+    if (web && this.providers.length) {
+      const settled = await Promise.allSettled(this.providers.map(provider =>
+        this.searchProvider(provider, cleanQuery, safeLimit, language)
+      ));
+      for (let i = 0; i < settled.length; i++) {
+        const item = settled[i];
+        if (item.status === "fulfilled") webResults.push(...item.value.results);
+        else providerErrors.push({
+          provider: normalizeText(this.providers[i].name || "web_provider", 80),
+          code: normalizeText(item.reason?.code || "SEARCH_PROVIDER_FAILED", 100)
+        });
       }
     }
+    // Prefer provider-ranked results, then merge local evidence without duplicate URLs.
     const unique = new Map();
-    for (const item of [...webResults, ...localResults]) {
+    const combined = [...webResults, ...localResults].sort((a, b) => (b.score || 0) - (a.score || 0));
+    for (const item of combined) {
       const key = item.url || `local:${item.title.toLowerCase()}`;
       if (!unique.has(key)) unique.set(key, item);
     }
@@ -117,9 +146,14 @@ class IRHCFSearchEngine {
       sources: [...new Set(results.map(item => item.source))],
       webSearchPerformed: webResults.length > 0, localIndexSearched: true,
       providers: this.listProviders(), providerErrors,
+      providerCount: this.providers.length,
+      successfulProviderCount: settledCount(this.providers, providerErrors),
       notice: webResults.length ? null :
         "No live web results were returned. Results, if any, come only from the IRHCF local index."
     };
   }
 }
-module.exports = { IRHCFSearchEngine, tokenize, normalizeUrl };
+function settledCount(providers, errors) {
+  return Math.max(0, providers.length - errors.length);
+}
+module.exports = { IRHCFSearchEngine, tokenize, normalizeUrl, withTimeout };
