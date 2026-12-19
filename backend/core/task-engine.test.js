@@ -1120,3 +1120,40 @@ test("artifact download prefers durable owner-scoped storage after task completi
   assert.equal(response.statusCode, 200);
   assert.match(Buffer.from(response.body).toString("utf8"), /durable/);
 });
+
+
+test("task submission stores and returns a fast missing-capability expansion plan", async () => {
+  let createdInput = null;
+  const engine = {
+    pool: {
+      async query(sql) {
+        assert.match(sql, /SELECT name, enabled FROM capabilities/);
+        return { rows: [{ name: "code_generation", enabled: true }] };
+      }
+    },
+    async createTask(input) {
+      createdInput = input;
+      return { id: 987, task: input.task, metadata: input.metadata };
+    }
+  };
+  const router = createTaskRouter({ engine, authenticateToken: (_req, _res, next) => next() });
+  const layer = router.stack.find(item => item.route?.path === "/");
+  assert.ok(layer, "task creation route must be registered");
+  const handler = layer.route.stack[1].handle;
+  const response = {
+    statusCode: 200,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; }
+  };
+
+  await handler({
+    body: { task: "Build an e-commerce storefront with a shopping cart", metadata: { source: "chat" } },
+    user: { id: 22 }
+  }, response);
+
+  assert.equal(response.statusCode, 201);
+  assert.ok(response.body.capabilityPlan.missingCapabilities.includes("ecommerce_storefront"));
+  assert.equal(response.body.capabilityPlan.buildPlan.productionMutationAllowed, false);
+  assert.deepEqual(createdInput.metadata.requestCapabilityPlan, response.body.capabilityPlan);
+  assert.equal(createdInput.metadata.source, "chat");
+});
