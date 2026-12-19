@@ -890,6 +890,8 @@ class TaskEngine {
           taskId: task.id,
           taskRunId: taskRun.id,
           checkpoint: task.checkpoint || {},
+          metadata: task.metadata || {},
+          capabilityPlan: task.metadata?.requestCapabilityPlan || null,
           signal: controller.signal,
           updateProgress: async (update) =>
             this.updateProgress(task.id, update)
