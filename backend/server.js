@@ -32610,6 +32610,7 @@ const scheduleWorker =
 
 const workerSupervisor = new WorkerSupervisor({
   workers: [
+    { name: "task-engine", instance: persistentTaskEngine },
     { name: "schedule", instance: scheduleWorker },
     { name: "self-improvement", instance: selfImprovementWorker },
     { name: "self-improvement-build", instance: selfImprovementBuildWorker },
