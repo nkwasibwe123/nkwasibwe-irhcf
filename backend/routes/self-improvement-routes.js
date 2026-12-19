@@ -1,6 +1,8 @@
 "use strict";
 const express = require("express");
 const { buildImprovementProposal, evaluatePromotion, buildFailureImprovementProposal } = require("../core/self-improvement");
+const { listCapabilities } = require("../core/capability-engine");
+const { buildCapabilityAudit } = require("../core/capability-audit");
 
 function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, selfImprovementWorker } = {}) {
   if (!pool?.query || typeof authenticateToken !== "function" || !taskEngine?.getRuntimeState) throw new Error("Self-improvement routes require pool, authentication and task engine.");
@@ -84,6 +86,31 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
     } catch(error) {
       console.error("[SELF_IMPROVEMENT] Evaluate failed:",String(error?.message||error).slice(0,300));
       return res.status(500).json({success:false,code:"SELF_IMPROVEMENT_EVALUATION_FAILED",error:"Could not evaluate the improvement proposal."});
+    }
+  });
+
+  router.get("/capability-gaps", authenticateToken, async (req,res) => {
+    try {
+      const registered = await pool.query(
+        "SELECT name,enabled,version,category FROM capabilities ORDER BY name ASC"
+      );
+      const audit = buildCapabilityAudit({
+        desired: listCapabilities().map(capability => ({
+          ...capability,
+          userValue: capability.category === "core" ? 5 : 3,
+          frequency: capability.category === "core" ? 5 : 3,
+          confidence: 0.8
+        })),
+        registry: registered.rows
+      });
+      return res.json({ success:true, audit });
+    } catch(error) {
+      console.error("[SELF_IMPROVEMENT] Capability audit failed:",String(error?.message||error).slice(0,300));
+      return res.status(500).json({
+        success:false,
+        code:"CAPABILITY_AUDIT_FAILED",
+        error:"Could not compare the built-in capability contract with the persisted registry."
+      });
     }
   });
   return router;
