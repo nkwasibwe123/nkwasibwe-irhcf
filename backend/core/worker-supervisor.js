@@ -99,7 +99,7 @@ class WorkerSupervisor {
         entry.restarts += 1;
         outcomes.push({ name: entry.name, action: "restarted" });
       } else {
-        outcomes.push({ name: entry.name, action: restarted.reason || "restart_failed" });
+        outcomes.push({ name: entry.name, action: "restart_failed", error: restarted.reason || entry.lastError });
       }
     }
     this.lastCheckAt = new Date(this.now()).toISOString();
