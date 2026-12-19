@@ -71,6 +71,25 @@ class SelfImprovementBuildWorker {
     try {
       client = await this.pool.connect();
       await client.query("BEGIN");
+      const reconciledResult = await client.query(
+        `UPDATE self_improvement_proposals AS proposal
+         SET build_status = CASE
+               WHEN task.status = 'COMPLETED' THEN 'CANDIDATE_CREATED_UNVERIFIED'
+               ELSE 'BLOCKED'
+             END,
+             build_error = CASE
+               WHEN task.status = 'COMPLETED'
+                 THEN 'Candidate task completed; generated artifacts still require isolated lifecycle verification and human review.'
+               ELSE COALESCE(task.error, 'Candidate task did not complete successfully.')
+             END,
+             updated_at = CURRENT_TIMESTAMP
+         FROM tasks AS task
+         WHERE proposal.build_status = 'QUEUED'
+           AND proposal.build_task_id = task.id
+           AND task.status IN ('COMPLETED','FAILED','CANCELLED')
+         RETURNING proposal.id`
+      );
+      const reconciled = Number(reconciledResult.rowCount ?? reconciledResult.rows?.length ?? 0);
       const selected = await client.query(
         `SELECT id,user_id,target,reason,changes,evidence
          FROM self_improvement_proposals
@@ -83,7 +102,7 @@ class SelfImprovementBuildWorker {
       if (!selected.rows.length) {
         await client.query("COMMIT");
         this.lastRunAt = new Date().toISOString();
-        this.lastResult = { queued: 0, reason: "no_eligible_proposals" };
+        this.lastResult = { queued: 0, reconciled, reason: "no_eligible_proposals" };
         this.lastError = null;
         return this.lastResult;
       }
@@ -120,7 +139,7 @@ class SelfImprovementBuildWorker {
       await client.query("COMMIT");
 
       this.lastRunAt = new Date().toISOString();
-      this.lastResult = { queued: 1, proposalId: proposal.id, taskId };
+      this.lastResult = { queued: 1, reconciled, proposalId: proposal.id, taskId };
       this.lastError = null;
       return this.lastResult;
     } catch (error) {
