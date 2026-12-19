@@ -1024,7 +1024,7 @@ test("verified task artifacts atomically replace previous retry output under the
   const stored = JSON.parse(calls[3].params[2]);
   assert.deepEqual(stored.map(item => item.name), ["index.html"]);
   assert.equal(stored[0].bytes, Buffer.byteLength("<html>ok</html>", "utf8"));
-  assert.equal(stored[0].mime_type, "text/html; charset=utf-8");
+  assert.equal(stored[0].mime_type, "text/html");
   assert.equal(calls[4].sql, "COMMIT");
   assert.equal(calls[5].sql, "RELEASE");
 });
