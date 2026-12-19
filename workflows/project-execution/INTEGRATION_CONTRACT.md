@@ -1,6 +1,6 @@
 # IRHCF Task Engine bridge contract (design gate)
 
-This document defines the integration boundary before any Render Workflow can create or poll production tasks. It is a contract, not an enabled endpoint.
+This document defines the integration boundary implemented in the isolated feature branch. The bridge is mounted in source but remains disabled until a dedicated backend secret is configured; it has not been deployed or connected to production.
 
 ## Ownership
 
@@ -71,4 +71,4 @@ A non-empty result string or progress=100 is not sufficient.
 - [ ] Run integration tests against a non-production environment.
 - [ ] Confirm Render Workflow cost and spend controls before creating/deploying a workflow service.
 
-Until every gate passes, the Python prototype remains plan-only and must not create production tasks.
+The bridge source, transaction-scoped idempotency path, and workflow HTTP client are now implemented in the feature branch. Until all integration gates pass in a non-production environment, do not configure the bridge secret or create/deploy a Render Workflow. The Python workflow must fail closed if its bridge configuration is missing.
