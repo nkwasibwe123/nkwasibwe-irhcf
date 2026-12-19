@@ -157,3 +157,26 @@ test("reused in-progress lifecycle stays RUNNING until durable reconciliation se
   assert.equal(calls.some(call => call.sql.includes("SET build_status=$2")), false);
   assert.ok(calls.some(call => call.sql.includes("SET build_status='RUNNING'")));
 });
+
+test("configured local model permits candidate builds without billable-provider approval", async () => {
+  const calls = [];
+  const client = proposalClient(calls);
+  let lifecycleStarted = false;
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      async connect() { return client; },
+      async query(sql, params = []) { calls.push({ sql, params }); return { rows: [] }; }
+    },
+    lifecycleRuntime: {
+      store: { async get() { return null; } },
+      async start() { lifecycleStarted = true; return { record: { id: "local-life", status: "running" }, completion: new Promise(() => {}) }; }
+    },
+    enabled: true, providerConfigured: true, localProviderConfigured: true,
+    allowBillableProviderUsage: false, sandboxConfigured: true,
+    sandboxHealthCheck: async () => ({ ready: true })
+  });
+  assert.equal(worker.getRuntimeState().authorized, true);
+  const result = await worker.tick();
+  assert.equal(result.started, 1);
+  assert.equal(lifecycleStarted, true);
+});
