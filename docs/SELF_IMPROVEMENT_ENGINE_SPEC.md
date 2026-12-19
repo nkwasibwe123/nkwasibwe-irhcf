@@ -195,3 +195,31 @@ On a real IRHCF feature, the engine must demonstrate:
 
 ---
 This specification guides implementation. It does not authorize production mutation or certify that any external product feature is available through an API.
+
+
+## 11. Continuous operation and fault recovery
+
+IRHCF should operate as a continuously improving service, not as a process that assumes every dependency is always available. The implementation must distinguish recoverable worker failures from infrastructure-wide outages.
+
+### In-process recovery implemented
+
+- A worker supervisor watches the schedule, self-improvement and capability-discovery workers.
+- If a supervised worker reports that it has stopped, the supervisor attempts to restart it.
+- Restart failures use bounded exponential backoff to avoid tight restart loops.
+- Worker start/stop state and restart counts are exposed for operational diagnostics.
+- The schedule worker now exposes a runtime state contract so it can be monitored consistently.
+- Work queues and database writes must remain idempotent; a worker restart can replay a job.
+
+### Required resilience layers
+
+1. **Dependency isolation:** use timeouts, bounded retries, circuit breakers and fallback paths for database, search, model, media, storage and payment dependencies. A failed optional provider must not take down unrelated workspaces.
+2. **Durable work:** persist jobs, checkpoints, leases, attempts and idempotency keys before acknowledging work. Recover expired leases after a process restart.
+3. **External watchdog:** Render or another hosting control plane must restart a crashed process. An in-process supervisor cannot restart a dead process.
+4. **Independent recovery domain:** maintain tested backups and a separately hosted recovery deployment/region with replicated data and DNS/failover procedures. This is necessary for host, region, account or network outages.
+5. **Graceful degradation:** if a provider is unavailable, keep local features and unrelated tasks available; queue tasks that can safely wait; report blocked capabilities honestly.
+6. **Safe self-improvement:** research and candidate generation may continue within resource budgets, but generated code remains isolated and untrusted. Functional, security, regression and resource checks are mandatory. No autonomous production promotion, credential changes, payments or deployments without explicit authorization.
+7. **Finite resource controls:** use CPU/memory/disk budgets, queue limits, rate limits, concurrency limits and backpressure. “Forever” means continuous operation with monitoring and maintenance, not unlimited compute or guaranteed zero downtime.
+
+### Operational truth
+
+The current supervisor is an in-process recovery mechanism for three background workers. It is not yet a multi-region failover system, cannot recover a failed host or unavailable database by itself, and does not guarantee zero downtime. External monitoring, backups, a second failure domain and deployment-level restart policies remain required before claiming high availability.
