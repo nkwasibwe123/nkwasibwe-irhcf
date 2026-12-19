@@ -33,7 +33,7 @@ Configure these only after the backend code is reviewed and deployed to a test e
 - Backend: `IRHCF_WORKFLOW_BRIDGE_TOKEN` — a dedicated random secret of at least 32 characters. It is not the JWT signing secret.
 - Workflow: `IRHCF_WORKFLOW_BRIDGE_URL` — the HTTPS base URL ending in `/internal/workflow-bridge`.
 - Workflow: `IRHCF_WORKFLOW_BRIDGE_TOKEN` — the exact same secret, stored as a secret and never as task input.
-- Optional workflow: `IRHCF_WORKFLOW_POLL_TIMEOUT_SECONDS` — bounded between 30 and 3600 seconds (default 900).
+- Optional workflow: `IRHCF_WORKFLOW_POLL_TIMEOUT_SECONDS` — bounded between 30 and 1200 seconds (default 900).
 
 The bridge is disabled (503) if the backend secret is unset. Do not place secrets in source, request JSON, task metadata, logs, or GitHub commits.
 
