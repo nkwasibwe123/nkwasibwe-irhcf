@@ -21,7 +21,7 @@
 const crypto = require("crypto");
 const express = require("express");
 const { buildTaskArtifacts, requestedArtifacts } = require("./task-artifacts");
-const { buildRequestCapabilityPlan } = require("./request-capability-planner");
+const { buildRequestCapabilityPlan, buildUserRequirementManifest } = require("./request-capability-planner");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
@@ -214,6 +214,13 @@ class TaskEngine {
       throw new Error("Task text is required.");
     }
 
+    const requirementManifest = buildUserRequirementManifest(cleanTask);
+    const taskMetadata = safeJson({
+      ...metadata,
+      originalUserRequest: cleanTask,
+      userRequirementManifest: requirementManifest
+    });
+
     const attemptsLimit = Math.min(
       20,
       Math.max(1, Math.trunc(Number(maxAttempts) || this.defaultMaxAttempts))
@@ -260,7 +267,7 @@ class TaskEngine {
         normalizePriority(priority),
         attemptsLimit,
         sessionId ? safeText(sessionId, 255) : null,
-        safeJson(metadata)
+        taskMetadata
       ]
     );
 
