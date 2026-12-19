@@ -71,7 +71,7 @@ test("rejects empty tasks and preserves user text boundaries", () => {
 
 
 test("builds a lossless requirement checklist for every non-empty user message line", () => {
-  const message = "Build the dashboard\\n- Keep the original request\\nKoresha Ikinyarwanda kandi ntusige na kimwe!";
+  const message = "Build the dashboard\n- Keep the original request\nKoresha Ikinyarwanda kandi ntusige na kimwe!";
   const manifest = buildUserRequirementManifest(message);
   assert.equal(manifest.sourceText, message);
   assert.equal(manifest.sourceLength, message.length);
