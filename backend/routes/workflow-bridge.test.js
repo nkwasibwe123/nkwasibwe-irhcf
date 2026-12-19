@@ -138,6 +138,7 @@ test("bridge creates one task for repeated requestId and prevents cross-account 
   }));
   const headers = {
     "content-type": "application/json",
+    connection: "close",
     authorization: "Bearer unit-test-bridge-secret"
   };
   const body = { requestId: "req-unique-001", userId: "user-1", task: "Build a test project" };
@@ -169,7 +170,7 @@ test("bridge requires authentication and only exposes verified task summaries", 
   t.after(() => new Promise(resolve => harness.server.close(resolve)));
   const unauthenticated = await fetch(harness.baseUrl + "/v1/tasks", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", connection: "close" },
     body: JSON.stringify({ requestId: "req-unique-002", userId: "user-1", task: "Do work" })
   });
   assert.equal(unauthenticated.status, 401);
