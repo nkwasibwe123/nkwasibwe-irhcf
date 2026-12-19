@@ -57,6 +57,35 @@ function getRunnerConfig(env = process.env) {
   return { configured: true, endpoint: parsed.toString().replace(/\/$/, ""), token };
 }
 
+async function checkSandboxRunner({
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 4000
+} = {}) {
+  const config = getRunnerConfig(env);
+  if (!config.configured) return { configured: false, ready: false, reason: "Sandbox runner is not configured." };
+  if (typeof fetchImpl !== "function") return { configured: true, ready: false, reason: "Fetch is unavailable." };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(500, Math.min(10000, Number(timeoutMs) || 4000)));
+  if (typeof timer.unref === "function") timer.unref();
+  try {
+    const response = await fetchImpl(config.endpoint + "/health", {
+      method: "GET",
+      headers: { accept: "application/json" },
+      redirect: "error",
+      signal: controller.signal
+    });
+    if (!response?.ok) return { configured: true, ready: false, reason: "Sandbox health endpoint returned HTTP " + (response?.status || "unknown") + "." };
+    const payload = await response.json();
+    const ready = payload?.ok === true && payload?.runner === "irhcf-sandbox-runner";
+    return { configured: true, ready, reason: ready ? null : "Sandbox health response did not match the expected runner identity." };
+  } catch (error) {
+    return { configured: true, ready: false, reason: String(error?.message || error).slice(0, 300) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function runIsolatedCommand({
   files,
   command,
@@ -179,5 +208,6 @@ module.exports = {
   MAX_RESPONSE_BYTES,
   ALLOWED_COMMANDS,
   getRunnerConfig,
+  checkSandboxRunner,
   runIsolatedCommand
 };
