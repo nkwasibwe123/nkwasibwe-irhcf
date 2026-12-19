@@ -14,7 +14,7 @@ The backend implementation must expose a private service-to-service route, separ
 
 - `POST /internal/workflow-bridge/v1/tasks`
   - Auth: dedicated high-entropy shared secret in an Authorization bearer header, compared in constant time; reject when secret is unset.
-  - Body: `requestId`, `userId`, `task`, optional `sessionId`, bounded metadata.
+  - Body: `requestId`, `userId`, `task`, and optional `sessionId`. The bridge adds its own minimal metadata; callers cannot inject arbitrary task metadata.
   - Response: `taskId`, `status`, `created`.
   - Idempotency: durable unique constraint on (workflow provider, requestId). Duplicate requests return the original task ID, never create a second task.
 - `GET /internal/workflow-bridge/v1/tasks/:taskId?userId=...`
