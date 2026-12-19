@@ -74,7 +74,7 @@ function createWorkflowBridgeRouter({ pool, engine, tokenProvider = () => proces
 
   function authenticateWorkflow(req, res, next) {
     const expected = String(tokenProvider() || "");
-    if (!expected) {
+    if (!expected || Buffer.byteLength(expected, "utf8") < 32) {
       return res.status(503).json({
         success: false,
         code: "WORKFLOW_BRIDGE_DISABLED",
