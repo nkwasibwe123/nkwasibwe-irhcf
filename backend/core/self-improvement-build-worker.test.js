@@ -95,5 +95,7 @@ test("queued candidate tasks are reconciled without claiming they are verified",
   assert.equal(result.queued, 0);
   const reconciliation = calls.find(sql => sql.includes("UPDATE self_improvement_proposals AS proposal"));
   assert.match(reconciliation, /CANDIDATE_CREATED_UNVERIFIED/);
+  assert.match(reconciliation, /FROM task_artifacts AS artifact/);
+  assert.match(reconciliation, /artifact.verified = TRUE/);
   assert.match(reconciliation, /task.status IN \('COMPLETED','FAILED','CANCELLED'\)/);
 });
