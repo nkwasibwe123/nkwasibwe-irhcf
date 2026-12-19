@@ -1,44 +1,58 @@
-# IRHCF Project Execution Workflow (prototype)
+# IRHCF Project Execution Workflow
 
-This is an isolated, local-first Render Workflows SDK 1.x prototype.
+This isolated Render Workflows SDK 1.x service delegates project execution to the existing durable Nkwasibwe IRHCF Task Engine.
 
-## Current scope
+## Implemented source
 
-- Validates a project request and its numbered requirements.
-- Produces the canonical IRHCF lifecycle plan: Understand → Plan → Execute → Test → Repair → Verify → Deliver.
-- Explicitly identifies the existing Nkwasibwe IRHCF Task Engine as the execution owner.
-- Does **not** execute code, change production data, deploy services, merge pull requests, or call paid AI providers.
+- `prepare_project_run`: validates a request and returns the canonical Understand → Plan → Execute → Test → Repair → Verify → Deliver stages without executing work.
+- `execute_project_with_irhcf`: validates a request, submits it to the private bridge, and polls the durable Task Engine until it receives verified completion or a bounded terminal error.
+- `bridge_client.py`: uses HTTPS, a dedicated bearer secret, request ID idempotency, bounded polling, backoff, redirect refusal, and fail-closed verification.
+- `backend/routes/workflow-bridge.js`: private bridge endpoints, durable idempotency table, account-scoped task lookup, and a redacted verification projection.
+- Task Engine task creation accepts a caller-owned PostgreSQL transaction so the idempotency record and task insert commit or roll back together.
 
-The deliberate boundary matters: the repository already has a durable Task Engine. Until an authenticated, tested bridge exists, a second orchestrator must not pretend it executed the work or bypass the existing completion/evidence gates.
+## Required workflow inputs
 
-## Local checks
-
-Python 3.10+:
-
-```bash
-python -m pip install -r requirements.txt
-python -m unittest -v
-python -m py_compile main.py test_workflow.py
+```json
+{
+  "requestId": "stable-unique-request-id",
+  "userId": "authenticated-irhcf-user-id",
+  "description": "Build the requested project",
+  "requirements": [
+    {"id": "R1", "text": "First mandatory requirement"},
+    {"id": "R2", "text": "Second mandatory requirement"}
+  ]
+}
 ```
 
-For Render's local SDK task server, use Render CLI 2.12.0+:
+The caller must preserve the same `requestId` when retrying the same request. Reusing it with a different account is rejected; reusing it for the same account returns the original task ID.
 
-```bash
-render workflows dev -- python main.py
-render workflows tasks list --local
-```
+## Required environment configuration
 
-The CLI local server is optional for the pure validation tests. No Render API key is required for those tests.
+Configure these only after the backend code is reviewed and deployed to a test environment:
 
-## Next integration gate
+- Backend: `IRHCF_WORKFLOW_BRIDGE_TOKEN` — a dedicated random secret of at least 32 characters. It is not the JWT signing secret.
+- Workflow: `IRHCF_WORKFLOW_BRIDGE_URL` — the HTTPS base URL ending in `/internal/workflow-bridge`.
+- Workflow: `IRHCF_WORKFLOW_BRIDGE_TOKEN` — the exact same secret, stored as a secret and never as task input.
+- Optional workflow: `IRHCF_WORKFLOW_POLL_TIMEOUT_SECONDS` — bounded between 30 and 3600 seconds (default 900).
 
-Before connecting this workflow to the existing Task Engine:
+The bridge is disabled (503) if the backend secret is unset. Do not place secrets in source, request JSON, task metadata, logs, or GitHub commits.
 
-1. Define a private authenticated request contract and idempotency key.
-2. Ensure task creation returns the durable IRHCF task ID immediately.
-3. Poll/receive task lifecycle updates without duplicating execution.
-4. Pass final requirement coverage and evidence through the existing fail-closed completion verifier.
-5. Test retries, duplicate delivery, cancellation, timeout and worker restart.
-6. Keep production deployment disabled until all tests pass and cost is reviewed.
+## Verification rules
 
-Render Workflow deployment is intentionally not configured in this prototype.
+The workflow accepts completion only when the Task Engine status is exactly `COMPLETED`, its persisted verifier says `verified: true`, and the persisted requirement coverage also says `verified: true`. It never treats progress=100 or a non-empty result as proof of completion. Raw task results, prompts, agent step payloads, and credentials are not returned by the bridge.
+
+## Tests
+
+- Python bridge client tests use a local HTTP test server; they cover TLS URL validation, requirement preservation, authenticated submit/poll, and rejection of unverified completion.
+- Node bridge tests cover bearer authentication, request ID idempotency, cross-account request ID conflicts, account-scoped lookup, redacted result projection, and schema setup.
+- GitHub Actions runs Python SDK/contract checks plus Node syntax and bridge tests.
+
+## Not yet verified / not activated
+
+- This source has not been deployed to Render.
+- No bridge secret or workflow URL has been configured in Render.
+- No live end-to-end request has been sent to a deployed backend.
+- Worker restart, real PostgreSQL concurrency, and production integration tests still require a non-production database and service.
+- No paid Render Workflow compute has been started.
+
+Deployment remains disabled pending review, test-environment configuration, and explicit cost approval.
