@@ -3,6 +3,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const express = require("express");
+
+function fetchWithTimeout(url, options = {}) {
+  return fetch(url, { ...options, signal: AbortSignal.timeout(5000) });
+}
 const {
   createWorkflowBridgeRouter,
   ensureWorkflowBridgeSchema,
@@ -143,14 +147,14 @@ test("bridge creates one task for repeated requestId and prevents cross-account 
   };
   const body = { requestId: "req-unique-001", userId: "user-1", task: "Build a test project" };
 
-  const first = await fetch(harness.baseUrl + "/v1/tasks", {
+  const first = await fetchWithTimeout(harness.baseUrl + "/v1/tasks", {
     method: "POST", headers, body: JSON.stringify(body)
   });
   const firstBody = await first.json();
   assert.equal(first.status, 201);
   assert.equal(firstBody.created, true);
 
-  const duplicate = await fetch(harness.baseUrl + "/v1/tasks", {
+  const duplicate = await fetchWithTimeout(harness.baseUrl + "/v1/tasks", {
     method: "POST", headers, body: JSON.stringify({ ...body, task: "A changed retry payload" })
   });
   const duplicateBody = await duplicate.json();
@@ -159,7 +163,7 @@ test("bridge creates one task for repeated requestId and prevents cross-account 
   assert.equal(duplicateBody.taskId, firstBody.taskId);
   assert.equal(harness.createCount, 1);
 
-  const conflict = await fetch(harness.baseUrl + "/v1/tasks", {
+  const conflict = await fetchWithTimeout(harness.baseUrl + "/v1/tasks", {
     method: "POST", headers, body: JSON.stringify({ ...body, userId: "user-2" })
   });
   assert.equal(conflict.status, 409);
@@ -168,7 +172,7 @@ test("bridge creates one task for repeated requestId and prevents cross-account 
 test("bridge requires authentication and only exposes verified task summaries", async t => {
   const harness = createHarness();
   t.after(() => new Promise(resolve => harness.server.close(resolve)));
-  const unauthenticated = await fetch(harness.baseUrl + "/v1/tasks", {
+  const unauthenticated = await fetchWithTimeout(harness.baseUrl + "/v1/tasks", {
     method: "POST",
     headers: { "content-type": "application/json", connection: "close" },
     body: JSON.stringify({ requestId: "req-unique-002", userId: "user-1", task: "Do work" })
@@ -179,7 +183,7 @@ test("bridge requires authentication and only exposes verified task summaries", 
     "content-type": "application/json",
     authorization: "Bearer unit-test-bridge-secret-1234567890"
   };
-  const created = await fetch(harness.baseUrl + "/v1/tasks", {
+  const created = await fetchWithTimeout(harness.baseUrl + "/v1/tasks", {
     method: "POST", headers,
     body: JSON.stringify({ requestId: "req-unique-003", userId: "user-1", task: "Do work" })
   });
@@ -198,14 +202,14 @@ test("bridge requires authentication and only exposes verified task summaries", 
     }
   });
 
-  const status = await fetch(harness.baseUrl + "/v1/tasks/" + task.id + "?userId=user-1", { headers });
+  const status = await fetchWithTimeout(harness.baseUrl + "/v1/tasks/" + task.id + "?userId=user-1", { headers });
   const statusBody = await status.json();
   assert.equal(status.status, 200);
   assert.equal(statusBody.task.verification.verified, true);
   assert.equal(statusBody.task.verification.requirementCoverage.total, 2);
   assert.equal(JSON.stringify(statusBody).includes("must not be exposed"), false);
 
-  const otherUser = await fetch(harness.baseUrl + "/v1/tasks/" + task.id + "?userId=user-2", { headers });
+  const otherUser = await fetchWithTimeout(harness.baseUrl + "/v1/tasks/" + task.id + "?userId=user-2", { headers });
   assert.equal(otherUser.status, 404);
 });
 
