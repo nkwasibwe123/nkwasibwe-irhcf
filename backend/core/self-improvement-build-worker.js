@@ -49,6 +49,7 @@ class SelfImprovementBuildWorker {
     enabled = false,
     allowBillableProviderUsage = false,
     providerConfigured = false,
+    localProviderConfigured = false,
     sandboxConfigured = false,
     sandboxHealthCheck,
     pollIntervalMs = 60000,
@@ -62,6 +63,7 @@ class SelfImprovementBuildWorker {
     this.enabled = enabled === true;
     this.allowBillableProviderUsage = allowBillableProviderUsage === true;
     this.providerConfigured = providerConfigured === true;
+    this.localProviderConfigured = localProviderConfigured === true;
     this.sandboxConfigured = sandboxConfigured === true;
     this.sandboxHealthCheck = sandboxHealthCheck;
     this.pollIntervalMs = Math.max(15000, Number(pollIntervalMs) || 60000);
@@ -75,16 +77,17 @@ class SelfImprovementBuildWorker {
   }
 
   get isAuthorized() {
-    return this.enabled && this.allowBillableProviderUsage &&
-      this.providerConfigured && this.sandboxConfigured &&
+    return this.enabled && this.providerConfigured &&
+      (this.localProviderConfigured || this.allowBillableProviderUsage) &&
+      this.sandboxConfigured &&
       typeof this.lifecycleRuntime?.start === "function" &&
       typeof this.sandboxHealthCheck === "function";
   }
 
   get disabledReason() {
     if (!this.enabled) return "IRHCF_AUTONOMOUS_BUILD_ENABLED is not true";
-    if (!this.allowBillableProviderUsage) return "Explicit billable-provider usage approval is not configured";
-    if (!this.providerConfigured) return "OpenAI provider is not configured for the lifecycle adapters";
+    if (!this.providerConfigured) return "No local or OpenAI model provider is configured";
+    if (!this.localProviderConfigured && !this.allowBillableProviderUsage) return "Explicit billable-provider usage approval is not configured";
     if (!this.sandboxConfigured) return "Isolated sandbox runner is not configured";
     if (typeof this.lifecycleRuntime?.start !== "function") return "Capability lifecycle runtime is unavailable";
     if (typeof this.sandboxHealthCheck !== "function") return "Sandbox readiness probe is unavailable";
@@ -255,6 +258,7 @@ class SelfImprovementBuildWorker {
       authorized: this.isAuthorized,
       disabledReason: this.disabledReason,
       providerConfigured: this.providerConfigured,
+      localProviderConfigured: this.localProviderConfigured,
       sandboxConfigured: this.sandboxConfigured,
       pollIntervalMs: this.pollIntervalMs,
       active: this.active,
