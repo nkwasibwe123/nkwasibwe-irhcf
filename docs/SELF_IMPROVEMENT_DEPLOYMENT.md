@@ -29,7 +29,7 @@ For free, self-hosted discovery, configure `SEARXNG_BASE_URL` and set `IRHCF_CAP
 
 ## Isolated runner requirements
 
-The current PR contains a backend client adapter (`backend/capabilities/sandbox-runner.js`), not a deployable sandbox-runner server. The Render workspace audit also found no separate runner service. The adapter cannot execute code by itself. A runner implementation and hosting boundary must be built and verified before autonomous candidate building can be enabled. The runner is a security boundary because it executes generated, untrusted code. Do not deploy it as an ordinary Node web service unless its host can provide a real container runtime and the required isolation controls.
+The PR contains both a backend client adapter (`backend/capabilities/sandbox-runner.js`) and an HTTP runner implementation (`sandbox-runner/server.js`) with a Dockerfile. However, the Render workspace audit found no deployed runner service. The Dockerfile installs a Docker CLI but does not provision or prove access to a Docker daemon; the runner therefore cannot be considered operational from its source code alone. The job image (`IRHCF_SANDBOX_IMAGE`) must also be built and available to the daemon. Before deployment, prove that the selected host provides a supported, isolated container runtime and that the runner can execute and forcibly clean up a real test job. Do not expose a privileged Docker socket to untrusted code or assume an ordinary Render web service provides Docker-in-Docker.
 
 The runner must:
 - run each job in a fresh, disposable container or microVM;
@@ -41,7 +41,7 @@ The runner must:
 - kill the actual job container on timeout and clean temporary files;
 - expose only the authenticated execution API and a minimal health endpoint.
 
-A normal hosted web service does not automatically provide a Docker daemon or privileged container support. The existing adapter does not provision Docker or a microVM. Verify the chosen host's capabilities before deploying a runner; do not weaken isolation to make deployment succeed.
+A normal hosted web service does not automatically provide a Docker daemon or privileged container support. The runner server invokes `docker run`, `docker ps`, and `docker kill` on the host. Installing the Docker CLI is not equivalent to providing a daemon. The workspace currently has no deployed runner service, no verified Docker daemon, and no recorded job-image build. Verify all three before enabling candidate execution; do not weaken isolation to make deployment succeed.
 
 ## Activation sequence
 
@@ -68,4 +68,4 @@ A normal hosted web service does not automatically provide a Docker daemon or pr
 
 Record the deployed commit, deployment ID, environment, runner identity/health result, local model identity, proposal ID, lifecycle ID, sandbox execution result, test output, security/regression results, and timestamp. A green CI run or a configured environment variable alone is not sufficient evidence.
 
-**Status:** readiness runbook only. The backend adapter exists, but a deployable runner service, its isolated execution environment, and the local-model endpoint are not yet present in the audited production workspace. No production activation or deployment is performed by this document.
+**Status:** readiness runbook only. The backend adapter and runner HTTP source exist in the feature branch, but there is no deployed runner service, no verified Docker daemon/job image, and no configured local-model endpoint in the audited production workspace. No production activation or deployment is performed by this document.
