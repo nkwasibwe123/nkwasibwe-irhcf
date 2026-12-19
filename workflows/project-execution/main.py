@@ -93,7 +93,7 @@ async def execute_project_with_irhcf(ctx: FlowContext, request: dict[str, Any]) 
 
     poll_timeout = max(
         30,
-        min(int(os.getenv("IRHCF_WORKFLOW_POLL_TIMEOUT_SECONDS", "900")), 1800),
+        min(int(os.getenv("IRHCF_WORKFLOW_POLL_TIMEOUT_SECONDS", "900")), 1200),
     )
     max_polls = max(1, math.ceil(poll_timeout / 10))
 
