@@ -8,12 +8,12 @@ const MAX_RESULTS = 50;
 const DEFAULT_PROVIDER_TIMEOUT_MS = 12000;
 
 function normalizeText(value, limit = MAX_TEXT_LENGTH) {
-  return String(value ?? "").replace(/\\s+/g, " ").trim().slice(0, limit);
+  return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
 }
 function tokenize(value) {
   return normalizeText(value).toLowerCase().normalize("NFKD")
-    .replace(/[\\u0300-\\u036f]/g, "")
-    .match(/[\\p{L}\\p{N}]+/gu) || [];
+    .replace(/[\u0300-\\u036f]/g, "")
+    .match(/[\p{L}\p{N}]+/gu) || [];
 }
 function normalizeUrl(value) {
   try {
