@@ -53,6 +53,7 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
+const { verifyRequirementCoverage } = require("./core/requirement-completion-verifier");
 const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
 const { createCapabilityLifecycleRuntime } = require("./capabilities/capability-lifecycle-runtime");
 const { createCapabilityLifecycleAdapters } = require("./capabilities/lifecycle-ai-adapters");
@@ -32433,6 +32434,7 @@ const persistentTaskEngine =
               "The exact original user message is preserved in durable task metadata. Treat every checklist entry below as mandatory unless it is unsafe, impossible, or requires authorization.",
               "Do not summarize away, silently skip, or replace any requested detail. Work through the complete list; include essential supporting work needed to make the requested result usable.",
               "For each requirement, record IMPLEMENTED with concrete evidence, or BLOCKED with a specific reason and the smallest next action. Never mark a requirement complete merely because you mentioned it.",
+              "Return a top-level JSON field named requirementCoverage: an array with exactly one object per requirement, each containing id, status (IMPLEMENTED or BLOCKED), and evidence (a concrete test, file, API result, or other verifiable artifact).",
               "Requirement checklist:",
               ...requirementManifest.requirements.map(item => `[${item.id}] PENDING — ${item.sourceSegment}`),
               "The exact user message is retained separately; this checklist is a navigational aid, not a substitute for it.",
@@ -32586,12 +32588,16 @@ const persistentTaskEngine =
       }) => {
 
         const usable = isUsableTaskResult(result);
+        const taskRecord = arguments[0]?.task;
+        const manifest = taskRecord?.metadata?.userRequirementManifest || null;
+        const coverage = verifyRequirementCoverage(manifest, result);
 
         return {
-          verified: usable,
-          reason: usable
-            ? "Agent returned non-empty output and passed its response-quality verification."
-            : "Agent output is empty, explicitly failed, or failed response-quality verification."
+          verified: usable && coverage.verified,
+          reason: !usable
+            ? "Agent output is empty, explicitly failed, or failed response-quality verification."
+            : coverage.reason,
+          requirementCoverage: coverage
         };
 
       }
