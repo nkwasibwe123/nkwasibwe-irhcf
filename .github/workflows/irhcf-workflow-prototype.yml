@@ -5,12 +5,20 @@ on:
     paths:
       - "workflows/project-execution/**"
       - "workflows/project-execution/INTEGRATION_CONTRACT.md"
+      - "backend/core/task-engine.js"
+      - "backend/routes/workflow-bridge.js"
+      - "backend/routes/workflow-bridge.test.js"
+      - "backend/server.js"
       - ".github/workflows/irhcf-workflow-prototype.yml"
   push:
     branches:
       - feat/irhcf-render-workflow-prototype
     paths:
       - "workflows/project-execution/**"
+      - "backend/core/task-engine.js"
+      - "backend/routes/workflow-bridge.js"
+      - "backend/routes/workflow-bridge.test.js"
+      - "backend/server.js"
       - ".github/workflows/irhcf-workflow-prototype.yml"
 
 permissions:
@@ -32,3 +40,20 @@ jobs:
       - name: Run contract tests
         working-directory: workflows/project-execution
         run: python -m unittest -v
+
+  backend-bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install bridge test dependency
+        run: npm install --prefix backend --no-save --ignore-scripts --package-lock=false express@4
+      - name: Syntax check backend bridge
+        run: |
+          node --check backend/core/task-engine.js
+          node --check backend/routes/workflow-bridge.js
+          node --check backend/server.js
+      - name: Run workflow bridge tests
+        run: node --test backend/routes/workflow-bridge.test.js
