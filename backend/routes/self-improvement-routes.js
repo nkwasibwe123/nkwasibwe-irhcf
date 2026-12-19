@@ -4,7 +4,7 @@ const { buildImprovementProposal, evaluatePromotion, buildFailureImprovementProp
 const { listCapabilities } = require("../core/capability-engine");
 const { buildCapabilityAudit } = require("../core/capability-audit");
 
-function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, selfImprovementWorker } = {}) {
+function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, selfImprovementWorker, selfImprovementBuildWorker } = {}) {
   if (!pool?.query || typeof authenticateToken !== "function" || !taskEngine?.getRuntimeState) throw new Error("Self-improvement routes require pool, authentication and task engine.");
   const router = express.Router();
 
@@ -22,6 +22,7 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
           enabled:true,mode:"guarded_failure_analysis_and_proposals",
           automaticFailureScanning:Boolean(selfImprovementWorker?.running),automaticProductionCodeChanges:false,
           automaticProductionDeployment:false,requiresReviewedPatchAndPassingCI:true,worker:selfImprovementWorker?.getRuntimeState?.() || {running:false},
+          candidateBuild:selfImprovementBuildWorker?.getRuntimeState?.() || {running:false,enabled:false,authorized:false},
           proposalCounts:Object.fromEntries(proposals.rows.map(r=>[r.status,r.count]))
         }
       });
@@ -34,7 +35,7 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
   router.get("/proposals", authenticateToken, async (req,res) => {
     try {
       const limit=Math.min(100,Math.max(1,Math.trunc(Number(req.query.limit)||30)));
-      const r=await pool.query("SELECT id,fingerprint,target,reason,changes,evidence,status,baseline,candidate,evaluation,created_at,updated_at FROM self_improvement_proposals WHERE user_id=$1 ORDER BY updated_at DESC LIMIT $2",[req.user.id,limit]);
+      const r=await pool.query("SELECT id,fingerprint,target,reason,changes,evidence,status,baseline,candidate,evaluation,build_status,build_task_id,build_requested_at,build_error,created_at,updated_at FROM self_improvement_proposals WHERE user_id=$1 ORDER BY updated_at DESC LIMIT $2",[req.user.id,limit]);
       return res.json({success:true,proposals:r.rows});
     } catch(error) {
       console.error("[SELF_IMPROVEMENT] List failed:",String(error?.message||error).slice(0,300));
