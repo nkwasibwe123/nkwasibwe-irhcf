@@ -55,6 +55,15 @@ function createPostgresLifecycleStore(pool) {
       if (!result.rows?.[0]) throw new Error("Lifecycle record does not exist; update refused.");
       return record;
     },
+    async findBySourceProposalId(sourceProposalId) {
+      await ensureSchema();
+      if (!sourceProposalId) return null;
+      const result = await pool.query(
+        "SELECT record FROM capability_lifecycle_runs WHERE record->>'sourceProposalId'=$1 ORDER BY created_at DESC LIMIT 1",
+        [String(sourceProposalId).slice(0, 120)]
+      );
+      return result.rows?.[0]?.record || null;
+    },
     async get(id) {
       await ensureSchema();
       const result = await pool.query(
