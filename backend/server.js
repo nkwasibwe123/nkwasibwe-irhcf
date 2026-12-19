@@ -54,6 +54,9 @@ const { createSelfImprovementRouter } = require("./routes/self-improvement-route
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
 const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
+const { createCapabilityLifecycleRuntime } = require("./capabilities/capability-lifecycle-runtime");
+const { createCapabilityLifecycleAdapters } = require("./capabilities/lifecycle-ai-adapters");
+const { runIsolatedCommand, getRunnerConfig } = require("./capabilities/sandbox-runner");
 const { WorkerSupervisor } = require("./core/worker-supervisor");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
@@ -32550,11 +32553,31 @@ const autonomousBuildEnabled =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ENABLED || "").toLowerCase() === "true";
 const autonomousBuildUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE || "").toLowerCase() === "true";
+const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
+  search: searchIRHCF,
+  generateText: (messages, options = {}) => callOpenAIWithTimeout(messages, {
+    temperature: typeof options.temperature === "number" ? options.temperature : 0.1,
+    maxTokens: options.maxTokens || 3500
+  }),
+  runner: runIsolatedCommand
+});
+const selfImprovementLifecycleRuntime = createCapabilityLifecycleRuntime({
+  pool,
+  adapters: selfImprovementLifecycleAdapters
+});
+let autonomousSandboxConfigured = false;
+try {
+  autonomousSandboxConfigured = getRunnerConfig().configured;
+} catch (error) {
+  console.warn("[SELF_IMPROVEMENT_BUILD] Sandbox runner configuration is invalid:", String(error?.message || error).slice(0, 300));
+}
 const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
   pool,
+  lifecycleRuntime: selfImprovementLifecycleRuntime,
   enabled: autonomousBuildEnabled,
   allowBillableProviderUsage: autonomousBuildUsageApproved,
-  providerConfigured: Boolean(OPENAI_API_KEY || GEMINI_API_KEY || GROQ_API_KEY),
+  providerConfigured: Boolean(OPENAI_API_KEY),
+  sandboxConfigured: autonomousSandboxConfigured,
   pollIntervalMs: Number(process.env.IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS) || 60000,
   logger: console
 });
