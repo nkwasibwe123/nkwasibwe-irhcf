@@ -13,6 +13,7 @@ function buildCandidateTask(proposal) {
     "Produce reusable candidate source files and focused automated tests as task artifacts.",
     "Run tests and security checks only in an approved isolated sandbox. If no sandbox or required tool is available, report BLOCKED; do not claim verification.",
     "Do not modify production files, register/enable capabilities, change credentials, spend additional funds, publish, merge, or deploy.",
+    "Do not promote the candidate or change production until explicit human approval is recorded.",
     "Return evidence: files created, exact test commands/results, security findings, dependency/license review, and remaining risks.",
     "",
     "PROPOSAL:",
