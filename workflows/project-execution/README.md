@@ -5,7 +5,7 @@ This isolated Render Workflows SDK 1.x service delegates project execution to th
 ## Implemented source
 
 - `prepare_project_run`: validates a request and returns the canonical Understand → Plan → Execute → Test → Repair → Verify → Deliver stages without executing work.
-- `execute_project_with_irhcf`: validates a request, submits it to the private bridge, and polls the durable Task Engine until it receives verified completion or a bounded terminal error.
+- `execute_project_with_irhcf`: a Render Flow that validates a request, submits it once, and polls the durable Task Engine through short persisted steps. It uses Render Flow suspension between polls rather than holding an active task process while waiting.
 - `bridge_client.py`: uses HTTPS, a dedicated bearer secret, request ID idempotency, bounded polling, backoff, redirect refusal, and fail-closed verification.
 - `backend/routes/workflow-bridge.js`: private bridge endpoints, durable idempotency table, account-scoped task lookup, and a redacted verification projection.
 - Task Engine task creation accepts a caller-owned PostgreSQL transaction so the idempotency record and task insert commit or roll back together.
@@ -43,7 +43,7 @@ The workflow accepts completion only when the Task Engine status is exactly `COM
 
 ## Tests
 
-- Python bridge client tests use a local HTTP test server; they cover TLS URL validation, requirement preservation, authenticated submit/poll, and rejection of unverified completion.
+- Python bridge client tests use a local HTTP test server; they cover TLS URL validation, requirement preservation, authenticated submit/poll, and rejection of unverified completion. The deployed Flow uses short persisted steps plus `ctx.sleep` suspension between polls to avoid idle active compute.
 - Node bridge tests cover bearer authentication, request ID idempotency, cross-account request ID conflicts, account-scoped lookup, redacted result projection, and schema setup.
 - GitHub Actions runs Python SDK/contract checks plus Node syntax and bridge tests.
 
