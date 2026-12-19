@@ -232,7 +232,7 @@ Failure proposals can be converted into durable candidate-generation tasks, but 
 Required deployment configuration:
 - `IRHCF_AUTONOMOUS_BUILD_ENABLED=true`
 - `IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE=true` (explicit operator approval for model-provider usage)
-- An OpenAI provider credential and the isolated sandbox runner (`IRHCF_SANDBOX_RUNNER_URL` plus `IRHCF_SANDBOX_RUNNER_TOKEN`) must be configured.
+- Either a self-hosted OpenAI-compatible local model (`IRHCF_LOCAL_LLM_BASE_URL` plus `IRHCF_LOCAL_LLM_MODEL`) or an OpenAI credential with explicit billable-provider approval must be available, together with the isolated sandbox runner (`IRHCF_SANDBOX_RUNNER_URL` plus `IRHCF_SANDBOX_RUNNER_TOKEN`). When the local model is configured, it is preferred and does not require the billable-provider approval flag.
 
 Optional:
 - `IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS` (default 60000; minimum 15000)
@@ -240,3 +240,8 @@ Optional:
 When any required condition is absent, the worker remains disabled and reports the exact reason. Before it claims a proposal or invokes a model, it probes the sandbox health endpoint and skips the cycle if the expected runner identity is not healthy. When enabled, it claims at most one eligible proposal per tick using PostgreSQL row locking and starts the existing durable capability lifecycle (research, design, implementation, isolated tests, security review, regression, bounded repair and release-candidate preparation). The lifecycle record carries the source proposal ID so a worker restart can find and reconcile an already-created run instead of starting a duplicate. The worker marks a proposal ready only when the lifecycle has persisted an unpublished candidate; a candidate is never treated as production-ready. Missing sandbox or required adapters block the run. It cannot change production, register capabilities, promote, merge, or deploy. Human review and existing lifecycle gates remain mandatory.
 
 The task engine is also registered with the in-process worker supervisor. This only recovers a stopped worker while the Node process itself remains alive; it is not host-level high availability.
+
+
+### Local model option
+
+The lifecycle adapter supports an OpenAI-compatible self-hosted model endpoint. Configure `IRHCF_LOCAL_LLM_BASE_URL` and `IRHCF_LOCAL_LLM_MODEL`; `IRHCF_LOCAL_LLM_API_KEY` is optional for protected local gateways. HTTPS is required for remote endpoints; plain HTTP is allowed only for loopback/private IPv4 networks. When configured, the local model is preferred over OpenAI for lifecycle generation and security review, so the candidate worker can run without external model API charges. The local inference host still consumes its own compute, power, bandwidth and storage. A reachable endpoint and healthy isolated sandbox are both required.
