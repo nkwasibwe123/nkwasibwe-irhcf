@@ -46,7 +46,7 @@ The workflow accepts completion only when the Task Engine status is exactly `COM
 ## Tests
 
 - Python bridge client tests use a local HTTP test server; they cover TLS URL validation, requirement preservation, authenticated submit/poll, and rejection of unverified completion. The deployed Flow uses short persisted steps plus `ctx.sleep` suspension between polls to avoid idle active compute.
-- Node bridge tests cover bearer authentication, request ID idempotency, cross-account request ID conflicts, account-scoped lookup, redacted result projection, and schema setup.
+- Node tests cover caller-owned transaction use, bearer authentication, request ID idempotency, cross-account request ID conflicts, account-scoped lookup, redacted result projection, and schema setup.
 - GitHub Actions runs Python SDK/contract checks plus Node syntax and bridge tests.
 
 ## Not yet verified / not activated
