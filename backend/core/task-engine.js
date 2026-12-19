@@ -218,7 +218,11 @@ class TaskEngine {
     const taskMetadata = safeJson({
       ...metadata,
       originalUserRequest: cleanTask,
-      userRequirementManifest: requirementManifest
+      userRequirementManifest: requirementManifest,
+      // The chat endpoint and direct task API share the same planner. A caller
+      // may provide a registry-enriched plan; otherwise never skip preflight.
+      requestCapabilityPlan: metadata?.requestCapabilityPlan ||
+        buildRequestCapabilityPlan({ task: cleanTask })
     });
 
     const attemptsLimit = Math.min(
