@@ -6,11 +6,17 @@ executor until a tested, authenticated bridge is implemented.
 """
 from __future__ import annotations
 
+import math
+import os
 from typing import Any
 
-from render import TaskContext, Workflows
+from render import FlowContext, TaskContext, Workflows
 
-from bridge_client import execute_irhcf_task
+from bridge_client import (
+    build_task_text,
+    fetch_task_status_from_environment,
+    submit_task_from_environment,
+)
 
 app = Workflows()
 
@@ -63,21 +69,73 @@ def validate_request(request: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@app.task
-def execute_project_with_irhcf(_ctx: TaskContext, request: dict[str, Any]) -> dict[str, Any]:
-    """Submit to IRHCF Task Engine and wait for persisted verification."""
+@app.flow(timeout_seconds=3600)
+async def execute_project_with_irhcf(ctx: FlowContext, request: dict[str, Any]) -> dict[str, Any]:
+    """Submit once, then suspend between short, replay-safe status checks."""
     clean = validate_request(request)
     user_id = request.get("userId")
     if not isinstance(user_id, str) or not user_id.strip():
         raise ValueError("userId is required for account-scoped Task Engine execution")
-    clean["userId"] = user_id.strip()
     session_id = request.get("sessionId")
-    if session_id is not None:
-        if not isinstance(session_id, str):
-            raise ValueError("sessionId must be a string when supplied")
-        clean["sessionId"] = session_id.strip()
-    return execute_irhcf_task(clean)
+    if session_id is not None and not isinstance(session_id, str):
+        raise ValueError("sessionId must be a string when supplied")
 
+    task_text = build_task_text(clean)
+    submitted = await ctx.step(
+        "submit_irhcf_task",
+        submit_task_from_environment,
+        clean["requestId"],
+        user_id.strip(),
+        task_text,
+        session_id.strip() if session_id else None,
+    )
+    task_id = int(submitted["taskId"])
+
+    poll_timeout = max(
+        30,
+        min(int(os.getenv("IRHCF_WORKFLOW_POLL_TIMEOUT_SECONDS", "900")), 1800),
+    )
+    max_polls = max(1, math.ceil(poll_timeout / 10))
+
+    for poll_index in range(max_polls):
+        task = await ctx.step(
+            f"poll_irhcf_task_{poll_index:04d}",
+            fetch_task_status_from_environment,
+            task_id,
+            user_id.strip(),
+        )
+        state = str(task.get("status") or "").upper()
+        verification = task.get("verification") or {}
+
+        if state == "COMPLETED":
+            coverage = verification.get("requirementCoverage") or {}
+            if verification.get("verified") is not True or coverage.get("verified") is not True:
+                raise RuntimeError(
+                    "Task Engine reported COMPLETED without complete persisted verification evidence."
+                )
+            return {
+                "success": True,
+                "taskId": task_id,
+                "status": state,
+                "progress": 100,
+                "progressMessage": task.get("progressMessage"),
+                "verification": verification,
+            }
+
+        if state in {"FAILED", "CANCELLED"}:
+            raise RuntimeError(f"IRHCF task ended in terminal state {state}.")
+        if state not in {
+            "PLANNED", "RUNNING", "PAUSED", "WAITING_FOR_TOOL",
+            "WAITING_FOR_USER", "REPAIRING", "VERIFYING",
+        }:
+            raise RuntimeError("IRHCF Task Engine returned an unknown lifecycle state.")
+
+        if poll_index + 1 < max_polls:
+            await ctx.sleep("10s")
+
+    raise TimeoutError(
+        f"IRHCF task {task_id} is still running or waiting; retry with the same requestId to resume safely."
+    )
 
 @app.task
 def prepare_project_run(_ctx: TaskContext, request: dict[str, Any]) -> dict[str, Any]:
