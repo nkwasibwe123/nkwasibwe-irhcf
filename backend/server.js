@@ -32584,12 +32584,12 @@ const persistentTaskEngine =
 
     verifier:
       async ({
+        task,
         result
       }) => {
 
         const usable = isUsableTaskResult(result);
-        const taskRecord = arguments[0]?.task;
-        const manifest = taskRecord?.metadata?.userRequirementManifest || null;
+        const manifest = task?.metadata?.userRequirementManifest || null;
         const coverage = verifyRequirementCoverage(manifest, result);
 
         return {
