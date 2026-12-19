@@ -55,7 +55,7 @@ function buildRequestCapabilityPlan({ task, registry = [] } = {}) {
       registered: Boolean(persisted),
       enabled: persisted ? persisted.enabled !== false : false,
       state: present && declared ? "REUSE_CANDIDATE" :
-        present || declared ? "VERIFY_OR_COMPOSE" : "MISSING_BUILD_REQUIRED"
+        persisted || declared ? "VERIFY_OR_COMPOSE" : "MISSING_BUILD_REQUIRED"
     };
   });
   const missing = capabilities.filter(item => item.state === "MISSING_BUILD_REQUIRED");
