@@ -10,6 +10,8 @@ from typing import Any
 
 from render import TaskContext, Workflows
 
+from bridge_client import execute_irhcf_task
+
 app = Workflows()
 
 STAGES = (
@@ -59,6 +61,22 @@ def validate_request(request: dict[str, Any]) -> dict[str, Any]:
         "description": description.strip(),
         "requirements": normalized,
     }
+
+
+@app.task
+def execute_project_with_irhcf(_ctx: TaskContext, request: dict[str, Any]) -> dict[str, Any]:
+    """Submit to IRHCF Task Engine and wait for persisted verification."""
+    clean = validate_request(request)
+    user_id = request.get("userId")
+    if not isinstance(user_id, str) or not user_id.strip():
+        raise ValueError("userId is required for account-scoped Task Engine execution")
+    clean["userId"] = user_id.strip()
+    session_id = request.get("sessionId")
+    if session_id is not None:
+        if not isinstance(session_id, str):
+            raise ValueError("sessionId must be a string when supplied")
+        clean["sessionId"] = session_id.strip()
+    return execute_irhcf_task(clean)
 
 
 @app.task
