@@ -102,6 +102,20 @@ Normalize inputs to documented scales; security, privacy, data-loss and accessib
 
 The engine may autonomously research, diagnose, draft patches, run sandbox tests and prepare pull requests within configured limits. It must not silently merge code, change production secrets, deploy, spend money, publish content, delete user data, alter payment flows or perform irreversible external actions. Those require explicit authorization and auditable approval.
 
+
+### Request-time capability expansion
+
+Every authenticated task submission runs a bounded, deterministic preflight before the task is queued. It identifies generic execution needs and known specialized product modules, compares them with the built-in contract and persisted registry, and stores a versioned `requestCapabilityPlan` in task metadata.
+
+The plan selects one of three routes:
+- `REUSE_EXISTING_MODULES`: route through enabled, declared capabilities.
+- `VERIFY_AND_COMPOSE_EXISTING_MODULES`: check disabled or not-yet-verified capabilities and compose existing modules where safe.
+- `BUILD_MISSING_MODULE_IN_ISOLATED_WORKSPACE`: ask the existing master-agent workflow for a reusable candidate and focused tests, rather than failing the user's task at the first missing capability.
+
+The master agent receives the plan and reports a visible capability-expansion progress checkpoint. Candidate output must reuse existing code, include tests, and use an approved sandbox runner when configured. If no sandbox is configured, generated code must not be executed and must be marked not sandbox-verified. Production registration, enabling, external actions, credentials, publication, and deployment remain approval-gated.
+
+The preflight is lightweight and heuristic, not a guarantee of perfect intent understanding. A future semantic classifier can improve recall, but must be measured against real user requests and must never block ordinary task submission when the registry query is unavailable. This request-time path creates an implementation candidate; it does not claim automatic installation into production.
+
 ## 6. Evaluation: prove improvement
 
 Use a portfolio, not one coding score:
