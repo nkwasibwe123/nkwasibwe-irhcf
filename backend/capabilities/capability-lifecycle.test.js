@@ -101,3 +101,12 @@ test("persists each stage transition", async () => {
   assert.ok(final.updatedAt);
   assert.ok(STAGES.includes("verify_deployment"));
 });
+
+test("records the source proposal identity for restart-safe reconciliation", async () => {
+  const env = setup();
+  const result = await runCapabilityLifecycle({
+    request: { ...request, sourceProposalId: "proposal-source-42" },
+    ...env
+  });
+  assert.equal(result.sourceProposalId, "proposal-source-42");
+});
