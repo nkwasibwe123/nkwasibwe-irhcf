@@ -35,7 +35,7 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
   router.get("/proposals", authenticateToken, async (req,res) => {
     try {
       const limit=Math.min(100,Math.max(1,Math.trunc(Number(req.query.limit)||30)));
-      const r=await pool.query("SELECT id,fingerprint,target,reason,changes,evidence,status,baseline,candidate,evaluation,build_status,build_task_id,build_requested_at,build_error,created_at,updated_at FROM self_improvement_proposals WHERE user_id=$1 ORDER BY updated_at DESC LIMIT $2",[req.user.id,limit]);
+      const r=await pool.query("SELECT id,fingerprint,target,reason,changes,evidence,status,baseline,candidate,evaluation,build_status,build_task_id,build_lifecycle_id,build_requested_at,build_error,created_at,updated_at FROM self_improvement_proposals WHERE user_id=$1 ORDER BY updated_at DESC LIMIT $2",[req.user.id,limit]);
       return res.json({success:true,proposals:r.rows});
     } catch(error) {
       console.error("[SELF_IMPROVEMENT] List failed:",String(error?.message||error).slice(0,300));
