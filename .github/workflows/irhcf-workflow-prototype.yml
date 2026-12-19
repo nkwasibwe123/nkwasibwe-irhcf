@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "workflows/project-execution/**"
+      - "workflows/project-execution/INTEGRATION_CONTRACT.md"
       - ".github/workflows/irhcf-workflow-prototype.yml"
   push:
     branches:
