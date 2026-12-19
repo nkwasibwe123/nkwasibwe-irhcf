@@ -223,3 +223,20 @@ IRHCF should operate as a continuously improving service, not as a process that 
 ### Operational truth
 
 The current supervisor is an in-process recovery mechanism for three background workers. It is not yet a multi-region failover system, cannot recover a failed host or unavailable database by itself, and does not guarantee zero downtime. External monitoring, backups, a second failure domain and deployment-level restart policies remain required before claiming high availability.
+
+
+## Guarded autonomous candidate-build queue
+
+Failure proposals can be converted into durable candidate-generation tasks, but this feature is deliberately opt-in because task execution can call a billable external model provider.
+
+Required deployment configuration:
+- `IRHCF_AUTONOMOUS_BUILD_ENABLED=true`
+- `IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE=true` (explicit operator approval for model-provider usage)
+- At least one supported provider credential must be configured.
+
+Optional:
+- `IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS` (default 60000; minimum 15000)
+
+When any required condition is absent, the worker remains disabled and reports the exact reason. When enabled, it claims at most one eligible proposal per tick using PostgreSQL row locking, creates a durable candidate task, and links the task to the proposal in the same transaction. Repeated scans cannot enqueue the same proposal twice. Candidate tasks are instructed to create reviewable source/test artifacts, use an approved isolated sandbox, and stop as blocked if verification tools are absent. They cannot change production, register capabilities, promote, merge, or deploy. Human review and existing lifecycle gates remain mandatory.
+
+The task engine is also registered with the in-process worker supervisor. This only recovers a stopped worker while the Node process itself remains alive; it is not host-level high availability.
