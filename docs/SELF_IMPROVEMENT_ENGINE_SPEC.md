@@ -245,3 +245,10 @@ The task engine is also registered with the in-process worker supervisor. This o
 ### Local model option
 
 The lifecycle adapter supports an OpenAI-compatible self-hosted model endpoint. Configure `IRHCF_LOCAL_LLM_BASE_URL` and `IRHCF_LOCAL_LLM_MODEL`; `IRHCF_LOCAL_LLM_API_KEY` is optional for protected local gateways. HTTPS is required for remote endpoints; plain HTTP is allowed only for loopback/private IPv4 networks. When configured, the local model is preferred over OpenAI for lifecycle generation and security review, so the candidate worker can run without external model API charges. The local inference host still consumes its own compute, power, bandwidth and storage. A reachable endpoint and healthy isolated sandbox are both required.
+
+
+## Independent external watchdog
+
+`.github/workflows/irhcf-watchdog.yml` adds a GitHub Actions health probe every 15 minutes and supports manual runs. It checks the deployed `/api/health` endpoint, allows up to 65 seconds for a sleeping service to wake, and opens or updates a GitHub incident issue when the endpoint is unhealthy. Set the repository variable `IRHCF_HEALTH_URL` if the deployed health URL differs from the default.
+
+The watchdog runs in GitHub Actions, outside the Render service's process. It can detect and report an outage while the Render process is unavailable, but it does not restart Render or alter production. Automatic restart would require a separately authorized Render API credential and a carefully scoped recovery policy. The scheduled watchdog becomes active only after this workflow is merged into the repository's default branch.
