@@ -32425,6 +32425,20 @@ const persistentTaskEngine =
             ].join("\n")
           : "";
 
+        const requirementManifest = metadata?.userRequirementManifest || null;
+        const requirementInstruction = requirementManifest?.requirements?.length
+          ? [
+              "",
+              "NON-OMISSION REQUIREMENT CONTRACT:",
+              "The exact original user message is preserved in durable task metadata. Treat every checklist entry below as mandatory unless it is unsafe, impossible, or requires authorization.",
+              "Do not summarize away, silently skip, or replace any requested detail. Work through the complete list; include essential supporting work needed to make the requested result usable.",
+              "For each requirement, record IMPLEMENTED with concrete evidence, or BLOCKED with a specific reason and the smallest next action. Never mark a requirement complete merely because you mentioned it.",
+              "Requirement checklist:",
+              ...requirementManifest.requirements.map(item => `[${item.id}] PENDING — ${item.sourceSegment}`),
+              "The exact user message is retained separately; this checklist is a navigational aid, not a substitute for it.",
+              "Final response must state implemented, blocked, and unverified requirements separately."
+            ].join("\n")
+          : "";
         const missingCapabilities = Array.isArray(capabilityPlan?.missingCapabilities)
           ? capabilityPlan.missingCapabilities
           : [];
@@ -32465,7 +32479,7 @@ const persistentTaskEngine =
                 "MASTER AGENT INSTRUCTION:",
                 "Use the specialist briefs as internal working evidence. Resolve conflicts, verify important claims, and produce the final task result. Do not claim that specialist recommendations are external actions already performed."
               ].join("\n")
-            : executionTask) + capabilityExpansionInstruction + artifactInstruction;
+            : executionTask) + requirementInstruction + capabilityExpansionInstruction + artifactInstruction;
 
         let result;
         let providerExecutionFailure = null;
