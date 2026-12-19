@@ -53,6 +53,7 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
+const { WorkerSupervisor } = require("./core/worker-supervisor");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
 
@@ -32594,6 +32595,16 @@ const scheduleWorker =
     taskEngine: persistentTaskEngine
   });
 
+const workerSupervisor = new WorkerSupervisor({
+  workers: [
+    { name: "schedule", instance: scheduleWorker },
+    { name: "self-improvement", instance: selfImprovementWorker },
+    ...(capabilityDiscoveryWorker ? [{ name: "capability-discovery", instance: capabilityDiscoveryWorker }] : [])
+  ],
+  pollIntervalMs: Number(process.env.IRHCF_WORKER_SUPERVISOR_INTERVAL_MS) || 15000,
+  logger: console
+});
+
 app.use(
   "/api/social",
   createSocialRouter({ pool, authenticateToken })
@@ -32900,6 +32911,10 @@ async function startServer() {
       console.log(
         "[SCHEDULE ENGINE] Recurring automation worker is online."
       );
+
+      // Recover stopped in-process workers with bounded exponential backoff.
+      workerSupervisor.start({ startImmediately: true });
+      console.log("[WORKER SUPERVISOR] Background worker supervision is online.");
 
     } else {
 
