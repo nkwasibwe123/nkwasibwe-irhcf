@@ -32393,7 +32393,7 @@ const persistentTaskEngine =
               "",
               "IRHCF AUTOMATIC CAPABILITY EXPANSION REQUEST:",
               "The fast preflight detected requested specialized modules not present in the current capability catalog: " + missingCapabilities.join(", ") + ".",
-              "Do not stop at describing the missing feature. Build the smallest complete, reusable implementation candidate needed to fulfill the user's request in this task's isolated workspace.",
+              "Do not stop at describing the missing feature. Build the smallest complete, reusable implementation candidate needed to fulfill the user's request as source files in the task output. Use an approved sandbox runner if one is configured; if not, do not execute generated code and mark the candidate as not sandbox-verified.",
               "First inspect the existing project structure and reuse working modules; do not duplicate existing functionality.",
               "Create real source files and focused automated tests for the missing module. Include input validation, failure handling, accessibility/localization where relevant, and documented setup.",
               "Run the available tests and report exact results. Repair failures before presenting the candidate.",
@@ -32401,6 +32401,19 @@ const persistentTaskEngine =
               "Return the candidate files and a concise integration plan. Clearly distinguish BUILT_AND_TESTED, BUILT_NOT_TESTED, and NOT_BUILT; never claim a module is installed or production-ready unless verified."
             ].join("\n")
           : "";
+        if (missingCapabilities.length) {
+          await updateProgress({
+            progress: 52,
+            message: "IRHCF detected missing specialized modules and is preparing an implementation candidate.",
+            checkpoint: {
+              phase: "CAPABILITY_EXPANSION",
+              missingCapabilities,
+              strategy: capabilityPlan?.executionStrategy || "BUILD_MISSING_MODULE_IN_ISOLATED_WORKSPACE",
+              productionMutation: false
+            }
+          });
+        }
+
         const masterTask =
           (specialistBriefs
             ? [
