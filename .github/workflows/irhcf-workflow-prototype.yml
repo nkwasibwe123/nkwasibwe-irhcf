@@ -21,6 +21,10 @@ on:
       - "backend/server.js"
       - ".github/workflows/irhcf-workflow-prototype.yml"
 
+concurrency:
+  group: irhcf-workflow-prototype-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
