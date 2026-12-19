@@ -77,6 +77,58 @@ def _json_request(url: str, token: str, method: str, payload: dict[str, Any] | N
     return result
 
 
+def _environment_bridge_config() -> tuple[str, str]:
+    base_url = normalize_bridge_base_url(os.getenv("IRHCF_WORKFLOW_BRIDGE_URL", ""))
+    token = os.getenv("IRHCF_WORKFLOW_BRIDGE_TOKEN", "")
+    if len(token) < 32:
+        raise ValueError("IRHCF_WORKFLOW_BRIDGE_TOKEN must be configured as a high-entropy secret.")
+    return base_url, token
+
+
+def submit_task_from_environment(
+    request_id: str, user_id: str, task_text: str, session_id: str | None = None
+) -> dict[str, Any]:
+    """Short, replay-safe workflow step; secret is read from environment, not step input."""
+    if not _REQUEST_ID.fullmatch(str(request_id or "")):
+        raise ValueError("requestId must be 1-128 safe characters.")
+    if not str(user_id or "").strip() or len(str(user_id)) > 128:
+        raise ValueError("userId is required and must be at most 128 characters.")
+    if not isinstance(task_text, str) or not task_text.strip() or len(task_text) > 100000:
+        raise ValueError("task text is required and must be at most 100000 characters.")
+    base_url, token = _environment_bridge_config()
+    result = _json_request(
+        base_url + "/v1/tasks",
+        token,
+        "POST",
+        {
+            "requestId": request_id,
+            "userId": user_id,
+            "task": task_text,
+            "sessionId": session_id,
+        },
+        15,
+    )
+    task_id = result.get("taskId")
+    if not isinstance(task_id, (str, int)) or not str(task_id).isdigit():
+        raise RuntimeError("IRHCF bridge did not return a valid task ID.")
+    return {"taskId": task_id, "created": result.get("created") is True, "status": result.get("status")}
+
+
+def fetch_task_status_from_environment(task_id: int, user_id: str) -> dict[str, Any]:
+    """One short status read; safe to replay as an individually persisted flow step."""
+    if not isinstance(task_id, int) or task_id <= 0:
+        raise ValueError("taskId must be a positive integer.")
+    if not str(user_id or "").strip() or len(str(user_id)) > 128:
+        raise ValueError("userId is required and must be at most 128 characters.")
+    base_url, token = _environment_bridge_config()
+    url = base_url + "/v1/tasks/" + str(task_id) + "?userId=" + urllib.parse.quote(user_id, safe="")
+    result = _json_request(url, token, "GET", None, 15)
+    task = result.get("task")
+    if not isinstance(task, dict) or str(task.get("taskId")) != str(task_id):
+        raise RuntimeError("IRHCF bridge returned a mismatched task identity.")
+    return task
+
+
 def execute_irhcf_task(
     request: dict[str, Any],
     *,
