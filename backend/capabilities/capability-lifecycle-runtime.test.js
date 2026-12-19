@@ -56,3 +56,23 @@ test("start returns the persisted lifecycle ID while long-running research conti
   assert.equal(finalRecord.status, "blocked");
   assert.equal(finalRecord.stage, "research");
 });
+
+test("runtime reuses a persisted lifecycle for the same self-improvement proposal", async () => {
+  const existing = { id: "00000000-0000-4000-8000-000000000001", sourceProposalId: "proposal-77", status: "running", stage: "implement" };
+  const calls = [];
+  const pool = { async query(sql, params = []) {
+    calls.push({ sql, params });
+    if (sql.includes("SELECT record FROM capability_lifecycle_runs WHERE record->>'sourceProposalId'")) {
+      return { rows: [{ record: existing }] };
+    }
+    return { rows: [] };
+  }};
+  const runtime = createCapabilityLifecycleRuntime({ pool, adapters: {} });
+  const started = await runtime.start({
+    capability: "new_feature", goal: "Build candidate", sourceProposalId: "proposal-77"
+  });
+  assert.equal(started.reused, true);
+  assert.equal(started.record.id, existing.id);
+  assert.equal(await started.completion, existing);
+  assert.equal(calls.some(call => call.sql.includes("INSERT INTO capability_lifecycle_runs")), false);
+});
