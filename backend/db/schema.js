@@ -2200,6 +2200,7 @@ await pool.query(`
     ALTER TABLE self_improvement_proposals
       ADD COLUMN IF NOT EXISTS build_status TEXT NOT NULL DEFAULT 'NOT_REQUESTED',
       ADD COLUMN IF NOT EXISTS build_task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+      ADD COLUMN IF NOT EXISTS build_lifecycle_id TEXT,
       ADD COLUMN IF NOT EXISTS build_requested_at TIMESTAMP,
       ADD COLUMN IF NOT EXISTS build_error TEXT;
     CREATE INDEX IF NOT EXISTS idx_self_improvement_build_queue
