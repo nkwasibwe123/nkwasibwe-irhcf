@@ -38,7 +38,7 @@ test("enabled and explicitly authorized queue creates one candidate-only task tr
     pool, enabled: true, allowBillableProviderUsage: true, providerConfigured: true
   });
   const result = await worker.tick();
-  assert.deepEqual(result, { queued: 1, proposalId: "proposal-1", taskId: 99 });
+  assert.deepEqual(result, { queued: 1, reconciled: 0, proposalId: "proposal-1", taskId: 99 });
   assert.ok(calls.some(call => call.sql === "BEGIN"));
   assert.ok(calls.some(call => call.sql === "COMMIT"));
   const taskInsert = calls.find(call => call.sql.includes("INSERT INTO tasks"));
@@ -63,7 +63,7 @@ test("no proposal is a successful no-op", async () => {
   const worker = new SelfImprovementBuildWorker({
     pool, enabled: true, allowBillableProviderUsage: true, providerConfigured: true
   });
-  assert.deepEqual(await worker.tick(), { queued: 0, reason: "no_eligible_proposals" });
+  assert.deepEqual(await worker.tick(), { queued: 0, reconciled: 0, reason: "no_eligible_proposals" });
 });
 
 test("candidate task prompt includes evidence and human promotion gate", () => {
@@ -71,4 +71,29 @@ test("candidate task prompt includes evidence and human promotion gate", () => {
   assert.match(prompt, /approved isolated sandbox/);
   assert.match(prompt, /human approval/);
   assert.match(prompt, /Observed evidence/);
+});
+
+test("queued candidate tasks are reconciled without claiming they are verified", async () => {
+  const calls = [];
+  const client = {
+    async query(sql) {
+      calls.push(sql);
+      if (sql.includes("UPDATE self_improvement_proposals AS proposal")) {
+        return { rows: [{ id: "proposal-done" }], rowCount: 1 };
+      }
+      if (sql.includes("SELECT id,user_id,target")) return { rows: [] };
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const worker = new SelfImprovementBuildWorker({
+    pool: { async connect() { return client; } },
+    enabled: true, allowBillableProviderUsage: true, providerConfigured: true
+  });
+  const result = await worker.tick();
+  assert.equal(result.reconciled, 1);
+  assert.equal(result.queued, 0);
+  const reconciliation = calls.find(sql => sql.includes("UPDATE self_improvement_proposals AS proposal"));
+  assert.match(reconciliation, /CANDIDATE_CREATED_UNVERIFIED/);
+  assert.match(reconciliation, /task.status IN \('COMPLETED','FAILED','CANCELLED'\)/);
 });
