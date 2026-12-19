@@ -49,23 +49,18 @@ function buildVerificationSummary(task, verification) {
   const verified = task?.status === "COMPLETED" &&
     verification?.verified === true &&
     coverage?.verified === true;
-  const requirements = Array.isArray(coverage?.requirements)
-    ? coverage.requirements.slice(0, 100).map(item => ({
-        id: safeText(item?.id, 100),
-        status: safeText(item?.status, 40),
-        evidencePresent: Boolean(safeText(item?.evidence, 1000))
-      }))
-    : [];
+  const counts = coverage?.summary || {};
   return {
     verified,
     reason: safeText(verification?.reason || coverage?.reason || "", 500) || null,
     requirementCoverage: {
       verified: coverage?.verified === true,
       reason: safeText(coverage?.reason || "", 500) || null,
-      total: requirements.length,
-      implemented: requirements.filter(item => item.status === "IMPLEMENTED").length,
-      blocked: requirements.filter(item => item.status === "BLOCKED").length,
-      requirements
+      total: Math.max(0, Number(counts.required) || 0),
+      implemented: Math.max(0, Number(counts.implemented) || 0),
+      blocked: Array.isArray(counts.blocked) ? counts.blocked.length : 0,
+      missing: Array.isArray(counts.missing) ? counts.missing.length : 0,
+      invalidEvidence: Array.isArray(counts.invalidEvidence) ? counts.invalidEvidence.length : 0
     }
   };
 }
