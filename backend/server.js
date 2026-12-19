@@ -30799,6 +30799,40 @@ app.get(
           };
         })(),
 
+        // Safe operational visibility for the guarded candidate lifecycle.
+        // Never expose model endpoint URLs, tokens, or raw provider errors.
+        candidateBuild: (() => {
+          const state = selfImprovementBuildWorker.getRuntimeState();
+          return {
+            running: Boolean(state.running),
+            enabled: Boolean(state.enabled),
+            authorized: Boolean(state.authorized),
+            disabledReason: state.disabledReason,
+            providerConfigured: Boolean(state.providerConfigured),
+            localProviderConfigured: Boolean(state.localProviderConfigured),
+            sandboxConfigured: Boolean(state.sandboxConfigured),
+            active: Boolean(state.active),
+            lastRunAt: state.lastRunAt,
+            lastResult: state.lastResult,
+            hasError: Boolean(state.lastError)
+          };
+        })(),
+
+        workerSupervisor: (() => {
+          const state = workerSupervisor.getRuntimeState();
+          return {
+            running: Boolean(state.running),
+            lastCheckAt: state.lastCheckAt,
+            workers: state.workers.map(worker => ({
+              name: worker.name,
+              running: Boolean(worker.workerState?.running),
+              failures: worker.failures,
+              restarts: worker.restarts,
+              hasError: Boolean(worker.lastError)
+            }))
+          };
+        })(),
+
         runtime: {
 
           uptimeSeconds:
