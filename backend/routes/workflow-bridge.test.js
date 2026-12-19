@@ -170,7 +170,7 @@ test("bridge creates one task for repeated requestId and prevents cross-account 
 });
 
 test("bridge requires authentication and only exposes verified task summaries", async t => {
-  const harness = createHarness();
+  const harness = await createHarness();
   t.after(() => new Promise(resolve => harness.server.close(resolve)));
   const unauthenticated = await fetchWithTimeout(harness.baseUrl + "/v1/tasks", {
     method: "POST",
