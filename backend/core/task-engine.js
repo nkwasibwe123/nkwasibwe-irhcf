@@ -204,14 +204,20 @@ class TaskEngine {
     metadata = {},
     maxAttempts = this.defaultMaxAttempts
   }) {
-    const cleanTask = safeText(task, 100000);
+    const cleanTask = String(task ?? "");
 
     if (!userId) {
       throw new Error("Authenticated user is required.");
     }
 
-    if (!cleanTask) {
+    if (!cleanTask.trim()) {
       throw new Error("Task text is required.");
+    }
+    if (cleanTask.includes("\u0000")) {
+      throw new Error("Task text contains a null byte and cannot be stored safely.");
+    }
+    if (cleanTask.length > 100000) {
+      throw new Error("Task text exceeds the 100000-character storage limit; nothing was truncated.");
     }
 
     const requirementManifest = buildUserRequirementManifest(cleanTask);
