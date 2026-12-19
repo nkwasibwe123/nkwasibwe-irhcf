@@ -81,11 +81,12 @@ test("builds a lossless requirement checklist for every non-empty user message l
   assert.equal(manifest.sourceSha256.length, 64);
 });
 
-test("preserves long single-line user requests without truncation", () => {
-  const message = "x".repeat(100500);
+test("preserves long requests up to the explicit storage limit without truncation", () => {
+  const message = "x".repeat(100000);
   const manifest = buildUserRequirementManifest(message);
   assert.equal(manifest.sourceText, message);
-  assert.equal(manifest.sourceLength, 100500);
+  assert.equal(manifest.sourceLength, 100000);
+  assert.throws(() => buildUserRequirementManifest("x".repeat(100001)), /100000-character storage limit/);
 });
 
 
