@@ -156,7 +156,7 @@ def execute_irhcf_task(
     timeout_seconds = poll_timeout_seconds
     if timeout_seconds is None:
         timeout_seconds = int(os.getenv("IRHCF_WORKFLOW_POLL_TIMEOUT_SECONDS", "900"))
-    timeout_seconds = max(30, min(int(timeout_seconds), 3600))
+    timeout_seconds = max(30, min(int(timeout_seconds), 1200))
     task_text = build_task_text(request)
 
     created = _json_request(
