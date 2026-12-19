@@ -49,7 +49,8 @@ test("enabled worker starts the real durable capability lifecycle for one propos
   };
   const worker = new SelfImprovementBuildWorker({
     pool, lifecycleRuntime: runtime, enabled: true,
-    allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true
+    allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true,
+    sandboxHealthCheck: async () => ({ ready: true })
   });
   const result = await worker.tick();
   assert.deepEqual(result, { started: 1, reconciled: 0, proposalId: "proposal-1", lifecycleId: "lifecycle-99", reused: false });
@@ -92,7 +93,8 @@ test("active lifecycle records are reconciled after a worker restart", async () 
   };
   const worker = new SelfImprovementBuildWorker({
     pool, lifecycleRuntime: runtime, enabled: true,
-    allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true
+    allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true,
+    sandboxHealthCheck: async () => ({ ready: true })
   });
   const result = await worker.tick();
   assert.equal(result.reconciled, 1);
@@ -110,4 +112,23 @@ test("only an unpublished candidate can become ready for human review", () => {
 test("capability names are normalized and bounded", () => {
   assert.match(capabilityName("Video Editing / Kinyarwanda"), /^improvement_[a-z0-9_]+$/);
   assert.ok(capabilityName("x").length <= 64);
+});
+
+test("unhealthy sandbox prevents all lifecycle model work and proposal claiming", async () => {
+  let databaseTouched = false;
+  let lifecycleStarted = false;
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      async query() { databaseTouched = true; return { rows: [] }; },
+      async connect() { databaseTouched = true; throw new Error("must not connect"); }
+    },
+    lifecycleRuntime: { async start() { lifecycleStarted = true; } },
+    enabled: true, allowBillableProviderUsage: true,
+    providerConfigured: true, sandboxConfigured: true,
+    sandboxHealthCheck: async () => ({ ready: false, reason: "runner unavailable" })
+  });
+  const result = await worker.tick();
+  assert.equal(result.reason, "sandbox_not_ready");
+  assert.equal(databaseTouched, false);
+  assert.equal(lifecycleStarted, false);
 });
