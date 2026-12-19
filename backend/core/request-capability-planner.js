@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("crypto");
 const { CAPABILITIES, normalizeCapabilityName } = require("./capability-engine");
 
 const INTENTS = Object.freeze([
@@ -54,6 +55,40 @@ function classifyRequestedCapabilities(task) {
   }
   if (!matched.length) matched.push("reasoning");
   return [...new Set(matched.map(normalizeCapabilityName))];
+}
+
+function buildUserRequirementManifest(task) {
+  const sourceText = String(task ?? "").replace(/\u0000/g, "").trim();
+  if (!sourceText) throw new Error("A task description is required.");
+  // Keep every original character in sourceText. Segments are an additional
+  // checklist, never a replacement or lossy summary of the user's message.
+  const segments = [];
+  for (const rawLine of sourceText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const pieces = line.length > 1200
+      ? line.split(/(?<=[.!?。！？])\s+(?=[^\s])/u)
+      : [line];
+    for (const piece of pieces) {
+      const value = piece.trim();
+      if (value) segments.push(value);
+    }
+  }
+  const requirements = segments.map((text, index) => ({
+    id: `REQ-${String(index + 1).padStart(3, "0")}`,
+    sourceSegment: text,
+    status: "PENDING",
+    evidence: null
+  }));
+  return {
+    version: "1.0.0",
+    sourceText,
+    sourceLength: sourceText.length,
+    sourceSha256: crypto.createHash("sha256").update(sourceText, "utf8").digest("hex"),
+    requirementCount: requirements.length,
+    requirements,
+    completionRule: "Every requirement must be implemented or explicitly marked BLOCKED with a reason; never silently omit or claim complete without evidence."
+  };
 }
 
 function buildRequestCapabilityPlan({ task, registry = [] } = {}) {
@@ -111,4 +146,4 @@ function buildRequestCapabilityPlan({ task, registry = [] } = {}) {
   };
 }
 
-module.exports = { INTENTS, SPECIALIZED_FEATURES, classifyRequestedCapabilities, buildRequestCapabilityPlan };
+module.exports = { INTENTS, SPECIALIZED_FEATURES, classifyRequestedCapabilities, buildRequestCapabilityPlan, buildUserRequirementManifest };
