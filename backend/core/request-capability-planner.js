@@ -1,0 +1,94 @@
+"use strict";
+
+const { CAPABILITIES, normalizeCapabilityName } = require("./capability-engine");
+
+const INTENTS = Object.freeze([
+  { capability: "software_architecture", patterns: [/\barchitect(?:ure)?\b/, /system design/, /technical design/] },
+  { capability: "code_generation", patterns: [/\b(build|create|make|develop|generate|implement|code|program)\b/, /website|web app|mobile app|api|backend|frontend|software|application/] },
+  { capability: "debugging", patterns: [/\b(fix|debug|repair|resolve)\b/, /error|bug|broken|not working|fails?/] },
+  { capability: "testing", patterns: [/\b(test|testing|qa|quality assurance)\b/, /regression|unit test|integration test/] },
+  { capability: "web_research", patterns: [/\b(research|investigate|compare|find sources|look up)\b/, /latest|current information|evidence/] },
+  { capability: "media_generation", patterns: [/\b(generate|create|make)\b/, /image|picture|illustration|artwork|poster|logo/] },
+  { capability: "media_processing", patterns: [/\b(edit|trim|cut|convert|compress)\b/, /video|audio|photo|image file|mp3|mp4/] },
+  { capability: "voice_processing", patterns: [/\b(transcribe|transcription|speech|voice|speak|listen)\b/, /audio to text|text to speech/] },
+  { capability: "deployment", patterns: [/\b(deploy|publish|host|release)\b/, /production|render|cloud server/] },
+  { capability: "browser_or_web_access", patterns: [/\b(download|browse|open website|web page)\b/, /browser|internet|website url/] },
+  { capability: "scheduling", patterns: [/\b(schedule|remind|recurring|every day|weekly)\b/] },
+  { capability: "monitoring", patterns: [/\b(monitor|health check|status check|observe)\b/, /uptime|logs|metrics/] },
+  { capability: "analytics", patterns: [/\b(analy[sz]e|analytics|dashboard|report|statistics)\b/, /metrics|data analysis/] },
+  { capability: "market_analysis", patterns: [/\b(market|business plan|competitor|pricing strategy)\b/] }
+]);
+
+const RISK_PATTERNS = Object.freeze({
+  externalAction: /\b(send|publish|post|buy|purchase|pay|transfer|delete|invite|message|email|deploy)\b/i,
+  handlesCredentials: /\b(password|api key|secret|credential|login|sign in|authenticate)\b/i,
+  handlesUserData: /\b(personal data|identity|passport|cv|medical|financial|bank|private file)\b/i
+});
+
+function classifyRequestedCapabilities(task) {
+  const text = String(task || "").trim().slice(0, 100000);
+  const lower = text.toLowerCase();
+  const matched = [];
+  for (const intent of INTENTS) {
+    if (intent.patterns.some(pattern => pattern.test(lower))) matched.push(intent.capability);
+  }
+  if (!matched.length) matched.push("reasoning");
+  return [...new Set(matched.map(normalizeCapabilityName))];
+}
+
+function buildRequestCapabilityPlan({ task, registry = [] } = {}) {
+  const text = String(task || "").trim().slice(0, 100000);
+  if (!text) throw new Error("A task description is required.");
+  const required = classifyRequestedCapabilities(text);
+  const registered = new Map(registry.map(item => [
+    normalizeCapabilityName(item.name || item.key), item
+  ]));
+  const capabilities = required.map(name => {
+    const contract = CAPABILITIES[name] || null;
+    const persisted = registered.get(name) || null;
+    const present = Boolean(persisted && persisted.enabled !== false);
+    const declared = Boolean(contract && contract.status === "available");
+    return {
+      name,
+      category: contract?.category || "uncategorized",
+      declaredAvailable: declared,
+      registered: Boolean(persisted),
+      enabled: persisted ? persisted.enabled !== false : false,
+      state: present && declared ? "REUSE_CANDIDATE" :
+        present || declared ? "VERIFY_OR_COMPOSE" : "MISSING_BUILD_REQUIRED"
+    };
+  });
+  const missing = capabilities.filter(item => item.state === "MISSING_BUILD_REQUIRED");
+  const verify = capabilities.filter(item => item.state === "VERIFY_OR_COMPOSE");
+  const externalAction = RISK_PATTERNS.externalAction.test(text);
+  const handlesCredentials = RISK_PATTERNS.handlesCredentials.test(text);
+  const handlesUserData = RISK_PATTERNS.handlesUserData.test(text);
+  const risk = handlesCredentials ? "critical" : (externalAction || handlesUserData) ? "high" : "medium";
+  return {
+    version: "1.0.0",
+    mode: "fast_capability_preflight",
+    requiredCapabilities: capabilities,
+    missingCapabilities: missing.map(item => item.name),
+    verificationRequired: verify.map(item => item.name),
+    executionStrategy: missing.length ? "BUILD_MISSING_MODULE_IN_ISOLATED_WORKSPACE" :
+      verify.length ? "VERIFY_AND_COMPOSE_EXISTING_MODULES" : "REUSE_EXISTING_MODULES",
+    buildPlan: missing.length ? {
+      required: true,
+      parallelizable: missing.length > 1,
+      stages: ["SPECIFY_CONTRACT", "RESEARCH_LIGHTWEIGHT_OPTIONS", "BUILD_ISOLATED_MODULE",
+        "UNIT_AND_INTEGRATION_TEST", "SECURITY_AND_REGRESSION_CHECK", "REGISTER_AFTER_APPROVAL"],
+      productionMutationAllowed: false
+    } : { required: false, stages: [], productionMutationAllowed: false },
+    risk,
+    approvalGates: {
+      externalActions: externalAction,
+      credentials: handlesCredentials,
+      userData: handlesUserData,
+      productionChanges: true
+    },
+    userTaskPreserved: true,
+    generatedAt: new Date().toISOString()
+  };
+}
+
+module.exports = { INTENTS, classifyRequestedCapabilities, buildRequestCapabilityPlan };
