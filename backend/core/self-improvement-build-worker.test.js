@@ -132,3 +132,28 @@ test("unhealthy sandbox prevents all lifecycle model work and proposal claiming"
   assert.equal(databaseTouched, false);
   assert.equal(lifecycleStarted, false);
 });
+
+test("reused in-progress lifecycle stays RUNNING until durable reconciliation sees a terminal record", async () => {
+  const calls = [];
+  const client = proposalClient(calls);
+  const existing = { id: "life-existing", status: "running" };
+  const pool = {
+    async connect() { return client; },
+    async query(sql, params = []) { calls.push({ sql, params }); return { rows: [] }; }
+  };
+  const worker = new SelfImprovementBuildWorker({
+    pool,
+    lifecycleRuntime: {
+      store: { async get() { return existing; } },
+      async start() { return { record: existing, completion: Promise.resolve(existing), reused: true }; }
+    },
+    enabled: true, allowBillableProviderUsage: true,
+    providerConfigured: true, sandboxConfigured: true,
+    sandboxHealthCheck: async () => ({ ready: true })
+  });
+  const result = await worker.tick();
+  await Promise.resolve();
+  assert.equal(result.reused, true);
+  assert.equal(calls.some(call => call.sql.includes("SET build_status=$2")), false);
+  assert.ok(calls.some(call => call.sql.includes("SET build_status='RUNNING'")));
+});
