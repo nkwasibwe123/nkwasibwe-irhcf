@@ -43,3 +43,21 @@ test("rejects empty evidence and detects unexpected requirement IDs", () => {
   assert.deepEqual(result.summary.invalidEvidence, ["REQ-001"]);
   assert.deepEqual(result.summary.unexpected, ["REQ-999"]);
 });
+
+
+test("rejects extra and duplicate coverage records even when required items pass", () => {
+  const complete = [
+    { id: "REQ-001", status: "IMPLEMENTED", evidence: "Dashboard test passed." },
+    { id: "REQ-002", status: "IMPLEMENTED", evidence: "Authentication test passed." }
+  ];
+  const extra = verifyRequirementCoverage(manifest, {
+    requirementCoverage: [...complete, { id: "REQ-999", status: "IMPLEMENTED", evidence: "Unrequested." }]
+  });
+  assert.equal(extra.verified, false);
+  assert.deepEqual(extra.summary.unexpected, ["REQ-999"]);
+  const duplicate = verifyRequirementCoverage(manifest, {
+    requirementCoverage: [...complete, complete[0]]
+  });
+  assert.equal(duplicate.verified, false);
+  assert.deepEqual(duplicate.summary.duplicateIds, ["REQ-001"]);
+});
