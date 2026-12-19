@@ -86,6 +86,10 @@ class ScheduleWorker {
     }, this.pollIntervalMs);
   }
 
+  getRuntimeState() {
+    return { running: this.running, pollIntervalMs: this.pollIntervalMs, timerActive: Boolean(this.timer) };
+  }
+
   stop() {
     this.running = false;
     if (this.timer) clearInterval(this.timer);
