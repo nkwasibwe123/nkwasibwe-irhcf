@@ -50,7 +50,7 @@ test("completion summary requires both task completion and full requirement veri
   assert.equal(buildVerificationSummary({ status: "RUNNING" }, verification).verified, false);
 });
 
-function createHarness() {
+async function createHarness() {
   const idempotency = new Map();
   const tasks = new Map();
   const verificationByTask = new Map();
@@ -114,6 +114,10 @@ function createHarness() {
     tokenProvider: () => "unit-test-bridge-secret"
   }));
   const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve, reject) => {
+    server.once("listening", resolve);
+    server.once("error", reject);
+  });
   const address = server.address();
   const baseUrl = "http://127.0.0.1:" + address.port + "/bridge";
 
@@ -127,8 +131,11 @@ function createHarness() {
 }
 
 test("bridge creates one task for repeated requestId and prevents cross-account reuse", async t => {
-  const harness = createHarness();
-  t.after(() => new Promise(resolve => harness.server.close(resolve)));
+  const harness = await createHarness();
+  t.after(() => new Promise(resolve => {
+    harness.server.closeAllConnections?.();
+    harness.server.close(resolve);
+  }));
   const headers = {
     "content-type": "application/json",
     authorization: "Bearer unit-test-bridge-secret"
