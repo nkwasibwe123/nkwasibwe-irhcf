@@ -53,6 +53,7 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
+const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
 const { WorkerSupervisor } = require("./core/worker-supervisor");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
@@ -32545,6 +32546,18 @@ const persistentTaskEngine =
   });
 
 const selfImprovementWorker = new SelfImprovementWorker({ pool });
+const autonomousBuildEnabled =
+  String(process.env.IRHCF_AUTONOMOUS_BUILD_ENABLED || "").toLowerCase() === "true";
+const autonomousBuildUsageApproved =
+  String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE || "").toLowerCase() === "true";
+const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
+  pool,
+  enabled: autonomousBuildEnabled,
+  allowBillableProviderUsage: autonomousBuildUsageApproved,
+  providerConfigured: Boolean(OPENAI_API_KEY || GEMINI_API_KEY || GROQ_API_KEY),
+  pollIntervalMs: Number(process.env.IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS) || 60000,
+  logger: console
+});
 const capabilityDiscoveryEnabled =
   String(process.env.IRHCF_CAPABILITY_DISCOVERY_ENABLED || "").toLowerCase() === "true" &&
   Boolean(String(process.env.SEARXNG_BASE_URL || "").trim());
@@ -32599,6 +32612,7 @@ const workerSupervisor = new WorkerSupervisor({
   workers: [
     { name: "schedule", instance: scheduleWorker },
     { name: "self-improvement", instance: selfImprovementWorker },
+    { name: "self-improvement-build", instance: selfImprovementBuildWorker },
     ...(capabilityDiscoveryWorker ? [{ name: "capability-discovery", instance: capabilityDiscoveryWorker }] : [])
   ],
   pollIntervalMs: Number(process.env.IRHCF_WORKER_SUPERVISOR_INTERVAL_MS) || 15000,
@@ -32612,7 +32626,7 @@ app.use(
 
 app.use(
   "/api/self-improvement",
-  createSelfImprovementRouter({ pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker })
+  createSelfImprovementRouter({ pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker, selfImprovementBuildWorker })
 );
 
 app.use(
