@@ -56,7 +56,7 @@ const { SelfImprovementWorker } = require("./core/self-improvement-worker");
 const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
 const { createCapabilityLifecycleRuntime } = require("./capabilities/capability-lifecycle-runtime");
 const { createCapabilityLifecycleAdapters } = require("./capabilities/lifecycle-ai-adapters");
-const { runIsolatedCommand, getRunnerConfig } = require("./capabilities/sandbox-runner");
+const { runIsolatedCommand, getRunnerConfig, checkSandboxRunner } = require("./capabilities/sandbox-runner");
 const { WorkerSupervisor } = require("./core/worker-supervisor");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
@@ -32578,6 +32578,7 @@ const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
   allowBillableProviderUsage: autonomousBuildUsageApproved,
   providerConfigured: Boolean(OPENAI_API_KEY),
   sandboxConfigured: autonomousSandboxConfigured,
+  sandboxHealthCheck: () => checkSandboxRunner(),
   pollIntervalMs: Number(process.env.IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS) || 60000,
   logger: console
 });
