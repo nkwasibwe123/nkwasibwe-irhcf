@@ -36,7 +36,7 @@ jobs:
         run: python -m pip install -r workflows/project-execution/requirements.txt
       - name: Compile workflow
         working-directory: workflows/project-execution
-        run: python -m py_compile main.py test_workflow.py
+        run: python -m py_compile main.py bridge_client.py test_workflow.py test_bridge_client.py
       - name: Run contract tests
         working-directory: workflows/project-execution
         run: python -m unittest -v
