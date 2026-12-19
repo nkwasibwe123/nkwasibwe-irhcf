@@ -32282,6 +32282,8 @@ const persistentTaskEngine =
         taskId,
         taskRunId,
         checkpoint,
+        metadata,
+        capabilityPlan,
         updateProgress
       }) => {
 
@@ -32383,6 +32385,22 @@ const persistentTaskEngine =
             ].join("\n")
           : "";
 
+        const missingCapabilities = Array.isArray(capabilityPlan?.missingCapabilities)
+          ? capabilityPlan.missingCapabilities
+          : [];
+        const capabilityExpansionInstruction = missingCapabilities.length
+          ? [
+              "",
+              "IRHCF AUTOMATIC CAPABILITY EXPANSION REQUEST:",
+              "The fast preflight detected requested specialized modules not present in the current capability catalog: " + missingCapabilities.join(", ") + ".",
+              "Do not stop at describing the missing feature. Build the smallest complete, reusable implementation candidate needed to fulfill the user's request in this task's isolated workspace.",
+              "First inspect the existing project structure and reuse working modules; do not duplicate existing functionality.",
+              "Create real source files and focused automated tests for the missing module. Include input validation, failure handling, accessibility/localization where relevant, and documented setup.",
+              "Run the available tests and report exact results. Repair failures before presenting the candidate.",
+              "Do not edit production files, register or enable the module, deploy, publish, spend money, or use credentials without the required explicit authorization.",
+              "Return the candidate files and a concise integration plan. Clearly distinguish BUILT_AND_TESTED, BUILT_NOT_TESTED, and NOT_BUILT; never claim a module is installed or production-ready unless verified."
+            ].join("\n")
+          : "";
         const masterTask =
           (specialistBriefs
             ? [
@@ -32394,7 +32412,7 @@ const persistentTaskEngine =
                 "MASTER AGENT INSTRUCTION:",
                 "Use the specialist briefs as internal working evidence. Resolve conflicts, verify important claims, and produce the final task result. Do not claim that specialist recommendations are external actions already performed."
               ].join("\n")
-            : executionTask) + artifactInstruction;
+            : executionTask) + capabilityExpansionInstruction + artifactInstruction;
 
         let result;
         let providerExecutionFailure = null;
