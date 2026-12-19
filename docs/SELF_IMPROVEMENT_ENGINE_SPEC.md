@@ -232,11 +232,11 @@ Failure proposals can be converted into durable candidate-generation tasks, but 
 Required deployment configuration:
 - `IRHCF_AUTONOMOUS_BUILD_ENABLED=true`
 - `IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE=true` (explicit operator approval for model-provider usage)
-- At least one supported provider credential must be configured.
+- An OpenAI provider credential and the isolated sandbox runner (`IRHCF_SANDBOX_RUNNER_URL` plus `IRHCF_SANDBOX_RUNNER_TOKEN`) must be configured.
 
 Optional:
 - `IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS` (default 60000; minimum 15000)
 
-When any required condition is absent, the worker remains disabled and reports the exact reason. When enabled, it claims at most one eligible proposal per tick using PostgreSQL row locking, creates a durable candidate task, and links the task to the proposal in the same transaction. Repeated scans cannot enqueue the same proposal twice. Candidate tasks are instructed to create reviewable source/test artifacts, use an approved isolated sandbox, and stop as blocked if verification tools are absent. They cannot change production, register capabilities, promote, merge, or deploy. Human review and existing lifecycle gates remain mandatory.
+When any required condition is absent, the worker remains disabled and reports the exact reason. When enabled, it claims at most one eligible proposal per tick using PostgreSQL row locking and starts the existing durable capability lifecycle (research, design, implementation, isolated tests, security review, regression, bounded repair and release-candidate preparation). The lifecycle record carries the source proposal ID so a worker restart can find and reconcile an already-created run instead of starting a duplicate. The worker marks a proposal ready only when the lifecycle has persisted an unpublished candidate; a candidate is never treated as production-ready. Missing sandbox or required adapters block the run. It cannot change production, register capabilities, promote, merge, or deploy. Human review and existing lifecycle gates remain mandatory.
 
 The task engine is also registered with the in-process worker supervisor. This only recovers a stopped worker while the Node process itself remains alive; it is not host-level high availability.
