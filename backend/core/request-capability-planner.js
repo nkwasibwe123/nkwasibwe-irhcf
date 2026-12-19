@@ -19,6 +19,23 @@ const INTENTS = Object.freeze([
   { capability: "market_analysis", patterns: [/\b(market|business plan|competitor|pricing strategy)\b/] }
 ]);
 
+
+const SPECIALIZED_FEATURES = Object.freeze([
+  { capability: "ecommerce_storefront", patterns: [/e.?commerce|online store|shopping cart|product catalog|sell products/] },
+  { capability: "messaging_platform", patterns: [/messaging app|chat app|direct messages|private messaging|group chat/] },
+  { capability: "social_network", patterns: [/social network|social media platform|friends feed|social feed/] },
+  { capability: "video_editor_module", patterns: [/video editor|video editing app|edit videos|timeline editor/] },
+  { capability: "image_generation_module", patterns: [/image generator|image generation|generate images|ai image creator/] },
+  { capability: "download_manager", patterns: [/download manager|download videos|download files|offline downloader/] },
+  { capability: "multilingual_translation", patterns: [/translation app|translate languages|multilingual translator|language translator/] },
+  { capability: "document_ocr", patterns: [/ocr|scan documents|document scanner|extract text from images/] },
+  { capability: "calendar_productivity", patterns: [/calendar app|appointment booking|meeting scheduler|event planner/] },
+  { capability: "learning_management", patterns: [/learning management|online learning platform|course platform|student portal/] },
+  { capability: "career_portal", patterns: [/job portal|career platform|recruitment platform|job application tracker/] },
+  { capability: "payment_integration", patterns: [/payment gateway|mobile money integration|checkout integration|accept payments/] },
+  { capability: "voice_assistant", patterns: [/voice assistant|conversational voice app|real.?time voice assistant/] }
+]);
+
 const RISK_PATTERNS = Object.freeze({
   externalAction: /\b(send|publish|post|buy|purchase|pay|transfer|delete|invite|message|email|deploy)\b/i,
   handlesCredentials: /\b(password|api key|secret|credential|login|sign in|authenticate)\b/i,
@@ -31,6 +48,9 @@ function classifyRequestedCapabilities(task) {
   const matched = [];
   for (const intent of INTENTS) {
     if (intent.patterns.some(pattern => pattern.test(lower))) matched.push(intent.capability);
+  }
+  for (const feature of SPECIALIZED_FEATURES) {
+    if (feature.patterns.some(pattern => pattern.test(lower))) matched.push(feature.capability);
   }
   if (!matched.length) matched.push("reasoning");
   return [...new Set(matched.map(normalizeCapabilityName))];
@@ -91,4 +111,4 @@ function buildRequestCapabilityPlan({ task, registry = [] } = {}) {
   };
 }
 
-module.exports = { INTENTS, classifyRequestedCapabilities, buildRequestCapabilityPlan };
+module.exports = { INTENTS, SPECIALIZED_FEATURES, classifyRequestedCapabilities, buildRequestCapabilityPlan };
