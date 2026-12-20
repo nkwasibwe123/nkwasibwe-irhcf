@@ -58,9 +58,16 @@ async function runProbe(command, args, timeoutMs = 2500) {
   return new Promise(resolve => {
     let output = "";
     let settled = false;
+    const probeEnv = {
+      PATH: process.env.PATH || "/usr/bin:/bin",
+      HOME: process.env.HOME || os.homedir()
+    };
+    for (const key of ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"]) {
+      if (process.env[key]) probeEnv[key] = process.env[key];
+    }
     const child = spawn(command, args, {
       stdio: ["ignore", "pipe", "ignore"],
-      env: { PATH: process.env.PATH || "/usr/bin:/bin" }
+      env: probeEnv
     });
     const finish = result => {
       if (settled) return;
