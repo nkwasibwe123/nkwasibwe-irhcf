@@ -67,7 +67,7 @@ test("launcher derives userId from authenticated identity and uses provider idem
   assert.equal(response.status, 202);
   assert.equal(result.runId, "frn-test-123");
   assert.equal(sent.url, "https://api.render.com/v1/flow-runs");
-  assert.equal(sent.body.input.userId, "db-user-7");
+  assert.equal(sent.body.input.request.userId, "db-user-7");
   assert.equal(sent.body.input.userId === "attacker-selected-user", false);
   assert.equal(sent.body.idempotencyKey, "irhcf:db-user-7:req-100");
   assert.equal(sent.options.headers.authorization, "Bearer secret-not-returned");
