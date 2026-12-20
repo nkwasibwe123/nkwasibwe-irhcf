@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "postinstall": "bash scripts/setup-local-transcriber.sh",
-    "test:service-pricing": "node --test core/service-pricing.test.js"
+    "test:service-pricing": "node --test core/service-pricing.test.js",
+    "test:billing-safety": "node --test core/service-pricing.test.js routes/commerce-routes.test.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
