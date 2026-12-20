@@ -37,6 +37,8 @@ on:
       - "index.html"
       - "backend/routes/usage-billing.js"
       - "backend/routes/usage-billing.test.js"
+      - "backend/routes/usage-billing.postgres.test.js"
+      - "backend/core/billing-frontend.test.js"
       - "backend/media/**"
       - "sandbox-runner/**"
       - ".github/workflows/irhcf-workflow-prototype.yml"
