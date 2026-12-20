@@ -32,6 +32,7 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/UNIQUE\(sender_user_id,client_message_id\)/);
   assert.match(sql,/read_at TIMESTAMPTZ/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_reactions/);
+  assert.match(sql,/FOREIGN KEY\(message_id,conversation_id\)/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_blocks/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_reports/);
   assert.match(sql,/status TEXT NOT NULL DEFAULT 'pending'/);
