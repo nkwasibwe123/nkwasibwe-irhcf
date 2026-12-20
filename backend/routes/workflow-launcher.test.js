@@ -81,7 +81,7 @@ test("status endpoint returns only the authenticated account's run", async t => 
     fetchImpl: async url => {
       requestedUrl = url;
       return new Response(JSON.stringify({
-        id: "frn-owned-123",
+        id: "frn-owned123",
         status: "succeeded",
         startedAt: "2026-12-20T10:00:00Z",
         completedAt: "2026-12-20T10:01:00Z",
@@ -91,9 +91,9 @@ test("status endpoint returns only the authenticated account's run", async t => 
     }
   });
   t.after(() => new Promise(resolve => h.server.close(resolve)));
-  const response = await fetch(h.url + "/frn-owned-123");
+  const response = await fetch(h.url + "/frn-owned123");
   const result = await response.json();
-  assert.equal(requestedUrl, "https://api.render.com/v1/flow-runs/frn-owned-123");
+  assert.equal(requestedUrl, "https://api.render.com/v1/flow-runs/frn-owned123");
   assert.equal(response.status, 200);
   assert.equal(result.run.status, "succeeded");
   assert.deepEqual(result.run.result, [{ success: true, taskId: 12 }]);
@@ -104,13 +104,13 @@ test("status endpoint hides another account's run as not found", async t => {
   const h = await harness({
     env: { RENDER_API_KEY: "secret" },
     fetchImpl: async () => new Response(JSON.stringify({
-      id: "frn-other-123",
+      id: "frn-other123",
       status: "running",
       input: { request: { userId: "some-other-account" } }
     }), { status: 200, headers: { "content-type": "application/json" } })
   });
   t.after(() => new Promise(resolve => h.server.close(resolve)));
-  const response = await fetch(h.url + "/frn-other-123");
+  const response = await fetch(h.url + "/frn-other123");
   const result = await response.json();
   assert.equal(response.status, 404);
   assert.equal(result.code, "WORKFLOW_RUN_NOT_FOUND");
