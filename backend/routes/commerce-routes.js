@@ -359,7 +359,10 @@ function sendExistingCheckoutReplay(res, order, requestFingerprint) {
     return res.status(200).json({ ...base, paymentStatus: "paid" });
   }
   if (order.status === "pending" && order.checkout_url) {
-    return res.status(200).json({ ...base, checkoutUrl: order.checkout_url, paymentStatus: "pending" });
+    return res.status(200).json({ ...base, checkoutUrl: order.checkout_url, authorizationUrl: order.provider === "flutterwave_rwanda_mobile_money" ? order.checkout_url : undefined, paymentMethod: order.provider === "flutterwave_rwanda_mobile_money" ? "rwanda_mobile_money" : "hosted_checkout", paymentStatus: "pending" });
+  }
+  if (order.status === "pending" && order.provider === "flutterwave_rwanda_mobile_money") {
+    return res.status(200).json({ ...base, paymentMethod: "rwanda_mobile_money", paymentStatus: "pending", awaitingCustomerAuthorization: true });
   }
   if (order.status === "pending") {
     return res.status(409).json({
@@ -789,10 +792,12 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
     const taxRateBps=getTaxRateBps(env);
     const platformFeeBps=getPlatformFeeBps(env);
     const redirectConfigured=isHttpsUrl(env.FLW_REDIRECT_URL);
-    const checkoutMissing=[...(!String(env.FLW_SECRET_KEY||"").trim()?["FLW_SECRET_KEY"]:[]),...(!String(env.FLW_SECRET_HASH||"").trim()?["FLW_SECRET_HASH"]:[]),...(!redirectConfigured?[String(env.FLW_REDIRECT_URL||"").trim()?"FLW_REDIRECT_URL (must use HTTPS)":"FLW_REDIRECT_URL"]:[])];
-    const checkoutReady=checkoutMissing.length===0;
+    const missingCommon=[...(!String(env.FLW_SECRET_KEY||"").trim()?["FLW_SECRET_KEY"]:[]),...(!String(env.FLW_SECRET_HASH||"").trim()?["FLW_SECRET_HASH"]:[])];
+    const hostedMissing=[...missingCommon,...(!redirectConfigured?["FLW_REDIRECT_URL (HTTPS required)"]:[])];
+    const mobileMoneyReady=missingCommon.length===0;
+    const hostedCheckoutReady=hostedMissing.length===0;
     const webhookReady=Boolean(String(env.FLW_SECRET_HASH||"").trim());
-    return res.json({success:true,payments:{provider:"Flutterwave hosted checkout",checkoutReady,webhookReady,missingCheckoutSettings:checkoutMissing,missingWebhookSettings:!webhookReady?["FLW_SECRET_HASH"]:[]},shipping:{configuredCountries:shippingCountries,physicalCheckoutRequiresConfiguredRate:true},tax:{rateBps:taxRateBps,explicitlyConfigured:env.COMMERCE_TAX_BPS!=null&&String(env.COMMERCE_TAX_BPS)!=="",valid:taxRateBps!==null},sellerPayouts:{platformFeeBps,automatedTransfers:false,manualProviderReferenceRequired:true},productImages:{maxBytes:2*1024*1024,storedIn:"PostgreSQL"}});
+    return res.json({success:true,payments:{provider:"Flutterwave",primaryMethod:"rwanda_mobile_money",mobileMoneyReady,hostedCheckoutReady,checkoutReady:hostedCheckoutReady,webhookReady,missingMobileMoneySettings:missingCommon,missingCheckoutSettings:hostedMissing,missingWebhookSettings:!webhookReady?["FLW_SECRET_HASH"]:[]},shipping:{configuredCountries:shippingCountries,physicalCheckoutRequiresConfiguredRate:true},tax:{rateBps:taxRateBps,explicitlyConfigured:env.COMMERCE_TAX_BPS!=null&&String(env.COMMERCE_TAX_BPS)!=="",valid:taxRateBps!==null},sellerPayouts:{platformFeeBps,automatedTransfers:false,manualProviderReferenceRequired:true},productImages:{maxBytes:2*1024*1024,storedIn:"PostgreSQL"}});
   });
 
   router.put("/products/:productId/image", authenticateToken, requireProductManager, async (req, res) => {
@@ -1137,13 +1142,11 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
         error: "Hosted checkout is disabled until Flutterwave credentials and webhook secret are configured."
       });
     }
-    if (!isHttpsUrl(env.FLW_REDIRECT_URL)) {
-      return res.status(503).json({
-        success: false,
-        code: "CHECKOUT_CONFIGURATION_INCOMPLETE",
-        error: "FLW_REDIRECT_URL must be a valid HTTPS storefront URL."
-      });
-    }
+    const paymentMethod = String(req.body?.paymentMethod || "hosted_checkout");
+    if (!["hosted_checkout","rwanda_mobile_money"].includes(paymentMethod)) return res.status(400).json({success:false,code:"PAYMENT_METHOD_UNSUPPORTED",error:"Choose Rwanda Mobile Money or Hosted Checkout."});
+    const phoneNumber = String(req.body?.phoneNumber || "").replace(/[\s()+-]/g,"");
+    if (paymentMethod === "rwanda_mobile_money" && !/^(?:0[7]\d{8}|2507\d{8})$/.test(phoneNumber)) return res.status(400).json({success:false,code:"RWANDA_PHONE_INVALID",error:"Enter a valid Rwanda mobile money number."});
+    if (paymentMethod === "hosted_checkout" && !isHttpsUrl(env.FLW_REDIRECT_URL)) return res.status(503).json({success:false,code:"CHECKOUT_CONFIGURATION_INCOMPLETE",error:"FLW_REDIRECT_URL must be a valid HTTPS storefront URL."});
     if (typeof fetchImpl !== "function") {
       return res.status(503).json({ success: false, code: "PAYMENT_FETCH_UNAVAILABLE", error: "Payment gateway request support is unavailable." });
     }
@@ -1172,6 +1175,8 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
     }
     const couponCode = String(req.body?.couponCode || "").trim().toUpperCase().slice(0, 40) || null;
     const requestFingerprint = crypto.createHash("sha256").update(JSON.stringify({
+      paymentMethod,
+      phoneNumber: paymentMethod === "rwanda_mobile_money" ? phoneNumber : null,
       items: [...quantities.entries()]
         .map(([productId, quantity]) => ({ productId: Number(productId), quantity }))
         .sort((a, b) => a.productId - b.productId),
@@ -1193,12 +1198,13 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
     let taxMinor = 0;
     let taxRateBps = 0;
     let currency;
+    const providerName = paymentMethod === "rwanda_mobile_money" ? "flutterwave_rwanda_mobile_money" : "flutterwave";
     try {
       await client.query("BEGIN");
       // Serialize duplicate requests for this account/key before reading stock or creating an order.
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [String(req.user.id) + ":" + idempotencyKey]);
       const existingResult = await client.query(
-        "SELECT id,tx_ref,status,currency,total_minor,subtotal_minor,discount_minor,shipping_minor,tax_minor,tax_rate_bps,platform_fee_bps,coupon_code,checkout_url,request_fingerprint FROM commerce_orders WHERE user_id=$1 AND idempotency_key=$2 FOR UPDATE",
+        "SELECT id,tx_ref,status,currency,total_minor,subtotal_minor,discount_minor,shipping_minor,tax_minor,tax_rate_bps,platform_fee_bps,coupon_code,provider,checkout_url,request_fingerprint FROM commerce_orders WHERE user_id=$1 AND idempotency_key=$2 FOR UPDATE",
         [req.user.id, idempotencyKey]
       );
       if (existingResult.rows.length) {
@@ -1299,8 +1305,8 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
       }
       txRef = "irhcf_" + crypto.randomUUID();
       const order = await client.query(
-        "INSERT INTO commerce_orders (user_id, tx_ref, status, currency, total_minor, subtotal_minor, discount_minor, shipping_minor, tax_minor, tax_rate_bps, platform_fee_bps, coupon_code, provider, shipping_address, idempotency_key, request_fingerprint, expires_at) VALUES ($1,$2,'pending',$3,$4,$5,$6,$7,$8,$9,$10,$11,'flutterwave',$12::jsonb,$13,$14,CURRENT_TIMESTAMP + INTERVAL '30 minutes') RETURNING id,expires_at",
-        [req.user.id, txRef, currency, totalMinor, subtotalMinor, discountMinor, shippingMinor, taxMinor, taxRateBps, platformFeeBps, couponCode, shippingAddress ? JSON.stringify(shippingAddress) : null, idempotencyKey, requestFingerprint]
+        "INSERT INTO commerce_orders (user_id, tx_ref, status, currency, total_minor, subtotal_minor, discount_minor, shipping_minor, tax_minor, tax_rate_bps, platform_fee_bps, coupon_code, provider, shipping_address, idempotency_key, request_fingerprint, expires_at) VALUES ($1,$2,'pending',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,CURRENT_TIMESTAMP + INTERVAL '30 minutes') RETURNING id,expires_at",
+        [req.user.id, txRef, currency, totalMinor, subtotalMinor, discountMinor, shippingMinor, taxMinor, taxRateBps, platformFeeBps, couponCode, providerName, shippingAddress ? JSON.stringify(shippingAddress) : null, idempotencyKey, requestFingerprint]
       );
       orderId = order.rows[0].id;
       orderExpiresAt = order.rows[0].expires_at;
@@ -1322,7 +1328,7 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
       if (error?.code === "23505" && error?.constraint === "commerce_orders_user_idempotency_unique") {
         try {
           const existing = await client.query(
-            "SELECT id,tx_ref,status,currency,total_minor,subtotal_minor,discount_minor,shipping_minor,tax_minor,tax_rate_bps,platform_fee_bps,coupon_code,checkout_url,request_fingerprint FROM commerce_orders WHERE user_id=$1 AND idempotency_key=$2 LIMIT 1",
+            "SELECT id,tx_ref,status,currency,total_minor,subtotal_minor,discount_minor,shipping_minor,tax_minor,tax_rate_bps,platform_fee_bps,coupon_code,provider,checkout_url,request_fingerprint FROM commerce_orders WHERE user_id=$1 AND idempotency_key=$2 LIMIT 1",
             [req.user.id, idempotencyKey]
           );
           if (existing.rows.length) return sendExistingCheckoutReplay(res, existing.rows[0], requestFingerprint);
@@ -1337,35 +1343,43 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
     // email must never redirect a charge/receipt to a different account identity.
     const customerEmail = String(req.user.email || "").trim().slice(0, 254);
     const redirectUrl = String(env.FLW_REDIRECT_URL || "").trim();
-    if (!customerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || !redirectUrl) {
+    if (!customerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || (paymentMethod === "hosted_checkout" && !redirectUrl)) {
       await releaseOrderReservations(pool, orderId, "failed");
-      return res.status(503).json({ success: false, code: "CHECKOUT_CONFIGURATION_INCOMPLETE", error: "A verified customer email and FLW_REDIRECT_URL are required for hosted checkout." });
+      return res.status(503).json({ success: false, code: "CHECKOUT_CONFIGURATION_INCOMPLETE", error: "A verified customer email is required; Hosted Checkout also requires FLW_REDIRECT_URL." });
+    }
+    if (paymentMethod === "rwanda_mobile_money" && currency !== "RWF") {
+      await releaseOrderReservations(pool, orderId, "failed");
+      return res.status(400).json({ success:false, code:"RWANDA_MOBILE_MONEY_CURRENCY_REQUIRED", error:"Rwanda Mobile Money requires an RWF order." });
     }
     try {
-      const response = await fetchImpl("https://api.flutterwave.com/v3/payments", {
+      const mobileMoney = paymentMethod === "rwanda_mobile_money";
+      const providerUrl = mobileMoney ? "https://api.flutterwave.com/v3/charges?type=mobile_money_rwanda" : "https://api.flutterwave.com/v3/payments";
+      const providerBody = mobileMoney ? {
+        amount: Number(totalMinor), currency: "RWF", email: customerEmail, tx_ref: txRef,
+        phone_number: phoneNumber,
+        fullname: String(req.user.name || req.user.full_name || "Nkwasibwe Customer").trim().slice(0,160),
+        meta: { order_id: String(orderId), user_id: String(req.user.id) }
+      } : {
+        tx_ref: txRef, amount: toProviderAmount(totalMinor, currency), currency, redirect_url: redirectUrl,
+        customer: { email: customerEmail },
+        customizations: { title: "Nkwasibwe Market", description: "Order " + orderId },
+        configuration: { session_duration: 30, max_retry_attempt: 3, payment_options: currency === "RWF" ? "card, mobilemoneyrwanda" : "card" },
+        link_expiration: new Date(orderExpiresAt).toISOString(),
+        meta: { order_id: String(orderId), user_id: String(req.user.id) }
+      };
+      const response = await fetchImpl(providerUrl, {
         method: "POST",
-        headers: { Authorization: "Bearer " + env.FLW_SECRET_KEY, "Content-Type": "application/json" },
-        signal: providerTimeoutSignal(20_000),
-        body: JSON.stringify({
-          tx_ref: txRef,
-          amount: toProviderAmount(totalMinor, currency),
-          currency,
-          redirect_url: redirectUrl,
-          customer: { email: customerEmail },
-          customizations: { title: "Nkwasibwe Market", description: "Order " + orderId },
-          configuration: { session_duration: 30, max_retry_attempt: 3 },
-          link_expiration: new Date(orderExpiresAt).toISOString(),
-          meta: { order_id: String(orderId), user_id: String(req.user.id) }
-        })
+        headers: { Authorization: "Bearer " + env.FLW_SECRET_KEY, "Content-Type": "application/json", accept: "application/json" },
+        signal: providerTimeoutSignal(20_000), body: JSON.stringify(providerBody)
       });
       const payload = await response.json();
-      const checkoutUrl = payload?.data?.link;
-      if (!response.ok || payload?.status !== "success" || typeof checkoutUrl !== "string" || !checkoutUrl.startsWith("https://")) {
+      const actionUrl = mobileMoney ? payload?.meta?.authorization?.redirect : payload?.data?.link;
+      if (!response.ok || payload?.status !== "success" || (actionUrl != null && !isHttpsUrl(actionUrl)) || (!mobileMoney && typeof actionUrl !== "string")) {
         await releaseOrderReservations(pool, orderId, "failed");
-        return res.status(502).json({ success: false, code: "CHECKOUT_PROVIDER_FAILED", error: "Payment provider did not create a valid hosted checkout." });
+        return res.status(502).json({ success: false, code: "CHECKOUT_PROVIDER_FAILED", error: "Payment provider did not initiate a valid payment." });
       }
-      await pool.query("UPDATE commerce_orders SET checkout_url=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='pending'", [orderId, checkoutUrl]);
-      return res.status(201).json({ success: true, orderId, txRef, currency, subtotalMinor, discountMinor, shippingMinor, taxMinor, taxRateBps, platformFeeBps, totalMinor, couponCode, checkoutUrl, paymentStatus: "pending" });
+      if (actionUrl) await pool.query("UPDATE commerce_orders SET checkout_url=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='pending'", [orderId, actionUrl]);
+      return res.status(201).json({ success: true, orderId, txRef, currency, subtotalMinor, discountMinor, shippingMinor, taxMinor, taxRateBps, platformFeeBps, totalMinor, couponCode, paymentMethod, ...(mobileMoney ? { authorizationUrl: actionUrl || null, awaitingCustomerAuthorization: true } : { checkoutUrl: actionUrl }), paymentStatus: "pending" });
     } catch (error) {
       await releaseOrderReservations(pool, orderId, "failed");
       return res.status(502).json({ success: false, code: "CHECKOUT_PROVIDER_UNAVAILABLE", error: "Payment provider could not be reached. No payment has been confirmed." });
@@ -1394,7 +1408,7 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
       if (!verifiedResponse.ok || verified?.status !== "success" || !data || String(data?.id) !== String(transactionId) || String(data?.tx_ref) !== txRef) {
         return res.status(400).json({ success: false, error: "Payment could not be verified with the provider.", code: "PAYMENT_NOT_VERIFIED" });
       }
-      const orderResult = await pool.query("SELECT id, status, currency, total_minor, coupon_code, expires_at, subtotal_minor, discount_minor, platform_fee_bps FROM commerce_orders WHERE tx_ref=$1", [txRef]);
+      const orderResult = await pool.query("SELECT id, status, currency, total_minor, coupon_code, expires_at, subtotal_minor, discount_minor, platform_fee_bps, provider FROM commerce_orders WHERE tx_ref=$1", [txRef]);
       const order = orderResult.rows[0];
       if (!order) return res.status(404).json({ success: false, error: "Order not found.", code: "ORDER_NOT_FOUND" });
       if (order.status === "paid") return res.json({ success: true, duplicate: true });
@@ -1403,6 +1417,9 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
         return res.json({ success: true, orderId: order.id, paymentStatus: "failed" });
       }
       if (data.status !== "successful") return res.status(400).json({ success: false, error: "Payment is not in a final successful state.", code: "PAYMENT_NOT_SUCCESSFUL" });
+      if (order.provider === "flutterwave_rwanda_mobile_money" && String(data.payment_type || "").toLowerCase() !== "mobilemoneyrw") {
+        return res.status(400).json({ success:false, error:"Verified transaction is not a Rwanda Mobile Money payment.", code:"PAYMENT_METHOD_MISMATCH" });
+      }
       const verifiedAmount = fromProviderAmount(data.amount, data.currency);
       if (String(data.currency) !== order.currency || verifiedAmount !== Number(order.total_minor)) {
         return res.status(400).json({ success: false, error: "Payment amount or currency does not match the order.", code: "PAYMENT_MISMATCH" });

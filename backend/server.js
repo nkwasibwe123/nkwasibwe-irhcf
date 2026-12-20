@@ -50,6 +50,9 @@ const {
   isUsableTaskResult
 } = require("./core/task-engine");
 const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerce-routes");
+const { ensureUsageBillingSchema, createUsageBillingRouter } = require("./routes/usage-billing");
+const { createWorkflowBridgeRouter, ensureWorkflowBridgeSchema } = require("./routes/workflow-bridge");
+const { createWorkflowLauncherRouter } = require("./routes/workflow-launcher");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
@@ -32729,9 +32732,29 @@ app.use(
   })
 );
 
+// Private Render Workflow -> IRHCF Task Engine bridge. Disabled unless a
+// dedicated IRHCF_WORKFLOW_BRIDGE_TOKEN is configured; never uses JWT secrets.
+app.use(
+  "/internal/workflow-bridge",
+  createWorkflowBridgeRouter({ pool, engine: persistentTaskEngine })
+);
+
+// Authenticated user entry point. The account ID comes from authenticateToken,
+// never from request JSON. Launching remains disabled until Render credentials
+// and the deployed flow slug are explicitly configured.
+app.use(
+  "/api/workflows",
+  createWorkflowLauncherRouter({ authenticateToken })
+);
+
 app.use(
   "/api/commerce",
   createCommerceRouter({ pool, authenticateToken })
+);
+
+app.use(
+  "/api/billing",
+  createUsageBillingRouter({ pool, authenticateToken })
 );
 
 // 404 HANDLER
@@ -32988,7 +33011,9 @@ async function startServer() {
 
       await createSchema();
 
+      await ensureWorkflowBridgeSchema(pool);
       await ensureCommerceSchema(pool);
+      await ensureUsageBillingSchema(pool);
       await ensureSocialSchema(pool);
       console.log("[SOCIAL] Profiles, feed, reactions, comments, friend requests and blocks schema ready.");
       console.log("[COMMERCE] Products, orders, and checkout schema ready.");

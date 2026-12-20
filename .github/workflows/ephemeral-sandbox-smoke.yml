@@ -1,0 +1,85 @@
+name: Ephemeral Docker sandbox runtime smoke
+
+on:
+  pull_request:
+    paths:
+      - "sandbox-runner/**"
+      - ".github/workflows/ephemeral-sandbox-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: irhcf-ephemeral-sandbox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-runtime-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check out source without persisting credentials
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify ephemeral host Docker daemon
+        run: |
+          docker version
+          docker info
+
+      - name: Build the isolated worker image
+        run: docker build --pull -t irhcf-sandbox:ci -f sandbox-runner/worker.Dockerfile sandbox-runner
+
+      - name: Start sandbox runner with a one-job token
+        shell: bash
+        run: |
+          export IRHCF_SANDBOX_RUNNER_TOKEN="$(openssl rand -hex 32)"
+          export IRHCF_SANDBOX_IMAGE=irhcf-sandbox:ci
+          export PORT=8080
+          export NODE_ENV=production
+          {
+            echo "IRHCF_SANDBOX_RUNNER_TOKEN=$IRHCF_SANDBOX_RUNNER_TOKEN"
+            echo "IRHCF_SANDBOX_IMAGE=$IRHCF_SANDBOX_IMAGE"
+            echo "PORT=$PORT"
+            echo "NODE_ENV=$NODE_ENV"
+          } >> "$GITHUB_ENV"
+          node sandbox-runner/server.js > /tmp/irhcf-sandbox-runner.log 2>&1 &
+          echo $! > /tmp/irhcf-sandbox-runner.pid
+
+      - name: Wait for daemon and worker image readiness
+        shell: bash
+        run: |
+          for attempt in $(seq 1 30); do
+            response=$(curl --silent --show-error --max-time 25 http://127.0.0.1:8080/health || true)
+            if [ -n "$response" ]; then
+              echo "Runner health response: $response"
+              if echo "$response" | grep -q '"ok":true'; then exit 0; fi
+            fi
+            sleep 2
+          done
+          echo "Docker diagnostics:"
+          docker info --format 'server={{.ServerVersion}}'
+          docker image inspect irhcf-sandbox:ci --format 'image={{.Id}}'
+          cat /tmp/irhcf-sandbox-runner.log
+          exit 1
+
+      - name: Execute isolated Node and Python smoke tests
+        run: node sandbox-runner/ci-smoke.js
+        env:
+          IRHCF_SANDBOX_RUNNER_URL: http://127.0.0.1:8080
+
+      - name: Stop runner and remove remaining job containers
+        if: always()
+        shell: bash
+        run: |
+          if [ -f /tmp/irhcf-sandbox-runner.pid ]; then
+            kill "$(cat /tmp/irhcf-sandbox-runner.pid)" 2>/dev/null || true
+          fi
+          docker ps -aq --filter "label=irhcf.runner=true" | xargs -r docker rm -f
