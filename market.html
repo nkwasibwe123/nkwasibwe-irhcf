@@ -7,12 +7,15 @@
   <title>Nkwasibwe Market</title>
   <link rel="stylesheet" href="market.css?v=14">
   <script defer src="market.js?v=17"></script>
+  <link rel="stylesheet" href="market-chat.css?v=1">
+  <script defer src="market-chat.js?v=1"></script>
 </head>
 <body>
   <header class="market-header">
     <a class="brand" href="index.html" aria-label="Back to Nkwasibwe IRHCF"><span class="brand-mark">N</span><span><strong>Nkwasibwe Market</strong><small>Commerce workspace</small></span></a>
     <nav><a href="index.html">Back to IRHCF</a><button id="reloadButton" type="button">Refresh</button></nav>
   </header>
+  <nav class="market-shortcuts" aria-label="Marketplace shortcuts"><a href="#catalogue">Explore</a><a href="#market-chat">Messages</a><a href="#wishlist">Favourites</a><a href="#cart">Cart</a><a href="#orders">Orders</a><a href="#seller">Sell on Market</a></nav>
   <main class="market-layout">
     <section class="intro">
       <p class="eyebrow">NKWASIBWE IRHCF</p>
@@ -30,6 +33,20 @@
       <div id="productGrid" class="product-grid"><p class="muted">Loading products…</p></div>
       <section id="comparisonPanel" class="comparison-panel" hidden aria-live="polite"><div class="section-heading"><div><h2>Compare products</h2><p>Compare up to three products side by side.</p></div><button id="clearComparisonButton" type="button">Clear comparison</button></div><div id="comparisonTableWrap" class="comparison-table-wrap"></div></section>
       <section id="storefrontPanel" class="storefront-panel" hidden aria-live="polite"><div class="section-heading"><div><p class="eyebrow">SELLER STOREFRONT</p><h2 id="storefrontName">Shop</h2><p id="storefrontDescription"></p><div id="storefrontStats" class="storefront-stats"></div></div><button id="closeStorefrontButton" type="button">Close shop</button></div><div id="storefrontProducts" class="product-grid"></div></section>
+    </section>
+    <section id="market-chat" class="market-chat-section">
+      <div class="section-heading"><div><p class="eyebrow">BUYER ↔ SELLER MESSAGING</p><h2>Market messages</h2><p>Private conversations linked to a product or order. Sign in to send and receive messages.</p></div><span class="count">Market Messages</span></div>
+      <div class="market-chat-start"><label>Ask about a product<select id="chatProduct"><option value="">Choose a product</option></select></label><button id="startProductChat" class="primary-button" type="button">Message seller</button></div>
+      <div class="market-chat-shell">
+        <aside class="market-chat-sidebar"><div class="market-chat-sidebar-head"><strong>Chats</strong><button id="refreshChats" type="button">Refresh</button></div><div id="chatConversationList" class="market-chat-conversations"><p class="muted">Sign in to view your chats.</p></div></aside>
+        <section class="market-chat-window" aria-label="Marketplace conversation">
+          <header id="chatHeader" class="market-chat-header"><strong>Select a conversation</strong><small>Buyer and seller support</small></header>
+          <div id="chatMessages" class="market-chat-messages" aria-live="polite"><p class="muted">Your messages will appear here.</p></div>
+          <form id="chatSendForm" class="market-chat-compose"><textarea id="chatMessageInput" maxlength="4000" rows="2" placeholder="Write a message…" required disabled></textarea><button id="chatSendButton" class="primary-button" type="submit" disabled>Send</button></form>
+          <p id="chatStatus" class="muted" role="status"></p>
+        </section>
+      </div>
+      <p class="muted">This first release supports private text messages, conversation history and read receipts. Live typing/presence, photo/audio attachments and voice/video calls are not enabled yet.</p>
     </section>
     <section class="wishlist-section"><div class="section-heading"><div><h2>Saved favourites</h2><p>Your wishlist is private to your account.</p></div><button id="wishlistButton" type="button">Load favourites</button></div><div id="wishlistList" class="wishlist-list"><p class="muted">Sign in to save and view favourites.</p></div></section>
     <section class="addresses-section"><div class="section-heading"><div><h2>Delivery addresses</h2><p>Addresses are private to your account. Choose one for physical products.</p></div><button id="addressesButton" type="button">Refresh addresses</button></div><div id="addressesList" class="addresses-list"><p class="muted">Sign in to manage delivery addresses.</p></div><details class="address-editor"><summary>Add a delivery address</summary><form id="addressForm"><div class="form-row"><label>Address label<input name="label" maxlength="80" required placeholder="Home, Work"></label><label>Recipient name<input name="recipientName" maxlength="160" required></label></div><div class="form-row"><label>Phone number<input name="phone" maxlength="40" required autocomplete="tel"></label><label>Country<input name="country" maxlength="100" value="Rwanda" required autocomplete="country-name"></label></div><div class="form-row"><label>Province / region<input name="region" maxlength="120" autocomplete="address-level1"></label><label>City / district<input name="city" maxlength="120" required autocomplete="address-level2"></label></div><label>Address line 1<input name="addressLine1" maxlength="240" required placeholder="Sector, cell, village or street"></label><label>Address line 2 (optional)<input name="addressLine2" maxlength="240"></label><label>Postal code (optional)<input name="postalCode" maxlength="40" autocomplete="postal-code"></label><label class="checkbox-label"><input name="isDefault" type="checkbox"> Set as my default address</label><button class="primary-button" type="submit">Save address</button><p id="addressMessage" class="muted" role="status"></p></form></details></section>
