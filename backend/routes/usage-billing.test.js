@@ -1,0 +1,103 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { consumeCredits, creditWallet, refundUsage } = require("./usage-billing");
+
+function fakePool(initial = 0) {
+  const wallets = new Map([[7, initial]]);
+  const ledger = new Map();
+  const pool = {
+    wallets,
+    ledger,
+    async connect() {
+      const snapshot = new Map(wallets);
+      const ledgerSnapshot = new Map(ledger);
+      return {
+        async query(sql, params = []) {
+          const q = sql.replace(/\s+/g, " ").trim();
+          if (q === "BEGIN") return { rows: [] };
+          if (q === "COMMIT") return { rows: [] };
+          if (q === "ROLLBACK") {
+            wallets.clear(); for (const [k,v] of snapshot) wallets.set(k,v);
+            ledger.clear(); for (const [k,v] of ledgerSnapshot) ledger.set(k,v);
+            return { rows: [] };
+          }
+          if (q.startsWith("INSERT INTO irhcf_credit_wallets")) {
+            if (!wallets.has(Number(params[0]))) wallets.set(Number(params[0]), 0);
+            return { rows: [] };
+          }
+          if (q.startsWith("SELECT id FROM irhcf_credit_ledger")) {
+            const row = ledger.get(Number(params[0]) + ":" + params[1]);
+            return { rows: row ? [{ id: row.id }] : [] };
+          }
+          if (q.startsWith("SELECT id,balance_after FROM irhcf_credit_ledger")) {
+            const row = ledger.get(Number(params[0]) + ":" + params[1]);
+            return { rows: row ? [{ id: row.id, balance_after: row.balance }] : [] };
+          }
+          if (q.startsWith("SELECT balance_units FROM irhcf_credit_wallets")) {
+            return { rows: [{ balance_units: String(wallets.get(Number(params[0])) ?? 0) }] };
+          }
+          if (q.startsWith("UPDATE irhcf_credit_wallets SET balance_units=balance_units-$2")) {
+            const id = Number(params[0]), amount = Number(params[1]), balance = wallets.get(id) ?? 0;
+            if (balance < amount) return { rows: [] };
+            wallets.set(id, balance - amount);
+            return { rows: [{ balance_units: String(balance - amount) }] };
+          }
+          if (q.startsWith("UPDATE irhcf_credit_wallets SET balance_units=balance_units+$2")) {
+            const id = Number(params[0]), next = (wallets.get(id) ?? 0) + Number(params[1]);
+            wallets.set(id, next);
+            return { rows: [{ balance_units: String(next) }] };
+          }
+          if (q.startsWith("INSERT INTO irhcf_credit_ledger")) {
+            const id = Number(params[0]), reference = String(params[3]);
+            const key = id + ":" + reference;
+            if (ledger.has(key)) throw new Error("duplicate ledger reference");
+            ledger.set(key, { id: ledger.size + 1, balance: String(params[2]), delta: Number(params[1]) });
+            return { rows: [] };
+          }
+          throw new Error("Unexpected SQL: " + q);
+        },
+        release() {}
+      };
+    }
+  };
+  return pool;
+}
+
+test("usage debit is atomic and cannot make a wallet negative", async () => {
+  const pool = fakePool(100);
+  const first = await consumeCredits({ pool, userId: 7, units: 35, reference: "task:123:attempt:1" });
+  assert.deepEqual(first, { charged: true, duplicate: false, balance: "65" });
+  const duplicate = await consumeCredits({ pool, userId: 7, units: 35, reference: "task:123:attempt:1" });
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(pool.wallets.get(7), 65);
+  const insufficient = await consumeCredits({ pool, userId: 7, units: 100, reference: "task:124:attempt:1" });
+  assert.equal(insufficient.insufficient, true);
+  assert.equal(pool.wallets.get(7), 65);
+});
+
+test("only a trusted top-up call can add credits and it is idempotent", async () => {
+  const pool = fakePool(0);
+  const a = await creditWallet({ pool, userId: 7, units: 500, reference: "flw:transaction:123456" });
+  const b = await creditWallet({ pool, userId: 7, units: 500, reference: "flw:transaction:123456" });
+  assert.equal(a.balance, "500");
+  assert.equal(b.duplicate, true);
+  assert.equal(pool.wallets.get(7), 500);
+});
+
+test("failed work refunds once using a separate auditable reference", async () => {
+  const pool = fakePool(80);
+  await consumeCredits({ pool, userId: 7, units: 20, reference: "task:125:attempt:1" });
+  const a = await refundUsage({ pool, userId: 7, units: 20, reference: "refund:task:125:attempt:1" });
+  const b = await refundUsage({ pool, userId: 7, units: 20, reference: "refund:task:125:attempt:1" });
+  assert.equal(a.balance, "80");
+  assert.equal(b.duplicate, true);
+  assert.equal(pool.wallets.get(7), 80);
+});
+
+test("rejects unsafe values and unstable references", async () => {
+  const pool = fakePool(1);
+  await assert.rejects(() => consumeCredits({ pool, userId: 7, units: -1, reference: "task:126:attempt:1" }));
+  await assert.rejects(() => consumeCredits({ pool, userId: 7, units: 1, reference: "x" }));
+});
