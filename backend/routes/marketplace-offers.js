@@ -113,7 +113,7 @@ function createMarketplaceOffersRouter({ pool, authenticateToken, now = () => ne
     try {
       await client.query("BEGIN");
       const locked=await client.query(
-        "SELECT o.*,p.price_minor AS live_list_price,p.stock_quantity,p.active FROM marketplace_offers o JOIN commerce_products p ON p.id=o.product_id WHERE o.id=$1 FOR UPDATE OF o",
+        "SELECT o.*,p.price_minor AS live_list_price,p.stock_quantity,p.active,s.status AS seller_status FROM marketplace_offers o JOIN commerce_products p ON p.id=o.product_id LEFT JOIN commerce_sellers s ON s.user_id=o.seller_user_id WHERE o.id=$1 FOR UPDATE OF o",
         [id]
       );
       const offer=locked.rows[0];
@@ -134,7 +134,8 @@ function createMarketplaceOffersRouter({ pool, authenticateToken, now = () => ne
         await client.query("UPDATE marketplace_offers SET status='withdrawn',updated_at=CURRENT_TIMESTAMP WHERE id=$1",[id]);
       } else {
         if(!isTurn) { await client.query("ROLLBACK"); return res.status(409).json({success:false,code:"OFFER_WAITING_FOR_OTHER_PARTY",error:"Wait for the other party to respond before taking another turn."}); }
-        if(role==="seller"&&offer.active!==true) { await client.query("ROLLBACK"); return res.status(409).json({success:false,code:"OFFER_PRODUCT_INACTIVE",error:"The product is no longer active."}); }
+        if(role==="seller"&&(offer.active!==true||offer.seller_status!=="approved")) { await client.query("ROLLBACK"); return res.status(409).json({success:false,code:"OFFER_PRODUCT_INACTIVE",error:"The product or seller account is no longer approved and active."}); }
+        if(action==="accept"&&Number(offer.stock_quantity)<Number(offer.quantity)) { await client.query("ROLLBACK"); return res.status(409).json({success:false,code:"OFFER_STOCK_CHANGED",error:"Available stock has changed; this offer cannot be agreed at the requested quantity."}); }
         if(action==="withdraw") { await client.query("ROLLBACK"); return res.status(403).json({success:false,code:"OFFER_WITHDRAW_FORBIDDEN",error:"Only the buyer can withdraw an offer."}); }
         if(action==="counter") {
           if(counterPrice>=Number(offer.list_price_minor)) { await client.query("ROLLBACK"); return res.status(400).json({success:false,code:"OFFER_COUNTER_TOO_HIGH",error:"Counter price must remain below the original listed price."}); }
