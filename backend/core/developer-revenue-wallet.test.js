@@ -11,7 +11,7 @@ test("80/20 allocation preserves every minor currency unit", () => {
   assert.deepEqual(splitDeveloperRevenue(1), { grossMinor: 1, developerMinor: 0, serviceMinor: 1 });
   const large = splitDeveloperRevenue(Number.MAX_SAFE_INTEGER);
   assert.equal(large.developerMinor + large.serviceMinor, Number.MAX_SAFE_INTEGER);
-  assert.equal(large.developerMinor, 7205759403792793);
+  assert.equal(large.developerMinor, 7205759403792792);
 });
 
 test("invalid amounts are rejected without floating point rounding", () => {
