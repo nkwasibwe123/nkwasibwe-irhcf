@@ -38,12 +38,14 @@ async function executeProjectChecks({ files, runCommand } = {}) {
   if (!Array.isArray(files) || files.length < 1 || files.length > MAX_FILES) {
     return { status: "blocked", checks: [], reason: "The project file set is empty or exceeds the runner limit." };
   }
+  const seenNames = new Set();
   for (const file of files) {
     if (!file || typeof file.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(file.name) ||
         file.name.startsWith(".") || file.name.includes("..") || typeof file.content !== "string" ||
-        Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES) {
-      return { status: "blocked", checks: [], reason: "A project file violates the isolated-runner file contract." };
+        Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES || seenNames.has(file.name)) {
+      return { status: "blocked", checks: [], reason: "A project file violates the isolated-runner file contract (unsafe, oversized, or duplicate name)." };
     }
+    seenNames.add(file.name);
   }
   const selected = selectProjectChecks(files);
   if (selected.error) return { status: "failed", checks: [], reason: selected.error };
