@@ -58,6 +58,7 @@ async function runProbe(command, args, timeoutMs = 2500) {
   return new Promise(resolve => {
     let output = "";
     let settled = false;
+    // Only the trusted health probe receives Docker host context; job containers never inherit it.
     const probeEnv = {
       PATH: process.env.PATH || "/usr/bin:/bin",
       HOME: process.env.HOME || os.homedir()
