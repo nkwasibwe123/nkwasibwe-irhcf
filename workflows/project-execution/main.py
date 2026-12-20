@@ -95,9 +95,10 @@ async def execute_project_with_irhcf(ctx: FlowContext, request: dict[str, Any]) 
         30,
         min(int(os.getenv("IRHCF_WORKFLOW_POLL_TIMEOUT_SECONDS", "900")), 1200),
     )
-    max_polls = max(1, math.ceil(poll_timeout / 10))
+    elapsed_sleep = 0
+    poll_index = 0
 
-    for poll_index in range(max_polls):
+    while True:
         task = await ctx.step(
             f"poll_irhcf_task_{poll_index:04d}",
             fetch_task_status_from_environment,
@@ -130,8 +131,12 @@ async def execute_project_with_irhcf(ctx: FlowContext, request: dict[str, Any]) 
         }:
             raise RuntimeError("IRHCF Task Engine returned an unknown lifecycle state.")
 
-        if poll_index + 1 < max_polls:
-            await ctx.sleep("10s")
+        delay_seconds = min(10 * (2 ** min(poll_index, 2)), 30)
+        if elapsed_sleep + delay_seconds > poll_timeout:
+            break
+        await ctx.sleep(f"{delay_seconds}s")
+        elapsed_sleep += delay_seconds
+        poll_index += 1
 
     raise TimeoutError(
         f"IRHCF task {task_id} is still running or waiting; retry with the same requestId to resume safely."
