@@ -5,6 +5,8 @@ on:
     paths:
       - "backend/core/service-pricing.js"
       - "backend/core/service-pricing.test.js"
+      - "backend/routes/usage-billing.js"
+      - "backend/routes/usage-billing.test.js"
       - "backend/package.json"
       - ".github/workflows/service-pricing-tests.yml"
   push:
