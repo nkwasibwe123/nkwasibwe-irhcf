@@ -36,6 +36,7 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_blocks/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_reports/);
   assert.match(sql,/status TEXT NOT NULL DEFAULT 'pending'/);
+  assert.doesNotMatch(sql,/admin_note TEXT NOT NULL DEFAULT '' CHECK\\(length\\(admin_note\\)<=2000\\),\\s*\\);/);
 });
 
 test("chat router requires PostgreSQL and authentication and exposes only marketplace routes", () => {
