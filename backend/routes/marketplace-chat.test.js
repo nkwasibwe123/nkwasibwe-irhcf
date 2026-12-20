@@ -108,11 +108,12 @@ test("message send is participant-scoped, idempotent and advances conversation a
   },res);
   assert.equal(res.statusCode,201);
   assert.equal(res.body.message.body,"Hello");
-  assert.equal(calls.length,4);
+  assert.equal(calls.length,5);
   assert.match(calls[2].sql,/ON CONFLICT\(sender_user_id,client_message_id\)/);
   assert.match(calls[2].sql,/WHERE marketplace_messages.conversation_id=EXCLUDED.conversation_id/);
   assert.deepEqual(calls[2].args.slice(0,3),[validId,7,"Hello"]);
   assert.match(calls[3].sql,/GREATEST/);
+  assert.match(calls[4].sql,/INSERT INTO marketplace_chat_notifications/);
 });
 
 test("reused client message IDs from another conversation return conflict", async () => {
