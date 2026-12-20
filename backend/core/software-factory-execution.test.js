@@ -20,6 +20,25 @@ test("does not pretend source-only artifacts were runtime tested", async () => {
   assert.match(result.reason, /not runtime tests/i);
 });
 
+test("accepts nested source and test paths", async () => {
+  const result = await executeProjectChecks({
+    files: [
+      { name: "package.json", content: JSON.stringify({ scripts: { test: "node --test" } }) },
+      { name: "src/index.js", content: "module.exports = 1;" },
+      { name: "tests/index.test.js", content: "test('ok',()=>{})" }
+    ],
+    runCommand: async ({ command }) => ({ passed: command === "npm test", exitCode: 0 })
+  });
+  assert.equal(result.status, "passed");
+});
+
+test("rejects hidden, dependency and traversal path segments", async () => {
+  for (const name of ["src/../escape.js", ".env", "src/.secret", "node_modules/pkg/index.js", "C:/outside.js"]) {
+    const result = await executeProjectChecks({ files: [{ name, content: "x" }], runCommand: async () => ({ passed: true }) });
+    assert.equal(result.status, "blocked", name);
+  }
+});
+
 test("blocks unsafe files before calling the runner", async () => {
   let calls = 0;
   const result = await executeProjectChecks({
