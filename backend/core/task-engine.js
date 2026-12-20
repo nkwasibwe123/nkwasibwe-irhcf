@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const express = require("express");
 const { buildTaskArtifacts, requestedArtifacts } = require("./task-artifacts");
 const { buildRequestCapabilityPlan, buildUserRequirementManifest } = require("./request-capability-planner");
-const { createProjectManifest, evaluateProjectEvidence, canPreviewProject } = require("./software-factory-contract");
+const { createProjectManifest } = require("./software-factory-contract");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
