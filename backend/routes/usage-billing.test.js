@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { consumeCredits, creditWallet, refundUsage } = require("./usage-billing");
+const { consumeCredits, creditWallet, refundUsage, calculateBatteryPercent } = require("./usage-billing");
 
 function fakePool(initial = 0, initialCurrency = "RWF") {
   const wallets = new Map([[7, initial]]);
@@ -169,4 +169,17 @@ test("a new verified top-up resets battery capacity to the current available bal
   await creditWallet({ pool, userId: 7, units: 200, reference: "flw:transaction:meter-reset" });
   assert.equal(pool.wallets.get(7), 260);
   assert.equal(pool.capacities.get(7), 260);
+});
+
+
+test("battery percentage reflects remaining credits without floating-point overflow", () => {
+  assert.equal(calculateBatteryPercent("100", "100"), 100);
+  assert.equal(calculateBatteryPercent("75", "100"), 75);
+  assert.equal(calculateBatteryPercent("1", "3"), 33);
+  assert.equal(calculateBatteryPercent("0", "100"), 0);
+  assert.equal(calculateBatteryPercent("100", "0"), 100);
+  assert.equal(calculateBatteryPercent("150", "100"), 100);
+  assert.equal(calculateBatteryPercent("0", "0"), 0);
+  assert.throws(() => calculateBatteryPercent("-1", "100"), /cannot be negative/);
+  assert.throws(() => calculateBatteryPercent("10", "-1"), /cannot be negative/);
 });
