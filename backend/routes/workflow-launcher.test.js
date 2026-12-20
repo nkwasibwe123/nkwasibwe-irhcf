@@ -74,6 +74,58 @@ test("launcher derives userId from authenticated identity and uses provider idem
   assert.equal(JSON.stringify(result).includes("secret-not-returned"), false);
 });
 
+test("status endpoint returns only the authenticated account's run", async t => {
+  let requestedUrl;
+  const h = await harness({
+    env: { RENDER_API_KEY: "secret-not-returned" },
+    fetchImpl: async url => {
+      requestedUrl = url;
+      return new Response(JSON.stringify({
+        id: "frn-owned-123",
+        status: "succeeded",
+        startedAt: "2026-12-20T10:00:00Z",
+        completedAt: "2026-12-20T10:01:00Z",
+        input: { request: { userId: "db-user-7" } },
+        results: [{ success: true, taskId: 12 }]
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+  });
+  t.after(() => new Promise(resolve => h.server.close(resolve)));
+  const response = await fetch(h.url + "/frn-owned-123");
+  const result = await response.json();
+  assert.equal(requestedUrl, "https://api.render.com/v1/flow-runs/frn-owned-123");
+  assert.equal(response.status, 200);
+  assert.equal(result.run.status, "succeeded");
+  assert.deepEqual(result.run.result, [{ success: true, taskId: 12 }]);
+  assert.equal(JSON.stringify(result).includes("secret-not-returned"), false);
+});
+
+test("status endpoint hides another account's run as not found", async t => {
+  const h = await harness({
+    env: { RENDER_API_KEY: "secret" },
+    fetchImpl: async () => new Response(JSON.stringify({
+      id: "frn-other-123",
+      status: "running",
+      input: { request: { userId: "some-other-account" } }
+    }), { status: 200, headers: { "content-type": "application/json" } })
+  });
+  t.after(() => new Promise(resolve => h.server.close(resolve)));
+  const response = await fetch(h.url + "/frn-other-123");
+  const result = await response.json();
+  assert.equal(response.status, 404);
+  assert.equal(result.code, "WORKFLOW_RUN_NOT_FOUND");
+});
+
+test("status endpoint validates run IDs and does not call provider", async t => {
+  const h = await harness({
+    env: { RENDER_API_KEY: "secret" },
+    fetchImpl: async () => { throw new Error("provider must not be called"); }
+  });
+  t.after(() => new Promise(resolve => h.server.close(resolve)));
+  const response = await fetch(h.url + "/not-a-run-id");
+  assert.equal(response.status, 400);
+});
+
 test("launcher fails closed when Render credentials are absent", async t => {
   const h = await harness();
   t.after(() => new Promise(resolve => h.server.close(resolve)));
