@@ -70,8 +70,9 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
         (productId !== null && orderId !== null)) {
       return res.status(400).json({success:false,code:"CHAT_CONTEXT_INVALID",error:"Choose one valid product, order or seller to start a conversation."});
     }
-    const client = await pool.connect();
+    let client;
     try {
+      client = await pool.connect();
       let buyerId, sellerId;
       if (orderId !== null) {
         const order = await client.query(
@@ -113,11 +114,11 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       await client.query("COMMIT");
       return res.status(existing.rows.length?200:201).json({success:true,conversationId});
     } catch (error) {
-      try { await client.query("ROLLBACK"); } catch {}
+      if (client) { try { await client.query("ROLLBACK"); } catch {} }
       console.error("[MARKET_CHAT] Conversation creation failed:",error);
       return res.status(500).json({success:false,code:"CHAT_CREATE_FAILED",error:"Could not start this conversation."});
     } finally {
-      client.release();
+      if (client) client.release();
     }
   });
 
