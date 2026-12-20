@@ -1821,9 +1821,8 @@ function createTaskRouter({
     }
     const filename = String(req.params.filename || "");
     // Artifact downloads are only available after the task has committed its
-    // verified result. Restrict names to a single safe filename component.
+    // verified result. Accept safe nested relative paths, but reject traversal.
     if (task.status !== TASK_STATES.COMPLETED ||
-        normalizeArtifactPath(filename) !== filename ||
         normalizeArtifactPath(filename) !== filename) {
       return res.status(404).json({ success: false, code: "TASK_ARTIFACT_NOT_FOUND", error: "Verified artifact not found." });
     }
