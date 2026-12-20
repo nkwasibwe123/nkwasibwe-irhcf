@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
-function createHarness({ token = "test-token", response = { success: true, usage: { remainingPercent: 74 } } } = {}) {
+function createHarness({ token = "test-token", response = { success: true, usage: { active: true, remainingPercent: 74 } } } = {}) {
   const classes = new Set();
   const root = {
     hidden: true, title: "", attributes: {},
@@ -47,7 +47,7 @@ test("usage battery renders only the server-confirmed percentage", async () => {
 
 test("usage battery turns red at or below fifteen percent", () => {
   const h = createHarness();
-  h.context.window.NkwasibweUsageBattery.render({ success: true, usage: { remainingPercent: 12 } });
+  h.context.window.NkwasibweUsageBattery.render({ success: true, usage: { active: true, remainingPercent: 12 } });
   assert.equal(h.root.hidden, false);
   assert.equal(h.root.classList.contains("is-low"), true);
   assert.equal(h.fill.style.width, "12%");
