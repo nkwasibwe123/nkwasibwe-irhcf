@@ -66,11 +66,12 @@ function createMarketplaceExpansionRouter({ pool, authenticateToken, now = () =>
     const targetPrice = req.body?.targetUnitPriceMinor == null || req.body?.targetUnitPriceMinor === ""
       ? null : Number(req.body.targetUnitPriceMinor);
     const neededBy = req.body?.neededBy ? cleanText(req.body.neededBy, 10) : null;
+    const neededByDate = neededBy ? new Date(neededBy + "T00:00:00.000Z") : null;
     if (title.length < 5 || description.length < 20 || category.length < 2 ||
         destinationCountry.length < 2 || !Number.isSafeInteger(quantity) ||
         quantity < 1 || quantity > MAX_RFQ_QUANTITY || !RFQ_CURRENCIES.has(currency) ||
         (targetPrice !== null && (!Number.isSafeInteger(targetPrice) || targetPrice < 1)) ||
-        (neededBy && !/^\d{4}-\d{2}-\d{2}$/.test(neededBy))) {
+        (neededBy && (!/^\d{4}-\d{2}-\d{2}$/.test(neededBy) || !Number.isFinite(neededByDate.getTime()) || neededByDate.toISOString().slice(0,10) !== neededBy))) {
       return res.status(400).json({ success: false, code: "RFQ_INPUT_INVALID", error: "Enter a valid request title, specification, category, quantity, currency and destination." });
     }
     try {
@@ -120,16 +121,17 @@ function createMarketplaceExpansionRouter({ pool, authenticateToken, now = () =>
     if (!Number.isSafeInteger(rfqId) || rfqId < 1 || !Number.isSafeInteger(unitPrice) || unitPrice < 1 ||
         !Number.isSafeInteger(minimumQuantity) || minimumQuantity < 1 || minimumQuantity > MAX_RFQ_QUANTITY ||
         !Number.isInteger(leadTimeDays) || leadTimeDays < 0 || leadTimeDays > 3650 ||
-        !RFQ_CURRENCIES.has(currency) || (expiresAt && !Number.isFinite(expiresAt.getTime()))) {
+        !RFQ_CURRENCIES.has(currency) || (expiresAt && (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= now().getTime()))) {
       return res.status(400).json({ success: false, code: "RFQ_QUOTE_INPUT_INVALID", error: "Enter a valid quote price, currency, minimum quantity and lead time." });
     }
     try {
       const seller = await pool.query("SELECT status FROM commerce_sellers WHERE user_id=$1 LIMIT 1", [req.user.id]);
       if (seller.rows[0]?.status !== "approved") return res.status(403).json({ success: false, code: "APPROVED_SELLER_REQUIRED", error: "Only approved sellers can submit supplier quotations." });
-      const rfqResult = await pool.query("SELECT id,buyer_user_id,status,currency FROM marketplace_rfqs WHERE id=$1 LIMIT 1", [rfqId]);
+      const rfqResult = await pool.query("SELECT id,buyer_user_id,status,currency,quantity FROM marketplace_rfqs WHERE id=$1 LIMIT 1", [rfqId]);
       const rfq = rfqResult.rows[0];
       if (!rfq || rfq.status !== "open") return res.status(404).json({ success: false, code: "RFQ_NOT_OPEN", error: "This sourcing request is unavailable or closed." });
       if (String(rfq.buyer_user_id) === String(req.user.id)) return res.status(403).json({ success: false, code: "RFQ_SELF_QUOTE_FORBIDDEN", error: "You cannot quote your own sourcing request." });
+      if (minimumQuantity > Number(rfq.quantity)) return res.status(400).json({ success: false, code: "RFQ_MINIMUM_EXCEEDS_REQUEST", error: "Minimum order quantity cannot exceed the requested quantity." });
       if (currency !== rfq.currency) return res.status(400).json({ success: false, code: "RFQ_CURRENCY_MISMATCH", error: "Quote currency must match the buyer's requested currency." });
       const result = await pool.query(
         "INSERT INTO marketplace_rfq_quotes (rfq_id,seller_user_id,unit_price_minor,currency,minimum_quantity,lead_time_days,delivery_terms,notes,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (rfq_id,seller_user_id) DO NOTHING RETURNING id,rfq_id,seller_user_id,unit_price_minor,currency,minimum_quantity,lead_time_days,delivery_terms,notes,expires_at,status,created_at",
