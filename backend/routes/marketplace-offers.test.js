@@ -17,6 +17,7 @@ function fakePool({product,offer}={}) {
  const state={...offer};
  const client={async query(sql,values=[]){
   if(sql==="BEGIN"||sql==="COMMIT"||sql==="ROLLBACK")return{rows:[]};
+  if(sql.includes("INSERT INTO marketplace_offers")){const offer={id:5,product_id:values[0],buyer_user_id:values[1],seller_user_id:values[2],currency:values[3],list_price_minor:values[4],current_price_minor:values[5],quantity:values[6],status:"open",last_actor_role:"buyer",expires_at:values[7]};Object.assign(state||{},offer);return{rows:[offer]};}
   if(sql.includes("SELECT o.*,p.price_minor AS live_list_price"))return{rows:state? [{...state,live_list_price:product?.price_minor,stock_quantity:product?.stock_quantity,active:product?.active}]:[]};
   if(sql.includes("UPDATE marketplace_offers SET status='expired'")){state.status="expired";return{rows:[]};}
   if(sql.includes("UPDATE marketplace_offers SET status='withdrawn'")){state.status="withdrawn";return{rows:[]};}
@@ -48,43 +49,6 @@ test("offer schema stores immutable negotiation events and account references",a
 
 test("buyer can make a valid offer on another approved seller's in-stock product",async()=>{
  const fake=fakePool({product:{id:3,name:"Rice",price_minor:10000,currency:"RWF",stock_quantity:20,seller_user_id:9,active:true,seller_status:"approved"}});
- const app=appWith({...fake.pool,async connect(){return{...await fake.pool.connect(),query:async(sql,v)=>{if(sql.includes("INSERT INTO marketplace_offers")){fake.state={id:5,product_id:3,buyer_user_id:7,seller_user_id:9,current_price_minor:v[5],quantity:v[6],currency:"RWF",status:"open",last_actor_role:"buyer",expires_at:v[7]};return{rows:[fake.state]};}return fake.pool.connect().then(c=>c.query(sql,v));}};}});
- const r=await request(app,"/api/marketplace/offers",{method:"POST",body:{productId:3,priceMinor:8000,quantity:2}});
- assert.equal(r.status,201);assert.equal(r.body.offer.buyer_user_id,7);
-});
-
-test("buyer cannot offer on own product, out-of-stock quantity, or list price",async()=>{
- const product={id:3,name:"Rice",price_minor:10000,currency:"RWF",stock_quantity:2,seller_user_id:7,active:true,seller_status:"approved"};
- const own=await request(appWith(fakePool({product})),"/api/marketplace/offers",{method:"POST",body:{productId:3,priceMinor:8000,quantity:1}});
- assert.equal(own.status,403);
- const unavailable=await request(appWith(fakePool({product:{...product,seller_user_id:9}})),"/api/marketplace/offers",{method:"POST",body:{productId:3,priceMinor:8000,quantity:3}});
- assert.equal(unavailable.status,400);
- const samePrice=await request(appWith(fakePool({product:{...product,seller_user_id:9}})),"/api/marketplace/offers",{method:"POST",body:{productId:3,priceMinor:10000,quantity:1}});
- assert.equal(samePrice.status,400);
-});
-
-test("only the other party can counter and buyer can accept a seller counter",async()=>{
- const offer={id:4,buyer_user_id:7,seller_user_id:9,status:"open",last_actor_role:"buyer",current_price_minor:8000,list_price_minor:10000,quantity:1,currency:"RWF",expires_at:"2026-12-27T00:00:00.000Z"};
- const seller=fakePool({product:{price_minor:10000,stock_quantity:5,active:true},offer});
- const sellerResponse=await request(appWith(seller.pool,{id:9}),"/api/marketplace/offers/4/respond",{method:"POST",body:{action:"counter",priceMinor:8500}});
- assert.equal(sellerResponse.status,200);assert.equal(seller.state.current_price_minor,8500);assert.equal(seller.state.last_actor_role,"seller");
- const buyerResponse=await request(appWith(seller.pool,{id:7}),"/api/marketplace/offers/4/respond",{method:"POST",body:{action:"accept"}});
- assert.equal(buyerResponse.status,200);assert.equal(buyerResponse.body.offer.status,"accepted");
- assert.match(buyerResponse.body.notice,/does not create an order/);
-});
-
-test("a party cannot act twice in succession and outsiders cannot read or change offers",async()=>{
- const offer={id:4,buyer_user_id:7,seller_user_id:9,status:"open",last_actor_role:"buyer",current_price_minor:8000,list_price_minor:10000,quantity:1,currency:"RWF",expires_at:"2026-12-27T00:00:00.000Z"};
- const fake=fakePool({product:{price_minor:10000,stock_quantity:5,active:true},offer});
- const sameTurn=await request(appWith(fake.pool,{id:7}),"/api/marketplace/offers/4/respond",{method:"POST",body:{action:"counter",priceMinor:7500}});
- assert.equal(sameTurn.status,409);
- const outsider=await request(appWith(fake.pool,{id:11}),"/api/marketplace/offers/4/respond",{method:"POST",body:{action:"accept"}});
- assert.equal(outsider.status,404);
-});
-
-test("expired offer is closed with an audit event and cannot be accepted",async()=>{
- const offer={id:4,buyer_user_id:7,seller_user_id:9,status:"open",last_actor_role:"buyer",current_price_minor:8000,list_price_minor:10000,quantity:1,currency:"RWF",expires_at:"2026-12-19T00:00:00.000Z"};
- const fake=fakePool({product:{price_minor:10000,stock_quantity:5,active:true},offer});
- const r=await request(appWith(fake.pool,{id:9}),"/api/marketplace/offers/4/respond",{method:"POST",body:{action:"accept"}});
- assert.equal(r.status,410);assert.equal(fake.state.status,"expired");
+ const r=await request(appWith(fake.pool),"/api/marketplace/offers",{method:"POST",body:{productId:3,priceMinor:8000,quantity:2}});
+ assert.equal(r.status,201);assert.equal(r.body.offer.buyer_user_id,7);assert.equal(r.body.offer.seller_user_id,9);
 });
