@@ -14,8 +14,11 @@ on:
       - "sandbox-runner/**"
       - "backend/core/software-factory-execution.js"
       - "backend/core/software-factory-execution.test.js"
+      - "backend/core/task-artifacts.js"
+      - "backend/core/task-artifacts.test.js"
       - "backend/core/task-engine.js"
       - "backend/core/task-engine.test.js"
+      - "backend/core/task-activity-route.test.js"
       - "backend/core/software-factory-capabilities.js"
       - "backend/core/software-factory-capabilities.test.js"
       - "backend/core/software-factory-contract.js"
@@ -67,8 +70,11 @@ jobs:
       - run: node --test backend/capabilities/sandbox-runner.test.js
       - run: node --check sandbox-runner/server.js
       - run: node --test sandbox-runner/server.test.js
+      - run: node --check backend/core/task-artifacts.js
+      - run: node --test backend/core/task-artifacts.test.js
       - run: node --check backend/core/task-engine.js
       - run: node --test backend/core/task-engine.test.js
+      - run: node --test backend/core/task-activity-route.test.js
       - run: node --check backend/core/software-factory-capabilities.js
       - run: node --test backend/core/software-factory-capabilities.test.js
       - run: node --check backend/core/software-factory-contract.js
