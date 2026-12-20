@@ -48,7 +48,55 @@ function validate(payload) {
   const timeoutMs = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(payload.timeoutMs) || 30000));
   return { files: payload.files, command: payload.command, timeoutMs };
 }
-async function runDocker(payload) {
+// Runtime readiness is intentionally stricter than process liveness: the
+// service is not ready unless credentials, a reachable Docker daemon, and the
+// configured execution image are all present.
+async function runProbe(command, args, timeoutMs = 2500) {
+  return new Promise(resolve => {
+    let output = "";
+    let settled = false;
+    const child = spawn(command, args, {
+      stdio: ["ignore", "pipe", "ignore"],
+      env: { PATH: process.env.PATH || "/usr/bin:/bin" }
+    });
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish({ ok: false, output: "" });
+    }, timeoutMs);
+    child.stdout.on("data", chunk => {
+      if (output.length < 1000) output += chunk.toString("utf8").slice(0, 1000 - output.length);
+    });
+    child.on("error", () => finish({ ok: false, output: "" }));
+    child.on("close", code => finish({ ok: code === 0, output: output.trim() }));
+  });
+}
+
+async function checkDockerRuntime({
+  token = TOKEN,
+  image = IMAGE,
+  runCommand = runProbe
+} = {}) {
+  if (!token) return { ready: false, reason: "runner_token_not_configured" };
+  if (!image || !/^[A-Za-z0-9._/:@-]+$/.test(image)) {
+    return { ready: false, reason: "runner_image_invalid" };
+  }
+  const daemon = await runCommand("docker", ["info", "--format", "{{.ServerVersion}}"]);
+  if (!daemon?.ok || !daemon.output) {
+    return { ready: false, reason: "docker_daemon_unavailable" };
+  }
+  const imageCheck = await runCommand("docker", ["image", "inspect", image, "--format", "{{.Id}}"]);
+  if (!imageCheck?.ok || !imageCheck.output) {
+    return { ready: false, reason: "runner_image_unavailable" };
+  }
+  return { ready: true, reason: null };
+}
+\nasync function runDocker(payload) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-run-"));
   const runnerId = crypto.randomUUID();
   let timer; let timedOut = false; let stdout = ""; let stderr = "";
@@ -92,7 +140,7 @@ async function runDocker(payload) {
   }
 }
 const server = http.createServer(async (req, res) => {
-  if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, runner: "irhcf-sandbox-runner" });
+  if (req.method === "GET" && req.url === "/health") {\n    const runtime = await checkDockerRuntime();\n    return send(res, runtime.ready ? 200 : 503, { ok: runtime.ready, runner: "irhcf-sandbox-runner", reason: runtime.reason });\n  }
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
   if (!TOKEN) return send(res, 503, { error: "runner_token_not_configured" });
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
@@ -108,3 +156,4 @@ if (!TOKEN && process.env.NODE_ENV === "production") console.error("FATAL: IRHCF
 server.listen(PORT, "0.0.0.0", () => console.log("IRHCF sandbox runner listening on " + PORT));
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 process.on("SIGINT", () => server.close(() => process.exit(0)));
+\nmodule.exports = { checkDockerRuntime, validate, safeEqual };\n
