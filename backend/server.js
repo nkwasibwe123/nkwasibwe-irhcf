@@ -54,6 +54,7 @@ const { ensureMarketplaceExpansionSchema, createMarketplaceExpansionRouter } = r
 const { ensureMarketplaceOffersSchema, createMarketplaceOffersRouter } = require("./routes/marketplace-offers");
 const { ensureMarketplaceAuctionsSchema, createMarketplaceAuctionsRouter } = require("./routes/marketplace-auctions");
 const { ensureMarketplaceCustomSchema, createMarketplaceCustomRouter } = require("./routes/marketplace-custom");
+const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
@@ -32607,6 +32608,10 @@ app.use(
   "/api/marketplace",
   createMarketplaceCustomRouter({ pool, authenticateToken })
 );
+app.use(
+  "/api/marketplace",
+  createMarketplaceChatRouter({ pool, authenticateToken })
+);
 
 // 404 HANDLER
 // ============================================================
@@ -32867,10 +32872,11 @@ async function startServer() {
       await ensureMarketplaceOffersSchema(pool);
       await ensureMarketplaceAuctionsSchema(pool);
       await ensureMarketplaceCustomSchema(pool);
+      await ensureMarketplaceChatSchema(pool);
       await ensureSocialSchema(pool);
       console.log("[SOCIAL] Profiles, feed, reactions, comments, friend requests and blocks schema ready.");
       console.log("[COMMERCE] Products, orders, and checkout schema ready.");
-      console.log("[MARKETPLACE] B2B sourcing, supplier quotations, offers and auctions and custom order schema ready.");
+      console.log("[MARKETPLACE] B2B sourcing, supplier quotations, offers, auctions, custom orders and buyer-seller chat schema ready.");
 
       console.log(
         "[DATABASE] Database schema initialized successfully."
