@@ -109,7 +109,8 @@ function createWorkflowLauncherRouter({
         });
       }
       const details = await response.json();
-      const ownerId = details?.input?.request?.userId;
+      const launchInput = Array.isArray(details?.input) ? details.input[0] : details?.input;
+      const ownerId = launchInput?.userId;
       if (String(ownerId || "") !== String(userId)) {
         return res.status(404).json({
           success: false,
@@ -189,7 +190,9 @@ function createWorkflowLauncherRouter({
         },
         body: JSON.stringify({
           flow: flowSlug,
-          input: { request: input },
+          // Render Workflows REST API expects positional flow arguments as an array.
+          // The flow signature is (ctx, request), so the single user request is input[0].
+          input: [input],
           idempotencyKey: `irhcf:${userId}:${clean.requestId}`.slice(0, 255)
         }),
         signal: AbortSignal.timeout(10000),
