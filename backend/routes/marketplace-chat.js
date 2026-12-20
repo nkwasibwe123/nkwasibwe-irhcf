@@ -44,7 +44,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       const result = await pool.query(`
         SELECT c.id,c.product_id,c.order_id,c.last_message_at,c.created_at,
           CASE WHEN c.buyer_user_id=$1 THEN c.seller_user_id ELSE c.buyer_user_id END AS other_user_id,
-          CASE WHEN c.buyer_user_id=$1 THEN s.shop_name ELSE COALESCE(u.name,'Nkwasibwe buyer') END AS other_name,
+          CASE WHEN c.buyer_user_id=$1 THEN COALESCE(s.shop_name,'Seller') ELSE 'Buyer #' || c.buyer_user_id::text END AS other_name,
           p.name AS product_name,
           (SELECT body FROM marketplace_messages m WHERE m.conversation_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message,
           (SELECT COUNT(*)::int FROM marketplace_messages m WHERE m.conversation_id=c.id AND m.sender_user_id<>$1 AND m.read_at IS NULL) AS unread_count
@@ -99,7 +99,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       const member=await pool.query("SELECT id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
       if(!member.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
       const before=Number(req.query.before)||Number.MAX_SAFE_INTEGER;
-      const rows=await pool.query("SELECT id,sender_user_id,body,client_message_id,created_at,read_at FROM marketplace_messages WHERE conversation_id=$1 AND id<$2 ORDER BY id DESC LIMIT 100",[id,before]);
+      const rows=await pool.query("",[id,before,req.user.id]);
       await pool.query("UPDATE marketplace_messages SET read_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND sender_user_id<>$2 AND read_at IS NULL",[id,req.user.id]);
       return res.json({success:true,messages:rows.rows.reverse()});
     }catch{return res.status(500).json({success:false,code:"CHAT_MESSAGES_FAILED",error:"Could not load messages."});}
