@@ -2,7 +2,7 @@
 
 const express = require("express");
 const crypto = require("node:crypto");
-const { recordDeveloperRevenue } = require("../core/developer-revenue-wallet");
+const { recordDeveloperRevenue, resolveDeveloperUserId } = require("../core/developer-revenue-wallet");
 const { grantCustomerUsageCredits } = require("../core/customer-usage-wallet");
 
 const ZERO_DECIMAL = new Set(["RWF", "UGX", "XAF", "XOF", "JPY"]);
@@ -71,7 +71,7 @@ function createBillingRouter({ pool, authenticateToken, env = process.env, fetch
         !/^[^s@]+@[^s@]+.[^s@]+$/.test(String(req.user?.email || ""))) {
       return res.status(503).json({ success: false, code: "BILLING_NOT_CONFIGURED", error: "Secure hosted checkout is not yet available for this account." });
     }
-    if (!String(env.IRHCF_DEVELOPER_USER_ID || "").trim()) {
+    if (!resolveDeveloperUserId(env)) {
       return res.status(503).json({ success: false, code: "BILLING_OWNER_NOT_CONFIGURED", error: "Paid checkout is temporarily unavailable." });
     }
     const idempotencyKey = String(req.get("Idempotency-Key") || "").trim();
