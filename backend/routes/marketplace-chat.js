@@ -109,6 +109,18 @@ async function ensureMarketplaceChatSchema(pool) {
       FOREIGN KEY(message_id,conversation_id) REFERENCES marketplace_messages(id,conversation_id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_marketplace_message_attachments_conversation ON marketplace_message_attachments(conversation_id,created_at DESC);
+    CREATE TABLE IF NOT EXISTS marketplace_chat_notifications (
+      id BIGSERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      conversation_id UUID NOT NULL REFERENCES marketplace_conversations(id) ON DELETE CASCADE,
+      message_id BIGINT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'new_message' CHECK(type='new_message'),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      read_at TIMESTAMPTZ,
+      UNIQUE(user_id,message_id,type),
+      FOREIGN KEY(message_id,conversation_id) REFERENCES marketplace_messages(id,conversation_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_marketplace_chat_notifications_unread ON marketplace_chat_notifications(user_id,created_at DESC) WHERE read_at IS NULL;
   `);
 }
 
@@ -335,6 +347,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       const result=await pool.query(`INSERT INTO marketplace_messages(conversation_id,sender_user_id,body,client_message_id,reply_to_message_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(sender_user_id,client_message_id) DO UPDATE SET body=marketplace_messages.body WHERE marketplace_messages.conversation_id=EXCLUDED.conversation_id RETURNING id,sender_user_id,body,client_message_id,created_at,read_at,reply_to_message_id`,[id,req.user.id,body,clientMessageId,replyToMessageId]);
       if(!result.rows[0])return res.status(409).json({success:false,code:"CHAT_MESSAGE_ID_REUSED",error:"This message identifier was already used in another conversation. Retry with a new message."});
       await pool.query("UPDATE marketplace_conversations SET last_message_at=GREATEST(COALESCE(last_message_at,'epoch'::timestamptz),$2::timestamptz) WHERE id=$1",[id,result.rows[0].created_at]);
+      try{await pool.query("INSERT INTO marketplace_chat_notifications(user_id,conversation_id,message_id,type) SELECT CASE WHEN c.buyer_user_id=$2 THEN c.seller_user_id ELSE c.buyer_user_id END,c.id,$3,'new_message' FROM marketplace_conversations c WHERE c.id=$1 ON CONFLICT(user_id,message_id,type) DO NOTHING",[id,req.user.id,result.rows[0].id]);}catch(error){console.warn("[MARKET_CHAT] Notification insert failed:",error.message);}
       return res.status(201).json({success:true,message:result.rows[0]});
     }catch{return res.status(500).json({success:false,code:"CHAT_SEND_FAILED",error:"Could not send this message."});}
   });
@@ -416,6 +429,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       }
       const attachment=(await client.query("INSERT INTO marketplace_message_attachments(id,conversation_id,message_id,uploader_user_id,file_name,mime_type,size_bytes,sha256,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,file_name,mime_type,size_bytes",[crypto.randomUUID(),id,message.id,req.user.id,fileName,mimeType,content.length,sha256,content])).rows[0];
       await client.query("UPDATE marketplace_conversations SET last_message_at=GREATEST(COALESCE(last_message_at,'epoch'::timestamptz),$2::timestamptz) WHERE id=$1",[id,message.created_at]);
+      await client.query("INSERT INTO marketplace_chat_notifications(user_id,conversation_id,message_id,type) SELECT CASE WHEN c.buyer_user_id=$2 THEN c.seller_user_id ELSE c.buyer_user_id END,c.id,$3,'new_message' FROM marketplace_conversations c WHERE c.id=$1 ON CONFLICT(user_id,message_id,type) DO NOTHING",[id,req.user.id,message.id]);
       await client.query("COMMIT");
       return res.status(201).json({success:true,message,attachment});
     }catch(error){
@@ -496,6 +510,35 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
         ORDER BY m.id DESC LIMIT 50`,[id,req.user.id,query]);
       return res.json({success:true,messages:result.rows});
     }catch{return res.status(500).json({success:false,code:"CHAT_SEARCH_FAILED",error:"Could not search this conversation."});}
+  });
+
+
+  router.get("/chat/notifications",async(req,res)=>{
+    const unreadOnly=req.query.unreadOnly==="true";
+    try{
+      const [items,count]=await Promise.all([
+        pool.query("SELECT n.id,n.conversation_id,n.message_id,n.type,n.created_at,n.read_at,m.body,m.sender_user_id,(m.sender_user_id=$1) AS is_mine,CASE WHEN m.deleted_at IS NOT NULL THEN 'This message was deleted' ELSE m.body END AS preview FROM marketplace_chat_notifications n JOIN marketplace_messages m ON m.id=n.message_id AND m.conversation_id=n.conversation_id WHERE n.user_id=$1 AND ($2::boolean=FALSE OR n.read_at IS NULL) ORDER BY n.created_at DESC,n.id DESC LIMIT 30",[req.user.id,unreadOnly]),
+        pool.query("SELECT COUNT(*)::int AS unread_count FROM marketplace_chat_notifications WHERE user_id=$1 AND read_at IS NULL",[req.user.id])
+      ]);
+      return res.json({success:true,notifications:items.rows,unreadCount:count.rows[0]?.unread_count||0});
+    }catch{return res.status(500).json({success:false,code:"CHAT_NOTIFICATIONS_FAILED",error:"Could not load notifications."});}
+  });
+
+  router.patch("/chat/notifications/:id/read",async(req,res)=>{
+    const id=String(req.params.id||"");
+    if(!isPositiveBigIntId(id))return res.status(400).json({success:false,code:"CHAT_NOTIFICATION_INVALID",error:"Invalid notification."});
+    try{
+      const result=await pool.query("UPDATE marketplace_chat_notifications SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE id=$1 AND user_id=$2 RETURNING id,read_at",[id,req.user.id]);
+      if(!result.rows.length)return res.status(404).json({success:false,code:"CHAT_NOTIFICATION_NOT_FOUND",error:"Notification not found."});
+      return res.json({success:true,notification:result.rows[0]});
+    }catch{return res.status(500).json({success:false,code:"CHAT_NOTIFICATION_READ_FAILED",error:"Could not mark notification as read."});}
+  });
+
+  router.patch("/chat/notifications/read-all",async(req,res)=>{
+    try{
+      const result=await pool.query("UPDATE marketplace_chat_notifications SET read_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND read_at IS NULL RETURNING id",[req.user.id]);
+      return res.json({success:true,markedRead:result.rowCount||result.rows.length});
+    }catch{return res.status(500).json({success:false,code:"CHAT_NOTIFICATION_READ_FAILED",error:"Could not mark notifications as read."});}
   });
 
   return router;

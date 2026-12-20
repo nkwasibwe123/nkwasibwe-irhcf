@@ -37,6 +37,9 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_reports/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_presence/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_attachments/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_notifications/);
+  assert.ok(sql.includes("UNIQUE(user_id,message_id,type)"));
+  assert.match(sql,/CREATE INDEX IF NOT EXISTS idx_marketplace_chat_notifications_unread/);
   assert.match(sql,/size_bytes INTEGER NOT NULL CHECK\(size_bytes BETWEEN 1 AND 4194304\)/);
   assert.match(sql,/typing_until TIMESTAMPTZ/);
   assert.match(sql,/edited_at TIMESTAMPTZ/);
@@ -68,7 +71,10 @@ test("chat router requires PostgreSQL and authentication and exposes only market
     "/chat/conversations/:id/attachments/:attachmentId",
     "/chat/conversations/:id/messages/:messageId",
     "/chat/conversations/:id/messages/:messageId",
-    "/chat/conversations/:id/messages/search"
+    "/chat/conversations/:id/messages/search",
+    "/chat/notifications",
+    "/chat/notifications/:id/read",
+    "/chat/notifications/read-all"
   ]);
 });
 
@@ -102,11 +108,12 @@ test("message send is participant-scoped, idempotent and advances conversation a
   },res);
   assert.equal(res.statusCode,201);
   assert.equal(res.body.message.body,"Hello");
-  assert.equal(calls.length,4);
+  assert.equal(calls.length,5);
   assert.match(calls[2].sql,/ON CONFLICT\(sender_user_id,client_message_id\)/);
   assert.match(calls[2].sql,/WHERE marketplace_messages.conversation_id=EXCLUDED.conversation_id/);
   assert.deepEqual(calls[2].args.slice(0,3),[validId,7,"Hello"]);
   assert.match(calls[3].sql,/GREATEST/);
+  assert.match(calls[4].sql,/INSERT INTO marketplace_chat_notifications/);
 });
 
 test("reused client message IDs from another conversation return conflict", async () => {
@@ -555,4 +562,98 @@ test("message deletion requires the author and removes attached content", async 
   assert.ok(calls.some(call=>call.sql.startsWith("DELETE FROM marketplace_message_attachments")));
   assert.ok(calls.some(call=>call.sql.startsWith("DELETE FROM marketplace_message_reactions")));
   assert.ok(calls.some(call=>call.sql==="COMMIT"));
+});
+
+
+test("notification inbox is scoped to the signed-in account", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT n.id"))return {rows:[{id:"12",conversation_id:validId,preview:"New message"}]};
+    return {rows:[{unread_count:1}]};
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"get","/chat/notifications")({
+    query:{unreadOnly:"true"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.notifications.length,1);
+  assert.equal(res.body.unreadCount,1);
+  assert.deepEqual(calls[0].args,[7,true]);
+  assert.match(calls[0].sql,/n.user_id=\$1/);
+});
+
+test("notification read updates cannot cross account boundaries", async () => {
+  let sqlSeen="",argsSeen=[];
+  const router=createMarketplaceChatRouter({
+    pool:{query:async(sql,args)=>{sqlSeen=sql;argsSeen=args;return {rows:[]};}},
+    authenticateToken:noopAuth
+  });
+  const res=response();
+  await routeHandler(router,"patch","/chat/notifications/:id/read")({
+    params:{id:"12"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,404);
+  assert.ok(sqlSeen.includes("WHERE id=$1 AND user_id=$2"));
+  assert.deepEqual(argsSeen,["12",7]);
+});
+
+test("mark all notifications read only affects the current account", async () => {
+  let sqlSeen="",argsSeen=[];
+  const router=createMarketplaceChatRouter({
+    pool:{query:async(sql,args)=>{sqlSeen=sql;argsSeen=args;return {rows:[{id:"12"}],rowCount:1};}},
+    authenticateToken:noopAuth
+  });
+  const res=response();
+  await routeHandler(router,"patch","/chat/notifications/read-all")({user:{id:7}},res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.markedRead,1);
+  assert.ok(sqlSeen.includes("WHERE user_id=$1 AND read_at IS NULL"));
+  assert.deepEqual(argsSeen,[7]);
+});
+
+
+test("notification inbox is scoped to the signed-in account", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT n.id"))return {rows:[{id:"12",conversation_id:validId,preview:"New message"}]};
+    return {rows:[{unread_count:1}]};
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"get","/chat/notifications")({query:{unreadOnly:"true"},user:{id:7}},res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.notifications.length,1);
+  assert.equal(res.body.unreadCount,1);
+  assert.deepEqual(calls[0].args,[7,true]);
+  assert.ok(calls[0].sql.includes("n.user_id=$1"));
+});
+
+test("notification read updates cannot cross account boundaries", async () => {
+  let sqlSeen="",argsSeen=[];
+  const router=createMarketplaceChatRouter({
+    pool:{query:async(sql,args)=>{sqlSeen=sql;argsSeen=args;return {rows:[]};}},
+    authenticateToken:noopAuth
+  });
+  const res=response();
+  await routeHandler(router,"patch","/chat/notifications/:id/read")({params:{id:"12"},user:{id:7}},res);
+  assert.equal(res.statusCode,404);
+  assert.ok(sqlSeen.includes("WHERE id=$1 AND user_id=$2"));
+  assert.deepEqual(argsSeen,["12",7]);
+});
+
+test("mark all notifications read only affects the current account", async () => {
+  let sqlSeen="",argsSeen=[];
+  const router=createMarketplaceChatRouter({
+    pool:{query:async(sql,args)=>{sqlSeen=sql;argsSeen=args;return {rows:[{id:"12"}],rowCount:1};}},
+    authenticateToken:noopAuth
+  });
+  const res=response();
+  await routeHandler(router,"patch","/chat/notifications/read-all")({user:{id:7}},res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.markedRead,1);
+  assert.ok(sqlSeen.includes("WHERE user_id=$1 AND read_at IS NULL"));
+  assert.deepEqual(argsSeen,[7]);
 });
