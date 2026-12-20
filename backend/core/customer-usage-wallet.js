@@ -140,7 +140,7 @@ async function getCustomerUsageSummary(pool, userId) {
     active: total > 0,
     totalUnits: total,
     remainingUnits: remaining,
-    remainingPercent: total === 0 ? 0 : Math.floor((remaining * 100) / total)
+    remainingPercent: total === 0 ? 0 : Number((BigInt(remaining) * 100n) / BigInt(total))
   };
 }
 
