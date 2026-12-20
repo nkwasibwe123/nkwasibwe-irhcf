@@ -31,6 +31,8 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/marketplace_messages/);
   assert.match(sql,/UNIQUE\(sender_user_id,client_message_id\)/);
   assert.match(sql,/read_at TIMESTAMPTZ/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_reactions/);
+  assert.match(sql,/FOREIGN KEY\(message_id,conversation_id\)/);
 });
 
 test("chat router requires PostgreSQL and authentication and exposes only marketplace routes", () => {
@@ -42,7 +44,9 @@ test("chat router requires PostgreSQL and authentication and exposes only market
     "/chat/conversations",
     "/chat/conversations",
     "/chat/conversations/:id/messages",
-    "/chat/conversations/:id/messages"
+    "/chat/conversations/:id/messages",
+    "/chat/conversations/:id/messages/:messageId/reactions",
+    "/chat/conversations/:id/messages/:messageId/reactions/:reaction"
   ]);
 });
 
@@ -149,7 +153,7 @@ test("message history returns a bounded page and a stable older-message cursor",
   const pool={query:async(sql,args)=>{
     calls.push({sql,args});
     if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
-    if(sql.startsWith("SELECT id,sender_user_id"))return {rows};
+    if(sql.startsWith("SELECT m.id,m.sender_user_id"))return {rows};
     return {rows:[]};
   }};
   const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
@@ -171,7 +175,7 @@ test("message history rejects malformed pagination cursors", async () => {
   const pool={query:async(sql)=>{
     if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
     if(sql.startsWith("UPDATE marketplace_messages"))return {rows:[]};
-    if(sql.startsWith("SELECT id,sender_user_id"))historyQueried=true;
+    if(sql.startsWith("SELECT m.id,m.sender_user_id"))historyQueried=true;
     return {rows:[]};
   }};
   const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
@@ -182,4 +186,50 @@ test("message history rejects malformed pagination cursors", async () => {
   assert.equal(res.statusCode,400);
   assert.equal(res.body.code,"CHAT_CURSOR_INVALID");
   assert.equal(historyQueried,false);
+});
+
+
+test("participants can add a supported reaction to a message in their conversation", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("INSERT INTO marketplace_message_reactions"))return {rows:[{message_id:"21",reaction:"👍"}]};
+    if(sql.startsWith("SELECT 1 FROM marketplace_messages"))return {rows:[{ "?column?":1 }]};
+    return {rows:[]};
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations/:id/messages/:messageId/reactions")({
+    params:{id:validId,messageId:"21"},body:{reaction:"👍"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.added,true);
+  assert.match(calls[0].sql,/ON CONFLICT\(message_id,user_id,reaction\) DO NOTHING/);
+  assert.deepEqual(calls[0].args,["21",validId,7,"👍"]);
+});
+
+test("reaction endpoints reject unsupported emoji without database access", async () => {
+  let calls=0;
+  const pool={query:async()=>{calls++;return {rows:[]};}};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations/:id/messages/:messageId/reactions")({
+    params:{id:validId,messageId:"21"},body:{reaction:"🚀"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,400);
+  assert.equal(res.body.code,"CHAT_REACTION_INVALID");
+  assert.equal(calls,0);
+});
+
+test("participants can remove only their own reaction", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{calls.push({sql,args});return {rows:[{message_id:"21"}]};}};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"delete","/chat/conversations/:id/messages/:messageId/reactions/:reaction")({
+    params:{id:validId,messageId:"21",reaction:"❤️"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.removed,true);
+  assert.match(calls[0].sql,/r.user_id=\\$3 AND r.reaction=\\$4/);
 });
