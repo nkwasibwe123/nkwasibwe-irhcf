@@ -832,7 +832,7 @@ test("marketplace seller analytics dashboard is connected to approved-account an
   for(const id of ["sellerAnalyticsDays","sellerAnalyticsRefresh","sellerAnalyticsSummary","sellerSalesChart","sellerTopProducts","sellerFulfillmentSummary"]) assert.ok(html.includes('id="'+id+'"'),"missing analytics UI: "+id);
   assert.match(html,/market\.css\?v=16/);
   assert.match(html,/market\.js\?v=17/);
-  assert.match(html,/marketplace-expansion\.js\?v=2/);
+  assert.match(html,/marketplace-expansion\.js\?v=3/);
   assert.match(js,/async function loadSellerAnalytics\(\)/);
   assert.match(js,/\/seller\/analytics\?days=/);
   assert.match(js,/sellerAnalyticsDays.*addEventListener\("change",loadSellerAnalytics\)/);
@@ -905,4 +905,8 @@ test("marketplace exposes mobile shortcuts and a real account-authenticated B2B 
   assert.match(routes,/APPROVED_SELLER_REQUIRED/);
   assert.match(routes,/RFQ_SELF_QUOTE_FORBIDDEN/);
   assert.match(routes,/RFQ_QUOTES_FORBIDDEN/);
+  for(const id of ["offers","offerForm","offerProduct","myOffersList"])assert.ok(html.includes('id="'+id+'"'),"missing offer UI: "+id);
+  assert.match(script,/\/offers\/.*\/respond/);
+  assert.match(routes,/OFFER_WAITING_FOR_OTHER_PARTY/);
+  assert.match(routes,/OFFER_STOCK_CHANGED/);
 });
