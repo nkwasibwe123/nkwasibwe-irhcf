@@ -39,6 +39,8 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_attachments/);
   assert.match(sql,/size_bytes INTEGER NOT NULL CHECK\(size_bytes BETWEEN 1 AND 4194304\)/);
   assert.match(sql,/typing_until TIMESTAMPTZ/);
+  assert.match(sql,/edited_at TIMESTAMPTZ/);
+  assert.match(sql,/deleted_at TIMESTAMPTZ/);
   assert.match(sql,/status TEXT NOT NULL DEFAULT 'pending'/);
   assert.equal(sql.includes("admin_note TEXT NOT NULL DEFAULT '' CHECK(length(admin_note)<=2000),\n    );"),false);
 });
@@ -63,7 +65,10 @@ test("chat router requires PostgreSQL and authentication and exposes only market
     "/chat/conversations/:id/presence",
     "/chat/conversations/:id/presence",
     "/chat/conversations/:id/attachments",
-    "/chat/conversations/:id/attachments/:attachmentId"
+    "/chat/conversations/:id/attachments/:attachmentId",
+    "/chat/conversations/:id/messages/:messageId",
+    "/chat/conversations/:id/messages/:messageId",
+    "/chat/conversations/:id/messages/search"
   ]);
 });
 
@@ -483,4 +488,71 @@ test("attachment downloads are restricted to conversation participants", async (
   },res);
   assert.equal(res.statusCode,404);
   assert.ok(calls[0].sql.includes("c.buyer_user_id=$3 OR c.seller_user_id=$3"));
+});
+
+
+test("only the author can edit a message within the edit window", async () => {
+  let sqlSeen="";
+  const pool={query:async(sql,args)=>{sqlSeen=sql;return {rows:[{id:"21",body:args[3],edited_at:"2026-12-21T10:00:00.000Z"}]};}};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"patch","/chat/conversations/:id/messages/:messageId")({
+    params:{id:validId,messageId:"21"},body:{body:"Updated message"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.message.body,"Updated message");
+  assert.match(sqlSeen,/m.sender_user_id=\$3/);
+  assert.match(sqlSeen,/INTERVAL '15 minutes'/);
+});
+
+test("message search is participant-scoped and bounded", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    return {rows:[{id:"21",body:"Updated message"}]};
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"get","/chat/conversations/:id/messages/search")({
+    params:{id:validId},query:{q:"Updated"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.messages.length,1);
+  assert.deepEqual(calls[1].args,[validId,7,"Updated"]);
+  assert.match(calls[1].sql,/LIMIT 50/);
+});
+
+test("message search rejects short terms before database access", async () => {
+  let calls=0;
+  const router=createMarketplaceChatRouter({pool:{query:async()=>{calls++;return {rows:[]};}},authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"get","/chat/conversations/:id/messages/search")({
+    params:{id:validId},query:{q:"x"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,400);
+  assert.equal(res.body.code,"CHAT_SEARCH_INVALID");
+  assert.equal(calls,0);
+});
+
+test("message deletion requires the author and removes attached content", async () => {
+  const calls=[];
+  const client={
+    query:async(sql,args)=>{
+      calls.push({sql,args});
+      if(sql.startsWith("UPDATE marketplace_messages"))return {rows:[{id:"21"}]};
+      return {rows:[]};
+    },
+    release(){}
+  };
+  const pool={query:async()=>({rows:[]}),connect:async()=>client};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"delete","/chat/conversations/:id/messages/:messageId")({
+    params:{id:validId,messageId:"21"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,200);
+  assert.ok(calls.some(call=>call.sql.startsWith("DELETE FROM marketplace_message_attachments")));
+  assert.ok(calls.some(call=>call.sql.startsWith("DELETE FROM marketplace_message_reactions")));
+  assert.ok(calls.some(call=>call.sql==="COMMIT"));
 });

@@ -100,7 +100,8 @@ describe("Market chat PostgreSQL buyer/seller integration", { skip: !databaseUrl
       body: JSON.stringify({ body: "Hello from buyer", clientMessageId: "123e4567-e89b-42d3-a456-426614174001" })
     });
     assert.equal(sent.status, 201);
-    assert.equal((await json(sent)).message.body, "Hello from buyer");
+    const sentBody = await json(sent);
+    assert.equal(sentBody.message.body, "Hello from buyer");
 
     const outsiderRead = await call("/api/marketplace/chat/conversations/" + conversationId + "/messages", "outsider");
     assert.equal(outsiderRead.status, 404);
@@ -116,6 +117,26 @@ describe("Market chat PostgreSQL buyer/seller integration", { skip: !databaseUrl
     assert.equal(sellerHistory.messages.length, 1);
     assert.equal(sellerHistory.messages[0].body, "Hello from buyer");
     assert.ok(sellerHistory.messages[0].read_at, "seller reading must persist a read receipt");
+
+    const originalMessageId = String(sentBody.message.id);
+    const deniedEdit = await call("/api/marketplace/chat/conversations/" + conversationId + "/messages/" + originalMessageId, "seller", {
+      method: "PATCH", body: JSON.stringify({ body: "Seller cannot edit buyer message" })
+    });
+    assert.equal(deniedEdit.status, 404);
+    const edited = await call("/api/marketplace/chat/conversations/" + conversationId + "/messages/" + originalMessageId, "buyer", {
+      method: "PATCH", body: JSON.stringify({ body: "Edited buyer message" })
+    });
+    assert.equal(edited.status, 200);
+    assert.equal((await json(edited)).message.body, "Edited buyer message");
+    const search = await json(await call("/api/marketplace/chat/conversations/" + conversationId + "/messages/search?q=Edited", "seller"));
+    assert.equal(search.messages.length, 1);
+    assert.equal(search.messages[0].body, "Edited buyer message");
+    const deleted = await call("/api/marketplace/chat/conversations/" + conversationId + "/messages/" + originalMessageId, "buyer", { method: "DELETE" });
+    assert.equal(deleted.status, 200);
+    const historyAfterDelete = await json(await call("/api/marketplace/chat/conversations/" + conversationId + "/messages", "seller"));
+    assert.equal(historyAfterDelete.messages.find(message => String(message.id) === originalMessageId).body, "This message was deleted");
+    const searchAfterDelete = await json(await call("/api/marketplace/chat/conversations/" + conversationId + "/messages/search?q=Edited", "seller"));
+    assert.equal(searchAfterDelete.messages.length, 0);
 
     const typingHeartbeat = await call("/api/marketplace/chat/conversations/" + conversationId + "/presence", "buyer", {
       method: "POST", body: JSON.stringify({ typing: true })
