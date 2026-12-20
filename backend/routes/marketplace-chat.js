@@ -69,6 +69,14 @@ async function ensureMarketplaceChatSchema(pool) {
     );
     CREATE INDEX IF NOT EXISTS idx_marketplace_chat_reports_status ON marketplace_chat_reports(status,created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_marketplace_chat_reports_conversation ON marketplace_chat_reports(conversation_id,created_at DESC);
+    CREATE TABLE IF NOT EXISTS marketplace_chat_presence (
+      conversation_id UUID NOT NULL REFERENCES marketplace_conversations(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      last_seen_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      typing_until TIMESTAMPTZ,
+      PRIMARY KEY(conversation_id,user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_marketplace_chat_presence_user ON marketplace_chat_presence(user_id,last_seen_at DESC);
   `);
 }
 
@@ -297,6 +305,41 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       return res.status(201).json({success:true,message:result.rows[0]});
     }catch{return res.status(500).json({success:false,code:"CHAT_SEND_FAILED",error:"Could not send this message."});}
   });
+  router.post("/chat/conversations/:id/presence",async(req,res)=>{
+    const id=String(req.params.id||"");
+    if(!isUuid(id)||typeof req.body?.typing!=="boolean")
+      return res.status(400).json({success:false,code:"CHAT_PRESENCE_INVALID",error:"Invalid conversation presence update."});
+    try{
+      const member=await pool.query("SELECT id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
+      if(!member.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
+      const blocked=await pool.query("SELECT 1 FROM marketplace_chat_blocks b JOIN marketplace_conversations c ON c.id=$1 WHERE (b.blocker_user_id=c.buyer_user_id AND b.blocked_user_id=c.seller_user_id) OR (b.blocker_user_id=c.seller_user_id AND b.blocked_user_id=c.buyer_user_id) LIMIT 1",[id]);
+      if(blocked.rows.length)return res.status(403).json({success:false,code:"CHAT_BLOCKED",error:"Presence is unavailable for this conversation."});
+      const result=await pool.query(`INSERT INTO marketplace_chat_presence(conversation_id,user_id,last_seen_at,typing_until)
+        VALUES($1,$2,CURRENT_TIMESTAMP,CASE WHEN $3 THEN CURRENT_TIMESTAMP+INTERVAL '8 seconds' ELSE NULL END)
+        ON CONFLICT(conversation_id,user_id) DO UPDATE SET last_seen_at=CURRENT_TIMESTAMP,
+          typing_until=CASE WHEN $3 THEN CURRENT_TIMESTAMP+INTERVAL '8 seconds' ELSE NULL END
+        RETURNING last_seen_at`,[id,req.user.id,req.body.typing]);
+      return res.json({success:true,lastSeenAt:result.rows[0].last_seen_at});
+    }catch{return res.status(500).json({success:false,code:"CHAT_PRESENCE_UPDATE_FAILED",error:"Could not update presence."});}
+  });
+
+  router.get("/chat/conversations/:id/presence",async(req,res)=>{
+    const id=String(req.params.id||"");
+    if(!isUuid(id))return res.status(400).json({success:false,code:"CHAT_ID_INVALID",error:"Invalid conversation."});
+    try{
+      const member=await pool.query("SELECT CASE WHEN buyer_user_id=$2 THEN seller_user_id ELSE buyer_user_id END AS peer_id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
+      if(!member.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
+      const blocked=await pool.query("SELECT 1 FROM marketplace_chat_blocks b JOIN marketplace_conversations c ON c.id=$1 WHERE (b.blocker_user_id=c.buyer_user_id AND b.blocked_user_id=c.seller_user_id) OR (b.blocker_user_id=c.seller_user_id AND b.blocked_user_id=c.buyer_user_id) LIMIT 1",[id]);
+      if(blocked.rows.length)return res.status(403).json({success:false,code:"CHAT_BLOCKED",error:"Presence is unavailable for this conversation."});
+      const result=await pool.query(`SELECT last_seen_at,
+        (last_seen_at>CURRENT_TIMESTAMP-INTERVAL '45 seconds') AS online,
+        (typing_until>CURRENT_TIMESTAMP) AS typing
+        FROM marketplace_chat_presence WHERE conversation_id=$1 AND user_id=$2`,[id,member.rows[0].peer_id]);
+      const row=result.rows[0];
+      return res.json({success:true,presence:{online:Boolean(row?.online),typing:Boolean(row?.typing),lastSeenAt:row?.last_seen_at||null}});
+    }catch{return res.status(500).json({success:false,code:"CHAT_PRESENCE_LOAD_FAILED",error:"Could not load presence."});}
+  });
+
   return router;
 }
 module.exports={ensureMarketplaceChatSchema,createMarketplaceChatRouter};
