@@ -57,9 +57,9 @@ test("chat router requires PostgreSQL and authentication and exposes only market
     "/chat/conversations/:id/reports",
     "/chat/admin/reports",
     "/chat/admin/reports/:id",
+    "/chat/conversations/:id/messages",
     "/chat/conversations/:id/presence",
-    "/chat/conversations/:id/presence",
-    "/chat/conversations/:id/messages"
+    "/chat/conversations/:id/presence"
   ]);
 });
 
