@@ -96,3 +96,48 @@ test("reused client message IDs from another conversation return conflict", asyn
   assert.equal(res.statusCode,409);
   assert.equal(res.body.code,"CHAT_MESSAGE_ID_REUSED");
 });
+
+
+test("product conversation creation reuses the existing thread under a database lock", async () => {
+  const calls=[];
+  let released=false;
+  const client={
+    query:async(sql,args)=>{
+      calls.push({sql,args});
+      if(sql.startsWith("SELECT p.seller_user_id"))return {rows:[{seller_user_id:8,status:"approved"}]};
+      if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+      return {rows:[]};
+    },
+    release(){released=true;}
+  };
+  const pool={query:async()=>({rows:[]}),connect:async()=>client};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations")({
+    body:{productId:42},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.conversationId,validId);
+  assert.ok(calls.some(call=>call.sql==="BEGIN"));
+  assert.ok(calls.some(call=>call.sql.includes("pg_advisory_xact_lock")));
+  assert.ok(calls.some(call=>call.sql==="COMMIT"));
+  assert.equal(calls.some(call=>call.sql.startsWith("INSERT INTO marketplace_conversations")),false);
+  assert.equal(released,true);
+});
+
+test("a seller cannot start a product conversation with their own account", async () => {
+  let released=false;
+  const client={
+    query:async(sql)=>sql.startsWith("SELECT p.seller_user_id")?{rows:[{seller_user_id:7,status:"approved"}]}:{rows:[]},
+    release(){released=true;}
+  };
+  const pool={query:async()=>({rows:[]}),connect:async()=>client};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations")({
+    body:{productId:42},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,400);
+  assert.equal(res.body.code,"CHAT_SELF_MESSAGE");
+  assert.equal(released,true);
+});
