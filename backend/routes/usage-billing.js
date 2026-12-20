@@ -214,7 +214,10 @@ function createUsageBillingRouter({ pool, authenticateToken } = {}) {
       const result = await pool.query("SELECT currency,balance_units,battery_capacity_units,updated_at FROM irhcf_credit_wallets WHERE user_id=$1", [userId]);
       const wallet = result.rows[0];
       const batteryPercent = calculateBatteryPercent(wallet.balance_units, wallet.battery_capacity_units);
-      return res.json({ success: true, wallet: { currency: wallet.currency, balanceUnits: String(wallet.balance_units), capacityUnits: String(effectiveCapacity), batteryPercent, updatedAt: wallet.updated_at }, paymentTopupsEnabled: false, message: "Top-ups remain disabled until the payment provider sandbox and signed webhook are verified." });
+      const effectiveCapacity = BigInt(String(wallet.battery_capacity_units || "0")) > 0n
+        ? String(wallet.battery_capacity_units)
+        : String(wallet.balance_units);
+      return res.json({ success: true, wallet: { currency: wallet.currency, balanceUnits: String(wallet.balance_units), capacityUnits: effectiveCapacity, batteryPercent, updatedAt: wallet.updated_at }, paymentTopupsEnabled: false, message: "Top-ups remain disabled until the payment provider sandbox and signed webhook are verified." });
     } catch {
       return res.status(500).json({ success: false, code: "BILLING_BALANCE_UNAVAILABLE" });
     }
