@@ -14,7 +14,7 @@
     <a class="brand" href="index.html" aria-label="Back to Nkwasibwe IRHCF"><span class="brand-mark">N</span><span><strong>Nkwasibwe Market</strong><small>Commerce workspace</small></span></a>
     <nav><a href="index.html">Back to IRHCF</a><button id="reloadButton" type="button">Refresh</button></nav>
   </header>
-  <nav class="market-shortcuts" aria-label="Marketplace shortcuts"><a href="#catalogue">Explore</a><a href="#wholesale">Wholesale</a><a href="#offers">Offers</a><a href="#auctions">Auctions</a><a href="#wishlist">Favourites</a><a href="#cart">Cart</a><a href="#orders">Orders</a><a href="#seller">Sell on Market</a></nav>
+  <nav class="market-shortcuts" aria-label="Marketplace shortcuts"><a href="#catalogue">Explore</a><a href="#wholesale">Wholesale</a><a href="#offers">Offers</a><a href="#auctions">Auctions</a><a href="#custom-orders">Custom</a><a href="#wishlist">Favourites</a><a href="#cart">Cart</a><a href="#orders">Orders</a><a href="#seller">Sell on Market</a></nav>
   <main class="market-layout">
     <section class="intro">
       <p class="eyebrow">NKWASIBWE IRHCF</p>
@@ -85,6 +85,21 @@
       </details>
       <div class="section-heading"><div><h3>Available and completed auctions</h3><p>Highest bidder identities are kept private in the public auction list.</p></div><button id="refreshAuctionsButton" type="button">Refresh</button></div>
       <div id="auctionsList" class="rfq-list"><p class="muted">Loading auctions…</p></div>
+    </section>
+    <section id="custom-orders" class="custom-orders-section">
+      <div class="section-heading"><div><p class="eyebrow">MADE FOR YOU</p><h2>Custom order requests</h2><p>Ask an approved seller to personalize a product, then review their price and lead-time proposal.</p></div><span class="count">Maker requests</span></div>
+      <form id="customRequestForm" class="rfq-form">
+        <label>Choose the seller's product<select id="customProduct" name="productId" required><option value="">Loading products…</option></select></label>
+        <label>Request title<input name="title" minlength="5" maxlength="120" required placeholder="e.g. Custom embroidered shirt"></label>
+        <label>Customization details<textarea name="details" minlength="20" maxlength="3000" rows="3" required placeholder="Describe sizes, colours, materials, personalization, measurements and other requirements."></textarea></label>
+        <div class="rfq-form-grid">
+          <label>Quantity<input name="quantity" type="number" min="1" max="1000000" value="1" required></label>
+          <label>Needed by (optional)<input name="neededBy" type="date"></label>
+        </div>
+        <button class="primary-button" type="submit">Send custom request</button><p id="customRequestMessage" class="muted" role="status"></p>
+      </form>
+      <div class="section-heading"><div><h3>My custom requests</h3><p>Private between the buyer and the product's seller.</p></div><button id="refreshCustomRequestsButton" type="button">Refresh</button></div>
+      <div id="customRequestsList" class="rfq-list"><p class="muted">Sign in to manage custom requests.</p></div>
     </section>
     <section id="wishlist" class="wishlist-section"><div class="section-heading"><div><h2>Saved favourites</h2><p>Your wishlist is private to your account.</p></div><button id="wishlistButton" type="button">Load favourites</button></div><div id="wishlistList" class="wishlist-list"><p class="muted">Sign in to save and view favourites.</p></div></section>
     <section class="addresses-section"><div class="section-heading"><div><h2>Delivery addresses</h2><p>Addresses are private to your account. Choose one for physical products.</p></div><button id="addressesButton" type="button">Refresh addresses</button></div><div id="addressesList" class="addresses-list"><p class="muted">Sign in to manage delivery addresses.</p></div><details class="address-editor"><summary>Add a delivery address</summary><form id="addressForm"><div class="form-row"><label>Address label<input name="label" maxlength="80" required placeholder="Home, Work"></label><label>Recipient name<input name="recipientName" maxlength="160" required></label></div><div class="form-row"><label>Phone number<input name="phone" maxlength="40" required autocomplete="tel"></label><label>Country<input name="country" maxlength="100" value="Rwanda" required autocomplete="country-name"></label></div><div class="form-row"><label>Province / region<input name="region" maxlength="120" autocomplete="address-level1"></label><label>City / district<input name="city" maxlength="120" required autocomplete="address-level2"></label></div><label>Address line 1<input name="addressLine1" maxlength="240" required placeholder="Sector, cell, village or street"></label><label>Address line 2 (optional)<input name="addressLine2" maxlength="240"></label><label>Postal code (optional)<input name="postalCode" maxlength="40" autocomplete="postal-code"></label><label class="checkbox-label"><input name="isDefault" type="checkbox"> Set as my default address</label><button class="primary-button" type="submit">Save address</button><p id="addressMessage" class="muted" role="status"></p></form></details></section>
