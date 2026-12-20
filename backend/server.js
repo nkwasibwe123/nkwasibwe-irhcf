@@ -51,6 +51,7 @@ const {
 } = require("./core/task-engine");
 const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerce-routes");
 const { createWorkflowBridgeRouter, ensureWorkflowBridgeSchema } = require("./routes/workflow-bridge");
+const { createWorkflowLauncherRouter } = require("./routes/workflow-launcher");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
@@ -32735,6 +32736,14 @@ app.use(
 app.use(
   "/internal/workflow-bridge",
   createWorkflowBridgeRouter({ pool, engine: persistentTaskEngine })
+);
+
+// Authenticated user entry point. The account ID comes from authenticateToken,
+// never from request JSON. Launching remains disabled until Render credentials
+// and the deployed flow slug are explicitly configured.
+app.use(
+  "/api/workflows",
+  createWorkflowLauncherRouter({ authenticateToken })
 );
 
 app.use(
