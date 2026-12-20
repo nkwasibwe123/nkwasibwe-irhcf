@@ -896,6 +896,7 @@ test("marketplace exposes mobile shortcuts and a real account-authenticated B2B 
   const html=fs.readFileSync(path.join(root,"market.html"),"utf8");
   const script=fs.readFileSync(path.join(root,"marketplace-expansion.js"),"utf8");
   const routes=fs.readFileSync(path.join(root,"backend","routes","marketplace-expansion.js"),"utf8");
+  const offerRoutes=fs.readFileSync(path.join(root,"backend","routes","marketplace-offers.js"),"utf8");
   for(const id of ["wholesale","rfqForm","openRfqsList","myRfqsList","rfqMessage"])assert.ok(html.includes('id="'+id+'"'),"missing RFQ UI: "+id);
   assert.match(html,/href="#wholesale"/);
   assert.match(script,/\/rfqs/);
@@ -907,6 +908,6 @@ test("marketplace exposes mobile shortcuts and a real account-authenticated B2B 
   assert.match(routes,/RFQ_QUOTES_FORBIDDEN/);
   for(const id of ["offers","offerForm","offerProduct","myOffersList"])assert.ok(html.includes('id="'+id+'"'),"missing offer UI: "+id);
   assert.match(script,/\/offers\/.*\/respond/);
-  assert.match(routes,/OFFER_WAITING_FOR_OTHER_PARTY/);
-  assert.match(routes,/OFFER_STOCK_CHANGED/);
+  assert.match(offerRoutes,/OFFER_WAITING_FOR_OTHER_PARTY/);
+  assert.match(offerRoutes,/OFFER_STOCK_CHANGED/);
 });
