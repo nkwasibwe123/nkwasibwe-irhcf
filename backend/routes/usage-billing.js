@@ -22,9 +22,13 @@ async function ensureUsageBillingSchema(pool) {
       reference TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+      reversal_of_reference TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(user_id, reference)
     );
+    ALTER TABLE irhcf_credit_ledger ADD COLUMN IF NOT EXISTS reversal_of_reference TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_irhcf_credit_ledger_one_refund_per_usage
+      ON irhcf_credit_ledger(user_id, reversal_of_reference) WHERE reversal_of_reference IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_irhcf_credit_ledger_user_created
       ON irhcf_credit_ledger(user_id, created_at DESC, id DESC);
   `);
@@ -57,6 +61,24 @@ async function creditWallet({ pool, userId, units, reference, description = "Ver
       const wallet = await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1", [Number(userId)]);
       await client.query("COMMIT");
       return { duplicate: true, balance: String(wallet.rows[0].balance_units) };
+    }
+    const original = await client.query(
+      "SELECT entry_type,delta_units FROM irhcf_credit_ledger WHERE user_id=$1 AND reference=$2 FOR UPDATE",
+      [Number(userId), originalRef]
+    );
+    const debit = original.rows?.[0];
+    if (!debit || debit.entry_type !== "usage" || !Number.isSafeInteger(Number(debit.delta_units)) || Number(debit.delta_units) >= 0 || Math.abs(Number(debit.delta_units)) !== amount) {
+      await client.query("ROLLBACK");
+      return { refunded: false, invalid: true, reason: "REFUND_MUST_MATCH_ORIGINAL_USAGE" };
+    }
+    const priorRefund = await client.query(
+      "SELECT id FROM irhcf_credit_ledger WHERE user_id=$1 AND reversal_of_reference=$2",
+      [Number(userId), originalRef]
+    );
+    if (priorRefund.rows?.length) {
+      const current = await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1", [Number(userId)]);
+      await client.query("COMMIT");
+      return { refunded: false, duplicate: true, balance: String(current.rows[0].balance_units) };
     }
     const updated = await client.query(
       "UPDATE irhcf_credit_wallets SET balance_units=balance_units+$2,updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 RETURNING balance_units",
@@ -123,12 +145,14 @@ async function consumeCredits({ pool, userId, units, reference, description = "I
   }
 }
 
-async function refundUsage({ pool, userId, units, reference, description = "Refund for failed IRHCF work", metadata = {} }) {
+async function refundUsage({ pool, userId, units, reference, usageReference, description = "Refund for failed IRHCF work", metadata = {} }) {
   const amount = Math.trunc(Number(units));
   const ref = String(reference || "").trim();
   if (!pool?.connect || !Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) throw new Error("Valid wallet owner and database pool are required.");
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Refund units must be a positive safe integer.");
+  const originalRef = String(usageReference || "").trim();
   if (!/^[A-Za-z0-9._:-]{8,180}$/.test(ref)) throw new Error("A stable refund reference is required.");
+  if (!/^[A-Za-z0-9._:-]{8,180}$/.test(originalRef)) throw new Error("The original usage reference is required.");
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -146,8 +170,8 @@ async function refundUsage({ pool, userId, units, reference, description = "Refu
     );
     const balance = String(updated.rows[0].balance_units);
     await client.query(
-      "INSERT INTO irhcf_credit_ledger(user_id,entry_type,delta_units,balance_after,reference,description,metadata) VALUES($1,'refund',$2,$3,$4,$5,$6::jsonb)",
-      [Number(userId), amount, balance, ref, String(description).slice(0,240), JSON.stringify(metadata || {})]
+      "INSERT INTO irhcf_credit_ledger(user_id,entry_type,delta_units,balance_after,reference,description,metadata,reversal_of_reference) VALUES($1,'refund',$2,$3,$4,$5,$6::jsonb,$7)",
+      [Number(userId), amount, balance, ref, String(description).slice(0,240), JSON.stringify(metadata || {}), originalRef]
     );
     await client.query("COMMIT");
     return { refunded: true, duplicate: false, balance };
