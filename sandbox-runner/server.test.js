@@ -63,6 +63,16 @@ test("execution endpoint rejects missing credentials", async () => {
   assert.deepEqual(await response.json(), { error: "unauthorized" });
 });
 
+test("execution endpoint rejects traversal paths before Docker is invoked", async () => {
+  const response = await fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify({ protocolVersion: 1, command: "node --test", files: [{ name: "../escape.js", content: "" }] })
+  });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).stderr, /Unsafe or duplicate relative filename/);
+});
+
 test("execution endpoint rejects commands outside the strict allowlist before Docker is invoked", async () => {
   const response = await fetch(baseUrl + "/v1/execute", {
     method: "POST",
