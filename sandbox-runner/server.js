@@ -152,8 +152,11 @@ const server = http.createServer(async (req, res) => {
     return send(res, error.status || 500, { protocolVersion: 1, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null });
   }
 });
-if (!TOKEN && process.env.NODE_ENV === "production") console.error("FATAL: IRHCF_SANDBOX_RUNNER_TOKEN is required in production.");
-server.listen(PORT, "0.0.0.0", () => console.log("IRHCF sandbox runner listening on " + PORT));
-process.on("SIGTERM", () => server.close(() => process.exit(0)));
-process.on("SIGINT", () => server.close(() => process.exit(0)));
-\nmodule.exports = { checkDockerRuntime, validate, safeEqual };\n
+if (require.main === module) {
+  if (!TOKEN && process.env.NODE_ENV === "production") console.error("FATAL: IRHCF_SANDBOX_RUNNER_TOKEN is required in production.");
+  server.listen(PORT, "0.0.0.0", () => console.log("IRHCF sandbox runner listening on " + PORT));
+  process.on("SIGTERM", () => server.close(() => process.exit(0)));
+  process.on("SIGINT", () => server.close(() => process.exit(0)));
+}
+
+module.exports = { checkDockerRuntime, validate, safeEqual };
