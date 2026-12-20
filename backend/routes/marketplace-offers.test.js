@@ -18,7 +18,7 @@ function fakePool({product,offer}={}) {
  const client={async query(sql,values=[]){
   if(sql==="BEGIN"||sql==="COMMIT"||sql==="ROLLBACK")return{rows:[]};
   if(sql.includes("INSERT INTO marketplace_offers")){const offer={id:5,product_id:values[0],buyer_user_id:values[1],seller_user_id:values[2],currency:values[3],list_price_minor:values[4],current_price_minor:values[5],quantity:values[6],status:"open",last_actor_role:"buyer",expires_at:values[7]};Object.assign(state||{},offer);return{rows:[offer]};}
-  if(sql.includes("SELECT o.*,p.price_minor AS live_list_price"))return{rows:state? [{...state,live_list_price:product?.price_minor,stock_quantity:product?.stock_quantity,active:product?.active}]:[]};
+  if(sql.includes("SELECT o.*,p.price_minor AS live_list_price"))return{rows:state? [{...state,live_list_price:product?.price_minor,stock_quantity:product?.stock_quantity,active:product?.active,seller_status:product?.seller_status||"approved"}]:[]};
   if(sql.includes("UPDATE marketplace_offers SET status='expired'")){state.status="expired";return{rows:[]};}
   if(sql.includes("UPDATE marketplace_offers SET status='withdrawn'")){state.status="withdrawn";return{rows:[]};}
   if(sql.includes("UPDATE marketplace_offers SET current_price_minor")){state.current_price_minor=values[1];state.last_actor_role=values[2];return{rows:[]};}
@@ -51,4 +51,11 @@ test("buyer can make a valid offer on another approved seller's in-stock product
  const fake=fakePool({product:{id:3,name:"Rice",price_minor:10000,currency:"RWF",stock_quantity:20,seller_user_id:9,active:true,seller_status:"approved"}});
  const r=await request(appWith(fake.pool),"/api/marketplace/offers",{method:"POST",body:{productId:3,priceMinor:8000,quantity:2}});
  assert.equal(r.status,201);assert.equal(r.body.offer.buyer_user_id,7);assert.equal(r.body.offer.seller_user_id,9);
+});
+
+test("acceptance is blocked when stock has changed since the offer was made",async()=>{
+ const offer={id:4,buyer_user_id:7,seller_user_id:9,status:"open",last_actor_role:"seller",current_price_minor:8000,list_price_minor:10000,quantity:4,currency:"RWF",expires_at:"2026-12-27T00:00:00.000Z"};
+ const fake=fakePool({product:{price_minor:10000,stock_quantity:2,active:true,seller_status:"approved"},offer});
+ const response=await request(appWith(fake.pool,{id:7}),"/api/marketplace/offers/4/respond",{method:"POST",body:{action:"accept"}});
+ assert.equal(response.status,409);assert.equal(response.body.code,"OFFER_STOCK_CHANGED");
 });
