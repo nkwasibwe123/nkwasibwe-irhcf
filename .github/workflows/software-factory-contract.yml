@@ -6,7 +6,13 @@ on:
       - "app.js"
       - "index.html"
       - "style.css"
+      - "backend/server.js"
+      - "backend/core/software-factory-execution.js"
+      - "backend/core/software-factory-execution.test.js"
       - "backend/core/task-engine.js"
+      - "backend/server.js"
+      - "backend/core/software-factory-execution.js"
+      - "backend/core/software-factory-execution.test.js"
       - "backend/core/task-engine.test.js"
       - "backend/core/software-factory-capabilities.js"
       - "backend/core/software-factory-capabilities.test.js"
@@ -42,6 +48,9 @@ jobs:
       - name: Install backend dependencies without provider or model setup scripts
         run: npm ci --ignore-scripts --prefix backend
       - run: node --check app.js
+      - run: node --check backend/server.js
+      - run: node --check backend/core/software-factory-execution.js
+      - run: node --test backend/core/software-factory-execution.test.js
       - run: node --check backend/core/task-engine.js
       - run: node --test backend/core/task-engine.test.js
       - run: node --check backend/core/software-factory-capabilities.js
