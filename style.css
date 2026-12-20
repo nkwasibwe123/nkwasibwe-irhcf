@@ -2832,3 +2832,55 @@ body { background: #fff; color: var(--text); }
 [hidden] {
   display: none !important;
 }
+
+
+/* Paid usage battery: shown only when the authenticated billing API returns
+   a verified active allowance. No local/demo balance is ever displayed. */
+.usage-battery {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(17, 24, 43, .92);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+.usage-battery[hidden] { display: none !important; }
+.usage-battery-shell {
+  position: relative;
+  display: inline-block;
+  width: 27px;
+  height: 13px;
+  padding: 2px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+}
+.usage-battery-shell::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  top: 3px;
+  width: 2px;
+  height: 5px;
+  border-radius: 0 2px 2px 0;
+  background: currentColor;
+}
+.usage-battery-fill {
+  display: block;
+  width: 0%;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--success);
+  transition: width .35s ease, background-color .35s ease;
+}
+.usage-battery.is-low { color: var(--danger); border-color: rgba(240,93,94,.5); }
+.usage-battery.is-low .usage-battery-fill { background: var(--danger); }
+.usage-battery.is-medium .usage-battery-fill { background: var(--warning); }
+@media (max-width: 520px) {
+  .usage-battery { min-height: 30px; padding: 4px 7px; gap: 5px; }
+  .usage-battery-label { font-size: 11px; }
+}
