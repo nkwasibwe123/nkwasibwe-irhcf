@@ -44,3 +44,12 @@ test("does not create negative allocations and preserves small gross amounts", (
     assert.equal(split.serviceMinor + split.developerMinor, grossMinor);
   }
 });
+
+test("uses integer-safe arithmetic at the largest safe collected amount", () => {
+  const grossMinor = Number.MAX_SAFE_INTEGER;
+  const split = splitCollectedRevenue({ grossMinor });
+  assert.equal(split.serviceMinor + split.developerMinor, grossMinor);
+  assert.equal(split.balanced, true);
+  assert.ok(Number.isSafeInteger(split.serviceMinor));
+  assert.ok(Number.isSafeInteger(split.developerMinor));
+});
