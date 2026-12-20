@@ -117,6 +117,20 @@ describe("Market chat PostgreSQL buyer/seller integration", { skip: !databaseUrl
     assert.equal(sellerHistory.messages[0].body, "Hello from buyer");
     assert.ok(sellerHistory.messages[0].read_at, "seller reading must persist a read receipt");
 
+    const typingHeartbeat = await call("/api/marketplace/chat/conversations/" + conversationId + "/presence", "buyer", {
+      method: "POST", body: JSON.stringify({ typing: true })
+    });
+    assert.equal(typingHeartbeat.status, 200);
+    const sellerPresence = await json(await call("/api/marketplace/chat/conversations/" + conversationId + "/presence", "seller"));
+    assert.equal(sellerPresence.presence.online, true);
+    assert.equal(sellerPresence.presence.typing, true);
+    const stoppedTyping = await call("/api/marketplace/chat/conversations/" + conversationId + "/presence", "buyer", {
+      method: "POST", body: JSON.stringify({ typing: false })
+    });
+    assert.equal(stoppedTyping.status, 200);
+    const idlePresence = await json(await call("/api/marketplace/chat/conversations/" + conversationId + "/presence", "seller"));
+    assert.equal(idlePresence.presence.typing, false);
+
     const blocked = await call("/api/marketplace/chat/conversations/" + conversationId + "/block", "seller", { method: "POST" });
     assert.equal(blocked.status, 200);
     const blockedSend = await call("/api/marketplace/chat/conversations/" + conversationId + "/messages", "buyer", {
