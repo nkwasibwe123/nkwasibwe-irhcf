@@ -1,0 +1,29 @@
+name: Software Factory contract tests
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/software-factory-contract.js"
+      - "backend/core/software-factory-contract.test.js"
+      - ".github/workflows/software-factory-contract.yml"
+  push:
+    branches:
+      - "feat/software-factory-deep-project-contract"
+    paths:
+      - "backend/core/software-factory-contract.js"
+      - "backend/core/software-factory-contract.test.js"
+      - ".github/workflows/software-factory-contract.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  contract-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: node --check backend/core/software-factory-contract.js
+      - run: node --test backend/core/software-factory-contract.test.js
