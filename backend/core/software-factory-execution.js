@@ -40,12 +40,19 @@ async function executeProjectChecks({ files, runCommand } = {}) {
   }
   const seenNames = new Set();
   for (const file of files) {
-    if (!file || typeof file.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(file.name) ||
-        file.name.startsWith(".") || file.name.includes("..") || typeof file.content !== "string" ||
-        Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES || seenNames.has(file.name)) {
-      return { status: "blocked", checks: [], reason: "A project file violates the isolated-runner file contract (unsafe, oversized, or duplicate name)." };
+    const name = typeof file?.name === "string" ? file.name : "";
+    const segments = name.split("/");
+    const safePath = name.length > 0 && name.length <= 240 &&
+      !name.startsWith("/") && !name.includes("\\\\") && !/^[A-Za-z]:/.test(name) &&
+      segments.every(segment => /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(segment) &&
+        segment !== "." && segment !== ".." && !segment.startsWith(".") &&
+        !["node_modules", ".git"].includes(segment.toLowerCase()));
+    const normalizedName = name.toLowerCase();
+    if (!file || !safePath || typeof file.content !== "string" ||
+        Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES || seenNames.has(normalizedName)) {
+      return { status: "blocked", checks: [], reason: "A project file violates the isolated-runner file contract (unsafe path, oversized, or duplicate name)." };
     }
-    seenNames.add(file.name);
+    seenNames.add(normalizedName);
   }
   const selected = selectProjectChecks(files);
   if (selected.error) return { status: "failed", checks: [], reason: selected.error };
