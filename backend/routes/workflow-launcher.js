@@ -57,6 +57,88 @@ function createWorkflowLauncherRouter({
 
   const router = express.Router();
 
+  // A run ID is not authorization. Fetch the provider record and verify
+  // that its immutable launch input belongs to the authenticated account.
+  router.get("/runs/:runId", authenticateToken, async (req, res) => {
+    const userId = req.user?.id;
+    const runId = String(req.params?.runId || "");
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        code: "WORKFLOW_AUTH_IDENTITY_MISSING",
+        error: "A verified account identity is required."
+      });
+    }
+    if (!/^frn-[A-Za-z0-9]+$/.test(runId)) {
+      return res.status(400).json({
+        success: false,
+        code: "WORKFLOW_RUN_ID_INVALID",
+        error: "A valid workflow run ID is required."
+      });
+    }
+    const apiKey = String(env.RENDER_API_KEY || "");
+    if (!apiKey) {
+      return res.status(503).json({
+        success: false,
+        code: "WORKFLOW_LAUNCHER_DISABLED",
+        error: "Workflow status is not configured."
+      });
+    }
+    try {
+      const response = await fetchImpl("https://api.render.com/v1/flow-runs/" + encodeURIComponent(runId), {
+        method: "GET",
+        headers: {
+          authorization: "Bearer " + apiKey,
+          accept: "application/json"
+        },
+        signal: AbortSignal.timeout(10000),
+        redirect: "error"
+      });
+      if (response.status === 404) {
+        return res.status(404).json({
+          success: false,
+          code: "WORKFLOW_RUN_NOT_FOUND",
+          error: "Workflow run was not found."
+        });
+      }
+      if (!response.ok) {
+        return res.status(response.status === 429 ? 429 : 503).json({
+          success: false,
+          code: "WORKFLOW_STATUS_UNAVAILABLE",
+          error: "Workflow status could not be retrieved."
+        });
+      }
+      const details = await response.json();
+      const ownerId = details?.input?.request?.userId;
+      if (String(ownerId || "") !== String(userId)) {
+        return res.status(404).json({
+          success: false,
+          code: "WORKFLOW_RUN_NOT_FOUND",
+          error: "Workflow run was not found."
+        });
+      }
+      const allowedStatuses = new Set(["pending", "running", "succeeded", "failed", "canceled", "paused", "suspended", "sleeping"]);
+      return res.status(200).json({
+        success: true,
+        run: {
+          id: runId,
+          status: allowedStatuses.has(details.status) ? details.status : "unknown",
+          startedAt: details.startedAt || null,
+          completedAt: details.completedAt || null,
+          result: details.status === "succeeded" ? details.results ?? null : null,
+          error: details.status === "failed" ? String(details.error || "Workflow failed.").slice(0, 500) : null
+        }
+      });
+    } catch (error) {
+      console.error("[WORKFLOW LAUNCHER] Status lookup failed:", String(error?.message || error).slice(0, 300));
+      return res.status(503).json({
+        success: false,
+        code: "WORKFLOW_STATUS_UNAVAILABLE",
+        error: "Workflow status could not be retrieved."
+      });
+    }
+  });
+
   router.post("/runs", authenticateToken, async (req, res) => {
     let clean;
     try {
