@@ -172,8 +172,8 @@ This benchmark translates five distinct marketplace operating models into one co
 | Reviews and product comparison | Purchase-gated reviews and up-to-three comparison | Existing review and comparison UI/routes | Implemented baseline |
 | Seller finance, analytics and payout requests | Append-only seller ledger; payout approval separate from buyer payment | Existing seller ledger, analytics and payout request routes | Manual payout evidence only; no automatic payouts |
 | Admin moderation, coupons and refund requests | Role-gated review and audit trail | Existing admin UI/routes | Implemented baseline; live authorization audit required |
-| B2B RFQs and supplier quotations | New buyer-request and seller-quote workflow | Not present in the current storefront contract | Planned; must be implemented and tested |
-| Best-offer negotiation | Buyer offer → seller counter/accept/reject → expiry | Not present in current contract | Planned |
+| B2B RFQs and supplier quotations | Buyer requests and approved-seller quotes | `marketplace-expansion.js`, authenticated RFQ routes and tests | Implemented in branch; CI + live DB verification required |
+| Best-offer negotiation | Buyer offer → seller counter/accept/reject → expiry | `marketplace-offers.js`, row-locked transitions, audit events and mobile UI | Implemented in branch; acceptance is agreement only, not checkout |
 | Timed auctions | Server-clock bidding, bid history, reserve, anti-sniping and settlement | Not present in current contract | Planned; high-integrity transaction work |
 | Handmade/custom requests | Buyer brief → seller clarification → agreed private listing | Not present in current contract | Planned |
 | Services and bookings | Availability, booking holds, cancellation/refund policy | Not present in current contract | Planned |
@@ -197,9 +197,14 @@ This benchmark translates five distinct marketplace operating models into one co
 
 ### Release gates for the next marketplace phases
 
-1. Implement RFQ + quotations with account-scoped access, quote expiry, acceptance-to-order transaction and tests.
+1. Add RFQ quote expiry and safe quote-acceptance-to-order conversion; current RFQs are sourcing proposals only.
 2. Implement offers/counteroffers with deterministic state transitions and notification events.
 3. Implement custom-order requests and private listing conversion.
 4. Design auctions separately and require concurrency tests before enabling bids.
 5. Add digital entitlement, services/booking and sponsored placement only with their own schema, policies and tests.
 6. Run end-to-end mobile tests, database migration tests, abuse/authorization tests, and provider sandbox checks before describing any new feature as live.
+
+
+### Negotiation implementation note (2026-12-20)
+
+The branch now includes buyer RFQs/supplier quotations and a buyer-seller offer negotiation engine. Offer transitions use a row lock, enforce turn-taking, keep an event history, and recheck seller approval and available stock before agreement. The offer acceptance state does not create an order or charge a payment method. RFQ quotations do not yet expire automatically or convert into orders. These capabilities remain explicit follow-up gates.
