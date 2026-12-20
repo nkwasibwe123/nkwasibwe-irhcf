@@ -131,6 +131,36 @@ describe("Market chat PostgreSQL buyer/seller integration", { skip: !databaseUrl
     const idlePresence = await json(await call("/api/marketplace/chat/conversations/" + conversationId + "/presence", "seller"));
     assert.equal(idlePresence.presence.typing, false);
 
+    const png = Buffer.from([137,80,78,71,13,10,26,10,1,2,3,4]);
+    const attachmentMessageId = "123e4567-e89b-42d3-a456-426614174004";
+    const upload = () => call("/api/marketplace/chat/conversations/" + conversationId + "/attachments", "buyer", {
+      method: "POST",
+      headers: {
+        "content-type": "application/octet-stream",
+        "x-file-name": encodeURIComponent("proof image.png"),
+        "x-client-message-id": attachmentMessageId
+      },
+      body: png
+    });
+    const uploaded = await upload();
+    assert.equal(uploaded.status, 201);
+    const uploadedBody = await json(uploaded);
+    assert.equal(uploadedBody.attachment.mime_type, "image/png");
+    assert.equal(uploadedBody.attachment.file_name, "proof image.png");
+    const retriedUpload = await upload();
+    assert.equal(retriedUpload.status, 200);
+    assert.equal((await json(retriedUpload)).attachment.id, uploadedBody.attachment.id);
+
+    const historyWithAttachment = await json(await call("/api/marketplace/chat/conversations/" + conversationId + "/messages", "seller"));
+    const attachmentMessage = historyWithAttachment.messages.find(message => message.attachments?.length);
+    assert.ok(attachmentMessage, "message history must expose attachment metadata");
+    assert.equal(attachmentMessage.attachments[0].id, uploadedBody.attachment.id);
+    const outsiderDownload = await call("/api/marketplace/chat/conversations/" + conversationId + "/attachments/" + uploadedBody.attachment.id, "outsider");
+    assert.equal(outsiderDownload.status, 404);
+    const downloaded = await call("/api/marketplace/chat/conversations/" + conversationId + "/attachments/" + uploadedBody.attachment.id, "seller");
+    assert.equal(downloaded.status, 200);
+    assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), png);
+
     const blocked = await call("/api/marketplace/chat/conversations/" + conversationId + "/block", "seller", { method: "POST" });
     assert.equal(blocked.status, 200);
     const blockedSend = await call("/api/marketplace/chat/conversations/" + conversationId + "/messages", "buyer", {
