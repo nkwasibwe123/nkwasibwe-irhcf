@@ -8,58 +8,40 @@ const { execFile } = require("child_process");
 const { promisify } = require("util");
 const execFileAsync = promisify(execFile);
 
-const SAFE_NAME = /^[A-Za-z0-9._-]+$/;
+const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 const SANDBOX_PREFIX = "irhcf-sandbox-";
 const MAX_FILES = 100;
 const MAX_FILE_BYTES = 500000;
 
+function isSafeRelativeName(name) {
+  if (typeof name !== "string" || !name || name.length > 240 ||
+      name.startsWith("/") || name.includes("\\\\") || /^[A-Za-z]:/.test(name)) return false;
+  return name.split("/").every(segment =>
+    SAFE_SEGMENT.test(segment) && !segment.startsWith(".") &&
+    !["node_modules", ".git"].includes(segment.toLowerCase()));
+}
+
 function validateFiles(files, entry = null) {
-  if (!Array.isArray(files) || files.length === 0) {
-    throw new Error("Sandbox requires at least one file.");
-  }
-
-  if (files.length > MAX_FILES) {
-    throw new Error("Sandbox file limit exceeded.");
-  }
-
+  if (!Array.isArray(files) || files.length === 0) throw new Error("Sandbox requires at least one file.");
+  if (files.length > MAX_FILES) throw new Error("Sandbox file limit exceeded.");
   const names = new Set();
-
   for (const file of files) {
     const name = String(file?.name || "");
-
-    if (
-      !name ||
-      name.includes("/") ||
-      name.includes("\\") ||
-      !SAFE_NAME.test(name) ||
-      name === "." ||
-      name === ".."
-    ) {
-      throw new Error("Unsafe sandbox file name.");
-    }
-
-    if (name.startsWith(".") && name !== ".gitignore") {
-      throw new Error("Hidden sandbox files are not allowed.");
-    }
-
-    if (names.has(name)) {
-      throw new Error("Duplicate sandbox file name.");
-    }
-    names.add(name);
-
-    if (Buffer.byteLength(String(file?.content || ""), "utf8") > MAX_FILE_BYTES) {
-      throw new Error("Sandbox file is too large.");
+    const normalized = name.toLowerCase();
+    if (!isSafeRelativeName(name)) throw new Error("Unsafe sandbox relative file path.");
+    if (names.has(normalized)) throw new Error("Duplicate sandbox file name.");
+    names.add(normalized);
+    if (typeof file?.content !== "string" || Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES) {
+      throw new Error("Sandbox file is missing text content or is too large.");
     }
   }
-
   if (entry !== null && entry !== undefined && entry !== "") {
     const entryName = String(entry);
-    if (!SAFE_NAME.test(entryName) || !names.has(entryName)) {
+    if (!isSafeRelativeName(entryName) || !names.has(entryName.toLowerCase())) {
       throw new Error("Sandbox entry must name one of the supplied files.");
     }
   }
 }
-
 async function buildSandbox({ files, entry = null } = {}) {
   validateFiles(files, entry);
 
