@@ -114,7 +114,9 @@ test("rejects unsafe values and unstable references", async () => {
 
 test("refunds cannot mint credits or refund the same usage twice under a new reference", async () => {
   const pool = fakePool(50);
-  await assert.rejects(() => refundUsage({ pool, userId: 7, units: 50, usageReference: "missing:usage:123", reference: "refund:missing:123" }), /original usage|stable refund/i);
+  const missing = await refundUsage({ pool, userId: 7, units: 50, usageReference: "missing:usage:123", reference: "refund:missing:123" });
+  assert.equal(missing.invalid, true);
+  assert.equal(pool.wallets.get(7), 50);
   await consumeCredits({ pool, userId: 7, units: 15, reference: "task:127:attempt:1" });
   const tooMuch = await refundUsage({ pool, userId: 7, units: 16, usageReference: "task:127:attempt:1", reference: "refund:task:127:too-much" });
   assert.equal(tooMuch.invalid, true);
