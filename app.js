@@ -12201,15 +12201,17 @@ async function refreshCreditBattery() {
       throw new Error("Invalid wallet balance response.");
     }
     const balance = BigInt(wallet.balanceUnits);
+    const rawPercent = Number(wallet.batteryPercent);
+    if (!Number.isInteger(rawPercent) || rawPercent < 0 || rawPercent > 100) {
+      throw new Error("Invalid wallet battery percentage.");
+    }
     amount.textContent = balance.toLocaleString() + " " + String(wallet.currency || "credits");
-    caption.textContent = balance === 0n ? "No credits left" : "Credits remaining";
-    root.classList.toggle("is-empty", balance === 0n);
-    // Capacity/pricing is intentionally not guessed. Until an approved package
-    // defines a capacity, the battery communicates only empty vs available.
-    fill.style.width = balance === 0n ? "0%" : "100%";
+    caption.textContent = balance === 0n ? "No credits left" : "Credits remaining · " + rawPercent + "%";
+    root.classList.toggle("is-empty", rawPercent === 0);
+    fill.style.width = rawPercent + "%";
     root.title = response.paymentTopupsEnabled === true
       ? "Remaining account usage credits"
-      : "Top-ups are not yet enabled. Your balance is account-specific.";
+      : "Your account balance is private. Top-ups are not yet enabled.";
   } catch (error) {
     amount.textContent = "—";
     caption.textContent = "Balance unavailable";
