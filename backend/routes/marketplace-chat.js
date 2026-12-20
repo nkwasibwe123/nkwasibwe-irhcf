@@ -3,6 +3,7 @@ const express = require("express");
 const crypto = require("node:crypto");
 
 const MAX_MESSAGE_LENGTH = 4000;
+const isPositiveBigIntId = value => /^[1-9][0-9]{0,18}$/.test(String(value)) && BigInt(value) <= 9223372036854775807n;
 
 async function ensureMarketplaceChatSchema(pool) {
   await pool.query(`
@@ -140,8 +141,8 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
     try{
       const member=await pool.query("SELECT id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
       if(!member.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
-      const rawBefore=req.query.before==null?null:Number(req.query.before);
-      const before=rawBefore===null?null:(Number.isSafeInteger(rawBefore)&&rawBefore>0?rawBefore:null);
+      const before=req.query.before==null?null:String(req.query.before);
+      if(before!==null&&!isPositiveBigIntId(before))return res.status(400).json({success:false,code:"CHAT_CURSOR_INVALID",error:"Invalid message cursor."});
       if(req.query.before!=null&&before===null)return res.status(400).json({success:false,code:"CHAT_CURSOR_INVALID",error:"Invalid message cursor."});
       await pool.query("UPDATE marketplace_messages SET read_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND sender_user_id<>$2 AND read_at IS NULL",[id,req.user.id]);
       const rows=await pool.query(`SELECT m.id,m.sender_user_id,(m.sender_user_id=$3) AS is_mine,m.body,m.client_message_id,m.created_at,m.read_at,m.reply_to_message_id,parent.body AS reply_to_body,parent.sender_user_id AS reply_to_sender_user_id,
@@ -159,7 +160,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
   const allowedReactions=new Set(["👍","❤️","😂","😮","😢","🙏"]);
   router.post("/chat/conversations/:id/messages/:messageId/reactions",async(req,res)=>{
     const id=String(req.params.id||""),messageId=String(req.params.messageId||""),reaction=String(req.body?.reaction||"");
-    if(!/^[0-9a-f-]{36}$/i.test(id)||!/^[1-9][0-9]{0,18}$/.test(messageId)||!allowedReactions.has(reaction))
+    if(!/^[0-9a-f-]{36}$/i.test(id)||!isPositiveBigIntId(messageId)||!allowedReactions.has(reaction))
       return res.status(400).json({success:false,code:"CHAT_REACTION_INVALID",error:"Choose a valid message and supported reaction."});
     try{
       const result=await pool.query(`INSERT INTO marketplace_message_reactions(message_id,conversation_id,user_id,reaction)
@@ -191,7 +192,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
     const clientMessageId=String(req.body?.clientMessageId||"");
     const rawReplyId=req.body?.replyToMessageId;
     const replyToMessageId=rawReplyId==null||rawReplyId===""?null:String(rawReplyId);
-    if(!/^[0-9a-f-]{36}$/i.test(id)||!body||body.length>MAX_MESSAGE_LENGTH||!/^[0-9a-f-]{36}$/i.test(clientMessageId)||(replyToMessageId!==null&&!/^[1-9][0-9]{0,18}$/.test(replyToMessageId)))
+    if(!/^[0-9a-f-]{36}$/i.test(id)||!body||body.length>MAX_MESSAGE_LENGTH||!/^[0-9a-f-]{36}$/i.test(clientMessageId)||(replyToMessageId!==null&&!isPositiveBigIntId(replyToMessageId)))
       return res.status(400).json({success:false,code:"CHAT_MESSAGE_INVALID",error:"Message must contain 1–4000 characters and a valid client message ID."});
     try{
       const member=await pool.query("SELECT id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
