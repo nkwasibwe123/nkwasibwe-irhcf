@@ -47,17 +47,19 @@ test("only approved sellers can quote and a buyer cannot quote their own RFQ", a
   assert.equal(own.status,403);
 });
 
-test("supplier quotes must match RFQ currency and duplicate quotes are rejected", async()=>{
+test("supplier quotes must match RFQ currency, quantity and uniqueness constraints", async()=>{
   let inserted=0;
   const pool={async query(sql){
     if(sql.includes("FROM commerce_sellers"))return{rows:[{status:"approved"}]};
-    if(sql.includes("FROM marketplace_rfqs"))return{rows:[{id:"2",buyer_user_id:7,status:"open",currency:"RWF"}]};
+    if(sql.includes("FROM marketplace_rfqs"))return{rows:[{id:"2",buyer_user_id:7,status:"open",currency:"RWF",quantity:50}]};
     if(sql.includes("INSERT INTO marketplace_rfq_quotes")){inserted++;return{rows:inserted===1?[{id:"8",rfq_id:"2"}]:[]};}
     return{rows:[]};
   }};
   const app=appWith(pool,{id:9});
   const mismatch=await request(app,"/api/marketplace/rfqs/2/quotes",{method:"POST",body:{unitPriceMinor:1200,currency:"USD",minimumQuantity:1,leadTimeDays:2}});
   assert.equal(mismatch.status,400);
+  const quantityMismatch=await request(app,"/api/marketplace/rfqs/2/quotes",{method:"POST",body:{unitPriceMinor:1200,currency:"RWF",minimumQuantity:51,leadTimeDays:2}});
+  assert.equal(quantityMismatch.status,400);
   const first=await request(app,"/api/marketplace/rfqs/2/quotes",{method:"POST",body:{unitPriceMinor:1200,currency:"RWF",minimumQuantity:1,leadTimeDays:2}});
   const duplicate=await request(app,"/api/marketplace/rfqs/2/quotes",{method:"POST",body:{unitPriceMinor:1300,currency:"RWF",minimumQuantity:1,leadTimeDays:3}});
   assert.equal(first.status,201);assert.equal(duplicate.status,409);
@@ -82,4 +84,10 @@ test("RFQ owner can close a request but another account cannot", async()=>{
   const buyer=await request(appWith(pool,{id:7}),"/api/marketplace/rfqs/2/close",{method:"POST"});
   const other=await request(appWith(pool,{id:8}),"/api/marketplace/rfqs/2/close",{method:"POST"});
   assert.equal(buyer.status,200);assert.equal(other.status,404);
+});
+
+test("RFQ creation rejects impossible calendar dates", async()=>{
+  const app=appWith({async query(){return{rows:[]};}});
+  const response=await request(app,"/api/marketplace/rfqs",{method:"POST",body:{title:"Bulk rice supply",description:"Need packaged rice for a regional wholesale contract.",category:"Food",quantity:100,currency:"RWF",destinationCountry:"Rwanda",neededBy:"2026-99-40"}});
+  assert.equal(response.status,400);
 });
