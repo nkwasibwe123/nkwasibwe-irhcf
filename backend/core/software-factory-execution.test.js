@@ -30,6 +30,20 @@ test("blocks unsafe files before calling the runner", async () => {
   assert.equal(calls, 0);
 });
 
+test("blocks duplicate file names before calling the isolated runner", async () => {
+  let calls = 0;
+  const result = await executeProjectChecks({
+    files: [
+      { name: "app.test.js", content: "test('first',()=>{})" },
+      { name: "app.test.js", content: "test('second',()=>{})" }
+    ],
+    runCommand: async () => { calls++; return { passed: true }; }
+  });
+  assert.equal(result.status, "blocked");
+  assert.match(result.reason, /duplicate name/i);
+  assert.equal(calls, 0);
+});
+
 test("runs checks in order and preserves failing evidence", async () => {
   const calls = [];
   const result = await executeProjectChecks({
