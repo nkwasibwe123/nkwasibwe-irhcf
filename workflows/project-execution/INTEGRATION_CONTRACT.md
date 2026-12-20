@@ -24,7 +24,7 @@ The backend implementation must expose a private service-to-service route, separ
 
 The internal route must use a separate secret from JWT signing keys. Never place a user's JWT or the bridge secret inside workflow input, task metadata, logs, or result payloads. Secrets belong only in the workflow/backend secret stores.
 
-The authenticated user entry point is `POST /api/workflows/runs`, mounted with the application's database-backed `authenticateToken` middleware. It derives `userId` only from `req.user.id`; any caller-supplied `userId` is ignored. It starts the Render Flow server-to-server using `POST https://api.render.com/v1/flow-runs` and sends the flow's named `request` argument. It is disabled unless `RENDER_API_KEY` and `IRHCF_RENDER_FLOW_SLUG` are configured. Direct end-user triggering of the Render Workflow must not be exposed.
+The authenticated user entry point is `POST /api/workflows/runs`, mounted with the application's database-backed `authenticateToken` middleware. It derives `userId` only from `req.user.id`; any caller-supplied `userId` is ignored. It starts the Render Flow server-to-server using `POST https://api.render.com/v1/flow-runs` and sends the single positional flow argument as `input: [request]`, matching Render's documented API contract. It is disabled unless `RENDER_API_KEY` and `IRHCF_RENDER_FLOW_SLUG` are configured. Direct end-user triggering of the Render Workflow must not be exposed.
 
 The workflow's `userId` is therefore trusted only when the run is launched through this authenticated backend route. The private bridge remains separately protected by `IRHCF_WORKFLOW_BRIDGE_TOKEN`; never place that secret or a user's JWT in flow input.
 
