@@ -44,7 +44,8 @@ function validate(payload) {
   for (const file of payload.files) {
     const name = String(file?.name || "");
     if (!/^[A-Za-z0-9._-]+$/.test(name) || name === "." || name === ".." || name.startsWith("." ) || seen.has(name)) throw Object.assign(new Error("Unsafe or duplicate filename"), { status: 400 });
-    if (Buffer.byteLength(String(file.content ?? ""), "utf8") > MAX_FILE_BYTES) throw Object.assign(new Error("File too large"), { status: 413 });
+    if (typeof file.content !== "string") throw Object.assign(new Error("File content must be a string"), { status: 400 });
+    if (Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES) throw Object.assign(new Error("File too large"), { status: 413 });
     seen.add(name);
   }
   const timeoutMs = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(payload.timeoutMs) || 30000));
@@ -56,15 +57,17 @@ async function runDocker(payload) {
   let timer; let timedOut = false; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
-      await fs.writeFile(path.join(dir, file.name), String(file.content ?? ""), { encoding: "utf8", mode: 0o444, flag: "wx" });
+      await fs.writeFile(path.join(dir, file.name), file.content, { encoding: "utf8", mode: 0o666, flag: "wx" });
     }
-    await fs.chmod(dir, 0o555);
+    // This directory is a unique disposable workspace, not a host project path.
+    // It is writable so builds can create dist/, caches and test output inside the mount.
+    await fs.chmod(dir, 0o777);
     const args = [
       "run", "--rm", "--label", "irhcf.runner=true", "--label", "irhcf.run=" + runnerId,
       "--network=none", "--memory=256m", "--memory-swap=256m", "--cpus=1",
       "--pids-limit=64", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
       "--user=65532:65532", "--init", "--tmpfs=/tmp:rw,noexec,nosuid,size=16m",
-      "--mount", "type=bind,src=" + dir + ",dst=/workspace,readonly",
+      "--mount", "type=bind,src=" + dir + ",dst=/workspace",
       "--workdir=/workspace", IMAGE, "sh", "-lc", payload.command
     ];
     const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH || "/usr/bin:/bin" } });
