@@ -20,7 +20,7 @@
 
 const crypto = require("crypto");
 const express = require("express");
-const { buildTaskArtifacts, requestedArtifacts } = require("./task-artifacts");
+const { buildTaskArtifacts, requestedArtifacts, normalizeArtifactPath } = require("./task-artifacts");
 const { buildRequestCapabilityPlan, buildUserRequirementManifest } = require("./request-capability-planner");
 const { createProjectManifest } = require("./software-factory-contract");
 const { buildCapabilityReport } = require("./software-factory-capabilities");
@@ -316,8 +316,7 @@ class TaskEngine {
       .filter(item =>
         item?.verified === true &&
         typeof item.name === "string" &&
-        /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(item.name) &&
-        !item.name.includes("..") &&
+        normalizeArtifactPath(item.name) === item.name &&
         typeof item.content === "string" &&
         item.content.length > 0 &&
         Buffer.byteLength(item.content, "utf8") <= 512000)
@@ -1824,8 +1823,8 @@ function createTaskRouter({
     // Artifact downloads are only available after the task has committed its
     // verified result. Restrict names to a single safe filename component.
     if (task.status !== TASK_STATES.COMPLETED ||
-        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(filename) ||
-        filename.includes("..")) {
+        normalizeArtifactPath(filename) !== filename ||
+        normalizeArtifactPath(filename) !== filename) {
       return res.status(404).json({ success: false, code: "TASK_ARTIFACT_NOT_FOUND", error: "Verified artifact not found." });
     }
     let artifact = null;
@@ -1859,14 +1858,14 @@ function createTaskRouter({
             item.content.length > 0)
         : null;
     }
-    if (!artifact || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(String(artifact.name || ""))) {
+    if (!artifact || normalizeArtifactPath(artifact.name) !== artifact.name) {
       return res.status(404).json({ success: false, code: "TASK_ARTIFACT_NOT_FOUND", error: "Verified artifact not found." });
     }
     const requestedMimeType = String(artifact.mimeType || "");
     const safeMimeType = /^[a-z0-9!#$&^_.+-]+[/][a-z0-9!#$&^_.+-]+(;[ ]*charset=utf-8)?$/i.test(requestedMimeType)
       ? requestedMimeType
       : "application/octet-stream";
-    const safeFilename = artifact.name;
+    const safeFilename = String(artifact.name).split("/").pop();
     res.setHeader("Content-Type", safeMimeType);
     res.setHeader("Content-Disposition", 'attachment; filename="' + safeFilename + '"');
     res.setHeader("Content-Length", String(Buffer.byteLength(artifact.content, "utf8")));
@@ -1931,8 +1930,7 @@ function createTaskRouter({
         ? previousResult.taskAction.artifacts.filter(file =>
             file?.verified === true &&
             typeof file.name === "string" &&
-            /^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/.test(file.name) &&
-            !file.name.includes("..") &&
+            normalizeArtifactPath(file.name) === file.name &&
             typeof file.content === "string")
         : [];
       if (!artifacts.length) {
