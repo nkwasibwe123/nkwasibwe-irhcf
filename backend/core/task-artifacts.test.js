@@ -213,6 +213,6 @@ test("artifact paths support safe nested source files and reject traversal", () 
     taskId: "nested-source",
     result: { success: true, response: '```jsx\nexport default function App() { return null; }\n```' }
   });
-  assert.equal(built.artifact.name, "src/components/App.jsx");
-  assert.match(built.artifact.downloadUrl, /src%2Fcomponents%2FApp\.jsx$/);
+  assert.equal(built.artifacts[0].name, "src/components/App.jsx");
+  assert.match(built.artifacts[0].downloadUrl, /src%2Fcomponents%2FApp\.jsx$/);
 });
