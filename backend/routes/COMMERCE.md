@@ -113,3 +113,14 @@ The account-authenticated `/api/marketplace` router also provides:
 The auction extends by one minute when a bid arrives in its final minute, up to five extensions. The highest bidder is not allowed to bid again until another account leads. The current release records bids and shows reserve status; it does **not** automatically create an order, reserve stock, collect payment, settle the winner or refund a losing bidder. Do not treat an auction as a completed sale until settlement and checkout are implemented.
 
 - `POST /auctions/:auctionId/cancel` — only the auction owner can cancel before the first bid; auctions with bids cannot be seller-cancelled.
+
+
+## Personalized custom order requests
+
+The account-authenticated `/api/marketplace` router also provides:
+- `POST /custom-requests` — a buyer requests customization for another approved seller's product.
+- `GET /custom-requests` — only the buyer and assigned seller can see the request.
+- `POST /custom-requests/:requestId/quote` — the assigned seller provides a total price, lead time and notes.
+- `POST /custom-requests/:requestId/respond` — the buyer accepts or declines the quote, or cancels an open/quoted request.
+
+Acceptance records agreement on the customization terms only. It does not create a private product listing, order, stock reservation or payment. Those steps remain a separate checkout integration gate.
