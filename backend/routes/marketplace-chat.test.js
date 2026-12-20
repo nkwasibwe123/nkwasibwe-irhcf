@@ -35,6 +35,8 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/FOREIGN KEY\(message_id,conversation_id\)/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_blocks/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_reports/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_presence/);
+  assert.match(sql,/typing_until TIMESTAMPTZ/);
   assert.match(sql,/status TEXT NOT NULL DEFAULT 'pending'/);
   assert.equal(sql.includes("admin_note TEXT NOT NULL DEFAULT '' CHECK(length(admin_note)<=2000),\n    );"),false);
 });
@@ -55,6 +57,8 @@ test("chat router requires PostgreSQL and authentication and exposes only market
     "/chat/conversations/:id/reports",
     "/chat/admin/reports",
     "/chat/admin/reports/:id",
+    "/chat/conversations/:id/presence",
+    "/chat/conversations/:id/presence",
     "/chat/conversations/:id/messages"
   ]);
 });
@@ -385,4 +389,62 @@ test("configured administrators can list and resolve moderation reports", async 
     if(previous===undefined)delete process.env.COMMERCE_ADMIN_USER_IDS;
     else process.env.COMMERCE_ADMIN_USER_IDS=previous;
   }
+});
+
+
+test("participants can publish a bounded typing heartbeat", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    if(sql.startsWith("SELECT 1 FROM marketplace_chat_blocks"))return {rows:[]};
+    if(sql.startsWith("INSERT INTO marketplace_chat_presence"))return {rows:[{last_seen_at:"2026-12-21T10:00:00.000Z"}]};
+    throw new Error("Unexpected query");
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations/:id/presence")({
+    params:{id:validId},body:{typing:true},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.success,true);
+  assert.match(calls[2].sql,/INTERVAL '8 seconds'/);
+  assert.deepEqual(calls[2].args,[validId,7,true]);
+});
+
+test("presence cannot be read by outsiders or across blocked conversations", async () => {
+  let calls=0;
+  const outsiderPool={query:async()=>{calls++;return {rows:[]};}};
+  const outsiderRouter=createMarketplaceChatRouter({pool:outsiderPool,authenticateToken:noopAuth});
+  const outsider=response();
+  await routeHandler(outsiderRouter,"get","/chat/conversations/:id/presence")({
+    params:{id:validId},user:{id:99}
+  },outsider);
+  assert.equal(outsider.statusCode,404);
+  assert.equal(calls,1);
+
+  const blockedPool={query:async(sql)=>{
+    if(sql.startsWith("SELECT CASE WHEN buyer_user_id"))return {rows:[{peer_id:8}]};
+    if(sql.startsWith("SELECT 1 FROM marketplace_chat_blocks"))return {rows:[{blocked:true}]};
+    throw new Error("Presence must not be queried after a block");
+  }};
+  const blockedRouter=createMarketplaceChatRouter({pool:blockedPool,authenticateToken:noopAuth});
+  const blocked=response();
+  await routeHandler(blockedRouter,"get","/chat/conversations/:id/presence")({
+    params:{id:validId},user:{id:7}
+  },blocked);
+  assert.equal(blocked.statusCode,403);
+  assert.equal(blocked.body.code,"CHAT_BLOCKED");
+});
+
+test("invalid presence updates are rejected before database access", async () => {
+  let calls=0;
+  const router=createMarketplaceChatRouter({pool:{query:async()=>{calls++;return {rows:[]};}},authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations/:id/presence")({
+    params:{id:validId},body:{typing:"yes"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,400);
+  assert.equal(res.body.code,"CHAT_PRESENCE_INVALID");
+  assert.equal(calls,0);
 });
