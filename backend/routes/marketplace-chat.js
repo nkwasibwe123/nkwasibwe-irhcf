@@ -251,6 +251,32 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
     }catch{return res.status(500).json({success:false,code:"CHAT_REPORT_FAILED",error:"Could not submit this report."});}
   });
 
+  const isChatAdmin = req => String(process.env.COMMERCE_ADMIN_USER_IDS||"").split(",").map(value=>value.trim()).filter(Boolean).includes(String(req.user.id));
+  router.get("/chat/admin/reports",async(req,res)=>{
+    if(!isChatAdmin(req))return res.status(403).json({success:false,code:"CHAT_ADMIN_REQUIRED",error:"Marketplace moderation access is restricted to configured administrators."});
+    const status=req.query.status==null?"pending":String(req.query.status);
+    if(!["pending","under_review","resolved","dismissed","all"].includes(status))return res.status(400).json({success:false,code:"CHAT_REPORT_FILTER_INVALID",error:"Invalid report status filter."});
+    const limit=Math.max(1,Math.min(100,Number.parseInt(req.query.limit,10)||50));
+    try{
+      const result=await pool.query(`SELECT r.id,r.conversation_id,r.message_id,r.reporter_user_id,r.reported_user_id,r.reason,r.details,r.status,r.created_at,r.reviewed_by,r.reviewed_at,r.admin_note,m.body AS reported_message
+        FROM marketplace_chat_reports r LEFT JOIN marketplace_messages m ON m.id=r.message_id
+        WHERE ($1='all' OR r.status=$1) ORDER BY r.created_at DESC,r.id DESC LIMIT $2`,[status,limit]);
+      return res.json({success:true,reports:result.rows});
+    }catch{return res.status(500).json({success:false,code:"CHAT_REPORTS_LOAD_FAILED",error:"Could not load moderation reports."});}
+  });
+  router.patch("/chat/admin/reports/:id",async(req,res)=>{
+    if(!isChatAdmin(req))return res.status(403).json({success:false,code:"CHAT_ADMIN_REQUIRED",error:"Marketplace moderation access is restricted to configured administrators."});
+    const reportId=String(req.params.id||""),status=String(req.body?.status||""),adminNote=typeof req.body?.adminNote==="string"?req.body.adminNote.trim():"";
+    if(!isPositiveBigIntId(reportId)||!["under_review","resolved","dismissed"].includes(status)||adminNote.length>2000)
+      return res.status(400).json({success:false,code:"CHAT_REPORT_UPDATE_INVALID",error:"Choose a valid report status and a note under 2000 characters."});
+    try{
+      const result=await pool.query(`UPDATE marketplace_chat_reports SET status=$2,admin_note=$3,reviewed_by=$4,reviewed_at=CURRENT_TIMESTAMP
+        WHERE id=$1 RETURNING id,status,admin_note,reviewed_by,reviewed_at`,[reportId,status,adminNote,req.user.id]);
+      if(!result.rows.length)return res.status(404).json({success:false,code:"CHAT_REPORT_NOT_FOUND",error:"Moderation report not found."});
+      return res.json({success:true,report:result.rows[0]});
+    }catch{return res.status(500).json({success:false,code:"CHAT_REPORT_UPDATE_FAILED",error:"Could not update moderation report."});}
+  });
+
   router.post("/chat/conversations/:id/messages", async(req,res)=>{
     const id=String(req.params.id||"");
     const body=typeof req.body?.body==="string"?req.body.body.trim():"";
