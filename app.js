@@ -837,6 +837,10 @@ function updateAuthState(
   appState.authToken =
     authToken;
 
+  if (typeof refreshCreditBattery === "function") {
+    refreshCreditBattery();
+  }
+
 }
 
 
@@ -12174,3 +12178,59 @@ window.NkwasibweIRHCF = {
   }
 
 };
+
+
+// Live, account-scoped credit indicator. The server remains the source of truth;
+// no client-side balance, price, or percentage is invented.
+async function refreshCreditBattery() {
+  const root = document.getElementById("irhcfCreditBattery");
+  const amount = document.getElementById("irhcfCreditBalance");
+  const caption = document.getElementById("irhcfCreditCaption");
+  const fill = document.getElementById("irhcfBatteryFill");
+  if (!root || !amount || !caption || !fill) return;
+  if (!authToken) {
+    root.hidden = true;
+    return;
+  }
+  root.hidden = false;
+  caption.textContent = "Loading balance…";
+  try {
+    const response = await apiRequest("/api/billing/balance", { method: "GET" });
+    const wallet = response?.wallet;
+    if (!response?.success || !wallet || !/^\\d+$/.test(String(wallet.balanceUnits))) {
+      throw new Error("Invalid wallet balance response.");
+    }
+    const balance = BigInt(wallet.balanceUnits);
+    amount.textContent = balance.toLocaleString() + " " + String(wallet.currency || "credits");
+    caption.textContent = balance === 0n ? "No credits left" : "Credits remaining";
+    root.classList.toggle("is-empty", balance === 0n);
+    // Capacity/pricing is intentionally not guessed. Until an approved package
+    // defines a capacity, the battery communicates only empty vs available.
+    fill.style.width = balance === 0n ? "0%" : "100%";
+    root.title = response.paymentTopupsEnabled === true
+      ? "Remaining account usage credits"
+      : "Top-ups are not yet enabled. Your balance is account-specific.";
+  } catch (error) {
+    amount.textContent = "—";
+    caption.textContent = "Balance unavailable";
+    root.classList.remove("is-empty");
+    fill.style.width = "100%";
+    root.title = "Could not load your account balance. " + String(error?.message || "");
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    if (authToken) refreshCreditBattery();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && authToken) refreshCreditBattery();
+  });
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      if (authToken) refreshCreditBattery();
+    }, { once: true });
+  } else if (authToken) {
+    refreshCreditBattery();
+  }
+}
