@@ -43,6 +43,10 @@ configured free tier; do not invent a provider cost.
 This policy module and its unit tests are preparatory code. It is not yet wired into
 all checkout/settlement routes and does not make any live payment. Production activation
 requires selecting and onboarding a licensed provider for Rwanda (for example, MTN
-MoMo or an eligible aggregator), configuring merchant credentials and verified payout
-details in Render secrets, integrating signed webhooks, then running a small test-mode
-end-to-end reconciliation. Never put credentials in Git.
+MoMo or an eligible aggregator), completing merchant verification, configuring
+credentials and verified payout details in Render secrets, integrating signed webhooks,
+then running a test-mode end-to-end reconciliation. Commerce checkout now fails closed
+unless both FLW_ACCOUNT_STATUS=approved and FLW_PAYMENTS_ENABLED=true are explicitly
+configured; missing values default to unregistered/disabled. Set those values only
+after the provider has approved the merchant and the owner has deliberately authorized
+activation. Never put credentials in Git.
