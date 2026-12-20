@@ -23,6 +23,19 @@
     href="style.css?v=2.0.34"
   >
 
+<style>
+.irhcf-credit-battery{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--border-color,#d1d5db);border-radius:12px;background:var(--surface-color,#fff);color:var(--text-color,#111827);font-size:12px;min-width:112px}
+.irhcf-credit-battery[hidden]{display:none!important}
+.irhcf-battery-icon{position:relative;display:inline-block;width:25px;height:13px;border:2px solid currentColor;border-radius:3px;padding:1px;flex:none}
+.irhcf-battery-icon:after{content:"";position:absolute;right:-5px;top:3px;width:3px;height:5px;background:currentColor;border-radius:0 2px 2px 0}
+#irhcfBatteryFill{display:block;width:100%;height:100%;background:#16a34a;border-radius:1px}
+.irhcf-credit-battery.is-empty #irhcfBatteryFill{background:#dc2626;width:0!important}
+.irhcf-battery-copy{display:flex;flex-direction:column;line-height:1.25}
+.irhcf-battery-copy strong{font-size:12px;font-variant-numeric:tabular-nums}
+.irhcf-battery-copy small{font-size:10px;opacity:.75}
+@media(max-width:520px){.irhcf-credit-battery{padding:5px 7px;min-width:0;gap:6px}.irhcf-battery-copy small{max-width:74px}}
+</style>
+
 </head>
 
 <body>
@@ -161,6 +174,11 @@
 
         </div>
 
+
+        <div id="irhcfCreditBattery" class="irhcf-credit-battery" hidden aria-live="polite" aria-label="Remaining usage credits">
+          <span class="irhcf-battery-icon" aria-hidden="true"><span id="irhcfBatteryFill"></span></span>
+          <span class="irhcf-battery-copy"><strong id="irhcfCreditBalance">—</strong><small id="irhcfCreditCaption">Credits remaining</small></span>
+        </div>
 
         <!-- HEADER ACTIONS -->
 
