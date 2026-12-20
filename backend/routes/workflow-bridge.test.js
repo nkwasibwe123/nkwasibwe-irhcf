@@ -184,10 +184,20 @@ test("bridge creates one task for repeated requestId and prevents cross-account 
   assert.equal(duplicateBody.taskId, firstBody.taskId);
   assert.equal(harness.createCount, 1);
 
-  const conflict = await fetchWithTimeout(harness.baseUrl + "/v1/tasks", {
+  const otherAccount = await fetchWithTimeout(harness.baseUrl + "/v1/tasks", {
     method: "POST", headers, body: JSON.stringify({ ...body, userId: "user-2" })
   });
-  assert.equal(conflict.status, 409);
+  const otherAccountBody = await otherAccount.json();
+  assert.equal(otherAccount.status, 201);
+  assert.notEqual(otherAccountBody.taskId, firstBody.taskId);
+  assert.equal(harness.createCount, 2);
+
+  const otherAccountRetry = await fetchWithTimeout(harness.baseUrl + "/v1/tasks", {
+    method: "POST", headers, body: JSON.stringify({ ...body, userId: "user-2", task: "Changed retry payload" })
+  });
+  assert.equal(otherAccountRetry.status, 200);
+  assert.equal((await otherAccountRetry.json()).taskId, otherAccountBody.taskId);
+  assert.equal(harness.createCount, 2);
 });
 
 test("bridge requires authentication and only exposes verified task summaries", async t => {
