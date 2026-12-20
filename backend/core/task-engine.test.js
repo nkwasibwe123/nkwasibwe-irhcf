@@ -1157,3 +1157,46 @@ test("task submission stores and returns a fast missing-capability expansion pla
   assert.deepEqual(createdInput.metadata.requestCapabilityPlan, response.body.capabilityPlan);
   assert.equal(createdInput.metadata.source, "chat");
 });
+
+
+test("createTask uses caller-owned PostgreSQL transaction when supplied", async () => {
+  let poolQueries = 0;
+  let transactionQueries = 0;
+  let insertedSql = "";
+  const pool = {
+    async query() {
+      poolQueries += 1;
+      throw new Error("global pool must not be used for transactional task creation");
+    }
+  };
+  const transaction = {
+    async query(sql, params) {
+      transactionQueries += 1;
+      insertedSql = String(sql);
+      assert.equal(params[0], "user-transaction-test");
+      assert.equal(params[1], "Build a durable workflow task");
+      return {
+        rows: [{
+          id: 901,
+          user_id: params[0],
+          task: params[1],
+          status: params[2],
+          metadata: params[6]
+        }]
+      };
+    }
+  };
+
+  const engine = new TaskEngine({ pool });
+  const created = await engine.createTask({
+    userId: "user-transaction-test",
+    task: "Build a durable workflow task",
+    dbClient: transaction,
+    metadata: { source: "workflow-bridge-test" }
+  });
+
+  assert.equal(created.id, 901);
+  assert.equal(transactionQueries, 1);
+  assert.equal(poolQueries, 0);
+  assert.match(insertedSql, /INSERT INTO tasks/i);
+});

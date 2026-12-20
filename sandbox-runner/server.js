@@ -51,26 +51,92 @@ function validate(payload) {
   const timeoutMs = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(payload.timeoutMs) || 30000));
   return { files: payload.files, command: payload.command, timeoutMs };
 }
+// Runtime readiness is intentionally stricter than process liveness: the
+// service is not ready unless credentials, a reachable Docker daemon, and the
+// configured execution image are all present.
+async function runProbe(command, args, timeoutMs = 2500) {
+  return new Promise(resolve => {
+    let output = "";
+    let settled = false;
+    // Only the trusted health probe receives Docker host context; job containers never inherit it.
+    const probeEnv = {
+      PATH: process.env.PATH || "/usr/bin:/bin",
+      HOME: process.env.HOME || os.homedir()
+    };
+    for (const key of ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"]) {
+      if (process.env[key]) probeEnv[key] = process.env[key];
+    }
+    const child = spawn(command, args, {
+      stdio: ["ignore", "pipe", "ignore"],
+      env: probeEnv
+    });
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish({ ok: false, output: "" });
+    }, timeoutMs);
+    child.stdout.on("data", chunk => {
+      if (output.length < 1000) output += chunk.toString("utf8").slice(0, 1000 - output.length);
+    });
+    child.on("error", () => finish({ ok: false, output: "" }));
+    child.on("close", code => finish({ ok: code === 0, output: output.trim() }));
+  });
+}
+
+async function checkDockerRuntime({
+  token = TOKEN,
+  image = IMAGE,
+  runCommand = runProbe,
+  hostUid = typeof process.getuid === "function" ? process.getuid() : null
+} = {}) {
+  if (!token) return { ready: false, reason: "runner_token_not_configured" };
+  if (!Number.isInteger(hostUid) || hostUid <= 0) {
+    return { ready: false, reason: "runner_host_user_must_be_unprivileged" };
+  }
+  if (
+    !image ||
+    !/^[A-Za-z0-9._/:@-]+$/.test(image) ||
+    image.split(/[/:@]/).some(segment => segment === "." || segment === "..")
+  ) {
+    return { ready: false, reason: "runner_image_invalid" };
+  }
+  const daemon = await runCommand("docker", ["info", "--format", "{{.ServerVersion}}"], 10000);
+  if (!daemon?.ok || !daemon.output) {
+    return { ready: false, reason: "docker_daemon_unavailable" };
+  }
+  const imageCheck = await runCommand("docker", ["image", "inspect", image, "--format", "{{.Id}}"], 10000);
+  if (!imageCheck?.ok || !imageCheck.output) {
+    return { ready: false, reason: "runner_image_unavailable" };
+  }
+  return { ready: true, reason: null };
+}
+
 async function runDocker(payload) {
+  const hostUid = typeof process.getuid === "function" ? process.getuid() : null;
+  const hostGid = typeof process.getgid === "function" ? process.getgid() : null;
+  if (!Number.isInteger(hostUid) || hostUid <= 0 || !Number.isInteger(hostGid) || hostGid <= 0) {
+    throw new Error("sandbox_runner_requires_an_unprivileged_host_user");
+  }
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-run-"));
   const runnerId = crypto.randomUUID();
   let timer; let timedOut = false; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
       const filePath = path.join(dir, file.name);
-      await fs.writeFile(filePath, file.content, { encoding: "utf8", mode: 0o644, flag: "wx" });
-      await fs.chown(filePath, 65532, 65532);
+      // The container uses the same non-root UID/GID as this process. The
+      // owner-only disposable directory stays private; no privileged chown is needed.
+      await fs.writeFile(filePath, file.content, { encoding: "utf8", mode: 0o600, flag: "wx" });
     }
-    // This directory is a unique disposable workspace, not a host project path.
-    // Match the unprivileged container UID so builds can write without making
-    // the host-temp directory world-writable.
-    await fs.chown(dir, 65532, 65532);
-    await fs.chmod(dir, 0o755);
     const args = [
       "run", "--rm", "--label", "irhcf.runner=true", "--label", "irhcf.run=" + runnerId,
       "--network=none", "--memory=256m", "--memory-swap=256m", "--cpus=1",
       "--pids-limit=64", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-      "--user=65532:65532", "--init", "--tmpfs=/tmp:rw,noexec,nosuid,size=16m",
+      "--user=" + hostUid + ":" + hostGid, "--init", "--tmpfs=/tmp:rw,noexec,nosuid,size=16m",
       "--mount", "type=bind,src=" + dir + ",dst=/workspace",
       "--workdir=/workspace", IMAGE, "sh", "-lc", payload.command
     ];
@@ -96,12 +162,14 @@ async function runDocker(payload) {
     });
     return { protocolVersion: 1, passed: outcome.exitCode === 0 && !timedOut, exitCode: outcome.exitCode, stdout, stderr, durationMs: Date.now() - started, timedOut, isolation: "hardened_container", runnerId };
   } finally {
-    await fs.chmod(dir, 0o755).catch(() => {});
     await fs.rm(dir, { recursive: true, force: true });
   }
 }
 const server = http.createServer(async (req, res) => {
-  if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, runner: "irhcf-sandbox-runner" });
+  if (req.method === "GET" && req.url === "/health") {
+    const runtime = await checkDockerRuntime();
+    return send(res, runtime.ready ? 200 : 503, { ok: runtime.ready, runner: "irhcf-sandbox-runner", reason: runtime.reason });
+  }
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
   if (!TOKEN) return send(res, 503, { error: "runner_token_not_configured" });
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
@@ -109,6 +177,20 @@ const server = http.createServer(async (req, res) => {
   activeRuns += 1;
   try {
     const payload = validate(await readBody(req));
+    const runtime = await checkDockerRuntime();
+    if (!runtime.ready) {
+      return send(res, 503, {
+        protocolVersion: 1,
+        passed: false,
+        exitCode: null,
+        stdout: "",
+        stderr: runtime.reason,
+        durationMs: 0,
+        timedOut: false,
+        isolation: "unavailable",
+        runnerId: null
+      });
+    }
     const result = await runDocker(payload);
     return send(res, 200, result);
   } catch (error) {
@@ -117,10 +199,11 @@ const server = http.createServer(async (req, res) => {
     activeRuns = Math.max(0, activeRuns - 1);
   }
 });
-server.requestTimeout = 30000;
-server.headersTimeout = 15000;
-server.keepAliveTimeout = 5000;
-if (!TOKEN && process.env.NODE_ENV === "production") console.error("FATAL: IRHCF_SANDBOX_RUNNER_TOKEN is required in production.");
-server.listen(PORT, "0.0.0.0", () => console.log("IRHCF sandbox runner listening on " + PORT));
-process.on("SIGTERM", () => server.close(() => process.exit(0)));
-process.on("SIGINT", () => server.close(() => process.exit(0)));
+if (require.main === module) {
+  if (!TOKEN && process.env.NODE_ENV === "production") console.error("FATAL: IRHCF_SANDBOX_RUNNER_TOKEN is required in production.");
+  server.listen(PORT, "0.0.0.0", () => console.log("IRHCF sandbox runner listening on " + PORT));
+  process.on("SIGTERM", () => server.close(() => process.exit(0)));
+  process.on("SIGINT", () => server.close(() => process.exit(0)));
+}
+
+module.exports = { checkDockerRuntime, validate, safeEqual };

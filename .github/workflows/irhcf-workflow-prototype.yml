@@ -1,0 +1,183 @@
+name: IRHCF workflow prototype checks
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "workflows/project-execution/**"
+      - "workflows/project-execution/INTEGRATION_CONTRACT.md"
+      - "backend/core/task-engine.js"
+      - "backend/core/task-engine.test.js"
+      - "backend/routes/workflow-bridge.js"
+      - "backend/routes/workflow-bridge.test.js"
+      - "backend/routes/workflow-launcher.js"
+      - "backend/routes/workflow-launcher.test.js"
+      - "backend/server.js"
+      - "app.js"
+      - "index.html"
+      - "backend/routes/usage-billing.js"
+      - "backend/routes/usage-billing.test.js"
+      - "backend/routes/commerce-routes.js"
+      - "backend/routes/commerce-routes.test.js"
+      - "market.js"
+      - "market.html"
+      - "backend/routes/usage-billing.postgres.test.js"
+      - "backend/core/billing-frontend.test.js"
+      - "backend/media/**"
+      - "sandbox-runner/**"
+      - ".github/workflows/irhcf-workflow-prototype.yml"
+  push:
+    branches:
+      - feat/irhcf-render-workflow-prototype
+    paths:
+      - "workflows/project-execution/**"
+      - "backend/core/task-engine.js"
+      - "backend/routes/workflow-bridge.js"
+      - "backend/routes/workflow-bridge.test.js"
+      - "backend/routes/workflow-launcher.js"
+      - "backend/routes/workflow-launcher.test.js"
+      - "backend/server.js"
+      - "app.js"
+      - "index.html"
+      - "backend/routes/usage-billing.js"
+      - "backend/routes/usage-billing.test.js"
+      - "backend/routes/usage-billing.postgres.test.js"
+      - "backend/core/billing-frontend.test.js"
+      - "backend/media/**"
+      - "sandbox-runner/**"
+      - ".github/workflows/irhcf-workflow-prototype.yml"
+
+concurrency:
+  group: irhcf-workflow-prototype-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install workflow SDK
+        run: python -m pip install -r workflows/project-execution/requirements.txt
+      - name: Compile workflow
+        working-directory: workflows/project-execution
+        run: python -m py_compile main.py bridge_client.py test_workflow.py test_bridge_client.py
+      - name: Run contract tests
+        working-directory: workflows/project-execution
+        run: python -m unittest -v
+
+  backend-bridge:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: irhcf_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d irhcf_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      IRHCF_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/irhcf_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install bridge test dependency
+        run: npm install --prefix backend --no-save --ignore-scripts --package-lock=false express@4 pg@8
+      - name: Syntax check backend bridge
+        run: |
+          node --check app.js
+          node --check backend/core/task-engine.js
+          node --check backend/routes/workflow-bridge.js
+          node --check backend/media/video-editor.js
+          node --check backend/media/audio-editor.js
+          node --check backend/routes/workflow-launcher.js
+          node --check backend/routes/workflow-launcher.test.js
+          node --check backend/server.js
+          node --check backend/routes/usage-billing.js
+          node --check backend/routes/usage-billing.test.js
+          node --check backend/routes/commerce-routes.js
+          node --check backend/routes/commerce-routes.test.js
+          node --check market.js
+          echo "Marketplace payment integration syntax checks passed (Rwanda Mobile Money and hosted card checkout)."
+          node --check backend/routes/usage-billing.postgres.test.js
+          node --check backend/core/billing-frontend.test.js
+          node --check sandbox-runner/server.js
+          node --check sandbox-runner/server.test.js
+      - name: Run workflow bridge tests
+        run: node --test backend/routes/commerce-routes.test.js backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/routes/workflow-launcher.test.js backend/routes/usage-billing.test.js backend/routes/usage-billing.postgres.test.js backend/core/billing-frontend.test.js backend/media/video-edit-route.test.js backend/media/audio-studio-route.test.js sandbox-runner/server.test.js
+
+  docker-sandbox-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    needs: validate
+    steps:
+      - name: Check out source without persisting credentials
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify ephemeral host Docker daemon
+        run: |
+          docker version
+          docker info
+      - name: Build isolated worker image
+        run: docker build --pull -t irhcf-sandbox:ci -f sandbox-runner/worker.Dockerfile sandbox-runner
+      - name: Start runner with one-job token
+        shell: bash
+        run: |
+          export IRHCF_SANDBOX_RUNNER_TOKEN="$(openssl rand -hex 32)"
+          export IRHCF_SANDBOX_IMAGE=irhcf-sandbox:ci
+          export PORT=8080
+          export NODE_ENV=production
+          {
+            echo "IRHCF_SANDBOX_RUNNER_TOKEN=$IRHCF_SANDBOX_RUNNER_TOKEN"
+            echo "IRHCF_SANDBOX_IMAGE=$IRHCF_SANDBOX_IMAGE"
+            echo "PORT=$PORT"
+            echo "NODE_ENV=$NODE_ENV"
+          } >> "$GITHUB_ENV"
+          node sandbox-runner/server.js > /tmp/irhcf-sandbox-runner.log 2>&1 &
+          echo $! > /tmp/irhcf-sandbox-runner.pid
+      - name: Wait for runner readiness
+        shell: bash
+        run: |
+          for attempt in $(seq 1 30); do
+            response=$(curl --silent --show-error --max-time 25 http://127.0.0.1:8080/health || true)
+            if [ -n "$response" ]; then
+              echo "Runner health response: $response"
+              if echo "$response" | grep -q '"ok":true'; then exit 0; fi
+            fi
+            sleep 2
+          done
+          echo "Docker diagnostics:"
+          docker info --format 'server={{.ServerVersion}}'
+          docker image inspect irhcf-sandbox:ci --format 'image={{.Id}}'
+          cat /tmp/irhcf-sandbox-runner.log
+          exit 1
+      - name: Execute isolated Node and Python smoke tests
+        run: node sandbox-runner/ci-smoke.js
+        env:
+          IRHCF_SANDBOX_RUNNER_URL: http://127.0.0.1:8080
+      - name: Stop runner and remove remaining job containers
+        if: always()
+        shell: bash
+        run: |
+          if [ -f /tmp/irhcf-sandbox-runner.pid ]; then
+            kill "$(cat /tmp/irhcf-sandbox-runner.pid)" 2>/dev/null || true
+          fi
+          docker ps -aq --filter "label=irhcf.runner=true" | xargs -r docker rm -f
