@@ -32,3 +32,19 @@ Place it behind a TLS reverse proxy or private network. Do not expose port 8080 
 - This is hardened container isolation, **not a microVM**. The service has access to the Docker daemon and therefore must be on a dedicated, patched host with no unrelated workloads or credentials. A compromised runner API can abuse that daemon; treat it as a high-trust boundary.
 - The worker image does not include application-specific third-party dependencies. Candidate tests requiring packages must provide a reviewed, prebuilt worker image or a separate dependency strategy; do not enable network access for arbitrary generated code.
 - The service is not deployed by this repository change. A dedicated host, TLS/private routing, secret configuration, image build, and authenticated live smoke test are still required before claiming production isolation.
+
+
+### Project file layout and writable build output
+
+The execution protocol accepts safe nested relative paths such as `src/index.js` and
+`tests/app.test.js`. Absolute paths, traversal segments, hidden paths, dependency
+folders, duplicate paths and oversized files are rejected before execution.
+
+Each run receives a unique temporary workspace. The runner prepares that workspace
+for the unprivileged container UID/GID `65532:65532`; the container may write build
+outputs only inside this disposable workspace. The Docker bind mount is writable
+because build tools need to create output files. No host project directory, Docker
+socket, credentials or network access is mounted into the workload container. The
+runner service itself must have permission to create/chown its temporary workspace
+and access the Docker daemon; if that prerequisite is missing, execution must fail
+rather than weakening the container boundary.
