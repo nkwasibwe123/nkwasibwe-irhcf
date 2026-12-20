@@ -1,0 +1,37 @@
+name: Sandbox runner safety checks
+
+on:
+  pull_request:
+    paths:
+      - "sandbox-runner/**"
+      - "backend/capabilities/sandbox-runner.js"
+      - "backend/capabilities/sandbox-runner.test.js"
+      - ".github/workflows/sandbox-runner.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "sandbox-runner/**"
+      - "backend/capabilities/sandbox-runner.js"
+      - "backend/capabilities/sandbox-runner.test.js"
+      - ".github/workflows/sandbox-runner.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  runner-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check runner server syntax
+        run: node --check sandbox-runner/server.js
+      - name: Check runner client syntax
+        run: node --check backend/capabilities/sandbox-runner.js
+      - name: Exercise runner HTTP authentication and input validation
+        run: node --test sandbox-runner/server.test.js
+      - name: Test runner client safety contract
+        run: node --test backend/capabilities/sandbox-runner.test.js
