@@ -12197,7 +12197,7 @@ async function refreshCreditBattery() {
   try {
     const response = await apiRequest("/api/billing/balance", { method: "GET" });
     const wallet = response?.wallet;
-    if (!response?.success || !wallet || !/^\\d+$/.test(String(wallet.balanceUnits))) {
+    if (!response?.success || !wallet || !/^\d+$/.test(String(wallet.balanceUnits))) {
       throw new Error("Invalid wallet balance response.");
     }
     const balance = BigInt(wallet.balanceUnits);
