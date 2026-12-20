@@ -9527,6 +9527,33 @@ function renderTaskArtifactButtons(task) {
     typeof artifact.downloadUrl === "string" &&
     artifact.downloadUrl.startsWith(`/api/tasks/${Number(task.id)}/artifacts/`)
   );
+  const executionEvidence = result?.taskAction?.executionEvidence;
+  if (executionEvidence && typeof executionEvidence.status === "string") {
+    const evidencePanel = document.createElement("section");
+    evidencePanel.className = "software-factory-execution-evidence";
+    const heading = document.createElement("strong");
+    heading.textContent = "Build and test evidence";
+    evidencePanel.appendChild(heading);
+    const summary = document.createElement("p");
+    const evidenceLabels = {
+      passed: "All declared checks passed in the configured isolated runner.",
+      failed: "One or more declared checks failed.",
+      blocked: "Checks could not run because the isolated runner is unavailable or rejected the request.",
+      not_run: "No test or build script was found; runtime behavior has not been tested."
+    };
+    summary.textContent = evidenceLabels[executionEvidence.status] || "Execution evidence is unavailable.";
+    evidencePanel.appendChild(summary);
+    const checks = Array.isArray(executionEvidence.checks) ? executionEvidence.checks : [];
+    for (const check of checks) {
+      const line = document.createElement("p");
+      const kind = String(check?.kind || "check").toUpperCase();
+      const status = String(check?.status || "unknown").toUpperCase();
+      const command = String(check?.command || "").slice(0, 120);
+      line.textContent = [kind, status, command].filter(Boolean).join(" · ");
+      evidencePanel.appendChild(line);
+    }
+    taskProgressResult.appendChild(evidencePanel);
+  }
   if (verified.length) {
     const htmlArtifact = verified.find(item => item.name.toLowerCase() === "index.html");
     if (htmlArtifact) {
