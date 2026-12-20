@@ -17,6 +17,10 @@ on:
       - "index.html"
       - "backend/routes/usage-billing.js"
       - "backend/routes/usage-billing.test.js"
+      - "backend/routes/commerce-routes.js"
+      - "backend/routes/commerce-routes.test.js"
+      - "market.js"
+      - "market.html"
       - "backend/routes/usage-billing.postgres.test.js"
       - "backend/core/billing-frontend.test.js"
       - "backend/media/**"
@@ -104,9 +108,12 @@ jobs:
           node --check backend/server.js
           node --check backend/routes/usage-billing.js
           node --check backend/routes/usage-billing.test.js
+          node --check backend/routes/commerce-routes.js
+          node --check backend/routes/commerce-routes.test.js
+          node --check market.js
           node --check backend/routes/usage-billing.postgres.test.js
           node --check backend/core/billing-frontend.test.js
           node --check sandbox-runner/server.js
           node --check sandbox-runner/server.test.js
       - name: Run workflow bridge tests
-        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/routes/workflow-launcher.test.js backend/routes/usage-billing.test.js backend/routes/usage-billing.postgres.test.js backend/core/billing-frontend.test.js backend/media/video-edit-route.test.js backend/media/audio-studio-route.test.js sandbox-runner/server.test.js
+        run: node --test backend/routes/commerce-routes.test.js backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/routes/workflow-launcher.test.js backend/routes/usage-billing.test.js backend/routes/usage-billing.postgres.test.js backend/core/billing-frontend.test.js backend/media/video-edit-route.test.js backend/media/audio-studio-route.test.js sandbox-runner/server.test.js
