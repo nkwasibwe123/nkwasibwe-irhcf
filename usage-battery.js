@@ -7,7 +7,7 @@
  *
  * Expected future API contract:
  * GET /api/billing/usage
- * { success: true, usage: { remainingPercent: 0..100 } }
+ * { success: true, usage: { active: true, remainingPercent: 0..100 } }
  */
 (() => {
   const API_BASE = "https://nkwasibwe-irhcf.onrender.com";
@@ -26,7 +26,7 @@
 
   function render(payload) {
     const percent = Number(payload?.usage?.remainingPercent);
-    if (payload?.success !== true || !Number.isFinite(percent) || percent < 0 || percent > 100) {
+    if (payload?.success !== true || payload?.usage?.active !== true || !Number.isFinite(percent) || percent < 0 || percent > 100) {
       hide();
       return;
     }
