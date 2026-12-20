@@ -108,6 +108,8 @@ test("failed work refunds once using a separate auditable reference", async () =
 test("rejects unsafe values and unstable references", async () => {
   const pool = fakePool(1);
   await assert.rejects(() => consumeCredits({ pool, userId: 7, units: -1, reference: "task:126:attempt:1" }));
+  await assert.rejects(() => consumeCredits({ pool, userId: 7, units: 1.75, reference: "task:126:attempt:2" }));
+  await assert.rejects(() => creditWallet({ pool, userId: 7, units: 10, reference: "flw:transaction:123457", currency: "BTC" }));
   await assert.rejects(() => consumeCredits({ pool, userId: 7, units: 1, reference: "x" }));
 });
 
