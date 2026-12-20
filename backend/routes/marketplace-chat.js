@@ -30,6 +30,17 @@ async function ensureMarketplaceChatSchema(pool) {
       UNIQUE(sender_user_id,client_message_id)
     );
     CREATE INDEX IF NOT EXISTS idx_marketplace_messages_conversation ON marketplace_messages(conversation_id,id DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_marketplace_messages_id_conversation ON marketplace_messages(id,conversation_id);
+    CREATE TABLE IF NOT EXISTS marketplace_message_reactions (
+      message_id BIGINT NOT NULL,
+      conversation_id UUID NOT NULL,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reaction TEXT NOT NULL CHECK (reaction IN ('👍','❤️','😂','😮','😢','🙏')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY(message_id,user_id,reaction),
+      FOREIGN KEY(message_id,conversation_id) REFERENCES marketplace_messages(id,conversation_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_marketplace_message_reactions_conversation ON marketplace_message_reactions(conversation_id,message_id);
   `);
 }
 
@@ -131,11 +142,45 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       const before=rawBefore===null?null:(Number.isSafeInteger(rawBefore)&&rawBefore>0?rawBefore:null);
       if(req.query.before!=null&&before===null)return res.status(400).json({success:false,code:"CHAT_CURSOR_INVALID",error:"Invalid message cursor."});
       await pool.query("UPDATE marketplace_messages SET read_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND sender_user_id<>$2 AND read_at IS NULL",[id,req.user.id]);
-      const rows=await pool.query("SELECT id,sender_user_id,(sender_user_id=$3) AS is_mine,body,client_message_id,created_at,read_at FROM marketplace_messages WHERE conversation_id=$1 AND ($2::bigint IS NULL OR id<$2) ORDER BY id DESC LIMIT 101",[id,before,req.user.id]);
+      const rows=await pool.query(`SELECT m.id,m.sender_user_id,(m.sender_user_id=$3) AS is_mine,m.body,m.client_message_id,m.created_at,m.read_at,
+        COALESCE((SELECT json_agg(json_build_object('reaction',r.reaction,'count',r.reaction_count,'reacted_by_me',r.reacted_by_me)) FROM (
+          SELECT reaction,COUNT(*)::int AS reaction_count,BOOL_OR(user_id=$3) AS reacted_by_me
+          FROM marketplace_message_reactions WHERE message_id=m.id GROUP BY reaction
+        ) r),'[]'::json) AS reactions
+        FROM marketplace_messages m WHERE m.conversation_id=$1 AND ($2::bigint IS NULL OR m.id<$2) ORDER BY m.id DESC LIMIT 101`,[id,before,req.user.id]);
       const hasMore=rows.rows.length>100;
       const messages=rows.rows.slice(0,100).reverse();
       return res.json({success:true,messages,hasMore,nextBefore:hasMore?messages[0]?.id:null});
     }catch{return res.status(500).json({success:false,code:"CHAT_MESSAGES_FAILED",error:"Could not load messages."});}
+  });
+
+  const allowedReactions=new Set(["👍","❤️","😂","😮","😢","🙏"]);
+  router.post("/chat/conversations/:id/messages/:messageId/reactions",async(req,res)=>{
+    const id=String(req.params.id||""),messageId=String(req.params.messageId||""),reaction=String(req.body?.reaction||"");
+    if(!/^[0-9a-f-]{36}$/i.test(id)||!/^[1-9][0-9]{0,18}$/.test(messageId)||!allowedReactions.has(reaction))
+      return res.status(400).json({success:false,code:"CHAT_REACTION_INVALID",error:"Choose a valid message and supported reaction."});
+    try{
+      const result=await pool.query(`INSERT INTO marketplace_message_reactions(message_id,conversation_id,user_id,reaction)
+        SELECT m.id,m.conversation_id,$3,$4 FROM marketplace_messages m
+        JOIN marketplace_conversations c ON c.id=m.conversation_id
+        WHERE m.id=$1 AND m.conversation_id=$2 AND (c.buyer_user_id=$3 OR c.seller_user_id=$3)
+        ON CONFLICT(message_id,user_id,reaction) DO NOTHING RETURNING message_id,reaction`,[messageId,id,req.user.id,reaction]);
+      const exists=await pool.query("SELECT 1 FROM marketplace_messages m JOIN marketplace_conversations c ON c.id=m.conversation_id WHERE m.id=$1 AND m.conversation_id=$2 AND (c.buyer_user_id=$3 OR c.seller_user_id=$3)",[messageId,id,req.user.id]);
+      if(!exists.rows.length)return res.status(404).json({success:false,code:"CHAT_MESSAGE_NOT_FOUND",error:"Message not found."});
+      return res.status(200).json({success:true,added:result.rows.length>0});
+    }catch{return res.status(500).json({success:false,code:"CHAT_REACTION_FAILED",error:"Could not add reaction."});}
+  });
+  router.delete("/chat/conversations/:id/messages/:messageId/reactions/:reaction",async(req,res)=>{
+    const id=String(req.params.id||""),messageId=String(req.params.messageId||""),reaction=String(req.params.reaction||"");
+    if(!/^[0-9a-f-]{36}$/i.test(id)||!/^[1-9][0-9]{0,18}$/.test(messageId)||!allowedReactions.has(reaction))
+      return res.status(400).json({success:false,code:"CHAT_REACTION_INVALID",error:"Choose a valid message and supported reaction."});
+    try{
+      const result=await pool.query(`DELETE FROM marketplace_message_reactions r USING marketplace_messages m,marketplace_conversations c
+        WHERE r.message_id=m.id AND r.conversation_id=c.id AND r.conversation_id=$1 AND r.message_id=$2
+          AND r.user_id=$3 AND r.reaction=$4 AND c.id=$1 AND (c.buyer_user_id=$3 OR c.seller_user_id=$3)
+        RETURNING r.message_id`,[id,messageId,req.user.id,reaction]);
+      return res.json({success:true,removed:result.rows.length>0});
+    }catch{return res.status(500).json({success:false,code:"CHAT_REACTION_FAILED",error:"Could not remove reaction."});}
   });
 
   router.post("/chat/conversations/:id/messages", async(req,res)=>{
