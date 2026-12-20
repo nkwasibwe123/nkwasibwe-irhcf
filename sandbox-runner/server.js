@@ -41,9 +41,14 @@ function validate(payload) {
   const seen = new Set();
   for (const file of payload.files) {
     const name = String(file?.name || "");
-    if (!/^[A-Za-z0-9._-]+$/.test(name) || name === "." || name === ".." || name.startsWith("." ) || seen.has(name)) throw Object.assign(new Error("Unsafe or duplicate filename"), { status: 400 });
-    if (Buffer.byteLength(String(file.content ?? ""), "utf8") > MAX_FILE_BYTES) throw Object.assign(new Error("File too large"), { status: 413 });
-    seen.add(name);
+    const parts = name.split("/");
+    const safePath = name.length > 0 && name.length <= 240 &&
+      !name.startsWith("/") && !name.includes("\\\\") && !/^[A-Za-z]:/.test(name) &&
+      parts.every(part => /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(part) &&
+        !part.startsWith(".") && !["node_modules", ".git"].includes(part.toLowerCase()));
+    if (!safePath || seen.has(name.toLowerCase())) throw Object.assign(new Error("Unsafe or duplicate relative filename"), { status: 400 });
+    if (typeof file.content !== "string" || Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES) throw Object.assign(new Error("File content is missing or too large"), { status: 413 });
+    seen.add(name.toLowerCase());
   }
   const timeoutMs = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(payload.timeoutMs) || 30000));
   return { files: payload.files, command: payload.command, timeoutMs };
@@ -54,15 +59,30 @@ async function runDocker(payload) {
   let timer; let timedOut = false; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
-      await fs.writeFile(path.join(dir, file.name), String(file.content ?? ""), { encoding: "utf8", mode: 0o444, flag: "wx" });
+      const target = path.resolve(dir, file.name);
+      if (!target.startsWith(dir + path.sep)) throw Object.assign(new Error("File path escaped the run workspace"), { status: 400 });
+      await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+      await fs.writeFile(target, file.content, { encoding: "utf8", mode: 0o600, flag: "wx" });
     }
-    await fs.chmod(dir, 0o555);
+    // Give the unprivileged container user ownership of this unique, disposable
+    // workspace so build tools can write outputs without access to host files.
+    const directories = new Set([dir]);
+    for (const file of payload.files) {
+      let parent = path.dirname(path.resolve(dir, file.name));
+      while (parent.startsWith(dir + path.sep)) { directories.add(parent); parent = path.dirname(parent); }
+      await fs.chown(path.resolve(dir, file.name), 65532, 65532);
+    }
+    for (const directory of [...directories].sort((a, b) => b.length - a.length)) {
+      await fs.chown(directory, 65532, 65532);
+      await fs.chmod(directory, 0o755);
+    }
+    await fs.chmod(dir, 0o755);
     const args = [
       "run", "--rm", "--label", "irhcf.runner=true", "--label", "irhcf.run=" + runnerId,
       "--network=none", "--memory=256m", "--memory-swap=256m", "--cpus=1",
       "--pids-limit=64", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
       "--user=65532:65532", "--init", "--tmpfs=/tmp:rw,noexec,nosuid,size=16m",
-      "--mount", "type=bind,src=" + dir + ",dst=/workspace,readonly",
+      "--mount", "type=bind,src=" + dir + ",dst=/workspace",
       "--workdir=/workspace", IMAGE, "sh", "-lc", payload.command
     ];
     const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH || "/usr/bin:/bin" } });
