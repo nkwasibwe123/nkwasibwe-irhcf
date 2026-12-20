@@ -89,3 +89,14 @@ The account-authenticated `/api/marketplace` router adds:
 - `POST /rfqs/:rfqId/quotes/:quoteId/withdraw` — a supplier can withdraw only their own submitted quote.
 
 Quotes are sourcing proposals, not paid orders. Acceptance-to-order conversion, auctions, counteroffers, custom orders, bookings, sponsored placements, and automated fulfilment are not enabled by this module and require separate transaction, authorization, notification and payment work.
+
+
+## Buyer-seller price negotiation
+
+The account-authenticated `/api/marketplace` router also provides:
+- `POST /offers` — buyers propose a lower unit price for an active product from an approved seller.
+- `GET /offers` — a buyer or seller lists only negotiations in which their account participates.
+- `GET /offers/:offerId/events` — participants view the negotiation audit history.
+- `POST /offers/:offerId/respond` — the other party can accept, reject or counter; the buyer can withdraw an open offer.
+
+The negotiation state is serialized using a PostgreSQL row lock. Only the party whose turn it is may respond; seller approval and product stock are rechecked before agreement. Counterprices remain below the original listing price. An accepted offer records an agreement only: it does **not** create an order, reserve stock, charge a buyer, or pay a seller. Checkout conversion is a separate release gate.
