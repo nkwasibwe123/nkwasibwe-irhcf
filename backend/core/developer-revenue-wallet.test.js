@@ -86,7 +86,7 @@ test("service fund expense is recorded transactionally and cannot exceed availab
   const client = {
     async query(sql, args) {
       calls.push({ sql, args });
-      if (sql.includes("SELECT id,amount_minor,currency,status FROM service_fund_expenses")) return { rows: [] };
+      if (sql.includes("FROM service_fund_expenses WHERE idempotency_key")) return { rows: [] };
       if (sql.includes("AS available_minor")) return { rows: [{ available_minor: "2000" }] };
       if (sql.includes("INSERT INTO service_fund_expenses")) return { rows: [{ id: 4, amount_minor: 1500, currency: "USD", status: "posted" }] };
       return { rows: [] };
