@@ -50,6 +50,7 @@ const {
   isUsableTaskResult
 } = require("./core/task-engine");
 const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerce-routes");
+const { ensureUsageBillingSchema, createUsageBillingRouter } = require("./routes/usage-billing");
 const { createWorkflowBridgeRouter, ensureWorkflowBridgeSchema } = require("./routes/workflow-bridge");
 const { createWorkflowLauncherRouter } = require("./routes/workflow-launcher");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
@@ -32751,6 +32752,11 @@ app.use(
   createCommerceRouter({ pool, authenticateToken })
 );
 
+app.use(
+  "/api/billing",
+  createUsageBillingRouter({ pool, authenticateToken })
+);
+
 // 404 HANDLER
 // ============================================================
 //
@@ -33007,6 +33013,7 @@ async function startServer() {
 
       await ensureWorkflowBridgeSchema(pool);
       await ensureCommerceSchema(pool);
+      await ensureUsageBillingSchema(pool);
       await ensureSocialSchema(pool);
       console.log("[SOCIAL] Profiles, feed, reactions, comments, friend requests and blocks schema ready.");
       console.log("[COMMERCE] Products, orders, and checkout schema ready.");
