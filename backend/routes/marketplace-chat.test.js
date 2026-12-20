@@ -33,6 +33,9 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/read_at TIMESTAMPTZ/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_reactions/);
   assert.match(sql,/FOREIGN KEY\(message_id,conversation_id\)/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_blocks/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_reports/);
+  assert.match(sql,/status TEXT NOT NULL DEFAULT 'pending'/);
 });
 
 test("chat router requires PostgreSQL and authentication and exposes only marketplace routes", () => {
@@ -46,6 +49,11 @@ test("chat router requires PostgreSQL and authentication and exposes only market
     "/chat/conversations/:id/messages",
     "/chat/conversations/:id/messages/:messageId/reactions",
     "/chat/conversations/:id/messages/:messageId/reactions/:reaction",
+    "/chat/conversations/:id/block",
+    "/chat/conversations/:id/block",
+    "/chat/conversations/:id/reports",
+    "/chat/admin/reports",
+    "/chat/admin/reports/:id",
     "/chat/conversations/:id/messages"
   ]);
 });
@@ -69,6 +77,7 @@ test("message send is participant-scoped, idempotent and advances conversation a
   const pool={query:async(sql,args)=>{
     calls.push({sql,args});
     if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    if(sql.startsWith("SELECT 1 FROM marketplace_chat_blocks"))return {rows:[]};
     if(sql.startsWith("INSERT INTO marketplace_messages"))return {rows:[{id:"21",sender_user_id:7,body:"Hello",client_message_id:"123e4567-e89b-42d3-a456-426614174001",created_at:"2026-12-20T10:00:00.000Z",read_at:null}]};
     return {rows:[]};
   }};
@@ -79,16 +88,17 @@ test("message send is participant-scoped, idempotent and advances conversation a
   },res);
   assert.equal(res.statusCode,201);
   assert.equal(res.body.message.body,"Hello");
-  assert.equal(calls.length,3);
-  assert.match(calls[1].sql,/ON CONFLICT\(sender_user_id,client_message_id\)/);
-  assert.match(calls[1].sql,/WHERE marketplace_messages.conversation_id=EXCLUDED.conversation_id/);
-  assert.deepEqual(calls[1].args.slice(0,3),[validId,7,"Hello"]);
-  assert.match(calls[2].sql,/GREATEST/);
+  assert.equal(calls.length,4);
+  assert.match(calls[2].sql,/ON CONFLICT\(sender_user_id,client_message_id\)/);
+  assert.match(calls[2].sql,/WHERE marketplace_messages.conversation_id=EXCLUDED.conversation_id/);
+  assert.deepEqual(calls[2].args.slice(0,3),[validId,7,"Hello"]);
+  assert.match(calls[3].sql,/GREATEST/);
 });
 
 test("reused client message IDs from another conversation return conflict", async () => {
   const pool={query:async(sql)=>{
     if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    if(sql.startsWith("SELECT 1 FROM marketplace_chat_blocks"))return {rows:[]};
     if(sql.startsWith("INSERT INTO marketplace_messages"))return {rows:[]};
     throw new Error("Unexpected query");
   }};
@@ -240,6 +250,7 @@ test("reply must reference a message in the same conversation", async () => {
   const pool={query:async(sql,args)=>{
     calls.push({sql,args});
     if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    if(sql.startsWith("SELECT 1 FROM marketplace_chat_blocks"))return {rows:[]};
     if(sql.startsWith("SELECT id FROM marketplace_messages"))return {rows:[]};
     throw new Error("Message insert must not be reached");
   }};
@@ -252,8 +263,8 @@ test("reply must reference a message in the same conversation", async () => {
   },res);
   assert.equal(res.statusCode,404);
   assert.equal(res.body.code,"CHAT_REPLY_NOT_FOUND");
-  assert.equal(calls.length,2);
-  assert.ok(calls[1].sql.includes("conversation_id=$2"));
+  assert.equal(calls.length,3);
+  assert.ok(calls[2].sql.includes("conversation_id=$2"));
 });
 
 test("malformed canonical UUIDs are rejected before database access", async () => {
@@ -267,4 +278,110 @@ test("malformed canonical UUIDs are rejected before database access", async () =
   assert.equal(res.statusCode,400);
   assert.equal(res.body.code,"CHAT_ID_INVALID");
   assert.equal(calls,0);
+});
+
+
+test("a participant can block and unblock the other participant", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT CASE WHEN buyer_user_id"))return {rows:[{peer_id:8}]};
+    if(sql.startsWith("INSERT INTO marketplace_chat_blocks"))return {rows:[{blocker_user_id:7}]};
+    if(sql.startsWith("DELETE FROM marketplace_chat_blocks"))return {rows:[{blocker_user_id:7}]};
+    return {rows:[]};
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const post=response();
+  await routeHandler(router,"post","/chat/conversations/:id/block")({params:{id:validId},user:{id:7}},post);
+  assert.equal(post.statusCode,200);
+  assert.equal(post.body.blocked,true);
+  assert.deepEqual(calls[1].args,[7,8]);
+  const del=response();
+  await routeHandler(router,"delete","/chat/conversations/:id/block")({params:{id:validId},user:{id:7}},del);
+  assert.equal(del.statusCode,200);
+  assert.equal(del.body.blocked,false);
+  assert.ok(calls[3].sql.includes("blocker_user_id=$1 AND blocked_user_id=$2"));
+});
+
+test("a report is stored only for a conversation participant and an in-thread message", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT CASE WHEN buyer_user_id"))return {rows:[{peer_id:8}]};
+    if(sql.startsWith("SELECT id FROM marketplace_messages"))return {rows:[{id:"21"}]};
+    if(sql.startsWith("INSERT INTO marketplace_chat_reports"))return {rows:[{id:"5",status:"pending",created_at:"2026-12-20T10:00:00.000Z"}]};
+    return {rows:[]};
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations/:id/reports")({
+    params:{id:validId},body:{messageId:"21",reason:"scam",details:"Payment fraud"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,201);
+  assert.equal(res.body.report.status,"pending");
+  assert.deepEqual(calls[2].args,[validId,"21",7,8,"scam","Payment fraud"]);
+});
+
+test("blocked accounts cannot send messages", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    if(sql.startsWith("SELECT 1 FROM marketplace_chat_blocks"))return {rows:[{blocked:true}]};
+    return {rows:[]};
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations/:id/messages")({
+    params:{id:validId},body:{body:"Hello",clientMessageId:"123e4567-e89b-42d3-a456-426614174001"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,403);
+  assert.equal(res.body.code,"CHAT_BLOCKED");
+  assert.equal(calls.length,2);
+});
+
+
+test("moderation report queue and decisions require configured administrator accounts", async () => {
+  const previous=process.env.COMMERCE_ADMIN_USER_IDS;
+  delete process.env.COMMERCE_ADMIN_USER_IDS;
+  try{
+    const router=createMarketplaceChatRouter({pool:{query:async()=>({rows:[]})},authenticateToken:noopAuth});
+    const denied=response();
+    await routeHandler(router,"get","/chat/admin/reports")({query:{},user:{id:7}},denied);
+    assert.equal(denied.statusCode,403);
+    assert.equal(denied.body.code,"CHAT_ADMIN_REQUIRED");
+  }finally{
+    if(previous===undefined)delete process.env.COMMERCE_ADMIN_USER_IDS;
+    else process.env.COMMERCE_ADMIN_USER_IDS=previous;
+  }
+});
+
+test("configured administrators can list and resolve moderation reports", async () => {
+  const previous=process.env.COMMERCE_ADMIN_USER_IDS;
+  process.env.COMMERCE_ADMIN_USER_IDS="7,9";
+  try{
+    const calls=[];
+    const pool={query:async(sql,args)=>{
+      calls.push({sql,args});
+      if(sql.startsWith("SELECT r.id"))return {rows:[{id:"5",status:"pending",reason:"scam"}]};
+      if(sql.startsWith("UPDATE marketplace_chat_reports"))return {rows:[{id:"5",status:"resolved",admin_note:"Reviewed",reviewed_by:7}]};
+      return {rows:[]};
+    }};
+    const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+    const list=response();
+    await routeHandler(router,"get","/chat/admin/reports")({query:{status:"pending",limit:"25"},user:{id:7}},list);
+    assert.equal(list.statusCode,200);
+    assert.equal(list.body.reports[0].reason,"scam");
+    assert.deepEqual(calls[0].args,["pending",25]);
+    const update=response();
+    await routeHandler(router,"patch","/chat/admin/reports/:id")({
+      params:{id:"5"},body:{status:"resolved",adminNote:"Reviewed"},user:{id:7}
+    },update);
+    assert.equal(update.statusCode,200);
+    assert.equal(update.body.report.status,"resolved");
+    assert.deepEqual(calls[1].args,["5","resolved","Reviewed",7]);
+  }finally{
+    if(previous===undefined)delete process.env.COMMERCE_ADMIN_USER_IDS;
+    else process.env.COMMERCE_ADMIN_USER_IDS=previous;
+  }
 });
