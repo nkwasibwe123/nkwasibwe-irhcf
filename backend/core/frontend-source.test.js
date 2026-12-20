@@ -830,8 +830,9 @@ test("marketplace seller analytics dashboard is connected to approved-account an
   const js=fs.readFileSync(path.join(root,"market.js"),"utf8");
   const routes=fs.readFileSync(path.join(root,"backend","routes","commerce-routes.js"),"utf8");
   for(const id of ["sellerAnalyticsDays","sellerAnalyticsRefresh","sellerAnalyticsSummary","sellerSalesChart","sellerTopProducts","sellerFulfillmentSummary"]) assert.ok(html.includes('id="'+id+'"'),"missing analytics UI: "+id);
-  assert.match(html,/market\.css\?v=14/);
+  assert.match(html,/market\.css\?v=18/);
   assert.match(html,/market\.js\?v=17/);
+  assert.match(html,/marketplace-expansion\.js\?v=7/);
   assert.match(js,/async function loadSellerAnalytics\(\)/);
   assert.match(js,/\/seller\/analytics\?days=/);
   assert.match(js,/sellerAnalyticsDays.*addEventListener\("change",loadSellerAnalytics\)/);
@@ -888,4 +889,35 @@ test("marketplace checkout sends a persistent idempotency key and trusts only se
   assert.match(routes,/IDEMPOTENCY_KEY_REQUIRED/);
   const server=fs.readFileSync(path.join(root,"backend","server.js"),"utf8");
   assert.match(server,/"Idempotency-Key"/);
+});
+
+test("marketplace exposes mobile shortcuts and a real account-authenticated B2B RFQ workspace", () => {
+  const root=path.join(__dirname,"..","..");
+  const html=fs.readFileSync(path.join(root,"market.html"),"utf8");
+  const script=fs.readFileSync(path.join(root,"marketplace-expansion.js"),"utf8");
+  const routes=fs.readFileSync(path.join(root,"backend","routes","marketplace-expansion.js"),"utf8");
+  const offerRoutes=fs.readFileSync(path.join(root,"backend","routes","marketplace-offers.js"),"utf8");
+  const auctionRoutes=fs.readFileSync(path.join(root,"backend","routes","marketplace-auctions.js"),"utf8");
+  const customRoutes=fs.readFileSync(path.join(root,"backend","routes","marketplace-custom.js"),"utf8");
+  for(const id of ["wholesale","rfqForm","openRfqsList","myRfqsList","rfqMessage"])assert.ok(html.includes('id="'+id+'"'),"missing RFQ UI: "+id);
+  assert.match(html,/href="#wholesale"/);
+  assert.match(script,/\/rfqs/);
+  assert.match(script,/\/my\/rfqs/);
+  assert.match(script,/unitPriceMinor/);
+  assert.match(routes,/router\.post\("\/rfqs"/);
+  assert.match(routes,/APPROVED_SELLER_REQUIRED/);
+  assert.match(routes,/RFQ_SELF_QUOTE_FORBIDDEN/);
+  assert.match(routes,/RFQ_QUOTES_FORBIDDEN/);
+  for(const id of ["offers","offerForm","offerProduct","myOffersList"])assert.ok(html.includes('id="'+id+'"'),"missing offer UI: "+id);
+  assert.match(script,/\/offers\/.*\/respond/);
+  assert.match(offerRoutes,/OFFER_WAITING_FOR_OTHER_PARTY/);
+  assert.match(offerRoutes,/OFFER_STOCK_CHANGED/);
+  for(const id of ["auctions","auctionForm","auctionProduct","auctionsList"])assert.ok(html.includes('id="'+id+'"'),"missing auction UI: "+id);
+  assert.match(script,/\/auctions/);
+  assert.match(auctionRoutes,/ANTI_SNIPE_WINDOW_MS/);
+  assert.match(auctionRoutes,/AUCTION_BID_TOO_LOW/);
+  assert.match(auctionRoutes,/AUCTION_HAS_BIDS/);
+  for(const id of ["custom-orders","customRequestForm","customProduct","customRequestsList"])assert.ok(html.includes('id="'+id+'"'),"missing custom-order UI: "+id);
+  assert.match(customRoutes,/CUSTOM_OWN_PRODUCT/);
+  assert.match(customRoutes,/CUSTOM_RESPONSE_NOT_ALLOWED/);
 });

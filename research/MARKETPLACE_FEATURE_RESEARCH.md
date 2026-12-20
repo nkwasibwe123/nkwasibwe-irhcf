@@ -126,3 +126,95 @@ Illegal transitions must return stable errors and must not mutate financial reco
 Recent code/CI coverage includes hosted Flutterwave checkout configuration, account-scoped idempotency, checkout replay behavior, authenticated customer email, HTTPS redirect validation, bounded provider calls, webhook signature/replay checks, verified transaction ID/reference, amount/currency and pending-status rejection, order ownership checks, and CORS preflight smoke tests.
 
 Still requiring separate evidence: live Flutterwave sandbox round-trip using authorized credentials, country/account eligibility, provider settlement reconciliation, actual refund execution, any real automated seller payout, and end-to-end mobile buyer/seller journeys. Do not advertise those as enabled until each gate passes.
+
+
+---
+
+## 8. Five-marketplace product benchmark (2026)
+
+This benchmark translates five distinct marketplace operating models into one coherent Nkwasibwe Market product. It is a capability synthesis, not a claim of partnership, affiliation, or permission to copy another platform's brand, interface assets, or proprietary ranking logic.
+
+### Benchmark sources and transferable patterns
+
+1. **Amazon Marketplace — breadth, discovery and seller operations**
+   - Seller Central combines catalog/listing management, inventory, pricing, fulfillment, advertising, brand building, account health, returns and seller support.
+   - Transfer to Nkwasibwe: robust catalog quality, product variants, inventory alerts, seller health scorecards, fulfilment choices, sponsored placements and seller analytics.
+   - Official reference: https://sellercentral.amazon.com/welcome/ai-information
+
+2. **eBay — flexible commerce, offers and auctions**
+   - eBay's seller tools support buyer offers, negotiated/counter offers and automated offer rules; its marketplace model also supports fixed-price and auction-style listings.
+   - Transfer to Nkwasibwe: make-an-offer negotiation, seller counteroffers, timed auctions with server-authoritative bids, reserve/minimum bid rules, watchlists and anti-sniping extensions.
+   - Official reference: https://www.ebay.com/sellercenter/growth/seller-hub-discounts/offers-to-buyers-best-offer
+
+3. **Etsy — handmade, custom and personal commerce**
+   - Etsy supports custom-order requests that begin with buyer-seller messaging and can become private custom listings with agreed scope, price and due date.
+   - Transfer to Nkwasibwe: handmade/vintage/creative category attributes, personalization fields, custom-order request workflow, maker stories, gift options and made-to-order lead times.
+   - Official reference: https://help.etsy.com/hc/en-us/articles/115015663107-How-to-Offer-Custom-Items
+
+4. **Alibaba.com — B2B sourcing and supplier trust**
+   - Alibaba RFQ lets buyers publish specifications, quantities, delivery terms and timelines; suppliers respond with tailored quotations. Supplier verification and Trade Assurance signals help buyers evaluate counterparties.
+   - Transfer to Nkwasibwe: buyer RFQs, supplier quotations, MOQ and tier pricing, sample requests, lead-time fields, verified-business evidence and trade-order milestones. Do not claim trade protection until an actual provider-backed escrow/protection flow exists.
+   - Official references: https://seller.alibaba.com/rfq and https://buyer.alibaba.com/page/HowItWorks/Page.html
+
+5. **Walmart Marketplace — fulfilment, returns and retail media**
+   - Walmart Marketplace promotes managed fulfilment, inventory flexibility, returns/customer support and seller advertising tools; its WFS service is geographically constrained.
+   - Transfer to Nkwasibwe: optional fulfilment-provider adapters, clear delivery promises, returns workflow, shipment tracking, seller promotion analytics and a retail-media foundation. Do not imply Walmart fulfilment coverage or service-level guarantees in Rwanda.
+   - Official references: https://marketplace.walmart.com/ and https://marketplacelearn.walmart.com/guides/Getting%20started/Walmart%20Fulfillment%20Services%20%28WFS%29/walmart-fulfillment-services-wfs-overview
+
+### Unified Nkwasibwe Market feature map
+
+| Capability | Product decision | Current code evidence | Release state |
+|---|---|---|---|
+| Multi-seller catalog, categories, search and sorting | One searchable marketplace with seller-owned listings | Existing commerce product routes and storefront UI | Implemented baseline; verify live |
+| Seller applications, approval and storefronts | Seller lifecycle and public shops | Existing seller routes and storefront UI | Implemented baseline; verify live |
+| Cart, coupons, address book, tax/shipping quote and hosted checkout | Server-priced, account-owned checkout | Existing cart/checkout/webhook routes | Config-gated; provider sandbox required |
+| Buyer orders, seller fulfilment and tracking | Explicit order and item states | Existing orders and fulfilment routes | Implemented baseline; verify transitions |
+| Reviews and product comparison | Purchase-gated reviews and up-to-three comparison | Existing review and comparison UI/routes | Implemented baseline |
+| Seller finance, analytics and payout requests | Append-only seller ledger; payout approval separate from buyer payment | Existing seller ledger, analytics and payout request routes | Manual payout evidence only; no automatic payouts |
+| Admin moderation, coupons and refund requests | Role-gated review and audit trail | Existing admin UI/routes | Implemented baseline; live authorization audit required |
+| B2B RFQs and supplier quotations | Buyer requests and approved-seller quotes | `marketplace-expansion.js`, authenticated RFQ routes and tests | Implemented in branch; CI + live DB verification required |
+| Best-offer negotiation | Buyer offer → seller counter/accept/reject → expiry | `marketplace-offers.js`, row-locked transitions, audit events and mobile UI | Implemented in branch; acceptance is agreement only, not checkout |
+| Timed auctions | Server-clock bids, reserve threshold, bid history and anti-sniping | `marketplace-auctions.js`, row-locked bid route and test suite | Bid engine implemented in branch; winner settlement and order/payment conversion remain gated |
+| Handmade/custom requests | Private buyer brief, seller quote, lead time and buyer response | `marketplace-custom.js`, account-scoped routes and custom-order UI | Request and quote workflow implemented in branch; private listing/checkout conversion remains gated |
+| Services and bookings | Availability, booking holds, cancellation/refund policy | Not present in current contract | Planned |
+| Digital goods and downloads | Paid-order entitlement, expiring download token, revocation/audit | Not yet verified in current deployed routes | Planned / verify before enable |
+| Sponsored listings and promotions | Clearly labelled ads; auction/quality controls; seller budget caps | Not present in current contract | Planned; never mix paid placement with organic relevance invisibly |
+| Seller fulfilment integrations | Provider adapter boundary and shipment event reconciliation | Basic manual tracking fields exist | Planned; country/provider availability required |
+| Buyer-seller messaging and notifications | Account-scoped threads, order context, abuse/report controls | Social messaging exists elsewhere; marketplace integration not verified | Planned |
+| AI shopping assistant | Natural-language search, compare, listing drafting and seller insights | Existing IRHCF AI foundation; marketplace integration not verified | Planned; never invent stock, seller verification or delivery promises |
+
+### Non-negotiable implementation rules
+
+- All new workflows must derive account identity from authenticated server middleware; never trust browser-supplied buyer, seller, admin or owner IDs.
+- Every offer, RFQ, bid, quote, booking, promotion budget and order transition must be validated server-side and persisted transactionally with idempotency where retries are possible.
+- Auction close times use server UTC time, not browser clocks. Concurrent bids must serialize; a losing bid must not charge the buyer.
+- RFQ quotations are not orders. A buyer accepts a quote explicitly, and only then does the server create a priced order/checkout.
+- Buyer/seller messages must be scoped to their participants and relevant order/request. Add report/block and retention controls.
+- Ads must be labelled Sponsored and must not be presented as organic recommendations. Seller ad spend requires explicit budget and pacing limits.
+- No fake verification badges, escrow, instant payouts, global shipping, guaranteed delivery or managed fulfilment. Only show capabilities backed by a real provider integration and live evidence.
+- Rwanda-first defaults: RWF, Rwanda address hierarchy (province/district/sector/cell/village or street), local delivery configuration, and country-specific provider checks. International currencies and destinations remain disabled until configured.
+- Mobile-first, low-bandwidth UX: responsive layouts, compressed/lazy product imagery, progressive enhancement, keyboard/screen-reader semantics, and no mandatory autoplay video.
+
+### Release gates for the next marketplace phases
+
+1. Add RFQ quote expiry and safe quote-acceptance-to-order conversion; current RFQs are sourcing proposals only.
+2. Implement offers/counteroffers with deterministic state transitions and notification events.
+3. Implement custom-order requests and private listing conversion.
+4. Design auctions separately and require concurrency tests before enabling bids.
+5. Add digital entitlement, services/booking and sponsored placement only with their own schema, policies and tests.
+6. Run end-to-end mobile tests, database migration tests, abuse/authorization tests, and provider sandbox checks before describing any new feature as live.
+
+
+### Negotiation implementation note (2026-12-20)
+
+The branch now includes buyer RFQs/supplier quotations and a buyer-seller offer negotiation engine. Offer transitions use a row lock, enforce turn-taking, keep an event history, and recheck seller approval and available stock before agreement. The offer acceptance state does not create an order or charge a payment method. RFQ quotations do not yet expire automatically or convert into orders. These capabilities remain explicit follow-up gates.
+
+
+### Auction implementation note (2026-12-20)
+
+The branch now includes seller-owned timed auction creation, server-time bid validation, row-locked concurrent bid handling, minimum increments, private bidder identities in public listings, public bid history and bounded anti-sniping extensions. It does not yet settle the winning bid into an order or collect payment. No winner payment, stock reservation, losing-bid refund or seller payout is claimed.
+
+
+### Custom-order implementation note (2026-12-20)
+
+The branch includes private buyer-to-seller custom requests, product ownership checks, seller quote/lead-time entry and buyer accept/decline/cancel controls. Acceptance is an agreement on terms only; it does not publish a private listing or create a paid order.

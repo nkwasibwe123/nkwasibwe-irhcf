@@ -75,3 +75,52 @@ Product images are currently stored in PostgreSQL as `BYTEA` blobs, limited to 2
 - Seller balances are derived from a payment-verified ledger created by the successful provider webhook. Seller IDs are taken from product ownership, not browser-supplied IDs.
 - Pending and approved payout requests reduce the available balance; rejected requests release it. Completed refunds create auditable seller-ledger reversals, which reduce earned/available balance; payout completion is blocked if the resulting available balance is negative. A request must not exceed that seller account's available balance for the requested currency.
 - Payout requests store only a verified provider beneficiary/subaccount reference, not raw bank credentials. The current admin flow records a transfer reference after the transfer is performed externally; **it does not send money automatically**. Provider transfer API integration, seller KYC and settlement reconciliation are required before production payouts.
+
+
+## B2B sourcing API (Marketplace expansion)
+
+The account-authenticated `/api/marketplace` router adds:
+- `POST /rfqs` — create a buyer-owned sourcing request. Buyer identity is derived from the authenticated session.
+- `GET /rfqs` — list open requests excluding the signed-in buyer's own requests.
+- `GET /my/rfqs` — list the signed-in buyer's requests.
+- `POST /rfqs/:rfqId/quotes` — approved sellers submit one currency-matched quote per request.
+- `GET /rfqs/:rfqId/quotes` — buyers see all quotes on their request; suppliers can see only their own quote.
+- `POST /rfqs/:rfqId/close` — only the request owner can close an open request.
+- `POST /rfqs/:rfqId/quotes/:quoteId/withdraw` — a supplier can withdraw only their own submitted quote.
+
+Quotes are sourcing proposals, not paid orders. Acceptance-to-order conversion, auctions, counteroffers, custom orders, bookings, sponsored placements, and automated fulfilment are not enabled by this module and require separate transaction, authorization, notification and payment work.
+
+
+## Buyer-seller price negotiation
+
+The account-authenticated `/api/marketplace` router also provides:
+- `POST /offers` — buyers propose a lower unit price for an active product from an approved seller.
+- `GET /offers` — a buyer or seller lists only negotiations in which their account participates.
+- `GET /offers/:offerId/events` — participants view the negotiation audit history.
+- `POST /offers/:offerId/respond` — the other party can accept, reject or counter; the buyer can withdraw an open offer.
+
+The negotiation state is serialized using a PostgreSQL row lock. Only the party whose turn it is may respond; seller approval and product stock are rechecked before agreement. Counterprices remain below the original listing price. An accepted offer records an agreement only: it does **not** create an order, reserve stock, charge a buyer, or pay a seller. Checkout conversion is a separate release gate.
+
+
+## Timed auctions and bids
+
+The account-authenticated `/api/marketplace` router also provides:
+- `POST /auctions` — an approved seller creates a timed auction for their own active, in-stock product.
+- `GET /auctions` — lists scheduled, live and ended auctions without exposing bidder identities.
+- `GET /auctions/:auctionId/bids` — returns public bid amounts and timestamps.
+- `POST /auctions/:auctionId/bids` — places a bid using a row-locked transaction, server time, minimum increment and anti-sniping extensions.
+
+The auction extends by one minute when a bid arrives in its final minute, up to five extensions. The highest bidder is not allowed to bid again until another account leads. The current release records bids and shows reserve status; it does **not** automatically create an order, reserve stock, collect payment, settle the winner or refund a losing bidder. Do not treat an auction as a completed sale until settlement and checkout are implemented.
+
+- `POST /auctions/:auctionId/cancel` — only the auction owner can cancel before the first bid; auctions with bids cannot be seller-cancelled.
+
+
+## Personalized custom order requests
+
+The account-authenticated `/api/marketplace` router also provides:
+- `POST /custom-requests` — a buyer requests customization for another approved seller's product.
+- `GET /custom-requests` — only the buyer and assigned seller can see the request.
+- `POST /custom-requests/:requestId/quote` — the assigned seller provides a total price, lead time and notes.
+- `POST /custom-requests/:requestId/respond` — the buyer accepts or declines the quote, or cancels an open/quoted request.
+
+Acceptance records agreement on the customization terms only. It does not create a private product listing, order, stock reservation or payment. Those steps remain a separate checkout integration gate.

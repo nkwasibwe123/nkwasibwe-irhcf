@@ -5,22 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Nkwasibwe Market — browse products, manage your cart and securely check out.">
   <title>Nkwasibwe Market</title>
-  <link rel="stylesheet" href="market.css?v=14">
+  <link rel="stylesheet" href="market.css?v=18">
   <script defer src="market.js?v=17"></script>
+  <script defer src="marketplace-expansion.js?v=7"></script>
 </head>
 <body>
   <header class="market-header">
     <a class="brand" href="index.html" aria-label="Back to Nkwasibwe IRHCF"><span class="brand-mark">N</span><span><strong>Nkwasibwe Market</strong><small>Commerce workspace</small></span></a>
     <nav><a href="index.html">Back to IRHCF</a><button id="reloadButton" type="button">Refresh</button></nav>
   </header>
+  <nav class="market-shortcuts" aria-label="Marketplace shortcuts"><a href="#catalogue">Explore</a><a href="#wholesale">Wholesale</a><a href="#offers">Offers</a><a href="#auctions">Auctions</a><a href="#custom-orders">Custom</a><a href="#wishlist">Favourites</a><a href="#cart">Cart</a><a href="#orders">Orders</a><a href="#seller">Sell on Market</a></nav>
   <main class="market-layout">
     <section class="intro">
       <p class="eyebrow">NKWASIBWE IRHCF</p>
-      <h1>Shop with confidence.</h1>
-      <p>Find products, compare ratings, save favourites, track orders, and check out through a hosted payment provider when configured.</p>
+      <h1>Discover more. Buy smarter. Sell further.</h1>
+      <p>A marketplace for everyday shopping, independent makers and ambitious businesses — built for Rwanda and ready to grow responsibly.</p>
       <div id="authNotice" class="notice" role="status"></div><div id="marketReadiness" class="notice" role="status" aria-live="polite">Checking payment and shipping configuration…</div>
     </section>
-    <section class="catalogue">
+    <section id="catalogue" class="catalogue">
       <div class="section-heading"><div><h2>Products</h2><p>Prices, stock and ratings come from the server.</p></div><span id="productCount" class="count">0 items</span></div>
       <div class="market-filters">
         <label>Search products<input id="productSearch" type="search" maxlength="120" placeholder="Search names, descriptions or SKU"></label>
@@ -31,18 +33,86 @@
       <section id="comparisonPanel" class="comparison-panel" hidden aria-live="polite"><div class="section-heading"><div><h2>Compare products</h2><p>Compare up to three products side by side.</p></div><button id="clearComparisonButton" type="button">Clear comparison</button></div><div id="comparisonTableWrap" class="comparison-table-wrap"></div></section>
       <section id="storefrontPanel" class="storefront-panel" hidden aria-live="polite"><div class="section-heading"><div><p class="eyebrow">SELLER STOREFRONT</p><h2 id="storefrontName">Shop</h2><p id="storefrontDescription"></p><div id="storefrontStats" class="storefront-stats"></div></div><button id="closeStorefrontButton" type="button">Close shop</button></div><div id="storefrontProducts" class="product-grid"></div></section>
     </section>
-    <section class="wishlist-section"><div class="section-heading"><div><h2>Saved favourites</h2><p>Your wishlist is private to your account.</p></div><button id="wishlistButton" type="button">Load favourites</button></div><div id="wishlistList" class="wishlist-list"><p class="muted">Sign in to save and view favourites.</p></div></section>
+    <section id="wholesale" class="rfq-section">
+      <div class="section-heading"><div><p class="eyebrow">BUSINESS SOURCING</p><h2>Wholesale requests & supplier quotes</h2><p>Publish a clear buying request and receive quotations from approved Nkwasibwe sellers.</p></div><span class="count">B2B sourcing</span></div>
+      <form id="rfqForm" class="rfq-form">
+        <label>What do you need?<input name="title" maxlength="160" minlength="5" required placeholder="e.g. 500 bags of quality maize"></label>
+        <label>Specifications<textarea name="description" minlength="20" maxlength="5000" rows="3" required placeholder="Describe quality, dimensions, packaging, quantity requirements and any standards."></textarea></label>
+        <div class="rfq-form-grid">
+          <label>Category<input name="category" maxlength="80" required placeholder="Agriculture, construction, electronics…"></label>
+          <label>Quantity<input name="quantity" type="number" min="1" max="10000000" step="1" required></label>
+          <label>Currency<select name="currency"><option>RWF</option><option>USD</option><option>EUR</option><option>GBP</option><option>KES</option><option>UGX</option><option>TZS</option><option>NGN</option><option>ZAR</option></select></label>
+          <label>Target unit price (minor units, optional)<input name="targetUnitPriceMinor" type="number" min="1" step="1"></label>
+          <label>Delivery country<input name="destinationCountry" maxlength="100" value="Rwanda" required></label>
+          <label>Needed by (optional)<input name="neededBy" type="date"></label>
+        </div>
+        <button class="primary-button" type="submit">Publish sourcing request</button><p id="rfqMessage" class="muted" role="status"></p>
+      </form>
+      <div class="rfq-columns">
+        <div><div class="section-heading"><div><h3>Open buyer requests</h3><p>Approved suppliers can respond with a quotation.</p></div><button id="refreshRfqsButton" type="button">Refresh</button></div><div id="openRfqsList" class="rfq-list"><p class="muted">Loading open sourcing requests…</p></div></div>
+        <div><div class="section-heading"><div><h3>My sourcing requests</h3><p>Track your requests and compare supplier quotations.</p></div><button id="myRfqsButton" type="button">Load mine</button></div><div id="myRfqsList" class="rfq-list"><p class="muted">Sign in to manage your sourcing requests.</p></div></div>
+      </div>
+    </section>
+    <section id="offers" class="offers-section">
+      <div class="section-heading"><div><p class="eyebrow">BUYER & SELLER NEGOTIATION</p><h2>Make an offer</h2><p>Propose a price, receive a counteroffer and reach an agreement with an approved seller.</p></div><span class="count">Negotiation centre</span></div>
+      <form id="offerForm" class="rfq-form">
+        <label>Choose a product<select id="offerProduct" name="productId" required><option value="">Loading products…</option></select></label>
+        <div class="rfq-form-grid">
+          <label>Your unit offer price<input name="price" type="number" min="1" step="1" required placeholder="Enter the amount in the product currency"></label>
+          <label>Quantity<input name="quantity" type="number" min="1" max="1000000" step="1" value="1" required></label>
+        </div>
+        <p class="muted">The offer price must be below the current listing price. Expiry defaults to 7 days. An accepted negotiation is an agreement only; it does not charge you or create an order.</p>
+        <button class="primary-button" type="submit">Send offer to seller</button><p id="offerMessage" class="muted" role="status"></p>
+      </form>
+      <div class="section-heading"><div><h3>My negotiations</h3><p>Review offers you sent or received and respond when it is your turn.</p></div><button id="refreshOffersButton" type="button">Refresh</button></div>
+      <div id="myOffersList" class="rfq-list"><p class="muted">Sign in to see your offers.</p></div>
+    </section>
+    <section id="auctions" class="auctions-section">
+      <div class="section-heading"><div><p class="eyebrow">LIVE BIDDING</p><h2>Auctions</h2><p>Seller-hosted timed auctions with server-validated bids and anti-sniping protection.</p></div><span class="count">Timed marketplace</span></div>
+      <details class="auction-create"><summary>Create an auction for your product</summary>
+        <form id="auctionForm" class="rfq-form">
+          <label>Your product<select id="auctionProduct" name="productId" required><option value="">Loading products…</option></select></label>
+          <div class="rfq-form-grid">
+            <label>Starting price<input name="startingPrice" type="number" min="1" step="1" required></label>
+            <label>Minimum bid increase<input name="increment" type="number" min="1" step="1" value="1" required></label>
+            <label>Reserve price (optional)<input name="reservePrice" type="number" min="1" step="1"></label>
+            <label>Starts at<input name="startsAt" type="datetime-local" required></label>
+            <label>Ends at<input name="endsAt" type="datetime-local" required></label>
+          </div>
+          <p class="muted">Prices use the product currency. Auction duration must be between 1 hour and 30 days. Creating an auction does not reserve stock or guarantee a sale.</p>
+          <button class="primary-button" type="submit">Publish auction</button><p id="auctionMessage" class="muted" role="status"></p>
+        </form>
+      </details>
+      <div class="section-heading"><div><h3>Available and completed auctions</h3><p>Highest bidder identities are kept private in the public auction list.</p></div><button id="refreshAuctionsButton" type="button">Refresh</button></div>
+      <div id="auctionsList" class="rfq-list"><p class="muted">Loading auctions…</p></div>
+    </section>
+    <section id="custom-orders" class="custom-orders-section">
+      <div class="section-heading"><div><p class="eyebrow">MADE FOR YOU</p><h2>Custom order requests</h2><p>Ask an approved seller to personalize a product, then review their price and lead-time proposal.</p></div><span class="count">Maker requests</span></div>
+      <form id="customRequestForm" class="rfq-form">
+        <label>Choose the seller's product<select id="customProduct" name="productId" required><option value="">Loading products…</option></select></label>
+        <label>Request title<input name="title" minlength="5" maxlength="120" required placeholder="e.g. Custom embroidered shirt"></label>
+        <label>Customization details<textarea name="details" minlength="20" maxlength="3000" rows="3" required placeholder="Describe sizes, colours, materials, personalization, measurements and other requirements."></textarea></label>
+        <div class="rfq-form-grid">
+          <label>Quantity<input name="quantity" type="number" min="1" max="1000000" value="1" required></label>
+          <label>Needed by (optional)<input name="neededBy" type="date"></label>
+        </div>
+        <button class="primary-button" type="submit">Send custom request</button><p id="customRequestMessage" class="muted" role="status"></p>
+      </form>
+      <div class="section-heading"><div><h3>My custom requests</h3><p>Private between the buyer and the product's seller.</p></div><button id="refreshCustomRequestsButton" type="button">Refresh</button></div>
+      <div id="customRequestsList" class="rfq-list"><p class="muted">Sign in to manage custom requests.</p></div>
+    </section>
+    <section id="wishlist" class="wishlist-section"><div class="section-heading"><div><h2>Saved favourites</h2><p>Your wishlist is private to your account.</p></div><button id="wishlistButton" type="button">Load favourites</button></div><div id="wishlistList" class="wishlist-list"><p class="muted">Sign in to save and view favourites.</p></div></section>
     <section class="addresses-section"><div class="section-heading"><div><h2>Delivery addresses</h2><p>Addresses are private to your account. Choose one for physical products.</p></div><button id="addressesButton" type="button">Refresh addresses</button></div><div id="addressesList" class="addresses-list"><p class="muted">Sign in to manage delivery addresses.</p></div><details class="address-editor"><summary>Add a delivery address</summary><form id="addressForm"><div class="form-row"><label>Address label<input name="label" maxlength="80" required placeholder="Home, Work"></label><label>Recipient name<input name="recipientName" maxlength="160" required></label></div><div class="form-row"><label>Phone number<input name="phone" maxlength="40" required autocomplete="tel"></label><label>Country<input name="country" maxlength="100" value="Rwanda" required autocomplete="country-name"></label></div><div class="form-row"><label>Province / region<input name="region" maxlength="120" autocomplete="address-level1"></label><label>City / district<input name="city" maxlength="120" required autocomplete="address-level2"></label></div><label>Address line 1<input name="addressLine1" maxlength="240" required placeholder="Sector, cell, village or street"></label><label>Address line 2 (optional)<input name="addressLine2" maxlength="240"></label><label>Postal code (optional)<input name="postalCode" maxlength="40" autocomplete="postal-code"></label><label class="checkbox-label"><input name="isDefault" type="checkbox"> Set as my default address</label><button class="primary-button" type="submit">Save address</button><p id="addressMessage" class="muted" role="status"></p></form></details></section>
-    <section class="cart-section">
+    <section id="cart" class="cart-section">
       <div class="section-heading"><div><h2>Your cart</h2><p>Saved to your account when signed in.</p></div><span id="cartCount" class="count">0 items</span></div>
       <div id="cartItems" class="cart-items"><p class="muted">Sign in to load your saved cart.</p></div>
       <div class="cart-footer"><div><span>Subtotal</span><strong id="cartSubtotal">—</strong></div><div class="discount-row"><span>Coupon discount</span><strong id="cartDiscount">—</strong></div><div><span>Shipping</span><strong id="cartShipping">—</strong></div><div><span>Estimated tax</span><strong id="cartTax">—</strong></div><div><span>Total</span><strong id="cartTotal">—</strong></div><div class="coupon-entry"><label for="couponCodeInput">Coupon code</label><div><input id="couponCodeInput" maxlength="40" placeholder="Enter code"><button id="applyCouponButton" type="button">Apply</button></div><p id="couponMessage" class="muted" role="status"></p></div><label id="shippingAddressWrap" class="shipping-address-wrap" hidden>Ship to<select id="shippingAddressSelect"><option value="">Select a saved address</option></select></label><p id="shippingAddressHint" class="muted" role="status"></p><button id="checkoutButton" class="primary-button" type="button" disabled>Continue to secure checkout (30-minute link)</button><p id="checkoutMessage" class="muted" role="status"></p></div>
     </section>
-    <section class="orders-section">
+    <section id="orders" class="orders-section">
       <div class="section-heading"><div><h2>My orders & payments</h2><p>Orders and payment status are visible only to the signed-in account. Nkwasibwe does not store card numbers.</p></div><button id="ordersButton" type="button">Load orders</button></div>
       <div id="ordersList" class="orders-list"><p class="muted">Sign in to view your orders.</p></div>
     </section>
-    <section class="seller-section"><div class="section-heading"><div><h2>Sell on Nkwasibwe Market</h2><p>Apply for a shop. Products and paid orders are assigned to the approved seller account.</p></div><button id="sellerRefreshButton" type="button">Refresh seller workspace</button></div><div id="sellerStatus" class="notice" role="status">Loading seller status…</div><form id="sellerApplicationForm" class="seller-application-form"><label>Shop name<input name="shopName" maxlength="120" required></label><label>Shop description<textarea name="description" maxlength="3000" rows="3"></textarea></label><div class="form-row"><label>Contact email<input name="contactEmail" type="email" maxlength="254" required></label><label>Contact phone<input name="contactPhone" maxlength="40" required></label></div><button class="primary-button" type="submit">Submit / update seller application</button><p id="sellerMessage" class="muted" role="status"></p></form><div class="seller-dashboard-grid"><div><div class="section-heading"><h3>My products</h3><button id="sellerProductsButton" type="button">Refresh products</button></div><div id="sellerProductsList" class="seller-list"><p class="muted">Sign in and get seller approval to manage products.</p></div></div><div><div class="section-heading"><h3>My paid orders</h3><button id="sellerOrdersButton" type="button">Refresh orders</button></div><div id="sellerOrdersList" class="seller-list"><p class="muted">Seller orders appear here after approval and confirmed payments.</p></div></div><div class="seller-analytics-card"><div class="section-heading"><h3>Sales analytics</h3><div class="analytics-controls"><select id="sellerAnalyticsDays" aria-label="Analytics period"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select><button id="sellerAnalyticsRefresh" type="button">Refresh</button></div></div><p class="muted">Confirmed paid sales only. Refunded orders are excluded; payout balances remain the financial source of truth.</p><div id="sellerAnalyticsSummary" class="analytics-summary"><p class="muted">Sign in as an approved seller to view analytics.</p></div><h4>Daily sales</h4><div id="sellerSalesChart" class="seller-sales-chart"><p class="muted">Sales data will appear here.</p></div><h4>Top products</h4><div id="sellerTopProducts" class="seller-list"><p class="muted">No sales data loaded.</p></div><h4>Fulfillment status</h4><div id="sellerFulfillmentSummary" class="seller-list"><p class="muted">No order data loaded.</p></div></div><div><div class="section-heading"><h3>Earnings & payouts</h3><button id="sellerPayoutsButton" type="button">Refresh balance</button></div><div id="sellerBalancesList" class="seller-list"><p class="muted">Your seller earnings are private to your account.</p></div><form id="sellerPayoutForm" class="seller-application-form"><label>Payout amount (minor units)<input name="amountMinor" type="number" min="1" step="1" required></label><label>Currency<select name="currency"><option>RWF</option><option>USD</option><option>EUR</option><option>GBP</option><option>KES</option><option>UGX</option><option>TZS</option><option>NGN</option><option>ZAR</option></select></label><label>Verified provider beneficiary / subaccount reference<input name="destinationReference" maxlength="200" pattern="[A-Za-z0-9_.:-]{3,200}" required></label><button class="primary-button" type="submit">Request payout</button><p id="payoutMessage" class="muted" role="status">Use a verified provider reference only; do not enter raw bank credentials here.</p></form><h4>My payout requests</h4><div id="sellerPayoutRequestsList" class="seller-list"></div></div></div></section>
+    <section id="seller" class="seller-section"><div class="section-heading"><div><h2>Sell on Nkwasibwe Market</h2><p>Apply for a shop. Products and paid orders are assigned to the approved seller account.</p></div><button id="sellerRefreshButton" type="button">Refresh seller workspace</button></div><div id="sellerStatus" class="notice" role="status">Loading seller status…</div><form id="sellerApplicationForm" class="seller-application-form"><label>Shop name<input name="shopName" maxlength="120" required></label><label>Shop description<textarea name="description" maxlength="3000" rows="3"></textarea></label><div class="form-row"><label>Contact email<input name="contactEmail" type="email" maxlength="254" required></label><label>Contact phone<input name="contactPhone" maxlength="40" required></label></div><button class="primary-button" type="submit">Submit / update seller application</button><p id="sellerMessage" class="muted" role="status"></p></form><div class="seller-dashboard-grid"><div><div class="section-heading"><h3>My products</h3><button id="sellerProductsButton" type="button">Refresh products</button></div><div id="sellerProductsList" class="seller-list"><p class="muted">Sign in and get seller approval to manage products.</p></div></div><div><div class="section-heading"><h3>My paid orders</h3><button id="sellerOrdersButton" type="button">Refresh orders</button></div><div id="sellerOrdersList" class="seller-list"><p class="muted">Seller orders appear here after approval and confirmed payments.</p></div></div><div class="seller-analytics-card"><div class="section-heading"><h3>Sales analytics</h3><div class="analytics-controls"><select id="sellerAnalyticsDays" aria-label="Analytics period"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select><button id="sellerAnalyticsRefresh" type="button">Refresh</button></div></div><p class="muted">Confirmed paid sales only. Refunded orders are excluded; payout balances remain the financial source of truth.</p><div id="sellerAnalyticsSummary" class="analytics-summary"><p class="muted">Sign in as an approved seller to view analytics.</p></div><h4>Daily sales</h4><div id="sellerSalesChart" class="seller-sales-chart"><p class="muted">Sales data will appear here.</p></div><h4>Top products</h4><div id="sellerTopProducts" class="seller-list"><p class="muted">No sales data loaded.</p></div><h4>Fulfillment status</h4><div id="sellerFulfillmentSummary" class="seller-list"><p class="muted">No order data loaded.</p></div></div><div><div class="section-heading"><h3>Earnings & payouts</h3><button id="sellerPayoutsButton" type="button">Refresh balance</button></div><div id="sellerBalancesList" class="seller-list"><p class="muted">Your seller earnings are private to your account.</p></div><form id="sellerPayoutForm" class="seller-application-form"><label>Payout amount (minor units)<input name="amountMinor" type="number" min="1" step="1" required></label><label>Currency<select name="currency"><option>RWF</option><option>USD</option><option>EUR</option><option>GBP</option><option>KES</option><option>UGX</option><option>TZS</option><option>NGN</option><option>ZAR</option></select></label><label>Verified provider beneficiary / subaccount reference<input name="destinationReference" maxlength="200" pattern="[A-Za-z0-9_.:-]{3,200}" required></label><button class="primary-button" type="submit">Request payout</button><p id="payoutMessage" class="muted" role="status">Use a verified provider reference only; do not enter raw bank credentials here.</p></form><h4>My payout requests</h4><div id="sellerPayoutRequestsList" class="seller-list"></div></div></div></section>
     <details class="admin-section">
       <summary>Product & seller administration (authorized administrators / approved sellers)</summary>
       <p class="muted">Approved sellers can manage their own products. Platform administrators are configured in COMMERCE_ADMIN_USER_IDS.</p>
