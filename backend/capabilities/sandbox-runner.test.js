@@ -69,6 +69,27 @@ test("runner sends bounded requests and returns an explicitly unverified result"
   assert.equal(result.verification.isolationVerifiedByClient, false);
 });
 
+test("runner transmits safe nested project paths unchanged", async () => {
+  const nested = [
+    { name: "src/index.js", content: "module.exports = 1;" },
+    { name: "tests/index.test.js", content: "test('ok',()=>{})" }
+  ];
+  let sent;
+  await runIsolatedCommand({
+    files: nested,
+    command: "node --test",
+    env: configuredEnv,
+    fetchImpl: async (_url, options) => {
+      sent = JSON.parse(options.body).files;
+      return {
+        ok: true, status: 200,
+        text: async () => JSON.stringify({ protocolVersion: 1, passed: true, exitCode: 0, isolation: "unverified" })
+      };
+    }
+  });
+  assert.deepEqual(sent, nested);
+});
+
 test("runner rejects malformed responses and oversized output", async () => {
   await assert.rejects(
     runIsolatedCommand({

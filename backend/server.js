@@ -59,6 +59,7 @@ const { createCapabilityLifecycleRuntime } = require("./capabilities/capability-
 const { createCapabilityLifecycleAdapters } = require("./capabilities/lifecycle-ai-adapters");
 const { runIsolatedCommand, getRunnerConfig, checkSandboxRunner } = require("./capabilities/sandbox-runner");
 const { createLocalModelGenerator } = require("./core/local-llm-provider");
+const { executeProjectChecks } = require("./core/software-factory-execution");
 const { WorkerSupervisor } = require("./core/worker-supervisor");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
@@ -32514,6 +32515,26 @@ const persistentTaskEngine =
         const taskAction = artifactRequests.length
           ? buildTaskArtifacts({ task: executionTask, result, taskId })
           : { required: false, artifacts: [] };
+
+        // Artifact syntax/shape checks are not runtime tests. When a declared
+        // test/build script exists, execute it only through the remote isolated
+        // runner; otherwise preserve an explicit not_run/blocked evidence state.
+        if (taskAction.required && taskAction.verified === true) {
+          taskAction.executionEvidence = await executeProjectChecks({
+            files: taskAction.artifacts,
+            runCommand: runIsolatedCommand
+          });
+          if (taskAction.executionEvidence.status === "failed") {
+            result = {
+              ...result,
+              success: false,
+              error: {
+                code: "SOFTWARE_FACTORY_CHECKS_FAILED",
+                message: taskAction.executionEvidence.reason
+              }
+            };
+          }
+        }
 
         if (
           providerExecutionFailure &&

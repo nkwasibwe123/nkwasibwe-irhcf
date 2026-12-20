@@ -87,7 +87,7 @@ test("execution endpoint rejects path traversal and non-string file contents", a
     files: [{ name: "../escape.js", content: "x" }]
   });
   assert.equal(traversal.status, 400);
-  assert.match((await traversal.json()).stderr, /Unsafe or duplicate filename/);
+  assert.match((await traversal.json()).stderr, /Unsafe or duplicate relative filename/);
 
   const wrongType = await send({
     protocolVersion: 1, command: "node --test",
@@ -95,6 +95,19 @@ test("execution endpoint rejects path traversal and non-string file contents", a
   });
   assert.equal(wrongType.status, 400);
   assert.match((await wrongType.json()).stderr, /File content must be a string/);
+});
+
+test("execution endpoint rejects hidden, Windows and unsafe nested paths", async () => {
+  const send = payload => fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify(payload)
+  });
+  for (const name of ["src/../escape.js", "src/.env", "src\\escape.js", "C:/outside.js", "node_modules/pkg/index.js"]) {
+    const response = await send({ protocolVersion: 1, command: "node --test", files: [{ name, content: "x" }] });
+    assert.equal(response.status, 400, name);
+    assert.match((await response.json()).stderr, /Unsafe or duplicate relative filename/);
+  }
 });
 
 test("execution endpoint rejects duplicate filenames", async () => {
@@ -107,5 +120,5 @@ test("execution endpoint rejects duplicate filenames", async () => {
     })
   });
   assert.equal(response.status, 400);
-  assert.match((await response.json()).stderr, /Unsafe or duplicate filename/);
+  assert.match((await response.json()).stderr, /Unsafe or duplicate relative filename/);
 });

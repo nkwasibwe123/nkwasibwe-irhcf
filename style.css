@@ -2832,3 +2832,129 @@ body { background: #fff; color: var(--text); }
 [hidden] {
   display: none !important;
 }
+
+
+/* Software Factory readiness panel */
+.software-factory-capabilities {
+  margin: 0 0 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color, #d8dee8);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  color: var(--text-color, #182230);
+}
+.software-factory-capabilities-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.software-factory-capabilities-heading h3 {
+  margin: .2rem 0;
+  font-size: 1rem;
+}
+.software-factory-capabilities-heading p {
+  margin: .25rem 0;
+  color: var(--muted-color, #667085);
+  font-size: .85rem;
+}
+.software-factory-capability-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+  margin: .9rem 0;
+}
+.software-factory-capability-count {
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+  min-width: 0;
+  padding: .65rem;
+  border-radius: 10px;
+  background: var(--background-secondary, #f3f5f8);
+}
+.software-factory-capability-count strong {
+  font-size: 1.2rem;
+  line-height: 1.2;
+}
+.software-factory-capability-count span {
+  color: var(--muted-color, #667085);
+  font-size: .72rem;
+  overflow-wrap: anywhere;
+}
+.software-factory-capability-list {
+  display: grid;
+  gap: .45rem;
+  max-height: 360px;
+  overflow: auto;
+}
+.software-factory-capability-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .65rem 0;
+  border-top: 1px solid var(--border-color, #e4e7ec);
+}
+.software-factory-capability-row strong {
+  font-size: .86rem;
+}
+.software-factory-capability-row p {
+  margin: .2rem 0 0;
+  color: var(--muted-color, #667085);
+  font-size: .76rem;
+  line-height: 1.4;
+}
+.software-factory-capability-status {
+  flex: 0 0 auto;
+  max-width: 42%;
+  padding: .25rem .45rem;
+  border-radius: 6px;
+  background: var(--background-secondary, #f3f5f8);
+  font-size: .68rem;
+  text-align: center;
+  text-transform: capitalize;
+}
+.software-factory-capability-status[data-status="verified"] {
+  background: #e7f5ec;
+  color: #17663a;
+}
+.software-factory-capability-status[data-status="failing"],
+.software-factory-capability-status[data-status="blocked"] {
+  background: #fff0ed;
+  color: #a12b1b;
+}
+.software-factory-capabilities-note {
+  margin: .75rem 0 0;
+  color: var(--muted-color, #667085);
+  font-size: .72rem;
+  line-height: 1.45;
+}
+@media (max-width: 520px) {
+  .software-factory-capabilities { padding: .75rem; }
+  .software-factory-capabilities-heading { flex-direction: column; }
+  .software-factory-capability-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .software-factory-capability-row { gap: .45rem; }
+}
+
+
+/* Software Factory execution evidence */
+.software-factory-execution-evidence {
+  width: 100%;
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid var(--border-color, #d7dce2);
+  border-radius: 12px;
+  background: var(--surface-secondary, rgba(127, 127, 127, 0.06));
+  color: var(--text-color, inherit);
+  overflow-wrap: anywhere;
+}
+.software-factory-execution-evidence strong {
+  display: block;
+  margin-bottom: 6px;
+}
+.software-factory-execution-evidence p {
+  margin: 4px 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}

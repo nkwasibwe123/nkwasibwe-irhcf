@@ -199,3 +199,20 @@ test("website generation preserves explicitly requested configuration and server
   assert.ok(result.artifacts.some(file => file.name === "server.js"));
 });
 
+
+test("artifact paths support safe nested source files and reject traversal", () => {
+  const { normalizeArtifactPath, requestedArtifact, buildTaskArtifact } = require("./task-artifacts");
+  assert.equal(normalizeArtifactPath("src/components/App.jsx"), "src/components/App.jsx");
+  assert.equal(normalizeArtifactPath("../secrets.txt"), null);
+  assert.equal(normalizeArtifactPath("src/../../secrets.txt"), null);
+  assert.equal(normalizeArtifactPath(".github/workflows/ci.yml"), null);
+  assert.equal(normalizeArtifactPath("src\\\\app.js"), null);
+  assert.equal(requestedArtifact("Create file src/components/App.jsx").name, "src/components/App.jsx");
+  const built = buildTaskArtifact({
+    task: "Create file src/components/App.jsx",
+    taskId: "nested-source",
+    result: { success: true, response: '```jsx\nexport default function App() { return null; }\n```' }
+  });
+  assert.equal(built.artifacts[0].name, "src/components/App.jsx");
+  assert.match(built.artifacts[0].downloadUrl, /src%2Fcomponents%2FApp\.jsx$/);
+});

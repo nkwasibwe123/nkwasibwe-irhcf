@@ -2,7 +2,7 @@
 const vm=require("node:vm");
 
 const FILE_REQUEST=/\b(create|write|generate|build|make|produce|save|export|nkorera|unkorera|unkorere|ngukorere|ndashaka|kora|yubake|ubaka|mpa|uyimpe)\b.{0,160}\b(file|script|code|document|report|page|website|web site|urubuga|app|application|component|module|spreadsheet|csv|json|html|css|javascript|typescript|site ya internet)\b|\b(file|script|code|document|report|website|urubuga|app|application|component|module)\b.{0,100}\b(for me|please|that works|with|named|called|yuzuye|rwose)\b/i;
-const EXTENSION=/\b([\w.-]+\.(?:js|cjs|mjs|ts|tsx|jsx|html|htm|css|json|md|txt|csv|xml|svg|yml|yaml|toml|py|go|rs|java|kt|php|sql|sh|bat|webmanifest|map|graphql|gql|vue|svelte|astro|scss|sass|less|lock))\b/i;
+const EXTENSION=/\b(((?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+)\.(?:js|cjs|mjs|ts|tsx|jsx|html|htm|css|json|md|txt|csv|xml|svg|yml|yaml|toml|py|go|rs|java|kt|php|sql|sh|bat|webmanifest|map|graphql|gql|vue|svelte|astro|scss|sass|less|lock))\b/i;
 const EXT_TO_MIME=Object.freeze({
  js:"text/javascript",cjs:"text/javascript",mjs:"text/javascript",ts:"text/plain",tsx:"text/plain",jsx:"text/javascript",
  html:"text/html; charset=utf-8",htm:"text/html; charset=utf-8",css:"text/css; charset=utf-8",json:"application/json",md:"text/markdown; charset=utf-8",
@@ -15,6 +15,14 @@ const WEBSITE_FILES=[
  {name:"README.md",extension:"md",mimeType:EXT_TO_MIME.md}
 ];
 
+function normalizeArtifactPath(value) {
+ const name=String(value||"").trim();
+ if(!name||name.length>120||name.startsWith("/")||name.includes("\\")||/^[A-Za-z]:/.test(name)) return null;
+ const parts=name.split("/");
+ if(parts.some(part=>!part||part==="."||part===".."||part.startsWith(".")||part.length>100||/[\u0000-\u001f\u007f]/.test(part))) return null;
+ return parts.join("/");
+}
+
 function requestedArtifact(task) {
  const text=String(task||"").trim();
  if(!FILE_REQUEST.test(text)) return null;
@@ -23,8 +31,8 @@ function requestedArtifact(task) {
   :/\b(csv|spreadsheet)\b/i.test(text)?"output.csv"
   :/\bjson\b/i.test(text)?"output.json"
   :/\b(code|script|javascript|typescript|app|application|component|module)\b/i.test(text)?"index.js":"task-deliverable.md";
- let name=(match?.[1]||defaultName).replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,120);
- if(name==="."||name===".."||name.includes("..")) name="task-deliverable.md";
+ let name=normalizeArtifactPath(match?.[1]||defaultName);
+ if(!name) name="task-deliverable.md";
  const extension=name.split(".").pop().toLowerCase();
  return {name,extension,mimeType:EXT_TO_MIME[extension]||"text/plain; charset=utf-8"};
 }
@@ -38,11 +46,11 @@ function requestedArtifacts(task) {
  // Respect every explicitly named source/config/data file in the request.
  // The standard website bundle is a minimum, not a hard-coded ceiling.
  const named=[];
- const pattern=/\b([A-Za-z0-9_.-]+\.(?:js|cjs|mjs|ts|tsx|jsx|html|htm|css|json|md|txt|csv|xml|svg|yml|yaml|toml|py|go|rs|java|kt|php|sql|sh|bat|webmanifest|map|graphql|gql|vue|svelte|astro|scss|sass|less|lock))\b/gi;
+ const pattern=/\b((?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|cjs|mjs|ts|tsx|jsx|html|htm|css|json|md|txt|csv|xml|svg|yml|yaml|toml|py|go|rs|java|kt|php|sql|sh|bat|webmanifest|map|graphql|gql|vue|svelte|astro|scss|sass|less|lock))\b/gi;
  let match;
  while((match=pattern.exec(text))!==null) {
-  const name=match[1];
-  if(name.includes("..")||name.startsWith(".")) continue;
+  const name=normalizeArtifactPath(match[1]);
+  if(!name) continue;
   const extension=name.split(".").pop().toLowerCase();
   if(!EXT_TO_MIME[extension]||base.some(file=>file.name.toLowerCase()===name.toLowerCase())||named.some(file=>file.name.toLowerCase()===name.toLowerCase())) continue;
   named.push({name,extension,mimeType:EXT_TO_MIME[extension]});
@@ -123,14 +131,14 @@ function extractNamedFileBlocks(text, expectedFiles = WEBSITE_FILES) {
   const info=String(match[1]||"").trim();
   const body=String(match[2]||"").trim()+"\n";
   if(!body.trim()) continue;
-  const filenameMatch=info.match(/([A-Za-z0-9_.-]+\.(?:js|cjs|mjs|ts|tsx|jsx|html|htm|css|json|md|txt|csv|xml|svg|yml|yaml|toml|py|go|rs|java|kt|php|sql|sh|bat|webmanifest|map|graphql|gql|vue|svelte|astro|scss|sass|less|lock))/i);
+  const filenameMatch=info.match(/((?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|cjs|mjs|ts|tsx|jsx|html|htm|css|json|md|txt|csv|xml|svg|yml|yaml|toml|py|go|rs|java|kt|php|sql|sh|bat|webmanifest|map|graphql|gql|vue|svelte|astro|scss|sass|less|lock))/i);
   const language=(info.split(/\s+/)[0]||"").toLowerCase();
   const languageExtension=({html:"html",htm:"htm",css:"css",js:"js",javascript:"js",ecmascript:"js",cjs:"cjs",mjs:"mjs",ts:"ts",tsx:"tsx",jsx:"jsx",json:"json",md:"md",markdown:"md",text:"txt",txt:"txt",csv:"csv",xml:"xml",svg:"svg",yaml:"yaml",yml:"yml",toml:"toml",python:"py",py:"py",go:"go",rust:"rs",rs:"rs",java:"java",kotlin:"kt",php:"php",sql:"sql",bash:"sh",sh:"sh",vue:"vue",svelte:"svelte",astro:"astro",scss:"scss",sass:"sass",less:"less",graphql:"graphql",gql:"gql"})[language]||"";
-  const declaredFilename=info.match(/filename\s*=\s*["\u0027]?([A-Za-z0-9_.-]+\.[A-Za-z0-9]+)["\u0027]?/i)?.[1];
+  const declaredFilename=info.match(/filename\s*=\s*["\u0027]?((?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.[A-Za-z0-9]+)["\u0027]?/i)?.[1];
   const explicitName=declaredFilename||filenameMatch?.[1];
   const namedExpected=expectedFiles.find(file=>info.toLowerCase().includes(file.name.toLowerCase()))?.name;
   const expectedExtension=expectedFiles.find(file=>file.extension===languageExtension)?.name;
-  blocks.push({language,name:namedExpected||explicitName||expectedExtension||null,content:body,info});
+  blocks.push({language,name:namedExpected||normalizeArtifactPath(explicitName)||expectedExtension||null,content:body,info});
  }
  // Be tolerant of model responses that place fence markers next to adjacent
  // blocks or use unusual line endings. The primary parser above remains preferred.
@@ -143,13 +151,13 @@ function extractNamedFileBlocks(text, expectedFiles = WEBSITE_FILES) {
    const info=chunk.slice(0,newline).trim();
    const body=chunk.slice(newline+1).trim();
    if(!body) continue;
-   const filenameMatch=info.match(/([A-Za-z0-9_.-]+\.(?:js|cjs|mjs|ts|tsx|jsx|html|htm|css|json|md|txt|csv|xml|svg|yml|yaml|toml|py|go|rs|java|kt|php|sql|sh|bat|webmanifest|map|graphql|gql|vue|svelte|astro|scss|sass|less|lock))/i);
+   const filenameMatch=info.match(/((?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|cjs|mjs|ts|tsx|jsx|html|htm|css|json|md|txt|csv|xml|svg|yml|yaml|toml|py|go|rs|java|kt|php|sql|sh|bat|webmanifest|map|graphql|gql|vue|svelte|astro|scss|sass|less|lock))/i);
    const language=(info.split(/\s+/)[0]||"").toLowerCase();
    const extension=filenameMatch?.[1]?.split(".").pop().toLowerCase();
    const languageExtension=({html:"html",htm:"htm",css:"css",js:"js",javascript:"js",ecmascript:"js",cjs:"cjs",mjs:"mjs",ts:"ts",tsx:"tsx",jsx:"jsx",json:"json",md:"md",markdown:"md",text:"txt",txt:"txt",csv:"csv",xml:"xml",svg:"svg",yaml:"yaml",yml:"yml",toml:"toml",python:"py",py:"py",go:"go",rust:"rs",rs:"rs",java:"java",kotlin:"kt",php:"php",sql:"sql",bash:"sh",sh:"sh",vue:"vue",svelte:"svelte",astro:"astro",scss:"scss",sass:"sass",less:"less",graphql:"graphql",gql:"gql"})[language]||"";
    const namedExpected=expectedFiles.find(file=>info.toLowerCase().includes(file.name.toLowerCase()))?.name;
    const expectedExtension=expectedFiles.find(file=>file.extension===languageExtension)?.name;
-   blocks.push({language,name:namedExpected||filenameMatch?.[1]||expectedExtension||null,content:body+"\n",info});
+   blocks.push({language,name:namedExpected||normalizeArtifactPath(filenameMatch?.[1])||expectedExtension||null,content:body+"\n",info});
   }
  }
  // Also support labelled Markdown sections such as "## index.html" followed by a code fence.
@@ -365,9 +373,10 @@ function verifyWebsiteBundle(artifacts) {
   }
   const path=raw.split(/[?#]/)[0].replace(/^\.\//,"");
   if(!path) continue;
-  const name=path.split("/").pop().toLowerCase();
-  referenced.add(name);
-  if(!byName.has(name)) errors.push("Missing local file reference: "+raw);
+  const normalized=normalizeArtifactPath(path);
+  if(!normalized) { errors.push("Unsafe local file reference: "+raw); continue; }
+  referenced.add(normalized.toLowerCase());
+  if(!byName.has(normalized.toLowerCase())) errors.push("Missing local file reference: "+raw);
  }
  for(const required of ["style.css","script.js"]) {
   if(byName.has(required)&&!referenced.has(required)) errors.push("index.html does not reference required file: "+required);
@@ -442,4 +451,4 @@ function buildTaskArtifacts({task,result,taskId}={}) {
   error:verified?null:errors.join(" ").slice(0,1500)};
 }
 
-module.exports={requestedArtifact,requestedArtifacts,getResponseText,extractDeliverable,extractNamedFileBlocks,buildTaskArtifact,buildTaskArtifacts};
+module.exports={normalizeArtifactPath,requestedArtifact,requestedArtifacts,getResponseText,extractDeliverable,extractNamedFileBlocks,buildTaskArtifact,buildTaskArtifacts};

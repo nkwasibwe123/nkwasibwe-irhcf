@@ -124,6 +124,14 @@ test("artifact download requires task ownership, completion, and a verified safe
     assert.equal(response.headers.get("content-security-policy"), "sandbox");
   });
 
+  const nested = { name: "src/components/App.jsx", mimeType: "text/plain; charset=utf-8", content: "export default function App() {}", verified: true };
+  await withServer(makeArtifactApp({ artifacts: [nested] }), async base => {
+    const response = await fetch(base + "/api/tasks/44/artifacts/" + encodeURIComponent(nested.name));
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), nested.content);
+    assert.equal(response.headers.get("content-disposition"), 'attachment; filename="App.jsx"');
+  });
+
   await withServer(makeArtifactApp({ ownerId: 99 }), async base => {
     const response = await fetch(base + "/api/tasks/44/artifacts/index.html");
     assert.equal(response.status, 404);

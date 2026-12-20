@@ -20,8 +20,10 @@
 
 const crypto = require("crypto");
 const express = require("express");
-const { buildTaskArtifacts, requestedArtifacts } = require("./task-artifacts");
+const { buildTaskArtifacts, requestedArtifacts, normalizeArtifactPath } = require("./task-artifacts");
 const { buildRequestCapabilityPlan, buildUserRequirementManifest } = require("./request-capability-planner");
+const { createProjectManifest } = require("./software-factory-contract");
+const { buildCapabilityReport } = require("./software-factory-capabilities");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
@@ -221,10 +223,27 @@ class TaskEngine {
     }
 
     const requirementManifest = buildUserRequirementManifest(cleanTask);
+    // Software Factory callers may attach a structured project manifest. Validate
+    // it before persistence so unsafe paths or incomplete acceptance criteria never
+    // enter the durable task queue. Ordinary chat tasks remain unchanged.
+    const suppliedProject = metadata?.softwareProject && typeof metadata.softwareProject === "object"
+      ? metadata.softwareProject
+      : null;
+    const softwareProject = suppliedProject
+      ? createProjectManifest({ ...suppliedProject, userRequirements: suppliedProject.userRequirements?.length
+          ? suppliedProject.userRequirements
+          : [cleanTask] })
+      : null;
     const taskMetadata = safeJson({
       ...metadata,
       originalUserRequest: cleanTask,
       userRequirementManifest: requirementManifest,
+      ...(softwareProject ? { softwareProject: {
+        manifest: softwareProject,
+        evidence: null,
+        verification: { status: "not_run", verified: false },
+        preview: { ready: false, mode: "unavailable", reason: "Preview is withheld until build and verification evidence are recorded." }
+      } } : {}),
       // The chat endpoint and direct task API share the same planner. A caller
       // may provide a registry-enriched plan; otherwise never skip preflight.
       requestCapabilityPlan: metadata?.requestCapabilityPlan ||
@@ -297,8 +316,7 @@ class TaskEngine {
       .filter(item =>
         item?.verified === true &&
         typeof item.name === "string" &&
-        /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(item.name) &&
-        !item.name.includes("..") &&
+        normalizeArtifactPath(item.name) === item.name &&
         typeof item.content === "string" &&
         item.content.length > 0 &&
         Buffer.byteLength(item.content, "utf8") <= 512000)
@@ -914,6 +932,12 @@ class TaskEngine {
             this.updateProgress(task.id, update)
         });
       } catch (executionError) {
+        // A failed declared test/build is evidence of a broken generated project,
+        // not a provider outage. Never hide it by substituting a starter template.
+        if (executionError?.code === "SOFTWARE_FACTORY_CHECKS_FAILED") {
+          throw executionError;
+        }
+
         // Deterministic website scaffolding is safe to complete locally when
         // every AI provider fails. Never disguise the provider failure: attach
         // its code/message and mark that the verified fallback was used.
@@ -1601,6 +1625,12 @@ function createTaskRouter({
 
   const router = express.Router();
 
+  // Capability inventory is intentionally descriptive: it reports roadmap and
+  // evidence-backed readiness without implying unavailable runners are live.
+  router.get("/capabilities", authenticateToken, (_req, res) => {
+    return res.json({ success: true, factory: "Nkwasibwe IRHCF Software Factory", ...buildCapabilityReport() });
+  });
+
   router.post("/", authenticateToken, async (req, res) => {
     try {
       const taskText = req.body?.task || req.body?.message;
@@ -1791,10 +1821,9 @@ function createTaskRouter({
     }
     const filename = String(req.params.filename || "");
     // Artifact downloads are only available after the task has committed its
-    // verified result. Restrict names to a single safe filename component.
+    // verified result. Accept safe nested relative paths, but reject traversal.
     if (task.status !== TASK_STATES.COMPLETED ||
-        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(filename) ||
-        filename.includes("..")) {
+        normalizeArtifactPath(filename) !== filename) {
       return res.status(404).json({ success: false, code: "TASK_ARTIFACT_NOT_FOUND", error: "Verified artifact not found." });
     }
     let artifact = null;
@@ -1828,14 +1857,14 @@ function createTaskRouter({
             item.content.length > 0)
         : null;
     }
-    if (!artifact || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(String(artifact.name || ""))) {
+    if (!artifact || normalizeArtifactPath(artifact.name) !== artifact.name) {
       return res.status(404).json({ success: false, code: "TASK_ARTIFACT_NOT_FOUND", error: "Verified artifact not found." });
     }
     const requestedMimeType = String(artifact.mimeType || "");
     const safeMimeType = /^[a-z0-9!#$&^_.+-]+[/][a-z0-9!#$&^_.+-]+(;[ ]*charset=utf-8)?$/i.test(requestedMimeType)
       ? requestedMimeType
       : "application/octet-stream";
-    const safeFilename = artifact.name;
+    const safeFilename = String(artifact.name).split("/").pop();
     res.setHeader("Content-Type", safeMimeType);
     res.setHeader("Content-Disposition", 'attachment; filename="' + safeFilename + '"');
     res.setHeader("Content-Length", String(Buffer.byteLength(artifact.content, "utf8")));
@@ -1900,8 +1929,7 @@ function createTaskRouter({
         ? previousResult.taskAction.artifacts.filter(file =>
             file?.verified === true &&
             typeof file.name === "string" &&
-            /^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/.test(file.name) &&
-            !file.name.includes("..") &&
+            normalizeArtifactPath(file.name) === file.name &&
             typeof file.content === "string")
         : [];
       if (!artifacts.length) {

@@ -1,0 +1,81 @@
+name: Software Factory contract tests
+
+on:
+  pull_request:
+    paths:
+      - "app.js"
+      - "index.html"
+      - "style.css"
+      - "backend/server.js"
+      - "backend/capabilities/sandbox.js"
+      - "backend/capabilities/sandbox.test.js"
+      - "backend/capabilities/sandbox-runner.js"
+      - "backend/capabilities/sandbox-runner.test.js"
+      - "sandbox-runner/**"
+      - "backend/core/software-factory-execution.js"
+      - "backend/core/software-factory-execution.test.js"
+      - "backend/core/task-artifacts.js"
+      - "backend/core/task-artifacts.test.js"
+      - "backend/core/task-engine.js"
+      - "backend/core/task-engine.test.js"
+      - "backend/core/task-activity-route.test.js"
+      - "backend/core/software-factory-capabilities.js"
+      - "backend/core/software-factory-capabilities.test.js"
+      - "backend/core/software-factory-contract.js"
+      - "backend/core/software-factory-contract.test.js"
+      - ".github/workflows/software-factory-contract.yml"
+  push:
+    branches:
+      - "feat/software-factory-deep-project-contract"
+    paths:
+      - "app.js"
+      - "index.html"
+      - "style.css"
+      - "backend/server.js"
+      - "backend/capabilities/sandbox.js"
+      - "backend/capabilities/sandbox.test.js"
+      - "backend/capabilities/sandbox-runner.js"
+      - "backend/capabilities/sandbox-runner.test.js"
+      - "sandbox-runner/**"
+      - "backend/core/software-factory-execution.js"
+      - "backend/core/software-factory-execution.test.js"
+      - "backend/core/task-engine.js"
+      - "backend/core/task-engine.test.js"
+      - "backend/core/software-factory-contract.js"
+      - "backend/core/software-factory-contract.test.js"
+      - "backend/core/software-factory-capabilities.js"
+      - "backend/core/software-factory-capabilities.test.js"
+      - ".github/workflows/software-factory-contract.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  contract-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install backend dependencies without provider or model setup scripts
+        run: npm ci --ignore-scripts --prefix backend
+      - run: node --check app.js
+      - run: node --check backend/server.js
+      - run: node --check backend/core/software-factory-execution.js
+      - run: node --test backend/core/software-factory-execution.test.js
+      - run: node --check backend/capabilities/sandbox.js
+      - run: node --test backend/capabilities/sandbox.test.js
+      - run: node --check backend/capabilities/sandbox-runner.js
+      - run: node --test backend/capabilities/sandbox-runner.test.js
+      - run: node --check sandbox-runner/server.js
+      - run: node --test sandbox-runner/server.test.js
+      - run: node --check backend/core/task-artifacts.js
+      - run: node --test backend/core/task-artifacts.test.js
+      - run: node --check backend/core/task-engine.js
+      - run: node --test backend/core/task-engine.test.js
+      - run: node --test backend/core/task-activity-route.test.js
+      - run: node --check backend/core/software-factory-capabilities.js
+      - run: node --test backend/core/software-factory-capabilities.test.js
+      - run: node --check backend/core/software-factory-contract.js
+      - run: node --test backend/core/software-factory-contract.test.js
