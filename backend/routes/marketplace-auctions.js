@@ -48,7 +48,7 @@ function createMarketplaceAuctionsRouter({pool,authenticateToken,now=()=>new Dat
   const duration=endsAt.getTime()-startsAt.getTime();
   if(!Number.isSafeInteger(productId)||productId<1||!Number.isSafeInteger(starting)||starting<1||!Number.isSafeInteger(increment)||increment<1||
     (reserve!==null&&(!Number.isSafeInteger(reserve)||reserve<starting))||!Number.isFinite(startsAt.getTime())||!Number.isFinite(endsAt.getTime())||
-    startsAt<new Date(now().getTime()-60000)||duration<3600000||duration>MAX_AUCTION_DAYS*86400000){
+    startsAt<new Date(now().getTime()-60000)||startsAt>new Date(now().getTime()+MAX_AUCTION_DAYS*86400000)||duration<3600000||duration>MAX_AUCTION_DAYS*86400000){
    return res.status(400).json({success:false,code:"AUCTION_INPUT_INVALID",error:"Enter a valid product, prices and an auction duration between 1 hour and 30 days."});
   }
   try{
@@ -63,7 +63,7 @@ function createMarketplaceAuctionsRouter({pool,authenticateToken,now=()=>new Dat
  });
  router.get("/auctions",async(req,res)=>{
   try{
-   const result=await pool.query("SELECT a.id,a.product_id,p.name AS product_name,a.seller_user_id,a.currency,a.starting_price_minor,a.reserve_price_minor,a.min_increment_minor,a.current_high_bid_minor,a.highest_bidder_user_id,a.starts_at,a.ends_at,a.anti_snipe_extensions,CASE WHEN a.status='cancelled' THEN 'cancelled' WHEN a.ends_at<=CURRENT_TIMESTAMP THEN 'ended' WHEN a.starts_at>CURRENT_TIMESTAMP THEN 'scheduled' ELSE 'live' END AS status,(a.reserve_price_minor IS NULL OR a.current_high_bid_minor>=a.reserve_price_minor) AS reserve_met FROM marketplace_auctions a JOIN commerce_products p ON p.id=a.product_id WHERE a.status<>'cancelled' ORDER BY a.ends_at ASC LIMIT 100");
+   const result=await pool.query("SELECT a.id,a.product_id,p.name AS product_name,a.seller_user_id,a.currency,a.starting_price_minor,a.min_increment_minor,a.current_high_bid_minor,a.highest_bidder_user_id,a.starts_at,a.ends_at,a.anti_snipe_extensions,CASE WHEN a.status='cancelled' THEN 'cancelled' WHEN a.ends_at<=CURRENT_TIMESTAMP THEN 'ended' WHEN a.starts_at>CURRENT_TIMESTAMP THEN 'scheduled' ELSE 'live' END AS status,(a.reserve_price_minor IS NULL OR a.current_high_bid_minor>=a.reserve_price_minor) AS reserve_met FROM marketplace_auctions a JOIN commerce_products p ON p.id=a.product_id WHERE a.status<>'cancelled' ORDER BY a.ends_at ASC LIMIT 100");
    return res.json({success:true,auctions:result.rows.map(({highest_bidder_user_id,...a})=>({...a,has_bids:a.current_high_bid_minor!=null}))});
   }catch{return res.status(500).json({success:false,code:"AUCTION_LIST_FAILED",error:"Could not load auctions."});}
  });
