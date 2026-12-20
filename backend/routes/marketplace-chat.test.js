@@ -37,7 +37,7 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_reports/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_presence/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_attachments/);
-  assert.match(sql,/size_bytes INTEGER NOT NULL CHECK\\(size_bytes BETWEEN 1 AND 4194304\\)/);
+  assert.match(sql,/size_bytes INTEGER NOT NULL CHECK\(size_bytes BETWEEN 1 AND 4194304\)/);
   assert.match(sql,/typing_until TIMESTAMPTZ/);
   assert.match(sql,/status TEXT NOT NULL DEFAULT 'pending'/);
   assert.equal(sql.includes("admin_note TEXT NOT NULL DEFAULT '' CHECK(length(admin_note)<=2000),\n    );"),false);
