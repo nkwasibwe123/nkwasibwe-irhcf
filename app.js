@@ -9577,9 +9577,12 @@ function renderTaskArtifactButtons(task) {
           let page = sourceByName.get("index.html");
           if (!page) throw new Error("index.html is missing.");
           const localAssetName = value => {
-            const path = String(value || "").trim();
-            if (!path || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(path)) return "";
-            return path.split(/[?#]/, 1)[0].split("/").pop().toLowerCase();
+            const assetPath = String(value || "").trim();
+            if (!assetPath || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(assetPath)) return "";
+            const cleanPath = assetPath.split(/[?#]/, 1)[0].replace(/^\.\//, "");
+            const segments = cleanPath.split("/");
+            if (!cleanPath || segments.some(segment => !segment || segment === "." || segment === "..")) return "";
+            return segments.join("/").toLowerCase();
           };
           page = page.replace(/<link\b([^>]*?)href=["']([^"']+)["']([^>]*)>/gi, (tag, before, href, after) => {
             const name = localAssetName(href);
