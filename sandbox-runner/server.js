@@ -43,7 +43,7 @@ function validate(payload) {
     const name = String(file?.name || "");
     const parts = name.split("/");
     const safePath = name.length > 0 && name.length <= 240 &&
-      !name.startsWith("/") && !name.includes("\\\\") && !/^[A-Za-z]:/.test(name) &&
+      !name.startsWith("/") && !name.includes(String.fromCharCode(92)) && !/^[A-Za-z]:/.test(name) &&
       parts.every(part => /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(part) &&
         !part.startsWith(".") && !["node_modules", ".git"].includes(part.toLowerCase()));
     if (!safePath || seen.has(name.toLowerCase())) throw Object.assign(new Error("Unsafe or duplicate relative filename"), { status: 400 });
