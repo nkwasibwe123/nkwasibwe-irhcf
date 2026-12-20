@@ -16,6 +16,12 @@ function createCapabilityLifecycleRuntime({ pool, adapters, maxRepairs } = {}) {
       return runCapabilityLifecycle({ request, adapters: adapters || {}, store, maxRepairs });
     },
     async start(request) {
+      if (request?.sourceProposalId && typeof store.findBySourceProposalId === "function") {
+        const existing = await store.findBySourceProposalId(request.sourceProposalId);
+        if (existing) {
+          return { record: existing, completion: Promise.resolve(existing), reused: true };
+        }
+      }
       let resolveCreated;
       let rejectCreated;
       let created = false;

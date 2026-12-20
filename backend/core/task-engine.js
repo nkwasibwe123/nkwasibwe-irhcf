@@ -21,6 +21,7 @@
 const crypto = require("crypto");
 const express = require("express");
 const { buildTaskArtifacts, requestedArtifacts } = require("./task-artifacts");
+const { buildRequestCapabilityPlan, buildUserRequirementManifest } = require("./request-capability-planner");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
@@ -203,15 +204,32 @@ class TaskEngine {
     metadata = {},
     maxAttempts = this.defaultMaxAttempts
   }) {
-    const cleanTask = safeText(task, 100000);
+    const cleanTask = String(task ?? "");
 
     if (!userId) {
       throw new Error("Authenticated user is required.");
     }
 
-    if (!cleanTask) {
+    if (!cleanTask.trim()) {
       throw new Error("Task text is required.");
     }
+    if (cleanTask.includes("\u0000")) {
+      throw new Error("Task text contains a null byte and cannot be stored safely.");
+    }
+    if (cleanTask.length > 100000) {
+      throw new Error("Task text exceeds the 100000-character storage limit; nothing was truncated.");
+    }
+
+    const requirementManifest = buildUserRequirementManifest(cleanTask);
+    const taskMetadata = safeJson({
+      ...metadata,
+      originalUserRequest: cleanTask,
+      userRequirementManifest: requirementManifest,
+      // The chat endpoint and direct task API share the same planner. A caller
+      // may provide a registry-enriched plan; otherwise never skip preflight.
+      requestCapabilityPlan: metadata?.requestCapabilityPlan ||
+        buildRequestCapabilityPlan({ task: cleanTask })
+    });
 
     const attemptsLimit = Math.min(
       20,
@@ -259,7 +277,7 @@ class TaskEngine {
         normalizePriority(priority),
         attemptsLimit,
         sessionId ? safeText(sessionId, 255) : null,
-        safeJson(metadata)
+        taskMetadata
       ]
     );
 
@@ -889,6 +907,8 @@ class TaskEngine {
           taskId: task.id,
           taskRunId: taskRun.id,
           checkpoint: task.checkpoint || {},
+          metadata: task.metadata || {},
+          capabilityPlan: task.metadata?.requestCapabilityPlan || null,
           signal: controller.signal,
           updateProgress: async (update) =>
             this.updateProgress(task.id, update)
@@ -1583,18 +1603,41 @@ function createTaskRouter({
 
   router.post("/", authenticateToken, async (req, res) => {
     try {
+      const taskText = req.body?.task || req.body?.message;
+      let capabilityRegistry = [];
+      if (engine.pool?.query) {
+        try {
+          const registryResult = await engine.pool.query(
+            "SELECT name, enabled FROM capabilities ORDER BY name ASC"
+          );
+          capabilityRegistry = registryResult.rows || [];
+        } catch (registryError) {
+          // Capability preflight must never prevent a user task from being queued.
+          console.warn("[TASK ENGINE] Capability preflight using built-in contract only:", registryError?.message || registryError);
+        }
+      }
+      const capabilityPlan = buildRequestCapabilityPlan({
+        task: taskText,
+        registry: capabilityRegistry
+      });
+      const suppliedMetadata = req.body?.metadata && typeof req.body.metadata === "object" &&
+        !Array.isArray(req.body.metadata) ? req.body.metadata : {};
       const created = await engine.createTask({
         userId: req.user.id,
-        task: req.body?.task || req.body?.message,
+        task: taskText,
         sessionId: req.body?.sessionId || null,
         priority: req.body?.priority,
-        metadata: req.body?.metadata,
+        metadata: {
+          ...suppliedMetadata,
+          requestCapabilityPlan: capabilityPlan
+        },
         maxAttempts: req.body?.maxAttempts
       });
 
       return res.status(201).json({
         success: true,
-        task: created
+        task: created,
+        capabilityPlan
       });
     } catch (error) {
       return res.status(400).json({

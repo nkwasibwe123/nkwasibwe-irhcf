@@ -1,0 +1,182 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { SelfImprovementBuildWorker, capabilityName, candidateOutcome } = require("./self-improvement-build-worker");
+
+function proposalClient(calls) {
+  return {
+    async query(sql, params = []) {
+      calls.push({ sql, params });
+      if (sql.includes("SELECT id,user_id,target")) {
+        return { rows: [{
+          id: "proposal-1", user_id: 7, target: "task reliability",
+          reason: "Repeated worker crash", changes: [{ action: "add retry" }],
+          evidence: [{ taskId: 42 }]
+        }] };
+      }
+      return { rows: [] };
+    },
+    release() { calls.push({ sql: "RELEASE", params: [] }); }
+  };
+}
+
+test("disabled lifecycle queue does not call the database or model provider", async () => {
+  let connected = false;
+  const worker = new SelfImprovementBuildWorker({
+    pool: { query: async () => ({ rows: [] }), connect: async () => { connected = true; } }
+  });
+  assert.equal((await worker.tick()).skipped, true);
+  assert.equal(connected, false);
+  assert.equal(worker.getRuntimeState().authorized, false);
+});
+
+test("enabled worker starts the real durable capability lifecycle for one proposal", async () => {
+  const calls = [];
+  const client = proposalClient(calls);
+  let lifecycleRequest;
+  let completionResolve;
+  const completion = new Promise(resolve => { completionResolve = resolve; });
+  const runtime = {
+    store: { async get() { return null; } },
+    async start(request) {
+      lifecycleRequest = request;
+      return { record: { id: "lifecycle-99", status: "running" }, completion };
+    }
+  };
+  const pool = {
+    async connect() { return client; },
+    async query(sql, params = []) { calls.push({ sql, params }); return { rows: [] }; }
+  };
+  const worker = new SelfImprovementBuildWorker({
+    pool, lifecycleRuntime: runtime, enabled: true,
+    allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true,
+    sandboxHealthCheck: async () => ({ ready: true })
+  });
+  const result = await worker.tick();
+  assert.deepEqual(result, { started: 1, reconciled: 0, proposalId: "proposal-1", lifecycleId: "lifecycle-99", reused: false });
+  assert.equal(lifecycleRequest.sourceProposalId, "proposal-1");
+  assert.equal(lifecycleRequest.ownerUserId, 7);
+  assert.equal(lifecycleRequest.capability, "improvement_task_reliability");
+  assert.match(lifecycleRequest.goal, /Observed evidence/);
+  assert.ok(calls.some(call => call.sql.includes("build_lifecycle_id=$2")));
+  assert.ok(calls.some(call => call.sql === "COMMIT"));
+  completionResolve({ status: "blocked", artifacts: [{ kind: "unpublished_candidate" }] });
+});
+
+test("missing sandbox runner keeps autonomous candidate generation disabled", async () => {
+  const worker = new SelfImprovementBuildWorker({
+    pool: { query: async () => ({ rows: [] }), connect: async () => ({}) },
+    lifecycleRuntime: { start: async () => ({}) },
+    enabled: true, allowBillableProviderUsage: true,
+    providerConfigured: true, sandboxConfigured: false
+  });
+  assert.match(worker.getRuntimeState().disabledReason, /sandbox runner/);
+  assert.equal((await worker.tick()).skipped, true);
+});
+
+test("active lifecycle records are reconciled after a worker restart", async () => {
+  const calls = [];
+  const pool = {
+    async query(sql, params = []) {
+      calls.push({ sql, params });
+      if (sql.includes("SELECT id,build_lifecycle_id")) return { rows: [{ id: "proposal-2", build_lifecycle_id: "life-2" }] };
+      return { rows: [] };
+    },
+    async connect() { return { query: async () => ({ rows: [] }), release() {} }; }
+  };
+  const runtime = {
+    store: { async get(id) {
+      assert.equal(id, "life-2");
+      return { id, status: "blocked", artifacts: [{ kind: "unpublished_candidate" }], blockers: [{ reason: "Human approval required" }] };
+    } },
+    start: async () => { throw new Error("No new proposal should be started"); }
+  };
+  const worker = new SelfImprovementBuildWorker({
+    pool, lifecycleRuntime: runtime, enabled: true,
+    allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true,
+    sandboxHealthCheck: async () => ({ ready: true })
+  });
+  const result = await worker.tick();
+  assert.equal(result.reconciled, 1);
+  assert.equal(result.started, 0);
+  const update = calls.find(call => call.sql.includes("SET build_status=$2"));
+  assert.equal(update.params[1], "CANDIDATE_READY_FOR_REVIEW");
+});
+
+test("only an unpublished candidate can become ready for human review", () => {
+  assert.equal(candidateOutcome({ status: "blocked", artifacts: [{ kind: "unpublished_candidate" }] }).status, "CANDIDATE_READY_FOR_REVIEW");
+  assert.equal(candidateOutcome({ status: "blocked", artifacts: [] }).status, "BLOCKED");
+  assert.equal(candidateOutcome({ status: "failed", artifacts: [] }).status, "FAILED");
+});
+
+test("capability names are normalized and bounded", () => {
+  assert.match(capabilityName("Video Editing / Kinyarwanda"), /^improvement_[a-z0-9_]+$/);
+  assert.ok(capabilityName("x").length <= 64);
+});
+
+test("unhealthy sandbox prevents all lifecycle model work and proposal claiming", async () => {
+  let databaseTouched = false;
+  let lifecycleStarted = false;
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      async query() { databaseTouched = true; return { rows: [] }; },
+      async connect() { databaseTouched = true; throw new Error("must not connect"); }
+    },
+    lifecycleRuntime: { async start() { lifecycleStarted = true; } },
+    enabled: true, allowBillableProviderUsage: true,
+    providerConfigured: true, sandboxConfigured: true,
+    sandboxHealthCheck: async () => ({ ready: false, reason: "runner unavailable" })
+  });
+  const result = await worker.tick();
+  assert.equal(result.reason, "sandbox_not_ready");
+  assert.equal(databaseTouched, false);
+  assert.equal(lifecycleStarted, false);
+});
+
+test("reused in-progress lifecycle stays RUNNING until durable reconciliation sees a terminal record", async () => {
+  const calls = [];
+  const client = proposalClient(calls);
+  const existing = { id: "life-existing", status: "running" };
+  const pool = {
+    async connect() { return client; },
+    async query(sql, params = []) { calls.push({ sql, params }); return { rows: [] }; }
+  };
+  const worker = new SelfImprovementBuildWorker({
+    pool,
+    lifecycleRuntime: {
+      store: { async get() { return existing; } },
+      async start() { return { record: existing, completion: Promise.resolve(existing), reused: true }; }
+    },
+    enabled: true, allowBillableProviderUsage: true,
+    providerConfigured: true, sandboxConfigured: true,
+    sandboxHealthCheck: async () => ({ ready: true })
+  });
+  const result = await worker.tick();
+  await Promise.resolve();
+  assert.equal(result.reused, true);
+  assert.equal(calls.some(call => call.sql.includes("SET build_status=$2")), false);
+  assert.ok(calls.some(call => call.sql.includes("SET build_status='RUNNING'")));
+});
+
+test("configured local model permits candidate builds without billable-provider approval", async () => {
+  const calls = [];
+  const client = proposalClient(calls);
+  let lifecycleStarted = false;
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      async connect() { return client; },
+      async query(sql, params = []) { calls.push({ sql, params }); return { rows: [] }; }
+    },
+    lifecycleRuntime: {
+      store: { async get() { return null; } },
+      async start() { lifecycleStarted = true; return { record: { id: "local-life", status: "running" }, completion: new Promise(() => {}) }; }
+    },
+    enabled: true, providerConfigured: true, localProviderConfigured: true,
+    allowBillableProviderUsage: false, sandboxConfigured: true,
+    sandboxHealthCheck: async () => ({ ready: true })
+  });
+  assert.equal(worker.getRuntimeState().authorized, true);
+  const result = await worker.tick();
+  assert.equal(result.started, 1);
+  assert.equal(lifecycleStarted, true);
+});

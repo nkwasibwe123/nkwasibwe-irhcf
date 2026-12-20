@@ -1,8 +1,10 @@
 "use strict";
 const express = require("express");
 const { buildImprovementProposal, evaluatePromotion, buildFailureImprovementProposal } = require("../core/self-improvement");
+const { listCapabilities } = require("../core/capability-engine");
+const { buildCapabilityAudit } = require("../core/capability-audit");
 
-function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, selfImprovementWorker } = {}) {
+function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, selfImprovementWorker, selfImprovementBuildWorker } = {}) {
   if (!pool?.query || typeof authenticateToken !== "function" || !taskEngine?.getRuntimeState) throw new Error("Self-improvement routes require pool, authentication and task engine.");
   const router = express.Router();
 
@@ -20,6 +22,7 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
           enabled:true,mode:"guarded_failure_analysis_and_proposals",
           automaticFailureScanning:Boolean(selfImprovementWorker?.running),automaticProductionCodeChanges:false,
           automaticProductionDeployment:false,requiresReviewedPatchAndPassingCI:true,worker:selfImprovementWorker?.getRuntimeState?.() || {running:false},
+          candidateBuild:selfImprovementBuildWorker?.getRuntimeState?.() || {running:false,enabled:false,authorized:false},
           proposalCounts:Object.fromEntries(proposals.rows.map(r=>[r.status,r.count]))
         }
       });
@@ -32,11 +35,34 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
   router.get("/proposals", authenticateToken, async (req,res) => {
     try {
       const limit=Math.min(100,Math.max(1,Math.trunc(Number(req.query.limit)||30)));
-      const r=await pool.query("SELECT id,fingerprint,target,reason,changes,evidence,status,baseline,candidate,evaluation,created_at,updated_at FROM self_improvement_proposals WHERE user_id=$1 ORDER BY updated_at DESC LIMIT $2",[req.user.id,limit]);
+      const r=await pool.query("SELECT id,fingerprint,target,reason,changes,evidence,status,baseline,candidate,evaluation,build_status,build_task_id,build_lifecycle_id,build_requested_at,build_error,created_at,updated_at FROM self_improvement_proposals WHERE user_id=$1 ORDER BY updated_at DESC LIMIT $2",[req.user.id,limit]);
       return res.json({success:true,proposals:r.rows});
     } catch(error) {
       console.error("[SELF_IMPROVEMENT] List failed:",String(error?.message||error).slice(0,300));
       return res.status(500).json({success:false,code:"SELF_IMPROVEMENT_LIST_FAILED",error:"Could not load improvement proposals."});
+    }
+  });
+
+  router.get("/proposals/:id/build", authenticateToken, async (req,res) => {
+    const id=String(req.params.id||"").slice(0,120);
+    try {
+      const found=await pool.query(
+        "SELECT id,build_status,build_lifecycle_id,build_requested_at,build_error FROM self_improvement_proposals WHERE id=$1 AND user_id=$2 LIMIT 1",
+        [id,req.user.id]
+      );
+      if(!found.rows.length) return res.status(404).json({success:false,code:"IMPROVEMENT_PROPOSAL_NOT_FOUND",error:"Improvement proposal not found."});
+      const build=found.rows[0];
+      if(!build.build_lifecycle_id) return res.json({success:true,build,lifecycle:null});
+      const store=selfImprovementBuildWorker?.lifecycleRuntime?.store;
+      if(typeof store?.get!=="function") return res.status(503).json({success:false,code:"LIFECYCLE_STORE_UNAVAILABLE",error:"Candidate lifecycle details are temporarily unavailable."});
+      const lifecycle=await store.get(build.build_lifecycle_id);
+      if(!lifecycle || Number(lifecycle.ownerUserId)!==Number(req.user.id)) {
+        return res.status(404).json({success:false,code:"CANDIDATE_LIFECYCLE_NOT_FOUND",error:"Candidate lifecycle record not found."});
+      }
+      return res.json({success:true,build,lifecycle});
+    } catch(error) {
+      console.error("[SELF_IMPROVEMENT] Candidate build read failed:",String(error?.message||error).slice(0,300));
+      return res.status(500).json({success:false,code:"CANDIDATE_BUILD_READ_FAILED",error:"Could not load candidate build details."});
     }
   });
 
@@ -84,6 +110,31 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
     } catch(error) {
       console.error("[SELF_IMPROVEMENT] Evaluate failed:",String(error?.message||error).slice(0,300));
       return res.status(500).json({success:false,code:"SELF_IMPROVEMENT_EVALUATION_FAILED",error:"Could not evaluate the improvement proposal."});
+    }
+  });
+
+  router.get("/capability-gaps", authenticateToken, async (req,res) => {
+    try {
+      const registered = await pool.query(
+        "SELECT name,enabled,version,category FROM capabilities ORDER BY name ASC"
+      );
+      const audit = buildCapabilityAudit({
+        desired: listCapabilities().map(capability => ({
+          ...capability,
+          userValue: capability.category === "core" ? 5 : 3,
+          frequency: capability.category === "core" ? 5 : 3,
+          confidence: 0.8
+        })),
+        registry: registered.rows
+      });
+      return res.json({ success:true, audit });
+    } catch(error) {
+      console.error("[SELF_IMPROVEMENT] Capability audit failed:",String(error?.message||error).slice(0,300));
+      return res.status(500).json({
+        success:false,
+        code:"CAPABILITY_AUDIT_FAILED",
+        error:"Could not compare the built-in capability contract with the persisted registry."
+      });
     }
   });
   return router;

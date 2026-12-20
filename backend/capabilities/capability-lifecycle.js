@@ -61,8 +61,8 @@ function validateRequest(request) {
       ? request.constraints.slice(0, 30).map(v => clean(v, 500)).filter(Boolean)
       : [],
     explicitDeploymentAuthorization: request?.explicitDeploymentAuthorization === true,
-    ownerUserId: Number.isSafeInteger(Number(request?.ownerUserId)) && Number(request?.ownerUserId) > 0 ? Number(request.ownerUserId) : null,
-    metadata: request?.metadata && typeof request.metadata === "object" ? request.metadata : {}
+    ownerUserId: Number.isSafeInteger(Number(request?.ownerUserId)) && Number(request.ownerUserId) > 0 ? Number(request.ownerUserId) : null,
+    sourceProposalId: clean(request?.sourceProposalId, 120)
   };
 }
 
@@ -86,6 +86,7 @@ async function runCapabilityLifecycle({
     goal: normalized.goal,
     reason: normalized.reason,
     ownerUserId: normalized.ownerUserId,
+    sourceProposalId: normalized.sourceProposalId || null,
     status: "running",
     stage: "research",
     createdAt: clock(),

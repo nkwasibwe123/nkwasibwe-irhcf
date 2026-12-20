@@ -48,3 +48,35 @@ test("index capacity is enforced without blocking replacement of existing ids", 
   );
   assert.equal(engine.searchLocal("updated")[0].title, "Updated");
 });
+
+test("federated providers run concurrently and one slow provider cannot stall the search", async () => {
+  let started = 0;
+  const providers = ["fast-a", "fast-b", "slow"].map(name => ({
+    name,
+    search: async () => {
+      started += 1;
+      if (name === "slow") return new Promise(resolve => setTimeout(() => resolve({ results: [{ title: "Late", url: "https://late.example" }] }), 100));
+      return { results: [{ title: name, url: "https://" + name + ".example" }] };
+    }
+  }));
+  const engine = new IRHCFSearchEngine({ providers, providerTimeoutMs: 20 });
+  const result = await engine.search("parallel");
+  assert.equal(started, 3);
+  assert.equal(result.successfulProviderCount, 2);
+  assert.equal(result.providerErrors.length, 1);
+  assert.equal(result.providerErrors[0].code, "SEARCH_PROVIDER_TIMEOUT");
+  assert.equal(result.results.length, 2);
+});
+
+test("provider errors are isolated while local search remains available", async () => {
+  const engine = new IRHCFSearchEngine({
+    providers: [{ name: "broken", search: async () => { throw new Error("secret upstream detail"); } }]
+  });
+  engine.indexDocument({ id: "local", title: "Kigali local knowledge", text: "Rwanda reference record" });
+  const result = await engine.search("Kigali");
+  assert.equal(result.results[0].source, "irhcf_local_index");
+  assert.equal(result.localIndexSearched, true);
+  assert.equal(result.webSearchPerformed, false);
+  assert.equal(result.providerErrors[0].code, "SEARCH_PROVIDER_FAILED");
+  assert.equal(JSON.stringify(result).includes("secret upstream detail"), false);
+});

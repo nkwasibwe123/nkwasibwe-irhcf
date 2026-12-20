@@ -53,6 +53,13 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
+const { verifyRequirementCoverage } = require("./core/requirement-completion-verifier");
+const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
+const { createCapabilityLifecycleRuntime } = require("./capabilities/capability-lifecycle-runtime");
+const { createCapabilityLifecycleAdapters } = require("./capabilities/lifecycle-ai-adapters");
+const { runIsolatedCommand, getRunnerConfig, checkSandboxRunner } = require("./capabilities/sandbox-runner");
+const { createLocalModelGenerator } = require("./core/local-llm-provider");
+const { WorkerSupervisor } = require("./core/worker-supervisor");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
 
@@ -30793,6 +30800,40 @@ app.get(
           };
         })(),
 
+        // Safe operational visibility for the guarded candidate lifecycle.
+        // Never expose model endpoint URLs, tokens, or raw provider errors.
+        candidateBuild: (() => {
+          const state = selfImprovementBuildWorker.getRuntimeState();
+          return {
+            running: Boolean(state.running),
+            enabled: Boolean(state.enabled),
+            authorized: Boolean(state.authorized),
+            disabledReason: state.disabledReason,
+            providerConfigured: Boolean(state.providerConfigured),
+            localProviderConfigured: Boolean(state.localProviderConfigured),
+            sandboxConfigured: Boolean(state.sandboxConfigured),
+            active: Boolean(state.active),
+            lastRunAt: state.lastRunAt,
+            lastResult: state.lastResult,
+            hasError: Boolean(state.lastError)
+          };
+        })(),
+
+        workerSupervisor: (() => {
+          const state = workerSupervisor.getRuntimeState();
+          return {
+            running: Boolean(state.running),
+            lastCheckAt: state.lastCheckAt,
+            workers: state.workers.map(worker => ({
+              name: worker.name,
+              running: Boolean(worker.workerState?.running),
+              failures: worker.failures,
+              restarts: worker.restarts,
+              hasError: Boolean(worker.lastError)
+            }))
+          };
+        })(),
+
         runtime: {
 
           uptimeSeconds:
@@ -32282,6 +32323,8 @@ const persistentTaskEngine =
         taskId,
         taskRunId,
         checkpoint,
+        metadata,
+        capabilityPlan,
         updateProgress
       }) => {
 
@@ -32383,6 +32426,50 @@ const persistentTaskEngine =
             ].join("\n")
           : "";
 
+        const requirementManifest = metadata?.userRequirementManifest || null;
+        const requirementInstruction = requirementManifest?.requirements?.length
+          ? [
+              "",
+              "NON-OMISSION REQUIREMENT CONTRACT:",
+              "The exact original user message is preserved in durable task metadata. Treat every checklist entry below as mandatory unless it is unsafe, impossible, or requires authorization.",
+              "Do not summarize away, silently skip, or replace any requested detail. Work through the complete list; include essential supporting work needed to make the requested result usable.",
+              "For each requirement, record IMPLEMENTED with concrete evidence, or BLOCKED with a specific reason and the smallest next action. Never mark a requirement complete merely because you mentioned it.",
+              "Return a top-level JSON field named requirementCoverage: an array with exactly one object per requirement, each containing id, status (IMPLEMENTED or BLOCKED), and evidence (a concrete test, file, API result, or other verifiable artifact).",
+              "Requirement checklist:",
+              ...requirementManifest.requirements.map(item => `[${item.id}] PENDING — ${item.sourceSegment}`),
+              "The exact user message is retained separately; this checklist is a navigational aid, not a substitute for it.",
+              "Final response must state implemented, blocked, and unverified requirements separately."
+            ].join("\n")
+          : "";
+        const missingCapabilities = Array.isArray(capabilityPlan?.missingCapabilities)
+          ? capabilityPlan.missingCapabilities
+          : [];
+        const capabilityExpansionInstruction = missingCapabilities.length
+          ? [
+              "",
+              "IRHCF AUTOMATIC CAPABILITY EXPANSION REQUEST:",
+              "The fast preflight detected requested specialized modules not present in the current capability catalog: " + missingCapabilities.join(", ") + ".",
+              "Do not stop at describing the missing feature. Build the smallest complete, reusable implementation candidate needed to fulfill the user's request as source files in the task output. Use an approved sandbox runner if one is configured; if not, do not execute generated code and mark the candidate as not sandbox-verified.",
+              "First inspect the existing project structure and reuse working modules; do not duplicate existing functionality.",
+              "Create real source files and focused automated tests for the missing module. Include input validation, failure handling, accessibility/localization where relevant, and documented setup.",
+              "Run the available tests and report exact results. Repair failures before presenting the candidate.",
+              "Do not edit production files, register or enable the module, deploy, publish, spend money, or use credentials without the required explicit authorization.",
+              "Return the candidate files and a concise integration plan. Clearly distinguish BUILT_AND_TESTED, BUILT_NOT_TESTED, and NOT_BUILT; never claim a module is installed or production-ready unless verified."
+            ].join("\n")
+          : "";
+        if (missingCapabilities.length) {
+          await updateProgress({
+            progress: 52,
+            message: "IRHCF detected missing specialized modules and is preparing an implementation candidate.",
+            checkpoint: {
+              phase: "CAPABILITY_EXPANSION",
+              missingCapabilities,
+              strategy: capabilityPlan?.executionStrategy || "BUILD_MISSING_MODULE_IN_ISOLATED_WORKSPACE",
+              productionMutation: false
+            }
+          });
+        }
+
         const masterTask =
           (specialistBriefs
             ? [
@@ -32394,7 +32481,7 @@ const persistentTaskEngine =
                 "MASTER AGENT INSTRUCTION:",
                 "Use the specialist briefs as internal working evidence. Resolve conflicts, verify important claims, and produce the final task result. Do not claim that specialist recommendations are external actions already performed."
               ].join("\n")
-            : executionTask) + artifactInstruction;
+            : executionTask) + requirementInstruction + capabilityExpansionInstruction + artifactInstruction;
 
         let result;
         let providerExecutionFailure = null;
@@ -32497,22 +32584,69 @@ const persistentTaskEngine =
 
     verifier:
       async ({
+        task,
         result
       }) => {
 
         const usable = isUsableTaskResult(result);
+        const manifest = task?.metadata?.userRequirementManifest || null;
+        const coverage = verifyRequirementCoverage(manifest, result);
 
         return {
-          verified: usable,
-          reason: usable
-            ? "Agent returned non-empty output and passed its response-quality verification."
-            : "Agent output is empty, explicitly failed, or failed response-quality verification."
+          verified: usable && coverage.verified,
+          reason: !usable
+            ? "Agent output is empty, explicitly failed, or failed response-quality verification."
+            : coverage.reason,
+          requirementCoverage: coverage
         };
 
       }
   });
 
 const selfImprovementWorker = new SelfImprovementWorker({ pool });
+const autonomousBuildEnabled =
+  String(process.env.IRHCF_AUTONOMOUS_BUILD_ENABLED || "").toLowerCase() === "true";
+const autonomousBuildUsageApproved =
+  String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE || "").toLowerCase() === "true";
+let localModelGenerator = null;
+try {
+  localModelGenerator = createLocalModelGenerator();
+} catch (error) {
+  console.warn("[SELF_IMPROVEMENT_BUILD] Local model configuration is invalid:", String(error?.message || error).slice(0, 300));
+}
+const localModelConfigured = localModelGenerator?.configured === true;
+const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
+  search: searchIRHCF,
+  generateText: (messages, options = {}) => localModelConfigured
+    ? localModelGenerator.generateText(messages, options)
+    : callOpenAIWithTimeout(messages, {
+        temperature: typeof options.temperature === "number" ? options.temperature : 0.1,
+        maxTokens: options.maxTokens || 3500
+      }),
+  runner: runIsolatedCommand
+});
+const selfImprovementLifecycleRuntime = createCapabilityLifecycleRuntime({
+  pool,
+  adapters: selfImprovementLifecycleAdapters
+});
+let autonomousSandboxConfigured = false;
+try {
+  autonomousSandboxConfigured = getRunnerConfig().configured;
+} catch (error) {
+  console.warn("[SELF_IMPROVEMENT_BUILD] Sandbox runner configuration is invalid:", String(error?.message || error).slice(0, 300));
+}
+const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
+  pool,
+  lifecycleRuntime: selfImprovementLifecycleRuntime,
+  enabled: autonomousBuildEnabled,
+  allowBillableProviderUsage: autonomousBuildUsageApproved,
+  providerConfigured: Boolean(localModelConfigured || OPENAI_API_KEY),
+  localProviderConfigured: localModelConfigured,
+  sandboxConfigured: autonomousSandboxConfigured,
+  sandboxHealthCheck: () => checkSandboxRunner(),
+  pollIntervalMs: Number(process.env.IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS) || 60000,
+  logger: console
+});
 const capabilityDiscoveryEnabled =
   String(process.env.IRHCF_CAPABILITY_DISCOVERY_ENABLED || "").toLowerCase() === "true" &&
   Boolean(String(process.env.SEARXNG_BASE_URL || "").trim());
@@ -32563,6 +32697,18 @@ const scheduleWorker =
     taskEngine: persistentTaskEngine
   });
 
+const workerSupervisor = new WorkerSupervisor({
+  workers: [
+    { name: "task-engine", instance: persistentTaskEngine },
+    { name: "schedule", instance: scheduleWorker },
+    { name: "self-improvement", instance: selfImprovementWorker },
+    { name: "self-improvement-build", instance: selfImprovementBuildWorker },
+    ...(capabilityDiscoveryWorker ? [{ name: "capability-discovery", instance: capabilityDiscoveryWorker }] : [])
+  ],
+  pollIntervalMs: Number(process.env.IRHCF_WORKER_SUPERVISOR_INTERVAL_MS) || 15000,
+  logger: console
+});
+
 app.use(
   "/api/social",
   createSocialRouter({ pool, authenticateToken })
@@ -32570,7 +32716,7 @@ app.use(
 
 app.use(
   "/api/self-improvement",
-  createSelfImprovementRouter({ pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker })
+  createSelfImprovementRouter({ pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker, selfImprovementBuildWorker })
 );
 
 app.use(
@@ -32869,6 +33015,10 @@ async function startServer() {
       console.log(
         "[SCHEDULE ENGINE] Recurring automation worker is online."
       );
+
+      // Recover stopped in-process workers with bounded exponential backoff.
+      workerSupervisor.start({ startImmediately: true });
+      console.log("[WORKER SUPERVISOR] Background worker supervision is online.");
 
     } else {
 

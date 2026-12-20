@@ -14,6 +14,8 @@ const MAX_BODY = 52 * 1024 * 1024;
 const MAX_FILES = 100;
 const MAX_FILE_BYTES = 500000;
 const MAX_TIMEOUT_MS = 120000;
+const MAX_CONCURRENT_RUNS = Math.max(1, Math.min(8, Number(process.env.IRHCF_SANDBOX_MAX_CONCURRENT_RUNS) || 2));
+let activeRuns = 0;
 const ALLOWED = new Set(["node --test", "npm test", "npm run build", "python -m pytest", "python -m unittest"]);
 
 function send(res, status, data) {
@@ -42,7 +44,8 @@ function validate(payload) {
   for (const file of payload.files) {
     const name = String(file?.name || "");
     if (!/^[A-Za-z0-9._-]+$/.test(name) || name === "." || name === ".." || name.startsWith("." ) || seen.has(name)) throw Object.assign(new Error("Unsafe or duplicate filename"), { status: 400 });
-    if (Buffer.byteLength(String(file.content ?? ""), "utf8") > MAX_FILE_BYTES) throw Object.assign(new Error("File too large"), { status: 413 });
+    if (typeof file.content !== "string") throw Object.assign(new Error("File content must be a string"), { status: 400 });
+    if (Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES) throw Object.assign(new Error("File too large"), { status: 413 });
     seen.add(name);
   }
   const timeoutMs = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(payload.timeoutMs) || 30000));
@@ -54,15 +57,21 @@ async function runDocker(payload) {
   let timer; let timedOut = false; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
-      await fs.writeFile(path.join(dir, file.name), String(file.content ?? ""), { encoding: "utf8", mode: 0o444, flag: "wx" });
+      const filePath = path.join(dir, file.name);
+      await fs.writeFile(filePath, file.content, { encoding: "utf8", mode: 0o644, flag: "wx" });
+      await fs.chown(filePath, 65532, 65532);
     }
-    await fs.chmod(dir, 0o555);
+    // This directory is a unique disposable workspace, not a host project path.
+    // Match the unprivileged container UID so builds can write without making
+    // the host-temp directory world-writable.
+    await fs.chown(dir, 65532, 65532);
+    await fs.chmod(dir, 0o755);
     const args = [
       "run", "--rm", "--label", "irhcf.runner=true", "--label", "irhcf.run=" + runnerId,
       "--network=none", "--memory=256m", "--memory-swap=256m", "--cpus=1",
       "--pids-limit=64", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
       "--user=65532:65532", "--init", "--tmpfs=/tmp:rw,noexec,nosuid,size=16m",
-      "--mount", "type=bind,src=" + dir + ",dst=/workspace,readonly",
+      "--mount", "type=bind,src=" + dir + ",dst=/workspace",
       "--workdir=/workspace", IMAGE, "sh", "-lc", payload.command
     ];
     const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH || "/usr/bin:/bin" } });
@@ -96,14 +105,21 @@ const server = http.createServer(async (req, res) => {
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
   if (!TOKEN) return send(res, 503, { error: "runner_token_not_configured" });
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
+  if (activeRuns >= MAX_CONCURRENT_RUNS) return send(res, 429, { error: "runner_at_capacity", retryAfterSeconds: 5 });
+  activeRuns += 1;
   try {
     const payload = validate(await readBody(req));
     const result = await runDocker(payload);
     return send(res, 200, result);
   } catch (error) {
     return send(res, error.status || 500, { protocolVersion: 1, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null });
+  } finally {
+    activeRuns = Math.max(0, activeRuns - 1);
   }
 });
+server.requestTimeout = 30000;
+server.headersTimeout = 15000;
+server.keepAliveTimeout = 5000;
 if (!TOKEN && process.env.NODE_ENV === "production") console.error("FATAL: IRHCF_SANDBOX_RUNNER_TOKEN is required in production.");
 server.listen(PORT, "0.0.0.0", () => console.log("IRHCF sandbox runner listening on " + PORT));
 process.on("SIGTERM", () => server.close(() => process.exit(0)));

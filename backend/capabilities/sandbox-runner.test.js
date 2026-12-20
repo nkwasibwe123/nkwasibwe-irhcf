@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   getRunnerConfig,
+  checkSandboxRunner,
   runIsolatedCommand,
   ALLOWED_COMMANDS,
   MAX_TIMEOUT_MS
@@ -84,4 +85,31 @@ test("runner rejects malformed responses and oversized output", async () => {
     }),
     error => error.code === "SANDBOX_RUNNER_RESPONSE_TOO_LARGE"
   );
+});
+
+test("sandbox health probe validates the dedicated runner identity", async () => {
+  const result = await checkSandboxRunner({
+    env: configuredEnv,
+    fetchImpl: async (url, options) => {
+      assert.equal(url, "https://sandbox.example.test/health");
+      assert.equal(options.method, "GET");
+      assert.equal(options.redirect, "error");
+      return { ok: true, status: 200, json: async () => ({ ok: true, runner: "irhcf-sandbox-runner" }) };
+    }
+  });
+  assert.deepEqual(result, { configured: true, ready: true, reason: null });
+});
+
+test("sandbox health probe fails closed on wrong identity or unreachable runner", async () => {
+  const wrong = await checkSandboxRunner({
+    env: configuredEnv,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, runner: "other" }) })
+  });
+  assert.equal(wrong.ready, false);
+  const unreachable = await checkSandboxRunner({
+    env: configuredEnv,
+    fetchImpl: async () => { throw new Error("connection refused"); }
+  });
+  assert.equal(unreachable.ready, false);
+  assert.match(unreachable.reason, /connection refused/);
 });
