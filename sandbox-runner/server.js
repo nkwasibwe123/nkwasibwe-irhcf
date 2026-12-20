@@ -110,15 +110,21 @@ async function runDocker(payload) {
   let timer; let timedOut = false; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
-      await fs.writeFile(path.join(dir, file.name), String(file.content ?? ""), { encoding: "utf8", mode: 0o444, flag: "wx" });
+      const filePath = path.join(dir, file.name);
+      await fs.writeFile(filePath, file.content, { encoding: "utf8", mode: 0o644, flag: "wx" });
+      await fs.chown(filePath, 65532, 65532);
     }
-    await fs.chmod(dir, 0o555);
+    // The isolated container runs as UID 65532. Make only this unique,
+    // disposable host directory writable by that UID; never expose a
+    // repository path or a shared host directory to the job.
+    await fs.chown(dir, 65532, 65532);
+    await fs.chmod(dir, 0o755);
     const args = [
       "run", "--rm", "--label", "irhcf.runner=true", "--label", "irhcf.run=" + runnerId,
       "--network=none", "--memory=256m", "--memory-swap=256m", "--cpus=1",
       "--pids-limit=64", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
       "--user=65532:65532", "--init", "--tmpfs=/tmp:rw,noexec,nosuid,size=16m",
-      "--mount", "type=bind,src=" + dir + ",dst=/workspace,readonly",
+      "--mount", "type=bind,src=" + dir + ",dst=/workspace",
       "--workdir=/workspace", IMAGE, "sh", "-lc", payload.command
     ];
     const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH || "/usr/bin:/bin" } });
