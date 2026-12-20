@@ -24,6 +24,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run pricing tests
+      - name: Install backend dependencies without setup downloads
         working-directory: backend
-        run: npm run test:service-pricing
+        run: npm ci --ignore-scripts
+      - name: Run billing and checkout safety tests
+        working-directory: backend
+        run: npm run test:billing-safety
