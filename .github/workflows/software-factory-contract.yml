@@ -13,8 +13,11 @@ on:
     branches:
       - "feat/software-factory-deep-project-contract"
     paths:
+      - "backend/core/task-engine.js"
       - "backend/core/software-factory-contract.js"
       - "backend/core/software-factory-contract.test.js"
+      - "backend/core/software-factory-capabilities.js"
+      - "backend/core/software-factory-capabilities.test.js"
       - ".github/workflows/software-factory-contract.yml"
 
 permissions:
