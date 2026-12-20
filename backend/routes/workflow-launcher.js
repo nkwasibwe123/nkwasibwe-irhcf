@@ -107,7 +107,7 @@ function createWorkflowLauncherRouter({
         },
         body: JSON.stringify({
           flow: flowSlug,
-          input,
+          input: { request: input },
           idempotencyKey: `irhcf:${userId}:${clean.requestId}`.slice(0, 255)
         }),
         signal: AbortSignal.timeout(10000),
