@@ -41,6 +41,7 @@
         <aside class="market-chat-sidebar"><div class="market-chat-sidebar-head"><strong>Chats</strong><button id="refreshChats" type="button">Refresh</button></div><div id="chatConversationList" class="market-chat-conversations"><p class="muted">Sign in to view your chats.</p></div></aside>
         <section class="market-chat-window" aria-label="Marketplace conversation">
           <header id="chatHeader" class="market-chat-header"><strong>Select a conversation</strong><small>Buyer and seller support</small></header>
+          <button id="loadOlderMessages" class="market-chat-load-older" type="button" hidden>Load older messages</button>
           <div id="chatMessages" class="market-chat-messages" aria-live="polite"><p class="muted">Your messages will appear here.</p></div>
           <form id="chatSendForm" class="market-chat-compose"><textarea id="chatMessageInput" maxlength="4000" rows="2" placeholder="Write a message…" required disabled></textarea><button id="chatSendButton" class="primary-button" type="submit" disabled>Send</button></form>
           <p id="chatStatus" class="muted" role="status"></p>
