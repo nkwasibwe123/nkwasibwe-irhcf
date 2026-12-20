@@ -2832,3 +2832,118 @@ body { background: #fff; color: var(--text); }
 [hidden] {
   display: none !important;
 }
+
+
+/* Paid usage battery: shown only when the authenticated billing API returns
+   a verified active allowance. No local/demo balance is ever displayed. */
+.usage-battery {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(17, 24, 43, .92);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+.usage-battery[hidden] { display: none !important; }
+.usage-battery-shell {
+  position: relative;
+  display: inline-block;
+  width: 27px;
+  height: 13px;
+  padding: 2px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+}
+.usage-battery-shell::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  top: 3px;
+  width: 2px;
+  height: 5px;
+  border-radius: 0 2px 2px 0;
+  background: currentColor;
+}
+.usage-battery-fill {
+  display: block;
+  width: 0%;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--success);
+  transition: width .35s ease, background-color .35s ease;
+}
+.usage-battery.is-low { color: var(--danger); border-color: rgba(240,93,94,.5); }
+.usage-battery.is-low .usage-battery-fill { background: var(--danger); }
+.usage-battery.is-medium .usage-battery-fill { background: var(--warning); }
+@media (max-width: 520px) {
+  .usage-battery { min-height: 30px; padding: 4px 7px; gap: 5px; }
+  .usage-battery-label { font-size: 11px; }
+}
+
+
+.usage-battery-recharge {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 7px 11px;
+  background: var(--surface, #172033);
+  color: var(--text, #fff);
+  font-size: 12px;
+  font-weight: 700;
+}
+.usage-battery-recharge[hidden] { display: none !important; }
+.usage-paywall[hidden] { display: none !important; }
+.usage-paywall {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(0,0,0,.72);
+}
+.usage-paywall-panel {
+  position: relative;
+  width: min(100%, 460px);
+  max-height: min(80vh, 720px);
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--background, #101827);
+  color: var(--text, #fff);
+  box-shadow: 0 20px 60px rgba(0,0,0,.35);
+}
+.usage-paywall-panel h2 { margin: 4px 36px 10px 0; font-size: 20px; }
+.usage-paywall-panel p { color: var(--text-secondary, #aab4c5); line-height: 1.5; }
+.usage-paywall-close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 26px;
+}
+.usage-packages { display: grid; gap: 10px; margin-top: 18px; }
+.usage-package-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface, #172033);
+  color: inherit;
+  text-align: left;
+}
+.usage-package-option:disabled { opacity: .6; }
+.usage-package-option strong { display: block; }
+.usage-package-option small { display: block; margin-top: 4px; color: var(--text-secondary, #aab4c5); }
+.usage-paywall-message { min-height: 1.4em; }

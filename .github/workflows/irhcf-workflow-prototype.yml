@@ -10,16 +10,37 @@ on:
       - "backend/routes/workflow-bridge.js"
       - "backend/routes/workflow-bridge.test.js"
       - "backend/server.js"
+      - "backend/core/developer-revenue-wallet.js"
+      - "backend/core/developer-revenue-wallet.test.js"
+      - "backend/core/customer-usage-wallet.js"
+      - "backend/core/customer-usage-wallet.test.js"
+      - "backend/routes/billing-routes.js"
+      - "backend/routes/billing-routes.test.js"
+      - "docs/DEVELOPER_WALLET_REVENUE_SPLIT.md"
+      - "index.html"
+      - "style.css"
+      - "usage-battery.js"
+      - "usage-battery.test.js"
       - ".github/workflows/irhcf-workflow-prototype.yml"
   push:
     branches:
       - feat/irhcf-render-workflow-prototype
+      - feat/irhcf-developer-wallet-revenue-split
     paths:
       - "workflows/project-execution/**"
       - "backend/core/task-engine.js"
       - "backend/routes/workflow-bridge.js"
       - "backend/routes/workflow-bridge.test.js"
       - "backend/server.js"
+      - "backend/core/developer-revenue-wallet.js"
+      - "backend/core/developer-revenue-wallet.test.js"
+      - "backend/core/customer-usage-wallet.js"
+      - "backend/core/customer-usage-wallet.test.js"
+      - "backend/routes/billing-routes.js"
+      - "backend/routes/billing-routes.test.js"
+      - "index.html"
+      - "style.css"
+      - "usage-battery.js"
       - ".github/workflows/irhcf-workflow-prototype.yml"
 
 concurrency:
@@ -60,5 +81,11 @@ jobs:
           node --check backend/core/task-engine.js
           node --check backend/routes/workflow-bridge.js
           node --check backend/server.js
-      - name: Run workflow bridge tests
-        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js
+          node --check backend/core/customer-usage-wallet.js
+          node --check backend/core/customer-usage-wallet.test.js
+          node --check backend/routes/billing-routes.js
+          node --check backend/routes/billing-routes.test.js
+          node --check usage-battery.js
+          node --check usage-battery.test.js
+      - name: Run workflow bridge and developer wallet tests
+        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/core/developer-revenue-wallet.test.js backend/core/customer-usage-wallet.test.js backend/routes/billing-routes.test.js usage-battery.test.js
