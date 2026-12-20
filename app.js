@@ -9570,7 +9570,7 @@ function renderTaskArtifactButtons(task) {
           // Render generated HTML in an opaque-origin sandbox and deny network,
           // forms, plugins, remote assets and navigation-based data exfiltration.
           const previewCsp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src \'none\'; object-src \'none\'; frame-src \'none\'; form-action \'none\'; base-uri \'none\'">';
-          if (/<head\\b[^>]*>/i.test(page)) page = page.replace(/<head\\b[^>]*>/i, head => head + previewCsp);
+          if (/<head\b[^>]*>/i.test(page)) page = page.replace(/<head\b[^>]*>/i, head => head + previewCsp);
           else page = previewCsp + page;
 
           let dialog = document.getElementById("irhcfArtifactPreviewDialog");
