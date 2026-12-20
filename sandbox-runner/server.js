@@ -91,9 +91,13 @@ async function runProbe(command, args, timeoutMs = 2500) {
 async function checkDockerRuntime({
   token = TOKEN,
   image = IMAGE,
-  runCommand = runProbe
+  runCommand = runProbe,
+  hostUid = typeof process.getuid === "function" ? process.getuid() : null
 } = {}) {
   if (!token) return { ready: false, reason: "runner_token_not_configured" };
+  if (!Number.isInteger(hostUid) || hostUid <= 0) {
+    return { ready: false, reason: "runner_host_user_must_be_unprivileged" };
+  }
   if (
     !image ||
     !/^[A-Za-z0-9._/:@-]+$/.test(image) ||
@@ -113,25 +117,26 @@ async function checkDockerRuntime({
 }
 
 async function runDocker(payload) {
+  const hostUid = typeof process.getuid === "function" ? process.getuid() : null;
+  const hostGid = typeof process.getgid === "function" ? process.getgid() : null;
+  if (!Number.isInteger(hostUid) || hostUid <= 0 || !Number.isInteger(hostGid) || hostGid <= 0) {
+    throw new Error("sandbox_runner_requires_an_unprivileged_host_user");
+  }
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-run-"));
   const runnerId = crypto.randomUUID();
   let timer; let timedOut = false; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
       const filePath = path.join(dir, file.name);
-      await fs.writeFile(filePath, file.content, { encoding: "utf8", mode: 0o644, flag: "wx" });
-      await fs.chown(filePath, 65532, 65532);
+      // The container uses the same non-root UID/GID as this process. The
+      // owner-only disposable directory stays private; no privileged chown is needed.
+      await fs.writeFile(filePath, file.content, { encoding: "utf8", mode: 0o600, flag: "wx" });
     }
-    // The isolated container runs as UID 65532. Make only this unique,
-    // disposable host directory writable by that UID; never expose a
-    // repository path or a shared host directory to the job.
-    await fs.chown(dir, 65532, 65532);
-    await fs.chmod(dir, 0o755);
     const args = [
       "run", "--rm", "--label", "irhcf.runner=true", "--label", "irhcf.run=" + runnerId,
       "--network=none", "--memory=256m", "--memory-swap=256m", "--cpus=1",
       "--pids-limit=64", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-      "--user=65532:65532", "--init", "--tmpfs=/tmp:rw,noexec,nosuid,size=16m",
+      "--user=" + hostUid + ":" + hostGid, "--init", "--tmpfs=/tmp:rw,noexec,nosuid,size=16m",
       "--mount", "type=bind,src=" + dir + ",dst=/workspace",
       "--workdir=/workspace", IMAGE, "sh", "-lc", payload.command
     ];
@@ -157,7 +162,6 @@ async function runDocker(payload) {
     });
     return { protocolVersion: 1, passed: outcome.exitCode === 0 && !timedOut, exitCode: outcome.exitCode, stdout, stderr, durationMs: Date.now() - started, timedOut, isolation: "hardened_container", runnerId };
   } finally {
-    await fs.chmod(dir, 0o755).catch(() => {});
     await fs.rm(dir, { recursive: true, force: true });
   }
 }
