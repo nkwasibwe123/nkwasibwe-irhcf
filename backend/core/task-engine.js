@@ -933,6 +933,12 @@ class TaskEngine {
             this.updateProgress(task.id, update)
         });
       } catch (executionError) {
+        // A failed declared test/build is evidence of a broken generated project,
+        // not a provider outage. Never hide it by substituting a starter template.
+        if (executionError?.code === "SOFTWARE_FACTORY_CHECKS_FAILED") {
+          throw executionError;
+        }
+
         // Deterministic website scaffolding is safe to complete locally when
         // every AI provider fails. Never disguise the provider failure: attach
         // its code/message and mark that the verified fallback was used.
