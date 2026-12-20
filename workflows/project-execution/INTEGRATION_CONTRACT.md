@@ -24,7 +24,9 @@ The backend implementation must expose a private service-to-service route, separ
 
 The internal route must use a separate secret from JWT signing keys. Never place a user's JWT or the bridge secret inside workflow input, task metadata, logs, or result payloads. Secrets belong only in the workflow/backend secret stores.
 
-The workflow's `userId` input is trusted only when a backend endpoint has authenticated the user and launched the Render Flow server-to-server. Direct end-user triggering of the Render Workflow must not be exposed. That authenticated launcher is not implemented yet; keep the bridge secret unset and do not deploy this flow for user traffic until the launcher is built and tested.
+The authenticated user entry point is `POST /api/workflows/runs`, mounted with the application's database-backed `authenticateToken` middleware. It derives `userId` only from `req.user.id`; any caller-supplied `userId` is ignored. It starts the Render Flow server-to-server using `POST https://api.render.com/v1/flow-runs` and sends the flow's named `request` argument. It is disabled unless `RENDER_API_KEY` and `IRHCF_RENDER_FLOW_SLUG` are configured. Direct end-user triggering of the Render Workflow must not be exposed.
+
+The workflow's `userId` is therefore trusted only when the run is launched through this authenticated backend route. The private bridge remains separately protected by `IRHCF_WORKFLOW_BRIDGE_TOKEN`; never place that secret or a user's JWT in flow input.
 
 ## Lifecycle mapping
 
@@ -38,7 +40,7 @@ The workflow's `userId` input is trusted only when a backend endpoint has authen
 | COMPLETED | accept only if backend verification summary is explicitly verified |
 | FAILED / CANCELLED | return terminal failure/cancellation |
 
-Polling must use bounded exponential backoff, a maximum deadline, and cancellation handling. Workflow retries must reuse the same requestId so task creation remains idempotent.
+Polling uses bounded exponential backoff (10s, 20s, then 30s capped), a maximum accumulated sleep deadline, and durable workflow steps. Workflow retries must reuse the same requestId so task creation remains idempotent.
 
 ## Completion gate
 
@@ -67,10 +69,11 @@ A non-empty result string or progress=100 is not sufficient.
 ## Activation checklist
 
 - [ ] Add database migration for durable idempotency keys and unique constraint.
-- [ ] Implement and unit-test private backend routes.
+- [x] Implement and unit-test private backend bridge and authenticated launcher.
+- [ ] Verify launcher and bridge against a non-production deployment.
 - [ ] Add route mounting only after reviewing the server's existing initialization order.
 - [ ] Configure matching secrets in backend and Render Workflow only after explicit cost/security review.
 - [ ] Run integration tests against a non-production environment.
 - [ ] Confirm Render Workflow cost and spend controls before creating/deploying a workflow service.
 
-The bridge source, transaction-scoped idempotency path, and workflow HTTP client are now implemented in the feature branch. Until all integration gates pass in a non-production environment, do not configure the bridge secret or create/deploy a Render Workflow. The Python workflow must fail closed if its bridge configuration is missing.
+The bridge source, transaction-scoped idempotency path, authenticated launcher, and workflow HTTP client are implemented in the feature branch. The sandbox runner health endpoint also fails closed unless its token, Docker daemon, and execution image are available. The current runner container image includes the Docker CLI but does not provision a Docker daemon; do not expose a privileged host socket to compensate. Until all integration gates pass in a non-production environment, do not configure the bridge secret or create/deploy a Render Workflow. The Python workflow must fail closed if its bridge configuration is missing.
