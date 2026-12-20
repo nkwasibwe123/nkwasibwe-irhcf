@@ -111,3 +111,5 @@ The account-authenticated `/api/marketplace` router also provides:
 - `POST /auctions/:auctionId/bids` — places a bid using a row-locked transaction, server time, minimum increment and anti-sniping extensions.
 
 The auction extends by one minute when a bid arrives in its final minute, up to five extensions. The highest bidder is not allowed to bid again until another account leads. The current release records bids and shows reserve status; it does **not** automatically create an order, reserve stock, collect payment, settle the winner or refund a losing bidder. Do not treat an auction as a completed sale until settlement and checkout are implemented.
+
+- `POST /auctions/:auctionId/cancel` — only the auction owner can cancel before the first bid; auctions with bids cannot be seller-cancelled.
