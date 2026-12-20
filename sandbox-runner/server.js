@@ -154,6 +154,20 @@ const server = http.createServer(async (req, res) => {
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
   try {
     const payload = validate(await readBody(req));
+    const runtime = await checkDockerRuntime();
+    if (!runtime.ready) {
+      return send(res, 503, {
+        protocolVersion: 1,
+        passed: false,
+        exitCode: null,
+        stdout: "",
+        stderr: runtime.reason,
+        durationMs: 0,
+        timedOut: false,
+        isolation: "unavailable",
+        runnerId: null
+      });
+    }
     const result = await runDocker(payload);
     return send(res, 200, result);
   } catch (error) {
