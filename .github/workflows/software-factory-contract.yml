@@ -7,6 +7,11 @@ on:
       - "index.html"
       - "style.css"
       - "backend/server.js"
+      - "backend/capabilities/sandbox.js"
+      - "backend/capabilities/sandbox.test.js"
+      - "backend/capabilities/sandbox-runner.js"
+      - "backend/capabilities/sandbox-runner.test.js"
+      - "sandbox-runner/**"
       - "backend/core/software-factory-execution.js"
       - "backend/core/software-factory-execution.test.js"
       - "backend/core/task-engine.js"
@@ -24,6 +29,11 @@ on:
       - "index.html"
       - "style.css"
       - "backend/server.js"
+      - "backend/capabilities/sandbox.js"
+      - "backend/capabilities/sandbox.test.js"
+      - "backend/capabilities/sandbox-runner.js"
+      - "backend/capabilities/sandbox-runner.test.js"
+      - "sandbox-runner/**"
       - "backend/core/software-factory-execution.js"
       - "backend/core/software-factory-execution.test.js"
       - "backend/core/task-engine.js"
@@ -51,6 +61,12 @@ jobs:
       - run: node --check backend/server.js
       - run: node --check backend/core/software-factory-execution.js
       - run: node --test backend/core/software-factory-execution.test.js
+      - run: node --check backend/capabilities/sandbox.js
+      - run: node --test backend/capabilities/sandbox.test.js
+      - run: node --check backend/capabilities/sandbox-runner.js
+      - run: node --test backend/capabilities/sandbox-runner.test.js
+      - run: node --check sandbox-runner/server.js
+      - run: node --test sandbox-runner/server.test.js
       - run: node --check backend/core/task-engine.js
       - run: node --test backend/core/task-engine.test.js
       - run: node --check backend/core/software-factory-capabilities.js
