@@ -461,7 +461,7 @@
       state.quote=null;$("cartSubtotal").textContent=state.cart.length?"Mixed currencies": "—";$("cartDiscount").textContent="—";$("cartShipping").textContent="—";$("cartTax").textContent="—";$("cartTotal").textContent=state.cart.length?"Mixed currencies":"—";updateCheckoutAvailability();return;
     }
     try{
-      const result=await request("/quote",{method:"POST",body:JSON.stringify({items:state.cart.map(item=>({productId:Number(item.product_id),quantity:Number(item.quantity)})),addressId:$("shippingAddressSelect").value?Number($("shippingAddressSelect").value):null,couponCode:state.couponCode||null})});
+      const result=await request("/quote",{method:"POST",body:JSON.stringify({paymentMethod,phoneNumber,items:state.cart.map(item=>({productId:Number(item.product_id),quantity:Number(item.quantity)})),addressId:$("shippingAddressSelect").value?Number($("shippingAddressSelect").value):null,couponCode:state.couponCode||null})});
       state.quote=result;$("cartSubtotal").textContent=money(result.subtotalMinor,result.currency);$("cartDiscount").textContent=result.discountMinor?("−"+money(result.discountMinor,result.currency)):"—";$("cartShipping").textContent=money(result.shippingMinor,result.currency);$("cartTax").textContent=money(result.taxMinor,result.currency);$("cartTotal").textContent=money(result.totalMinor,result.currency);
       $("couponMessage").textContent=(state.couponCode?(result.discountMinor?"Coupon "+state.couponCode+" applied.":"Coupon is valid, but no discount was applied. "):"")+(result.shippingCountry?"Shipping to "+result.shippingCountry+".":"");
     }catch(error){
@@ -574,9 +574,15 @@
     catch(error){message.textContent=error.message;}
   });
   $("addressesButton").addEventListener("click",loadAddresses);
+  $("paymentMethodSelect").addEventListener("change",()=>{
+    $("paymentPhoneWrap").hidden=$("paymentMethodSelect").value!=="rwanda_mobile_money";
+  });
+  $("paymentPhoneWrap").hidden=$("paymentMethodSelect").value!=="rwanda_mobile_money";
   $("checkoutButton").addEventListener("click",async()=>{
     if(!token()){$("checkoutMessage").textContent="Sign in first to check out.";return;}
-    $("checkoutButton").disabled=true;$("checkoutMessage").textContent="Creating hosted checkout…";
+    $("checkoutButton").disabled=true;$("checkoutMessage").textContent="Preparing secure payment…";
+    const paymentMethod=$("paymentMethodSelect").value;
+    const phoneNumber=$("paymentPhoneNumber").value.trim();
     if(!state.checkoutIdempotencyKey){
       state.checkoutIdempotencyKey=createCheckoutIdempotencyKey();
       try{sessionStorage.setItem(CHECKOUT_KEY_STORAGE,state.checkoutIdempotencyKey);}catch{}
@@ -599,8 +605,13 @@
         $("checkoutButton").disabled=false;
         return;
       }
-      if(!result.checkoutUrl||!result.checkoutUrl.startsWith("https://"))throw new Error("The server did not return a valid hosted checkout URL.");
-      window.location.assign(result.checkoutUrl);
+      const paymentUrl=result.authorizationUrl||result.checkoutUrl;
+      if(paymentUrl&&paymentUrl.startsWith("https://")){window.location.assign(paymentUrl);return;}
+      if(result.paymentMethod==="rwanda_mobile_money"&&result.awaitingCustomerAuthorization){
+        $("checkoutMessage").textContent="Payment request sent. Approve it on your mobile money phone, then refresh My orders & payments to confirm the result.";
+        $("checkoutButton").disabled=false;await loadOrders();return;
+      }
+      throw new Error("The server did not return a valid secure payment action.");
     }catch(error){
       if(["CHECKOUT_PROVIDER_FAILED","CHECKOUT_PROVIDER_UNAVAILABLE","CHECKOUT_CONFIGURATION_INCOMPLETE","IDEMPOTENCY_KEY_ALREADY_USED","IDEMPOTENCY_KEY_REUSED"].includes(error.code))resetCheckoutIdempotencyKey();
       $("checkoutMessage").textContent=error.message;
