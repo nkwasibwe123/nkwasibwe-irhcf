@@ -3,6 +3,7 @@
 const express = require("express");
 
 const MAX_LEDGER_PAGE = 100;
+const BILLING_CURRENCIES = new Set(["RWF", "USD", "EUR", "GBP", "UGX", "KES", "TZS", "NGN", "ZAR"]);
 
 async function ensureUsageBillingSchema(pool) {
   await pool.query(`
@@ -40,10 +41,11 @@ async function ensureUsageBillingSchema(pool) {
  * This function deliberately has no public HTTP route.
  */
 async function creditWallet({ pool, userId, units, reference, description = "Verified top-up", metadata = {}, currency = "RWF" }) {
-  const amount = Math.trunc(Number(units));
+  const amount = Number(units);
   const ref = String(reference || "").trim();
   if (!pool?.connect || !Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) throw new Error("Valid wallet owner and database pool are required.");
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Credit units must be a positive safe integer.");
+  if (!BILLING_CURRENCIES.has(String(currency))) throw new Error("Wallet currency is not supported.");
   if (!/^[A-Za-z0-9._:-]{8,180}$/.test(ref)) throw new Error("A stable provider transaction reference is required.");
   const client = await pool.connect();
   try {
@@ -87,7 +89,7 @@ async function creditWallet({ pool, userId, units, reference, description = "Ver
  * never charges twice. Failed work must call refundUsage with a new reference.
  */
 async function consumeCredits({ pool, userId, units, reference, description = "IRHCF usage", metadata = {} }) {
-  const amount = Math.trunc(Number(units));
+  const amount = Number(units);
   const ref = String(reference || "").trim();
   if (!pool?.connect || !Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) throw new Error("Valid wallet owner and database pool are required.");
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Usage units must be a positive safe integer.");
@@ -128,7 +130,7 @@ async function consumeCredits({ pool, userId, units, reference, description = "I
 }
 
 async function refundUsage({ pool, userId, units, reference, usageReference, description = "Refund for failed IRHCF work", metadata = {} }) {
-  const amount = Math.trunc(Number(units));
+  const amount = Number(units);
   const ref = String(reference || "").trim();
   if (!pool?.connect || !Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) throw new Error("Valid wallet owner and database pool are required.");
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Refund units must be a positive safe integer.");
@@ -217,4 +219,4 @@ function createUsageBillingRouter({ pool, authenticateToken } = {}) {
   return router;
 }
 
-module.exports = { ensureUsageBillingSchema, createUsageBillingRouter, creditWallet, consumeCredits, refundUsage };
+module.exports = { ensureUsageBillingSchema, createUsageBillingRouter, creditWallet, consumeCredits, refundUsage, BILLING_CURRENCIES };
