@@ -38,7 +38,7 @@ Prices are server-owned integers in minor currency units. Checkout ignores clien
 
 Rwanda Mobile Money is the primary RWF checkout method. The authenticated buyer supplies their Rwanda mobile money number; the server creates a charge using `POST https://api.flutterwave.com/v3/charges?type=mobile_money_rwanda` with `amount`, `currency: "RWF"`, authenticated `email`, unique `tx_ref`, merchant `order_id`, and `phone_number`. The browser never supplies the payable amount or customer email. The API response may include an HTTPS authorization redirect; otherwise the buyer is told to approve the request on their phone. The charge remains pending until the verified webhook confirms it.
 
-Hosted Checkout remains an additional method for other available payment methods. It uses `POST /v3/payments` and requires an HTTPS `FLW_REDIRECT_URL`.
+Card payments are handled by Flutterwave's hosted checkout, not by collecting card numbers or CVV in the marketplace. For RWF orders, the hosted checkout is configured to offer `card, mobilemoneyrwanda`; for other supported currencies it offers `card`. Hosted Checkout uses `POST /v3/payments` and requires an HTTPS `FLW_REDIRECT_URL`.
 
 Configure these in Render **Environment** as secrets/configuration values before enabling either method:
 
