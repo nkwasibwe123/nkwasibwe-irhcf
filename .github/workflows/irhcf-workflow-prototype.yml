@@ -17,6 +17,7 @@ on:
       - "index.html"
       - "backend/routes/usage-billing.js"
       - "backend/routes/usage-billing.test.js"
+      - "backend/routes/usage-billing.postgres.test.js"
       - "backend/media/**"
       - "sandbox-runner/**"
       - ".github/workflows/irhcf-workflow-prototype.yml"
@@ -65,13 +66,29 @@ jobs:
 
   backend-bridge:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: irhcf_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d irhcf_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      IRHCF_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/irhcf_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
       - name: Install bridge test dependency
-        run: npm install --prefix backend --no-save --ignore-scripts --package-lock=false express@4
+        run: npm install --prefix backend --no-save --ignore-scripts --package-lock=false express@4 pg@8
       - name: Syntax check backend bridge
         run: |
           node --check app.js
@@ -84,7 +101,8 @@ jobs:
           node --check backend/server.js
           node --check backend/routes/usage-billing.js
           node --check backend/routes/usage-billing.test.js
+          node --check backend/routes/usage-billing.postgres.test.js
           node --check sandbox-runner/server.js
           node --check sandbox-runner/server.test.js
       - name: Run workflow bridge tests
-        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/routes/workflow-launcher.test.js backend/routes/usage-billing.test.js backend/media/video-edit-route.test.js backend/media/audio-studio-route.test.js sandbox-runner/server.test.js
+        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/routes/workflow-launcher.test.js backend/routes/usage-billing.test.js backend/routes/usage-billing.postgres.test.js backend/media/video-edit-route.test.js backend/media/audio-studio-route.test.js sandbox-runner/server.test.js
