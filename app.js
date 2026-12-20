@@ -837,6 +837,10 @@ function updateAuthState(
   appState.authToken =
     authToken;
 
+  if (typeof refreshCreditBattery === "function") {
+    refreshCreditBattery();
+  }
+
 }
 
 
@@ -12174,3 +12178,61 @@ window.NkwasibweIRHCF = {
   }
 
 };
+
+
+// Live, account-scoped credit indicator. The server remains the source of truth;
+// no client-side balance, price, or percentage is invented.
+async function refreshCreditBattery() {
+  const root = document.getElementById("irhcfCreditBattery");
+  const amount = document.getElementById("irhcfCreditBalance");
+  const caption = document.getElementById("irhcfCreditCaption");
+  const fill = document.getElementById("irhcfBatteryFill");
+  if (!root || !amount || !caption || !fill) return;
+  if (!authToken) {
+    root.hidden = true;
+    return;
+  }
+  root.hidden = false;
+  caption.textContent = "Loading balance…";
+  try {
+    const response = await apiRequest("/api/billing/balance", { method: "GET" });
+    const wallet = response?.wallet;
+    if (!response?.success || !wallet || !/^\d+$/.test(String(wallet.balanceUnits))) {
+      throw new Error("Invalid wallet balance response.");
+    }
+    const balance = BigInt(wallet.balanceUnits);
+    const rawPercent = Number(wallet.batteryPercent);
+    if (!Number.isInteger(rawPercent) || rawPercent < 0 || rawPercent > 100) {
+      throw new Error("Invalid wallet battery percentage.");
+    }
+    amount.textContent = balance.toLocaleString() + " " + String(wallet.currency || "credits");
+    caption.textContent = balance === 0n ? "No credits left" : "Credits remaining · " + rawPercent + "%";
+    root.classList.toggle("is-empty", rawPercent === 0);
+    fill.style.width = rawPercent + "%";
+    root.title = response.paymentTopupsEnabled === true
+      ? "Remaining account usage credits"
+      : "Your account balance is private. Top-ups are not yet enabled.";
+  } catch (error) {
+    amount.textContent = "—";
+    caption.textContent = "Balance unavailable";
+    root.classList.remove("is-empty");
+    fill.style.width = "100%";
+    root.title = "Could not load your account balance. " + String(error?.message || "");
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    if (authToken) refreshCreditBattery();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && authToken) refreshCreditBattery();
+  });
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      if (authToken) refreshCreditBattery();
+    }, { once: true });
+  } else if (authToken) {
+    refreshCreditBattery();
+  }
+}
