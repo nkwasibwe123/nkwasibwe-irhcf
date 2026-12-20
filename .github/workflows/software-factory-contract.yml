@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "backend/core/task-engine.js"
+      - "backend/core/software-factory-capabilities.js"
+      - "backend/core/software-factory-capabilities.test.js"
       - "backend/core/software-factory-contract.js"
       - "backend/core/software-factory-contract.test.js"
       - ".github/workflows/software-factory-contract.yml"
@@ -27,5 +29,7 @@ jobs:
         with:
           node-version: "20"
       - run: node --check backend/core/task-engine.js
+      - run: node --check backend/core/software-factory-capabilities.js
+      - run: node --test backend/core/software-factory-capabilities.test.js
       - run: node --check backend/core/software-factory-contract.js
       - run: node --test backend/core/software-factory-contract.test.js
