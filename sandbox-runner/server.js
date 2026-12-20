@@ -56,7 +56,7 @@ function validate(payload) {
 async function runDocker(payload) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-run-"));
   const runnerId = crypto.randomUUID();
-  let timer; let timedOut = false; let stdout = ""; let stderr = "";
+  let timer; let timedOut = false; let dockerSpawnFailed = false; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
       const target = path.resolve(dir, file.name);
@@ -102,10 +102,10 @@ async function runDocker(payload) {
         cleanup.on("close", () => { for (const id of ids.trim().split(/\s+/).filter(Boolean)) spawn("docker", ["kill", id], { stdio: "ignore" }); });
         finish({ exitCode: 124 });
       }, payload.timeoutMs);
-      child.on("error", error => { stderr += String(error.message).slice(0, 1000); finish({ exitCode: 127 }); });
+      child.on("error", error => { dockerSpawnFailed = true; stderr += String(error.message).slice(0, 1000); finish({ exitCode: 127 }); });
       child.on("close", code => finish({ exitCode: Number.isInteger(code) ? code : 1 }));
     });
-    return { protocolVersion: 1, passed: outcome.exitCode === 0 && !timedOut, exitCode: outcome.exitCode, stdout, stderr, durationMs: Date.now() - started, timedOut, isolation: "hardened_container", runnerId };
+    return { protocolVersion: 1, passed: outcome.exitCode === 0 && !timedOut && !dockerSpawnFailed, exitCode: outcome.exitCode, stdout, stderr, durationMs: Date.now() - started, timedOut, isolation: dockerSpawnFailed ? "unverified" : "hardened_container", runnerId };
   } finally {
     await fs.chmod(dir, 0o755).catch(() => {});
     await fs.rm(dir, { recursive: true, force: true });
