@@ -832,7 +832,7 @@ test("marketplace seller analytics dashboard is connected to approved-account an
   for(const id of ["sellerAnalyticsDays","sellerAnalyticsRefresh","sellerAnalyticsSummary","sellerSalesChart","sellerTopProducts","sellerFulfillmentSummary"]) assert.ok(html.includes('id="'+id+'"'),"missing analytics UI: "+id);
   assert.match(html,/market\.css\?v=17/);
   assert.match(html,/market\.js\?v=17/);
-  assert.match(html,/marketplace-expansion\.js\?v=5/);
+  assert.match(html,/marketplace-expansion\.js\?v=6/);
   assert.match(js,/async function loadSellerAnalytics\(\)/);
   assert.match(js,/\/seller\/analytics\?days=/);
   assert.match(js,/sellerAnalyticsDays.*addEventListener\("change",loadSellerAnalytics\)/);
