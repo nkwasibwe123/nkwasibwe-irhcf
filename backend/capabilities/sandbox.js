@@ -52,9 +52,12 @@ async function buildSandbox({ files, entry = null } = {}) {
 
   try {
     for (const file of files) {
+      const target = path.resolve(root, file.name);
+      if (!target.startsWith(root + path.sep)) throw new Error("Sandbox file escaped its workspace.");
+      await fs.mkdir(path.dirname(target), { recursive: true });
       await fs.writeFile(
-        path.join(root, file.name),
-        String(file.content || ""),
+        target,
+        file.content,
         { encoding: "utf8", flag: "wx" }
       );
     }
