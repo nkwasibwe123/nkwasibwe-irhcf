@@ -14,6 +14,15 @@ test("sandbox is not ready without its bearer token", async () => {
   assert.equal(calls, 0);
 });
 
+test("sandbox is not ready when the host process is root", async () => {
+  const result = await checkDockerRuntime({
+    token: "test-token",
+    hostUid: 0,
+    runCommand: async () => { throw new Error("Docker must not be probed for a root host process"); }
+  });
+  assert.deepEqual(result, { ready: false, reason: "runner_host_user_must_be_unprivileged" });
+});
+
 test("sandbox is not ready when Docker daemon is unavailable", async () => {
   const calls = [];
   const result = await checkDockerRuntime({
