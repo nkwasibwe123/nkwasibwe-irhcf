@@ -8374,6 +8374,7 @@ document.addEventListener(
 
 function showDashboardHome() {
   activeDashboardCategory = null;
+  if (softwareFactoryCapabilitiesPanel) softwareFactoryCapabilitiesPanel.hidden = true;
   if (taskManager) taskManager.hidden = true;
   // The main dashboard only lists workspaces; activity summaries belong inside each workspace.
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
@@ -8391,6 +8392,109 @@ function showDashboardHome() {
     });
   }
 }
+
+const softwareFactoryCapabilitiesPanel = document.getElementById("softwareFactoryCapabilities");
+const softwareFactoryCapabilityCounts = document.getElementById("softwareFactoryCapabilityCounts");
+const softwareFactoryCapabilityList = document.getElementById("softwareFactoryCapabilityList");
+const softwareFactoryCapabilitiesSummary = document.getElementById("softwareFactoryCapabilitiesSummary");
+const softwareFactoryCapabilitiesRefresh = document.getElementById("softwareFactoryCapabilitiesRefresh");
+let softwareFactoryCapabilitiesRequest = null;
+
+function renderSoftwareFactoryCapabilities(report) {
+  if (!softwareFactoryCapabilityCounts || !softwareFactoryCapabilityList) return;
+  softwareFactoryCapabilityCounts.replaceChildren();
+  softwareFactoryCapabilityList.replaceChildren();
+  const counts = report?.counts && typeof report.counts === "object" ? report.counts : {};
+  const labels = [
+    ["verified", "Verified"],
+    ["contract", "Contract only"],
+    ["partial", "Partial"],
+    ["integration", "Integration work"],
+    ["infrastructure", "Infrastructure required"],
+    ["planned", "Planned"]
+  ];
+  labels.forEach(([key, label]) => {
+    const item = document.createElement("div");
+    item.className = "software-factory-capability-count";
+    const value = document.createElement("strong");
+    value.textContent = String(Number(counts[key]) || 0);
+    const caption = document.createElement("span");
+    caption.textContent = label;
+    item.append(value, caption);
+    softwareFactoryCapabilityCounts.appendChild(item);
+  });
+  const capabilities = Array.isArray(report?.capabilities) ? report.capabilities : [];
+  if (softwareFactoryCapabilitiesSummary) {
+    softwareFactoryCapabilitiesSummary.textContent =
+      String(Number(report?.verifiedCapabilities) || 0) + " muri " +
+      String(Number(report?.totalCapabilities) || capabilities.length) +
+      " capabilities zifite ibimenyetso byuzuye byo kwemeza.";
+  }
+  capabilities.forEach(capability => {
+    const row = document.createElement("article");
+    row.className = "software-factory-capability-row";
+    const copy = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = String(capability.category || capability.id || "Capability");
+    const description = document.createElement("p");
+    description.textContent = String(capability.description || "");
+    copy.append(title, description);
+    const status = document.createElement("span");
+    status.className = "software-factory-capability-status";
+    status.dataset.status = String(capability.status || capability.baseline || "unknown");
+    status.textContent = capability.verified === true ? "Verified" :
+      String(capability.status || capability.baseline || "Unknown").replaceAll("_", " ");
+    row.append(copy, status);
+    softwareFactoryCapabilityList.appendChild(row);
+  });
+  if (!capabilities.length) {
+    const empty = document.createElement("p");
+    empty.className = "task-list-empty";
+    empty.textContent = "Nta capability report yabonetse.";
+    softwareFactoryCapabilityList.appendChild(empty);
+  }
+}
+
+async function refreshSoftwareFactoryCapabilities() {
+  if (!softwareFactoryCapabilitiesPanel || activeDashboardCategory !== "build") return;
+  if (!authToken) {
+    if (softwareFactoryCapabilitiesSummary) softwareFactoryCapabilitiesSummary.textContent = "Injira muri konti kugira ngo ubone readiness report.";
+    return;
+  }
+  if (softwareFactoryCapabilitiesRequest) return softwareFactoryCapabilitiesRequest;
+  if (softwareFactoryCapabilitiesRefresh) softwareFactoryCapabilitiesRefresh.disabled = true;
+  if (softwareFactoryCapabilityList) {
+    softwareFactoryCapabilityList.replaceChildren();
+    const loading = document.createElement("p");
+    loading.className = "task-list-empty";
+    loading.textContent = "IRHCF iri kugenzura ubushobozi...";
+    softwareFactoryCapabilityList.appendChild(loading);
+  }
+  softwareFactoryCapabilitiesRequest = apiRequest(API_ENDPOINTS.tasks + "/capabilities")
+    .then(data => {
+      if (!data?.success) throw new Error("Capability readiness report ntiyabonetse.");
+      renderSoftwareFactoryCapabilities(data);
+    })
+    .catch(error => {
+      if (softwareFactoryCapabilitiesSummary) softwareFactoryCapabilitiesSummary.textContent = "Ntibyashobotse kubona readiness report: " + String(error?.message || error);
+      if (softwareFactoryCapabilityList) {
+        softwareFactoryCapabilityList.replaceChildren();
+        const message = document.createElement("p");
+        message.className = "task-list-empty";
+        message.textContent = "Ongera ugerageze nyuma yo kugenzura server n'uburenganzira bwa konti.";
+        softwareFactoryCapabilityList.appendChild(message);
+      }
+    })
+    .finally(() => {
+      softwareFactoryCapabilitiesRequest = null;
+      if (softwareFactoryCapabilitiesRefresh) softwareFactoryCapabilitiesRefresh.disabled = false;
+    });
+  return softwareFactoryCapabilitiesRequest;
+}
+
+softwareFactoryCapabilitiesRefresh?.addEventListener("click", () => {
+  void refreshSoftwareFactoryCapabilities();
+});
 
 const workspaceChatPanel=document.getElementById("workspaceChatPanel");
 const workspaceChatMessages=document.getElementById("workspaceChatMessages");
@@ -8446,6 +8550,8 @@ function showDashboardWorkspace(category) {
   const workspace = DASHBOARD_WORKSPACES[category];
   if (!workspace) return;
   activeDashboardCategory = category;
+  if (softwareFactoryCapabilitiesPanel) softwareFactoryCapabilitiesPanel.hidden = category !== "build";
+  if (category === "build") void refreshSoftwareFactoryCapabilities();
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
   if (workspaceActivityCenter) workspaceActivityCenter.hidden = false;
   if (workspaceChatPanel) workspaceChatPanel.hidden = false;
