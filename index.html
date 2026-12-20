@@ -221,6 +221,21 @@
             <h3 id="dashboardWorkspaceTitle">Workspace</h3>
             <p id="dashboardWorkspaceDescription"></p>
           </div>
+          <section id="softwareFactoryCapabilities" class="software-factory-capabilities" hidden aria-labelledby="softwareFactoryCapabilitiesTitle">
+            <div class="software-factory-capabilities-heading">
+              <div>
+                <p class="dashboard-eyebrow">FACTORY READINESS</p>
+                <h3 id="softwareFactoryCapabilitiesTitle">Software Factory capability status</h3>
+                <p id="softwareFactoryCapabilitiesSummary">Genzura ubushobozi bwubatswe n'ibikiri gukorwa.</p>
+              </div>
+              <button id="softwareFactoryCapabilitiesRefresh" class="task-secondary-button" type="button">Refresh status</button>
+            </div>
+            <div id="softwareFactoryCapabilityCounts" class="software-factory-capability-counts" aria-live="polite"></div>
+            <div id="softwareFactoryCapabilityList" class="software-factory-capability-list" aria-live="polite">
+              <p class="task-list-empty">Loading factory readiness...</p>
+            </div>
+            <p class="software-factory-capabilities-note">Imiterere y'ubushobozi ishingiye ku bimenyetso bya backend; capability iri kuri roadmap ntabwo bivuze ko yamaze gukora muri production.</p>
+          </section>
           <section id="workspaceChatPanel" class="workspace-chat-panel" hidden aria-labelledby="workspaceChatTitle">
             <div class="workspace-chat-heading"><div><p class="dashboard-eyebrow">SERVICE CONVERSATION</p><h3 id="workspaceChatTitle">Ganira na service</h3><p id="workspaceChatDescription">Baza ibibazo bijyanye n'iyi service hano.</p></div><button id="workspaceChatClear" class="task-secondary-button" type="button">New conversation</button></div>
             <div id="workspaceChatMessages" class="workspace-chat-messages" aria-live="polite"><p class="task-list-empty">Ubutumwa bw'iyi service buzagaragara hano.</p></div>
