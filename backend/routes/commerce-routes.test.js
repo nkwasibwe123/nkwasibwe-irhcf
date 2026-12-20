@@ -613,7 +613,7 @@ test("marketplace status reports readiness booleans without exposing provider se
 test("marketplace status explains missing payment and shipping configuration without revealing values", async () => {
   const app=express();app.use("/api/commerce",createCommerceRouter({pool:{async query(){return{rows:[]};}},authenticateToken:(req,res,next)=>next(),env:{}}));
   await withServer(app,async base=>{
-    const response=await fetch(base+"/api/commerce/status");const body=await response.json();assert.equal(body.payments.checkoutReady,false);assert.equal(body.payments.webhookReady,false);assert.deepEqual(body.payments.missingCheckoutSettings,["FLW_SECRET_KEY","FLW_SECRET_HASH","FLW_REDIRECT_URL"]);assert.deepEqual(body.shipping.configuredCountries,[]);assert.equal(body.tax.explicitlyConfigured,false);
+    const response=await fetch(base+"/api/commerce/status");const body=await response.json();assert.equal(body.payments.checkoutReady,false);assert.equal(body.payments.webhookReady,false);assert.deepEqual(body.payments.missingMobileMoneySettings,["FLW_SECRET_KEY","FLW_SECRET_HASH"]);assert.deepEqual(body.payments.missingCheckoutSettings,["FLW_SECRET_KEY","FLW_SECRET_HASH","FLW_REDIRECT_URL (HTTPS required)"]);assert.deepEqual(body.shipping.configuredCountries,[]);assert.equal(body.tax.explicitlyConfigured,false);
   });
 });
 
@@ -977,6 +977,7 @@ test("checkout idempotency returns the existing hosted checkout instead of creat
   const app = express();
   const crypto = require("node:crypto");
   const fingerprint = crypto.createHash("sha256").update(JSON.stringify({
+    paymentMethod:"hosted_checkout", phoneNumber:null,
     items:[{productId:1,quantity:1}], addressId:null, couponCode:null
   })).digest("hex");
   let providerCalls = 0;
@@ -984,7 +985,7 @@ test("checkout idempotency returns the existing hosted checkout instead of creat
   const existingOrder = {
     id:"order-7",tx_ref:"irhcf_existing_ref",status:"pending",currency:"RWF",
     total_minor:1000,subtotal_minor:1000,discount_minor:0,shipping_minor:0,tax_minor:0,
-    tax_rate_bps:0,platform_fee_bps:500,coupon_code:null,
+    tax_rate_bps:0,platform_fee_bps:500,coupon_code:null,provider:"flutterwave",
     checkout_url:"https://checkout.example.test/existing",request_fingerprint:fingerprint
   };
   const client = {
