@@ -133,6 +133,7 @@ async function refundUsage({ pool, userId, units, reference, description = "Refu
   try {
     await client.query("BEGIN");
     await client.query("INSERT INTO irhcf_credit_wallets(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", [Number(userId)]);
+    await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1 FOR UPDATE", [Number(userId)]);
     const prior = await client.query("SELECT id FROM irhcf_credit_ledger WHERE user_id=$1 AND reference=$2", [Number(userId), ref]);
     if (prior.rows?.length) {
       const current = await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1", [Number(userId)]);
