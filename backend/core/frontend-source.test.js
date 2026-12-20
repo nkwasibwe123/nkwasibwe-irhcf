@@ -898,6 +898,7 @@ test("marketplace exposes mobile shortcuts and a real account-authenticated B2B 
   const routes=fs.readFileSync(path.join(root,"backend","routes","marketplace-expansion.js"),"utf8");
   const offerRoutes=fs.readFileSync(path.join(root,"backend","routes","marketplace-offers.js"),"utf8");
   const auctionRoutes=fs.readFileSync(path.join(root,"backend","routes","marketplace-auctions.js"),"utf8");
+  const customRoutes=fs.readFileSync(path.join(root,"backend","routes","marketplace-custom.js"),"utf8");
   for(const id of ["wholesale","rfqForm","openRfqsList","myRfqsList","rfqMessage"])assert.ok(html.includes('id="'+id+'"'),"missing RFQ UI: "+id);
   assert.match(html,/href="#wholesale"/);
   assert.match(script,/\/rfqs/);
@@ -916,4 +917,7 @@ test("marketplace exposes mobile shortcuts and a real account-authenticated B2B 
   assert.match(auctionRoutes,/ANTI_SNIPE_WINDOW_MS/);
   assert.match(auctionRoutes,/AUCTION_BID_TOO_LOW/);
   assert.match(auctionRoutes,/AUCTION_HAS_BIDS/);
+  for(const id of ["custom-orders","customRequestForm","customProduct","customRequestsList"])assert.ok(html.includes('id="'+id+'"'),"missing custom-order UI: "+id);
+  assert.match(customRoutes,/CUSTOM_OWN_PRODUCT/);
+  assert.match(customRoutes,/CUSTOM_RESPONSE_NOT_ALLOWED/);
 });
