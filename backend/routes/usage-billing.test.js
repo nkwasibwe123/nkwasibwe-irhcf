@@ -4,11 +4,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { consumeCredits, creditWallet, refundUsage } = require("./usage-billing");
 
-function fakePool(initial = 0) {
+function fakePool(initial = 0, initialCurrency = "RWF") {
   const wallets = new Map([[7, initial]]);
+  const currencies = new Map([[7, initialCurrency]]);
   const ledger = new Map();
   const pool = {
     wallets,
+    currencies,
     ledger,
     async connect() {
       const snapshot = new Map(wallets);
@@ -24,7 +26,7 @@ function fakePool(initial = 0) {
             return { rows: [] };
           }
           if (q.startsWith("INSERT INTO irhcf_credit_wallets")) {
-            if (!wallets.has(Number(params[0]))) wallets.set(Number(params[0]), 0);
+            if (!wallets.has(Number(params[0]))) { wallets.set(Number(params[0]), 0); currencies.set(Number(params[0]), params[1] || "RWF"); }
             return { rows: [] };
           }
           if (q.startsWith("SELECT id FROM irhcf_credit_ledger WHERE user_id=$1 AND reversal_of_reference=$2")) {
@@ -42,6 +44,10 @@ function fakePool(initial = 0) {
           if (q.startsWith("SELECT id,balance_after FROM irhcf_credit_ledger")) {
             const row = ledger.get(Number(params[0]) + ":" + params[1]);
             return { rows: row ? [{ id: row.id, balance_after: row.balance }] : [] };
+          }
+          if (q.startsWith("SELECT balance_units,currency FROM irhcf_credit_wallets")) {
+            const id = Number(params[0]);
+            return { rows: wallets.has(id) ? [{ balance_units: String(wallets.get(id)), currency: currencies.get(id) }] : [] };
           }
           if (q.startsWith("SELECT balance_units FROM irhcf_credit_wallets")) {
             return { rows: [{ balance_units: String(wallets.get(Number(params[0])) ?? 0) }] };
@@ -128,4 +134,13 @@ test("refunds cannot mint credits or refund the same usage twice under a new ref
   assert.equal(first.refunded, true);
   assert.equal(replay.duplicate, true);
   assert.equal(pool.wallets.get(7), 50);
+});
+
+
+test("verified top-ups cannot credit a wallet using a different currency", async () => {
+  const pool = fakePool(120, "RWF");
+  await assert.rejects(() => creditWallet({ pool, userId: 7, units: 500, reference: "flw:transaction:currency", currency: "USD" }), /currency does not match/);
+  assert.equal(pool.wallets.get(7), 120);
+  assert.equal(pool.currencies.get(7), "RWF");
+  assert.equal(pool.ledger.size, 0);
 });
