@@ -915,4 +915,5 @@ test("marketplace exposes mobile shortcuts and a real account-authenticated B2B 
   assert.match(script,/\/auctions/);
   assert.match(auctionRoutes,/ANTI_SNIPE_WINDOW_MS/);
   assert.match(auctionRoutes,/AUCTION_BID_TOO_LOW/);
+  assert.match(auctionRoutes,/AUCTION_HAS_BIDS/);
 });
