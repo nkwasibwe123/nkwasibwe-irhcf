@@ -56,7 +56,7 @@ async function ensureMarketplaceChatSchema(pool) {
     CREATE TABLE IF NOT EXISTS marketplace_chat_reports (
       id BIGSERIAL PRIMARY KEY,
       conversation_id UUID NOT NULL REFERENCES marketplace_conversations(id) ON DELETE CASCADE,
-      message_id BIGINT,
+      message_id BIGINT REFERENCES marketplace_messages(id) ON DELETE SET NULL,
       reporter_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       reported_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       reason TEXT NOT NULL CHECK(reason IN ('spam','scam','harassment','inappropriate','other')),
@@ -66,7 +66,6 @@ async function ensureMarketplaceChatSchema(pool) {
       reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
       reviewed_at TIMESTAMPTZ,
       admin_note TEXT NOT NULL DEFAULT '' CHECK(length(admin_note)<=2000),
-      FOREIGN KEY(message_id,conversation_id) REFERENCES marketplace_messages(id,conversation_id) ON DELETE SET NULL
     );
     CREATE INDEX IF NOT EXISTS idx_marketplace_chat_reports_status ON marketplace_chat_reports(status,created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_marketplace_chat_reports_conversation ON marketplace_chat_reports(conversation_id,created_at DESC);
