@@ -50,7 +50,6 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
           (SELECT COUNT(*)::int FROM marketplace_messages m WHERE m.conversation_id=c.id AND m.sender_user_id<>$1 AND m.read_at IS NULL) AS unread_count
         FROM marketplace_conversations c
         LEFT JOIN commerce_sellers s ON s.user_id=CASE WHEN c.buyer_user_id=$1 THEN c.seller_user_id ELSE NULL END
-        LEFT JOIN users u ON u.id=CASE WHEN c.buyer_user_id=$1 THEN NULL ELSE c.buyer_user_id END
         LEFT JOIN commerce_products p ON p.id=c.product_id
         WHERE c.buyer_user_id=$1 OR c.seller_user_id=$1
         ORDER BY c.last_message_at DESC NULLS LAST,c.created_at DESC LIMIT 100
