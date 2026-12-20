@@ -33,3 +33,19 @@ Place it behind a TLS reverse proxy or private network. Do not expose port 8080 
 - The worker image includes Node.js/npm and Python/pytest, but it does not install arbitrary project dependencies. Package-based builds may fail until dependencies are supplied through a reviewed, prebuilt offline image or an explicitly approved dependency cache. Do not enable unrestricted network access for generated code.
 - The runner returns bounded logs and exit status; it does not yet collect a complete build artifact tree or expose a live preview. Those require a separate authenticated artifact/preview service.
 - The service is not deployed by this repository change. A dedicated host, TLS/private routing, secret configuration, image build, and authenticated live smoke test are still required before claiming production isolation.
+
+
+### Project file layout and writable build output
+
+The execution protocol accepts safe nested relative paths such as `src/index.js` and
+`tests/app.test.js`. Absolute paths, traversal segments, hidden paths, dependency
+folders, duplicate paths and oversized files are rejected before execution.
+
+Each run receives a unique temporary workspace. The runner prepares that workspace
+for the unprivileged container UID/GID `65532:65532`; the container may write build
+outputs only inside this disposable workspace. The Docker bind mount is writable
+because build tools need to create output files. No host project directory, Docker
+socket, credentials or network access is mounted into the workload container. The
+runner service itself must have permission to create/chown its temporary workspace
+and access the Docker daemon; if that prerequisite is missing, execution must fail
+rather than weakening the container boundary.

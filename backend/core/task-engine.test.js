@@ -1157,3 +1157,27 @@ test("task submission stores and returns a fast missing-capability expansion pla
   assert.deepEqual(createdInput.metadata.requestCapabilityPlan, response.body.capabilityPlan);
   assert.equal(createdInput.metadata.source, "chat");
 });
+
+
+test("Software Factory capability readiness route is authenticated and reports evidence honestly", async () => {
+  const router = createTaskRouter({
+    engine: {},
+    authenticateToken: (req, _res, next) => { req.user = { id: 42 }; next(); }
+  });
+  const layer = router.stack.find(item => item.route?.path === "/capabilities");
+  assert.ok(layer, "capability readiness route must be registered");
+  assert.ok(layer.route.methods.get);
+  assert.equal(layer.route.stack.length, 2, "authentication must run before the report handler");
+  const handler = layer.route.stack[1].handle;
+  const response = {
+    statusCode: 200,
+    json(body) { this.body = body; return this; }
+  };
+  await handler({ user: { id: 42 } }, response);
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.success, true);
+  assert.equal(response.body.factory, "Nkwasibwe IRHCF Software Factory");
+  assert.ok(response.body.totalCapabilities >= 42);
+  assert.equal(response.body.verifiedCapabilities, 0);
+  assert.equal(response.body.capabilities.find(item => item.id === "live_preview").verified, false);
+});
