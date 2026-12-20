@@ -51,12 +51,16 @@ jobs:
         shell: bash
         run: |
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8080/health; then
-              echo
-              exit 0
+            response=$(curl --silent --show-error http://127.0.0.1:8080/health || true)
+            if [ -n "$response" ]; then
+              echo "Runner health response: $response"
+              if echo "$response" | grep -q '"ok":true'; then exit 0; fi
             fi
             sleep 2
           done
+          echo "Docker diagnostics:"
+          docker info --format 'server={{.ServerVersion}}'
+          docker image inspect irhcf-sandbox:ci --format 'image={{.Id}}'
           cat /tmp/irhcf-sandbox-runner.log
           exit 1
 
