@@ -58,14 +58,15 @@
     const box=$("marketReadiness");
     try{
       const status=await request("/status");const notes=[];
-      if(!status.payments?.checkoutReady)notes.push("Hosted checkout needs Render settings "+(status.payments?.missingCheckoutSettings||["FLW_SECRET_KEY","FLW_REDIRECT_URL"]).join(" and ")+".");
+      if(!status.payments?.mobileMoneyReady)notes.push("Rwanda Mobile Money needs Render settings "+(status.payments?.missingMobileMoneySettings||["FLW_SECRET_KEY","FLW_SECRET_HASH"]).join(" and ")+".");
+      if(!status.payments?.hostedCheckoutReady)notes.push("Additional Hosted Checkout needs "+(status.payments?.missingCheckoutSettings||["FLW_REDIRECT_URL"]).join(" and ")+".");
       if(!status.payments?.webhookReady)notes.push("Payment verification webhook needs FLW_SECRET_HASH.");
       if(!(status.shipping?.configuredCountries||[]).length)notes.push("Physical-product checkout is blocked until COMMERCE_SHIPPING_RATES_JSON has country/currency rates.");
       if(!status.tax?.valid)notes.push("Tax configuration is invalid; set COMMERCE_TAX_BPS between 0 and 3000.");
       else if(!status.tax?.explicitlyConfigured)notes.push("Tax currently defaults to 0 basis points; configure the legally appropriate rate before real sales.");
       if(status.sellerPayouts?.automatedTransfers===false)notes.push("Seller balances are account-separated, but payouts still require an external provider transfer and admin-recorded reference.");
       box.textContent=notes.length?"Marketplace setup checklist: "+notes.join(" "):"Payment configuration detected. Complete provider sandbox tests before accepting real payments.";
-      box.setAttribute("data-ready",status.payments?.checkoutReady&&status.payments?.webhookReady?"true":"false");
+      box.setAttribute("data-ready",status.payments?.mobileMoneyReady&&status.payments?.webhookReady?"true":"false");
     }catch(error){box.textContent="Could not check marketplace setup: "+error.message;}
   }
   async function addToCart(product) {
