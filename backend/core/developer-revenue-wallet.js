@@ -14,7 +14,7 @@ function normalizeMinor(value) {
 // the floored 80% and the service fund receives the remainder.
 function splitDeveloperRevenue(amountMinor) {
   const grossMinor = normalizeMinor(amountMinor);
-  const developerMinor = Math.floor(grossMinor * 0.8);
+  const developerMinor = Number((BigInt(grossMinor) * 80n) / 100n);
   return {
     grossMinor,
     developerMinor,
