@@ -34,9 +34,13 @@ The commerce API is mounted at `/api/commerce`.
 
 Prices are server-owned integers in minor currency units. Checkout ignores client-supplied prices and calculates totals from database product rows. Product images must use HTTPS.
 
-## Hosted checkout (Flutterwave)
+## Flutterwave Rwanda Mobile Money and Hosted Checkout
 
-Configure these in Render **Environment** as secrets/configuration values before enabling checkout:
+Rwanda Mobile Money is the primary RWF checkout method. The authenticated buyer supplies their Rwanda mobile money number; the server creates a charge using `POST https://api.flutterwave.com/v3/charges?type=mobile_money_rwanda` with `amount`, `currency: "RWF"`, authenticated `email`, unique `tx_ref`, merchant `order_id`, and `phone_number`. The browser never supplies the payable amount or customer email. The API response may include an HTTPS authorization redirect; otherwise the buyer is told to approve the request on their phone. The charge remains pending until the verified webhook confirms it.
+
+Hosted Checkout remains an additional method for other available payment methods. It uses `POST /v3/payments` and requires an HTTPS `FLW_REDIRECT_URL`.
+
+Configure these in Render **Environment** as secrets/configuration values before enabling either method:
 
 - `FLW_SECRET_KEY` — Flutterwave test secret key while sandbox testing.
 - `FLW_SECRET_HASH` — exact webhook secret hash configured in Flutterwave.
