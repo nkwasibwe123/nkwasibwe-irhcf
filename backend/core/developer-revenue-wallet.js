@@ -1,5 +1,7 @@
 "use strict";
 
+const express = require("express");
+
 function normalizeMinor(value) {
   const amount = Number(value);
   if (!Number.isSafeInteger(amount) || amount < 0) {
@@ -141,10 +143,35 @@ async function getDeveloperWalletSummary(pool, developerUserId) {
   return result.rows;
 }
 
+function createDeveloperWalletRouter({ pool, authenticateToken, env = process.env } = {}) {
+  if (!pool || typeof authenticateToken !== "function") {
+    throw new Error("Developer wallet router requires pool and authentication middleware.");
+  }
+  const router = express.Router();
+  router.get("/summary", authenticateToken, async (req, res) => {
+    const ownerId = resolveDeveloperUserId(env);
+    if (!ownerId || Number(req.user?.id) !== ownerId) {
+      return res.status(404).json({ success: false, error: "Wallet not found.", code: "DEVELOPER_WALLET_NOT_FOUND" });
+    }
+    try {
+      const balances = await getDeveloperWalletSummary(pool, ownerId);
+      return res.json({
+        success: true,
+        allocation: { developerPercent: 80, servicePercent: 20 },
+        balances
+      });
+    } catch (error) {
+      return res.status(500).json({ success: false, error: "Could not load developer wallet.", code: "DEVELOPER_WALLET_READ_FAILED" });
+    }
+  });
+  return router;
+}
+
 module.exports = {
   splitDeveloperRevenue,
   resolveDeveloperUserId,
   ensureDeveloperWalletSchema,
   recordDeveloperRevenue,
-  getDeveloperWalletSummary
+  getDeveloperWalletSummary,
+  createDeveloperWalletRouter
 };
