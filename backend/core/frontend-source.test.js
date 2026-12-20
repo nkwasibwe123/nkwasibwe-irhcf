@@ -832,7 +832,7 @@ test("marketplace seller analytics dashboard is connected to approved-account an
   for(const id of ["sellerAnalyticsDays","sellerAnalyticsRefresh","sellerAnalyticsSummary","sellerSalesChart","sellerTopProducts","sellerFulfillmentSummary"]) assert.ok(html.includes('id="'+id+'"'),"missing analytics UI: "+id);
   assert.match(html,/market\.css\?v=16/);
   assert.match(html,/market\.js\?v=17/);
-  assert.match(html,/marketplace-expansion\.js\?v=3/);
+  assert.match(html,/marketplace-expansion\.js\?v=4/);
   assert.match(js,/async function loadSellerAnalytics\(\)/);
   assert.match(js,/\/seller\/analytics\?days=/);
   assert.match(js,/sellerAnalyticsDays.*addEventListener\("change",loadSellerAnalytics\)/);
@@ -897,6 +897,7 @@ test("marketplace exposes mobile shortcuts and a real account-authenticated B2B 
   const script=fs.readFileSync(path.join(root,"marketplace-expansion.js"),"utf8");
   const routes=fs.readFileSync(path.join(root,"backend","routes","marketplace-expansion.js"),"utf8");
   const offerRoutes=fs.readFileSync(path.join(root,"backend","routes","marketplace-offers.js"),"utf8");
+  const auctionRoutes=fs.readFileSync(path.join(root,"backend","routes","marketplace-auctions.js"),"utf8");
   for(const id of ["wholesale","rfqForm","openRfqsList","myRfqsList","rfqMessage"])assert.ok(html.includes('id="'+id+'"'),"missing RFQ UI: "+id);
   assert.match(html,/href="#wholesale"/);
   assert.match(script,/\/rfqs/);
@@ -910,4 +911,8 @@ test("marketplace exposes mobile shortcuts and a real account-authenticated B2B 
   assert.match(script,/\/offers\/.*\/respond/);
   assert.match(offerRoutes,/OFFER_WAITING_FOR_OTHER_PARTY/);
   assert.match(offerRoutes,/OFFER_STOCK_CHANGED/);
+  for(const id of ["auctions","auctionForm","auctionProduct","auctionsList"])assert.ok(html.includes('id="'+id+'"'),"missing auction UI: "+id);
+  assert.match(script,/\/auctions/);
+  assert.match(auctionRoutes,/ANTI_SNIPE_WINDOW_MS/);
+  assert.match(auctionRoutes,/AUCTION_BID_TOO_LOW/);
 });
