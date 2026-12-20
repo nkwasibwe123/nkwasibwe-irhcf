@@ -18,6 +18,22 @@ gross amount. The quote is not valid when the direct provider cost is unknown or
 Free/local services can be offered at zero price only under a separate explicitly
 configured free tier; do not invent a provider cost.
 
+## Wallet and ledger integration
+
+The internal `consumePricedService` helper in `backend/routes/usage-billing.js`
+calculates the fivefold quote from a server-supplied verified provider cost, debits
+the authenticated user's wallet by the quoted amount, and stores the policy version,
+provider cost, multiplier, customer price, currency and 20/80 allocation in the same
+idempotent `irhcf_credit_ledger` usage entry. The debit and audit record are committed
+in one database transaction. Replaying the same usage reference does not debit twice.
+The helper rejects zero/unknown costs, unsafe amounts, unsupported currencies and
+wallet currency mismatches. Free/local services must not call this helper.
+
+This is a server-side integration primitive, not a blanket charge on every task. It
+must only be called after a trusted service adapter has measured/verified its actual
+provider cost and before the billable work is accepted. No current provider adapter is
+assumed to supply that verified cost, and no public top-up or payment route is enabled.
+
 ## Accounting and payment safety
 
 - Store amounts as integer minor units; never use floating-point values for persisted
@@ -40,8 +56,9 @@ configured free tier; do not invent a provider cost.
 
 ## Activation blockers
 
-This policy module and its unit tests are preparatory code. It is not yet wired into
-all checkout/settlement routes and does not make any live payment. Production activation
+The pricing module and wallet-debit helper are implemented and covered by CI tests.
+The helper is not yet wired into every billable provider adapter or commerce
+checkout/settlement route, and it does not make any live payment. Production activation
 requires selecting and onboarding a licensed provider for Rwanda (for example, MTN
 MoMo or an eligible aggregator), completing merchant verification, configuring
 credentials and verified payout details in Render secrets, integrating signed webhooks,
