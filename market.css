@@ -125,3 +125,11 @@ footer{padding:20px 4px;color:#7b8798}
 .offers-section .rfq-quote-form label{min-width:0}
 @media(max-width:760px){.offers-section{padding:18px}}
 @media(max-width:460px){.offers-section .rfq-quote-form{grid-template-columns:1fr}.offers-section .rfq-quote-form button{width:100%}}
+
+.auctions-section{background:linear-gradient(145deg,#fff 0%,#f7faff 100%);border:1px solid #e4eaf4;border-radius:22px;padding:26px;margin:0 0 22px;box-shadow:var(--market-shadow)}
+.auction-create{margin:0 0 22px;padding:14px 16px;border:1px solid #e5ebf5;border-radius:14px;background:#fff}
+.auction-create summary{font-weight:800;cursor:pointer;color:#233b68}
+.auction-create[open] summary{margin-bottom:14px}
+.auctions-section .rfq-quote-form{grid-template-columns:minmax(0,1fr) auto;align-items:end}
+@media(max-width:760px){.auctions-section{padding:18px}}
+@media(max-width:460px){.auctions-section .rfq-quote-form{grid-template-columns:1fr}.auctions-section .rfq-quote-form button{width:100%}}
