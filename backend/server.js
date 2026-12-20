@@ -50,6 +50,7 @@ const {
   isUsableTaskResult
 } = require("./core/task-engine");
 const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerce-routes");
+const { ensureMarketplaceExpansionSchema, createMarketplaceExpansionRouter } = require("./routes/marketplace-expansion");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
@@ -32587,6 +32588,10 @@ app.use(
   "/api/commerce",
   createCommerceRouter({ pool, authenticateToken })
 );
+app.use(
+  "/api/marketplace",
+  createMarketplaceExpansionRouter({ pool, authenticateToken })
+);
 
 // 404 HANDLER
 // ============================================================
@@ -32843,9 +32848,11 @@ async function startServer() {
       await createSchema();
 
       await ensureCommerceSchema(pool);
+      await ensureMarketplaceExpansionSchema(pool);
       await ensureSocialSchema(pool);
       console.log("[SOCIAL] Profiles, feed, reactions, comments, friend requests and blocks schema ready.");
       console.log("[COMMERCE] Products, orders, and checkout schema ready.");
+      console.log("[MARKETPLACE] B2B sourcing requests and supplier quotations schema ready.");
 
       console.log(
         "[DATABASE] Database schema initialized successfully."
