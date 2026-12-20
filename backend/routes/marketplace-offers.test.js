@@ -59,3 +59,13 @@ test("acceptance is blocked when stock has changed since the offer was made",asy
  const response=await request(appWith(fake.pool,{id:7}),"/api/marketplace/offers/4/respond",{method:"POST",body:{action:"accept"}});
  assert.equal(response.status,409);assert.equal(response.body.code,"OFFER_STOCK_CHANGED");
 });
+
+test("buyer cannot accept when seller is suspended or current listing price falls below the agreed price",async()=>{
+ const offer={id:4,buyer_user_id:7,seller_user_id:9,status:"open",last_actor_role:"seller",current_price_minor:9000,list_price_minor:10000,quantity:1,currency:"RWF",expires_at:"2026-12-27T00:00:00.000Z"};
+ const suspended=fakePool({product:{price_minor:10000,stock_quantity:5,active:true,seller_status:"suspended"},offer});
+ const blockedSeller=await request(appWith(suspended.pool,{id:7}),"/api/marketplace/offers/4/respond",{method:"POST",body:{action:"accept"}});
+ assert.equal(blockedSeller.status,409);assert.equal(blockedSeller.body.code,"OFFER_PRODUCT_INACTIVE");
+ const repriced=fakePool({product:{price_minor:8500,stock_quantity:5,active:true,seller_status:"approved"},offer});
+ const blockedPrice=await request(appWith(repriced.pool,{id:7}),"/api/marketplace/offers/4/respond",{method:"POST",body:{action:"accept"}});
+ assert.equal(blockedPrice.status,409);assert.equal(blockedPrice.body.code,"OFFER_LIST_PRICE_CHANGED");
+});
