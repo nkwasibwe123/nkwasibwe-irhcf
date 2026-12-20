@@ -23,6 +23,7 @@ const express = require("express");
 const { buildTaskArtifacts, requestedArtifacts } = require("./task-artifacts");
 const { buildRequestCapabilityPlan, buildUserRequirementManifest } = require("./request-capability-planner");
 const { createProjectManifest } = require("./software-factory-contract");
+const { buildCapabilityReport } = require("./software-factory-capabilities");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
@@ -1618,6 +1619,12 @@ function createTaskRouter({
   }
 
   const router = express.Router();
+
+  // Capability inventory is intentionally descriptive: it reports roadmap and
+  // evidence-backed readiness without implying unavailable runners are live.
+  router.get("/capabilities", authenticateToken, (_req, res) => {
+    return res.json({ success: true, factory: "Nkwasibwe IRHCF Software Factory", ...buildCapabilityReport() });
+  });
 
   router.post("/", authenticateToken, async (req, res) => {
     try {
