@@ -14,6 +14,8 @@ const MAX_BODY = 52 * 1024 * 1024;
 const MAX_FILES = 100;
 const MAX_FILE_BYTES = 500000;
 const MAX_TIMEOUT_MS = 120000;
+const MAX_CONCURRENT_RUNS = Math.max(1, Math.min(8, Number(process.env.IRHCF_SANDBOX_MAX_CONCURRENT_RUNS) || 2));
+let activeRuns = 0;
 const ALLOWED = new Set(["node --test", "npm test", "npm run build", "python -m pytest", "python -m unittest"]);
 
 function send(res, status, data) {
@@ -47,7 +49,8 @@ function validate(payload) {
       parts.every(part => /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(part) &&
         !part.startsWith(".") && !["node_modules", ".git"].includes(part.toLowerCase()));
     if (!safePath || seen.has(name.toLowerCase())) throw Object.assign(new Error("Unsafe or duplicate relative filename"), { status: 400 });
-    if (typeof file.content !== "string" || Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES) throw Object.assign(new Error("File content is missing or too large"), { status: 413 });
+    if (typeof file.content !== "string") throw Object.assign(new Error("File content must be a string"), { status: 400 });
+    if (Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES) throw Object.assign(new Error("File too large"), { status: 413 });
     seen.add(name.toLowerCase());
   }
   const timeoutMs = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(payload.timeoutMs) || 30000));
@@ -59,18 +62,22 @@ async function runDocker(payload) {
   let timer; let timedOut = false; let dockerSpawnFailed = false; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
-      const target = path.resolve(dir, file.name);
-      if (!target.startsWith(dir + path.sep)) throw Object.assign(new Error("File path escaped the run workspace"), { status: 400 });
-      await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-      await fs.writeFile(target, file.content, { encoding: "utf8", mode: 0o600, flag: "wx" });
+      const filePath = path.resolve(dir, file.name);
+      if (!filePath.startsWith(dir + path.sep)) throw Object.assign(new Error("File path escaped the run workspace"), { status: 400 });
+      await fs.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
+      await fs.writeFile(filePath, file.content, { encoding: "utf8", mode: 0o600, flag: "wx" });
     }
     // Give the unprivileged container user ownership of this unique, disposable
     // workspace so build tools can write outputs without access to host files.
     const directories = new Set([dir]);
     for (const file of payload.files) {
-      let parent = path.dirname(path.resolve(dir, file.name));
-      while (parent.startsWith(dir + path.sep)) { directories.add(parent); parent = path.dirname(parent); }
-      await fs.chown(path.resolve(dir, file.name), 65532, 65532);
+      const filePath = path.resolve(dir, file.name);
+      await fs.chown(filePath, 65532, 65532);
+      let parent = path.dirname(filePath);
+      while (parent.startsWith(dir + path.sep)) {
+        directories.add(parent);
+        parent = path.dirname(parent);
+      }
     }
     for (const directory of [...directories].sort((a, b) => b.length - a.length)) {
       await fs.chown(directory, 65532, 65532);
@@ -105,7 +112,7 @@ async function runDocker(payload) {
       child.on("error", error => { dockerSpawnFailed = true; stderr += String(error.message).slice(0, 1000); finish({ exitCode: 127 }); });
       child.on("close", code => finish({ exitCode: Number.isInteger(code) ? code : 1 }));
     });
-    return { protocolVersion: 1, passed: outcome.exitCode === 0 && !timedOut && !dockerSpawnFailed, exitCode: outcome.exitCode, stdout, stderr, durationMs: Date.now() - started, timedOut, isolation: dockerSpawnFailed ? "unverified" : "hardened_container", runnerId };
+    return { protocolVersion: 1, passed: outcome.exitCode === 0 && !timedOut, exitCode: outcome.exitCode, stdout, stderr, durationMs: Date.now() - started, timedOut, isolation: dockerSpawnFailed ? "unverified" : "hardened_container", runnerId };
   } finally {
     await fs.chmod(dir, 0o755).catch(() => {});
     await fs.rm(dir, { recursive: true, force: true });
@@ -116,14 +123,21 @@ const server = http.createServer(async (req, res) => {
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
   if (!TOKEN) return send(res, 503, { error: "runner_token_not_configured" });
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
+  if (activeRuns >= MAX_CONCURRENT_RUNS) return send(res, 429, { error: "runner_at_capacity", retryAfterSeconds: 5 });
+  activeRuns += 1;
   try {
     const payload = validate(await readBody(req));
     const result = await runDocker(payload);
     return send(res, 200, result);
   } catch (error) {
     return send(res, error.status || 500, { protocolVersion: 1, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null });
+  } finally {
+    activeRuns = Math.max(0, activeRuns - 1);
   }
 });
+server.requestTimeout = 30000;
+server.headersTimeout = 15000;
+server.keepAliveTimeout = 5000;
 if (!TOKEN && process.env.NODE_ENV === "production") console.error("FATAL: IRHCF_SANDBOX_RUNNER_TOKEN is required in production.");
 server.listen(PORT, "0.0.0.0", () => console.log("IRHCF sandbox runner listening on " + PORT));
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
