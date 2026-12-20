@@ -15,7 +15,7 @@ const MAX_FILE_BYTES = 500000;
 
 function isSafeRelativeName(name) {
   if (typeof name !== "string" || !name || name.length > 240 ||
-      name.startsWith("/") || name.includes("\\\\") || /^[A-Za-z]:/.test(name)) return false;
+      name.startsWith("/") || name.includes(String.fromCharCode(92)) || /^[A-Za-z]:/.test(name)) return false;
   return name.split("/").every(segment =>
     SAFE_SEGMENT.test(segment) && !segment.startsWith(".") &&
     !["node_modules", ".git"].includes(segment.toLowerCase()));
