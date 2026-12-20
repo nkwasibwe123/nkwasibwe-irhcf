@@ -1356,7 +1356,7 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
       const providerUrl = mobileMoney ? "https://api.flutterwave.com/v3/charges?type=mobile_money_rwanda" : "https://api.flutterwave.com/v3/payments";
       const providerBody = mobileMoney ? {
         amount: Number(totalMinor), currency: "RWF", email: customerEmail, tx_ref: txRef,
-        order_id: txRef, phone_number: phoneNumber,
+        phone_number: phoneNumber,
         fullname: String(req.user.name || req.user.full_name || "Nkwasibwe Customer").trim().slice(0,160),
         meta: { order_id: String(orderId), user_id: String(req.user.id) }
       } : {
