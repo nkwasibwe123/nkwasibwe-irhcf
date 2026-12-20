@@ -63,9 +63,25 @@ function createMarketplaceAuctionsRouter({pool,authenticateToken,now=()=>new Dat
  });
  router.get("/auctions",async(req,res)=>{
   try{
-   const result=await pool.query("SELECT a.id,a.product_id,p.name AS product_name,a.seller_user_id,a.currency,a.starting_price_minor,a.min_increment_minor,a.current_high_bid_minor,a.highest_bidder_user_id,a.starts_at,a.ends_at,a.anti_snipe_extensions,(a.reserve_price_minor IS NOT NULL) AS has_reserve,CASE WHEN a.status='cancelled' THEN 'cancelled' WHEN a.ends_at<=CURRENT_TIMESTAMP THEN 'ended' WHEN a.starts_at>CURRENT_TIMESTAMP THEN 'scheduled' ELSE 'live' END AS status,(a.reserve_price_minor IS NULL OR a.current_high_bid_minor>=a.reserve_price_minor) AS reserve_met FROM marketplace_auctions a JOIN commerce_products p ON p.id=a.product_id WHERE a.status<>'cancelled' ORDER BY a.ends_at ASC LIMIT 100");
+   await pool.query("UPDATE marketplace_auctions SET status='ended',updated_at=CURRENT_TIMESTAMP WHERE status IN ('scheduled','live') AND ends_at<=CURRENT_TIMESTAMP");
+   const result=await pool.query("SELECT a.id,a.product_id,p.name AS product_name,a.seller_user_id,a.currency,a.starting_price_minor,a.min_increment_minor,a.current_high_bid_minor,a.highest_bidder_user_id,a.starts_at,a.ends_at,a.anti_snipe_extensions,(a.reserve_price_minor IS NOT NULL) AS has_reserve,(a.seller_user_id=$1) AS can_manage,CASE WHEN a.status='cancelled' THEN 'cancelled' WHEN a.ends_at<=CURRENT_TIMESTAMP THEN 'ended' WHEN a.starts_at>CURRENT_TIMESTAMP THEN 'scheduled' ELSE 'live' END AS status,(a.reserve_price_minor IS NULL OR a.current_high_bid_minor>=a.reserve_price_minor) AS reserve_met FROM marketplace_auctions a JOIN commerce_products p ON p.id=a.product_id WHERE a.status<>'cancelled' ORDER BY a.ends_at ASC LIMIT 100",[req.user.id]);
    return res.json({success:true,auctions:result.rows.map(({highest_bidder_user_id,...a})=>({...a,has_bids:a.current_high_bid_minor!=null}))});
   }catch{return res.status(500).json({success:false,code:"AUCTION_LIST_FAILED",error:"Could not load auctions."});}
+ });
+ router.post("/auctions/:auctionId/cancel",async(req,res)=>{
+  const id=Number(req.params.auctionId);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({success:false,code:"AUCTION_ID_INVALID",error:"Invalid auction."});
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   const result=await client.query("SELECT id,seller_user_id,status,highest_bidder_user_id,ends_at FROM marketplace_auctions WHERE id=$1 FOR UPDATE",[id]);
+   const auction=result.rows[0];
+   if(!auction||String(auction.seller_user_id)!==String(req.user.id)){await client.query("ROLLBACK");return res.status(404).json({success:false,code:"AUCTION_NOT_FOUND",error:"Auction not found."});}
+   if(auction.status==="cancelled"||new Date(auction.ends_at)<=now()){await client.query("ROLLBACK");return res.status(409).json({success:false,code:"AUCTION_NOT_CANCELLABLE",error:"This auction is already closed."});}
+   if(auction.highest_bidder_user_id!=null){await client.query("ROLLBACK");return res.status(409).json({success:false,code:"AUCTION_HAS_BIDS",error:"An auction with bids cannot be cancelled by the seller."});}
+   await client.query("UPDATE marketplace_auctions SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE id=$1",[id]);
+   await client.query("COMMIT");return res.json({success:true,auction:{id,status:"cancelled"}});
+  }catch{try{await client.query("ROLLBACK");}catch{}return res.status(500).json({success:false,code:"AUCTION_CANCEL_FAILED",error:"Could not cancel the auction."});}
+  finally{client.release();}
  });
  router.get("/auctions/:auctionId/bids",async(req,res)=>{
   const id=Number(req.params.auctionId);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({success:false,code:"AUCTION_ID_INVALID",error:"Invalid auction."});
