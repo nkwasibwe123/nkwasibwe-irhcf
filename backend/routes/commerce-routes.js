@@ -792,10 +792,12 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
     const taxRateBps=getTaxRateBps(env);
     const platformFeeBps=getPlatformFeeBps(env);
     const redirectConfigured=isHttpsUrl(env.FLW_REDIRECT_URL);
-    const checkoutMissing=[...(!String(env.FLW_SECRET_KEY||"").trim()?["FLW_SECRET_KEY"]:[]),...(!String(env.FLW_SECRET_HASH||"").trim()?["FLW_SECRET_HASH"]:[]),...(!redirectConfigured?[String(env.FLW_REDIRECT_URL||"").trim()?"FLW_REDIRECT_URL (must use HTTPS)":"FLW_REDIRECT_URL"]:[])];
-    const checkoutReady=checkoutMissing.length===0;
+    const missingCommon=[...(!String(env.FLW_SECRET_KEY||"").trim()?["FLW_SECRET_KEY"]:[]),...(!String(env.FLW_SECRET_HASH||"").trim()?["FLW_SECRET_HASH"]:[])];
+    const hostedMissing=[...missingCommon,...(!redirectConfigured?["FLW_REDIRECT_URL (HTTPS required)"]:[])];
+    const mobileMoneyReady=missingCommon.length===0;
+    const hostedCheckoutReady=hostedMissing.length===0;
     const webhookReady=Boolean(String(env.FLW_SECRET_HASH||"").trim());
-    return res.json({success:true,payments:{provider:"Flutterwave hosted checkout",checkoutReady,webhookReady,missingCheckoutSettings:checkoutMissing,missingWebhookSettings:!webhookReady?["FLW_SECRET_HASH"]:[]},shipping:{configuredCountries:shippingCountries,physicalCheckoutRequiresConfiguredRate:true},tax:{rateBps:taxRateBps,explicitlyConfigured:env.COMMERCE_TAX_BPS!=null&&String(env.COMMERCE_TAX_BPS)!=="",valid:taxRateBps!==null},sellerPayouts:{platformFeeBps,automatedTransfers:false,manualProviderReferenceRequired:true},productImages:{maxBytes:2*1024*1024,storedIn:"PostgreSQL"}});
+    return res.json({success:true,payments:{provider:"Flutterwave",primaryMethod:"rwanda_mobile_money",mobileMoneyReady,hostedCheckoutReady,checkoutReady:hostedCheckoutReady,webhookReady,missingMobileMoneySettings:missingCommon,missingCheckoutSettings:hostedMissing,missingWebhookSettings:!webhookReady?["FLW_SECRET_HASH"]:[]},shipping:{configuredCountries:shippingCountries,physicalCheckoutRequiresConfiguredRate:true},tax:{rateBps:taxRateBps,explicitlyConfigured:env.COMMERCE_TAX_BPS!=null&&String(env.COMMERCE_TAX_BPS)!=="",valid:taxRateBps!==null},sellerPayouts:{platformFeeBps,automatedTransfers:false,manualProviderReferenceRequired:true},productImages:{maxBytes:2*1024*1024,storedIn:"PostgreSQL"}});
   });
 
   router.put("/products/:productId/image", authenticateToken, requireProductManager, async (req, res) => {
