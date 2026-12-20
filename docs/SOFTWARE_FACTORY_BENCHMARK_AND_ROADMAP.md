@@ -42,10 +42,9 @@ Project workspace, source tree, editor, diffs, terminal/log panel, real preview,
 Unit, integration, browser E2E, accessibility, security and dependency checks; independent review; staging, health verification, rollback and monitoring.
 
 ## Current state
-- Project contract and unit tests exist on the feature branch.
+- Project contract, capability catalogue and focused unit tests exist on the feature branch.
+- The catalogue contains 42 lifecycle capabilities. It is a roadmap/readiness ledger, not proof they are live.
 - Task Engine validates an optional structured project manifest before queueing.
-- Latest integration CI has not yet been confirmed in this session.
-- The capability catalogue describes 40 lifecycle capabilities; it is a roadmap/readiness ledger, not proof they are live.
 - Isolated runner, real preview, visual editor, browser E2E and production deployment remain integration/infrastructure work.
 - PR #280 is draft and depends on PR #276. Do not merge or deploy automatically.
 
