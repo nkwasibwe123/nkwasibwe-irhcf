@@ -111,7 +111,7 @@ jobs:
           node --check backend/routes/commerce-routes.js
           node --check backend/routes/commerce-routes.test.js
           node --check market.js
-          echo "Marketplace payment integration syntax checks passed."
+          echo "Marketplace payment integration syntax checks passed (including Rwanda Mobile Money)."
           node --check backend/routes/usage-billing.postgres.test.js
           node --check backend/core/billing-frontend.test.js
           node --check sandbox-runner/server.js
