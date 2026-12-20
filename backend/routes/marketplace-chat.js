@@ -1,0 +1,124 @@
+"use strict";
+const express = require("express");
+const crypto = require("node:crypto");
+
+const MAX_MESSAGE_LENGTH = 4000;
+
+async function ensureMarketplaceChatSchema(pool) {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS marketplace_conversations (
+      id UUID PRIMARY KEY,
+      buyer_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      seller_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      product_id BIGINT REFERENCES commerce_products(id) ON DELETE SET NULL,
+      order_id BIGINT REFERENCES commerce_orders(id) ON DELETE SET NULL,
+      last_message_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (buyer_user_id, seller_user_id, product_id, order_id),
+      CHECK (buyer_user_id <> seller_user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_marketplace_conversations_buyer ON marketplace_conversations(buyer_user_id,last_message_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_marketplace_conversations_seller ON marketplace_conversations(seller_user_id,last_message_at DESC);
+    CREATE TABLE IF NOT EXISTS marketplace_messages (
+      id BIGSERIAL PRIMARY KEY,
+      conversation_id UUID NOT NULL REFERENCES marketplace_conversations(id) ON DELETE CASCADE,
+      sender_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL CHECK(length(trim(body)) BETWEEN 1 AND 4000),
+      client_message_id UUID NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      read_at TIMESTAMPTZ,
+      UNIQUE(sender_user_id,client_message_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_marketplace_messages_conversation ON marketplace_messages(conversation_id,id DESC);
+  `);
+}
+
+function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
+  if (!pool || typeof pool.query !== "function") throw new TypeError("PostgreSQL pool required.");
+  if (typeof authenticateToken !== "function") throw new TypeError("Authentication middleware required.");
+  const router = express.Router();
+  router.use(authenticateToken);
+
+  router.get("/chat/conversations", async (req,res) => {
+    try {
+      const result = await pool.query(`
+        SELECT c.id,c.product_id,c.order_id,c.last_message_at,c.created_at,
+          CASE WHEN c.buyer_user_id=$1 THEN c.seller_user_id ELSE c.buyer_user_id END AS other_user_id,
+          CASE WHEN c.buyer_user_id=$1 THEN s.shop_name ELSE COALESCE(u.name,'Nkwasibwe buyer') END AS other_name,
+          p.name AS product_name,
+          (SELECT body FROM marketplace_messages m WHERE m.conversation_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message,
+          (SELECT COUNT(*)::int FROM marketplace_messages m WHERE m.conversation_id=c.id AND m.sender_user_id<>$1 AND m.read_at IS NULL) AS unread_count
+        FROM marketplace_conversations c
+        LEFT JOIN commerce_sellers s ON s.user_id=CASE WHEN c.buyer_user_id=$1 THEN c.seller_user_id ELSE NULL END
+        LEFT JOIN users u ON u.id=CASE WHEN c.buyer_user_id=$1 THEN NULL ELSE c.buyer_user_id END
+        LEFT JOIN commerce_products p ON p.id=c.product_id
+        WHERE c.buyer_user_id=$1 OR c.seller_user_id=$1
+        ORDER BY c.last_message_at DESC NULLS LAST,c.created_at DESC LIMIT 100
+      `,[req.user.id]);
+      return res.json({success:true,conversations:result.rows});
+    } catch { return res.status(500).json({success:false,code:"CHAT_LIST_FAILED",error:"Could not load conversations."}); }
+  });
+
+  router.post("/chat/conversations", async (req,res) => {
+    const productId = req.body?.productId == null ? null : Number(req.body.productId);
+    const orderId = req.body?.orderId == null ? null : Number(req.body.orderId);
+    const sellerUserId = req.body?.sellerUserId == null ? null : Number(req.body.sellerUserId);
+    if ((productId !== null && (!Number.isSafeInteger(productId)||productId<1)) ||
+        (orderId !== null && (!Number.isSafeInteger(orderId)||orderId<1)) ||
+        (sellerUserId !== null && (!Number.isSafeInteger(sellerUserId)||sellerUserId<1)) ||
+        (productId === null && orderId === null && sellerUserId === null)) {
+      return res.status(400).json({success:false,code:"CHAT_CONTEXT_INVALID",error:"Choose a valid product, order or seller to start a conversation."});
+    }
+    try {
+      let buyerId, sellerId;
+      if (orderId !== null) {
+        const order = await pool.query(`SELECT o.user_id AS buyer_user_id,p.seller_user_id FROM commerce_orders o JOIN commerce_order_items i ON i.order_id=o.id JOIN commerce_products p ON p.id=i.product_id WHERE o.id=$1 AND (o.user_id=$2 OR p.seller_user_id=$2) LIMIT 1`,[orderId,req.user.id]);
+        if (!order.rows[0] || !order.rows[0].seller_user_id) return res.status(404).json({success:false,code:"CHAT_ORDER_NOT_FOUND",error:"No eligible seller conversation exists for this order."});
+        buyerId=Number(order.rows[0].buyer_user_id); sellerId=Number(order.rows[0].seller_user_id);
+        if (req.user.id!==buyerId && req.user.id!==sellerId) return res.status(403).json({success:false,code:"CHAT_FORBIDDEN",error:"You are not a participant in this order."});
+      } else if (productId !== null) {
+        const product=await pool.query(`SELECT p.seller_user_id,s.status FROM commerce_products p JOIN commerce_sellers s ON s.user_id=p.seller_user_id WHERE p.id=$1 AND p.active=TRUE LIMIT 1`,[productId]);
+        if(!product.rows[0]||product.rows[0].status!=="approved")return res.status(404).json({success:false,code:"CHAT_PRODUCT_NOT_FOUND",error:"This product is unavailable for messaging."});
+        buyerId=Number(req.user.id);sellerId=Number(product.rows[0].seller_user_id);
+      } else {
+        const seller=await pool.query("SELECT user_id FROM commerce_sellers WHERE user_id=$1 AND status='approved'",[sellerUserId]);
+        if(!seller.rows[0])return res.status(404).json({success:false,code:"CHAT_SELLER_NOT_FOUND",error:"Approved seller not found."});
+        buyerId=Number(req.user.id);sellerId=sellerUserId;
+      }
+      if(buyerId===sellerId)return res.status(400).json({success:false,code:"CHAT_SELF_MESSAGE",error:"You cannot start a conversation with yourself."});
+      const id=crypto.randomUUID();
+      const result=await pool.query(`INSERT INTO marketplace_conversations(id,buyer_user_id,seller_user_id,product_id,order_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(buyer_user_id,seller_user_id,product_id,order_id) DO UPDATE SET id=marketplace_conversations.id RETURNING id`,[id,buyerId,sellerId,productId,orderId]);
+      return res.status(201).json({success:true,conversationId:result.rows[0].id});
+    } catch { return res.status(500).json({success:false,code:"CHAT_CREATE_FAILED",error:"Could not start this conversation."}); }
+  });
+
+  router.get("/chat/conversations/:id/messages", async(req,res)=>{
+    const id=String(req.params.id||"");
+    if(!/^[0-9a-f-]{36}$/i.test(id))return res.status(400).json({success:false,code:"CHAT_ID_INVALID",error:"Invalid conversation."});
+    try{
+      const member=await pool.query("SELECT id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
+      if(!member.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
+      const before=Number(req.query.before)||Number.MAX_SAFE_INTEGER;
+      const rows=await pool.query("SELECT id,sender_user_id,body,client_message_id,created_at,read_at FROM marketplace_messages WHERE conversation_id=$1 AND id<$2 ORDER BY id DESC LIMIT 100",[id,before]);
+      await pool.query("UPDATE marketplace_messages SET read_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND sender_user_id<>$2 AND read_at IS NULL",[id,req.user.id]);
+      return res.json({success:true,messages:rows.rows.reverse()});
+    }catch{return res.status(500).json({success:false,code:"CHAT_MESSAGES_FAILED",error:"Could not load messages."});}
+  });
+
+  router.post("/chat/conversations/:id/messages", async(req,res)=>{
+    const id=String(req.params.id||"");
+    const body=typeof req.body?.body==="string"?req.body.body.trim():"";
+    const clientMessageId=String(req.body?.clientMessageId||"");
+    if(!/^[0-9a-f-]{36}$/i.test(id)||!body||body.length>MAX_MESSAGE_LENGTH||!/^[0-9a-f-]{36}$/i.test(clientMessageId))
+      return res.status(400).json({success:false,code:"CHAT_MESSAGE_INVALID",error:"Message must contain 1–4000 characters and a valid client message ID."});
+    try{
+      const member=await pool.query("SELECT id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
+      if(!member.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
+      const result=await pool.query(`INSERT INTO marketplace_messages(conversation_id,sender_user_id,body,client_message_id) VALUES($1,$2,$3,$4) ON CONFLICT(sender_user_id,client_message_id) DO UPDATE SET client_message_id=EXCLUDED.client_message_id RETURNING id,sender_user_id,body,client_message_id,created_at,read_at`,[id,req.user.id,body,clientMessageId]);
+      await pool.query("UPDATE marketplace_conversations SET last_message_at=CURRENT_TIMESTAMP WHERE id=$1",[id]);
+      return res.status(201).json({success:true,message:result.rows[0]});
+    }catch{return res.status(500).json({success:false,code:"CHAT_SEND_FAILED",error:"Could not send this message."});}
+  });
+  return router;
+}
+module.exports={ensureMarketplaceChatSchema,createMarketplaceChatRouter};
