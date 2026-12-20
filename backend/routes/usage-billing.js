@@ -127,11 +127,17 @@ async function consumeCredits({ pool, userId, units, reference, description = "I
       await client.query("ROLLBACK");
       return { charged: false, currencyMismatch: true, balance: String(lockedWallet.rows?.[0]?.balance_units ?? "0") };
     }
-    const prior = await client.query("SELECT id FROM irhcf_credit_ledger WHERE user_id=$1 AND reference=$2", [Number(userId), ref]);
+    const prior = await client.query("SELECT id,delta_units,metadata FROM irhcf_credit_ledger WHERE user_id=$1 AND reference=$2", [Number(userId), ref]);
     if (prior.rows?.length) {
       const current = await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1", [Number(userId)]);
+      const previous = prior.rows[0];
+      const sameAmount = Number(previous.delta_units) === -amount;
+      const previousMetadata = previous.metadata && typeof previous.metadata === "object" ? previous.metadata : {};
+      const requestedPricing = metadata?.pricing;
+      const previousPricing = previousMetadata.pricing;
+      const samePricing = !requestedPricing || JSON.stringify(previousPricing) === JSON.stringify(requestedPricing);
       await client.query("COMMIT");
-      return { charged: false, duplicate: true, balance: String(current.rows[0].balance_units) };
+      return { charged: false, duplicate: sameAmount && samePricing, referenceConflict: !sameAmount || !samePricing, balance: String(current.rows[0].balance_units) };
     }
     const updated = await client.query(
       "UPDATE irhcf_credit_wallets SET balance_units=balance_units-$2,updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND balance_units >= $2 RETURNING balance_units",
