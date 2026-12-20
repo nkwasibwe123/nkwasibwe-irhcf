@@ -1,0 +1,59 @@
+name: Ephemeral local LLM compatibility smoke
+
+on:
+  pull_request:
+    paths:
+      - "backend/capabilities/**"
+      - "backend/agents/**"
+      - ".github/workflows/local-llm-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: irhcf-local-llm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ollama-openai-compatible:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_NO_CLOUD: "1"
+    steps:
+      - name: Install Ollama local runtime
+        run: curl -fsSL https://ollama.com/install.sh | sh
+
+      - name: Start local-only Ollama server
+        shell: bash
+        run: |
+          ollama serve > /tmp/ollama.log 2>&1 &
+          echo $! > /tmp/ollama.pid
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:11434/api/tags >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/ollama.log
+          exit 1
+
+      - name: Pull small open-weight local model
+        run: ollama pull qwen2.5:0.5b-instruct
+
+      - name: Verify local OpenAI-compatible model API
+        shell: bash
+        run: |
+          curl --fail --silent http://127.0.0.1:11434/v1/models | jq -e '.data | map(.id) | any(. == "qwen2.5:0.5b-instruct")'
+          response=$(curl --fail --silent http://127.0.0.1:11434/v1/chat/completions \
+            -H 'Content-Type: application/json' \
+            -d '{"model":"qwen2.5:0.5b-instruct","messages":[{"role":"user","content":"Reply with exactly: IRHCF_LOCAL_MODEL_READY"}],"temperature":0,"max_tokens":32,"stream":false}')
+          echo "$response" | jq -e '.choices[0].message.content | type == "string" and length > 0'
+          echo "$response" | jq -r '.choices[0].message.content'
+
+      - name: Stop local model server
+        if: always()
+        run: |
+          if [ -f /tmp/ollama.pid ]; then kill "$(cat /tmp/ollama.pid)" 2>/dev/null || true; fi
