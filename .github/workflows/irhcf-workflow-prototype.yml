@@ -74,6 +74,8 @@ jobs:
           node --check app.js
           node --check backend/core/task-engine.js
           node --check backend/routes/workflow-bridge.js
+          node --check backend/media/video-editor.js
+          node --check backend/media/audio-editor.js
           node --check backend/routes/workflow-launcher.js
           node --check backend/routes/workflow-launcher.test.js
           node --check backend/server.js
@@ -82,4 +84,4 @@ jobs:
           node --check sandbox-runner/server.js
           node --check sandbox-runner/server.test.js
       - name: Run workflow bridge tests
-        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/routes/workflow-launcher.test.js backend/routes/usage-billing.test.js sandbox-runner/server.test.js
+        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/routes/workflow-launcher.test.js backend/routes/usage-billing.test.js backend/media/video-edit-route.test.js backend/media/audio-studio-route.test.js sandbox-runner/server.test.js
