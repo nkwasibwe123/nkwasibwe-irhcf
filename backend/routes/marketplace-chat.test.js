@@ -262,8 +262,8 @@ test("reply must reference a message in the same conversation", async () => {
   },res);
   assert.equal(res.statusCode,404);
   assert.equal(res.body.code,"CHAT_REPLY_NOT_FOUND");
-  assert.equal(calls.length,2);
-  assert.ok(calls[1].sql.includes("conversation_id=$2"));
+  assert.equal(calls.length,3);
+  assert.ok(calls[2].sql.includes("conversation_id=$2"));
 });
 
 test("malformed canonical UUIDs are rejected before database access", async () => {
