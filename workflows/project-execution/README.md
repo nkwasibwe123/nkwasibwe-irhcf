@@ -26,7 +26,7 @@ This isolated Render Workflows SDK 1.x service delegates project execution to th
 
 The caller must preserve the same `requestId` when retrying the same request. Reusing it with a different account is rejected; reusing it for the same account returns the original task ID.
 
-***Authorization gate:** `userId` is trusted only when the flow is started by an authenticated IRHCF backend launcher. Do not expose direct Render Workflow triggering to end users. That authenticated launcher is not implemented yet, so the bridge must remain unconfigured and the workflow must not be deployed for user traffic until the launcher exists and is tested.
+**Authorization gate:** `userId` is trusted only when the flow is started by the authenticated IRHCF backend launcher. The launcher is implemented and covered by tests, derives the account ID from the database-backed authentication middleware, and ignores caller-supplied IDs. Do not expose direct Render Workflow triggering to end users. The launcher remains disabled until its Render API credentials and registered flow slug are configured after explicit cost/security approval.
 
 ## Required environment configuration
 
