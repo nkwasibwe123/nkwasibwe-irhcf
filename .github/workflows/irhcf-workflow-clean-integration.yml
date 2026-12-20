@@ -1,0 +1,70 @@
+name: IRHCF clean workflow integration checks
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "workflows/project-execution/**"
+      - "backend/core/task-engine.js"
+      - "backend/core/task-engine.test.js"
+      - "backend/routes/workflow-bridge.js"
+      - "backend/routes/workflow-bridge.test.js"
+      - "backend/routes/workflow-launcher.js"
+      - "backend/routes/workflow-launcher.test.js"
+      - "backend/server.js"
+      - ".github/workflows/irhcf-workflow-clean-integration.yml"
+  push:
+    branches:
+      - feat/irhcf-workflow-clean-integration
+    paths:
+      - "workflows/project-execution/**"
+      - "backend/core/task-engine.js"
+      - "backend/core/task-engine.test.js"
+      - "backend/routes/workflow-bridge.js"
+      - "backend/routes/workflow-bridge.test.js"
+      - "backend/routes/workflow-launcher.js"
+      - "backend/routes/workflow-launcher.test.js"
+      - "backend/server.js"
+      - ".github/workflows/irhcf-workflow-clean-integration.yml"
+
+concurrency:
+  group: irhcf-clean-workflow-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Render Workflow SDK
+        run: python -m pip install -r workflows/project-execution/requirements.txt
+      - name: Compile workflow modules
+        working-directory: workflows/project-execution
+        run: python -m py_compile main.py bridge_client.py test_workflow.py test_bridge_client.py
+      - name: Run workflow tests
+        working-directory: workflows/project-execution
+        run: python -m unittest -v
+
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install backend test dependencies
+        run: npm install --prefix backend --no-save --ignore-scripts --package-lock=false express@4 pg@8
+      - name: Check backend syntax
+        run: |
+          node --check backend/core/task-engine.js
+          node --check backend/routes/workflow-bridge.js
+          node --check backend/routes/workflow-launcher.js
+          node --check backend/server.js
+      - name: Run bridge, launcher and transaction tests
+        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/routes/workflow-launcher.test.js

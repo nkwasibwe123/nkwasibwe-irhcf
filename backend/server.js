@@ -50,6 +50,8 @@ const {
   isUsableTaskResult
 } = require("./core/task-engine");
 const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerce-routes");
+const { createWorkflowBridgeRouter, ensureWorkflowBridgeSchema } = require("./routes/workflow-bridge");
+const { createWorkflowLauncherRouter } = require("./routes/workflow-launcher");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
@@ -32729,6 +32731,19 @@ app.use(
   })
 );
 
+// Private Render Workflow -> IRHCF Task Engine bridge. Disabled unless a
+// dedicated IRHCF_WORKFLOW_BRIDGE_TOKEN is configured; never uses JWT secrets.
+app.use(
+  "/internal/workflow-bridge",
+  createWorkflowBridgeRouter({ pool, engine: persistentTaskEngine })
+);
+
+// Authenticated user entry point. Account identity is derived from auth middleware.
+app.use(
+  "/api/workflows",
+  createWorkflowLauncherRouter({ authenticateToken })
+);
+
 app.use(
   "/api/commerce",
   createCommerceRouter({ pool, authenticateToken })
@@ -32987,6 +33002,8 @@ async function startServer() {
       );
 
       await createSchema();
+
+      await ensureWorkflowBridgeSchema(pool);
 
       await ensureCommerceSchema(pool);
       await ensureSocialSchema(pool);
