@@ -7,6 +7,7 @@
   <title>Nkwasibwe Market</title>
   <link rel="stylesheet" href="market.css?v=14">
   <script defer src="market.js?v=17"></script>
+  <script defer src="marketplace-expansion.js?v=1"></script>
 </head>
 <body>
   <header class="market-header">
@@ -31,6 +32,26 @@
       <div id="productGrid" class="product-grid"><p class="muted">Loading products…</p></div>
       <section id="comparisonPanel" class="comparison-panel" hidden aria-live="polite"><div class="section-heading"><div><h2>Compare products</h2><p>Compare up to three products side by side.</p></div><button id="clearComparisonButton" type="button">Clear comparison</button></div><div id="comparisonTableWrap" class="comparison-table-wrap"></div></section>
       <section id="storefrontPanel" class="storefront-panel" hidden aria-live="polite"><div class="section-heading"><div><p class="eyebrow">SELLER STOREFRONT</p><h2 id="storefrontName">Shop</h2><p id="storefrontDescription"></p><div id="storefrontStats" class="storefront-stats"></div></div><button id="closeStorefrontButton" type="button">Close shop</button></div><div id="storefrontProducts" class="product-grid"></div></section>
+    </section>
+    <section id="wholesale" class="rfq-section">
+      <div class="section-heading"><div><p class="eyebrow">BUSINESS SOURCING</p><h2>Wholesale requests & supplier quotes</h2><p>Publish a clear buying request and receive quotations from approved Nkwasibwe sellers.</p></div><span class="count">B2B sourcing</span></div>
+      <form id="rfqForm" class="rfq-form">
+        <label>What do you need?<input name="title" maxlength="160" minlength="5" required placeholder="e.g. 500 bags of quality maize"></label>
+        <label>Specifications<textarea name="description" minlength="20" maxlength="5000" rows="3" required placeholder="Describe quality, dimensions, packaging, quantity requirements and any standards."></textarea></label>
+        <div class="rfq-form-grid">
+          <label>Category<input name="category" maxlength="80" required placeholder="Agriculture, construction, electronics…"></label>
+          <label>Quantity<input name="quantity" type="number" min="1" max="10000000" step="1" required></label>
+          <label>Currency<select name="currency"><option>RWF</option><option>USD</option><option>EUR</option><option>GBP</option><option>KES</option><option>UGX</option><option>TZS</option><option>NGN</option><option>ZAR</option></select></label>
+          <label>Target unit price (minor units, optional)<input name="targetUnitPriceMinor" type="number" min="1" step="1"></label>
+          <label>Delivery country<input name="destinationCountry" maxlength="100" value="Rwanda" required></label>
+          <label>Needed by (optional)<input name="neededBy" type="date"></label>
+        </div>
+        <button class="primary-button" type="submit">Publish sourcing request</button><p id="rfqMessage" class="muted" role="status"></p>
+      </form>
+      <div class="rfq-columns">
+        <div><div class="section-heading"><div><h3>Open buyer requests</h3><p>Approved suppliers can respond with a quotation.</p></div><button id="refreshRfqsButton" type="button">Refresh</button></div><div id="openRfqsList" class="rfq-list"><p class="muted">Loading open sourcing requests…</p></div></div>
+        <div><div class="section-heading"><div><h3>My sourcing requests</h3><p>Track your requests and compare supplier quotations.</p></div><button id="myRfqsButton" type="button">Load mine</button></div><div id="myRfqsList" class="rfq-list"><p class="muted">Sign in to manage your sourcing requests.</p></div></div>
+      </div>
     </section>
     <section id="wishlist" class="wishlist-section"><div class="section-heading"><div><h2>Saved favourites</h2><p>Your wishlist is private to your account.</p></div><button id="wishlistButton" type="button">Load favourites</button></div><div id="wishlistList" class="wishlist-list"><p class="muted">Sign in to save and view favourites.</p></div></section>
     <section class="addresses-section"><div class="section-heading"><div><h2>Delivery addresses</h2><p>Addresses are private to your account. Choose one for physical products.</p></div><button id="addressesButton" type="button">Refresh addresses</button></div><div id="addressesList" class="addresses-list"><p class="muted">Sign in to manage delivery addresses.</p></div><details class="address-editor"><summary>Add a delivery address</summary><form id="addressForm"><div class="form-row"><label>Address label<input name="label" maxlength="80" required placeholder="Home, Work"></label><label>Recipient name<input name="recipientName" maxlength="160" required></label></div><div class="form-row"><label>Phone number<input name="phone" maxlength="40" required autocomplete="tel"></label><label>Country<input name="country" maxlength="100" value="Rwanda" required autocomplete="country-name"></label></div><div class="form-row"><label>Province / region<input name="region" maxlength="120" autocomplete="address-level1"></label><label>City / district<input name="city" maxlength="120" required autocomplete="address-level2"></label></div><label>Address line 1<input name="addressLine1" maxlength="240" required placeholder="Sector, cell, village or street"></label><label>Address line 2 (optional)<input name="addressLine2" maxlength="240"></label><label>Postal code (optional)<input name="postalCode" maxlength="40" autocomplete="postal-code"></label><label class="checkbox-label"><input name="isDefault" type="checkbox"> Set as my default address</label><button class="primary-button" type="submit">Save address</button><p id="addressMessage" class="muted" role="status"></p></form></details></section>
