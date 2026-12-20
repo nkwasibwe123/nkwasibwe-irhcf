@@ -16,6 +16,7 @@ on:
       - "index.html"
       - "backend/routes/usage-billing.js"
       - "backend/routes/usage-billing.test.js"
+      - "backend/media/**"
       - "sandbox-runner/**"
       - ".github/workflows/irhcf-workflow-prototype.yml"
   push:
@@ -33,6 +34,7 @@ on:
       - "index.html"
       - "backend/routes/usage-billing.js"
       - "backend/routes/usage-billing.test.js"
+      - "backend/media/**"
       - "sandbox-runner/**"
       - ".github/workflows/irhcf-workflow-prototype.yml"
 
