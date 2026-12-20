@@ -50,17 +50,29 @@ function buildVerificationSummary(task, verification) {
     verification?.verified === true &&
     coverage?.verified === true;
   const counts = coverage?.summary || {};
+  const total = Number(counts.required);
+  const implemented = Number(counts.implemented);
+  const blocked = Array.isArray(counts.blocked) ? counts.blocked.length : null;
+  const missing = Array.isArray(counts.missing) ? counts.missing.length : null;
+  const invalidEvidence = Array.isArray(counts.invalidEvidence) ? counts.invalidEvidence.length : null;
+  const completeCoverage =
+    Number.isInteger(total) && total >= 0 &&
+    Number.isInteger(implemented) && implemented === total &&
+    blocked === 0 && missing === 0 && invalidEvidence === 0;
+  const fullyVerified = verified && completeCoverage;
   return {
-    verified,
-    reason: safeText(verification?.reason || coverage?.reason || "", 500) || null,
+    verified: fullyVerified,
+    reason: fullyVerified
+      ? safeText(verification?.reason || coverage?.reason || "", 500) || null
+      : "Persisted verification is incomplete or its requirement evidence is inconsistent.",
     requirementCoverage: {
-      verified: coverage?.verified === true,
+      verified: coverage?.verified === true && completeCoverage,
       reason: safeText(coverage?.reason || "", 500) || null,
-      total: Math.max(0, Number(counts.required) || 0),
-      implemented: Math.max(0, Number(counts.implemented) || 0),
-      blocked: Array.isArray(counts.blocked) ? counts.blocked.length : 0,
-      missing: Array.isArray(counts.missing) ? counts.missing.length : 0,
-      invalidEvidence: Array.isArray(counts.invalidEvidence) ? counts.invalidEvidence.length : 0
+      total: Number.isInteger(total) && total >= 0 ? total : 0,
+      implemented: Number.isInteger(implemented) && implemented >= 0 ? implemented : 0,
+      blocked: blocked === null ? 0 : blocked,
+      missing: missing === null ? 0 : missing,
+      invalidEvidence: invalidEvidence === null ? 0 : invalidEvidence
     }
   };
 }
