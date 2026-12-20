@@ -48,6 +48,12 @@
           <p id="chatStatus" class="muted" role="status"></p>
         </section>
       </div>
+      <details id="marketChatModerationPanel" class="admin-section">
+        <summary>Market chat moderation (authorized administrators only)</summary>
+        <div class="section-heading"><div><h3>Safety reports</h3><p class="muted">Only accounts listed in COMMERCE_ADMIN_USER_IDS can view or review reports.</p></div><div><select id="chatReportFilter" aria-label="Report status"><option value="pending">Pending</option><option value="under_review">Under review</option><option value="resolved">Resolved</option><option value="dismissed">Dismissed</option><option value="all">All reports</option></select><button id="chatModerationRefresh" type="button">Refresh reports</button></div></div>
+        <div id="chatModerationList" class="seller-list"><p class="muted">Open this panel and refresh to load reports.</p></div>
+        <p id="chatModerationStatus" class="muted" role="status"></p>
+      </details>
       <p class="muted">This release supports private text messages, conversation history, older-message loading, replies, emoji reactions and read receipts. Live typing/presence, photo/audio attachments, push notifications and voice/video calls are not enabled yet. Blocking and reporting are available.</p>
     </section>
     <section id="wishlist" class="wishlist-section"><div class="section-heading"><div><h2>Saved favourites</h2><p>Your wishlist is private to your account.</p></div><button id="wishlistButton" type="button">Load favourites</button></div><div id="wishlistList" class="wishlist-list"><p class="muted">Sign in to save and view favourites.</p></div></section>
