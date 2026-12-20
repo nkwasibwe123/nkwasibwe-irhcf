@@ -19,6 +19,16 @@ This rule is for IRHCF app/service purchases. It must not be applied to marketpl
 - No payout is sent by this module. Wallet destination tokens are stored separately from credentials; a destination must be verified and payout must be explicitly authorized before a provider transfer is enabled.
 - The live developer account is not assumed from a display name. The production owner account ID must be explicitly configured and verified before activation.
 
+## 20% service-fund spending and repeat-payment rule
+
+The service share is a prepaid operating reserve for IRHCF itself. It is not a second user wallet and is not a personal balance users can withdraw. Every eligible, provider-verified app purchase adds its exact 20% share to the reserve. Verified, itemized operating expenses (for example hosting, storage, bandwidth or a metered service provider) are posted against that reserve with a unique idempotency key and an audit description.
+
+Before starting a paid operation, the backend must estimate its maximum expected operating cost and call `authorizePaidServiceUsage`. If the reserve covers the estimate, the operation may proceed and its actual cost must later be posted through `recordServiceFundExpense`. Expense posting is transactional, serialized per owner/currency, idempotent and rejects overspending. If the reserve cannot cover the estimate, the operation must not start; the UI should show a clear paywall with the shortfall and available payment methods. A new payment is only credited after provider verification, then the same 80/20 allocation cycle repeats.
+
+Do not repeatedly charge a user automatically. The user must see the price, currency, expected usage and selected payment method, then explicitly approve checkout. If an operation fails before consuming the paid resource, do not post a fictitious expense. If usage is metered, settle against actual provider usage and disclose any limits before checkout. Provider fees, taxes, refunds and chargebacks remain separately accounted for and must not be hidden as service-fund expenses.
+
+The code now provides the operations-fund balance query, idempotent expense posting, a concurrency-safe no-overspend check, and a paid-usage preflight decision. These are backend building blocks only: they are not yet wired into every paid feature, do not trigger checkout, and do not automatically stop or resume all product services. Each paid endpoint still needs to call the preflight before doing billable work and show checkout when it returns `paymentRequired: true`.
+
 ## Provider strategy
 
 Use licensed payment providers/aggregators rather than storing card or mobile-money credentials:
