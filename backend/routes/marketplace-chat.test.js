@@ -52,6 +52,8 @@ test("chat router requires PostgreSQL and authentication and exposes only market
     "/chat/conversations/:id/block",
     "/chat/conversations/:id/block",
     "/chat/conversations/:id/reports",
+    "/chat/admin/reports",
+    "/chat/admin/reports/:id",
     "/chat/conversations/:id/messages"
   ]);
 });
@@ -335,4 +337,50 @@ test("blocked accounts cannot send messages", async () => {
   assert.equal(res.statusCode,403);
   assert.equal(res.body.code,"CHAT_BLOCKED");
   assert.equal(calls.length,2);
+});
+
+
+test("moderation report queue and decisions require configured administrator accounts", async () => {
+  const previous=process.env.COMMERCE_ADMIN_USER_IDS;
+  delete process.env.COMMERCE_ADMIN_USER_IDS;
+  try{
+    const router=createMarketplaceChatRouter({pool:{query:async()=>({rows:[]})},authenticateToken:noopAuth});
+    const denied=response();
+    await routeHandler(router,"get","/chat/admin/reports")({query:{},user:{id:7}},denied);
+    assert.equal(denied.statusCode,403);
+    assert.equal(denied.body.code,"CHAT_ADMIN_REQUIRED");
+  }finally{
+    if(previous===undefined)delete process.env.COMMERCE_ADMIN_USER_IDS;
+    else process.env.COMMERCE_ADMIN_USER_IDS=previous;
+  }
+});
+
+test("configured administrators can list and resolve moderation reports", async () => {
+  const previous=process.env.COMMERCE_ADMIN_USER_IDS;
+  process.env.COMMERCE_ADMIN_USER_IDS="7,9";
+  try{
+    const calls=[];
+    const pool={query:async(sql,args)=>{
+      calls.push({sql,args});
+      if(sql.startsWith("SELECT r.id"))return {rows:[{id:"5",status:"pending",reason:"scam"}]};
+      if(sql.startsWith("UPDATE marketplace_chat_reports"))return {rows:[{id:"5",status:"resolved",admin_note:"Reviewed",reviewed_by:7}]};
+      return {rows:[]};
+    }};
+    const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+    const list=response();
+    await routeHandler(router,"get","/chat/admin/reports")({query:{status:"pending",limit:"25"},user:{id:7}},list);
+    assert.equal(list.statusCode,200);
+    assert.equal(list.body.reports[0].reason,"scam");
+    assert.deepEqual(calls[0].args,["pending",25]);
+    const update=response();
+    await routeHandler(router,"patch","/chat/admin/reports/:id")({
+      params:{id:"5"},body:{status:"resolved",adminNote:"Reviewed"},user:{id:7}
+    },update);
+    assert.equal(update.statusCode,200);
+    assert.equal(update.body.report.status,"resolved");
+    assert.deepEqual(calls[1].args,["5","resolved","Reviewed",7]);
+  }finally{
+    if(previous===undefined)delete process.env.COMMERCE_ADMIN_USER_IDS;
+    else process.env.COMMERCE_ADMIN_USER_IDS=previous;
+  }
 });
