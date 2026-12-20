@@ -28,7 +28,7 @@ Place it behind a TLS reverse proxy or private network. Do not expose port 8080 
 ## Security model and limitations
 
 - The runner authenticates requests, validates a strict command allowlist and file names, and limits request/file size and execution duration.
-- Every job runs in a fresh Docker container with `--network=none`, memory/CPU/PID limits, read-only root filesystem, read-only source mount, dropped Linux capabilities, non-root UID, no-new-privileges, and a bounded tmpfs.
+- Every job runs in a fresh Docker container with `--network=none`, memory/CPU/PID limits, a read-only container root filesystem, a writable per-run disposable source/build workspace, dropped Linux capabilities, non-root UID, no-new-privileges, and a bounded tmpfs.
 - This is hardened container isolation, **not a microVM**. The service has access to the Docker daemon and therefore must be on a dedicated, patched host with no unrelated workloads or credentials. A compromised runner API can abuse that daemon; treat it as a high-trust boundary.
 - The worker image does not include application-specific third-party dependencies. Candidate tests requiring packages must provide a reviewed, prebuilt worker image or a separate dependency strategy; do not enable network access for arbitrary generated code.
 - The service is not deployed by this repository change. A dedicated host, TLS/private routing, secret configuration, image build, and authenticated live smoke test are still required before claiming production isolation.
