@@ -57,11 +57,15 @@ async function runDocker(payload) {
   let timer; let timedOut = false; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
-      await fs.writeFile(path.join(dir, file.name), file.content, { encoding: "utf8", mode: 0o666, flag: "wx" });
+      const filePath = path.join(dir, file.name);
+      await fs.writeFile(filePath, file.content, { encoding: "utf8", mode: 0o644, flag: "wx" });
+      await fs.chown(filePath, 65532, 65532);
     }
     // This directory is a unique disposable workspace, not a host project path.
-    // It is writable so builds can create dist/, caches and test output inside the mount.
-    await fs.chmod(dir, 0o777);
+    // Match the unprivileged container UID so builds can write without making
+    // the host-temp directory world-writable.
+    await fs.chown(dir, 65532, 65532);
+    await fs.chmod(dir, 0o755);
     const args = [
       "run", "--rm", "--label", "irhcf.runner=true", "--label", "irhcf.run=" + runnerId,
       "--network=none", "--memory=256m", "--memory-swap=256m", "--cpus=1",
