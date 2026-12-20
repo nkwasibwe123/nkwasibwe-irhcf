@@ -41,10 +41,16 @@ async function ensureMarketplaceChatSchema(pool) {
       client_message_id UUID NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
       read_at TIMESTAMPTZ,
+      edited_at TIMESTAMPTZ,
+      deleted_at TIMESTAMPTZ,
+      deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
       reply_to_message_id BIGINT REFERENCES marketplace_messages(id) ON DELETE SET NULL,
       UNIQUE(sender_user_id,client_message_id)
     );
     ALTER TABLE marketplace_messages ADD COLUMN IF NOT EXISTS reply_to_message_id BIGINT REFERENCES marketplace_messages(id) ON DELETE SET NULL;
+    ALTER TABLE marketplace_messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
+    ALTER TABLE marketplace_messages ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+    ALTER TABLE marketplace_messages ADD COLUMN IF NOT EXISTS deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
     CREATE INDEX IF NOT EXISTS idx_marketplace_messages_conversation ON marketplace_messages(conversation_id,id DESC);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_marketplace_messages_id_conversation ON marketplace_messages(id,conversation_id);
     CREATE TABLE IF NOT EXISTS marketplace_message_reactions (
@@ -208,8 +214,8 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       if(before!==null&&!isPositiveBigIntId(before))return res.status(400).json({success:false,code:"CHAT_CURSOR_INVALID",error:"Invalid message cursor."});
       if(req.query.before!=null&&before===null)return res.status(400).json({success:false,code:"CHAT_CURSOR_INVALID",error:"Invalid message cursor."});
       await pool.query("UPDATE marketplace_messages SET read_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND sender_user_id<>$2 AND read_at IS NULL",[id,req.user.id]);
-      const rows=await pool.query(`SELECT m.id,m.sender_user_id,(m.sender_user_id=$3) AS is_mine,m.body,m.client_message_id,m.created_at,m.read_at,m.reply_to_message_id,parent.body AS reply_to_body,parent.sender_user_id AS reply_to_sender_user_id,
-        COALESCE((SELECT json_agg(json_build_object('id',a.id,'file_name',a.file_name,'mime_type',a.mime_type,'size_bytes',a.size_bytes) ORDER BY a.created_at) FROM marketplace_message_attachments a WHERE a.message_id=m.id),'[]'::json) AS attachments,
+      const rows=await pool.query(`SELECT m.id,m.sender_user_id,(m.sender_user_id=$3) AS is_mine,CASE WHEN m.deleted_at IS NOT NULL THEN 'This message was deleted' ELSE m.body END AS body,m.client_message_id,m.created_at,m.read_at,m.edited_at,m.deleted_at,m.reply_to_message_id,CASE WHEN parent.deleted_at IS NOT NULL THEN 'Message deleted' ELSE parent.body END AS reply_to_body,parent.sender_user_id AS reply_to_sender_user_id,
+        COALESCE((SELECT json_agg(json_build_object('id',a.id,'file_name',a.file_name,'mime_type',a.mime_type,'size_bytes',a.size_bytes) ORDER BY a.created_at) FROM marketplace_message_attachments a WHERE a.message_id=m.id AND m.deleted_at IS NULL),'[]'::json) AS attachments,
         COALESCE((SELECT json_agg(json_build_object('reaction',r.reaction,'count',r.reaction_count,'reacted_by_me',r.reacted_by_me)) FROM (
           SELECT reaction,COUNT(*)::int AS reaction_count,BOOL_OR(user_id=$3) AS reacted_by_me
           FROM marketplace_message_reactions WHERE message_id=m.id GROUP BY reaction
@@ -434,6 +440,62 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       res.set("Content-Disposition","attachment; filename=\"attachment\"; filename*=UTF-8''"+encodeURIComponent(fileName));
       return res.status(200).send(result.rows[0].content);
     }catch{return res.status(500).json({success:false,code:"CHAT_ATTACHMENT_DOWNLOAD_FAILED",error:"Could not download this attachment."});}
+  });
+
+  router.patch("/chat/conversations/:id/messages/:messageId",async(req,res)=>{
+    const id=String(req.params.id||""),messageId=String(req.params.messageId||""),body=typeof req.body?.body==="string"?req.body.body.trim():"";
+    if(!isUuid(id)||!isPositiveBigIntId(messageId)||!body||body.length>MAX_MESSAGE_LENGTH)
+      return res.status(400).json({success:false,code:"CHAT_EDIT_INVALID",error:"Provide a valid message and conversation."});
+    try{
+      const result=await pool.query(`UPDATE marketplace_messages m SET body=$4,edited_at=CURRENT_TIMESTAMP
+        FROM marketplace_conversations c
+        WHERE m.id=$1 AND m.conversation_id=$2 AND c.id=m.conversation_id
+          AND m.sender_user_id=$3 AND (c.buyer_user_id=$3 OR c.seller_user_id=$3)
+          AND m.deleted_at IS NULL AND m.created_at>=CURRENT_TIMESTAMP-INTERVAL '15 minutes'
+        RETURNING m.id,m.body,m.edited_at`,[messageId,id,req.user.id,body]);
+      if(!result.rows.length)return res.status(404).json({success:false,code:"CHAT_MESSAGE_NOT_EDITABLE",error:"Message not found or the edit window has expired."});
+      return res.json({success:true,message:result.rows[0]});
+    }catch{return res.status(500).json({success:false,code:"CHAT_EDIT_FAILED",error:"Could not edit this message."});}
+  });
+
+  router.delete("/chat/conversations/:id/messages/:messageId",async(req,res)=>{
+    const id=String(req.params.id||""),messageId=String(req.params.messageId||"");
+    if(!isUuid(id)||!isPositiveBigIntId(messageId))return res.status(400).json({success:false,code:"CHAT_DELETE_INVALID",error:"Invalid message."});
+    let client;
+    try{
+      client=await pool.connect();
+      await client.query("BEGIN");
+      const removed=await client.query(`UPDATE marketplace_messages m SET body='This message was deleted',deleted_at=CURRENT_TIMESTAMP,deleted_by=$3
+        FROM marketplace_conversations c
+        WHERE m.id=$1 AND m.conversation_id=$2 AND c.id=m.conversation_id
+          AND m.sender_user_id=$3 AND (c.buyer_user_id=$3 OR c.seller_user_id=$3)
+          AND m.deleted_at IS NULL
+        RETURNING m.id`,[messageId,id,req.user.id]);
+      if(!removed.rows.length){await client.query("ROLLBACK");return res.status(404).json({success:false,code:"CHAT_MESSAGE_NOT_DELETABLE",error:"Message not found or you cannot delete it."});}
+      await client.query("DELETE FROM marketplace_message_reactions WHERE message_id=$1",[messageId]);
+      await client.query("DELETE FROM marketplace_message_attachments WHERE message_id=$1",[messageId]);
+      await client.query("COMMIT");
+      return res.json({success:true,deleted:true,messageId});
+    }catch{
+      if(client){try{await client.query("ROLLBACK");}catch{}}
+      return res.status(500).json({success:false,code:"CHAT_DELETE_FAILED",error:"Could not delete this message."});
+    }finally{if(client)client.release();}
+  });
+
+  router.get("/chat/conversations/:id/messages/search",async(req,res)=>{
+    const id=String(req.params.id||""),query=typeof req.query.q==="string"?req.query.q.trim():"";
+    if(!isUuid(id)||query.length<2||query.length>100)
+      return res.status(400).json({success:false,code:"CHAT_SEARCH_INVALID",error:"Search text must contain 2 to 100 characters."});
+    try{
+      const member=await pool.query("SELECT id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
+      if(!member.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
+      const result=await pool.query(`SELECT m.id,m.sender_user_id,(m.sender_user_id=$2) AS is_mine,m.body,m.created_at,m.edited_at,
+        COALESCE((SELECT json_agg(json_build_object('id',a.id,'file_name',a.file_name,'mime_type',a.mime_type,'size_bytes',a.size_bytes)) FROM marketplace_message_attachments a WHERE a.message_id=m.id),'[]'::json) AS attachments
+        FROM marketplace_messages m WHERE m.conversation_id=$1 AND m.deleted_at IS NULL
+          AND (position(lower($3) in lower(m.body))>0 OR EXISTS(SELECT 1 FROM marketplace_message_attachments a WHERE a.message_id=m.id AND position(lower($3) in lower(a.file_name))>0))
+        ORDER BY m.id DESC LIMIT 50`,[id,req.user.id,query]);
+      return res.json({success:true,messages:result.rows});
+    }catch{return res.status(500).json({success:false,code:"CHAT_SEARCH_FAILED",error:"Could not search this conversation."});}
   });
 
   return router;
