@@ -87,6 +87,24 @@ test("launcher fails closed when Render credentials are absent", async t => {
   assert.equal(result.code, "WORKFLOW_LAUNCHER_DISABLED");
 });
 
+
+test("launcher rejects requests without a database-backed account identity", async t => {
+  const h = await harness({
+    identity: null,
+    env: { RENDER_API_KEY: "secret", IRHCF_RENDER_FLOW_SLUG: "irhcf-project/execute_project_with_irhcf" },
+    fetchImpl: async () => { throw new Error("provider must not be called"); }
+  });
+  t.after(() => new Promise(resolve => h.server.close(resolve)));
+  const response = await fetch(h.url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(validBody)
+  });
+  const result = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(result.code, "WORKFLOW_AUTH_IDENTITY_MISSING");
+});
+
 test("launcher does not expose provider error bodies", async t => {
   const h = await harness({
     env: { RENDER_API_KEY: "secret", IRHCF_RENDER_FLOW_SLUG: "irhcf-project/execute_project_with_irhcf" },
