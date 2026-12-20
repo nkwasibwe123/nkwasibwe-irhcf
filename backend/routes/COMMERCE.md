@@ -75,3 +75,17 @@ Product images are currently stored in PostgreSQL as `BYTEA` blobs, limited to 2
 - Seller balances are derived from a payment-verified ledger created by the successful provider webhook. Seller IDs are taken from product ownership, not browser-supplied IDs.
 - Pending and approved payout requests reduce the available balance; rejected requests release it. Completed refunds create auditable seller-ledger reversals, which reduce earned/available balance; payout completion is blocked if the resulting available balance is negative. A request must not exceed that seller account's available balance for the requested currency.
 - Payout requests store only a verified provider beneficiary/subaccount reference, not raw bank credentials. The current admin flow records a transfer reference after the transfer is performed externally; **it does not send money automatically**. Provider transfer API integration, seller KYC and settlement reconciliation are required before production payouts.
+
+
+## B2B sourcing API (Marketplace expansion)
+
+The account-authenticated `/api/marketplace` router adds:
+- `POST /rfqs` — create a buyer-owned sourcing request. Buyer identity is derived from the authenticated session.
+- `GET /rfqs` — list open requests excluding the signed-in buyer's own requests.
+- `GET /my/rfqs` — list the signed-in buyer's requests.
+- `POST /rfqs/:rfqId/quotes` — approved sellers submit one currency-matched quote per request.
+- `GET /rfqs/:rfqId/quotes` — buyers see all quotes on their request; suppliers can see only their own quote.
+- `POST /rfqs/:rfqId/close` — only the request owner can close an open request.
+- `POST /rfqs/:rfqId/quotes/:quoteId/withdraw` — a supplier can withdraw only their own submitted quote.
+
+Quotes are sourcing proposals, not paid orders. Acceptance-to-order conversion, auctions, counteroffers, custom orders, bookings, sponsored placements, and automated fulfilment are not enabled by this module and require separate transaction, authorization, notification and payment work.
