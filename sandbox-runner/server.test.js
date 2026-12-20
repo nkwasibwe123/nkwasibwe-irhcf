@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const net = require("node:net");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
+const { checkDockerRuntime } = require("./server");
 
 const TOKEN = "test-only-runner-token";
 let child;
@@ -33,7 +34,10 @@ before(async () => {
     if (child.exitCode !== null) break;
     try {
       const response = await fetch(baseUrl + "/health");
-      if (response.ok) { ready = true; break; }
+      if (response.status === 200 || response.status === 503) {
+        const body = await response.json();
+        if (body?.runner === "irhcf-sandbox-runner") { ready = true; break; }
+      }
     } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
   }
@@ -49,8 +53,13 @@ after(() => {
 
 test("health endpoint reports runner identity without exposing secrets", async () => {
   const response = await fetch(baseUrl + "/health");
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, runner: "irhcf-sandbox-runner" });
+  assert.ok([200, 503].includes(response.status));
+  const body = await response.json();
+  assert.equal(body.runner, "irhcf-sandbox-runner");
+  assert.equal(body.ok, response.status === 200);
+  if (!body.ok) {
+    assert.ok(["runner_token_not_configured", "docker_daemon_unavailable", "runner_image_unavailable", "runner_image_invalid"].includes(body.reason));
+  }
 });
 
 test("execution endpoint rejects missing credentials", async () => {
@@ -108,4 +117,61 @@ test("execution endpoint rejects duplicate filenames", async () => {
   });
   assert.equal(response.status, 400);
   assert.match((await response.json()).stderr, /Unsafe or duplicate filename/);
+});
+
+
+test("sandbox is not ready without a bearer token", async () => {
+  let calls = 0;
+  const result = await checkDockerRuntime({
+    token: "",
+    runCommand: async () => { calls += 1; return { ok: true, output: "ok" }; }
+  });
+  assert.deepEqual(result, { ready: false, reason: "runner_token_not_configured" });
+  assert.equal(calls, 0);
+});
+
+test("sandbox is not ready when Docker daemon is unavailable", async () => {
+  const calls = [];
+  const result = await checkDockerRuntime({
+    token: "test-token",
+    runCommand: async (...args) => { calls.push(args); return { ok: false, output: "" }; }
+  });
+  assert.deepEqual(result, { ready: false, reason: "docker_daemon_unavailable" });
+  assert.equal(calls.length, 1);
+});
+
+test("sandbox is not ready when execution image is missing", async () => {
+  let count = 0;
+  const result = await checkDockerRuntime({
+    token: "test-token",
+    runCommand: async () => (++count === 1
+      ? { ok: true, output: "27.4.0" }
+      : { ok: false, output: "" })
+  });
+  assert.deepEqual(result, { ready: false, reason: "runner_image_unavailable" });
+  assert.equal(count, 2);
+});
+
+test("sandbox is ready only when token, daemon and image are available", async () => {
+  const commands = [];
+  const result = await checkDockerRuntime({
+    token: "test-token",
+    image: "irhcf-sandbox:latest",
+    runCommand: async (command, args) => {
+      commands.push([command, args]);
+      return { ok: true, output: args[0] === "info" ? "27.4.0" : "sha256:abc" };
+    }
+  });
+  assert.deepEqual(result, { ready: true, reason: null });
+  assert.equal(commands.length, 2);
+  assert.deepEqual(commands[0], ["docker", ["info", "--format", "{{.ServerVersion}}"]]);
+});
+
+test("sandbox rejects unsafe image references", async () => {
+  const result = await checkDockerRuntime({
+    token: "test-token",
+    image: "../../host",
+    runCommand: async () => { throw new Error("must not execute"); }
+  });
+  assert.deepEqual(result, { ready: false, reason: "runner_image_invalid" });
 });

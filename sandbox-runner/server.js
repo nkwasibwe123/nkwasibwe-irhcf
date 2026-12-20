@@ -51,6 +51,57 @@ function validate(payload) {
   const timeoutMs = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(payload.timeoutMs) || 30000));
   return { files: payload.files, command: payload.command, timeoutMs };
 }
+// Liveness is not readiness: only report ready when the isolated runtime is usable.
+async function runProbe(command, args, timeoutMs = 1500) {
+  return new Promise(resolve => {
+    let output = "";
+    let settled = false;
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish({ ok: false, output: "" });
+    }, timeoutMs);
+    const child = spawn(command, args, {
+      stdio: ["ignore", "pipe", "ignore"],
+      env: { PATH: process.env.PATH || "/usr/bin:/bin" }
+    });
+    child.stdout.on("data", chunk => {
+      if (output.length < 1000) output += chunk.toString("utf8").slice(0, 1000 - output.length);
+    });
+    child.on("error", () => finish({ ok: false, output: "" }));
+    child.on("close", code => finish({ ok: code === 0, output: output.trim() }));
+  });
+}
+
+async function checkDockerRuntime({
+  token = TOKEN,
+  image = IMAGE,
+  runCommand = runProbe
+} = {}) {
+  if (!token) return { ready: false, reason: "runner_token_not_configured" };
+  if (
+    !image ||
+    !/^[A-Za-z0-9._/:@-]+$/.test(image) ||
+    image.split(/[/:@]/).some(segment => segment === "." || segment === "..")
+  ) {
+    return { ready: false, reason: "runner_image_invalid" };
+  }
+  const daemon = await runCommand("docker", ["info", "--format", "{{.ServerVersion}}"]);
+  if (!daemon?.ok || !daemon.output) {
+    return { ready: false, reason: "docker_daemon_unavailable" };
+  }
+  const imageCheck = await runCommand("docker", ["image", "inspect", image, "--format", "{{.Id}}"]);
+  if (!imageCheck?.ok || !imageCheck.output) {
+    return { ready: false, reason: "runner_image_unavailable" };
+  }
+  return { ready: true, reason: null };
+}
+
 async function runDocker(payload) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-run-"));
   const runnerId = crypto.randomUUID();
@@ -101,7 +152,14 @@ async function runDocker(payload) {
   }
 }
 const server = http.createServer(async (req, res) => {
-  if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, runner: "irhcf-sandbox-runner" });
+  if (req.method === "GET" && req.url === "/health") {
+    const runtime = await checkDockerRuntime();
+    return send(res, runtime.ready ? 200 : 503, {
+      ok: runtime.ready,
+      runner: "irhcf-sandbox-runner",
+      reason: runtime.reason
+    });
+  }
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
   if (!TOKEN) return send(res, 503, { error: "runner_token_not_configured" });
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
@@ -109,6 +167,20 @@ const server = http.createServer(async (req, res) => {
   activeRuns += 1;
   try {
     const payload = validate(await readBody(req));
+    const runtime = await checkDockerRuntime();
+    if (!runtime.ready) {
+      return send(res, 503, {
+        protocolVersion: 1,
+        passed: false,
+        exitCode: null,
+        stdout: "",
+        stderr: runtime.reason,
+        durationMs: 0,
+        timedOut: false,
+        isolation: "unavailable",
+        runnerId: null
+      });
+    }
     const result = await runDocker(payload);
     return send(res, 200, result);
   } catch (error) {
@@ -121,6 +193,10 @@ server.requestTimeout = 30000;
 server.headersTimeout = 15000;
 server.keepAliveTimeout = 5000;
 if (!TOKEN && process.env.NODE_ENV === "production") console.error("FATAL: IRHCF_SANDBOX_RUNNER_TOKEN is required in production.");
-server.listen(PORT, "0.0.0.0", () => console.log("IRHCF sandbox runner listening on " + PORT));
-process.on("SIGTERM", () => server.close(() => process.exit(0)));
-process.on("SIGINT", () => server.close(() => process.exit(0)));
+if (require.main === module) {
+  server.listen(PORT, "0.0.0.0", () => console.log("IRHCF sandbox runner listening on " + PORT));
+  process.on("SIGTERM", () => server.close(() => process.exit(0)));
+  process.on("SIGINT", () => server.close(() => process.exit(0)));
+}
+
+module.exports = { checkDockerRuntime, validate, safeEqual };
