@@ -23,6 +23,8 @@ on:
       - "backend/routes/workflow-bridge.js"
       - "backend/routes/workflow-bridge.test.js"
       - "backend/server.js"
+      - "backend/core/developer-revenue-wallet.js"
+      - "backend/core/developer-revenue-wallet.test.js"
       - ".github/workflows/irhcf-workflow-prototype.yml"
 
 concurrency:
