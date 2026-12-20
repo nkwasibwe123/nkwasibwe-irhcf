@@ -14,6 +14,8 @@ on:
       - "backend/core/developer-revenue-wallet.test.js"
       - "backend/core/customer-usage-wallet.js"
       - "backend/core/customer-usage-wallet.test.js"
+      - "backend/routes/billing-routes.js"
+      - "backend/routes/billing-routes.test.js"
       - "index.html"
       - "style.css"
       - "usage-battery.js"
@@ -76,7 +78,9 @@ jobs:
           node --check backend/server.js
           node --check backend/core/customer-usage-wallet.js
           node --check backend/core/customer-usage-wallet.test.js
+          node --check backend/routes/billing-routes.js
+          node --check backend/routes/billing-routes.test.js
           node --check usage-battery.js
           node --check usage-battery.test.js
       - name: Run workflow bridge and developer wallet tests
-        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/core/developer-revenue-wallet.test.js backend/core/customer-usage-wallet.test.js usage-battery.test.js
+        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/core/developer-revenue-wallet.test.js backend/core/customer-usage-wallet.test.js backend/routes/billing-routes.test.js usage-battery.test.js
