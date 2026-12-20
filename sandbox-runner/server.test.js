@@ -103,7 +103,7 @@ test("execution endpoint rejects hidden, Windows and unsafe nested paths", async
     headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
     body: JSON.stringify(payload)
   });
-  for (const name of ["src/../escape.js", "src/.env", "src\\\\escape.js", "C:/outside.js", "node_modules/pkg/index.js"]) {
+  for (const name of ["src/../escape.js", "src/.env", "src\\escape.js", "C:/outside.js", "node_modules/pkg/index.js"]) {
     const response = await send({ protocolVersion: 1, command: "node --test", files: [{ name, content: "x" }] });
     assert.equal(response.status, 400, name);
     assert.match((await response.json()).stderr, /Unsafe or duplicate relative filename/);
