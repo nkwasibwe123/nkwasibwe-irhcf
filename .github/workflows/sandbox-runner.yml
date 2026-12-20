@@ -31,5 +31,7 @@ jobs:
         run: node --check sandbox-runner/server.js
       - name: Check runner client syntax
         run: node --check backend/capabilities/sandbox-runner.js
+      - name: Exercise runner HTTP authentication and input validation
+        run: node --test sandbox-runner/server.test.js
       - name: Test runner client safety contract
         run: node --test backend/capabilities/sandbox-runner.test.js
