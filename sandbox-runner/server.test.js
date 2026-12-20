@@ -63,16 +63,6 @@ test("execution endpoint rejects missing credentials", async () => {
   assert.deepEqual(await response.json(), { error: "unauthorized" });
 });
 
-test("execution endpoint rejects traversal paths before Docker is invoked", async () => {
-  const response = await fetch(baseUrl + "/v1/execute", {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
-    body: JSON.stringify({ protocolVersion: 1, command: "node --test", files: [{ name: "../escape.js", content: "" }] })
-  });
-  assert.equal(response.status, 400);
-  assert.match((await response.json()).stderr, /Unsafe or duplicate relative filename/);
-});
-
 test("execution endpoint rejects commands outside the strict allowlist before Docker is invoked", async () => {
   const response = await fetch(baseUrl + "/v1/execute", {
     method: "POST",
@@ -84,4 +74,51 @@ test("execution endpoint rejects commands outside the strict allowlist before Do
   assert.equal(body.passed, false);
   assert.match(body.stderr, /Invalid protocol or command/);
   assert.equal(body.isolation, "unverified");
+});
+
+test("execution endpoint rejects path traversal and non-string file contents", async () => {
+  const send = payload => fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify(payload)
+  });
+  const traversal = await send({
+    protocolVersion: 1, command: "node --test",
+    files: [{ name: "../escape.js", content: "x" }]
+  });
+  assert.equal(traversal.status, 400);
+  assert.match((await traversal.json()).stderr, /Unsafe or duplicate relative filename/);
+
+  const wrongType = await send({
+    protocolVersion: 1, command: "node --test",
+    files: [{ name: "test.js", content: { unexpected: true } }]
+  });
+  assert.equal(wrongType.status, 400);
+  assert.match((await wrongType.json()).stderr, /File content must be a string/);
+});
+
+test("execution endpoint rejects hidden, Windows and unsafe nested paths", async () => {
+  const send = payload => fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify(payload)
+  });
+  for (const name of ["src/../escape.js", "src/.env", "src\\\\escape.js", "C:/outside.js", "node_modules/pkg/index.js"]) {
+    const response = await send({ protocolVersion: 1, command: "node --test", files: [{ name, content: "x" }] });
+    assert.equal(response.status, 400, name);
+    assert.match((await response.json()).stderr, /Unsafe or duplicate relative filename/);
+  }
+});
+
+test("execution endpoint rejects duplicate filenames", async () => {
+  const response = await fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify({
+      protocolVersion: 1, command: "node --test",
+      files: [{ name: "same.js", content: "one" }, { name: "same.js", content: "two" }]
+    })
+  });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).stderr, /Unsafe or duplicate relative filename/);
 });
