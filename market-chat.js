@@ -35,6 +35,7 @@
   $("loadOlderMessages").addEventListener("click",()=>loadMessages({older:true}));
   $("refreshChats").addEventListener("click",loadConversations);
   loadProducts();if(token())loadConversations();
-  refreshHandle=window.setInterval(()=>{if(token()){loadConversations();if(selectedId)loadMessages();}},10000);\n  presenceHandle=window.setInterval(()=>{if(token()&&selectedId){sendPresence(Date.now()-lastTypingSentAt<6000);loadPresence();}},5000);
+  refreshHandle=window.setInterval(()=>{if(token()){loadConversations();if(selectedId)loadMessages();}},10000);
+  presenceHandle=window.setInterval(()=>{if(token()&&selectedId){sendPresence(Date.now()-lastTypingSentAt<6000);loadPresence();}},5000);
   window.addEventListener("storage",e=>{if(e.key===TOKEN_KEY){loadProducts();loadConversations();}});
 })();
