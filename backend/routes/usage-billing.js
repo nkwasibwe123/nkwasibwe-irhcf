@@ -54,7 +54,11 @@ async function creditWallet({ pool, userId, units, reference, description = "Ver
       "INSERT INTO irhcf_credit_wallets(user_id,currency) VALUES($1,$2) ON CONFLICT(user_id) DO NOTHING",
       [Number(userId), currency]
     );
-    await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1 FOR UPDATE", [Number(userId)]);
+    const lockedWallet = await client.query("SELECT balance_units,currency FROM irhcf_credit_wallets WHERE user_id=$1 FOR UPDATE", [Number(userId)]);
+    if (!lockedWallet.rows?.length || lockedWallet.rows[0].currency !== String(currency)) {
+      await client.query("ROLLBACK");
+      throw new Error("Payment currency does not match the user's wallet currency.");
+    }
     const existing = await client.query(
       "SELECT id,balance_after FROM irhcf_credit_ledger WHERE user_id=$1 AND reference=$2",
       [Number(userId), ref]
