@@ -43,12 +43,12 @@ test("chat router requires PostgreSQL and authentication and exposes only market
   assert.deepEqual(paths,[
     "/chat/conversations",
     "/chat/conversations",
-    "/chat/conversations/:id/block",
-    "/chat/conversations/:id/block",
-    "/chat/conversations/:id/reports",
     "/chat/conversations/:id/messages",
     "/chat/conversations/:id/messages/:messageId/reactions",
     "/chat/conversations/:id/messages/:messageId/reactions/:reaction",
+    "/chat/conversations/:id/block",
+    "/chat/conversations/:id/block",
+    "/chat/conversations/:id/reports",
     "/chat/conversations/:id/messages"
   ]);
 });
