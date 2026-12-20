@@ -63,7 +63,7 @@ function createMarketplaceAuctionsRouter({pool,authenticateToken,now=()=>new Dat
  });
  router.get("/auctions",async(req,res)=>{
   try{
-   const result=await pool.query("SELECT a.id,a.product_id,p.name AS product_name,a.seller_user_id,a.currency,a.starting_price_minor,a.min_increment_minor,a.current_high_bid_minor,a.highest_bidder_user_id,a.starts_at,a.ends_at,a.anti_snipe_extensions,CASE WHEN a.status='cancelled' THEN 'cancelled' WHEN a.ends_at<=CURRENT_TIMESTAMP THEN 'ended' WHEN a.starts_at>CURRENT_TIMESTAMP THEN 'scheduled' ELSE 'live' END AS status,(a.reserve_price_minor IS NULL OR a.current_high_bid_minor>=a.reserve_price_minor) AS reserve_met FROM marketplace_auctions a JOIN commerce_products p ON p.id=a.product_id WHERE a.status<>'cancelled' ORDER BY a.ends_at ASC LIMIT 100");
+   const result=await pool.query("SELECT a.id,a.product_id,p.name AS product_name,a.seller_user_id,a.currency,a.starting_price_minor,a.min_increment_minor,a.current_high_bid_minor,a.highest_bidder_user_id,a.starts_at,a.ends_at,a.anti_snipe_extensions,(a.reserve_price_minor IS NOT NULL) AS has_reserve,CASE WHEN a.status='cancelled' THEN 'cancelled' WHEN a.ends_at<=CURRENT_TIMESTAMP THEN 'ended' WHEN a.starts_at>CURRENT_TIMESTAMP THEN 'scheduled' ELSE 'live' END AS status,(a.reserve_price_minor IS NULL OR a.current_high_bid_minor>=a.reserve_price_minor) AS reserve_met FROM marketplace_auctions a JOIN commerce_products p ON p.id=a.product_id WHERE a.status<>'cancelled' ORDER BY a.ends_at ASC LIMIT 100");
    return res.json({success:true,auctions:result.rows.map(({highest_bidder_user_id,...a})=>({...a,has_bids:a.current_high_bid_minor!=null}))});
   }catch{return res.status(500).json({success:false,code:"AUCTION_LIST_FAILED",error:"Could not load auctions."});}
  });
