@@ -16,6 +16,7 @@ on:
       - "backend/core/customer-usage-wallet.test.js"
       - "backend/routes/billing-routes.js"
       - "backend/routes/billing-routes.test.js"
+      - "docs/DEVELOPER_WALLET_REVENUE_SPLIT.md"
       - "index.html"
       - "style.css"
       - "usage-battery.js"
