@@ -1,6 +1,7 @@
 "use strict";
 
 const express = require("express");
+const { calculateServicePrice } = require("../core/service-pricing");
 
 const MAX_LEDGER_PAGE = 100;
 const BILLING_CURRENCIES = new Set(["RWF", "USD", "EUR", "GBP", "UGX", "KES", "TZS", "NGN", "ZAR"]);
@@ -110,17 +111,22 @@ async function creditWallet({ pool, userId, units, reference, description = "Ver
  * execution code after calculating the cost server-side. A repeated reference
  * never charges twice. Failed work must call refundUsage with a new reference.
  */
-async function consumeCredits({ pool, userId, units, reference, description = "IRHCF usage", metadata = {} }) {
+async function consumeCredits({ pool, userId, units, reference, description = "IRHCF usage", metadata = {}, currency = "RWF" }) {
   const amount = Number(units);
   const ref = String(reference || "").trim();
   if (!pool?.connect || !Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) throw new Error("Valid wallet owner and database pool are required.");
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Usage units must be a positive safe integer.");
+  if (!BILLING_CURRENCIES.has(String(currency))) throw new Error("Wallet currency is not supported.");
   if (!/^[A-Za-z0-9._:-]{8,180}$/.test(ref)) throw new Error("A stable usage reference is required.");
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query("INSERT INTO irhcf_credit_wallets(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", [Number(userId)]);
-    await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1 FOR UPDATE", [Number(userId)]);
+    await client.query("INSERT INTO irhcf_credit_wallets(user_id,currency) VALUES($1,$2) ON CONFLICT(user_id) DO NOTHING", [Number(userId), currency]);
+    const lockedWallet = await client.query("SELECT balance_units,currency FROM irhcf_credit_wallets WHERE user_id=$1 FOR UPDATE", [Number(userId)]);
+    if (!lockedWallet.rows?.length || lockedWallet.rows[0].currency !== String(currency)) {
+      await client.query("ROLLBACK");
+      return { charged: false, currencyMismatch: true, balance: String(lockedWallet.rows?.[0]?.balance_units ?? "0") };
+    }
     const prior = await client.query("SELECT id FROM irhcf_credit_ledger WHERE user_id=$1 AND reference=$2", [Number(userId), ref]);
     if (prior.rows?.length) {
       const current = await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1", [Number(userId)]);
@@ -151,6 +157,32 @@ async function consumeCredits({ pool, userId, units, reference, description = "I
   }
 }
 
+/**
+ * Bill a paid service from a verified server-side provider cost. The wallet is
+ * debited by the 5x customer price, and the 20/80 allocation is recorded in
+ * the same usage-ledger metadata. This function never initiates a provider call
+ * or payout. Free/local services must not call it.
+ */
+async function consumePricedService({ pool, userId, providerCostMinor, currency = "RWF", reference, serviceCode, description, metadata = {} }) {
+  const quote = calculateServicePrice({ providerCostMinor, currency });
+  const code = String(serviceCode || "").trim();
+  if (!/^[a-z0-9][a-z0-9._:-]{1,79}$/i.test(code)) throw new Error("A stable service code is required.");
+  const pricing = {
+    policyVersion: "irhcf-fivefold-20-80-v1",
+    serviceCode: code,
+    currency: quote.currency,
+    providerCostMinor: quote.providerCostMinor,
+    multiplier: quote.multiplier,
+    userPriceMinor: quote.userPriceMinor,
+    allocation: quote.allocation
+  };
+  const charge = await consumeCredits({
+    pool, userId, units: quote.userPriceMinor, reference, currency: quote.currency,
+    description: description || ("IRHCF paid service: " + code),
+    metadata: { ...(metadata && typeof metadata === "object" ? metadata : {}), pricing }
+  });
+  return { ...charge, quote };
+}
 async function refundUsage({ pool, userId, units, reference, usageReference, description = "Refund for failed IRHCF work", metadata = {} }) {
   const amount = Number(units);
   const ref = String(reference || "").trim();
@@ -243,4 +275,4 @@ function createUsageBillingRouter({ pool, authenticateToken } = {}) {
   return router;
 }
 
-module.exports = { ensureUsageBillingSchema, createUsageBillingRouter, creditWallet, consumeCredits, refundUsage, calculateBatteryPercent, getEffectiveBatteryCapacity, BILLING_CURRENCIES };
+module.exports = { ensureUsageBillingSchema, createUsageBillingRouter, creditWallet, consumeCredits, consumePricedService, refundUsage, calculateBatteryPercent, getEffectiveBatteryCapacity, BILLING_CURRENCIES };
