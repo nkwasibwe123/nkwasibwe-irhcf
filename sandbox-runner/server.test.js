@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const net = require("node:net");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
+const { checkDockerRuntime } = require("./server");
 
 const TOKEN = "test-only-runner-token";
 let child;
