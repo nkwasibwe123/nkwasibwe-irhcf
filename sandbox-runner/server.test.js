@@ -64,6 +64,11 @@ test("sandbox rejects unsafe image references and malformed execution requests",
     command: "sh -c id",
     files: [{ name: "x.js", content: "x" }]
   }), /Invalid protocol or command/);
+  assert.throws(() => validate({
+    protocolVersion: 1,
+    command: "node --test",
+    files: [{ name: "x.js", content: { unexpected: true } }]
+  }), /File content must be a string/);
   assert.equal(safeEqual("same", "same"), true);
   assert.equal(safeEqual("same", "different"), false);
 });
