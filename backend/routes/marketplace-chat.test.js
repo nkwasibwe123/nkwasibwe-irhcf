@@ -78,7 +78,7 @@ test("message history denies non-participants before reading private messages", 
   assert.equal(res.statusCode,404);
   assert.equal(res.body.code,"CHAT_NOT_FOUND");
   assert.equal(calls.length,1);
-  assert.ok(calls[0].sql.includes("c.buyer_user_id=$3 OR c.seller_user_id=$3"));
+  assert.ok(calls[0].sql.includes("buyer_user_id=$2 OR seller_user_id=$2"));
 });
 
 test("message send is participant-scoped, idempotent and advances conversation activity", async () => {
