@@ -65,7 +65,7 @@ async function ensureMarketplaceChatSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
       reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
       reviewed_at TIMESTAMPTZ,
-      admin_note TEXT NOT NULL DEFAULT '' CHECK(length(admin_note)<=2000),
+      admin_note TEXT NOT NULL DEFAULT '' CHECK(length(admin_note)<=2000)
     );
     CREATE INDEX IF NOT EXISTS idx_marketplace_chat_reports_status ON marketplace_chat_reports(status,created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_marketplace_chat_reports_conversation ON marketplace_chat_reports(conversation_id,created_at DESC);
