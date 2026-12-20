@@ -299,7 +299,7 @@ test("a participant can block and unblock the other participant", async () => {
   await routeHandler(router,"delete","/chat/conversations/:id/block")({params:{id:validId},user:{id:7}},del);
   assert.equal(del.statusCode,200);
   assert.equal(del.body.blocked,false);
-  assert.match(calls[3].sql,/blocker_user_id=\\$1 AND blocked_user_id=\\$2/);
+  assert.ok(calls[3].sql.includes("blocker_user_id=$1 AND blocked_user_id=$2"));
 });
 
 test("a report is stored only for a conversation participant and an in-thread message", async () => {
