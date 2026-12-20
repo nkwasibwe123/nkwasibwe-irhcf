@@ -2936,3 +2936,25 @@ body { background: #fff; color: var(--text); }
   .software-factory-capability-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .software-factory-capability-row { gap: .45rem; }
 }
+
+
+/* Software Factory execution evidence */
+.software-factory-execution-evidence {
+  width: 100%;
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid var(--border-color, #d7dce2);
+  border-radius: 12px;
+  background: var(--surface-secondary, rgba(127, 127, 127, 0.06));
+  color: var(--text-color, inherit);
+  overflow-wrap: anywhere;
+}
+.software-factory-execution-evidence strong {
+  display: block;
+  margin-bottom: 6px;
+}
+.software-factory-execution-evidence p {
+  margin: 4px 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
