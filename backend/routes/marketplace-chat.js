@@ -99,7 +99,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       const member=await pool.query("SELECT id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
       if(!member.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
       const before=Number(req.query.before)||Number.MAX_SAFE_INTEGER;
-      const rows=await pool.query("",[id,before,req.user.id]);
+      const rows=await pool.query("SELECT id,sender_user_id,(sender_user_id=$3) AS is_mine,body,client_message_id,created_at,read_at FROM marketplace_messages WHERE conversation_id=$1 AND id<$2 ORDER BY id DESC LIMIT 100",[id,before,req.user.id]);
       await pool.query("UPDATE marketplace_messages SET read_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND sender_user_id<>$2 AND read_at IS NULL",[id,req.user.id]);
       return res.json({success:true,messages:rows.rows.reverse()});
     }catch{return res.status(500).json({success:false,code:"CHAT_MESSAGES_FAILED",error:"Could not load messages."});}
