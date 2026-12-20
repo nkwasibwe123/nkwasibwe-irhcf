@@ -247,7 +247,7 @@ test("Rwanda Mobile Money checkout creates a RWF charge with the authenticated e
     const body=await response.json();
     assert.equal(providerUrl,"https://api.flutterwave.com/v3/charges?type=mobile_money_rwanda");
     assert.equal(providerBody.amount,1200);assert.equal(providerBody.currency,"RWF");assert.equal(providerBody.phone_number,"0781234567");
-    assert.equal(providerBody.email,"account@example.com");assert.equal(providerBody.fullname,"Buyer");assert.equal(providerBody.tx_ref,body.txRef);assert.equal(providerBody.order_id,body.txRef);
+    assert.equal(providerBody.email,"account@example.com");assert.equal(providerBody.fullname,"Buyer");assert.equal(providerBody.tx_ref,body.txRef);assert.equal(providerBody.order_id,undefined);
     assert.equal(orderParams[11],"flutterwave_rwanda_mobile_money");
     assert.equal(body.paymentMethod,"rwanda_mobile_money");assert.equal(body.authorizationUrl,"https://payments.example.test/authorize");
   });
