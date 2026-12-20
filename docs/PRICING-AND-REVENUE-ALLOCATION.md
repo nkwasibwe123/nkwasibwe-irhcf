@@ -98,3 +98,25 @@ A provider adapter may call `consumePricedService` only after all of the followi
 
 Until those conditions are implemented and tested end-to-end, the safe behavior is to leave remote provider execution unmetered by this wallet helper or disable the paid route. Do not estimate costs and do not silently charge.
 
+## Temporary Rwanda mobile-money receiving details
+
+The owner has supplied temporary MTN MoMo and Airtel Money receiving destinations for Nkwasibwe Jean Bosco. Treat these as private payout/collection configuration, not source code. The actual phone numbers must never be committed to Git, embedded in frontend bundles, printed in logs, included in test fixtures, or pasted into public issue/PR text.
+
+Before any number is displayed to customers or used for collections:
+
+- Confirm that each line is registered to the named merchant/owner and can receive the intended business payments.
+- Confirm with the relevant operator/payment provider whether personal-wallet receipts are permitted for commercial collections, what limits/fees apply, and what transaction evidence is available.
+- Obtain any required business/merchant approval and maintain a separate record of the approved beneficiary.
+- Store the approved destinations only in restricted deployment environment configuration or a dedicated secret manager. Restrict who can read or change them.
+- Keep the existing Flutterwave state at `FLW_ACCOUNT_STATUS=unregistered` and `FLW_PAYMENTS_ENABLED=false` until formal onboarding is approved. A mobile-money number does not override the merchant approval gate.
+
+Suggested future environment variable names (values intentionally omitted):
+- `IRHCF_MANUAL_PAYMENTS_ENABLED=false` (default; do not enable until manual reconciliation is implemented and tested)
+- `IRHCF_MANUAL_PAYEE_NAME`
+- `IRHCF_MANUAL_MOMO_NUMBER`
+- `IRHCF_MANUAL_AIRTEL_NUMBERS` (comma-separated approved destinations)
+
+A manual transfer is not an automatically verified payment. A safe manual flow must create a pending payment request, bind it to one authenticated user and a fixed order/top-up amount/currency, collect a transaction reference (and optional private proof attachment), and leave the wallet/order unpaid until an authorized administrator independently confirms the receipt in the operator's transaction history. Duplicate transaction references must be rejected, all review actions audited, and the user notified only after confirmation. A screenshot or user-entered reference alone is not proof of settlement.
+
+**Current implementation status:** the above is a deployment/security specification only. There is no live manual MoMo/Airtel collection, transaction verification, or manual wallet-credit endpoint enabled by this PR. Do not tell customers to transfer money to the temporary numbers through the app until the complete review workflow exists and the receiving lines have been verified.
+
