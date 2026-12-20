@@ -231,5 +231,5 @@ test("participants can remove only their own reaction", async () => {
   },res);
   assert.equal(res.statusCode,200);
   assert.equal(res.body.removed,true);
-  assert.match(calls[0].sql,/r.user_id=\\$3 AND r.reaction=\\$4/);
+  assert.ok(calls[0].sql.includes("r.user_id=$3 AND r.reaction=$4"));
 });
