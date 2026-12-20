@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { splitDeveloperRevenue, resolveDeveloperUserId, createDeveloperWalletRouter, recordDeveloperRevenue } = require("./developer-revenue-wallet");
+const { splitDeveloperRevenue, resolveDeveloperUserId, createDeveloperWalletRouter, recordDeveloperRevenue, authorizePaidServiceUsage, recordServiceFundExpense } = require("./developer-revenue-wallet");
 const express = require("express");
 
 test("80/20 allocation preserves every minor currency unit", () => {
@@ -62,4 +62,64 @@ test("developer wallet summary endpoint hides itself from non-owner accounts", a
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+
+test("paid service preflight allows usage only while the 20% operations fund covers it", async () => {
+  const pool = { async query() { return { rows: [{ currency: "USD", available_minor: "2000", spent_minor: "500" }] }; } };
+  const covered = await authorizePaidServiceUsage(pool, {
+    currency: "USD", estimatedCostMinor: 1500, env: { IRHCF_DEVELOPER_USER_ID: "9" }
+  });
+  assert.equal(covered.allowed, true);
+  assert.equal(covered.paymentRequired, false);
+  const exhausted = await authorizePaidServiceUsage(pool, {
+    currency: "USD", estimatedCostMinor: 2001, env: { IRHCF_DEVELOPER_USER_ID: "9" }
+  });
+  assert.equal(exhausted.allowed, false);
+  assert.equal(exhausted.paymentRequired, true);
+  assert.equal(exhausted.reason, "SERVICE_FUND_EXHAUSTED");
+  assert.equal(exhausted.shortfallMinor, 1);
+});
+
+test("service fund expense is recorded transactionally and cannot exceed available balance", async () => {
+  const calls = [];
+  const client = {
+    async query(sql, args) {
+      calls.push({ sql, args });
+      if (sql.includes("SELECT id,amount_minor,currency,status FROM service_fund_expenses")) return { rows: [] };
+      if (sql.includes("AS available_minor")) return { rows: [{ available_minor: "2000" }] };
+      if (sql.includes("INSERT INTO service_fund_expenses")) return { rows: [{ id: 4, amount_minor: 1500, currency: "USD", status: "posted" }] };
+      return { rows: [] };
+    },
+    release() { calls.push({ released: true }); }
+  };
+  const pool = { async connect() { return client; } };
+  const result = await recordServiceFundExpense(pool, {
+    idempotencyKey: "infra-invoice-2026-01", category: "hosting",
+    description: "Verified hosting invoice", currency: "USD", amountMinor: 1500,
+    env: { IRHCF_DEVELOPER_USER_ID: "9" }
+  });
+  assert.equal(Number(result.amount_minor), 1500);
+  assert.equal(result.replayed, false);
+  assert.equal(calls[0].sql, "BEGIN");
+  assert.ok(calls.some(call => call.sql.includes("pg_advisory_xact_lock")));
+  assert.ok(calls.some(call => call.sql === "COMMIT"));
+  assert.equal(calls.at(-1).released, true);
+
+  const insufficientClient = {
+    async query(sql) {
+      if (sql.includes("SELECT id,amount_minor,currency,status FROM service_fund_expenses")) return { rows: [] };
+      if (sql.includes("AS available_minor")) return { rows: [{ available_minor: "100" }] };
+      return { rows: [] };
+    },
+    release() {}
+  };
+  await assert.rejects(
+    () => recordServiceFundExpense({ async connect() { return insufficientClient; } }, {
+      idempotencyKey: "infra-invoice-2026-02", category: "hosting",
+      description: "Next hosting invoice", currency: "USD", amountMinor: 101,
+      env: { IRHCF_DEVELOPER_USER_ID: "9" }
+    }),
+    error => error.code === "SERVICE_FUND_EXHAUSTED" && error.availableMinor === 100
+  );
 });
