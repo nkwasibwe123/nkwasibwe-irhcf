@@ -48,6 +48,7 @@ async function creditWallet({ pool, userId, units, reference, description = "Ver
       "INSERT INTO irhcf_credit_wallets(user_id,currency) VALUES($1,$2) ON CONFLICT(user_id) DO NOTHING",
       [Number(userId), currency]
     );
+    await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1 FOR UPDATE", [Number(userId)]);
     const existing = await client.query(
       "SELECT id,balance_after FROM irhcf_credit_ledger WHERE user_id=$1 AND reference=$2",
       [Number(userId), ref]
@@ -91,6 +92,7 @@ async function consumeCredits({ pool, userId, units, reference, description = "I
   try {
     await client.query("BEGIN");
     await client.query("INSERT INTO irhcf_credit_wallets(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", [Number(userId)]);
+    await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1 FOR UPDATE", [Number(userId)]);
     const prior = await client.query("SELECT id FROM irhcf_credit_ledger WHERE user_id=$1 AND reference=$2", [Number(userId), ref]);
     if (prior.rows?.length) {
       const current = await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1", [Number(userId)]);
