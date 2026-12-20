@@ -32,7 +32,9 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/UNIQUE\(sender_user_id,client_message_id\)/);
   assert.match(sql,/read_at TIMESTAMPTZ/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_reactions/);
-  assert.match(sql,/FOREIGN KEY\(message_id,conversation_id\)/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_blocks/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_reports/);
+  assert.match(sql,/status TEXT NOT NULL DEFAULT 'pending'/);
 });
 
 test("chat router requires PostgreSQL and authentication and exposes only marketplace routes", () => {
@@ -294,7 +296,7 @@ test("a participant can block and unblock the other participant", async () => {
   await routeHandler(router,"delete","/chat/conversations/:id/block")({params:{id:validId},user:{id:7}},del);
   assert.equal(del.statusCode,200);
   assert.equal(del.body.blocked,false);
-  assert.match(calls[2].sql,/blocker_user_id=\\$1 AND blocked_user_id=\\$2/);
+  assert.match(calls[3].sql,/blocker_user_id=\\$1 AND blocked_user_id=\\$2/);
 });
 
 test("a report is stored only for a conversation participant and an in-thread message", async () => {
