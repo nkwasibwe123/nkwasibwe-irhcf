@@ -14,7 +14,7 @@
     <a class="brand" href="index.html" aria-label="Back to Nkwasibwe IRHCF"><span class="brand-mark">N</span><span><strong>Nkwasibwe Market</strong><small>Commerce workspace</small></span></a>
     <nav><a href="index.html">Back to IRHCF</a><button id="reloadButton" type="button">Refresh</button></nav>
   </header>
-  <nav class="market-shortcuts" aria-label="Marketplace shortcuts"><a href="#catalogue">Explore</a><a href="#wholesale">Wholesale</a><a href="#offers">Offers</a><a href="#wishlist">Favourites</a><a href="#cart">Cart</a><a href="#orders">Orders</a><a href="#seller">Sell on Market</a></nav>
+  <nav class="market-shortcuts" aria-label="Marketplace shortcuts"><a href="#catalogue">Explore</a><a href="#wholesale">Wholesale</a><a href="#offers">Offers</a><a href="#auctions">Auctions</a><a href="#wishlist">Favourites</a><a href="#cart">Cart</a><a href="#orders">Orders</a><a href="#seller">Sell on Market</a></nav>
   <main class="market-layout">
     <section class="intro">
       <p class="eyebrow">NKWASIBWE IRHCF</p>
@@ -66,6 +66,25 @@
       </form>
       <div class="section-heading"><div><h3>My negotiations</h3><p>Review offers you sent or received and respond when it is your turn.</p></div><button id="refreshOffersButton" type="button">Refresh</button></div>
       <div id="myOffersList" class="rfq-list"><p class="muted">Sign in to see your offers.</p></div>
+    </section>
+    <section id="auctions" class="auctions-section">
+      <div class="section-heading"><div><p class="eyebrow">LIVE BIDDING</p><h2>Auctions</h2><p>Seller-hosted timed auctions with server-validated bids and anti-sniping protection.</p></div><span class="count">Timed marketplace</span></div>
+      <details class="auction-create"><summary>Create an auction for your product</summary>
+        <form id="auctionForm" class="rfq-form">
+          <label>Your product<select id="auctionProduct" name="productId" required><option value="">Loading products…</option></select></label>
+          <div class="rfq-form-grid">
+            <label>Starting price<input name="startingPrice" type="number" min="1" step="1" required></label>
+            <label>Minimum bid increase<input name="increment" type="number" min="1" step="1" value="100" required></label>
+            <label>Reserve price (optional)<input name="reservePrice" type="number" min="1" step="1"></label>
+            <label>Starts at<input name="startsAt" type="datetime-local" required></label>
+            <label>Ends at<input name="endsAt" type="datetime-local" required></label>
+          </div>
+          <p class="muted">Prices use the product currency. Auction duration must be between 1 hour and 30 days. Creating an auction does not reserve stock or guarantee a sale.</p>
+          <button class="primary-button" type="submit">Publish auction</button><p id="auctionMessage" class="muted" role="status"></p>
+        </form>
+      </details>
+      <div class="section-heading"><div><h3>Available and completed auctions</h3><p>Highest bidder identities are kept private in the public auction list.</p></div><button id="refreshAuctionsButton" type="button">Refresh</button></div>
+      <div id="auctionsList" class="rfq-list"><p class="muted">Loading auctions…</p></div>
     </section>
     <section id="wishlist" class="wishlist-section"><div class="section-heading"><div><h2>Saved favourites</h2><p>Your wishlist is private to your account.</p></div><button id="wishlistButton" type="button">Load favourites</button></div><div id="wishlistList" class="wishlist-list"><p class="muted">Sign in to save and view favourites.</p></div></section>
     <section class="addresses-section"><div class="section-heading"><div><h2>Delivery addresses</h2><p>Addresses are private to your account. Choose one for physical products.</p></div><button id="addressesButton" type="button">Refresh addresses</button></div><div id="addressesList" class="addresses-list"><p class="muted">Sign in to manage delivery addresses.</p></div><details class="address-editor"><summary>Add a delivery address</summary><form id="addressForm"><div class="form-row"><label>Address label<input name="label" maxlength="80" required placeholder="Home, Work"></label><label>Recipient name<input name="recipientName" maxlength="160" required></label></div><div class="form-row"><label>Phone number<input name="phone" maxlength="40" required autocomplete="tel"></label><label>Country<input name="country" maxlength="100" value="Rwanda" required autocomplete="country-name"></label></div><div class="form-row"><label>Province / region<input name="region" maxlength="120" autocomplete="address-level1"></label><label>City / district<input name="city" maxlength="120" required autocomplete="address-level2"></label></div><label>Address line 1<input name="addressLine1" maxlength="240" required placeholder="Sector, cell, village or street"></label><label>Address line 2 (optional)<input name="addressLine2" maxlength="240"></label><label>Postal code (optional)<input name="postalCode" maxlength="40" autocomplete="postal-code"></label><label class="checkbox-label"><input name="isDefault" type="checkbox"> Set as my default address</label><button class="primary-button" type="submit">Save address</button><p id="addressMessage" class="muted" role="status"></p></form></details></section>
