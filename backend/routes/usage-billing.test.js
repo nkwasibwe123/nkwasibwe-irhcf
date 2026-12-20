@@ -27,6 +27,14 @@ function fakePool(initial = 0) {
             if (!wallets.has(Number(params[0]))) wallets.set(Number(params[0]), 0);
             return { rows: [] };
           }
+          if (q.startsWith("SELECT id FROM irhcf_credit_ledger WHERE user_id=$1 AND reversal_of_reference=$2")) {
+            const row = [...ledger.values()].find(item => item.userId === Number(params[0]) && item.reversalOfReference === params[1]);
+            return { rows: row ? [{ id: row.id }] : [] };
+          }
+          if (q.startsWith("SELECT entry_type,delta_units FROM irhcf_credit_ledger")) {
+            const row = ledger.get(Number(params[0]) + ":" + params[1]);
+            return { rows: row ? [{ entry_type: row.entryType, delta_units: row.delta }] : [] };
+          }
           if (q.startsWith("SELECT id FROM irhcf_credit_ledger")) {
             const row = ledger.get(Number(params[0]) + ":" + params[1]);
             return { rows: row ? [{ id: row.id }] : [] };
@@ -53,7 +61,8 @@ function fakePool(initial = 0) {
             const id = Number(params[0]), reference = String(params[3]);
             const key = id + ":" + reference;
             if (ledger.has(key)) throw new Error("duplicate ledger reference");
-            ledger.set(key, { id: ledger.size + 1, balance: String(params[2]), delta: Number(params[1]) });
+            const entryType = q.includes("'topup'") ? "topup" : q.includes("'usage'") ? "usage" : "refund";
+            ledger.set(key, { id: ledger.size + 1, userId: id, balance: String(params[2]), delta: Number(params[1]), entryType, reversalOfReference: params[6] || null });
             return { rows: [] };
           }
           throw new Error("Unexpected SQL: " + q);
@@ -89,8 +98,8 @@ test("only a trusted top-up call can add credits and it is idempotent", async ()
 test("failed work refunds once using a separate auditable reference", async () => {
   const pool = fakePool(80);
   await consumeCredits({ pool, userId: 7, units: 20, reference: "task:125:attempt:1" });
-  const a = await refundUsage({ pool, userId: 7, units: 20, reference: "refund:task:125:attempt:1" });
-  const b = await refundUsage({ pool, userId: 7, units: 20, reference: "refund:task:125:attempt:1" });
+  const a = await refundUsage({ pool, userId: 7, units: 20, usageReference: "task:125:attempt:1", reference: "refund:task:125:attempt:1" });
+  const b = await refundUsage({ pool, userId: 7, units: 20, usageReference: "task:125:attempt:1", reference: "refund:task:125:attempt:1" });
   assert.equal(a.balance, "80");
   assert.equal(b.duplicate, true);
   assert.equal(pool.wallets.get(7), 80);
@@ -100,4 +109,19 @@ test("rejects unsafe values and unstable references", async () => {
   const pool = fakePool(1);
   await assert.rejects(() => consumeCredits({ pool, userId: 7, units: -1, reference: "task:126:attempt:1" }));
   await assert.rejects(() => consumeCredits({ pool, userId: 7, units: 1, reference: "x" }));
+});
+
+
+test("refunds cannot mint credits or refund the same usage twice under a new reference", async () => {
+  const pool = fakePool(50);
+  await assert.rejects(() => refundUsage({ pool, userId: 7, units: 50, usageReference: "missing:usage:123", reference: "refund:missing:123" }), /original usage|stable refund/i);
+  await consumeCredits({ pool, userId: 7, units: 15, reference: "task:127:attempt:1" });
+  const tooMuch = await refundUsage({ pool, userId: 7, units: 16, usageReference: "task:127:attempt:1", reference: "refund:task:127:too-much" });
+  assert.equal(tooMuch.invalid, true);
+  assert.equal(pool.wallets.get(7), 35);
+  const first = await refundUsage({ pool, userId: 7, units: 15, usageReference: "task:127:attempt:1", reference: "refund:task:127:first" });
+  const replay = await refundUsage({ pool, userId: 7, units: 15, usageReference: "task:127:attempt:1", reference: "refund:task:127:second" });
+  assert.equal(first.refunded, true);
+  assert.equal(replay.duplicate, true);
+  assert.equal(pool.wallets.get(7), 50);
 });
