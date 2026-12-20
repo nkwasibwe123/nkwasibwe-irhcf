@@ -108,6 +108,9 @@ function createWorkflowBridgeRouter({ pool, engine, tokenProvider = () => proces
     const userId = safeText(req.body?.userId, 128);
     const taskText = typeof req.body?.task === "string" ? req.body.task : "";
     const sessionId = safeText(req.body?.sessionId, 255) || null;
+    // Namespace request IDs by account to avoid cross-tenant collisions.
+    const idempotencyRequestId = crypto.createHash("sha256")
+      .update(userId, "utf8").update("\u0000").update(requestId, "utf8").digest("hex");
 
     if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(requestId) ||
         !userId || !taskText.trim() || taskText.length > 100000 ||
@@ -130,7 +133,7 @@ function createWorkflowBridgeRouter({ pool, engine, tokenProvider = () => proces
            (provider, request_id, user_id)
          VALUES ($1, $2, $3)
          ON CONFLICT (provider, request_id) DO NOTHING`,
-        [PROVIDER, requestId, userId]
+        [PROVIDER, idempotencyRequestId, userId]
       );
 
       const existing = await client.query(
@@ -138,7 +141,7 @@ function createWorkflowBridgeRouter({ pool, engine, tokenProvider = () => proces
          FROM irhcf_workflow_task_requests
          WHERE provider = $1 AND request_id = $2
          FOR UPDATE`,
-        [PROVIDER, requestId]
+        [PROVIDER, idempotencyRequestId]
       );
       const row = existing.rows[0];
       if (!row) throw new Error("Idempotency record could not be locked.");
@@ -182,7 +185,7 @@ function createWorkflowBridgeRouter({ pool, engine, tokenProvider = () => proces
         `UPDATE irhcf_workflow_task_requests
          SET task_id = $3, updated_at = CURRENT_TIMESTAMP
          WHERE provider = $1 AND request_id = $2`,
-        [PROVIDER, requestId, created.id]
+        [PROVIDER, idempotencyRequestId, created.id]
       );
       await client.query("COMMIT");
       transactionOpen = false;
