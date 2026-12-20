@@ -202,7 +202,8 @@ class TaskEngine {
     sessionId = null,
     priority = 1,
     metadata = {},
-    maxAttempts = this.defaultMaxAttempts
+    maxAttempts = this.defaultMaxAttempts,
+    dbClient = null
   }) {
     const cleanTask = String(task ?? "");
 
@@ -236,7 +237,10 @@ class TaskEngine {
       Math.max(1, Math.trunc(Number(maxAttempts) || this.defaultMaxAttempts))
     );
 
-    const result = await this.pool.query(
+    const queryable = dbClient && typeof dbClient.query === "function"
+      ? dbClient
+      : this.pool;
+    const result = await queryable.query(
       `INSERT INTO tasks
         (
           user_id,
