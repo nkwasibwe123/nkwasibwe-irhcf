@@ -51,7 +51,7 @@ jobs:
         shell: bash
         run: |
           for attempt in $(seq 1 30); do
-            response=$(curl --silent --show-error http://127.0.0.1:8080/health || true)
+            response=$(curl --silent --show-error --max-time 25 http://127.0.0.1:8080/health || true)
             if [ -n "$response" ]; then
               echo "Runner health response: $response"
               if echo "$response" | grep -q '"ok":true'; then exit 0; fi
