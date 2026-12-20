@@ -14,7 +14,7 @@
     <a class="brand" href="index.html" aria-label="Back to Nkwasibwe IRHCF"><span class="brand-mark">N</span><span><strong>Nkwasibwe Market</strong><small>Commerce workspace</small></span></a>
     <nav><a href="index.html">Back to IRHCF</a><button id="reloadButton" type="button">Refresh</button></nav>
   </header>
-  <nav class="market-shortcuts" aria-label="Marketplace shortcuts"><a href="#catalogue">Explore</a><a href="#wholesale">Wholesale</a><a href="#wishlist">Favourites</a><a href="#cart">Cart</a><a href="#orders">Orders</a><a href="#seller">Sell on Market</a></nav>
+  <nav class="market-shortcuts" aria-label="Marketplace shortcuts"><a href="#catalogue">Explore</a><a href="#wholesale">Wholesale</a><a href="#offers">Offers</a><a href="#wishlist">Favourites</a><a href="#cart">Cart</a><a href="#orders">Orders</a><a href="#seller">Sell on Market</a></nav>
   <main class="market-layout">
     <section class="intro">
       <p class="eyebrow">NKWASIBWE IRHCF</p>
@@ -52,6 +52,20 @@
         <div><div class="section-heading"><div><h3>Open buyer requests</h3><p>Approved suppliers can respond with a quotation.</p></div><button id="refreshRfqsButton" type="button">Refresh</button></div><div id="openRfqsList" class="rfq-list"><p class="muted">Loading open sourcing requests…</p></div></div>
         <div><div class="section-heading"><div><h3>My sourcing requests</h3><p>Track your requests and compare supplier quotations.</p></div><button id="myRfqsButton" type="button">Load mine</button></div><div id="myRfqsList" class="rfq-list"><p class="muted">Sign in to manage your sourcing requests.</p></div></div>
       </div>
+    </section>
+    <section id="offers" class="offers-section">
+      <div class="section-heading"><div><p class="eyebrow">BUYER & SELLER NEGOTIATION</p><h2>Make an offer</h2><p>Propose a price, receive a counteroffer and reach an agreement with an approved seller.</p></div><span class="count">Negotiation centre</span></div>
+      <form id="offerForm" class="rfq-form">
+        <label>Choose a product<select id="offerProduct" name="productId" required><option value="">Loading products…</option></select></label>
+        <div class="rfq-form-grid">
+          <label>Your unit offer price (minor units)<input name="priceMinor" type="number" min="1" step="1" required placeholder="e.g. 8500"></label>
+          <label>Quantity<input name="quantity" type="number" min="1" max="1000000" step="1" value="1" required></label>
+        </div>
+        <p class="muted">The offer price must be below the current listing price. Expiry defaults to 7 days. An accepted negotiation is an agreement only; it does not charge you or create an order.</p>
+        <button class="primary-button" type="submit">Send offer to seller</button><p id="offerMessage" class="muted" role="status"></p>
+      </form>
+      <div class="section-heading"><div><h3>My negotiations</h3><p>Review offers you sent or received and respond when it is your turn.</p></div><button id="refreshOffersButton" type="button">Refresh</button></div>
+      <div id="myOffersList" class="rfq-list"><p class="muted">Sign in to see your offers.</p></div>
     </section>
     <section id="wishlist" class="wishlist-section"><div class="section-heading"><div><h2>Saved favourites</h2><p>Your wishlist is private to your account.</p></div><button id="wishlistButton" type="button">Load favourites</button></div><div id="wishlistList" class="wishlist-list"><p class="muted">Sign in to save and view favourites.</p></div></section>
     <section class="addresses-section"><div class="section-heading"><div><h2>Delivery addresses</h2><p>Addresses are private to your account. Choose one for physical products.</p></div><button id="addressesButton" type="button">Refresh addresses</button></div><div id="addressesList" class="addresses-list"><p class="muted">Sign in to manage delivery addresses.</p></div><details class="address-editor"><summary>Add a delivery address</summary><form id="addressForm"><div class="form-row"><label>Address label<input name="label" maxlength="80" required placeholder="Home, Work"></label><label>Recipient name<input name="recipientName" maxlength="160" required></label></div><div class="form-row"><label>Phone number<input name="phone" maxlength="40" required autocomplete="tel"></label><label>Country<input name="country" maxlength="100" value="Rwanda" required autocomplete="country-name"></label></div><div class="form-row"><label>Province / region<input name="region" maxlength="120" autocomplete="address-level1"></label><label>City / district<input name="city" maxlength="120" required autocomplete="address-level2"></label></div><label>Address line 1<input name="addressLine1" maxlength="240" required placeholder="Sector, cell, village or street"></label><label>Address line 2 (optional)<input name="addressLine2" maxlength="240"></label><label>Postal code (optional)<input name="postalCode" maxlength="40" autocomplete="postal-code"></label><label class="checkbox-label"><input name="isDefault" type="checkbox"> Set as my default address</label><button class="primary-button" type="submit">Save address</button><p id="addressMessage" class="muted" role="status"></p></form></details></section>
