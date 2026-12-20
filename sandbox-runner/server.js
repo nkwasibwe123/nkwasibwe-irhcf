@@ -83,7 +83,11 @@ async function checkDockerRuntime({
   runCommand = runProbe
 } = {}) {
   if (!token) return { ready: false, reason: "runner_token_not_configured" };
-  if (!image || !/^[A-Za-z0-9._/:@-]+$/.test(image)) {
+  if (
+    !image ||
+    !/^[A-Za-z0-9._/:@-]+$/.test(image) ||
+    image.split(/[/:@]/).some(segment => segment === "." || segment === "..")
+  ) {
     return { ready: false, reason: "runner_image_invalid" };
   }
   const daemon = await runCommand("docker", ["info", "--format", "{{.ServerVersion}}"]);
