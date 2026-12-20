@@ -6,6 +6,15 @@ const { calculateServicePrice } = require("../core/service-pricing");
 const MAX_LEDGER_PAGE = 100;
 const BILLING_CURRENCIES = new Set(["RWF", "USD", "EUR", "GBP", "UGX", "KES", "TZS", "NGN", "ZAR"]);
 
+function samePricingQuote(left, right) {
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+  const keys = ["policyVersion", "serviceCode", "currency", "providerCostMinor", "multiplier", "userPriceMinor"];
+  if (keys.some(key => String(left[key]) !== String(right[key]))) return false;
+  const allocationKeys = ["currency", "grossMinor", "serviceShareBps", "developerShareBps", "serviceMinor", "developerMinor", "balanced"];
+  const a = left.allocation || {}, b = right.allocation || {};
+  return allocationKeys.every(key => String(a[key]) === String(b[key]));
+}
+
 function getEffectiveBatteryCapacity(balanceUnits, capacityUnits) {
   const balance = BigInt(String(balanceUnits));
   const capacity = BigInt(String(capacityUnits || "0"));
@@ -135,7 +144,7 @@ async function consumeCredits({ pool, userId, units, reference, description = "I
       const previousMetadata = previous.metadata && typeof previous.metadata === "object" ? previous.metadata : {};
       const requestedPricing = metadata?.pricing;
       const previousPricing = previousMetadata.pricing;
-      const samePricing = !requestedPricing || JSON.stringify(previousPricing) === JSON.stringify(requestedPricing);
+      const samePricing = !requestedPricing || samePricingQuote(previousPricing, requestedPricing);
       await client.query("COMMIT");
       return { charged: false, duplicate: sameAmount && samePricing, referenceConflict: !sameAmount || !samePricing, balance: String(current.rows[0].balance_units) };
     }
