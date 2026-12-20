@@ -11,8 +11,6 @@ on:
       - "backend/routes/workflow-bridge.test.js"
       - "backend/routes/workflow-launcher.js"
       - "backend/routes/workflow-launcher.test.js"
-      - "backend/routes/workflow-launcher.js"
-      - "backend/routes/workflow-launcher.test.js"
       - "backend/server.js"
       - ".github/workflows/irhcf-workflow-prototype.yml"
   push:
@@ -23,6 +21,8 @@ on:
       - "backend/core/task-engine.js"
       - "backend/routes/workflow-bridge.js"
       - "backend/routes/workflow-bridge.test.js"
+      - "backend/routes/workflow-launcher.js"
+      - "backend/routes/workflow-launcher.test.js"
       - "backend/server.js"
       - ".github/workflows/irhcf-workflow-prototype.yml"
 
