@@ -93,11 +93,11 @@ async function checkDockerRuntime({
   ) {
     return { ready: false, reason: "runner_image_invalid" };
   }
-  const daemon = await runCommand("docker", ["info", "--format", "{{.ServerVersion}}"]);
+  const daemon = await runCommand("docker", ["info", "--format", "{{.ServerVersion}}"], 10000);
   if (!daemon?.ok || !daemon.output) {
     return { ready: false, reason: "docker_daemon_unavailable" };
   }
-  const imageCheck = await runCommand("docker", ["image", "inspect", image, "--format", "{{.Id}}"]);
+  const imageCheck = await runCommand("docker", ["image", "inspect", image, "--format", "{{.Id}}"], 10000);
   if (!imageCheck?.ok || !imageCheck.output) {
     return { ready: false, reason: "runner_image_unavailable" };
   }
