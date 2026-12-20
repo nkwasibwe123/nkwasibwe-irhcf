@@ -7,6 +7,7 @@ on:
       - "index.html"
       - "style.css"
       - "backend/core/task-engine.js"
+      - "backend/core/task-engine.test.js"
       - "backend/core/software-factory-capabilities.js"
       - "backend/core/software-factory-capabilities.test.js"
       - "backend/core/software-factory-contract.js"
@@ -36,6 +37,7 @@ jobs:
           node-version: "20"
       - run: node --check app.js
       - run: node --check backend/core/task-engine.js
+      - run: node --test backend/core/task-engine.test.js
       - run: node --check backend/core/software-factory-capabilities.js
       - run: node --test backend/core/software-factory-capabilities.test.js
       - run: node --check backend/core/software-factory-contract.js
