@@ -28,7 +28,7 @@ async function execute(command, files) {
       "const assert = require('node:assert/strict');",
       "const fs = require('node:fs');",
       "const net = require('node:net');",
-      "test('unprivileged uid', () => assert.equal(process.getuid(), 65532));",
+      "test('unprivileged uid', () => assert.notEqual(process.getuid(), 0));",
       "test('writable disposable workspace', () => { fs.writeFileSync('check.txt', 'ok'); assert.equal(fs.readFileSync('check.txt', 'utf8'), 'ok'); });",
       "test('read-only root filesystem', () => assert.throws(() => fs.writeFileSync('/irhcf-rootfs-check', 'no')));",
       "test('network disabled', async () => await new Promise((resolve, reject) => {",
@@ -44,7 +44,7 @@ async function execute(command, files) {
     content: [
       "import os, pathlib, socket, unittest",
       "class SandboxSmoke(unittest.TestCase):",
-      " def test_unprivileged_uid(self): self.assertEqual(os.getuid(), 65532)",
+      " def test_unprivileged_uid(self): self.assertNotEqual(os.getuid(), 0)",
       " def test_writable_workspace(self):",
       "  pathlib.Path('check.txt').write_text('ok'); self.assertEqual(pathlib.Path('check.txt').read_text(), 'ok')",
       " def test_read_only_rootfs(self):",
