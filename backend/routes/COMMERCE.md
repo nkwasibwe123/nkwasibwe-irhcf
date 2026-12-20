@@ -100,3 +100,14 @@ The account-authenticated `/api/marketplace` router also provides:
 - `POST /offers/:offerId/respond` — the other party can accept, reject or counter; the buyer can withdraw an open offer.
 
 The negotiation state is serialized using a PostgreSQL row lock. Only the party whose turn it is may respond; seller approval and product stock are rechecked before agreement. Counterprices remain below the original listing price. An accepted offer records an agreement only: it does **not** create an order, reserve stock, charge a buyer, or pay a seller. Checkout conversion is a separate release gate.
+
+
+## Timed auctions and bids
+
+The account-authenticated `/api/marketplace` router also provides:
+- `POST /auctions` — an approved seller creates a timed auction for their own active, in-stock product.
+- `GET /auctions` — lists scheduled, live and ended auctions without exposing bidder identities.
+- `GET /auctions/:auctionId/bids` — returns public bid amounts and timestamps.
+- `POST /auctions/:auctionId/bids` — places a bid using a row-locked transaction, server time, minimum increment and anti-sniping extensions.
+
+The auction extends by one minute when a bid arrives in its final minute, up to five extensions. The highest bidder is not allowed to bid again until another account leads. The current release records bids and shows reserve status; it does **not** automatically create an order, reserve stock, collect payment, settle the winner or refund a losing bidder. Do not treat an auction as a completed sale until settlement and checkout are implemented.
