@@ -200,12 +200,12 @@ async function recordServiceFundExpense(pool, {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [developerUserId + ":" + code]);
     const prior = await client.query(
-      "SELECT id,amount_minor,currency,status FROM service_fund_expenses WHERE idempotency_key=$1",
+      "SELECT id,amount_minor,currency,category,description,status FROM service_fund_expenses WHERE idempotency_key=$1",
       [key]
     );
     if (prior.rows[0]) {
       const row = prior.rows[0];
-      if (Number(row.amount_minor) !== amount || String(row.currency) !== code) {
+      if (Number(row.amount_minor) !== amount || String(row.currency) !== code || String(row.category) !== kind || String(row.description) !== note) {
         throw new Error("Expense idempotency key was already used with different details.");
       }
       await client.query("COMMIT");
