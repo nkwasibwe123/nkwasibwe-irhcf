@@ -30,6 +30,24 @@ test("sandbox accepts a valid JavaScript file and cleans it up", async () => {
   await assert.rejects(fs.access(sandbox.root));
 });
 
+test("sandbox creates nested source directories and syntax-checks nested JavaScript", async () => {
+  const sandbox = await buildSandbox({
+    files: [
+      { name: "src/index.js", content: '"use strict";\\nmodule.exports = 1;\\n' },
+      { name: "tests/index.test.js", content: '"use strict";\\n' }
+    ],
+    entry: "src/index.js"
+  });
+  try {
+    assert.deepEqual(sandbox.validatedFiles, ["src/index.js", "tests/index.test.js"]);
+    assert.deepEqual(sandbox.syntaxChecked, ["src/index.js", "tests/index.test.js"]);
+    await fs.access(path.join(sandbox.root, "src", "index.js"));
+    await fs.access(path.join(sandbox.root, "tests", "index.test.js"));
+  } finally {
+    assert.equal(await cleanupSandbox(sandbox.root), true);
+  }
+});
+
 test("sandbox rejects traversal, hidden files, duplicates and invalid entries", () => {
   assert.throws(
     () => validateFiles([{ name: "../escape.js", content: "" }]),
