@@ -12,6 +12,8 @@ on:
       - "backend/routes/workflow-launcher.js"
       - "backend/routes/workflow-launcher.test.js"
       - "backend/server.js"
+      - "backend/routes/usage-billing.js"
+      - "backend/routes/usage-billing.test.js"
       - "sandbox-runner/**"
       - ".github/workflows/irhcf-workflow-prototype.yml"
   push:
@@ -25,6 +27,8 @@ on:
       - "backend/routes/workflow-launcher.js"
       - "backend/routes/workflow-launcher.test.js"
       - "backend/server.js"
+      - "backend/routes/usage-billing.js"
+      - "backend/routes/usage-billing.test.js"
       - "sandbox-runner/**"
       - ".github/workflows/irhcf-workflow-prototype.yml"
 
@@ -68,7 +72,9 @@ jobs:
           node --check backend/routes/workflow-launcher.js
           node --check backend/routes/workflow-launcher.test.js
           node --check backend/server.js
+          node --check backend/routes/usage-billing.js
+          node --check backend/routes/usage-billing.test.js
           node --check sandbox-runner/server.js
           node --check sandbox-runner/server.test.js
       - name: Run workflow bridge tests
-        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/routes/workflow-launcher.test.js sandbox-runner/server.test.js
+        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/routes/workflow-launcher.test.js backend/routes/usage-billing.test.js sandbox-runner/server.test.js
