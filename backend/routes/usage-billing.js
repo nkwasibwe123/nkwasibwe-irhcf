@@ -62,24 +62,6 @@ async function creditWallet({ pool, userId, units, reference, description = "Ver
       await client.query("COMMIT");
       return { duplicate: true, balance: String(wallet.rows[0].balance_units) };
     }
-    const original = await client.query(
-      "SELECT entry_type,delta_units FROM irhcf_credit_ledger WHERE user_id=$1 AND reference=$2 FOR UPDATE",
-      [Number(userId), originalRef]
-    );
-    const debit = original.rows?.[0];
-    if (!debit || debit.entry_type !== "usage" || !Number.isSafeInteger(Number(debit.delta_units)) || Number(debit.delta_units) >= 0 || Math.abs(Number(debit.delta_units)) !== amount) {
-      await client.query("ROLLBACK");
-      return { refunded: false, invalid: true, reason: "REFUND_MUST_MATCH_ORIGINAL_USAGE" };
-    }
-    const priorRefund = await client.query(
-      "SELECT id FROM irhcf_credit_ledger WHERE user_id=$1 AND reversal_of_reference=$2",
-      [Number(userId), originalRef]
-    );
-    if (priorRefund.rows?.length) {
-      const current = await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1", [Number(userId)]);
-      await client.query("COMMIT");
-      return { refunded: false, duplicate: true, balance: String(current.rows[0].balance_units) };
-    }
     const updated = await client.query(
       "UPDATE irhcf_credit_wallets SET balance_units=balance_units+$2,updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 RETURNING balance_units",
       [Number(userId), amount]
@@ -160,6 +142,24 @@ async function refundUsage({ pool, userId, units, reference, usageReference, des
     await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1 FOR UPDATE", [Number(userId)]);
     const prior = await client.query("SELECT id FROM irhcf_credit_ledger WHERE user_id=$1 AND reference=$2", [Number(userId), ref]);
     if (prior.rows?.length) {
+      const current = await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1", [Number(userId)]);
+      await client.query("COMMIT");
+      return { refunded: false, duplicate: true, balance: String(current.rows[0].balance_units) };
+    }
+    const original = await client.query(
+      "SELECT entry_type,delta_units FROM irhcf_credit_ledger WHERE user_id=$1 AND reference=$2 FOR UPDATE",
+      [Number(userId), originalRef]
+    );
+    const debit = original.rows?.[0];
+    if (!debit || debit.entry_type !== "usage" || !Number.isSafeInteger(Number(debit.delta_units)) || Number(debit.delta_units) >= 0 || Math.abs(Number(debit.delta_units)) !== amount) {
+      await client.query("ROLLBACK");
+      return { refunded: false, invalid: true, reason: "REFUND_MUST_MATCH_ORIGINAL_USAGE" };
+    }
+    const priorRefund = await client.query(
+      "SELECT id FROM irhcf_credit_ledger WHERE user_id=$1 AND reversal_of_reference=$2",
+      [Number(userId), originalRef]
+    );
+    if (priorRefund.rows?.length) {
       const current = await client.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1", [Number(userId)]);
       await client.query("COMMIT");
       return { refunded: false, duplicate: true, balance: String(current.rows[0].balance_units) };
