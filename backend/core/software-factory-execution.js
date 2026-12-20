@@ -43,7 +43,7 @@ async function executeProjectChecks({ files, runCommand } = {}) {
     const name = typeof file?.name === "string" ? file.name : "";
     const segments = name.split("/");
     const safePath = name.length > 0 && name.length <= 240 &&
-      !name.startsWith("/") && !name.includes("\\\\") && !/^[A-Za-z]:/.test(name) &&
+      !name.startsWith("/") && !name.includes(String.fromCharCode(92)) && !/^[A-Za-z]:/.test(name) &&
       segments.every(segment => /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(segment) &&
         segment !== "." && segment !== ".." && !segment.startsWith(".") &&
         !["node_modules", ".git"].includes(segment.toLowerCase()));
