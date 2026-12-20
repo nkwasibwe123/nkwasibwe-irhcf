@@ -53,7 +53,8 @@ function calculateServicePrice({ providerCostMinor, currency = "RWF" } = {}) {
 
 function splitCollectedRevenue({ grossMinor, currency = "RWF" } = {}) {
   assertMinorAmount(grossMinor, "grossMinor");
-  const serviceMinor = Math.round(grossMinor * SERVICE_SHARE_BPS / 10000);
+  // 20% is exactly one fifth; quotient/remainder avoids unsafe intermediate multiplication.
+  const serviceMinor = Math.floor(grossMinor / 5) + (grossMinor % 5 >= 3 ? 1 : 0);
   const developerMinor = grossMinor - serviceMinor;
   return {
     currency: normalizeCurrency(currency),
