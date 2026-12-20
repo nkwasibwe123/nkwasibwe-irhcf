@@ -136,5 +136,40 @@ class FlowOrchestrationTests(unittest.IsolatedAsyncioTestCase):
             })
 
 
+    async def test_flow_uses_bounded_exponential_polling_backoff(self):
+        from main import execute_project_with_irhcf
+
+        sleeps = []
+        statuses = [
+            {"taskId": 84, "status": "RUNNING", "verification": {}},
+            {"taskId": 84, "status": "RUNNING", "verification": {}},
+            {
+                "taskId": 84, "status": "COMPLETED", "progress": 100,
+                "verification": {
+                    "verified": True,
+                    "requirementCoverage": {"verified": True}
+                }
+            }
+        ]
+
+        class FakeContext:
+            async def step(self, name, fn, *args):
+                if fn.__name__ == "submit_task_from_environment":
+                    return {"taskId": 84}
+                return statuses.pop(0)
+
+            async def sleep(self, duration):
+                sleeps.append(duration)
+
+        result = await execute_project_with_irhcf.func(FakeContext(), {
+            "requestId": "flow-test-84",
+            "userId": "user-84",
+            "description": "Build a verified project",
+            "requirements": [{"id": "R1", "text": "Must pass"}]
+        })
+        self.assertTrue(result["success"])
+        self.assertEqual(sleeps, ["10s", "20s"])
+
+
 if __name__ == "__main__":
     unittest.main()
