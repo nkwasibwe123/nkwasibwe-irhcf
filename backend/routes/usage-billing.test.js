@@ -41,6 +41,10 @@ function fakePool(initial = 0, initialCurrency = "RWF") {
             const row = ledger.get(Number(params[0]) + ":" + params[1]);
             return { rows: row ? [{ entry_type: row.entryType, delta_units: row.delta }] : [] };
           }
+          if (q.startsWith("SELECT id,delta_units,metadata FROM irhcf_credit_ledger")) {
+            const row = ledger.get(Number(params[0]) + ":" + params[1]);
+            return { rows: row ? [{ id: row.id, delta_units: row.delta, metadata: row.metadata }] : [] };
+          }
           if (q.startsWith("SELECT id FROM irhcf_credit_ledger")) {
             const row = ledger.get(Number(params[0]) + ":" + params[1]);
             return { rows: row ? [{ id: row.id }] : [] };
@@ -132,6 +136,15 @@ test("priced service refuses insufficient balance and wallet currency mismatch",
   assert.equal(wrongCurrency.currencyMismatch, true);
 });
 
+test("reusing a priced-service reference with a changed quote is rejected", async () => {
+  const pool = fakePool(20000, "RWF");
+  const first = await consumePricedService({ pool, userId: 7, providerCostMinor: 1000, reference: "service:conflict:attempt:1", serviceCode: "image.generate" });
+  assert.equal(first.charged, true);
+  const changed = await consumePricedService({ pool, userId: 7, providerCostMinor: 1200, reference: "service:conflict:attempt:1", serviceCode: "image.generate" });
+  assert.equal(changed.referenceConflict, true);
+  assert.equal(changed.duplicate, false);
+  assert.equal(pool.wallets.get(7), 15000, "a conflicting retry must not debit a second time");
+});
 test("priced service rejects free, missing-cost and unsafe quotes", async () => {
   const pool = fakePool(10000, "RWF");
   await assert.rejects(() => consumePricedService({ pool, userId: 7, providerCostMinor: 0, reference: "service:free:attempt:1", serviceCode: "local.free" }), { code: "IRHCF_ZERO_PROVIDER_COST" });
