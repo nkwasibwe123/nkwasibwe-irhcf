@@ -1144,8 +1144,8 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
     }
     const paymentMethod = String(req.body?.paymentMethod || "hosted_checkout");
     if (!["hosted_checkout","rwanda_mobile_money"].includes(paymentMethod)) return res.status(400).json({success:false,code:"PAYMENT_METHOD_UNSUPPORTED",error:"Choose Rwanda Mobile Money or Hosted Checkout."});
-    const phoneNumber = String(req.body?.phoneNumber || "").replace(/[\\s()+-]/g,"");
-    if (paymentMethod === "rwanda_mobile_money" && !/^(?:0[7]\\d{8}|2507\\d{8})$/.test(phoneNumber)) return res.status(400).json({success:false,code:"RWANDA_PHONE_INVALID",error:"Enter a valid Rwanda mobile money number."});
+    const phoneNumber = String(req.body?.phoneNumber || "").replace(/[\s()+-]/g,"");
+    if (paymentMethod === "rwanda_mobile_money" && !/^(?:0[7]\d{8}|2507\d{8})$/.test(phoneNumber)) return res.status(400).json({success:false,code:"RWANDA_PHONE_INVALID",error:"Enter a valid Rwanda mobile money number."});
     if (paymentMethod === "hosted_checkout" && !isHttpsUrl(env.FLW_REDIRECT_URL)) return res.status(503).json({success:false,code:"CHECKOUT_CONFIGURATION_INCOMPLETE",error:"FLW_REDIRECT_URL must be a valid HTTPS storefront URL."});
     if (typeof fetchImpl !== "function") {
       return res.status(503).json({ success: false, code: "PAYMENT_FETCH_UNAVAILABLE", error: "Payment gateway request support is unavailable." });
