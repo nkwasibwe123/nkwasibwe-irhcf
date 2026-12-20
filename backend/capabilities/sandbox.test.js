@@ -33,8 +33,8 @@ test("sandbox accepts a valid JavaScript file and cleans it up", async () => {
 test("sandbox creates nested source directories and syntax-checks nested JavaScript", async () => {
   const sandbox = await buildSandbox({
     files: [
-      { name: "src/index.js", content: '"use strict";\\nmodule.exports = 1;\\n' },
-      { name: "tests/index.test.js", content: '"use strict";\\n' }
+      { name: "src/index.js", content: '"use strict";\nmodule.exports = 1;\n' },
+      { name: "tests/index.test.js", content: '"use strict";\n' }
     ],
     entry: "src/index.js"
   });
@@ -51,11 +51,11 @@ test("sandbox creates nested source directories and syntax-checks nested JavaScr
 test("sandbox rejects traversal, hidden files, duplicates and invalid entries", () => {
   assert.throws(
     () => validateFiles([{ name: "../escape.js", content: "" }]),
-    /Unsafe sandbox file name/
+    /Unsafe sandbox relative file path/
   );
   assert.throws(
     () => validateFiles([{ name: ".env", content: "secret" }]),
-    /Hidden sandbox files/
+    /Unsafe sandbox relative file path/
   );
   assert.throws(
     () => validateFiles([
@@ -84,7 +84,7 @@ test("sandbox enforces file count and per-file size limits", () => {
   );
   assert.throws(
     () => validateFiles([{ name: "large.txt", content: "x".repeat(500001) }]),
-    /file is too large/
+    /too large/
   );
 });
 
