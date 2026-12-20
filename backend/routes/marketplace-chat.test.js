@@ -1,0 +1,98 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./marketplace-chat");
+
+const noopAuth = (_req,_res,next) => next();
+const validId = "123e4567-e89b-42d3-a456-426614174000";
+
+function response() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) { this.statusCode=code; return this; },
+    json(value) { this.body=value; return this; }
+  };
+}
+
+function routeHandler(router, method, path) {
+  const layer=router.stack.find(item=>item.route?.path===path && item.route.methods[method]);
+  assert.ok(layer, "expected route "+method.toUpperCase()+" "+path);
+  return layer.route.stack[layer.route.stack.length-1].handle;
+}
+
+test("marketplace chat schema creates account-scoped conversations and idempotent messages", async () => {
+  let sql="";
+  await ensureMarketplaceChatSchema({query:async value=>{sql=value;return {rows:[]};}});
+  assert.match(sql,/marketplace_conversations/);
+  assert.match(sql,/buyer_user_id INTEGER NOT NULL REFERENCES users\(id\)/);
+  assert.match(sql,/seller_user_id INTEGER NOT NULL REFERENCES users\(id\)/);
+  assert.match(sql,/marketplace_messages/);
+  assert.match(sql,/UNIQUE\(sender_user_id,client_message_id\)/);
+  assert.match(sql,/read_at TIMESTAMPTZ/);
+});
+
+test("chat router requires PostgreSQL and authentication and exposes only marketplace routes", () => {
+  assert.throws(()=>createMarketplaceChatRouter(),/PostgreSQL pool required/);
+  assert.throws(()=>createMarketplaceChatRouter({pool:{query(){}}}),/Authentication middleware required/);
+  const router=createMarketplaceChatRouter({pool:{query:async()=>({rows:[]})},authenticateToken:noopAuth});
+  const paths=router.stack.filter(layer=>layer.route).map(layer=>layer.route.path);
+  assert.deepEqual(paths,[
+    "/chat/conversations",
+    "/chat/conversations",
+    "/chat/conversations/:id/messages",
+    "/chat/conversations/:id/messages"
+  ]);
+});
+
+test("message history denies non-participants before reading private messages", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{calls.push({sql,args});return {rows:[]};}};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"get","/chat/conversations/:id/messages")(
+    {params:{id:validId},query:{},user:{id:7}},res
+  );
+  assert.equal(res.statusCode,404);
+  assert.equal(res.body.code,"CHAT_NOT_FOUND");
+  assert.equal(calls.length,1);
+  assert.match(calls[0].sql,/buyer_user_id=\$2 OR seller_user_id=\$2/);
+});
+
+test("message send is participant-scoped, idempotent and advances conversation activity", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    if(sql.startsWith("INSERT INTO marketplace_messages"))return {rows:[{id:"21",sender_user_id:7,body:"Hello",client_message_id:"123e4567-e89b-42d3-a456-426614174001",created_at:"2026-12-20T10:00:00.000Z",read_at:null}]};
+    return {rows:[]};
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations/:id/messages")({
+    params:{id:validId},body:{body:"  Hello  ",clientMessageId:"123e4567-e89b-42d3-a456-426614174001"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,201);
+  assert.equal(res.body.message.body,"Hello");
+  assert.equal(calls.length,3);
+  assert.match(calls[1].sql,/ON CONFLICT\(sender_user_id,client_message_id\)/);
+  assert.match(calls[1].sql,/WHERE marketplace_messages.conversation_id=EXCLUDED.conversation_id/);
+  assert.deepEqual(calls[1].args.slice(0,3),[validId,7,"Hello"]);
+  assert.match(calls[2].sql,/GREATEST/);
+});
+
+test("reused client message IDs from another conversation return conflict", async () => {
+  const pool={query:async(sql)=>{
+    if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    if(sql.startsWith("INSERT INTO marketplace_messages"))return {rows:[]};
+    throw new Error("Unexpected query");
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations/:id/messages")({
+    params:{id:validId},body:{body:"Hello",clientMessageId:"123e4567-e89b-42d3-a456-426614174001"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,409);
+  assert.equal(res.body.code,"CHAT_MESSAGE_ID_REUSED");
+});
