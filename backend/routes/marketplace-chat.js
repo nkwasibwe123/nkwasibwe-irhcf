@@ -27,8 +27,10 @@ async function ensureMarketplaceChatSchema(pool) {
       client_message_id UUID NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
       read_at TIMESTAMPTZ,
+      reply_to_message_id BIGINT REFERENCES marketplace_messages(id) ON DELETE SET NULL,
       UNIQUE(sender_user_id,client_message_id)
     );
+    ALTER TABLE marketplace_messages ADD COLUMN IF NOT EXISTS reply_to_message_id BIGINT REFERENCES marketplace_messages(id) ON DELETE SET NULL;
     CREATE INDEX IF NOT EXISTS idx_marketplace_messages_conversation ON marketplace_messages(conversation_id,id DESC);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_marketplace_messages_id_conversation ON marketplace_messages(id,conversation_id);
     CREATE TABLE IF NOT EXISTS marketplace_message_reactions (
@@ -142,12 +144,12 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       const before=rawBefore===null?null:(Number.isSafeInteger(rawBefore)&&rawBefore>0?rawBefore:null);
       if(req.query.before!=null&&before===null)return res.status(400).json({success:false,code:"CHAT_CURSOR_INVALID",error:"Invalid message cursor."});
       await pool.query("UPDATE marketplace_messages SET read_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND sender_user_id<>$2 AND read_at IS NULL",[id,req.user.id]);
-      const rows=await pool.query(`SELECT m.id,m.sender_user_id,(m.sender_user_id=$3) AS is_mine,m.body,m.client_message_id,m.created_at,m.read_at,
+      const rows=await pool.query(`SELECT m.id,m.sender_user_id,(m.sender_user_id=$3) AS is_mine,m.body,m.client_message_id,m.created_at,m.read_at,m.reply_to_message_id,parent.body AS reply_to_body,parent.sender_user_id AS reply_to_sender_user_id,
         COALESCE((SELECT json_agg(json_build_object('reaction',r.reaction,'count',r.reaction_count,'reacted_by_me',r.reacted_by_me)) FROM (
           SELECT reaction,COUNT(*)::int AS reaction_count,BOOL_OR(user_id=$3) AS reacted_by_me
           FROM marketplace_message_reactions WHERE message_id=m.id GROUP BY reaction
         ) r),'[]'::json) AS reactions
-        FROM marketplace_messages m WHERE m.conversation_id=$1 AND ($2::bigint IS NULL OR m.id<$2) ORDER BY m.id DESC LIMIT 101`,[id,before,req.user.id]);
+        FROM marketplace_messages m LEFT JOIN marketplace_messages parent ON parent.id=m.reply_to_message_id WHERE m.conversation_id=$1 AND ($2::bigint IS NULL OR m.id<$2) ORDER BY m.id DESC LIMIT 101`,[id,before,req.user.id]);
       const hasMore=rows.rows.length>100;
       const messages=rows.rows.slice(0,100).reverse();
       return res.json({success:true,messages,hasMore,nextBefore:hasMore?messages[0]?.id:null});
@@ -187,12 +189,15 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
     const id=String(req.params.id||"");
     const body=typeof req.body?.body==="string"?req.body.body.trim():"";
     const clientMessageId=String(req.body?.clientMessageId||"");
-    if(!/^[0-9a-f-]{36}$/i.test(id)||!body||body.length>MAX_MESSAGE_LENGTH||!/^[0-9a-f-]{36}$/i.test(clientMessageId))
+    const rawReplyId=req.body?.replyToMessageId;
+    const replyToMessageId=rawReplyId==null||rawReplyId===""?null:String(rawReplyId);
+    if(!/^[0-9a-f-]{36}$/i.test(id)||!body||body.length>MAX_MESSAGE_LENGTH||!/^[0-9a-f-]{36}$/i.test(clientMessageId)||(replyToMessageId!==null&&!/^[1-9][0-9]{0,18}$/.test(replyToMessageId)))
       return res.status(400).json({success:false,code:"CHAT_MESSAGE_INVALID",error:"Message must contain 1–4000 characters and a valid client message ID."});
     try{
       const member=await pool.query("SELECT id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
       if(!member.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
-      const result=await pool.query(`INSERT INTO marketplace_messages(conversation_id,sender_user_id,body,client_message_id) VALUES($1,$2,$3,$4) ON CONFLICT(sender_user_id,client_message_id) DO UPDATE SET body=marketplace_messages.body WHERE marketplace_messages.conversation_id=EXCLUDED.conversation_id RETURNING id,sender_user_id,body,client_message_id,created_at,read_at`,[id,req.user.id,body,clientMessageId]);
+      if(replyToMessageId!==null){const parent=await pool.query("SELECT id FROM marketplace_messages WHERE id=$1 AND conversation_id=$2",[replyToMessageId,id]);if(!parent.rows.length)return res.status(404).json({success:false,code:"CHAT_REPLY_NOT_FOUND",error:"The message you are replying to was not found in this conversation."});}
+      const result=await pool.query(`INSERT INTO marketplace_messages(conversation_id,sender_user_id,body,client_message_id,reply_to_message_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(sender_user_id,client_message_id) DO UPDATE SET body=marketplace_messages.body WHERE marketplace_messages.conversation_id=EXCLUDED.conversation_id RETURNING id,sender_user_id,body,client_message_id,created_at,read_at,reply_to_message_id`,[id,req.user.id,body,clientMessageId,replyToMessageId]);
       if(!result.rows[0])return res.status(409).json({success:false,code:"CHAT_MESSAGE_ID_REUSED",error:"This message identifier was already used in another conversation. Retry with a new message."});
       await pool.query("UPDATE marketplace_conversations SET last_message_at=GREATEST(COALESCE(last_message_at,'epoch'::timestamptz),$2::timestamptz) WHERE id=$1",[id,result.rows[0].created_at]);
       return res.status(201).json({success:true,message:result.rows[0]});
