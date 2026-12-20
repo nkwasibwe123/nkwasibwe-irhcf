@@ -17,7 +17,7 @@ const WEBSITE_FILES=[
 
 function normalizeArtifactPath(value) {
  const name=String(value||"").trim();
- if(!name||name.length>240||name.startsWith("/")||name.includes("\\")||/^[A-Za-z]:/.test(name)) return null;
+ if(!name||name.length>120||name.startsWith("/")||name.includes("\\")||/^[A-Za-z]:/.test(name)) return null;
  const parts=name.split("/");
  if(parts.some(part=>!part||part==="."||part===".."||part.startsWith(".")||part.length>100||/[\u0000-\u001f\u007f]/.test(part))) return null;
  return parts.join("/");
