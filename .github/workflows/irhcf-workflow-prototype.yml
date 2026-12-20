@@ -1,6 +1,7 @@
 name: IRHCF workflow prototype checks
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "workflows/project-execution/**"
