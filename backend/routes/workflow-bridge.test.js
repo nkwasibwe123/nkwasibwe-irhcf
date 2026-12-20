@@ -21,6 +21,27 @@ test("bearer token comparison rejects missing and incorrect credentials", () => 
   assert.equal(bearerTokenMatches("Bearer correct-secret", ""), false);
 });
 
+test("completion summary fails closed when requirement counts or evidence are incomplete", () => {
+  const verification = {
+    verified: true,
+    requirementCoverage: {
+      verified: true,
+      summary: { required: 3, implemented: 2, blocked: [], missing: [], invalidEvidence: [] }
+    }
+  };
+  const result = buildVerificationSummary({ status: "COMPLETED" }, verification);
+  assert.equal(result.verified, false);
+  assert.equal(result.requirementCoverage.verified, false);
+});
+
+test("completion summary fails closed when requirement evidence summary is absent", () => {
+  const result = buildVerificationSummary({ status: "COMPLETED" }, {
+    verified: true,
+    requirementCoverage: { verified: true }
+  });
+  assert.equal(result.verified, false);
+});
+
 test("completion summary requires both task completion and full requirement verification", () => {
   const verification = {
     verified: true,
