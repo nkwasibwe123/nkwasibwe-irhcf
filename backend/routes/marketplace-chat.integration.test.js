@@ -113,6 +113,16 @@ describe("Market chat PostgreSQL buyer/seller integration", { skip: !databaseUrl
     const sellerNotificationsAfterRead = await json(await call("/api/marketplace/chat/notifications?unreadOnly=true", "seller"));
     assert.equal(sellerNotificationsAfterRead.unreadCount, 0);
 
+    const sellerNotifications = await json(await call("/api/marketplace/chat/notifications?unreadOnly=true", "seller"));
+    assert.equal(sellerNotifications.notifications.length, 1);
+    assert.equal(sellerNotifications.unreadCount, 1);
+    const buyerNotifications = await json(await call("/api/marketplace/chat/notifications?unreadOnly=true", "buyer"));
+    assert.equal(buyerNotifications.unreadCount, 0);
+    const markedNotification = await call("/api/marketplace/chat/notifications/" + sellerNotifications.notifications[0].id + "/read", "seller", { method: "PATCH" });
+    assert.equal(markedNotification.status, 200);
+    const sellerNotificationsAfterRead = await json(await call("/api/marketplace/chat/notifications?unreadOnly=true", "seller"));
+    assert.equal(sellerNotificationsAfterRead.unreadCount, 0);
+
     const outsiderRead = await call("/api/marketplace/chat/conversations/" + conversationId + "/messages", "outsider");
     assert.equal(outsiderRead.status, 404);
     const outsiderSend = await call("/api/marketplace/chat/conversations/" + conversationId + "/messages", "outsider", {
@@ -181,6 +191,14 @@ describe("Market chat PostgreSQL buyer/seller integration", { skip: !databaseUrl
     const retriedUpload = await upload();
     assert.equal(retriedUpload.status, 200);
     assert.equal((await json(retriedUpload)).attachment.id, uploadedBody.attachment.id);
+
+    const attachmentNotifications = await json(await call("/api/marketplace/chat/notifications?unreadOnly=true", "seller"));
+    assert.equal(attachmentNotifications.unreadCount, 1);
+    assert.equal(attachmentNotifications.notifications.length, 1);
+    const markAll = await call("/api/marketplace/chat/notifications/read-all", "seller", { method: "PATCH" });
+    assert.equal(markAll.status, 200);
+    const notificationsCleared = await json(await call("/api/marketplace/chat/notifications?unreadOnly=true", "seller"));
+    assert.equal(notificationsCleared.unreadCount, 0);
 
     const attachmentNotifications = await json(await call("/api/marketplace/chat/notifications?unreadOnly=true", "seller"));
     assert.equal(attachmentNotifications.unreadCount, 1);
