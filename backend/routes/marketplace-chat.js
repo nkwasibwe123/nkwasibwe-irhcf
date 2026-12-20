@@ -6,6 +6,37 @@ const MAX_MESSAGE_LENGTH = 4000;
 const isUuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value));
 const isPositiveBigIntId = value => /^[1-9][0-9]{0,18}$/.test(String(value)) && BigInt(value) <= 9223372036854775807n;
 
+const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+const MAX_ATTACHMENTS_PER_MESSAGE = 3;
+const ALLOWED_ATTACHMENT_TYPES = new Set(["image/jpeg","image/png","image/gif","image/webp","application/pdf","audio/mpeg","audio/mp4","audio/x-m4a","audio/webm","audio/ogg"]);
+function safeAttachmentName(value){
+  return String(value||"attachment").normalize("NFKC").replace(/[\/\\\u0000-\u001f\u007f]/g,"_").trim().slice(0,180)||"attachment";
+}
+function attachmentSignatureMatches(buffer,mime){
+  const starts=hex=>buffer.length>=hex.length/2&&buffer.subarray(0,hex.length/2).equals(Buffer.from(hex,"hex"));
+  if(mime==="image/jpeg")return starts("ffd8ff");
+  if(mime==="image/png")return starts("89504e470d0a1a0a");
+  if(mime==="image/gif")return buffer.subarray(0,6).toString("ascii")==="GIF87a"||buffer.subarray(0,6).toString("ascii")==="GIF89a";
+  if(mime==="image/webp")return buffer.length>=12&&buffer.subarray(0,4).toString("ascii")==="RIFF"&&buffer.subarray(8,12).toString("ascii")==="WEBP";
+  if(mime==="application/pdf")return buffer.subarray(0,5).toString("ascii")==="%PDF-";
+  if(mime==="audio/webm")return starts("1a45dfa3");
+  if(mime==="audio/ogg")return buffer.subarray(0,4).toString("ascii")==="OggS";
+  if(mime==="audio/mpeg")return buffer.subarray(0,3).toString("ascii")==="ID3"||(buffer.length>1&&buffer[0]===0xff&&(buffer[1]&0xe0)===0xe0);
+  if(mime==="audio/mp4"||mime==="audio/x-m4a")return buffer.length>=12&&buffer.subarray(4,8).toString("ascii")==="ftyp";
+  return false;
+}
+function decodeAttachment(body){
+  const mime=String(body?.mimeType||"").toLowerCase().trim();
+  const encoded=String(body?.dataBase64||"");
+  if(!ALLOWED_ATTACHMENT_TYPES.has(mime)||!encoded||encoded.length>Math.ceil(MAX_ATTACHMENT_BYTES*4/3)+8)return null;
+  const base64=encoded.startsWith("data:")?encoded.slice(encoded.indexOf(",")+1):encoded;
+  if(!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64))return null;
+  const buffer=Buffer.from(base64,"base64");
+  if(!buffer.length||buffer.length>MAX_ATTACHMENT_BYTES||buffer.toString("base64")!==base64)return null;
+  if(!attachmentSignatureMatches(buffer,mime))return null;
+  return {buffer,mimeType:mime,fileName:safeAttachmentName(body.fileName),sha256:crypto.createHash("sha256").update(buffer).digest("hex")};
+}
+
 async function ensureMarketplaceChatSchema(pool) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS marketplace_conversations (
@@ -34,6 +65,20 @@ async function ensureMarketplaceChatSchema(pool) {
     );
     ALTER TABLE marketplace_messages ADD COLUMN IF NOT EXISTS reply_to_message_id BIGINT REFERENCES marketplace_messages(id) ON DELETE SET NULL;
     CREATE INDEX IF NOT EXISTS idx_marketplace_messages_conversation ON marketplace_messages(conversation_id,id DESC);
+    CREATE TABLE IF NOT EXISTS marketplace_message_attachments (
+      id UUID PRIMARY KEY,
+      message_id BIGINT NOT NULL,
+      conversation_id UUID NOT NULL,
+      uploader_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      file_name TEXT NOT NULL CHECK(length(file_name) BETWEEN 1 AND 180),
+      mime_type TEXT NOT NULL CHECK(mime_type IN ('image/jpeg','image/png','image/gif','image/webp','application/pdf','audio/mpeg','audio/mp4','audio/x-m4a','audio/webm','audio/ogg')),
+      byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 1 AND 3145728),
+      sha256 CHAR(64) NOT NULL,
+      content BYTEA NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(message_id,conversation_id) REFERENCES marketplace_messages(id,conversation_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_marketplace_message_attachments_message ON marketplace_message_attachments(message_id,created_at);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_marketplace_messages_id_conversation ON marketplace_messages(id,conversation_id);
     CREATE TABLE IF NOT EXISTS marketplace_message_reactions (
       message_id BIGINT NOT NULL,
@@ -175,6 +220,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       if(req.query.before!=null&&before===null)return res.status(400).json({success:false,code:"CHAT_CURSOR_INVALID",error:"Invalid message cursor."});
       await pool.query("UPDATE marketplace_messages SET read_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND sender_user_id<>$2 AND read_at IS NULL",[id,req.user.id]);
       const rows=await pool.query(`SELECT m.id,m.sender_user_id,(m.sender_user_id=$3) AS is_mine,m.body,m.client_message_id,m.created_at,m.read_at,m.reply_to_message_id,parent.body AS reply_to_body,parent.sender_user_id AS reply_to_sender_user_id,
+        COALESCE((SELECT json_agg(json_build_object('id',a.id,'file_name',a.file_name,'mime_type',a.mime_type,'byte_size',a.byte_size,'sha256',a.sha256,'created_at',a.created_at) ORDER BY a.created_at) FROM marketplace_message_attachments a WHERE a.message_id=m.id),'[]'::json) AS attachments,
         COALESCE((SELECT json_agg(json_build_object('reaction',r.reaction,'count',r.reaction_count,'reacted_by_me',r.reacted_by_me)) FROM (
           SELECT reaction,COUNT(*)::int AS reaction_count,BOOL_OR(user_id=$3) AS reacted_by_me
           FROM marketplace_message_reactions WHERE message_id=m.id GROUP BY reaction
@@ -184,6 +230,38 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       const messages=rows.rows.slice(0,100).reverse();
       return res.json({success:true,messages,hasMore,nextBefore:hasMore?messages[0]?.id:null});
     }catch{return res.status(500).json({success:false,code:"CHAT_MESSAGES_FAILED",error:"Could not load messages."});}
+  });
+
+  router.post("/chat/conversations/:id/messages/:messageId/attachments",async(req,res)=>{
+    const conversationId=String(req.params.id||""),messageId=String(req.params.messageId||"");
+    const attachment=decodeAttachment(req.body);
+    if(!isUuid(conversationId)||!isPositiveBigIntId(messageId)||!attachment)
+      return res.status(400).json({success:false,code:"CHAT_ATTACHMENT_INVALID",error:"Choose a supported image, PDF or audio file up to 3 MB."});
+    try{
+      const message=await pool.query("SELECT m.id FROM marketplace_messages m JOIN marketplace_conversations c ON c.id=m.conversation_id WHERE m.id=$1 AND m.conversation_id=$2 AND m.sender_user_id=$3 AND (c.buyer_user_id=$3 OR c.seller_user_id=$3)",[messageId,conversationId,req.user.id]);
+      if(!message.rows.length)return res.status(404).json({success:false,code:"CHAT_MESSAGE_NOT_FOUND",error:"Only your own message in this conversation can receive attachments."});
+      const blocked=await pool.query("SELECT 1 FROM marketplace_chat_blocks b JOIN marketplace_conversations c ON c.id=$1 WHERE (b.blocker_user_id=c.buyer_user_id AND b.blocked_user_id=c.seller_user_id) OR (b.blocker_user_id=c.seller_user_id AND b.blocked_user_id=c.buyer_user_id) LIMIT 1",[conversationId]);
+      if(blocked.rows.length)return res.status(403).json({success:false,code:"CHAT_BLOCKED",error:"Attachments are disabled for this conversation."});
+      const count=await pool.query("SELECT COUNT(*)::int AS count FROM marketplace_message_attachments WHERE message_id=$1",[messageId]);
+      if(Number(count.rows[0]?.count||0)>=MAX_ATTACHMENTS_PER_MESSAGE)return res.status(409).json({success:false,code:"CHAT_ATTACHMENT_LIMIT",error:"A message can contain at most three attachments."});
+      const result=await pool.query("INSERT INTO marketplace_message_attachments(id,message_id,conversation_id,uploader_user_id,file_name,mime_type,byte_size,sha256,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,message_id,conversation_id,file_name,mime_type,byte_size,sha256,created_at",[crypto.randomUUID(),messageId,conversationId,req.user.id,attachment.fileName,attachment.mimeType,attachment.buffer.length,attachment.sha256,attachment.buffer]);
+      return res.status(201).json({success:true,attachment:result.rows[0]});
+    }catch{return res.status(500).json({success:false,code:"CHAT_ATTACHMENT_UPLOAD_FAILED",error:"Could not upload this attachment."});}
+  });
+  router.get("/chat/conversations/:id/attachments/:attachmentId",async(req,res)=>{
+    const conversationId=String(req.params.id||""),attachmentId=String(req.params.attachmentId||"");
+    if(!isUuid(conversationId)||!isUuid(attachmentId))return res.status(400).json({success:false,code:"CHAT_ATTACHMENT_ID_INVALID",error:"Invalid attachment."});
+    try{
+      const result=await pool.query("SELECT a.file_name,a.mime_type,a.byte_size,a.content FROM marketplace_message_attachments a JOIN marketplace_conversations c ON c.id=a.conversation_id WHERE a.id=$1 AND a.conversation_id=$2 AND (c.buyer_user_id=$3 OR c.seller_user_id=$3)",[attachmentId,conversationId,req.user.id]);
+      if(!result.rows.length)return res.status(404).json({success:false,code:"CHAT_ATTACHMENT_NOT_FOUND",error:"Attachment not found."});
+      const file=result.rows[0];
+      res.set("Content-Type",file.mime_type);
+      res.set("Content-Length",String(file.byte_size));
+      res.set("Content-Disposition","inline; filename*=UTF-8''"+encodeURIComponent(file.file_name));
+      res.set("X-Content-Type-Options","nosniff");
+      res.set("Cache-Control","private, no-store");
+      return res.status(200).send(file.content);
+    }catch{return res.status(500).json({success:false,code:"CHAT_ATTACHMENT_READ_FAILED",error:"Could not open this attachment."});}
   });
 
   const allowedReactions=new Set(["👍","❤️","😂","😮","😢","🙏"]);
