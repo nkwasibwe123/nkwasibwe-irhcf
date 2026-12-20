@@ -224,6 +224,35 @@ test("review submission requires a confirmed paid purchase for the same account"
   });
 });
 
+test("Rwanda Mobile Money checkout creates a RWF charge with the authenticated email and account phone", async () => {
+  const app=express();app.use(express.json());let providerUrl;let providerBody;let orderParams;
+  const client={
+    async query(sql,params){
+      if(["BEGIN","COMMIT","ROLLBACK"].includes(sql))return{rows:[]};
+      if(sql.includes("FROM commerce_products"))return{rows:[{id:"5",name:"Book",price_minor:"1200",currency:"RWF",stock_quantity:3,requires_shipping:false}]};
+      if(sql.includes("INSERT INTO commerce_orders")){orderParams=params;return{rows:[{id:"71",expires_at:new Date(Date.now()+30*60*1000).toISOString()}]};}
+      if(sql.includes("UPDATE commerce_products SET stock_quantity=stock_quantity-"))return{rows:[{id:"5"}]};
+      return{rows:[]};
+    },release(){}
+  };
+  app.use("/api/commerce",createCommerceRouter({
+    pool:{async connect(){return client;},async query(){return{rows:[]};}},
+    authenticateToken:(req,res,next)=>{req.user={id:8,email:"account@example.com",name:"Buyer"};next();},
+    fetchImpl:async(url,options)=>{providerUrl=url;providerBody=JSON.parse(options.body);return{ok:true,json:async()=>({status:"success",message:"Charge initiated",meta:{authorization:{mode:"redirect",redirect:"https://payments.example.test/authorize"}}})};},
+    env:{FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash"}
+  }));
+  await withServer(app,async base=>{
+    const response=await fetch(base+"/api/commerce/checkout",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":"rwanda-mobile-money-0001"},body:JSON.stringify({paymentMethod:"rwanda_mobile_money",phoneNumber:"0781234567",items:[{productId:5,quantity:1}]})});
+    assert.equal(response.status,201);
+    const body=await response.json();
+    assert.equal(providerUrl,"https://api.flutterwave.com/v3/charges?type=mobile_money_rwanda");
+    assert.equal(providerBody.amount,1200);assert.equal(providerBody.currency,"RWF");assert.equal(providerBody.phone_number,"0781234567");
+    assert.equal(providerBody.email,"account@example.com");assert.equal(providerBody.fullname,"Buyer");assert.equal(providerBody.tx_ref,body.txRef);assert.equal(providerBody.order_id,body.txRef);
+    assert.equal(orderParams[11],"flutterwave_rwanda_mobile_money");
+    assert.equal(body.paymentMethod,"rwanda_mobile_money");assert.equal(body.authorizationUrl,"https://payments.example.test/authorize");
+  });
+});
+
 test("hosted checkout uses the authenticated account email, never a browser-supplied email", async () => {
   const app=express();app.use(express.json());let providerPayload;let providerOptions;
   const client={
