@@ -40,10 +40,16 @@ jobs:
       - name: Start sandbox runner with a one-job token
         shell: bash
         run: |
-          echo "IRHCF_SANDBOX_RUNNER_TOKEN=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-          echo "IRHCF_SANDBOX_IMAGE=irhcf-sandbox:ci" >> "$GITHUB_ENV"
-          echo "PORT=8080" >> "$GITHUB_ENV"
-          echo "NODE_ENV=production" >> "$GITHUB_ENV"
+          export IRHCF_SANDBOX_RUNNER_TOKEN="$(openssl rand -hex 32)"
+          export IRHCF_SANDBOX_IMAGE=irhcf-sandbox:ci
+          export PORT=8080
+          export NODE_ENV=production
+          {
+            echo "IRHCF_SANDBOX_RUNNER_TOKEN=$IRHCF_SANDBOX_RUNNER_TOKEN"
+            echo "IRHCF_SANDBOX_IMAGE=$IRHCF_SANDBOX_IMAGE"
+            echo "PORT=$PORT"
+            echo "NODE_ENV=$NODE_ENV"
+          } >> "$GITHUB_ENV"
           node sandbox-runner/server.js > /tmp/irhcf-sandbox-runner.log 2>&1 &
           echo $! > /tmp/irhcf-sandbox-runner.pid
 
