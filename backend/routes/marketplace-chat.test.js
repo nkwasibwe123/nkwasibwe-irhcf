@@ -250,6 +250,7 @@ test("reply must reference a message in the same conversation", async () => {
   const pool={query:async(sql,args)=>{
     calls.push({sql,args});
     if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    if(sql.startsWith("SELECT 1 FROM marketplace_chat_blocks"))return {rows:[]};
     if(sql.startsWith("SELECT id FROM marketplace_messages"))return {rows:[]};
     throw new Error("Message insert must not be reached");
   }};
