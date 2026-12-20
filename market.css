@@ -133,3 +133,7 @@ footer{padding:20px 4px;color:#7b8798}
 .auctions-section .rfq-quote-form{grid-template-columns:minmax(0,1fr) auto;align-items:end}
 @media(max-width:760px){.auctions-section{padding:18px}}
 @media(max-width:460px){.auctions-section .rfq-quote-form{grid-template-columns:1fr}.auctions-section .rfq-quote-form button{width:100%}}
+
+.custom-orders-section{background:linear-gradient(145deg,#fff 0%,#f7faff 100%);border:1px solid #e4eaf4;border-radius:22px;padding:26px;margin:0 0 22px;box-shadow:var(--market-shadow)}
+.custom-orders-section .rfq-quote-form{display:grid;gap:12px}
+@media(max-width:760px){.custom-orders-section{padding:18px}}
