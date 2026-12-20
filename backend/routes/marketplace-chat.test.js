@@ -141,3 +141,45 @@ test("a seller cannot start a product conversation with their own account", asyn
   assert.equal(res.body.code,"CHAT_SELF_MESSAGE");
   assert.equal(released,true);
 });
+
+
+test("message history returns a bounded page and a stable older-message cursor", async () => {
+  const calls=[];
+  const rows=Array.from({length:101},(_,index)=>({id:String(101-index),sender_user_id:8,is_mine:false,body:"Message "+(101-index),created_at:"2026-12-20T10:00:00.000Z",read_at:null}));
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    if(sql.startsWith("SELECT id,sender_user_id"))return {rows};
+    return {rows:[]};
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"get","/chat/conversations/:id/messages")({
+    params:{id:validId},query:{},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.messages.length,100);
+  assert.equal(res.body.hasMore,true);
+  assert.equal(String(res.body.nextBefore),"2");
+  assert.equal(String(res.body.messages[0].id),"2");
+  assert.equal(String(res.body.messages.at(-1).id),"101");
+  assert.match(calls[2].sql,/LIMIT 101/);
+});
+
+test("message history rejects malformed pagination cursors", async () => {
+  let historyQueried=false;
+  const pool={query:async(sql)=>{
+    if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    if(sql.startsWith("UPDATE marketplace_messages"))return {rows:[]};
+    if(sql.startsWith("SELECT id,sender_user_id"))historyQueried=true;
+    return {rows:[]};
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"get","/chat/conversations/:id/messages")({
+    params:{id:validId},query:{before:"not-a-number"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,400);
+  assert.equal(res.body.code,"CHAT_CURSOR_INVALID");
+  assert.equal(historyQueried,false);
+});
