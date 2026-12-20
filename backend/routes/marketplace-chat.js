@@ -216,10 +216,10 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       await pool.query("UPDATE marketplace_messages SET read_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND sender_user_id<>$2 AND read_at IS NULL",[id,req.user.id]);
       const rows=await pool.query(`SELECT m.id,m.sender_user_id,(m.sender_user_id=$3) AS is_mine,CASE WHEN m.deleted_at IS NOT NULL THEN 'This message was deleted' ELSE m.body END AS body,m.client_message_id,m.created_at,m.read_at,m.edited_at,m.deleted_at,m.reply_to_message_id,CASE WHEN parent.deleted_at IS NOT NULL THEN 'Message deleted' ELSE parent.body END AS reply_to_body,parent.sender_user_id AS reply_to_sender_user_id,
         COALESCE((SELECT json_agg(json_build_object('id',a.id,'file_name',a.file_name,'mime_type',a.mime_type,'size_bytes',a.size_bytes) ORDER BY a.created_at) FROM marketplace_message_attachments a WHERE a.message_id=m.id AND m.deleted_at IS NULL),'[]'::json) AS attachments,
-        COALESCE((SELECT json_agg(json_build_object('reaction',r.reaction,'count',r.reaction_count,'reacted_by_me',r.reacted_by_me)) FROM (
+        CASE WHEN m.deleted_at IS NULL THEN COALESCE((SELECT json_agg(json_build_object('reaction',r.reaction,'count',r.reaction_count,'reacted_by_me',r.reacted_by_me)) FROM (
           SELECT reaction,COUNT(*)::int AS reaction_count,BOOL_OR(user_id=$3) AS reacted_by_me
           FROM marketplace_message_reactions WHERE message_id=m.id GROUP BY reaction
-        ) r),'[]'::json) AS reactions
+        ) r),'[]'::json) ELSE '[]'::json END AS reactions
         FROM marketplace_messages m LEFT JOIN marketplace_messages parent ON parent.id=m.reply_to_message_id WHERE m.conversation_id=$1 AND ($2::bigint IS NULL OR m.id<$2) ORDER BY m.id DESC LIMIT 101`,[id,before,req.user.id]);
       const hasMore=rows.rows.length>100;
       const messages=rows.rows.slice(0,100).reverse();
