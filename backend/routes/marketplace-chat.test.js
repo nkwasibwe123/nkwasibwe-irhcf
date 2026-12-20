@@ -38,7 +38,7 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_presence/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_attachments/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_notifications/);
-  assert.match(sql,/UNIQUE\\(user_id,message_id,type\\)/);
+  assert.ok(sql.includes("UNIQUE(user_id,message_id,type)"));
   assert.match(sql,/size_bytes INTEGER NOT NULL CHECK\(size_bytes BETWEEN 1 AND 4194304\)/);
   assert.match(sql,/typing_until TIMESTAMPTZ/);
   assert.match(sql,/edited_at TIMESTAMPTZ/);
