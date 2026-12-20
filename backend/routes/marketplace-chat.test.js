@@ -233,3 +233,38 @@ test("participants can remove only their own reaction", async () => {
   assert.equal(res.body.removed,true);
   assert.ok(calls[0].sql.includes("r.user_id=$3 AND r.reaction=$4"));
 });
+
+
+test("reply must reference a message in the same conversation", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    if(sql.startsWith("SELECT id FROM marketplace_messages"))return {rows:[]};
+    throw new Error("Message insert must not be reached");
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations/:id/messages")({
+    params:{id:validId},
+    body:{body:"Reply",clientMessageId:"123e4567-e89b-42d3-a456-426614174001",replyToMessageId:"21"},
+    user:{id:7}
+  },res);
+  assert.equal(res.statusCode,404);
+  assert.equal(res.body.code,"CHAT_REPLY_NOT_FOUND");
+  assert.equal(calls.length,2);
+  assert.match(calls[1].sql,/conversation_id=\\$2/);
+});
+
+test("malformed canonical UUIDs are rejected before database access", async () => {
+  let calls=0;
+  const pool={query:async()=>{calls++;return {rows:[]};}};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"get","/chat/conversations/:id/messages")({
+    params:{id:"not-a-real-uuid-00000000000000000000000000000000"},query:{},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,400);
+  assert.equal(res.body.code,"CHAT_ID_INVALID");
+  assert.equal(calls,0);
+});
