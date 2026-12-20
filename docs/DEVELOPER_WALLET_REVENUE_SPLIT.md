@@ -62,3 +62,33 @@ Do not enable live collection or payouts until:
 - legal/compliance review and fees are documented.
 
 The present code is a ledger foundation and owner-only balance endpoint, not a live payment gateway or a cash-holding wallet.
+
+
+## Customer usage allowance and hosted checkout foundation
+
+- `backend/core/customer-usage-wallet.js` keeps each customer's purchased usage credits separate from the developer wallet and the 20% internal service reserve.
+- Verified purchase grants and usage debits are idempotent. Debits are atomic and reject an insufficient balance; usage percentages are computed with integer arithmetic.
+- `GET /api/billing/usage` returns only the authenticated customer's allowance. The header battery displays only that server-confirmed balance; no local or demo percentage is used.
+- `GET /api/billing/packages` and `POST /api/billing/checkout` provide Flutterwave-hosted checkout for packages configured in the server-only `IRHCF_USAGE_PACKAGES_JSON` setting. The browser never receives provider credentials or the 80/20 split.
+- `POST /api/billing/webhook/flutterwave` validates the configured webhook hash, independently verifies the transaction with Flutterwave, checks exact amount/currency/reference, then records the 80/20 app-purchase allocation and grants the customer's usage credits. Repeated notifications are idempotent.
+- The customer paywall exposes only package price, currency and usage credits. It does not show developer/service-fund accounting.
+
+Example server-only package configuration (amounts are integer minor units; units are internal usage credits):
+
+```json
+[
+  {"id":"starter","label":"Starter","amountMinor":10000,"currency":"RWF","units":1000},
+  {"id":"plus","label":"Plus","amountMinor":25000,"currency":"RWF","units":3000}
+]
+```
+
+Do not apply example prices or credit quantities without choosing and approving the real commercial price/cost schedule. The package list is empty when this setting is absent or invalid. Checkout also remains disabled until the developer account ID, Flutterwave secret, webhook hash, redirect URL and verified customer email are configured.
+
+## Remaining activation and integration work
+
+- No production package prices or usage-credit conversion have been approved or configured.
+- The currently checked Render configuration did not include `IRHCF_DEVELOPER_USER_ID`; do not enable checkout until the owner account ID is confirmed.
+- Customer credits are not yet debited by every paid feature endpoint. Each paid image, audio, video, research, software and other metered operation must calculate its approved unit cost and call `consumeCustomerUsageCredits` before starting billable work, using a stable per-operation idempotency key.
+- The internal 20% service reserve preflight and expense ledger are implemented as building blocks but are not yet wired to all provider calls or hosting/storage invoices. Operations must be stopped when the reserve cannot cover the next estimated expense.
+- Refund and chargeback reversal, provider settlement reconciliation, developer wallet destination verification and payout execution are not implemented. No money has been moved.
+- The PR remains a draft and is not deployed to Render or merged into `main`. GitHub CI must pass on the latest commit before review; production activation additionally requires provider sandbox tests and compliance review.
