@@ -174,7 +174,7 @@ This benchmark translates five distinct marketplace operating models into one co
 | Admin moderation, coupons and refund requests | Role-gated review and audit trail | Existing admin UI/routes | Implemented baseline; live authorization audit required |
 | B2B RFQs and supplier quotations | Buyer requests and approved-seller quotes | `marketplace-expansion.js`, authenticated RFQ routes and tests | Implemented in branch; CI + live DB verification required |
 | Best-offer negotiation | Buyer offer → seller counter/accept/reject → expiry | `marketplace-offers.js`, row-locked transitions, audit events and mobile UI | Implemented in branch; acceptance is agreement only, not checkout |
-| Timed auctions | Server-clock bidding, bid history, reserve, anti-sniping and settlement | Not present in current contract | Planned; high-integrity transaction work |
+| Timed auctions | Server-clock bids, reserve threshold, bid history and anti-sniping | `marketplace-auctions.js`, row-locked bid route and test suite | Bid engine implemented in branch; winner settlement and order/payment conversion remain gated |
 | Handmade/custom requests | Buyer brief → seller clarification → agreed private listing | Not present in current contract | Planned |
 | Services and bookings | Availability, booking holds, cancellation/refund policy | Not present in current contract | Planned |
 | Digital goods and downloads | Paid-order entitlement, expiring download token, revocation/audit | Not yet verified in current deployed routes | Planned / verify before enable |
@@ -208,3 +208,8 @@ This benchmark translates five distinct marketplace operating models into one co
 ### Negotiation implementation note (2026-12-20)
 
 The branch now includes buyer RFQs/supplier quotations and a buyer-seller offer negotiation engine. Offer transitions use a row lock, enforce turn-taking, keep an event history, and recheck seller approval and available stock before agreement. The offer acceptance state does not create an order or charge a payment method. RFQ quotations do not yet expire automatically or convert into orders. These capabilities remain explicit follow-up gates.
+
+
+### Auction implementation note (2026-12-20)
+
+The branch now includes seller-owned timed auction creation, server-time bid validation, row-locked concurrent bid handling, minimum increments, private bidder identities in public listings, public bid history and bounded anti-sniping extensions. It does not yet settle the winning bid into an order or collect payment. No winner payment, stock reservation, losing-bid refund or seller payout is claimed.
