@@ -3,6 +3,9 @@ name: Software Factory contract tests
 on:
   pull_request:
     paths:
+      - "app.js"
+      - "index.html"
+      - "style.css"
       - "backend/core/task-engine.js"
       - "backend/core/software-factory-capabilities.js"
       - "backend/core/software-factory-capabilities.test.js"
@@ -31,6 +34,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - run: node --check app.js
       - run: node --check backend/core/task-engine.js
       - run: node --check backend/core/software-factory-capabilities.js
       - run: node --test backend/core/software-factory-capabilities.test.js
