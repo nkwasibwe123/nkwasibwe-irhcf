@@ -75,7 +75,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       let buyerId, sellerId;
       if (orderId !== null) {
         const order = await client.query(
-          "SELECT o.user_id AS buyer_user_id,oi.seller_user_id FROM commerce_orders o JOIN commerce_order_items oi ON oi.order_id=o.id WHERE o.id=$1 AND oi.seller_user_id IS NOT NULL AND ($3::integer IS NULL OR oi.seller_user_id=$3) AND (o.user_id=$2 OR oi.seller_user_id=$2) ORDER BY oi.id LIMIT 1",
+          "SELECT o.user_id AS buyer_user_id,oi.seller_user_id FROM commerce_orders o JOIN commerce_order_items oi ON oi.order_id=o.id WHERE o.id=$1 AND oi.seller_user_id IS NOT NULL AND ($3::integer IS NULL OR oi.seller_user_id=$3) AND (o.user_id=$2 OR oi.seller_user_id=$2) ORDER BY (oi.seller_user_id=$2) DESC,oi.id LIMIT 1",
           [orderId,req.user.id,sellerUserId]
         );
         if (!order.rows[0]) return res.status(404).json({success:false,code:"CHAT_ORDER_NOT_FOUND",error:"No eligible seller conversation exists for this order."});
