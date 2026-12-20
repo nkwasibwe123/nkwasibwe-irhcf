@@ -96,7 +96,8 @@ async function checkDockerRuntime({
   }
   return { ready: true, reason: null };
 }
-\nasync function runDocker(payload) {
+
+async function runDocker(payload) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-run-"));
   const runnerId = crypto.randomUUID();
   let timer; let timedOut = false; let stdout = ""; let stderr = "";
@@ -140,7 +141,10 @@ async function checkDockerRuntime({
   }
 }
 const server = http.createServer(async (req, res) => {
-  if (req.method === "GET" && req.url === "/health") {\n    const runtime = await checkDockerRuntime();\n    return send(res, runtime.ready ? 200 : 503, { ok: runtime.ready, runner: "irhcf-sandbox-runner", reason: runtime.reason });\n  }
+  if (req.method === "GET" && req.url === "/health") {
+    const runtime = await checkDockerRuntime();
+    return send(res, runtime.ready ? 200 : 503, { ok: runtime.ready, runner: "irhcf-sandbox-runner", reason: runtime.reason });
+  }
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
   if (!TOKEN) return send(res, 503, { error: "runner_token_not_configured" });
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
