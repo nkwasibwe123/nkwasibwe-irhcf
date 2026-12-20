@@ -10,10 +10,13 @@ on:
       - "backend/routes/workflow-bridge.js"
       - "backend/routes/workflow-bridge.test.js"
       - "backend/server.js"
+      - "backend/core/developer-revenue-wallet.js"
+      - "backend/core/developer-revenue-wallet.test.js"
       - ".github/workflows/irhcf-workflow-prototype.yml"
   push:
     branches:
       - feat/irhcf-render-workflow-prototype
+      - feat/irhcf-developer-wallet-revenue-split
     paths:
       - "workflows/project-execution/**"
       - "backend/core/task-engine.js"
@@ -60,5 +63,5 @@ jobs:
           node --check backend/core/task-engine.js
           node --check backend/routes/workflow-bridge.js
           node --check backend/server.js
-      - name: Run workflow bridge tests
-        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js
+      - name: Run workflow bridge and developer wallet tests
+        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/core/developer-revenue-wallet.test.js
