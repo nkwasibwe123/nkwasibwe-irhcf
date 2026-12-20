@@ -37,7 +37,7 @@ test("usage billing preserves wallet and ledger invariants in real PostgreSQL", 
       assert.equal(first.balance, "1000");
       assert.equal(replay.duplicate, true);
       const second = await pool.query("SELECT balance_units FROM irhcf_credit_wallets WHERE user_id=$1", [202]);
-      assert.equal(second.rows[0].balance_units, "0");
+      assert.equal(second.rows.length, 0, "a different account has no wallet until its first verified top-up");
       await assert.rejects(
         () => creditWallet({ pool, userId: 101, units: 500, reference: "flw:integration:wrongcurrency", currency: "USD" }),
         /currency does not match/
