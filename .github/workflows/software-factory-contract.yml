@@ -35,6 +35,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Install backend dependencies without provider or model setup scripts
+        run: npm ci --ignore-scripts --prefix backend
       - run: node --check app.js
       - run: node --check backend/core/task-engine.js
       - run: node --test backend/core/task-engine.test.js
