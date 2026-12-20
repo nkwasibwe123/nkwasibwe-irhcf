@@ -1363,7 +1363,7 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
         tx_ref: txRef, amount: toProviderAmount(totalMinor, currency), currency, redirect_url: redirectUrl,
         customer: { email: customerEmail },
         customizations: { title: "Nkwasibwe Market", description: "Order " + orderId },
-        configuration: { session_duration: 30, max_retry_attempt: 3 },
+        configuration: { session_duration: 30, max_retry_attempt: 3, payment_options: currency === "RWF" ? "card, mobilemoneyrwanda" : "card" },
         link_expiration: new Date(orderExpiresAt).toISOString(),
         meta: { order_id: String(orderId), user_id: String(req.user.id) }
       };
