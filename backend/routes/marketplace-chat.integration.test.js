@@ -100,7 +100,8 @@ describe("Market chat PostgreSQL buyer/seller integration", { skip: !databaseUrl
       body: JSON.stringify({ body: "Hello from buyer", clientMessageId: "123e4567-e89b-42d3-a456-426614174001" })
     });
     assert.equal(sent.status, 201);
-    assert.equal((await json(sent)).message.body, "Hello from buyer");
+    const sentBody = await json(sent);
+    assert.equal(sentBody.message.body, "Hello from buyer");
 
     const outsiderRead = await call("/api/marketplace/chat/conversations/" + conversationId + "/messages", "outsider");
     assert.equal(outsiderRead.status, 404);
