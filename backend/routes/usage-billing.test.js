@@ -7,14 +7,17 @@ const { consumeCredits, creditWallet, refundUsage } = require("./usage-billing")
 function fakePool(initial = 0, initialCurrency = "RWF") {
   const wallets = new Map([[7, initial]]);
   const currencies = new Map([[7, initialCurrency]]);
+  const capacities = new Map([[7, initial]]);
   const ledger = new Map();
   const pool = {
     wallets,
     currencies,
+    capacities,
     ledger,
     async connect() {
       const snapshot = new Map(wallets);
       const ledgerSnapshot = new Map(ledger);
+      const capacitySnapshot = new Map(capacities);
       return {
         async query(sql, params = []) {
           const q = sql.replace(/\s+/g, " ").trim();
@@ -23,10 +26,11 @@ function fakePool(initial = 0, initialCurrency = "RWF") {
           if (q === "ROLLBACK") {
             wallets.clear(); for (const [k,v] of snapshot) wallets.set(k,v);
             ledger.clear(); for (const [k,v] of ledgerSnapshot) ledger.set(k,v);
+            capacities.clear(); for (const [k,v] of capacitySnapshot) capacities.set(k,v);
             return { rows: [] };
           }
           if (q.startsWith("INSERT INTO irhcf_credit_wallets")) {
-            if (!wallets.has(Number(params[0]))) { wallets.set(Number(params[0]), 0); currencies.set(Number(params[0]), params[1] || "RWF"); }
+            if (!wallets.has(Number(params[0]))) { wallets.set(Number(params[0]), 0); currencies.set(Number(params[0]), params[1] || "RWF"); capacities.set(Number(params[0]), 0); }
             return { rows: [] };
           }
           if (q.startsWith("SELECT id FROM irhcf_credit_ledger WHERE user_id=$1 AND reversal_of_reference=$2")) {
@@ -58,9 +62,16 @@ function fakePool(initial = 0, initialCurrency = "RWF") {
             wallets.set(id, balance - amount);
             return { rows: [{ balance_units: String(balance - amount) }] };
           }
-          if (q.startsWith("UPDATE irhcf_credit_wallets SET balance_units=balance_units+$2")) {
+          if (q.startsWith("UPDATE irhcf_credit_wallets SET balance_units=balance_units+$2,battery_capacity_units=balance_units+$2")) {
             const id = Number(params[0]), next = (wallets.get(id) ?? 0) + Number(params[1]);
             wallets.set(id, next);
+            capacities.set(id, next);
+            return { rows: [{ balance_units: String(next) }] };
+          }
+          if (q.startsWith("UPDATE irhcf_credit_wallets SET balance_units=balance_units+$2,battery_capacity_units=GREATEST")) {
+            const id = Number(params[0]), next = (wallets.get(id) ?? 0) + Number(params[1]);
+            wallets.set(id, next);
+            capacities.set(id, Math.max(capacities.get(id) ?? 0, next));
             return { rows: [{ balance_units: String(next) }] };
           }
           if (q.startsWith("INSERT INTO irhcf_credit_ledger")) {
@@ -99,6 +110,10 @@ test("only a trusted top-up call can add credits and it is idempotent", async ()
   assert.equal(a.balance, "500");
   assert.equal(b.duplicate, true);
   assert.equal(pool.wallets.get(7), 500);
+  assert.equal(pool.capacities.get(7), 500);
+  await consumeCredits({ pool, userId: 7, units: 125, reference: "task:topup-meter:1" });
+  assert.equal(pool.wallets.get(7), 375);
+  assert.equal(pool.capacities.get(7), 500, "usage must reduce remaining balance without shrinking battery capacity");
 });
 
 test("failed work refunds once using a separate auditable reference", async () => {
@@ -143,4 +158,15 @@ test("verified top-ups cannot credit a wallet using a different currency", async
   assert.equal(pool.wallets.get(7), 120);
   assert.equal(pool.currencies.get(7), "RWF");
   assert.equal(pool.ledger.size, 0);
+});
+
+
+test("a new verified top-up resets battery capacity to the current available balance", async () => {
+  const pool = fakePool(100);
+  await consumeCredits({ pool, userId: 7, units: 40, reference: "task:meter:spend" });
+  assert.equal(pool.wallets.get(7), 60);
+  assert.equal(pool.capacities.get(7), 100);
+  await creditWallet({ pool, userId: 7, units: 200, reference: "flw:transaction:meter-reset" });
+  assert.equal(pool.wallets.get(7), 260);
+  assert.equal(pool.capacities.get(7), 260);
 });
