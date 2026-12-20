@@ -5,6 +5,16 @@ const express = require("express");
 const MAX_LEDGER_PAGE = 100;
 const BILLING_CURRENCIES = new Set(["RWF", "USD", "EUR", "GBP", "UGX", "KES", "TZS", "NGN", "ZAR"]);
 
+function calculateBatteryPercent(balanceUnits, capacityUnits) {
+  const balance = BigInt(String(balanceUnits));
+  const capacity = BigInt(String(capacityUnits || "0"));
+  if (balance < 0n || capacity < 0n) throw new Error("Wallet units cannot be negative.");
+  const effectiveCapacity = capacity > 0n ? capacity : balance;
+  if (effectiveCapacity === 0n) return 0;
+  const percent = (balance * 100n) / effectiveCapacity;
+  return Number(percent > 100n ? 100n : percent);
+}
+
 async function ensureUsageBillingSchema(pool) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS irhcf_credit_wallets (
@@ -203,11 +213,7 @@ function createUsageBillingRouter({ pool, authenticateToken } = {}) {
       await pool.query("INSERT INTO irhcf_credit_wallets(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", [userId]);
       const result = await pool.query("SELECT currency,balance_units,battery_capacity_units,updated_at FROM irhcf_credit_wallets WHERE user_id=$1", [userId]);
       const wallet = result.rows[0];
-      const balance = BigInt(String(wallet.balance_units));
-      const capacity = BigInt(String(wallet.battery_capacity_units || "0"));
-      const effectiveCapacity = capacity > 0n ? capacity : balance;
-      const rawPercent = effectiveCapacity > 0n ? (balance * 100n) / effectiveCapacity : 0n;
-      const batteryPercent = Number(rawPercent > 100n ? 100n : rawPercent);
+      const batteryPercent = calculateBatteryPercent(wallet.balance_units, wallet.battery_capacity_units);
       return res.json({ success: true, wallet: { currency: wallet.currency, balanceUnits: String(wallet.balance_units), capacityUnits: String(effectiveCapacity), batteryPercent, updatedAt: wallet.updated_at }, paymentTopupsEnabled: false, message: "Top-ups remain disabled until the payment provider sandbox and signed webhook are verified." });
     } catch {
       return res.status(500).json({ success: false, code: "BILLING_BALANCE_UNAVAILABLE" });
@@ -231,4 +237,4 @@ function createUsageBillingRouter({ pool, authenticateToken } = {}) {
   return router;
 }
 
-module.exports = { ensureUsageBillingSchema, createUsageBillingRouter, creditWallet, consumeCredits, refundUsage, BILLING_CURRENCIES };
+module.exports = { ensureUsageBillingSchema, createUsageBillingRouter, creditWallet, consumeCredits, refundUsage, calculateBatteryPercent, BILLING_CURRENCIES };
