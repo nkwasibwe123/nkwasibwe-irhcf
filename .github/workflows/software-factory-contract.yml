@@ -17,6 +17,10 @@ on:
     branches:
       - "feat/software-factory-deep-project-contract"
     paths:
+      - "app.js"
+      - "index.html"
+      - "style.css"
+      - "backend/core/task-engine.test.js"
       - "backend/core/task-engine.js"
       - "backend/core/software-factory-contract.js"
       - "backend/core/software-factory-contract.test.js"
