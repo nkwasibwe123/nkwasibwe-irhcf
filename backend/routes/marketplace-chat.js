@@ -45,6 +45,31 @@ async function ensureMarketplaceChatSchema(pool) {
       FOREIGN KEY(message_id,conversation_id) REFERENCES marketplace_messages(id,conversation_id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_marketplace_message_reactions_conversation ON marketplace_message_reactions(conversation_id,message_id);
+    CREATE TABLE IF NOT EXISTS marketplace_chat_blocks (
+      blocker_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      blocked_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY(blocker_user_id,blocked_user_id),
+      CHECK(blocker_user_id<>blocked_user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_marketplace_chat_blocks_blocked ON marketplace_chat_blocks(blocked_user_id,blocker_user_id);
+    CREATE TABLE IF NOT EXISTS marketplace_chat_reports (
+      id BIGSERIAL PRIMARY KEY,
+      conversation_id UUID NOT NULL REFERENCES marketplace_conversations(id) ON DELETE CASCADE,
+      message_id BIGINT,
+      reporter_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reported_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL CHECK(reason IN ('spam','scam','harassment','inappropriate','other')),
+      details TEXT NOT NULL DEFAULT '' CHECK(length(details)<=1000),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','under_review','resolved','dismissed')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      reviewed_at TIMESTAMPTZ,
+      admin_note TEXT NOT NULL DEFAULT '' CHECK(length(admin_note)<=2000),
+      FOREIGN KEY(message_id,conversation_id) REFERENCES marketplace_messages(id,conversation_id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_marketplace_chat_reports_status ON marketplace_chat_reports(status,created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_marketplace_chat_reports_conversation ON marketplace_chat_reports(conversation_id,created_at DESC);
   `);
 }
 
@@ -61,6 +86,8 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
           CASE WHEN c.buyer_user_id=$1 THEN c.seller_user_id ELSE c.buyer_user_id END AS other_user_id,
           CASE WHEN c.buyer_user_id=$1 THEN COALESCE(s.shop_name,'Seller') ELSE 'Buyer #' || c.buyer_user_id::text END AS other_name,
           p.name AS product_name,
+          EXISTS(SELECT 1 FROM marketplace_chat_blocks b WHERE b.blocker_user_id=$1 AND b.blocked_user_id=CASE WHEN c.buyer_user_id=$1 THEN c.seller_user_id ELSE c.buyer_user_id END) AS is_blocked_by_me,
+          EXISTS(SELECT 1 FROM marketplace_chat_blocks b WHERE b.blocker_user_id=CASE WHEN c.buyer_user_id=$1 THEN c.seller_user_id ELSE c.buyer_user_id END AND b.blocked_user_id=$1) AS is_blocked_by_them,
           (SELECT body FROM marketplace_messages m WHERE m.conversation_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message,
           (SELECT COUNT(*)::int FROM marketplace_messages m WHERE m.conversation_id=c.id AND m.sender_user_id<>$1 AND m.read_at IS NULL) AS unread_count
         FROM marketplace_conversations c
@@ -109,6 +136,8 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
         sellerId=sellerUserId;
       }
       if(buyerId===sellerId)return res.status(400).json({success:false,code:"CHAT_SELF_MESSAGE",error:"You cannot start a conversation with yourself."});
+      const blocked=await client.query("SELECT 1 FROM marketplace_chat_blocks WHERE (blocker_user_id=$1 AND blocked_user_id=$2) OR (blocker_user_id=$2 AND blocked_user_id=$1) LIMIT 1",[buyerId,sellerId]);
+      if(blocked.rows.length)return res.status(403).json({success:false,code:"CHAT_BLOCKED",error:"Messaging is unavailable between these accounts."});
       await client.query("BEGIN");
       const lockKey=[buyerId,sellerId,productId??"none",orderId??"none"].join(":");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[lockKey]);
@@ -187,6 +216,42 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
     }catch{return res.status(500).json({success:false,code:"CHAT_REACTION_FAILED",error:"Could not remove reaction."});}
   });
 
+  router.post("/chat/conversations/:id/block",async(req,res)=>{
+    const id=String(req.params.id||"");
+    if(!isUuid(id))return res.status(400).json({success:false,code:"CHAT_ID_INVALID",error:"Invalid conversation."});
+    try{
+      const peer=await pool.query("SELECT CASE WHEN buyer_user_id=$2 THEN seller_user_id ELSE buyer_user_id END AS peer_id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
+      if(!peer.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
+      const peerId=Number(peer.rows[0].peer_id);
+      if(peerId===Number(req.user.id))return res.status(400).json({success:false,code:"CHAT_SELF_BLOCK",error:"You cannot block your own account."});
+      const result=await pool.query("INSERT INTO marketplace_chat_blocks(blocker_user_id,blocked_user_id) VALUES($1,$2) ON CONFLICT(blocker_user_id,blocked_user_id) DO NOTHING RETURNING blocker_user_id",[req.user.id,peerId]);
+      return res.json({success:true,blocked:true,changed:result.rows.length>0});
+    }catch{return res.status(500).json({success:false,code:"CHAT_BLOCK_FAILED",error:"Could not block this account."});}
+  });
+  router.delete("/chat/conversations/:id/block",async(req,res)=>{
+    const id=String(req.params.id||"");
+    if(!isUuid(id))return res.status(400).json({success:false,code:"CHAT_ID_INVALID",error:"Invalid conversation."});
+    try{
+      const peer=await pool.query("SELECT CASE WHEN buyer_user_id=$2 THEN seller_user_id ELSE buyer_user_id END AS peer_id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
+      if(!peer.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
+      const result=await pool.query("DELETE FROM marketplace_chat_blocks WHERE blocker_user_id=$1 AND blocked_user_id=$2 RETURNING blocker_user_id",[req.user.id,peer.rows[0].peer_id]);
+      return res.json({success:true,blocked:false,changed:result.rows.length>0});
+    }catch{return res.status(500).json({success:false,code:"CHAT_UNBLOCK_FAILED",error:"Could not unblock this account."});}
+  });
+  router.post("/chat/conversations/:id/reports",async(req,res)=>{
+    const id=String(req.params.id||""),messageId=req.body?.messageId==null?null:String(req.body.messageId);
+    const reason=String(req.body?.reason||""),details=typeof req.body?.details==="string"?req.body.details.trim():"";
+    if(!isUuid(id)||!["spam","scam","harassment","inappropriate","other"].includes(reason)||details.length>1000||(messageId!==null&&!isPositiveBigIntId(messageId)))
+      return res.status(400).json({success:false,code:"CHAT_REPORT_INVALID",error:"Choose a valid report reason and optional message."});
+    try{
+      const member=await pool.query("SELECT CASE WHEN buyer_user_id=$2 THEN seller_user_id ELSE buyer_user_id END AS peer_id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
+      if(!member.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
+      if(messageId!==null){const message=await pool.query("SELECT id FROM marketplace_messages WHERE id=$1 AND conversation_id=$2",[messageId,id]);if(!message.rows.length)return res.status(404).json({success:false,code:"CHAT_MESSAGE_NOT_FOUND",error:"Message not found in this conversation."});}
+      const result=await pool.query("INSERT INTO marketplace_chat_reports(conversation_id,message_id,reporter_user_id,reported_user_id,reason,details) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,status,created_at",[id,messageId,req.user.id,member.rows[0].peer_id,reason,details]);
+      return res.status(201).json({success:true,report:result.rows[0]});
+    }catch{return res.status(500).json({success:false,code:"CHAT_REPORT_FAILED",error:"Could not submit this report."});}
+  });
+
   router.post("/chat/conversations/:id/messages", async(req,res)=>{
     const id=String(req.params.id||"");
     const body=typeof req.body?.body==="string"?req.body.body.trim():"";
@@ -198,6 +263,8 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
     try{
       const member=await pool.query("SELECT id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
       if(!member.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
+      const blocked=await pool.query("SELECT 1 FROM marketplace_chat_blocks b JOIN marketplace_conversations c ON c.id=$1 WHERE (b.blocker_user_id=c.buyer_user_id AND b.blocked_user_id=c.seller_user_id) OR (b.blocker_user_id=c.seller_user_id AND b.blocked_user_id=c.buyer_user_id) LIMIT 1",[id]);
+      if(blocked.rows.length)return res.status(403).json({success:false,code:"CHAT_BLOCKED",error:"Messaging is unavailable between these accounts."});
       if(replyToMessageId!==null){const parent=await pool.query("SELECT id FROM marketplace_messages WHERE id=$1 AND conversation_id=$2",[replyToMessageId,id]);if(!parent.rows.length)return res.status(404).json({success:false,code:"CHAT_REPLY_NOT_FOUND",error:"The message you are replying to was not found in this conversation."});}
       const result=await pool.query(`INSERT INTO marketplace_messages(conversation_id,sender_user_id,body,client_message_id,reply_to_message_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(sender_user_id,client_message_id) DO UPDATE SET body=marketplace_messages.body WHERE marketplace_messages.conversation_id=EXCLUDED.conversation_id RETURNING id,sender_user_id,body,client_message_id,created_at,read_at,reply_to_message_id`,[id,req.user.id,body,clientMessageId,replyToMessageId]);
       if(!result.rows[0])return res.status(409).json({success:false,code:"CHAT_MESSAGE_ID_REUSED",error:"This message identifier was already used in another conversation. Retry with a new message."});
