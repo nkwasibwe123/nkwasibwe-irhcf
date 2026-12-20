@@ -71,4 +71,4 @@ jobs:
           node --check sandbox-runner/server.js
           node --check sandbox-runner/server.test.js
       - name: Run workflow bridge tests
-        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/routes/workflow-launcher.test.js
+        run: node --test backend/core/task-engine.test.js backend/routes/workflow-bridge.test.js backend/routes/workflow-launcher.test.js sandbox-runner/server.test.js
