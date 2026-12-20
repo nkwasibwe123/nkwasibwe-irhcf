@@ -165,6 +165,10 @@
         <!-- HEADER ACTIONS -->
 
         <div class="header-actions">
+          <div id="usageBattery" class="usage-battery" hidden aria-live="polite" aria-label="Remaining paid usage">
+            <span class="usage-battery-shell" aria-hidden="true"><span id="usageBatteryFill" class="usage-battery-fill"></span></span>
+            <span id="usageBatteryLabel" class="usage-battery-label">--%</span>
+          </div>
           <button
             id="dashboardButton"
             class="icon-button dashboard-launch-button"
@@ -900,6 +904,7 @@ STATUS BAR
        JAVASCRIPT
        ================================================ -->
 
+  <script src="usage-battery.js?v=1.0.0"></script>
   <script
     src="app.js?v=2.0.45"
   ></script>
