@@ -36,6 +36,8 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_blocks/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_reports/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_presence/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_attachments/);
+  assert.match(sql,/size_bytes INTEGER NOT NULL CHECK\\(size_bytes BETWEEN 1 AND 4194304\\)/);
   assert.match(sql,/typing_until TIMESTAMPTZ/);
   assert.match(sql,/status TEXT NOT NULL DEFAULT 'pending'/);
   assert.equal(sql.includes("admin_note TEXT NOT NULL DEFAULT '' CHECK(length(admin_note)<=2000),\n    );"),false);
@@ -59,7 +61,9 @@ test("chat router requires PostgreSQL and authentication and exposes only market
     "/chat/admin/reports/:id",
     "/chat/conversations/:id/messages",
     "/chat/conversations/:id/presence",
-    "/chat/conversations/:id/presence"
+    "/chat/conversations/:id/presence",
+    "/chat/conversations/:id/attachments",
+    "/chat/conversations/:id/attachments/:attachmentId"
   ]);
 });
 
@@ -447,4 +451,36 @@ test("invalid presence updates are rejected before database access", async () =>
   assert.equal(res.statusCode,400);
   assert.equal(res.body.code,"CHAT_PRESENCE_INVALID");
   assert.equal(calls,0);
+});
+
+
+test("unsupported attachment formats are rejected before database access", async () => {
+  let connects=0;
+  const router=createMarketplaceChatRouter({
+    pool:{query:async()=>({rows:[]}),connect:async()=>{connects++;throw new Error("Database must not be reached");}},
+    authenticateToken:noopAuth
+  });
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations/:id/attachments")({
+    params:{id:validId},
+    body:Buffer.from("<script>alert(1)</script>"),
+    headers:{"x-client-message-id":"123e4567-e89b-42d3-a456-426614174001","x-file-name":"attack.html"},
+    get(name){return this.headers[String(name).toLowerCase()];},
+    user:{id:7}
+  },res);
+  assert.equal(res.statusCode,400);
+  assert.equal(res.body.code,"CHAT_ATTACHMENT_INVALID");
+  assert.equal(connects,0);
+});
+
+test("attachment downloads are restricted to conversation participants", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{calls.push({sql,args});return {rows:[]};}};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"get","/chat/conversations/:id/attachments/:attachmentId")({
+    params:{id:validId,attachmentId:"123e4567-e89b-42d3-a456-426614174001"},user:{id:99}
+  },res);
+  assert.equal(res.statusCode,404);
+  assert.match(calls[0].sql,/buyer_user_id=\\$3 OR c.seller_user_id=\\$3/);
 });
