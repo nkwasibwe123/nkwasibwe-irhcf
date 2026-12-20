@@ -169,6 +169,7 @@
             <span class="usage-battery-shell" aria-hidden="true"><span id="usageBatteryFill" class="usage-battery-fill"></span></span>
             <span id="usageBatteryLabel" class="usage-battery-label">--%</span>
           </div>
+          <button id="usageBatteryRecharge" class="usage-battery-recharge" type="button" hidden>Buy usage</button>
           <button
             id="dashboardButton"
             class="icon-button dashboard-launch-button"
@@ -904,7 +905,17 @@ STATUS BAR
        JAVASCRIPT
        ================================================ -->
 
-  <script src="usage-battery.js?v=1.0.0"></script>
+  <div id="usagePaywall" class="usage-paywall" hidden role="dialog" aria-modal="true" aria-labelledby="usagePaywallTitle">
+    <div class="usage-paywall-panel">
+      <button id="usagePaywallClose" class="usage-paywall-close" type="button" aria-label="Close">×</button>
+      <h2 id="usagePaywallTitle">Ongera ubushobozi bwo gukoresha IRHCF</h2>
+      <p>Hitamo package. Wishyura unyuze kuri checkout irinzwe; credits zongerwa nyuma yo kwemeza ubwishyu.</p>
+      <div id="usagePackages" class="usage-packages" aria-live="polite"></div>
+      <p id="usagePaywallMessage" class="usage-paywall-message" role="status"></p>
+    </div>
+  </div>
+
+  <script src="usage-battery.js?v=1.0.1"></script>
   <script
     src="app.js?v=2.0.45"
   ></script>
