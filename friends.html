@@ -948,6 +948,14 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
           actions.append(pin);
         }
         if(mine){const edit=node("button","feed-action","Edit");edit.type="button";edit.addEventListener("click",async()=>{const next=window.prompt("Edit your message",m.body);if(next===null)return;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id),{method:"PATCH",body:JSON.stringify({body:next})});await loadMessages();}catch(e){say(e.message);}});actions.append(edit);}
+        const hide=node("button","feed-action","Delete for me");hide.type="button";
+        hide.addEventListener("click",async()=>{if(!window.confirm("Hide this message from your chat? Other participants will still see it."))return;hide.disabled=true;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id),{method:"DELETE",body:JSON.stringify({scope:"for_me"})});await loadMessages();}catch(e){say(e.message);}finally{hide.disabled=false;}});
+        actions.append(hide);
+        if(mine&&m.body!=="This message was deleted"){
+          const everyone=node("button","feed-action","Delete for everyone");everyone.type="button";
+          everyone.addEventListener("click",async()=>{if(!window.confirm("Delete this message for everyone in the conversation?"))return;everyone.disabled=true;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id),{method:"DELETE",body:JSON.stringify({scope:"everyone"})});await loadMessages();}catch(e){say(e.message);}finally{everyone.disabled=false;}});
+          actions.append(everyone);
+        }
         wrap.append(actions);messageList.append(wrap);
       });
       if(!data.messages||!data.messages.length)messageList.append(node("p","feed-empty","No messages yet. Say hello."));
