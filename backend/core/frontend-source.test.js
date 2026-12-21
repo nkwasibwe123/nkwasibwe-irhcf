@@ -1182,6 +1182,19 @@ test("Opening a conversation refreshes unread badges after marking the latest me
     "The conversation list must refresh after the latest-page request advances the unread cursor.");
 });
 
+test("Audio and video calls expose working local microphone and camera toggles",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  assert.match(html,/id="toggleCallMicrophone"[^>]*disabled>Mute microphone/);
+  assert.match(html,/id="toggleCallCamera"[^>]*disabled hidden>Turn camera off/);
+  assert.match(html,/function refreshCallMediaControls\(\)/);
+  assert.match(html,/function toggleCallMicrophone\(\)[\s\S]*?track\.enabled=!track\.enabled;refreshCallMediaControls\(\)/);
+  assert.match(html,/function toggleCallCamera\(\)[\s\S]*?track\.enabled=!track\.enabled;localCallVideo\.hidden=!track\.enabled;refreshCallMediaControls\(\)/);
+  assert.match(html,/toggleCallMicrophoneButton\.addEventListener\("click",toggleCallMicrophone\)/);
+  assert.match(html,/toggleCallCameraButton\.addEventListener\("click",toggleCallCamera\)/);
+  assert.match(html,/toggleCallCameraButton\.hidden=activeCall\?\.call_type!=="video"/);
+  assert.match(html,/localCallStream=await navigator\.mediaDevices\.getUserMedia\(\{audio:true,video\}\);\s*localCallVideo\.srcObject=localCallStream;localCallVideo\.hidden=!video;refreshCallMediaControls\(\)/);
+});
+
 test("Incoming call alerts clear after cancellation or expiry and cannot race accept or decline",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   assert.match(html,/let activeCall=null,incomingCall=null,incomingCallPollInFlight=false,incomingCallActionInFlight=false/);
