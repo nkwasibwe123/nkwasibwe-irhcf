@@ -356,3 +356,68 @@ test("message creation rejects an attachment owned by another account",async()=>
     assert.equal(r.status,404);
   });
 });
+
+
+test("group member list is visible only to current conversation members",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{user_id:7,display_name:"Owner",role:"owner"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/members");
+    assert.equal(r.status,200);
+    assert.match(sql,/mine\.user_id=\$2/);
+    assert.deepEqual(params,["12",7]);
+    assert.equal((await r.json()).members[0].role,"owner");
+  });
+});
+
+test("group rename is limited to owner or admin membership",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"12",title:"New name",is_group:true}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({title:"New name"})});
+    assert.equal(r.status,200);
+    assert.match(sql,/m\.role IN \('owner','admin'\)/);
+    assert.deepEqual(params,["12",7,"New name"]);
+  });
+});
+
+test("group member addition checks admin permission and creates ordinary members",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{
+    statements.push({sql:q,params:p});
+    if(/SELECT c\.id FROM social_conversations/.test(q))return {rows:[{id:"12"}]};
+    if(/SELECT 1 FROM social_blocks/.test(q))return {rows:[]};
+    if(/INSERT INTO social_conversation_members/.test(q))return {rows:[{conversation_id:"12",user_id:8,role:"member"}]};
+    throw new Error("Unexpected query");
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/members",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({memberId:8})});
+    assert.equal(r.status,201);
+    assert.match(statements[0].sql,/actor\.role IN \('owner','admin'\)/);
+    assert.match(statements[2].sql,/SELECT \$1,\$2,'member'/);
+    assert.deepEqual(statements[2].params,["12",8]);
+  });
+});
+
+test("only the group owner can change a non-owner member role",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{user_id:8,role:"admin"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/members/8/role",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({role:"admin"})});
+    assert.equal(r.status,200);
+    assert.match(sql,/actor\.role='owner'/);
+    assert.match(sql,/target\.role<>'owner'/);
+    assert.deepEqual(params,["12",7,"8","admin"]);
+  });
+});
+
+test("group members can leave but the owner must transfer ownership first",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/members/7",{method:"DELETE"});
+    assert.equal(r.status,404);
+    assert.match(sql,/target\.role<>'owner'/);
+    assert.deepEqual(params,["12",7,"7"]);
+  });
+});
