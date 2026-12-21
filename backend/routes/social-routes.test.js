@@ -586,6 +586,7 @@ test("incoming call list is restricted to unexpired ringing calls for the callee
     const r=await fetch(base+"/api/social/calls/incoming");
     assert.equal(r.status,200);
     assert.match(sql,/callee_id=\$1/);
+    assert.match(sql,/JOIN users u ON u.id=c.caller_id/);
     assert.match(sql,/expires_at>NOW\(\)/);
     assert.deepEqual(params,[7]);
   });
@@ -668,5 +669,27 @@ test("oversized call signaling payloads are rejected before database access",asy
     const r=await fetch(base+"/api/social/calls/91/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({signalType:"offer",payload:{sdp:"x".repeat(17000)}})});
     assert.equal(r.status,413);
     assert.equal(called,false);
+  });
+});
+
+
+test("only the invited recipient can answer a call",async()=>{
+  let insertCalled=false;
+  const pool={query:async(q)=>{if(/SELECT caller_id,callee_id,status FROM social_calls/.test(q))return {rows:[{caller_id:7,callee_id:8,status:"ringing"}]};if(/INSERT INTO social_call_signals/.test(q))insertCalled=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/calls/91/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({signalType:"answer",payload:{type:"answer"}})});
+    assert.equal(r.status,403);
+    assert.equal(insertCalled,false);
+  });
+});
+
+test("call end requests are limited to the caller or callee",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"91"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/calls/91/end",{method:"POST"});
+    assert.equal(r.status,200);
+    assert.match(sql,/caller_id=\$2 OR callee_id=\$2/);
+    assert.deepEqual(params,["91",7]);
   });
 });
