@@ -571,4 +571,4 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
 
   return router;
 }
-module.exports={ensureMarketplaceChatSchema,createMarketplaceChatRouter};
+module.exports={ensureMarketplaceChatSchema,createMarketplaceChatRouter,detectAttachmentMime};
