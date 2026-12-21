@@ -1405,7 +1405,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const activeCallPanel=document.getElementById("activeCallPanel"),activeCallLabel=document.getElementById("activeCallLabel");
   const localCallVideo=document.getElementById("localCallVideo"),remoteCallVideo=document.getElementById("remoteCallVideo"),remoteCallAudio=document.getElementById("remoteCallAudio");
   const toggleCallMicrophoneButton=document.getElementById("toggleCallMicrophone"),toggleCallCameraButton=document.getElementById("toggleCallCamera");
-  let activeCall=null,incomingCall=null,incomingCallPollInFlight=false,incomingCallActionInFlight=false,callPeer=null,localCallStream=null,callSignalCursor=0,callPollTimer=null,callSignalPollInFlight=false,pendingRemoteIce=[];
+  let activeCall=null,incomingCall=null,incomingCallPollInFlight=false,incomingCallActionInFlight=false,callPeer=null,localCallStream=null,callSignalCursor=0,callPollTimer=null,callSignalPollInFlight=false,callDurationTimer=null,callConnectedAt=null,pendingRemoteIce=[];
   async function postCallSignal(signalType,payload,callId=activeCall?.id){
     if(!callId)return;
     await request("/api/social/calls/"+encodeURIComponent(callId)+"/signals",{method:"POST",body:JSON.stringify({signalType,payload})});
@@ -1428,8 +1428,19 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     const track=localCallStream?.getVideoTracks()[0];if(!track)return;
     track.enabled=!track.enabled;localCallVideo.hidden=!track.enabled;refreshCallMediaControls();
   }
+  function startCallDuration(){
+    if(callConnectedAt!==null)return;
+    callConnectedAt=Date.now();
+    const update=()=>{
+      if(callConnectedAt===null)return;
+      const seconds=Math.floor((Date.now()-callConnectedAt)/1000);
+      activeCallLabel.textContent=(activeCallLabel.dataset.callTitle||"Call")+" · "+formatCallDuration(seconds);
+    };
+    update();callDurationTimer=window.setInterval(update,1000);
+  }
   async function stopCallMedia(){
     if(callPollTimer){clearInterval(callPollTimer);callPollTimer=null;}
+    if(callDurationTimer){clearInterval(callDurationTimer);callDurationTimer=null;}callConnectedAt=null;
     if(callPeer){callPeer.onicecandidate=null;callPeer.ontrack=null;callPeer.close();callPeer=null;}
     localCallStream?.getTracks().forEach(track=>track.stop());localCallStream=null;
     localCallVideo.srcObject=null;remoteCallVideo.srcObject=null;remoteCallAudio.srcObject=null;
@@ -1464,14 +1475,14 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       if(!isCurrentCall()||callPeer!==peer)return;
       const remoteStream=event.streams&&event.streams[0];
       if(remoteStream){remoteCallVideo.srcObject=remoteStream;remoteCallAudio.srcObject=remoteStream;}
-      callStatus.textContent="Connected. Peer-to-peer media is active.";
+      callStatus.textContent="Connected. Peer-to-peer media is active.";startCallDuration();
     };
     peer.onicecandidate=event=>{
       if(event.candidate&&isCurrentCall()&&callPeer===peer)postCallSignal("ice",event.candidate.toJSON(),callId).catch(error=>{if(isCurrentCall()&&callPeer===peer)callStatus.textContent=error.message;});
     };
     peer.onconnectionstatechange=()=>{
       if(!isCurrentCall()||callPeer!==peer)return;
-      if(peer.connectionState==="connected")callStatus.textContent="Connected.";
+      if(peer.connectionState==="connected"){callStatus.textContent="Connected.";startCallDuration();}
       if(peer.connectionState==="failed")callStatus.textContent="Connection failed. Your network may require a TURN relay.";
       if(peer.connectionState==="disconnected")callStatus.textContent="Connection interrupted…";
     };
@@ -1488,7 +1499,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     }
     if(!isCurrentCall()||callPeer!==peer)return;
     activeCallPanel.hidden=false;
-    activeCallLabel.textContent=(video?"Video":"Audio")+" call";
+    activeCallLabel.dataset.callTitle=(video?"Video":"Audio")+" call";activeCallLabel.textContent=activeCallLabel.dataset.callTitle;
     callPollTimer=window.setInterval(pollCallSignals,1000);
   }
   async function pollCallSignals(){

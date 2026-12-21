@@ -1217,6 +1217,20 @@ test("Audio and video calls expose working local microphone and camera toggles",
   assert.match(html,/const stream=await navigator\.mediaDevices\.getUserMedia\(\{audio:true,video\}\);[\s\S]*?localCallStream=stream;\s*localCallVideo\.srcObject=stream;localCallVideo\.hidden=!video;refreshCallMediaControls\(\)/);
 });
 
+test("Active calls display elapsed connected duration and clear their timer on teardown",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  assert.match(html,/callDurationTimer=null,callConnectedAt=null/);
+  const start=html.indexOf("function startCallDuration()");
+  const end=html.indexOf("\n  async function stopCallMedia",start);
+  const timer=html.slice(start,end);
+  assert.match(timer,/if\(callConnectedAt!==null\)return/);
+  assert.match(timer,/callConnectedAt=Date\.now\(\)/);
+  assert.match(timer,/formatCallDuration\(seconds\)/);
+  assert.match(html,/if\(callDurationTimer\)\{clearInterval\(callDurationTimer\);callDurationTimer=null;\}callConnectedAt=null/);
+  assert.match(html,/callStatus\.textContent="Connected\. Peer-to-peer media is active\.";startCallDuration\(\)/);
+  assert.match(html,/if\(peer\.connectionState==="connected"\)\{callStatus\.textContent="Connected\.";startCallDuration\(\);\}/);
+});
+
 test("Visible recent call history refreshes automatically when a call ends",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   const start=html.indexOf("async function finishCall(remoteEnded=false)");
