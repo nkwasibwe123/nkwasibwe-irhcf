@@ -1228,7 +1228,7 @@ test("Active calls display elapsed connected duration and clear their timer on t
   assert.match(timer,/formatCallDuration\(seconds\)/);
   assert.match(html,/if\(callDurationTimer\)\{clearInterval\(callDurationTimer\);callDurationTimer=null;\}callConnectedAt=null/);
   assert.match(html,/callStatus\.textContent="Connected\. Peer-to-peer media is active\.";startCallDuration\(\)/);
-  assert.match(html,/if\(peer\.connectionState==="connected"\)\{callStatus\.textContent="Connected\.";startCallDuration\(\)\}/);
+  assert.match(html,/if\(peer\.connectionState==="connected"\)\{callStatus\.textContent="Connected\.";startCallDuration\(\);\}/);
 });
 
 test("Visible recent call history refreshes automatically when a call ends",()=>{
