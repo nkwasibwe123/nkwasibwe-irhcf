@@ -1182,6 +1182,20 @@ test("Opening a conversation refreshes unread badges after marking the latest me
     "The conversation list must refresh after the latest-page request advances the unread cursor.");
 });
 
+test("WebRTC signal polling is serialized and scoped to the call that created it",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  assert.match(html,/callSignalPollInFlight=false/);
+  assert.match(html,/const call=activeCall,peer=callPeer;[\s\S]*?if\(!call\|\|!peer\|\|callSignalPollInFlight\)return;[\s\S]*?callSignalPollInFlight=true/);
+  const pollStart=html.indexOf("async function pollCallSignals()");
+  const pollEnd=html.indexOf("\n  async function startOutgoingCall",pollStart);
+  const poll=html.slice(pollStart,pollEnd);
+  assert.match(poll,/String\(activeCall\?\.id\)!==String\(call\.id\)/);
+  assert.match(poll,/callPeer!==peer/);
+  assert.match(poll,/finally\{\s*callSignalPollInFlight=false;\s*\}/);
+  assert.match(html,/postCallSignal\("ice",event\.candidate\.toJSON\(\),call\.id\)/);
+  assert.match(html,/postCallSignal\("answer",peer\.localDescription\.toJSON\(\),call\.id\)/);
+});
+
 test("Recorded voice notes can be previewed with authenticated media and cleaned up safely",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   assert.match(html,/id="voiceNotePreview" controls preload="metadata" hidden/);
