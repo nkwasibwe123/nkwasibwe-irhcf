@@ -220,9 +220,15 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 
 <section class="feed-panel" data-dashboard="notifications" aria-labelledby="notificationInboxTitle">
 <h2 id="notificationInboxTitle">Notifications</h2>
-<p class="feed-subtitle">Friend requests, messages, comments and reactions from your community.</p>
-<div class="post-actions"><button type="button" class="feed-action" id="markAllNotificationsRead">Mark all as read</button></div>
-<div id="socialNotificationsList" class="feed-list" aria-live="polite"><p class="feed-empty">Loading notifications…</p></div>
+<p class="feed-subtitle">Your private activity inbox. Review new activity, mark individual alerts or clear your unread queue.</p>
+<div class="post-actions notification-toolbar">
+  <label class="notification-filter"><input type="checkbox" id="notificationUnreadOnly"> Show unread only</label>
+  <button type="button" class="feed-action" id="refreshNotifications">Refresh</button>
+  <button type="button" class="feed-action" id="markAllNotificationsRead">Mark all as read</button>
+</div>
+<div id="notificationInboxStatus" class="feed-status" role="status" aria-live="polite">Sign in to view your notifications.</div>
+<div id="socialNotificationsList" class="feed-list" aria-live="polite"></div>
+<div class="post-actions"><button type="button" class="feed-action" id="loadOlderNotifications" hidden>Load older notifications</button></div>
 </section>
 <section class="feed-panel" data-dashboard="feed" aria-labelledby="feedTitle">
 <h2 id="feedTitle">Community feed</h2>
@@ -2024,30 +2030,70 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   searchSocialJobs();
   const notificationList=document.getElementById("socialNotificationsList");
   const notificationBadge=document.getElementById("notificationUnreadBadge");
-  async function loadNotifications(){
-    if(!token()||!notificationList)return;
+  const notificationStatus=document.getElementById("notificationInboxStatus");
+  const notificationUnreadOnly=document.getElementById("notificationUnreadOnly");
+  const notificationLoadOlder=document.getElementById("loadOlderNotifications");
+  let notificationCursor=null,notificationHasMore=false,notificationBusy=false;
+  async function loadNotifications(options={}){
+    if(!notificationList)return;
+    if(!token()){
+      notificationList.replaceChildren(node("p","feed-empty","Sign in to IRHCF to see friend requests, messages, comments and reactions."));
+      notificationStatus.textContent="You are signed out.";
+      notificationBadge.hidden=true;
+      notificationLoadOlder.hidden=true;
+      return;
+    }
+    if(notificationBusy)return;
+    notificationBusy=true;
+    const append=options.append===true;
+    if(!append){notificationCursor=null;notificationHasMore=false;notificationList.replaceChildren();}
+    notificationStatus.textContent=append?"Loading older notifications…":"Loading your activity…";
     try{
-      const data=await request("/api/social/notifications?limit=30");
+      const params=new URLSearchParams({limit:"30"});
+      if(append&&notificationCursor)params.set("before",notificationCursor);
+      if(notificationUnreadOnly?.checked)params.set("unreadOnly","1");
+      const data=await request("/api/social/notifications?"+params.toString());
       notificationBadge.textContent=String(data.unread_count||0);
       notificationBadge.hidden=!(Number(data.unread_count)>0);
-      notificationList.replaceChildren();
-      for(const item of data.notifications||[]){
+      const items=data.notifications||[];
+      for(const item of items){
         const row=node("article","post");
+        row.classList.toggle("notification-unread",!item.is_read);
         const heading=node("strong","",item.title||"Notification");
         const body=node("p","post-body",item.body||"");
-        const meta=node("small","message-meta",new Date(item.created_at).toLocaleString()+(item.is_read?" · Read":" · Unread"));
+        const created=new Date(item.created_at);
+        const meta=node("small","message-meta",(Number.isNaN(created.getTime())?"":created.toLocaleString())+(item.is_read?" · Read":" · Unread"));
         row.append(heading,body,meta);
         if(!item.is_read){
           const mark=node("button","feed-action","Mark as read");mark.type="button";
-          mark.addEventListener("click",async()=>{mark.disabled=true;try{await request("/api/social/notifications/read",{method:"PATCH",body:JSON.stringify({notificationId:item.id})});await loadNotifications();}catch(e){say(e.message);}finally{mark.disabled=false;}});
+          mark.addEventListener("click",async()=>{
+            mark.disabled=true;
+            try{await request("/api/social/notifications/read",{method:"PATCH",body:JSON.stringify({notificationId:item.id})});await loadNotifications();}
+            catch(e){notificationStatus.textContent=e.message;mark.disabled=false;}
+          });
           row.append(mark);
         }
         notificationList.append(row);
       }
-      if(!(data.notifications||[]).length)notificationList.append(node("p","feed-empty","You are all caught up."));
-    }catch(e){notificationList.replaceChildren(node("p","feed-empty",e.message));}
+      if(!append&&!items.length)notificationList.append(node("p","feed-empty",notificationUnreadOnly?.checked?"No unread notifications.":"You are all caught up."));
+      if(append&&!items.length)notificationStatus.textContent="There are no older notifications.";
+      notificationCursor=items.length?String(items[items.length-1].id):notificationCursor;
+      notificationHasMore===true;
+      notificationHasMore=Boolean(data.has_more);
+      notificationLoadOlder.hidden=!notificationHasMore;
+      notificationStatus.textContent=items.length?("Showing "+notificationList.querySelectorAll("article").length+" notifications · "+(data.unread_count||0)+" unread"):"No more notifications to show.";
+    }catch(e){if(!append)notificationList.replaceChildren();notificationStatus.textContent=e.message;}
+    finally{notificationBusy=false;}
   }
-  document.getElementById("markAllNotificationsRead")?.addEventListener("click",async()=>{try{await request("/api/social/notifications/read",{method:"PATCH",body:JSON.stringify({})});await loadNotifications();}catch(e){say(e.message);}});
+  document.getElementById("markAllNotificationsRead")?.addEventListener("click",async event=>{
+    const button=event.currentTarget;button.disabled=true;
+    try{await request("/api/social/notifications/read",{method:"PATCH",body:JSON.stringify({})});await loadNotifications();}
+    catch(e){notificationStatus.textContent=e.message;}
+    finally{button.disabled=false;}
+  });
+  document.getElementById("refreshNotifications")?.addEventListener("click",()=>loadNotifications());
+  notificationUnreadOnly?.addEventListener("change",()=>loadNotifications());
+  notificationLoadOlder?.addEventListener("click",()=>loadNotifications({append:true}));
     let pollingBusy=false;
   heartbeatPresence();
   loadNotifications();
