@@ -1079,3 +1079,16 @@ test("Community feed supports append rendering and cursor-based load more withou
   assert.match(html, /loadMoreFeedButton\.addEventListener\("click",\(\)=>load\(\{append:true\}\)\)/);
   assert.match(html, /feedSort\.value==="trending"\?false:true/);
 });
+
+
+test("Friends dashboard exposes people discovery and sent-request management", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "..", "friends.html"), "utf8");
+  const routes = fs.readFileSync(path.join(__dirname, "..", "routes", "social-routes.js"), "utf8");
+  assert.match(html, /id="friendPeopleSearchForm"/);
+  assert.match(html, /id="sentFriendRequestsList"/);
+  assert.match(html, /\/api\/social\/people\?q=/);
+  assert.match(html, /\/api\/social\/friend-requests\/sent/);
+  assert.match(html, /method:"DELETE"/);
+  assert.match(routes, /router\.get\("\/friend-requests\/sent"/);
+  assert.match(routes, /sender_id=\$2 AND status='pending'/);
+});
