@@ -63,6 +63,17 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 </section>
 <section class="feed-panel" data-dashboard="feed" aria-labelledby="feedTitle">
 <h2 id="feedTitle">Community feed</h2>
+<div class="stories-panel" aria-labelledby="storiesTitle">
+  <div class="stories-heading"><div><h3 id="storiesTitle">Stories · 24 hours</h3><p class="feed-subtitle">Share a short update with friends or everyone.</p></div><span class="pill ready">Auto-expire</span></div>
+  <form id="socialStoryForm" class="composer">
+    <textarea id="socialStoryBody" maxlength="1000" rows="2" placeholder="What would you like friends to see?" aria-label="Story text"></textarea>
+    <input id="socialStoryMedia" type="file" multiple accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg,audio/webm">
+    <div id="socialStoryMediaPreview" class="feed-status" aria-live="polite"></div>
+    <div class="composer-row"><label>Audience <select id="socialStoryVisibility"><option value="friends">Friends</option><option value="public">Public</option><option value="private">Only me</option></select></label><button id="socialStorySubmit" type="submit">Share story</button></div>
+    <div id="socialStoryStatus" class="feed-status" role="status" aria-live="polite"></div>
+  </form>
+  <div id="socialStoriesList" class="stories-list"><p class="feed-empty">Loading stories…</p></div>
+</div>
 <p class="feed-subtitle">This connected feature supports authenticated text posts, audience settings, feed loading, six reaction types, comments and deleting your own posts. Sign in to IRHCF first.</p>
 <form id="socialComposer" class="composer">
 <textarea id="socialPostBody" maxlength="5000" placeholder="Share something with your community…" aria-label="Post text"></textarea>
@@ -317,6 +328,58 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     try{await request("/api/social/posts",{method:"POST",body:JSON.stringify({body:text,media,poll:pollQuestion?{question:pollQuestion,options:pollOptions}:undefined,visibility:document.getElementById("socialVisibility").value})});body.value="";mediaInput.value="";uploadedMedia=null;mediaPreview.textContent="";document.getElementById("socialPollQuestion").value="";document.getElementById("socialPollOptions").value="";say("Post published.");await load();}
     catch(e){say(e.message);}
     finally{submit.disabled=false;}
+  });
+  const storyForm=document.getElementById("socialStoryForm");
+  const storyBody=document.getElementById("socialStoryBody");
+  const storyStatus=document.getElementById("socialStoryStatus");
+  const storyMediaInput=document.getElementById("socialStoryMedia");
+  const storyMediaPreview=document.getElementById("socialStoryMediaPreview");
+  const storiesList=document.getElementById("socialStoriesList");
+  let uploadedStoryMedia=[];
+  storyMediaInput.addEventListener("change",async()=>{
+    uploadedStoryMedia=[];storyMediaPreview.textContent="";
+    const files=Array.from(storyMediaInput.files||[]);
+    if(files.length>4){storyMediaPreview.textContent="Choose up to four files.";storyMediaInput.value="";return;}
+    for(const file of files){
+      if(file.size<1||file.size>4194304){storyMediaPreview.textContent=file.name+" exceeds 4 MiB.";uploadedStoryMedia=[];storyMediaInput.value="";return;}
+      storyMediaPreview.textContent="Uploading "+file.name+"…";
+      try{
+        const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("Could not read "+file.name));reader.onload=()=>resolve(String(reader.result||"").split(",")[1]||"");reader.readAsDataURL(file);});
+        const result=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
+        uploadedStoryMedia.push(result.media);
+      }catch(e){storyMediaPreview.textContent=e.message;uploadedStoryMedia=[];storyMediaInput.value="";return;}
+    }
+    storyMediaPreview.textContent=uploadedStoryMedia.length?uploadedStoryMedia.length+" attachment(s) ready.":"";
+  });
+  async function loadStories(){
+    try{
+      const data=await request("/api/social/stories");storiesList.replaceChildren();
+      if(!data.stories?.length){storiesList.append(node("p","feed-empty","No active stories yet. Share the first update."));return;}
+      data.stories.forEach(story=>{
+        const card=node("article","story-card");
+        card.append(node("strong","",story.author_name||"IRHCF member"));
+        if(story.body)card.append(node("p","",story.body));
+        (story.media||[]).forEach(asset=>{
+          const url=String(asset.url||"");if(!url.startsWith("/api/social/media/"))return;
+          if(String(asset.mimeType||"").startsWith("image/")){const img=node("img","");img.src=url;img.alt=asset.fileName||"Story image";img.loading="lazy";img.style.maxWidth="180px";img.style.maxHeight="220px";card.append(img);}
+          else if(String(asset.mimeType||"").startsWith("video/")){const video=node("video","");video.src=url;video.controls=true;video.preload="metadata";video.style.maxWidth="180px";card.append(video);}
+          else if(String(asset.mimeType||"").startsWith("audio/")){const audio=node("audio","");audio.src=url;audio.controls=true;card.append(audio);}
+          else{const link=node("a","feed-action",asset.fileName||"Open story media");link.href=url;link.target="_blank";link.rel="noopener noreferrer";card.append(link);}
+        });
+        card.append(node("small","",new Date(story.created_at).toLocaleString()+" · expires "+new Date(story.expires_at).toLocaleString()));
+        if(story.is_mine===true){const remove=node("button","feed-action","Delete story");remove.type="button";remove.addEventListener("click",async()=>{remove.disabled=true;try{await request("/api/social/stories/"+encodeURIComponent(story.id),{method:"DELETE"});await loadStories();}catch(e){storyStatus.textContent=e.message;}finally{remove.disabled=false;}});card.append(remove);}
+        storiesList.append(card);
+      });
+    }catch(e){storiesList.replaceChildren(node("p","feed-empty",e.message));}
+  }
+  storyForm.addEventListener("submit",async event=>{
+    event.preventDefault();const text=storyBody.value.trim(),mediaIds=uploadedStoryMedia.map(item=>Number(item.id));
+    if(!text&&!mediaIds.length){storyStatus.textContent="Write a story or attach media.";return;}
+    const button=document.getElementById("socialStorySubmit");button.disabled=true;storyStatus.textContent="Sharing…";
+    try{
+      await request("/api/social/stories",{method:"POST",body:JSON.stringify({body:text,mediaIds,visibility:document.getElementById("socialStoryVisibility").value})});
+      storyBody.value="";storyMediaInput.value="";uploadedStoryMedia=[];storyMediaPreview.textContent="";storyStatus.textContent="Story shared. It expires automatically after 24 hours.";await loadStories();
+    }catch(e){storyStatus.textContent=e.message;}finally{button.disabled=false;}
   });
   const peopleSearch=document.getElementById("peopleSearch");
   const peopleResults=document.getElementById("peopleResults");
@@ -645,7 +708,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     }
     if (selected === "messages") { loadConversations(); if (activeConversation) loadMessages(); }
     if (selected === "friends") { loadFriendRequests(); loadFriends(); }
-    if (selected === "feed") load();
+    if (selected === "feed") { load(); loadStories(); }
     if (selected === "profile") { loadProfile(); loadProfileDocuments(); }
     window.scrollTo({top:0,behavior:"smooth"});
   }
@@ -657,6 +720,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   const requestedDashboard = window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice("#dashboard-".length) : "overview";
   activateDashboard(requestedDashboard,false);
   load();
+  loadStories();
   loadConversations();
   loadFriendRequests();
   loadFriends();
