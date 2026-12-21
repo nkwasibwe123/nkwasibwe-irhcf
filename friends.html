@@ -214,7 +214,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 </section>
 <div class="section-title" data-dashboard="communication"><h2>Communication</h2><span>Private by default</span></div>
 <section class="grid" data-dashboard="communication">
-<article class="card"><div class="icon">💬</div><h3>Private & group chats</h3><p>Direct and group messaging, replies, reactions, read receipts, voice notes, media attachments, message search, pins and mute controls. Message updates currently use polling rather than a persistent WebSocket connection.</p><span class="pill ready">Core messaging connected · WebSocket realtime pending</span></article>
+<article class="card"><div class="icon">💬</div><h3>Private & group chats</h3><p>Direct and group messaging, replies, reactions, read receipts, voice notes, media attachments, message search, pins and mute controls. Authenticated Server-Sent Events (SSE) deliver live message changes, with automatic reconnect and periodic catch-up when streaming is unavailable.</p><span class="pill ready">Core messaging connected · SSE realtime with reconnect</span></article>
 <article class="card"><div class="icon">📞</div><h3>Audio & video calls</h3><p>One-to-one browser WebRTC audio/video calls with microphone and camera permission, incoming-call accept/decline and hang-up controls. A TURN relay is not configured, so some mobile and restricted networks may not connect.</p><span class="pill ready">WebRTC signaling connected · TURN relay pending</span></article>
 <article class="card"><div class="icon">👥</div><h3>Friends & communities</h3><p>Friend requests, follows, public/private channels, member invitations, owner/moderator roles, member removal, community posts, comments and reactions.</p><span class="pill ready">Communities and moderation connected</span></article>
 </section>
@@ -331,12 +331,15 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       card.append(comments,commentForm);list.append(card);
     });
   }
-  let conversationEventController=null;
+  let conversationEventController=null,conversationReconnectTimer=null,conversationEventsConnected=false,conversationReconnectAttempt=0;
   async function connectConversationEvents(conversationId){
     if(conversationEventController)conversationEventController.abort();
+    if(conversationReconnectTimer)window.clearTimeout(conversationReconnectTimer);
+    conversationEventsConnected=false;
     const controller=new AbortController();conversationEventController=controller;
     const status=document.getElementById("messageRealtimeStatus");
     status.textContent="Connecting live updates…";
+    const connectedAt=Date.now();
     try{
       const response=await fetch(API_BASE+"/api/social/events?conversationId="+encodeURIComponent(conversationId),{
         headers:{"Authorization":"Bearer "+token()},
@@ -344,6 +347,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       });
       if(!response.ok)throw new Error("Live updates unavailable (HTTP "+response.status+").");
       if(!response.body)throw new Error("Streaming is not supported by this browser.");
+      conversationEventsConnected=true;
       status.textContent="Live updates connected.";
       const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="";
       while(true){
@@ -359,9 +363,17 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
           }
         }
       }
-      if(!controller.signal.aborted)status.textContent="Live connection closed; periodic refresh remains active.";
+      if(!controller.signal.aborted)throw new Error("Live event stream closed.");
     }catch(error){
-      if(error.name!=="AbortError")status.textContent="Live updates unavailable; periodic refresh remains active.";
+      conversationEventsConnected=false;
+      if(error.name!=="AbortError"&&String(activeConversation)===String(conversationId)){
+        if(Date.now()-connectedAt>30000)conversationReconnectAttempt=0;
+        const delay=Math.min(30000,1000*Math.pow(2,Math.min(conversationReconnectAttempt++,5)));
+        status.textContent="Live updates disconnected; retrying in "+Math.ceil(delay/1000)+"s. Message catch-up remains active.";
+        conversationReconnectTimer=window.setTimeout(()=>{
+          if(String(activeConversation)===String(conversationId))connectConversationEvents(conversationId);
+        },delay);
+      }
     }
   }
   async function request(path, options={}){

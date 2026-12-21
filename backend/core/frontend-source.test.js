@@ -902,3 +902,16 @@ test("Chat with Friends renders live message read receipts for sent messages",()
   assert.ok(html.includes("Seen by "));
   assert.ok(html.includes("entry.dataset.messageCreatedAt"));
 });
+
+
+test("Chat with Friends reconnects SSE and catches up messages when live streaming is unavailable",()=>{
+  const root=path.join(__dirname,"..","..");
+  const html=fs.readFileSync(path.join(root,"friends.html"),"utf8");
+  assert.ok(html.includes("conversationReconnectTimer"));
+  assert.ok(html.includes("conversationEventsConnected"));
+  assert.ok(html.includes("conversationReconnectAttempt"));
+  assert.ok(html.includes("window.setTimeout"));
+  assert.ok(html.includes("Live updates disconnected; retrying"));
+  assert.ok(html.includes("Authenticated Server-Sent Events (SSE)"));
+  assert.ok(!html.includes("Message updates currently use polling"));
+});
