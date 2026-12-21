@@ -134,7 +134,18 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   <button id="createGroupChat" class="feed-action" type="submit">Create group chat</button>
 </form>
 <div class="chat-layout" style="margin-top:16px"><div><h3>Conversations</h3><div id="conversationList" class="conversation-list"><p class="feed-empty">Sign in to load conversations.</p></div></div>
-<div><h3 id="activeConversationTitle">Choose a conversation</h3><p id="conversationPresence" class="feed-subtitle" aria-live="polite">Select a conversation to see member presence.</p><p id="conversationTyping" class="feed-subtitle" aria-live="polite"></p><div class="chat-messages"><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><input id="messageAttachment" type="file" aria-label="Attach image, video, audio or PDF" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg,audio/webm,application/pdf" disabled><button id="sendMessage" type="submit" disabled>Send</button></form><p id="messageAttachmentStatus" class="feed-subtitle" aria-live="polite">Attachments up to 4 MiB.</p></div></div></div>
+<div><h3 id="activeConversationTitle">Choose a conversation</h3><p id="conversationPresence" class="feed-subtitle" aria-live="polite">Select a conversation to see member presence.</p><p id="conversationTyping" class="feed-subtitle" aria-live="polite"></p>
+<div id="groupManagement" class="feed-panel" hidden>
+  <div class="composer-row"><strong>Group management</strong><span id="groupRoleLabel" class="feed-subtitle"></span></div>
+  <div class="post-actions">
+    <button id="renameGroup" type="button" class="feed-action">Rename group</button>
+    <button id="showGroupMembers" type="button" class="feed-action">Refresh members</button>
+    <button id="addGroupMembers" type="button" class="feed-action">Add selected people</button>
+    <button id="leaveGroup" type="button" class="feed-action">Leave group</button>
+  </div>
+  <div id="groupMemberList" class="conversation-list"><p class="feed-empty">Open a group to manage members.</p></div>
+</div>
+<div class="chat-messages"><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><input id="messageAttachment" type="file" aria-label="Attach image, video, audio or PDF" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg,audio/webm,application/pdf" disabled><button id="sendMessage" type="submit" disabled>Send</button></form><p id="messageAttachmentStatus" class="feed-subtitle" aria-live="polite">Attachments up to 4 MiB.</p></div></div></div>
 </section>
 <div class="section-title" data-dashboard="communication"><h2>Communication</h2><span>Private by default</span></div>
 <section class="grid" data-dashboard="communication">
@@ -315,6 +326,61 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   const messageBody=document.getElementById("messageBody");
   const sendMessage=document.getElementById("sendMessage");
   let activeConversation=null, searchTimer=null, currentUserId=null, replyToMessageId=null, typingDebounce=null;
+  let activeConversationIsGroup=false, activeConversationRole="member";
+  const groupPanel=document.getElementById("groupManagement");
+  const groupMemberList=document.getElementById("groupMemberList");
+  const groupRoleLabel=document.getElementById("groupRoleLabel");
+  async function loadGroupMembers(){
+    if(!activeConversation||!activeConversationIsGroup)return;
+    try{
+      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/members");
+      groupMemberList.replaceChildren();
+      (data.members||[]).forEach(member=>{
+        const row=node("div","conversation-option");
+        row.append(node("strong","",member.display_name||("Member #"+member.user_id)),node("small","message-meta"," · "+member.role));
+        const isSelf=Number(member.user_id)===currentUserId,isOwner=member.role==="owner";
+        if(!isSelf&&!isOwner&&activeConversationRole==="owner"){
+          const roleButton=node("button","feed-action",member.role==="admin"?"Make member":"Make admin");roleButton.type="button";
+          roleButton.addEventListener("click",async()=>{roleButton.disabled=true;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/members/"+encodeURIComponent(member.user_id)+"/role",{method:"PATCH",body:JSON.stringify({role:member.role==="admin"?"member":"admin"})});await loadGroupMembers();}catch(e){say(e.message);}finally{roleButton.disabled=false;}});
+          row.append(roleButton);
+        }
+        if(!isSelf&&!isOwner&&(activeConversationRole==="owner"||(activeConversationRole==="admin"&&member.role==="member"))){
+          const remove=node("button","feed-action","Remove");remove.type="button";
+          remove.addEventListener("click",async()=>{if(!window.confirm("Remove "+(member.display_name||"this member")+" from the group?"))return;remove.disabled=true;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/members/"+encodeURIComponent(member.user_id),{method:"DELETE"});await loadGroupMembers();}catch(e){say(e.message);}finally{remove.disabled=false;}});
+          row.append(remove);
+        }
+        if(activeConversationRole==="owner"&&!isSelf&&!isOwner){
+          const transfer=node("button","feed-action","Transfer ownership");transfer.type="button";
+          transfer.addEventListener("click",async()=>{if(!window.confirm("Transfer group ownership to "+(member.display_name||"this member")+"? You will become an admin."))return;transfer.disabled=true;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/transfer-ownership",{method:"POST",body:JSON.stringify({memberId:member.user_id})});activeConversationRole="admin";groupRoleLabel.textContent="Your role: admin";await loadGroupMembers();}catch(e){say(e.message);}finally{transfer.disabled=false;}});
+          row.append(transfer);
+        }
+        groupMemberList.append(row);
+      });
+      if(!(data.members||[]).length)groupMemberList.append(node("p","feed-empty","No members found."));
+    }catch(e){groupMemberList.replaceChildren(node("p","feed-empty",e.message));}
+  }
+  document.getElementById("showGroupMembers").addEventListener("click",loadGroupMembers);
+  document.getElementById("renameGroup").addEventListener("click",async()=>{
+    if(!activeConversation||!["owner","admin"].includes(activeConversationRole))return;
+    const title=window.prompt("New group name",messageTitle.textContent);if(title===null||!title.trim())return;
+    try{const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation),{method:"PATCH",body:JSON.stringify({title:title.trim()})});messageTitle.textContent=data.conversation.title;await loadConversations();}catch(e){say(e.message);}
+  });
+  document.getElementById("addGroupMembers").addEventListener("click",async()=>{
+    if(!activeConversation||!["owner","admin"].includes(activeConversationRole))return;
+    const ids=Array.from(selectedGroupMembers.keys());
+    if(!ids.length){say("Select people in the search results first.");return;}
+    const button=document.getElementById("addGroupMembers");button.disabled=true;
+    try{for(const id of ids)await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/members",{method:"POST",body:JSON.stringify({memberId:Number(id)})});selectedGroupMembers.clear();updateGroupSelectionStatus();await loadGroupMembers();say("Selected members added.");}
+    catch(e){say(e.message);await loadGroupMembers();}
+    finally{button.disabled=false;}
+  });
+  document.getElementById("leaveGroup").addEventListener("click",async()=>{
+    if(!activeConversation||!currentUserId)return;
+    if(activeConversationRole==="owner"){say("Transfer ownership to another group member before leaving.");return;}
+    if(!window.confirm("Leave this group?"))return;
+    try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/members/"+encodeURIComponent(currentUserId),{method:"DELETE"});activeConversation=null;activeConversationIsGroup=false;groupPanel.hidden=true;messageTitle.textContent="Choose a conversation";messageBody.disabled=true;document.getElementById("messageAttachment").disabled=true;sendMessage.disabled=true;messageList.replaceChildren(node("p","feed-empty","You left the group."));await loadConversations();}
+    catch(e){say(e.message);}
+  });
   const presenceLabel=document.getElementById("conversationPresence");
   const typingLabel=document.getElementById("conversationTyping");
   async function heartbeatPresence(){try{await request("/api/social/presence/heartbeat",{method:"POST"});}catch(e){}}
@@ -352,7 +418,9 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   }
   async function openConversation(c){
     activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);
-    messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();
+    activeConversationIsGroup=Boolean(c.is_group);activeConversationRole=c.my_role||"member";
+    groupPanel.hidden=!activeConversationIsGroup;groupRoleLabel.textContent=activeConversationIsGroup?"Your role: "+activeConversationRole:"";document.getElementById("renameGroup").hidden=!["owner","admin"].includes(activeConversationRole);document.getElementById("addGroupMembers").hidden=!["owner","admin"].includes(activeConversationRole);
+    messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();if(activeConversationIsGroup)await loadGroupMembers();
   }
   async function loadMessages(){
     if(!activeConversation)return;
