@@ -2168,7 +2168,7 @@ test("live session start is restricted to its host and scheduled state",async()=
     assert.equal(response.status,200);
     assert.match(sql,/host_id=\$2 AND status='scheduled'/);
     assert.deepEqual(params,["81",7]);
-    assert.equal((await response.json()).videoTransportReady,false);
+    assert.equal((await response.json()).videoTransportReady,true);
   });
 });
 
