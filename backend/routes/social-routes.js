@@ -218,6 +218,14 @@ function ensureSocialSchema(pool) {
       PRIMARY KEY(message_id,user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_social_message_reactions_message ON social_message_reactions(message_id);
+    CREATE TABLE IF NOT EXISTS social_message_hidden_for (
+      message_id BIGINT NOT NULL REFERENCES social_messages(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      hidden_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(message_id,user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_message_hidden_user ON social_message_hidden_for(user_id,message_id);
+
     CREATE TABLE IF NOT EXISTS social_media_assets (
       id BIGSERIAL PRIMARY KEY,
       owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -870,6 +878,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
          FROM (
            SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,pinned_at,pinned_by FROM social_messages
            WHERE conversation_id=$1 AND ($2::bigint IS NULL OR id<$2)
+             AND NOT EXISTS (SELECT 1 FROM social_message_hidden_for hidden WHERE hidden.message_id=social_messages.id AND hidden.user_id=$4)
            ORDER BY id DESC LIMIT $3
          ) recent ORDER BY recent.id ASC`,
         [req.params.conversationId,beforeId,limit,userId(req)]
@@ -944,6 +953,34 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         return res.status(201).json({success:true,message:inserted.rows[0]});
       } catch(error){if(client) await db.query("ROLLBACK");throw error;}
       finally {if(client) client.release();}
+    } catch(error){return next(error);}
+  });
+
+  router.delete("/conversations/:conversationId/messages/:messageId", async (req,res,next) => {
+    if(!validId(req.params.conversationId)||!validId(req.params.messageId)) return fail(res,400,"Invalid conversation or message ID.");
+    const scope=String(req.body?.scope||"for_me");
+    if(!["for_me","everyone"].includes(scope)) return fail(res,400,"Deletion scope must be for_me or everyone.");
+    try {
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length) return fail(res,404,"Conversation not found.");
+      if(scope==="for_me"){
+        const hidden=await pool.query(
+          "INSERT INTO social_message_hidden_for(message_id,user_id) SELECT id,$3 FROM social_messages WHERE id=$1 AND conversation_id=$2 ON CONFLICT(message_id,user_id) DO NOTHING RETURNING message_id",
+          [req.params.messageId,req.params.conversationId,userId(req)]
+        );
+        if(!hidden.rows.length) {
+          const exists=await pool.query("SELECT 1 FROM social_messages WHERE id=$1 AND conversation_id=$2",[req.params.messageId,req.params.conversationId]);
+          if(!exists.rows.length) return fail(res,404,"Message not found.");
+        }
+        return res.json({success:true,scope:"for_me",messageId:String(req.params.messageId)});
+      }
+      const deleted=await pool.query(
+        "UPDATE social_messages SET body='This message was deleted',media='[]'::jsonb,edited_at=NOW() WHERE id=$1 AND conversation_id=$2 AND sender_id=$3 AND body<>'This message was deleted' RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media",
+        [req.params.messageId,req.params.conversationId,userId(req)]
+      );
+      if(!deleted.rows.length) return fail(res,404,"Your message was not found or was already deleted.");
+      publishConversationEvent(req.params.conversationId,"message.updated",{message:deleted.rows[0],deleted:true});
+      return res.json({success:true,scope:"everyone",message:deleted.rows[0]});
     } catch(error){return next(error);}
   });
 
