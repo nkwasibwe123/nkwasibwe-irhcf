@@ -1011,8 +1011,12 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const channelPostForm=document.getElementById("channelPostForm"),channelPostBody=document.getElementById("channelPostBody");
   let activeChannel=null;
   async function loadChannels(){
+    const query=document.getElementById("channelSearchInput").value.trim();
     try{
-      const data=await request("/api/social/channels?q="+encodeURIComponent(document.getElementById("channelSearchInput").value.trim()));channelsList.replaceChildren();
+      if(currentUserId===null){const profile=await request("/api/social/profile");currentUserId=Number(profile.profile.id);}
+      const data=await request("/api/social/channels?q="+encodeURIComponent(query));
+      if(document.getElementById("channelSearchInput").value.trim()!==query)return;
+      channelsList.replaceChildren();
       if(!data.channels?.length){channelsList.append(node("p","feed-empty","No channels yet. Create one to start a community."));return;}
       data.channels.forEach(channel=>{
         const row=node("div","conversation-option");
