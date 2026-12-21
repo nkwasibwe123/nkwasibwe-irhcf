@@ -389,6 +389,7 @@ test("message creation rejects an attachment owned by another account",async()=>
   const pool={query:async(sql)=>{
     if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
     if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
+    if(/SELECT disappearing_seconds FROM social_conversation_preferences/.test(sql))return {rows:[]};
     if(/SELECT id,file_name,mime_type,byte_size FROM social_media_assets/.test(sql))return {rows:[]};
     throw new Error("Unexpected query");
   }};
@@ -1221,7 +1222,7 @@ test("message forwarding requires membership in both conversations and creates a
     if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
     if(/SELECT 1 FROM social_blocks b JOIN/.test(sql))return {rows:[]};
     if(/SELECT id,body FROM social_messages/.test(sql))return {rows:[{id:"31",body:"Hello from source"}]};
-    if(/INSERT INTO social_messages\(conversation_id,sender_id,body,forwarded_from_message_id\)/.test(sql))return {rows:[{id:"41",conversation_id:"13",sender_id:7,body:"Hello from source",forwarded_from_message_id:"31",media:[]}]};
+    if(/INSERT INTO social_messages\(conversation_id,sender_id,body,forwarded_from_message_id,expires_at\)/.test(sql))return {rows:[{id:"41",conversation_id:"13",sender_id:7,body:"Hello from source",forwarded_from_message_id:"31",media:[]}]};
     return {rows:[]};
   }};
   await withServer(appFor(pool),async base=>{
@@ -1231,7 +1232,7 @@ test("message forwarding requires membership in both conversations and creates a
     assert.equal(data.message.forwarded_from_message_id,"31");
     assert.equal(data.message.body,"Hello from source");
     assert.deepEqual(data.message.media,[]);
-    const insert=calls.find(c=>/INSERT INTO social_messages\(conversation_id,sender_id,body,forwarded_from_message_id\)/.test(c.sql));
+    const insert=calls.find(c=>/INSERT INTO social_messages\(conversation_id,sender_id,body,forwarded_from_message_id,expires_at\)/.test(c.sql));
     assert.deepEqual(insert.params,["13",7,"Hello from source","31"]);
   });
 });
