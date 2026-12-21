@@ -1152,6 +1152,7 @@ test("Chat with Friends message history supports cursor pagination and preserves
   assert.match(html,/new URLSearchParams/);
   assert.match(html,/query\.set\("beforeId",beforeId\)/);
   assert.match(html,/messagesHaveOlder=fetchedMessages\.length>50/);
+  assert.match(html,/const pageMessages=older\?fetchedMessages\.slice\(0,50\):fetchedMessages\.slice\(-50\)/,"Older pages must keep the oldest 50 records and avoid skipping the boundary message.");
   assert.match(html,/existingMessages\.forEach\(item=>messageList\.append\(item\)\)/);
   assert.match(html,/messageList\.scrollTop=previousTop\+\(messageList\.scrollHeight-previousHeight\)/);
   assert.match(html,/loadOlderMessagesButton\.addEventListener\("click",\(\)=>loadMessages\(\{older:true\}\)\)/);
