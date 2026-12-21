@@ -1565,3 +1565,53 @@ test("group invite management requires owner or admin and revoke is scoped",asyn
     assert.deepEqual(params,["8","42",7]);
   });
 });
+
+
+test("group polls validate options and create a member-only poll",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});
+    if(/SELECT c\.is_group/.test(sql))return {rows:[{is_group:true}]};
+    if(/WITH created AS/.test(sql))return {rows:[{id:"91",question:"Best time?",options:[{id:"1",label:"Morning"},{id:"2",label:"Evening"}]}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/conversations/12/polls",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({question:"?",options:["A","B"]})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/conversations/12/polls",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({question:"Best time?",options:["Morning","Evening"],multipleChoice:false})});
+    assert.equal(r.status,201);
+    const data=await r.json();assert.equal(data.poll.id,"91");
+    assert.match(calls[1].sql,/jsonb_to_recordset/);
+    assert.deepEqual(calls[1].params.slice(0,4),["12",7,"Best time?",false]);
+  });
+});
+
+test("group poll creation rejects direct conversations and non-members",async()=>{
+  let mode="direct";
+  const pool={query:async(sql)=>{if(/SELECT c\.is_group/.test(sql))return {rows:mode==="missing"?[]:[{is_group:false}]};throw new Error("Unexpected query");}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/conversations/12/polls",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({question:"Best time?",options:["Morning","Evening"]})});
+    assert.equal(r.status,400);
+    mode="missing";
+    r=await fetch(base+"/api/social/conversations/12/polls",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({question:"Best time?",options:["Morning","Evening"]})});
+    assert.equal(r.status,404);
+  });
+});
+
+test("poll voting rejects malformed selections before database access",async()=>{
+  let called=false;const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/polls/9/vote",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({optionIds:[1,1]})});
+    assert.equal(r.status,400);assert.equal(called,false);
+  });
+});
+
+test("poll close is restricted to the creator or group owner/admin",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/polls/9/close",{method:"POST"});
+    assert.equal(r.status,404);
+    assert.match(sql,/m\.role IN \('owner','admin'\)/);
+    assert.deepEqual(params,["9",7]);
+  });
+});
