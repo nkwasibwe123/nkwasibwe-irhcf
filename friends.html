@@ -933,7 +933,24 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const watchLiveChatPanel=document.getElementById("watchLiveChatPanel");
   const watchLiveMessages=document.getElementById("watchLiveMessages");
   let watchManagedChannels=[];
-  let activeWatchLiveSession=null;
+  let activeWatchLiveSession=null,watchLivePresenceTimer=null,watchLiveChatPollTimer=null;
+  function stopWatchLiveTimers(){
+    if(watchLivePresenceTimer)clearInterval(watchLivePresenceTimer);
+    if(watchLiveChatPollTimer)clearInterval(watchLiveChatPollTimer);
+    watchLivePresenceTimer=null;watchLiveChatPollTimer=null;
+  }
+  function startWatchLiveTimers(session){
+    stopWatchLiveTimers();activeWatchLiveSession=session;
+    const heartbeat=()=>request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/presence",{method:"POST"}).catch(error=>{watchLiveStatus.textContent=error.message;stopWatchLiveTimers();});
+    watchLivePresenceTimer=setInterval(heartbeat,30000);
+    watchLiveChatPollTimer=setInterval(()=>{if(!watchLiveChatPanel.hidden)loadWatchLiveMessages();},5000);
+  }
+  async function leaveWatchLiveSession(session){
+    stopWatchLiveTimers();
+    try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/leave",{method:"POST"});}catch(error){watchLiveStatus.textContent=error.message;}
+    if(activeWatchLiveSession&&String(activeWatchLiveSession.id)===String(session.id))activeWatchLiveSession=null;
+    watchLiveChatPanel.hidden=true;
+  }
   async function loadWatchCreators(){
     if(!watchCreatorChannels)return;
     try{
@@ -1004,12 +1021,17 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
           actions.append(end);
         }else if(session.status==="live"){
           const join=node("button","feed-action",session.joined_by_me?"Joined · refresh presence":"Join room");join.type="button";join.disabled=Boolean(session.joined_by_me);
-          join.addEventListener("click",async()=>{join.disabled=true;try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/join",{method:"POST"});activeWatchLiveSession=session;watchLiveChatPanel.hidden=false;watchLiveChatTitle.textContent="Live chat · "+session.title;await loadWatchLiveMessages();await loadWatchLiveSessions();}catch(error){watchLiveStatus.textContent=error.message;}finally{join.disabled=false;}});
+          join.addEventListener("click",async()=>{join.disabled=true;try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/join",{method:"POST"});startWatchLiveTimers(session);watchLiveChatPanel.hidden=false;watchLiveChatTitle.textContent="Live chat · "+session.title;await loadWatchLiveMessages();await loadWatchLiveSessions();}catch(error){watchLiveStatus.textContent=error.message;}finally{join.disabled=false;}});
           actions.append(join);
+        }
+        if(session.status==="live"&&session.joined_by_me&&!session.is_host){
+          const leave=node("button","feed-action","Leave room");leave.type="button";
+          leave.addEventListener("click",async()=>{leave.disabled=true;await leaveWatchLiveSession(session);await loadWatchLiveSessions();});
+          actions.append(leave);
         }
         if(session.status==="live"&&(session.is_host||session.joined_by_me)){
           const chat=node("button","feed-action","Open chat");chat.type="button";
-          chat.addEventListener("click",async()=>{activeWatchLiveSession=session;watchLiveChatPanel.hidden=false;watchLiveChatTitle.textContent="Live chat · "+session.title;await loadWatchLiveMessages();});
+          chat.addEventListener("click",async()=>{if(session.joined_by_me||session.is_host)startWatchLiveTimers(session);watchLiveChatPanel.hidden=false;watchLiveChatTitle.textContent="Live chat · "+session.title;await loadWatchLiveMessages();});
           actions.append(chat);
         }
         if(actions.childElementCount)card.append(actions);
@@ -1051,7 +1073,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     event.preventDefault();if(!activeWatchLiveSession)return;
     const input=document.getElementById("watchLiveChatInput"),submit=document.getElementById("watchLiveChatSubmit");
     const body=input.value.trim();if(!body)return;submit.disabled=true;
-    try{await request("/api/social/live-sessions/"+encodeURIComponent(activeWatchLiveSession.id)+"/messages",{method:"POST",body:JSON.stringify({body})});input.value="";await loadWatchLiveMessages();}
+    try{await request("/api/social/live-sessions/"+encodeURIComponent(activeWatchLiveSession.id)+"/presence",{method:"POST"});await request("/api/social/live-sessions/"+encodeURIComponent(activeWatchLiveSession.id)+"/messages",{method:"POST",body:JSON.stringify({body})});input.value="";await loadWatchLiveMessages();}
     catch(error){watchLiveStatus.textContent=error.message;}
     finally{submit.disabled=false;}
   });
@@ -2605,6 +2627,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   });
   loadCommunityEvents();
   function activateDashboard(name, updateUrl=true) {
+    if(name!=="watch"&&activeWatchLiveSession){leaveWatchLiveSession(activeWatchLiveSession);}
     const valid = new Set(["overview","menu","messages","notifications","friends","feed","profile","communication","discover","watch","downloads","work"]);
     const selected = valid.has(name) ? name : "overview";
     document.body.classList.add("dashboard-focused");
