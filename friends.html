@@ -119,7 +119,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 <div class="composer-row"><label>Audience <select id="socialVisibility"><option value="public">Public</option><option value="friends">Friends</option><option value="private">Only me</option></select></label><button id="socialPostSubmit" type="submit">Publish post</button></div>
 <div id="socialFeedStatus" class="feed-status" role="status" aria-live="polite">Checking sign-in…</div>
 </form>
-<div id="socialFeedList" class="feed-list"><p class="feed-empty">Loading posts…</p></div>
+<div class="post-actions" style="margin:10px 0"><button type="button" id="savedPostsToggle" class="feed-action">View saved posts</button></div><div id="socialFeedList" class="feed-list"><p class="feed-empty">Loading posts…</p></div>
 <section class="composer" aria-labelledby="communityEventsHeading" style="margin-top:20px">
   <h3 id="communityEventsHeading">Community events</h3>
   <p class="feed-subtitle">Create meetups, share event details and let friends RSVP.</p>
@@ -368,6 +368,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       });
       const actions=node("div","post-actions");
       const reactionChoices=[["like","👍 Like"],["love","❤️ Love"],["laugh","😂 Haha"],["wow","😮 Wow"],["sad","😢 Sad"],["angry","😠 Angry"]];
+      const saveButton=node("button","feed-action",post.is_saved?"✓ Saved":"Save");saveButton.type="button";saveButton.setAttribute("aria-pressed",String(Boolean(post.is_saved)));saveButton.addEventListener("click",()=>toggleSavedPost(post.id,Boolean(post.is_saved),saveButton));actions.append(saveButton);
       reactionChoices.forEach(([value,label])=>{
         const button=node("button","feed-action",(post.my_reaction===value?"✓ ":"")+label+(value==="like"?" · "+(post.reaction_count||0):""));
         button.type="button";button.setAttribute("aria-pressed",String(post.my_reaction===value));
@@ -467,9 +468,16 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     if(!response.ok){let message="Media request failed (HTTP "+response.status+").";try{const data=await response.json();message=data.error||message;}catch(_){}throw new Error(message);}
     return response.blob();
   }
+  let showingSavedPosts=false;
   async function load(){
-    try { const data=await request("/api/social/feed?limit=20");render(data.posts||[]);say("Feed loaded."); }
+    try { const data=await request(showingSavedPosts?"/api/social/saved-posts?limit=20":"/api/social/feed?limit=20");render(data.posts||[]);say(showingSavedPosts?"Saved posts loaded.":"Feed loaded.");document.getElementById("savedPostsToggle").textContent=showingSavedPosts?"Back to feed":"View saved posts"; }
     catch(e){render([]);say(e.message+" If you just signed in, reload this page.");}
+  }
+  document.getElementById("savedPostsToggle").addEventListener("click",()=>{showingSavedPosts=!showingSavedPosts;load();});
+  async function toggleSavedPost(id,saved,button){
+    button.disabled=true;
+    try{await request("/api/social/posts/"+encodeURIComponent(id)+"/save",{method:"PUT",body:JSON.stringify({saved:!saved})});say(saved?"Post removed from saved items.":"Post saved.");await load();}
+    catch(error){say(error.message);}finally{button.disabled=false;}
   }
   async function react(id,reaction,button){
     button.disabled=true;try{await request("/api/social/posts/"+encodeURIComponent(id)+"/reaction",{method:"PUT",body:JSON.stringify({reaction})});await load();}

@@ -67,6 +67,13 @@ function ensureSocialSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY(post_id,user_id)
     );
+    CREATE TABLE IF NOT EXISTS social_saved_posts (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      post_id BIGINT NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(user_id,post_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_saved_posts_user ON social_saved_posts(user_id,created_at DESC,post_id DESC);
     CREATE TABLE IF NOT EXISTS social_post_polls (
       post_id BIGINT PRIMARY KEY REFERENCES social_posts(id) ON DELETE CASCADE,
       question TEXT NOT NULL CHECK(length(question) BETWEEN 1 AND 240),
@@ -637,6 +644,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         `SELECT p.id,p.author_id,p.body,p.media,p.visibility,p.created_at,p.updated_at,
                 COALESCE(sp.display_name,u.name) AS author_name,
                 (p.author_id=$1) AS is_mine,
+                EXISTS(SELECT 1 FROM social_saved_posts saved WHERE saved.post_id=p.id AND saved.user_id=$1) AS is_saved,
                 (SELECT COUNT(*)::int FROM social_post_comments c WHERE c.post_id=p.id) AS comment_count,
                 (SELECT COUNT(*)::int FROM social_post_reactions r WHERE r.post_id=p.id) AS reaction_count,
                 COALESCE((SELECT json_agg(json_build_object('id',c.id,'author_name',COALESCE(csp.display_name,cu.name),'body',c.body,'created_at',c.created_at) ORDER BY c.created_at ASC) FROM social_post_comments c JOIN users cu ON cu.id=c.author_id LEFT JOIN social_profiles csp ON csp.user_id=cu.id WHERE c.post_id=p.id),'[]'::json) AS comments,
@@ -694,6 +702,52 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       }catch(error){if(client) await db.query("ROLLBACK");throw error;}
       finally{if(client) client.release();}
     } catch (error) { return next(error); }
+  });
+
+
+  router.get("/saved-posts", async (req,res,next) => {
+    const limit=Math.min(50,Math.max(1,Number.parseInt(req.query.limit,10)||20));
+    const beforeId=validId(req.query.beforeId)?Number(req.query.beforeId):null;
+    try{
+      const result=await pool.query(
+        `SELECT p.id,p.author_id,p.body,p.media,p.visibility,p.created_at,p.updated_at,
+          COALESCE(sp.display_name,u.name) AS author_name,(p.author_id=$1) AS is_mine,TRUE AS is_saved,
+          (SELECT COUNT(*)::int FROM social_post_comments c WHERE c.post_id=p.id) AS comment_count,
+          (SELECT COUNT(*)::int FROM social_post_reactions r WHERE r.post_id=p.id) AS reaction_count,
+          EXISTS(SELECT 1 FROM social_post_reactions r WHERE r.post_id=p.id AND r.user_id=$1) AS reacted_by_me,
+          (SELECT r.reaction FROM social_post_reactions r WHERE r.post_id=p.id AND r.user_id=$1) AS my_reaction,
+          (SELECT json_build_object('question',pl.question,'options',pl.options,
+            'votes',(SELECT COALESCE(json_agg(json_build_object('option_index',v.option_index,'count',v.vote_count) ORDER BY v.option_index),'[]'::json)
+              FROM (SELECT option_index,COUNT(*)::int AS vote_count FROM social_poll_votes WHERE post_id=pl.post_id GROUP BY option_index) v),
+            'my_vote',(SELECT pv.option_index FROM social_poll_votes pv WHERE pv.post_id=pl.post_id AND pv.user_id=$1))
+           FROM social_post_polls pl WHERE pl.post_id=p.id) AS poll
+         FROM social_saved_posts saved JOIN social_posts p ON p.id=saved.post_id JOIN users u ON u.id=p.author_id
+         LEFT JOIN social_profiles sp ON sp.user_id=u.id
+         WHERE saved.user_id=$1 AND ($2::bigint IS NULL OR p.id<$2)
+           AND (p.visibility='public' OR p.author_id=$1 OR (p.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=p.author_id)))
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$1))
+         ORDER BY saved.created_at DESC,saved.post_id DESC LIMIT $3`,
+        [userId(req),beforeId,limit]
+      );
+      return res.json({success:true,posts:result.rows,nextBeforeId:result.rows.length===limit?result.rows[result.rows.length-1].id:null});
+    }catch(error){return next(error);}
+  });
+
+  router.put("/posts/:postId/save", async (req,res,next) => {
+    if(!validId(req.params.postId))return fail(res,400,"Invalid post ID.");
+    const save=req.body?.saved!==false;
+    try{
+      const visible=await pool.query(
+        `SELECT p.id FROM social_posts p WHERE p.id=$1 AND
+          (p.visibility='public' OR p.author_id=$2 OR (p.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$2 AND f.followed_id=p.author_id)))
+          AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$2))`,
+        [req.params.postId,userId(req)]
+      );
+      if(!visible.rows.length)return fail(res,404,"Post not found.");
+      if(save)await pool.query("INSERT INTO social_saved_posts(user_id,post_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[userId(req),req.params.postId]);
+      else await pool.query("DELETE FROM social_saved_posts WHERE user_id=$1 AND post_id=$2",[userId(req),req.params.postId]);
+      return res.json({success:true,saved:save});
+    }catch(error){return next(error);}
   });
 
   router.post("/posts/:postId/vote", async (req,res,next) => {
