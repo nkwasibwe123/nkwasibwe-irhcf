@@ -873,8 +873,28 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
          ) recent ORDER BY recent.id ASC`,
         [req.params.conversationId,beforeId,limit,userId(req)]
       );
-      await pool.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      const read=await pool.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2 RETURNING last_read_at",[req.params.conversationId,userId(req)]);
+      publishConversationEvent(req.params.conversationId,"conversation.read",{userId:userId(req),lastReadAt:read.rows[0]?.last_read_at||null});
       return res.json({success:true,messages:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/conversations/:conversationId/read-receipts", async (req,res,next) => {
+    if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
+    try {
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length) return fail(res,404,"Conversation not found.");
+      const result=await pool.query(
+        `SELECT m.user_id,m.last_read_at,
+          (SELECT MAX(msg.id) FROM social_messages msg
+           WHERE msg.conversation_id=m.conversation_id AND msg.sender_id<>m.user_id
+             AND m.last_read_at IS NOT NULL AND msg.created_at<=m.last_read_at) AS last_read_message_id
+         FROM social_conversation_members m
+         WHERE m.conversation_id=$1 AND m.user_id<>$2
+         ORDER BY m.user_id`,
+        [req.params.conversationId,userId(req)]
+      );
+      return res.json({success:true,receipts:result.rows});
     } catch(error){return next(error);}
   });
 
