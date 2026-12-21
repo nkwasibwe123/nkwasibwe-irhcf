@@ -916,6 +916,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         wrap.dataset.messageId=String(m.id);
         wrap.dataset.messageMine=String(mine);
         wrap.dataset.messageCreatedAt=m.created_at||"";
+        if(m.forwarded_from_message_id)wrap.append(node("small","message-meta","Forwarded message"));
         const bubble=node("div","message-bubble"+(mine?" mine":""),m.body);
         bubble.title=m.created_at?new Date(m.created_at).toLocaleString():"";
         wrap.append(bubble);
@@ -939,6 +940,18 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         const reply=node("button","feed-action","Reply");reply.type="button";
         reply.addEventListener("click",()=>{replyToMessageId=String(m.id);messageBody.placeholder="Replying to message #"+m.id+"…";messageBody.focus();});
         actions.append(reply);
+        const forward=node("button","feed-action","Forward");forward.type="button";
+        forward.addEventListener("click",async()=>{
+          const destination=window.prompt("Enter the destination conversation ID.");
+          if(destination===null)return;
+          const destinationId=destination.trim();
+          if(!/^\\d+$/.test(destinationId)||destinationId===String(activeConversation)){say("Enter a different valid conversation ID.");return;}
+          forward.disabled=true;
+          try{await request("/api/social/conversations/"+encodeURIComponent(destinationId)+"/messages/"+encodeURIComponent(m.id)+"/forward",{method:"POST",body:JSON.stringify({sourceConversationId:activeConversation})});say("Message forwarded.");}
+          catch(e){say(e.message);}
+          finally{forward.disabled=false;}
+        });
+        actions.append(forward);
         const react=node("button","feed-action",m.my_reaction?("React: "+m.my_reaction):"React");react.type="button";
         react.addEventListener("click",async()=>{const choice=window.prompt("Reaction: like, love, laugh, wow, sad, angry (or none to remove)",m.my_reaction||"like");if(!choice)return;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id)+"/reaction",{method:"PUT",body:JSON.stringify({reaction:choice.trim().toLowerCase()})});await loadMessages();}catch(e){say(e.message);}});
         actions.append(react);
