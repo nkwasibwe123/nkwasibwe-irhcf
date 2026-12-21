@@ -688,7 +688,7 @@ test("message rate limit returns 429 before inserting another message", async ()
 
 test("WebM audio signature is recognized for browser voice notes", () => {
   const { detectAttachmentMime } = require("./marketplace-chat");
-  assert.equal(detectAttachmentMime(Buffer.from([0x1a,0x45,0xdf,0xa3,0x00,0x00])), "audio/webm");
+  assert.equal(detectAttachmentMime(Buffer.from([0x1a,0x45,0xdf,0xa3,0x9f,0x42,0x82,0x84,0x77,0x65,0x62,0x6d])), "audio/webm");
 });
 
 test("unknown audio containers are rejected by signature validation", () => {
