@@ -860,3 +860,86 @@ test("social schema adds pinned-message fields and per-user conversation prefere
   assert.match(sql,/ADD COLUMN IF NOT EXISTS pinned_at/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS social_conversation_preferences/);
 });
+
+
+test("channel post listing includes reaction summaries and comment counts",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{statements.push({sql:q,params:p});if(/SELECT 1 FROM social_channels/.test(q))return {rows:[{ok:1}]};return {rows:[{id:"99",comment_count:2,reaction_counts:{like:3},my_reaction:"like"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts");
+    assert.equal(r.status,200);
+    assert.match(statements[1].sql,/social_channel_post_reactions/);
+    assert.match(statements[1].sql,/social_channel_post_comments/);
+    assert.deepEqual(statements[1].params,["70",7]);
+    assert.equal((await r.json()).posts[0].my_reaction,"like");
+  });
+});
+
+test("channel post comments require membership before writing",async()=>{
+  let sql="";
+  const pool={query:async(q)=>{sql=q;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts/99/comments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"Nice post"})});
+    assert.equal(r.status,403);
+    assert.match(sql,/social_channel_members/);
+  });
+});
+
+test("channel members can comment on existing posts",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{statements.push({sql:q,params:p});if(/SELECT 1 FROM social_channel_members/.test(q))return {rows:[{ok:1}]};return {rows:[{id:"111",post_id:"99",author_id:7,body:"Nice post"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts/99/comments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"Nice post"})});
+    assert.equal(r.status,201);
+    assert.match(statements[1].sql,/p.channel_id=\$2/);
+    assert.deepEqual(statements[1].params,["99","70",7,"Nice post"]);
+  });
+});
+
+test("channel comments are readable only when the viewer can access the channel",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts/99/comments");
+    assert.equal(r.status,404);
+    assert.match(sql,/visibility='public' OR EXISTS/);
+    assert.deepEqual(params,["70",7]);
+  });
+});
+
+test("channel authors and moderators can remove comments",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"111"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts/99/comments/111",{method:"DELETE"});
+    assert.equal(r.status,200);
+    assert.match(sql,/role IN \('owner','moderator'\)/);
+    assert.deepEqual(params,["111","99",7,"70"]);
+  });
+});
+
+test("channel members can set and remove one reaction per post",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{statements.push({sql:q,params:p});if(/SELECT 1 FROM social_channel_members/.test(q))return {rows:[{ok:1}]};return {rows:[{reaction:"love"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts/99/reaction",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({reaction:"love"})});
+    assert.equal(r.status,200);
+    assert.match(statements[1].sql,/ON CONFLICT\(post_id,user_id\) DO UPDATE/);
+    assert.deepEqual(statements[1].params,["99","70",7,"love"]);
+  });
+});
+
+test("channel reactions reject unsupported values before database access",async()=>{
+  let called=false;const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts/99/reaction",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({reaction:"fire"})});
+    assert.equal(r.status,400);assert.equal(called,false);
+  });
+});
+
+test("social schema creates channel post reactions and comments",async()=>{
+  let sql="";
+  await ensureSocialSchema({query:async(q)=>{sql=q;return {rows:[]};}});
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS social_channel_post_reactions/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS social_channel_post_comments/);
+});
