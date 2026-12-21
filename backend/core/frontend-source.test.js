@@ -1385,6 +1385,12 @@ test("Watch provides accessible discovery filters and persists Watch Later throu
   assert.match(html, /id="watchLiveSessions"/, "Watch must list scheduled and active live rooms.");
   assert.ok(html.includes("/api/social/live-sessions/"), "Live room controls must call the authenticated session API.");
   assert.match(html, /id="watchLiveChatForm"/, "Live rooms must provide an interactive chat composer.");
-  assert.ok(html.toLowerCase().includes("video/audio streaming transport is not connected yet."), "The UI must not claim live video streaming is ready without a media transport.");
+  assert.match(html,/navigator\.mediaDevices\.getUserMedia/, "The host must be able to request camera and microphone access.");
+  assert.match(html,/new RTCPeerConnection/, "Live rooms must establish browser WebRTC peer connections.");
+  assert.match(html,/\/signals\?afterId=/, "Live room clients must poll authenticated signaling messages.");
+  assert.match(html,/\/participants/, "The host must discover active viewers before creating offers.");
+  assert.match(html,/watchLiveRemoteVideo/, "Viewers must have a remote video playback surface.");
+  assert.match(html,/turnRelayConfigured:false/, "The API must disclose that TURN relay support is not configured.");
+  assert.match(html,/direct browser WebRTC/i, "The UI must describe the actual direct WebRTC transport.");
 });
 
