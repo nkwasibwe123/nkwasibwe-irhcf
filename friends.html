@@ -353,6 +353,18 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     <button class="feed-action" type="submit">Search jobs</button>
   </form>
   <div id="socialJobResults" class="feed-list"><p class="feed-empty">Search available jobs.</p></div>
+  <section class="composer" aria-labelledby="socialApplicationsTitle">
+    <h3 id="socialApplicationsTitle">Application tracking & employer review</h3>
+    <p class="feed-subtitle">Applicants can track their submissions. Employers can enter a job ID to review and update applicant status.</p>
+    <button id="loadMyApplications" class="feed-action" type="button">My applications</button>
+    <div id="mySocialApplications" class="feed-list" aria-live="polite"></div>
+    <form id="socialEmployerApplicationsForm" class="composer">
+      <label>Employer job ID<input id="socialEmployerJobId" inputmode="numeric" pattern="[0-9]+" required></label>
+      <button class="feed-action" type="submit">Review applicants</button>
+    </form>
+    <div id="socialEmployerApplications" class="feed-list" aria-live="polite"></div>
+    <span id="socialApplicationsStatus" class="feed-status" role="status"></span>
+  </section>
 </section>
 <section class="grid" data-dashboard="work">
 <article class="card"><div class="icon">🔔</div><h3>Notifications & privacy</h3><p>In-app alerts, session controls, privacy settings, content reports, moderation and account data controls.</p><span class="pill">Safety APIs pending</span></article>
@@ -1861,6 +1873,39 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   jobSearchForm?.addEventListener("submit",event=>{event.preventDefault();searchSocialJobs();});
   loadSocialCompanies();
   searchSocialJobs();
+  const mySocialApplications=document.getElementById("mySocialApplications");
+  const employerApplications=document.getElementById("socialEmployerApplications");
+  const socialApplicationsStatus=document.getElementById("socialApplicationsStatus");
+  async function loadMySocialApplications(){
+    if(!mySocialApplications)return;
+    mySocialApplications.replaceChildren(node("p","feed-empty","Loading your applications…"));
+    try{
+      const data=await request("/api/social/my-applications");mySocialApplications.replaceChildren();
+      for(const application of data.applications||[]){
+        const card=node("article","post");
+        card.append(node("strong","",application.job_title||"Job application"),node("p","post-body",(application.company_name||"Company")+" · "+(application.location||"Location not specified")),node("p","feed-subtitle","Status: "+application.status+" · Updated "+new Date(application.updated_at||application.created_at).toLocaleString()));
+        mySocialApplications.append(card);
+      }
+      if(!(data.applications||[]).length)mySocialApplications.append(node("p","feed-empty","You have not applied for any jobs yet."));
+    }catch(e){mySocialApplications.replaceChildren(node("p","feed-empty",e.message));}
+  }
+  document.getElementById("loadMyApplications")?.addEventListener("click",loadMySocialApplications);
+  document.getElementById("socialEmployerApplicationsForm")?.addEventListener("submit",async event=>{
+    event.preventDefault();const jobId=document.getElementById("socialEmployerJobId").value.trim();
+    employerApplications.replaceChildren(node("p","feed-empty","Loading applicants…"));
+    try{
+      const data=await request("/api/social/jobs/"+encodeURIComponent(jobId)+"/applications");employerApplications.replaceChildren();
+      for(const application of data.applications||[]){
+        const card=node("article","post");
+        card.append(node("strong","", "Applicant #"+application.applicant_id),node("p","post-body",application.cover_note||"No cover note"),node("p","feed-subtitle","Current status: "+application.status));
+        const select=node("select","");["reviewing","shortlisted","rejected","accepted"].forEach(value=>{const option=new Option(value[0].toUpperCase()+value.slice(1),value);option.selected=value===application.status;select.add(option);});
+        const save=node("button","feed-action","Update status");save.type="button";
+        save.addEventListener("click",async()=>{save.disabled=true;try{await request("/api/social/jobs/"+encodeURIComponent(jobId)+"/applications/"+encodeURIComponent(application.id)+"/status",{method:"PATCH",body:JSON.stringify({status:select.value})});socialApplicationsStatus.textContent="Application status updated.";await document.getElementById("socialEmployerApplicationsForm").requestSubmit();}catch(e){socialApplicationsStatus.textContent=e.message;}finally{save.disabled=false;}});
+        card.append(select,save);employerApplications.append(card);
+      }
+      if(!(data.applications||[]).length)employerApplications.append(node("p","feed-empty","No applications yet."));
+    }catch(e){employerApplications.replaceChildren(node("p","feed-empty",e.message));}
+  });
   const notificationList=document.getElementById("socialNotificationsList");
   const notificationBadge=document.getElementById("notificationUnreadBadge");
   async function loadNotifications(){
