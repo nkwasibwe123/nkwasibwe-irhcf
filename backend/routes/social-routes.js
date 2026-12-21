@@ -406,6 +406,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     const rawIds=Array.isArray(req.body?.mediaIds)?req.body.mediaIds:[];
     const mediaIds=rawIds.map(Number);
     const requestedVisibility=req.body?.visibility;
+    if(requestedVisibility!==undefined&&!['public','friends','private'].includes(requestedVisibility))return fail(res,400,"Unsupported story audience.");
     if(mediaIds.length>4||mediaIds.some(id=>!Number.isSafeInteger(id)||id<=0)||new Set(mediaIds).size!==mediaIds.length) return fail(res,400,"Choose up to four distinct valid uploaded media items.");
     if(!body&&!mediaIds.length) return fail(res,400,"A story needs text or media.");
     try {
