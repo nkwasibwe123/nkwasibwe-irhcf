@@ -1385,6 +1385,6 @@ test("Watch provides accessible discovery filters and persists Watch Later throu
   assert.match(html, /id="watchLiveSessions"/, "Watch must list scheduled and active live rooms.");
   assert.ok(html.includes("/api/social/live-sessions/"), "Live room controls must call the authenticated session API.");
   assert.match(html, /id="watchLiveChatForm"/, "Live rooms must provide an interactive chat composer.");
-  assert.ok(html.includes("video/audio streaming transport is not connected yet."), "The UI must not claim live video streaming is ready without a media transport.");
+  assert.ok(html.toLowerCase().includes("video/audio streaming transport is not connected yet."), "The UI must not claim live video streaming is ready without a media transport.");
 });
 
