@@ -589,7 +589,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         const members=[me,...ids];
         await db.query("INSERT INTO social_conversation_members(conversation_id,user_id,role) SELECT $1,member_id,CASE WHEN member_id=$3 THEN 'owner' ELSE 'member' END FROM unnest($2::int[]) AS member_id ON CONFLICT DO NOTHING",[conversation.id,members,me]);
         if(client) await db.query("COMMIT");
-        return res.status(201).json({success:true,conversation:{...conversation,member_count:members.length}});
+        return res.status(201).json({success:true,conversation:{...conversation,member_count:members.length,my_role:"owner"}});
       } catch(error){if(client) await db.query("ROLLBACK");throw error;}
       finally {if(client) client.release();}
     } catch(error){return next(error);}
