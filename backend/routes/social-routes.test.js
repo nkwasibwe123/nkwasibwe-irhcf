@@ -1615,3 +1615,33 @@ test("poll close is restricted to the creator or group owner/admin",async()=>{
     assert.deepEqual(params,["9",7]);
   });
 });
+
+
+test("saved post endpoint verifies visibility and stores only for current user",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});if(/SELECT p\.id FROM social_posts/.test(sql))return {rows:[{id:"12"}]};return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/posts/12/save",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({saved:true})});
+    assert.equal(r.status,200);assert.deepEqual(await r.json(),{success:true,saved:true});
+    assert.match(calls[1].sql,/INSERT INTO social_saved_posts/);assert.deepEqual(calls[1].params,[7,"12"]);
+    r=await fetch(base+"/api/social/posts/12/save",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({saved:false})});
+    assert.equal(r.status,200);assert.match(calls[3].sql,/DELETE FROM social_saved_posts/);
+  });
+});
+
+test("saved posts endpoint is scoped to the authenticated account and hides blocked or private posts",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/saved-posts?limit=10");
+    assert.equal(r.status,200);assert.match(sql,/saved\.user_id=\$1/);assert.match(sql,/social_blocks/);assert.deepEqual(params,[7,null,10]);
+  });
+});
+
+test("saving a post rejects inaccessible posts",async()=>{
+  const pool={query:async()=>({rows:[]})};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/posts/999/save",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({saved:true})});
+    assert.equal(r.status,404);
+  });
+});
