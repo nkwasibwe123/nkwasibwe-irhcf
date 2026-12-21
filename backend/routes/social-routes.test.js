@@ -1284,15 +1284,32 @@ test("privacy settings read safe defaults for accounts without saved preferences
 });
 test("reports validate reason and resource membership before storing",async()=>{
   const statements=[];
-  const pool={query:async(sql,params)=>{statements.push({sql,params});if(/FROM social_messages msg JOIN social_conversation_members/.test(sql))return {rows:[{id:"42",sender_id:9}]};if(/INSERT INTO social_reports/.test(sql))return {rows:[{id:"5",reason:"harassment",status:"pending"}]};return {rows:[]};}};
+  const pool={query:async(sql,params)=>{statements.push({sql,params});if(/FROM social_messages msg JOIN social_conversation_members/.test(sql))return {rows:[{id:"42",sender_id:9}]};if(/INSERT INTO social_action_limits/.test(sql))return {rows:[{action_count:1}]};if(/INSERT INTO social_reports/.test(sql))return {rows:[{id:"5",reason:"harassment",status:"pending"}]};return {rows:[]};}};
   await withServer(appFor(pool),async base=>{
     let r=await fetch(base+"/api/social/reports",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({resourceType:"message",resourceId:"42",reason:"bad"})});
     assert.equal(r.status,400);
     r=await fetch(base+"/api/social/reports",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({resourceType:"message",resourceId:"42",reason:"harassment",details:"Please review"})});
     assert.equal(r.status,201);
     assert.match(statements[0].sql,/social_conversation_members/);
-    assert.match(statements[1].sql,/INSERT INTO social_reports/);
-    assert.deepEqual(statements[1].params,[7,"42","harassment","Please review"]);
+    assert.match(statements[1].sql,/INSERT INTO social_action_limits/);
+    assert.deepEqual(statements[1].params,[7]);
+    assert.match(statements[2].sql,/INSERT INTO social_reports/);
+    assert.deepEqual(statements[2].params,[7,"42","harassment","Please review"]);
+  });
+});
+test("report abuse throttling blocks the eleventh report in the rolling hour",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{
+    statements.push({sql,params});
+    if(/SELECT id FROM users/.test(sql))return {rows:[{id:9}]};
+    if(/INSERT INTO social_action_limits/.test(sql))return {rows:[{action_count:11}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/reports",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({resourceType:"user",resourceId:"9",reason:"spam"})});
+    assert.equal(r.status,429);
+    assert.equal(statements.filter(x=>/INSERT INTO social_reports/.test(x.sql)).length,0);
+    assert.match(statements[1].sql,/INTERVAL '1 hour'/);
   });
 });
 test("block list is private to the authenticated account and unblock is scoped",async()=>{
