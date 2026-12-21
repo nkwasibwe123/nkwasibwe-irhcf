@@ -259,6 +259,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     <div id="shortVideoStatus" class="feed-status" role="status" aria-live="polite">MP4/WebM · maximum 4 MiB per clip.</div>
   </form>
   <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
+  <div class="post-actions"><button id="loadMoreWatchVideos" type="button" class="feed-action" hidden>Load more videos</button></div>
   <div class="channels-panel" aria-labelledby="watchHistoryTitle">
     <div class="section-title"><h3 id="watchHistoryTitle">Continue watching</h3><button id="refreshVideoHistory" class="feed-action" type="button">Refresh history</button></div>
     <div id="shortVideoWatchHistory" class="feed-list"><p class="feed-empty">Your watched videos will appear here.</p></div>
@@ -854,6 +855,9 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const watchVideoSort=document.getElementById("watchVideoSort");
   const watchVideoCount=document.getElementById("watchVideoCount");
   let activeWatchFilter="all";
+  let watchVideoCursor=null;
+  let watchVideoHasMore=false;
+  let watchVideoLoading=false;
   function applyWatchFilters(){
     if(!shortVideosList)return;
     const query=String(watchVideoSearch?.value||"").trim().toLocaleLowerCase();
@@ -947,19 +951,27 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     }catch(error){list.replaceChildren(node("p","feed-empty",error.message));}
   }
   document.getElementById("refreshVideoHistory")?.addEventListener("click",loadShortVideoHistory);
-  async function loadShortVideos(){
-    if(!shortVideosList)return;
+  async function loadShortVideos({append=false}={}){
+    if(!shortVideosList||watchVideoLoading)return;
+    watchVideoLoading=true;
+    const loadMoreButton=document.getElementById("loadMoreWatchVideos");
+    if(loadMoreButton)loadMoreButton.disabled=true;
     try{
       if(currentUserId===null){const profile=await request("/api/social/profile");currentUserId=Number(profile.profile.id);}
-      const data=await request("/api/social/short-videos?limit=20");
+      const videoParams=new URLSearchParams({limit:"20"});
+      if(append&&watchVideoCursor)videoParams.set("beforeId",watchVideoCursor);
+      const data=await request("/api/social/short-videos?"+videoParams.toString());
+      watchVideoCursor=data.nextBeforeId||null;watchVideoHasMore=Boolean(data.nextBeforeId);
+      if(loadMoreButton)loadMoreButton.hidden=!watchVideoHasMore;
       let savedVideoPosts=[];
       try{const saved=await request("/api/social/saved-posts?limit=50");savedVideoPosts=(saved.posts||[]).filter(item=>(item.media||[]).some(media=>String(media.mimeType||"").startsWith("video/")));}catch(_){/* Feed remains usable if saved-post retrieval is temporarily unavailable. */}
       const uniqueVideos=new Map();
-      [...(data.videos||[]),...savedVideoPosts].forEach(item=>uniqueVideos.set(String(item.id),item));
-      const watchVideos=Array.from(uniqueVideos.values());
+      [...(append?[]:(data.videos||[])),...savedVideoPosts,...(data.videos||[])].forEach(item=>uniqueVideos.set(String(item.id),item));
+      const watchVideos=Array.from(uniqueVideos.values()).filter(item=>!append||!document.getElementById("watch-video-"+String(item.id)));
       const savedVideoIds=new Set(savedVideoPosts.map(item=>String(item.id)));
-      shortVideosList.replaceChildren();
-      if(!watchVideos.length){shortVideosList.append(node("p","feed-empty","No short videos yet. Publish the first clip."));if(watchVideoCount)watchVideoCount.textContent="0 videos";return;}
+      if(!append)shortVideosList.replaceChildren();
+      if(!watchVideos.length&&!append){shortVideosList.append(node("p","feed-empty","No short videos yet. Publish the first clip."));if(watchVideoCount)watchVideoCount.textContent="0 videos";return;}
+      if(!watchVideos.length&&append&&watchVideoCount)watchVideoCount.textContent="No more new videos in this batch.";
       watchVideos.forEach(post=>{
         const card=node("article","short-video-card");
         card.id="watch-video-"+String(post.id);
@@ -1059,7 +1071,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       });
       watchVideoSort?.dispatchEvent(new Event("change"));
       applyWatchFilters();
-      const sharedVideoId=new URLSearchParams(window.location.search).get("watchVideo");
+      const sharedVideoId=append?null:new URLSearchParams(window.location.search).get("watchVideo");
       if(sharedVideoId){const sharedCard=document.getElementById("watch-video-"+sharedVideoId);if(sharedCard){sharedCard.setAttribute("tabindex","-1");sharedCard.scrollIntoView({behavior:"smooth",block:"center"});try{sharedCard.focus({preventScroll:true});}catch(_){sharedCard.focus();}}}
     }catch(error){shortVideosList.replaceChildren(node("p","feed-empty",error.message));if(watchVideoCount)watchVideoCount.textContent="Videos could not be loaded.";}
   }
