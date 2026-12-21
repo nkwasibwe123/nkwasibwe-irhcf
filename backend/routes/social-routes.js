@@ -145,6 +145,34 @@ function ensureSocialSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_social_call_signals_poll ON social_call_signals(call_id,id);
+    CREATE TABLE IF NOT EXISTS social_channels (
+      id BIGSERIAL PRIMARY KEY,
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL CHECK(length(name) BETWEEN 2 AND 80),
+      description TEXT NOT NULL DEFAULT '',
+      visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','private')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS social_channel_members (
+      channel_id BIGINT NOT NULL REFERENCES social_channels(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('owner','moderator','member')),
+      joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(channel_id,user_id)
+    );
+    CREATE TABLE IF NOT EXISTS social_channel_posts (
+      id BIGSERIAL PRIMARY KEY,
+      channel_id BIGINT NOT NULL REFERENCES social_channels(id) ON DELETE CASCADE,
+      author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 5000),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      edited_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_channels_visibility ON social_channels(visibility,created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_social_channel_members_user ON social_channel_members(user_id,channel_id);
+    CREATE INDEX IF NOT EXISTS idx_social_channel_posts_feed ON social_channel_posts(channel_id,created_at DESC,id DESC);
+
 
     CREATE TABLE IF NOT EXISTS social_messages (
       id BIGSERIAL PRIMARY KEY,
@@ -1120,6 +1148,143 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         [req.params.callId,userId(req),afterId]
       );
       return res.json({success:true,callStatus:member.rows[0].status,signals:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/channels", async (req,res,next) => {
+    try {
+      const result=await pool.query(
+        "SELECT c.id,c.owner_id,c.name,c.description,c.visibility,c.created_at,c.updated_at,mine.role AS my_role,(SELECT COUNT(*) FROM social_channel_members m WHERE m.channel_id=c.id)::int AS member_count FROM social_channels c LEFT JOIN social_channel_members mine ON mine.channel_id=c.id AND mine.user_id=$1 WHERE c.visibility='public' OR mine.user_id=$1 ORDER BY (mine.user_id IS NOT NULL) DESC,c.created_at DESC LIMIT 100",
+        [userId(req)]
+      );
+      return res.json({success:true,channels:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/channels", async (req,res,next) => {
+    const name=String(req.body?.name||"").trim().slice(0,80);
+    const description=String(req.body?.description||"").trim().slice(0,500);
+    const visibility=String(req.body?.visibility||"public");
+    if(name.length<2)return fail(res,400,"Channel name must contain at least two characters.");
+    if(!["public","private"].includes(visibility))return fail(res,400,"Channel visibility must be public or private.");
+    let client=null;
+    try {
+      client=typeof pool.connect==="function"?await pool.connect():null;
+      const db=client||pool;if(client)await db.query("BEGIN");
+      const result=await db.query("INSERT INTO social_channels(owner_id,name,description,visibility) VALUES($1,$2,$3,$4) RETURNING id,owner_id,name,description,visibility,created_at,updated_at",[userId(req),name,description,visibility]);
+      const channel=result.rows[0];
+      await db.query("INSERT INTO social_channel_members(channel_id,user_id,role) VALUES($1,$2,'owner')",[channel.id,userId(req)]);
+      if(client)await db.query("COMMIT");
+      return res.status(201).json({success:true,channel:{...channel,my_role:"owner",member_count:1}});
+    } catch(error){if(client){try{await client.query("ROLLBACK");}catch(e){}}return next(error);}
+    finally{if(client)client.release();}
+  });
+
+  router.post("/channels/:channelId/join", async (req,res,next) => {
+    if(!validId(req.params.channelId))return fail(res,400,"Invalid channel ID.");
+    try {
+      const result=await pool.query(
+        "INSERT INTO social_channel_members(channel_id,user_id,role) SELECT id,$2,'member' FROM social_channels WHERE id=$1 AND visibility='public' ON CONFLICT(channel_id,user_id) DO NOTHING RETURNING channel_id,user_id,role,joined_at",
+        [req.params.channelId,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Public channel not found or you are already a member.");
+      return res.status(201).json({success:true,member:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/channels/:channelId/members", async (req,res,next) => {
+    if(!validId(req.params.channelId))return fail(res,400,"Invalid channel ID.");
+    try {
+      const access=await pool.query("SELECT 1 FROM social_channels c WHERE c.id=$1 AND (c.visibility='public' OR EXISTS(SELECT 1 FROM social_channel_members m WHERE m.channel_id=c.id AND m.user_id=$2))",[req.params.channelId,userId(req)]);
+      if(!access.rows.length)return fail(res,404,"Channel not found.");
+      const result=await pool.query("SELECT m.user_id,COALESCE(p.display_name,u.name) AS display_name,m.role,m.joined_at FROM social_channel_members m JOIN users u ON u.id=m.user_id LEFT JOIN social_profiles p ON p.user_id=u.id WHERE m.channel_id=$1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END,display_name",[req.params.channelId]);
+      return res.json({success:true,members:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/channels/:channelId/members", async (req,res,next) => {
+    if(!validId(req.params.channelId)||!validId(req.body?.memberId))return fail(res,400,"Valid channel and user IDs are required.");
+    const memberId=Number(req.body.memberId);
+    try {
+      const permission=await pool.query("SELECT 1 FROM social_channel_members WHERE channel_id=$1 AND user_id=$2 AND role IN ('owner','moderator')",[req.params.channelId,userId(req)]);
+      if(!permission.rows.length)return fail(res,403,"Only channel owners or moderators can invite members.");
+      const blocked=await pool.query("SELECT 1 FROM social_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1) LIMIT 1",[userId(req),memberId]);
+      if(blocked.rows.length)return fail(res,403,"This member cannot be added because a block exists.");
+      const result=await pool.query("INSERT INTO social_channel_members(channel_id,user_id,role) SELECT $1,$2,'member' WHERE EXISTS(SELECT 1 FROM users WHERE id=$2) ON CONFLICT(channel_id,user_id) DO NOTHING RETURNING channel_id,user_id,role,joined_at",[req.params.channelId,memberId]);
+      if(!result.rows.length)return fail(res,404,"User not found or already a channel member.");
+      return res.status(201).json({success:true,member:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.patch("/channels/:channelId/members/:memberId/role", async (req,res,next) => {
+    if(!validId(req.params.channelId)||!validId(req.params.memberId))return fail(res,400,"Invalid channel or member ID.");
+    const role=String(req.body?.role||"");
+    if(!["moderator","member"].includes(role))return fail(res,400,"Role must be moderator or member.");
+    try {
+      const result=await pool.query("UPDATE social_channel_members target SET role=$4 WHERE target.channel_id=$1 AND target.user_id=$3 AND target.role<>'owner' AND EXISTS(SELECT 1 FROM social_channel_members actor WHERE actor.channel_id=$1 AND actor.user_id=$2 AND actor.role='owner') RETURNING target.user_id,target.role",[req.params.channelId,userId(req),req.params.memberId,role]);
+      if(!result.rows.length)return fail(res,404,"Member not found or only the owner can change roles.");
+      return res.json({success:true,member:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.delete("/channels/:channelId/members/:memberId", async (req,res,next) => {
+    if(!validId(req.params.channelId)||!validId(req.params.memberId))return fail(res,400,"Invalid channel or member ID.");
+    try {
+      const result=await pool.query("DELETE FROM social_channel_members target WHERE target.channel_id=$1 AND target.user_id=$3 AND target.role<>'owner' AND (target.user_id=$2 OR EXISTS(SELECT 1 FROM social_channel_members actor WHERE actor.channel_id=$1 AND actor.user_id=$2 AND (actor.role='owner' OR (actor.role='moderator' AND target.role='member')))) RETURNING target.user_id",[req.params.channelId,userId(req),req.params.memberId]);
+      if(!result.rows.length)return fail(res,404,"Member not found or you do not have permission to remove them.");
+      return res.json({success:true,removedUserId:Number(req.params.memberId)});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/channels/:channelId/transfer-ownership", async (req,res,next) => {
+    if(!validId(req.params.channelId)||!validId(req.body?.memberId))return fail(res,400,"Valid channel and member IDs are required.");
+    const newOwner=Number(req.body.memberId),me=userId(req);
+    if(newOwner===me)return fail(res,400,"Choose another channel member.");
+    let client=null;
+    try {
+      client=typeof pool.connect==="function"?await pool.connect():null;
+      const db=client||pool;if(client)await db.query("BEGIN");
+      const owner=await db.query("SELECT 1 FROM social_channel_members WHERE channel_id=$1 AND user_id=$2 AND role='owner' FOR UPDATE",[req.params.channelId,me]);
+      if(!owner.rows.length){if(client)await db.query("ROLLBACK");return fail(res,403,"Only the channel owner can transfer ownership.");}
+      const target=await db.query("SELECT 1 FROM social_channel_members WHERE channel_id=$1 AND user_id=$2",[req.params.channelId,newOwner]);
+      if(!target.rows.length){if(client)await db.query("ROLLBACK");return fail(res,404,"New owner must already be a channel member.");}
+      await db.query("UPDATE social_channel_members SET role='moderator' WHERE channel_id=$1 AND user_id=$2",[req.params.channelId,me]);
+      await db.query("UPDATE social_channel_members SET role='owner' WHERE channel_id=$1 AND user_id=$2",[req.params.channelId,newOwner]);
+      await db.query("UPDATE social_channels SET owner_id=$2,updated_at=NOW() WHERE id=$1",[req.params.channelId,newOwner]);
+      if(client)await db.query("COMMIT");
+      return res.json({success:true,ownerId:newOwner});
+    } catch(error){if(client){try{await client.query("ROLLBACK");}catch(e){}}return next(error);}
+    finally{if(client)client.release();}
+  });
+
+  router.get("/channels/:channelId/posts", async (req,res,next) => {
+    if(!validId(req.params.channelId))return fail(res,400,"Invalid channel ID.");
+    try {
+      const access=await pool.query("SELECT 1 FROM social_channels c WHERE c.id=$1 AND (c.visibility='public' OR EXISTS(SELECT 1 FROM social_channel_members m WHERE m.channel_id=c.id AND m.user_id=$2))",[req.params.channelId,userId(req)]);
+      if(!access.rows.length)return fail(res,404,"Channel not found.");
+      const result=await pool.query("SELECT p.id,p.channel_id,p.author_id,COALESCE(profile.display_name,u.name) AS author_name,p.body,p.created_at,p.edited_at FROM social_channel_posts p JOIN users u ON u.id=p.author_id LEFT JOIN social_profiles profile ON profile.user_id=u.id WHERE p.channel_id=$1 ORDER BY p.created_at DESC,p.id DESC LIMIT 100",[req.params.channelId]);
+      return res.json({success:true,posts:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/channels/:channelId/posts", async (req,res,next) => {
+    if(!validId(req.params.channelId))return fail(res,400,"Invalid channel ID.");
+    const body=String(req.body?.body||"").trim().slice(0,5000);
+    if(!body)return fail(res,400,"Channel post cannot be empty.");
+    try {
+      const member=await pool.query("SELECT 1 FROM social_channel_members WHERE channel_id=$1 AND user_id=$2",[req.params.channelId,userId(req)]);
+      if(!member.rows.length)return fail(res,403,"Join the channel before posting.");
+      const result=await pool.query("INSERT INTO social_channel_posts(channel_id,author_id,body) VALUES($1,$2,$3) RETURNING id,channel_id,author_id,body,created_at",[req.params.channelId,userId(req),body]);
+      return res.status(201).json({success:true,post:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.delete("/channels/:channelId/posts/:postId", async (req,res,next) => {
+    if(!validId(req.params.channelId)||!validId(req.params.postId))return fail(res,400,"Invalid channel or post ID.");
+    try {
+      const result=await pool.query("DELETE FROM social_channel_posts p WHERE p.id=$1 AND p.channel_id=$2 AND (p.author_id=$3 OR EXISTS(SELECT 1 FROM social_channel_members m WHERE m.channel_id=p.channel_id AND m.user_id=$3 AND m.role IN ('owner','moderator'))) RETURNING p.id",[req.params.postId,req.params.channelId,userId(req)]);
+      if(!result.rows.length)return fail(res,404,"Post not found or you do not have permission to delete it.");
+      return res.json({success:true,deletedId:Number(result.rows[0].id)});
     } catch(error){return next(error);}
   });
 
