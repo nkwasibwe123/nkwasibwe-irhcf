@@ -1365,8 +1365,10 @@ test("Watch provides accessible discovery filters and persists Watch Later throu
   assert.match(html, /data-dashboard="watch"[\s\S]*?id="shortVideosList"/, "Watch must own a dedicated video workspace, separate from Community feed.");
   assert.match(html, /id="watchVideoSearch"/, "Watch must provide video and creator search.");
   assert.match(html, /id="watchVideoSort"/, "Watch must provide a sorting control.");
+  for (const id of ["watchFilterAll", "watchFilterPopular", "watchFilterSaved"]) assert.match(html, new RegExp('id="' + id + '"'), "Watch action must have a stable ID: " + id);
   assert.match(html, /id="loadMoreWatchVideos"/, "Watch must expose cursor-based feed pagination.");
   assert.match(html, /videoParams\.set\("beforeId",watchVideoCursor\)/, "Load more must request the next page using the server cursor.");
+  assert.match(html, /loadShortVideos\(\{append:true\}\)/, "Load more must invoke the append-only pagination flow.");
   for (const filter of ["all", "liked", "saved"]) {
     assert.match(html, new RegExp('data-watch-filter="' + filter + '"'), "Missing Watch filter: " + filter);
   }
@@ -1376,6 +1378,6 @@ test("Watch provides accessible discovery filters and persists Watch Later throu
   assert.match(html, /\/api\/social\/posts\/"\+encodeURIComponent\(post\.id\)\+"\/comments\?limit=20/, "Watch must retrieve comments from the protected comments endpoint.");
   assert.match(html, /\/api\/social\/posts\/"\+encodeURIComponent\(post\.id\)\+"\/comments/, "Watch must submit comments to the authenticated comments endpoint.");
   assert.match(html, /navigator\.share/, "Watch must expose native sharing where supported.");
-  assert.match(html, /searchParams\.get\("watchVideo"\)/, "Shared video links must focus the selected video on arrival.");
+  assert.match(html, /new URLSearchParams\(window\.location\.search\)\.get\("watchVideo"\)/, "Shared video links must focus the selected video on arrival.");
 });
 
