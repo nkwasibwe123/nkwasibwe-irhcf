@@ -450,7 +450,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   </details>
   <div id="chatPollList"></div>
 </section>
-<div class="chat-messages"><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><input id="messageAttachment" type="file" aria-label="Attach image, video, audio or PDF" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg,audio/webm,application/pdf" disabled><button id="recordVoiceNote" type="button" class="feed-action" disabled>Record voice note</button><button id="sendMessage" type="submit" disabled>Send</button></form><p id="messageAttachmentStatus" class="feed-subtitle" aria-live="polite">Attachments up to 4 MiB.</p><p id="voiceNoteStatus" class="feed-subtitle" aria-live="polite"></p><p id="messageRealtimeStatus" class="feed-subtitle" aria-live="polite">Live updates connect when a conversation is opened.</p></div></div></div>
+<div class="chat-messages"><button id="loadOlderMessages" type="button" class="feed-action" hidden>Load older messages</button><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><input id="messageAttachment" type="file" aria-label="Attach image, video, audio or PDF" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg,audio/webm,application/pdf" disabled><button id="recordVoiceNote" type="button" class="feed-action" disabled>Record voice note</button><button id="sendMessage" type="submit" disabled>Send</button></form><p id="messageAttachmentStatus" class="feed-subtitle" aria-live="polite">Attachments up to 4 MiB.</p><p id="voiceNoteStatus" class="feed-subtitle" aria-live="polite"></p><p id="messageRealtimeStatus" class="feed-subtitle" aria-live="polite">Live updates connect when a conversation is opened.</p></div></div></div>
 </section>
 <div class="section-title" data-dashboard="communication"><h2>Communication</h2><span>Private by default</span></div>
 <section class="grid" data-dashboard="communication">
@@ -1242,6 +1242,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const peopleResults=document.getElementById("peopleResults");
   const conversationList=document.getElementById("conversationList");
   const messageList=document.getElementById("messageList");
+  const loadOlderMessagesButton=document.getElementById("loadOlderMessages");
+  let messagesHaveOlder=false,messagesLoadingOlder=false;
   const messageTitle=document.getElementById("activeConversationTitle");
   const messageBody=document.getElementById("messageBody");
   const sendMessage=document.getElementById("sendMessage");
@@ -1638,15 +1640,28 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     }catch(error){chatPollStatus.textContent=error.message;}finally{submit.disabled=false;}
   });
 
-  async function loadMessages(){
+  async function loadMessages({older=false}={}){
     const conversationId=String(activeConversation||"");
     if(!conversationId)return;
+    if(older&&messagesLoadingOlder)return;
+    const firstMessage=messageList.querySelector(".message-entry[data-message-id]");
+    if(older&&!firstMessage)return;
+    const beforeId=older?firstMessage.dataset.messageId:null;
+    const previousHeight=older?messageList.scrollHeight:0;
+    const previousTop=older?messageList.scrollTop:0;
+    if(older){messagesLoadingOlder=true;loadOlderMessagesButton.disabled=true;loadOlderMessagesButton.textContent="Loading…";}
     try{
-      const data=await request("/api/social/conversations/"+encodeURIComponent(conversationId)+"/messages?limit=50");
+      const query=new URLSearchParams({limit:"51"});
+      if(beforeId)query.set("beforeId",beforeId);
+      const data=await request("/api/social/conversations/"+encodeURIComponent(conversationId)+"/messages?"+query.toString());
       // Ignore a slow response after the user has switched to another conversation.
       if(String(activeConversation||"")!==conversationId)return;
+      const fetchedMessages=Array.isArray(data.messages)?data.messages:[];
+      messagesHaveOlder=fetchedMessages.length>50;
+      const pageMessages=fetchedMessages.slice(-50);
+      const existingMessages=older?Array.from(messageList.children):[];
       messageList.replaceChildren();
-      (data.messages||[]).forEach(m=>{
+      pageMessages.forEach(m=>{
         const mine=Number(m.sender_id)===currentUserId;
         const wrap=node("div","message-entry"+(mine?" mine":""));
         wrap.dataset.messageId=String(m.id);
@@ -1749,13 +1764,22 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         }
         wrap.append(actions);messageList.append(wrap);
       });
-      if(!data.messages||!data.messages.length)messageList.append(node("p","feed-empty","No messages yet. Say hello."));
+      if(older)existingMessages.forEach(item=>messageList.append(item));
+      if(!older&&!pageMessages.length)messageList.append(node("p","feed-empty","No messages yet. Say hello."));
+      loadOlderMessagesButton.hidden=!messagesHaveOlder;
       await refreshReadReceipts();
-      messageList.scrollTop=messageList.scrollHeight;
+      if(older)messageList.scrollTop=previousTop+(messageList.scrollHeight-previousHeight);
+      else messageList.scrollTop=messageList.scrollHeight;
     }catch(e){
-      if(String(activeConversation||"")===conversationId)messageList.replaceChildren(node("p","feed-empty",e.message));
+      if(String(activeConversation||"")===conversationId){
+        if(older)say(e.message);
+        else messageList.replaceChildren(node("p","feed-empty",e.message));
+      }
+    }finally{
+      if(older){messagesLoadingOlder=false;loadOlderMessagesButton.disabled=false;loadOlderMessagesButton.textContent="Load older messages";}
     }
   }
+  loadOlderMessagesButton.addEventListener("click",()=>loadMessages({older:true}));
   async function refreshReadReceipts(){
     if(!activeConversation)return;
     try{
