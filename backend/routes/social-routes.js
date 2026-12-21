@@ -244,6 +244,44 @@ function ensureSocialSchema(pool) {
       joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY(channel_id,user_id)
     );
+    CREATE TABLE IF NOT EXISTS social_channel_subscriptions (
+      channel_id BIGINT NOT NULL REFERENCES social_channels(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(channel_id,user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_channel_subscriptions_user ON social_channel_subscriptions(user_id,channel_id);
+    CREATE TABLE IF NOT EXISTS social_live_sessions (
+      id BIGSERIAL PRIMARY KEY,
+      channel_id BIGINT NOT NULL REFERENCES social_channels(id) ON DELETE CASCADE,
+      host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL CHECK(length(title) BETWEEN 2 AND 120),
+      description TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','live','ended','cancelled')),
+      scheduled_at TIMESTAMPTZ,
+      started_at TIMESTAMPTZ,
+      ended_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_live_sessions_status ON social_live_sessions(status,scheduled_at,created_at DESC);
+    CREATE TABLE IF NOT EXISTS social_live_session_viewers (
+      session_id BIGINT NOT NULL REFERENCES social_live_sessions(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(session_id,user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_live_viewers_presence ON social_live_session_viewers(session_id,last_seen_at);
+    CREATE TABLE IF NOT EXISTS social_live_session_messages (
+      id BIGSERIAL PRIMARY KEY,
+      session_id BIGINT NOT NULL REFERENCES social_live_sessions(id) ON DELETE CASCADE,
+      author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 1000),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_live_messages_session ON social_live_session_messages(session_id,id DESC);
+
     CREATE TABLE IF NOT EXISTS social_channel_posts (
       id BIGSERIAL PRIMARY KEY,
       channel_id BIGINT NOT NULL REFERENCES social_channels(id) ON DELETE CASCADE,
@@ -2351,7 +2389,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   router.get("/channels", async (req,res,next) => {
     try {
       const result=await pool.query(
-        "SELECT c.id,c.owner_id,c.name,c.description,c.visibility,c.created_at,c.updated_at,mine.role AS my_role,(SELECT COUNT(*) FROM social_channel_members m WHERE m.channel_id=c.id)::int AS member_count FROM social_channels c LEFT JOIN social_channel_members mine ON mine.channel_id=c.id AND mine.user_id=$1 WHERE (c.visibility='public' OR mine.user_id=$1) AND ($2='' OR c.name ILIKE '%'||$2||'%' OR c.description ILIKE '%'||$2||'%') ORDER BY (mine.user_id IS NOT NULL) DESC,c.created_at DESC LIMIT 100",
+        "SELECT c.id,c.owner_id,c.name,c.description,c.visibility,c.created_at,c.updated_at,mine.role AS my_role,(SELECT COUNT(*) FROM social_channel_members m WHERE m.channel_id=c.id)::int AS member_count,(SELECT COUNT(*) FROM social_channel_subscriptions sub WHERE sub.channel_id=c.id)::int AS subscriber_count,EXISTS(SELECT 1 FROM social_channel_subscriptions sub WHERE sub.channel_id=c.id AND sub.user_id=$1) AS subscribed_by_me FROM social_channels c LEFT JOIN social_channel_members mine ON mine.channel_id=c.id AND mine.user_id=$1 WHERE (c.visibility='public' OR mine.user_id=$1) AND ($2='' OR c.name ILIKE '%'||$2||'%' OR c.description ILIKE '%'||$2||'%') ORDER BY (mine.user_id IS NOT NULL) DESC,c.created_at DESC LIMIT 100",
         [userId(req),String(req.query.q||"").trim().slice(0,80)]
       );
       return res.json({success:true,channels:result.rows});
@@ -2375,6 +2413,133 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       return res.status(201).json({success:true,channel:{...channel,my_role:"owner",member_count:1}});
     } catch(error){if(client){try{await client.query("ROLLBACK");}catch(e){}}return next(error);}
     finally{if(client)client.release();}
+  });
+
+  router.post("/channels/:channelId/subscribe",async(req,res,next)=>{
+    if(!validId(req.params.channelId))return fail(res,400,"Invalid channel ID.");
+    try{
+      const result=await pool.query(
+        "INSERT INTO social_channel_subscriptions(channel_id,user_id) SELECT c.id,$2 FROM social_channels c WHERE c.id=$1 AND c.visibility='public' ON CONFLICT(channel_id,user_id) DO NOTHING RETURNING channel_id,user_id,created_at",
+        [req.params.channelId,userId(req)]
+      );
+      if(!result.rows.length){
+        const exists=await pool.query("SELECT 1 FROM social_channel_subscriptions sub JOIN social_channels c ON c.id=sub.channel_id WHERE sub.channel_id=$1 AND sub.user_id=$2 AND c.visibility='public'",[req.params.channelId,userId(req)]);
+        if(!exists.rows.length)return fail(res,404,"Public creator channel not found.");
+      }
+      return res.status(result.rows.length?201:200).json({success:true,subscribed:true,subscription:result.rows[0]||null});
+    }catch(error){return next(error);}
+  });
+
+  router.delete("/channels/:channelId/subscribe",async(req,res,next)=>{
+    if(!validId(req.params.channelId))return fail(res,400,"Invalid channel ID.");
+    try{
+      const result=await pool.query("DELETE FROM social_channel_subscriptions sub USING social_channels c WHERE sub.channel_id=c.id AND sub.channel_id=$1 AND sub.user_id=$2 AND c.owner_id<>$2 RETURNING sub.channel_id",[req.params.channelId,userId(req)]);
+      if(!result.rows.length)return fail(res,404,"Subscription not found or channel owner cannot unsubscribe from their own channel.");
+      return res.json({success:true,subscribed:false,channelId:Number(req.params.channelId)});
+    }catch(error){return next(error);}
+  });
+
+  router.get("/live-sessions",async(req,res,next)=>{
+    try{
+      const result=await pool.query(
+        `SELECT live.id,live.channel_id,live.host_id,live.title,live.description,live.status,live.scheduled_at,live.started_at,live.ended_at,live.created_at,c.name AS channel_name,COALESCE(profile.display_name,u.name) AS host_name,
+          (SELECT COUNT(*)::int FROM social_live_session_viewers v WHERE v.session_id=live.id AND v.last_seen_at>NOW()-INTERVAL '90 seconds') AS viewer_count,
+          EXISTS(SELECT 1 FROM social_live_session_viewers v WHERE v.session_id=live.id AND v.user_id=$1 AND v.last_seen_at>NOW()-INTERVAL '90 seconds') AS joined_by_me,
+          (live.host_id=$1) AS is_host
+         FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id JOIN users u ON u.id=live.host_id LEFT JOIN social_profiles profile ON profile.user_id=u.id
+         WHERE live.status IN ('scheduled','live') AND c.visibility='public'
+         ORDER BY CASE live.status WHEN 'live' THEN 0 ELSE 1 END,live.scheduled_at ASC NULLS LAST,live.created_at DESC LIMIT 100`,
+        [userId(req)]
+      );
+      return res.json({success:true,sessions:result.rows,transport:{available:false,reason:"Live room scheduling, presence and chat are available; video/audio streaming transport is not configured yet."}});
+    }catch(error){return next(error);}
+  });
+
+  router.post("/channels/:channelId/live-sessions",async(req,res,next)=>{
+    if(!validId(req.params.channelId))return fail(res,400,"Invalid channel ID.");
+    const title=String(req.body?.title||"").trim().slice(0,120),description=String(req.body?.description||"").trim().slice(0,1000);
+    if(title.length<2)return fail(res,400,"Live session title must contain at least two characters.");
+    let scheduledAt=null;
+    if(req.body?.scheduledAt){const date=new Date(req.body.scheduledAt);if(!Number.isFinite(date.getTime())||date.getTime()<Date.now()-60000)return fail(res,400,"Choose a valid future schedule.");scheduledAt=date.toISOString();}
+    try{
+      const permission=await pool.query("SELECT 1 FROM social_channel_members WHERE channel_id=$1 AND user_id=$2 AND role IN ('owner','moderator')",[req.params.channelId,userId(req)]);
+      if(!permission.rows.length)return fail(res,403,"Only channel owners or moderators can create live sessions.");
+      const result=await pool.query("INSERT INTO social_live_sessions(channel_id,host_id,title,description,scheduled_at) SELECT c.id,$2,$3,$4,$5 FROM social_channels c WHERE c.id=$1 AND c.visibility='public' RETURNING id,channel_id,host_id,title,description,status,scheduled_at,created_at",[req.params.channelId,userId(req),title,description,scheduledAt]);
+      if(!result.rows.length)return fail(res,404,"Public creator channel not found.");
+      return res.status(201).json({success:true,session:result.rows[0],videoTransportReady:false});
+    }catch(error){return next(error);}
+  });
+
+  router.post("/live-sessions/:sessionId/start",async(req,res,next)=>{
+    if(!validId(req.params.sessionId))return fail(res,400,"Invalid live session ID.");
+    try{
+      const result=await pool.query("UPDATE social_live_sessions SET status='live',started_at=NOW(),updated_at=NOW() WHERE id=$1 AND host_id=$2 AND status='scheduled' AND (scheduled_at IS NULL OR scheduled_at<=NOW()+INTERVAL '15 minutes') RETURNING id,channel_id,host_id,title,status,started_at",[req.params.sessionId,userId(req)]);
+      if(!result.rows.length)return fail(res,404,"Scheduled session not found, not owned by you, or not ready to start.");
+      return res.json({success:true,session:result.rows[0],videoTransportReady:false});
+    }catch(error){return next(error);}
+  });
+
+  router.post("/live-sessions/:sessionId/end",async(req,res,next)=>{
+    if(!validId(req.params.sessionId))return fail(res,400,"Invalid live session ID.");
+    try{
+      const result=await pool.query("UPDATE social_live_sessions SET status='ended',ended_at=NOW(),updated_at=NOW() WHERE id=$1 AND host_id=$2 AND status='live' RETURNING id,status,ended_at",[req.params.sessionId,userId(req)]);
+      if(!result.rows.length)return fail(res,404,"Live session not found, not owned by you, or already ended.");
+      return res.json({success:true,session:result.rows[0]});
+    }catch(error){return next(error);}
+  });
+
+  router.post("/live-sessions/:sessionId/join",async(req,res,next)=>{
+    if(!validId(req.params.sessionId))return fail(res,400,"Invalid live session ID.");
+    try{
+      const result=await pool.query(
+        `INSERT INTO social_live_session_viewers(session_id,user_id)
+         SELECT live.id,$2 FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id
+         WHERE live.id=$1 AND live.status='live' AND c.visibility='public'
+         ON CONFLICT(session_id,user_id) DO UPDATE SET last_seen_at=NOW()
+         RETURNING session_id,user_id,joined_at,last_seen_at`,
+        [req.params.sessionId,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Live session is not currently available.");
+      return res.status(200).json({success:true,joined:true,presence:result.rows[0]});
+    }catch(error){return next(error);}
+  });
+
+  router.post("/live-sessions/:sessionId/leave",async(req,res,next)=>{
+    if(!validId(req.params.sessionId))return fail(res,400,"Invalid live session ID.");
+    try{
+      await pool.query("DELETE FROM social_live_session_viewers WHERE session_id=$1 AND user_id=$2",[req.params.sessionId,userId(req)]);
+      return res.json({success:true,joined:false});
+    }catch(error){return next(error);}
+  });
+
+  router.get("/live-sessions/:sessionId/messages",async(req,res,next)=>{
+    if(!validId(req.params.sessionId))return fail(res,400,"Invalid live session ID.");
+    const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||30));
+    const beforeId=validId(req.query.beforeId)?Number(req.query.beforeId):null;
+    try{
+      const access=await pool.query("SELECT 1 FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id WHERE live.id=$1 AND c.visibility='public' AND live.status IN ('live','ended')",[req.params.sessionId]);
+      if(!access.rows.length)return fail(res,404,"Live session not found.");
+      const result=await pool.query("SELECT msg.id,msg.session_id,msg.author_id,msg.body,msg.created_at,COALESCE(profile.display_name,u.name) AS author_name FROM social_live_session_messages msg JOIN users u ON u.id=msg.author_id LEFT JOIN social_profiles profile ON profile.user_id=u.id WHERE msg.session_id=$1 AND ($2::bigint IS NULL OR msg.id<$2) ORDER BY msg.id DESC LIMIT $3",[req.params.sessionId,beforeId,limit]);
+      return res.json({success:true,messages:result.rows,nextBeforeId:result.rows.length===limit?result.rows[result.rows.length-1].id:null});
+    }catch(error){return next(error);}
+  });
+
+  router.post("/live-sessions/:sessionId/messages",async(req,res,next)=>{
+    if(!validId(req.params.sessionId))return fail(res,400,"Invalid live session ID.");
+    const body=String(req.body?.body||"").trim().slice(0,1000);
+    if(!body)return fail(res,400,"Live chat message cannot be empty.");
+    try{
+      const result=await pool.query(
+        `INSERT INTO social_live_session_messages(session_id,author_id,body)
+         SELECT live.id,$2,$3 FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id
+         WHERE live.id=$1 AND live.status='live' AND c.visibility='public'
+           AND (live.host_id=$2 OR EXISTS(SELECT 1 FROM social_live_session_viewers v WHERE v.session_id=live.id AND v.user_id=$2 AND v.last_seen_at>NOW()-INTERVAL '90 seconds'))
+         RETURNING id,session_id,author_id,body,created_at`,
+        [req.params.sessionId,userId(req),body]
+      );
+      if(!result.rows.length)return fail(res,403,"Join the live session before chatting.");
+      return res.status(201).json({success:true,message:result.rows[0]});
+    }catch(error){return next(error);}
   });
 
   router.post("/channels/:channelId/join", async (req,res,next) => {
