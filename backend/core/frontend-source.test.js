@@ -1373,5 +1373,7 @@ test("Watch provides accessible discovery filters and persists Watch Later throu
   assert.match(html, /applyWatchFilters\(\)/, "Search and filters must update the rendered video list.");
   assert.match(html, /\/api\/social\/posts\/"\+encodeURIComponent\(post\.id\)\+"\/comments\?limit=20/, "Watch must retrieve comments from the protected comments endpoint.");
   assert.match(html, /\/api\/social\/posts\/"\+encodeURIComponent\(post\.id\)\+"\/comments/, "Watch must submit comments to the authenticated comments endpoint.");
+  assert.match(html, /navigator\.share/, "Watch must expose native sharing where supported.");
+  assert.match(html, /searchParams\.get\("watchVideo"\)/, "Shared video links must focus the selected video on arrival.");
 });
 
