@@ -104,6 +104,11 @@ function ensureSocialSchema(pool) {
       PRIMARY KEY(conversation_id,user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_social_members_user ON social_conversation_members(user_id,conversation_id);
+    ALTER TABLE social_conversation_members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
+    UPDATE social_conversation_members m SET role='owner'
+      FROM social_conversations conv
+      WHERE conv.id=m.conversation_id AND conv.is_group=TRUE
+        AND conv.created_by=m.user_id AND m.role='member';
     CREATE TABLE IF NOT EXISTS social_presence (
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -539,7 +544,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   router.get("/conversations", async (req,res,next) => {
     try {
       const result=await pool.query(
-        `SELECT c.id,c.title,c.is_group,c.created_by,c.created_at,c.updated_at,
+        `SELECT c.id,c.title,c.is_group,c.created_by,c.created_at,c.updated_at,mine.role AS my_role,
           (SELECT COUNT(*)::int FROM social_conversation_members m WHERE m.conversation_id=c.id) AS member_count,
           (SELECT json_build_object('id',msg.id,'body',msg.body,'sender_id',msg.sender_id,'created_at',msg.created_at)
            FROM social_messages msg WHERE msg.conversation_id=c.id ORDER BY msg.id DESC LIMIT 1) AS last_message
@@ -564,7 +569,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       if(blocked.rows.length) return fail(res,403,"A conversation cannot be created with a blocked user.");
       if(ids.length===1) {
         const existing=await pool.query(
-          `SELECT c.id,c.title,c.is_group,c.created_by,c.created_at,c.updated_at,2 AS member_count
+          `SELECT c.id,c.title,c.is_group,c.created_by,c.created_at,c.updated_at,mine.role AS my_role,2 AS member_count
            FROM social_conversations c
            JOIN social_conversation_members mine ON mine.conversation_id=c.id AND mine.user_id=$1
            JOIN social_conversation_members other ON other.conversation_id=c.id AND other.user_id=$2
@@ -582,7 +587,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         const created=await db.query("INSERT INTO social_conversations(title,is_group,created_by) VALUES($1,$2,$3) RETURNING id,title,is_group,created_by,created_at,updated_at",[title,ids.length>1,me]);
         const conversation=created.rows[0];
         const members=[me,...ids];
-        await db.query("INSERT INTO social_conversation_members(conversation_id,user_id) SELECT $1,unnest($2::int[]) ON CONFLICT DO NOTHING",[conversation.id,members]);
+        await db.query("INSERT INTO social_conversation_members(conversation_id,user_id,role) SELECT $1,member_id,CASE WHEN member_id=$3 THEN 'owner' ELSE 'member' END FROM unnest($2::int[]) AS member_id ON CONFLICT DO NOTHING",[conversation.id,members,me]);
         if(client) await db.query("COMMIT");
         return res.status(201).json({success:true,conversation:{...conversation,member_count:members.length}});
       } catch(error){if(client) await db.query("ROLLBACK");throw error;}
@@ -780,6 +785,127 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const asset=result.rows[0], name=String(asset.file_name||"attachment").replace(/[^a-zA-Z0-9._ -]/g,"_").slice(0,120);
       return res.status(200).set("Content-Type",asset.mime_type).set("Content-Disposition","inline; filename=\""+name+"\"").set("X-Content-Type-Options","nosniff").set("Cache-Control","private, max-age=300").send(asset.content);
     } catch(error){return next(error);}
+  });
+
+
+  router.get("/conversations/:conversationId/members", async (req,res,next) => {
+    if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
+    try {
+      const result=await pool.query(
+        `SELECT m.user_id,COALESCE(p.display_name,u.name) AS display_name,m.role,m.joined_at
+         FROM social_conversation_members m
+         JOIN users u ON u.id=m.user_id
+         LEFT JOIN social_profiles p ON p.user_id=u.id
+         WHERE m.conversation_id=$1
+           AND EXISTS(SELECT 1 FROM social_conversation_members mine WHERE mine.conversation_id=$1 AND mine.user_id=$2)
+         ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,display_name`,
+        [req.params.conversationId,userId(req)]
+      );
+      if(!result.rows.length) {
+        const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+        if(!member.rows.length)return fail(res,404,"Conversation not found.");
+      }
+      return res.json({success:true,members:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.patch("/conversations/:conversationId", async (req,res,next) => {
+    if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
+    const title=String(req.body?.title||"").trim().slice(0,100);
+    if(!title)return fail(res,400,"Group title is required.");
+    try {
+      const updated=await pool.query(
+        `UPDATE social_conversations c SET title=$3,updated_at=NOW()
+         WHERE c.id=$1 AND c.is_group=TRUE
+           AND EXISTS(SELECT 1 FROM social_conversation_members m WHERE m.conversation_id=c.id AND m.user_id=$2 AND m.role IN ('owner','admin'))
+         RETURNING c.id,c.title,c.is_group,c.updated_at`,
+        [req.params.conversationId,userId(req),title]
+      );
+      if(!updated.rows.length)return fail(res,404,"Group not found or you do not have permission to rename it.");
+      return res.json({success:true,conversation:updated.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/conversations/:conversationId/members", async (req,res,next) => {
+    if(!validId(req.params.conversationId)||!validId(req.body?.memberId))return fail(res,400,"Valid conversationId and memberId are required.");
+    const memberId=Number(req.body.memberId);
+    try {
+      const group=await pool.query(
+        `SELECT c.id FROM social_conversations c
+         JOIN social_conversation_members actor ON actor.conversation_id=c.id AND actor.user_id=$2 AND actor.role IN ('owner','admin')
+         WHERE c.id=$1 AND c.is_group=TRUE
+           AND (SELECT COUNT(*) FROM social_conversation_members WHERE conversation_id=c.id)<50`,
+        [req.params.conversationId,userId(req)]
+      );
+      if(!group.rows.length)return fail(res,404,"Group not found, permission denied, or group is full.");
+      const blocked=await pool.query("SELECT 1 FROM social_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1) LIMIT 1",[userId(req),memberId]);
+      if(blocked.rows.length)return fail(res,403,"This member cannot be added because a block exists.");
+      const added=await pool.query(
+        `INSERT INTO social_conversation_members(conversation_id,user_id,role)
+         SELECT $1,$2,'member' WHERE EXISTS(SELECT 1 FROM users WHERE id=$2)
+         ON CONFLICT(conversation_id,user_id) DO NOTHING RETURNING conversation_id,user_id,role,joined_at`,
+        [req.params.conversationId,memberId]
+      );
+      if(!added.rows.length)return fail(res,404,"User not found or already a group member.");
+      return res.status(201).json({success:true,member:added.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.patch("/conversations/:conversationId/members/:memberId/role", async (req,res,next) => {
+    if(!validId(req.params.conversationId)||!validId(req.params.memberId))return fail(res,400,"Invalid conversation or member ID.");
+    const role=String(req.body?.role||"");
+    if(!["admin","member"].includes(role))return fail(res,400,"Role must be admin or member.");
+    try {
+      const updated=await pool.query(
+        `UPDATE social_conversation_members target SET role=$4
+         WHERE target.conversation_id=$1 AND target.user_id=$3 AND target.role<>'owner'
+           AND EXISTS(SELECT 1 FROM social_conversation_members actor WHERE actor.conversation_id=$1 AND actor.user_id=$2 AND actor.role='owner')
+         RETURNING target.user_id,target.role`,
+        [req.params.conversationId,userId(req),req.params.memberId,role]
+      );
+      if(!updated.rows.length)return fail(res,404,"Member not found or only the group owner can change roles.");
+      return res.json({success:true,member:updated.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.delete("/conversations/:conversationId/members/:memberId", async (req,res,next) => {
+    if(!validId(req.params.conversationId)||!validId(req.params.memberId))return fail(res,400,"Invalid conversation or member ID.");
+    try {
+      const removed=await pool.query(
+        `DELETE FROM social_conversation_members target
+         WHERE target.conversation_id=$1 AND target.user_id=$3 AND target.role<>'owner'
+           AND (
+             target.user_id=$2 OR EXISTS(
+               SELECT 1 FROM social_conversation_members actor
+               WHERE actor.conversation_id=$1 AND actor.user_id=$2 AND actor.role IN ('owner','admin')
+             )
+           )
+         RETURNING target.user_id`,
+        [req.params.conversationId,userId(req),req.params.memberId]
+      );
+      if(!removed.rows.length)return fail(res,404,"Member not found or you do not have permission to remove them.");
+      await pool.query("DELETE FROM social_typing WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,req.params.memberId]);
+      return res.json({success:true,removedUserId:Number(req.params.memberId)});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/conversations/:conversationId/transfer-ownership", async (req,res,next) => {
+    if(!validId(req.params.conversationId)||!validId(req.body?.memberId))return fail(res,400,"Valid conversation and member IDs are required.");
+    const newOwner=Number(req.body.memberId),me=userId(req);
+    if(newOwner===me)return fail(res,400,"Choose another group member.");
+    const client=typeof pool.connect==="function"?await pool.connect():null,db=client||pool;
+    try {
+      if(client)await db.query("BEGIN");
+      const owner=await db.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2 AND role='owner'",[req.params.conversationId,me]);
+      if(!owner.rows.length){if(client)await db.query("ROLLBACK");return fail(res,403,"Only the group owner can transfer ownership.");}
+      const target=await db.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,newOwner]);
+      if(!target.rows.length){if(client)await db.query("ROLLBACK");return fail(res,404,"New owner must already be a group member.");}
+      await db.query("UPDATE social_conversation_members SET role='admin' WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,me]);
+      await db.query("UPDATE social_conversation_members SET role='owner' WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,newOwner]);
+      if(client)await db.query("COMMIT");
+      return res.json({success:true,ownerId:newOwner});
+    } catch(error){if(client)await db.query("ROLLBACK");return next(error);}
+    finally{if(client)client.release();}
   });
 
   return router;
