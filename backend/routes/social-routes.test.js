@@ -79,6 +79,28 @@ test("conversation messages are hidden from non-members",async()=>{
     assert.equal(data.success,false);
   });
 });
+test("opening a conversation records delivery for incoming messages and returns group delivery counts",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{
+    statements.push({sql,params});
+    if(/SELECT 1 FROM social_conversation_members WHERE conversation_id=\$1 AND user_id=\$2/.test(sql))return {rows:[{ok:1}]};
+    if(/SELECT recent\.id/.test(sql))return {rows:[{id:"31",sender_id:8,delivered_count:2,recipient_count:3}]};
+    if(/UPDATE social_conversation_members SET last_read_at/.test(sql))return {rows:[{last_read_at:"2026-12-21T09:00:00Z"}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages");
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.messages[0].delivered_count,2);
+    assert.equal(data.messages[0].recipient_count,3);
+    assert.match(statements[1].sql,/INSERT INTO social_message_deliveries/);
+    assert.match(statements[2].sql,/AS delivered_count/);
+    assert.match(statements[1].sql,/ORDER BY id DESC LIMIT \$3/);
+    assert.deepEqual(statements[1].params,["12",null,50,7]);
+  });
+});
+
 test("message creation rejects empty body before database access",async()=>{
   let called=false;
   const pool={query:async()=>{called=true;return {rows:[]};}};
