@@ -217,3 +217,60 @@ test("message replies reject invalid targets before database access",async()=>{
     assert.equal(r.status,400);assert.equal(called,false);
   });
 });
+
+
+test("presence heartbeat is authenticated and persists the current user's last-seen time",async()=>{
+  let sql,params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{last_seen_at:"now"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/presence/heartbeat",{method:"POST"});
+    assert.equal(r.status,200);
+    assert.match(sql,/INSERT INTO social_presence/);
+    assert.deepEqual(params,[7]);
+    assert.equal((await r.json()).success,true);
+  });
+});
+
+test("conversation presence is only visible to conversation members",async()=>{
+  let calls=0;
+  const pool={query:async(sql)=>{
+    calls++;
+    if(/FROM social_conversation_members WHERE conversation_id/.test(sql))return {rows:[]};
+    throw new Error("Unexpected query");
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/presence");
+    assert.equal(r.status,404);
+    assert.equal(calls,1);
+  });
+});
+
+test("typing indicators require membership and upsert the authenticated user only",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{
+    statements.push({sql,params});
+    if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/typing",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({isTyping:true})});
+    assert.equal(r.status,200);
+    assert.match(statements[1].sql,/INSERT INTO social_typing/);
+    assert.deepEqual(statements[1].params,["12",7]);
+  });
+});
+
+test("typing status is scoped to conversation members and expires stale typing records",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{
+    statements.push({sql,params});
+    if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
+    return {rows:[{user_id:8}]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/typing");
+    assert.equal(r.status,200);
+    assert.match(statements[1].sql,/INTERVAL '8 seconds'/);
+    assert.deepEqual((await r.json()).typingUsers,[8]);
+  });
+});
