@@ -1153,9 +1153,9 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       typingLabel.textContent=(data.typingUsers||[]).length?"Someone is typing…":"";
     }catch(e){typingLabel.textContent="";}
   }
-  async function setTyping(isTyping){
-    if(!activeConversation)return;
-    try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/typing",{method:"PUT",body:JSON.stringify({isTyping})});}catch(e){}
+  async function setTyping(isTyping,conversationId=activeConversation){
+    if(!conversationId)return;
+    try{await request("/api/social/conversations/"+encodeURIComponent(conversationId)+"/typing",{method:"PUT",body:JSON.stringify({isTyping})});}catch(e){}
   }
   const audioCallButton=document.getElementById("audioCallButton"),videoCallButton=document.getElementById("videoCallButton");
   const callStatus=document.getElementById("callStatus"),incomingCallPanel=document.getElementById("incomingCallPanel"),incomingCallText=document.getElementById("incomingCallText");
@@ -1686,7 +1686,10 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   document.getElementById("messageComposer").addEventListener("submit",async event=>{
     event.preventDefault();
     const text=messageBody.value.trim(),file=document.getElementById("messageAttachment").files[0],attachmentStatus=document.getElementById("messageAttachmentStatus");
-    if((!text&&!file&&!pendingVoiceMedia)||!activeConversation)return;
+    const conversationId=String(activeConversation||"");
+    const replyTarget=replyToMessageId;
+    const voiceMedia=pendingVoiceMedia;
+    if((!text&&!file&&!voiceMedia)||!conversationId)return;
     if(file&&file.size>4*1024*1024){attachmentStatus.textContent="Attachment exceeds 4 MiB.";return;}
     sendMessage.disabled=true;attachmentStatus.textContent=file?"Uploading attachment…":"Sending…";
     try{
@@ -1696,9 +1699,15 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         const uploaded=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
         mediaAssetIds.push(Number(uploaded.media.id));
       }
-      if(pendingVoiceMedia)mediaAssetIds.push(Number(pendingVoiceMedia.id));
-      await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages",{method:"POST",body:JSON.stringify({body:text||"Attachment",replyToMessageId,mediaAssetIds})});
-      messageBody.value="";document.getElementById("messageAttachment").value="";pendingVoiceMedia=null;voiceNoteStatus.textContent="";replyToMessageId=null;messageBody.placeholder="Write a message…";attachmentStatus.textContent="";await setTyping(false);await loadMessages();await loadConversations();
+      if(voiceMedia)mediaAssetIds.push(Number(voiceMedia.id));
+      await request("/api/social/conversations/"+encodeURIComponent(conversationId)+"/messages",{method:"POST",body:JSON.stringify({body:text||"Attachment",replyToMessageId:replyTarget,mediaAssetIds})});
+      await setTyping(false,conversationId);
+      if(String(activeConversation||"")===conversationId){
+        messageBody.value="";document.getElementById("messageAttachment").value="";if(pendingVoiceMedia===voiceMedia)pendingVoiceMedia=null;voiceNoteStatus.textContent="";if(replyToMessageId===replyTarget)replyToMessageId=null;messageBody.placeholder="Write a message…";attachmentStatus.textContent="";await loadMessages();
+      }else{
+        attachmentStatus.textContent="Message sent to the conversation you originally selected.";
+      }
+      await loadConversations();
     }catch(e){attachmentStatus.textContent=e.message;say(e.message);}finally{sendMessage.disabled=false;}
   });
   const profileDocumentForm=document.getElementById("profileDocumentForm"),profileDocumentList=document.getElementById("profileDocumentList"),profileDocumentStatus=document.getElementById("profileDocumentStatus");
