@@ -1407,3 +1407,47 @@ test("event RSVP only accepts supported responses and verifies event visibility"
     assert.match(calls[1].sql,/ON CONFLICT\(event_id,user_id\)/);
   });
 });
+
+
+test("notification inbox is scoped to the authenticated user and returns unread count",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/COUNT\(\*\)::int AS unread_count/.test(sql))return {rows:[{unread_count:3}]};
+    if(/FROM social_notifications WHERE recipient_id/.test(sql))return {rows:[{id:"12",recipient_id:7,type:"friend_request",title:"New friend request",is_read:false}]};
+    throw new Error("Unexpected query: "+sql);
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/notifications?limit=500");
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.unread_count,3);
+    assert.equal(data.notifications.length,1);
+    assert.equal(data.limit,50);
+    assert.deepEqual(calls[0].params,[7,null,50]);
+    assert.deepEqual(calls[1].params,[7]);
+  });
+});
+
+test("notification read endpoint only updates the current user's notifications",async()=>{
+  let sql,params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"12"}],rowCount:1};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/notifications/read",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({notificationId:"12"})});
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.updated_count,1);
+    assert.match(sql,/recipient_id=\$1 AND id=\$2/);
+    assert.deepEqual(params,[7,"12"]);
+  });
+});
+
+test("notification read endpoint rejects invalid IDs",async()=>{
+  let called=false;
+  const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/notifications/read",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({notificationId:"not-an-id"})});
+    assert.equal(r.status,400);
+    assert.equal(called,false);
+  });
+});
