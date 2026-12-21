@@ -279,7 +279,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         const clients=conversationEventClients.get(Number(member.user_id));
         if(!clients)continue;
         for(const client of clients){
-          if(client.conversationId===String(conversationId)&&!client.response.writableEnded){
+          if(client.conversationId===String(conversationId)&&!client.response.writableEnded&&!client.response.destroyed){
             try{client.response.write(frame);}catch(error){clients.delete(client);}
           }
         }
@@ -733,7 +733,6 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         const clients=conversationEventClients.get(uid);
         if(clients){clients.delete(client);if(!clients.size)conversationEventClients.delete(uid);}
       };
-      req.on("close",cleanup);
       res.on("close",cleanup);
     } catch(error){return next(error);}
   });
