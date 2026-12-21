@@ -1050,3 +1050,26 @@ test("live conversation event stream emits newly created messages to members",as
     controller.abort();
   });
 });
+
+
+test("live conversation stream broadcasts message reaction changes",async()=>{
+  const pool={query:async(sql)=>{
+    if(/SELECT user_id FROM social_conversation_members/.test(sql))return {rows:[{user_id:7}]};
+    if(/SELECT 1 FROM social_conversation_members mine JOIN social_messages/.test(sql))return {rows:[{ok:1}]};
+    if(/INSERT INTO social_message_reactions/.test(sql))return {rows:[]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const controller=new AbortController();
+    const stream=await fetch(base+"/api/social/events?conversationId=70",{signal:controller.signal});
+    const reader=stream.body.getReader(),decoder=new TextDecoder();
+    let frame=decoder.decode((await reader.read()).value);
+    assert.match(frame,/event: ready/);
+    const response=await fetch(base+"/api/social/conversations/70/messages/501/reaction",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({reaction:"love"})});
+    assert.equal(response.status,200);
+    const next=await reader.read();frame+=decoder.decode(next.value||new Uint8Array());
+    assert.match(frame,/event: message\.reaction_updated/);
+    assert.match(frame,/"reaction":"love"/);
+    controller.abort();
+  });
+});
