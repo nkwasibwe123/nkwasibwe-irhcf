@@ -416,6 +416,80 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       storyBody.value="";storyMediaInput.value="";uploadedStoryMedia=[];storyMediaPreview.textContent="";storyStatus.textContent="Story shared. It expires automatically after 24 hours.";await loadStories();
     }catch(e){storyStatus.textContent=e.message;}finally{button.disabled=false;}
   });
+  const channelsList=document.getElementById("socialChannelsList"),channelDetail=document.getElementById("channelDetail");
+  const channelStatus=document.getElementById("channelStatus"),channelPostsList=document.getElementById("channelPostsList");
+  const channelPostForm=document.getElementById("channelPostForm"),channelPostBody=document.getElementById("channelPostBody");
+  let activeChannel=null;
+  async function loadChannels(){
+    try{
+      const data=await request("/api/social/channels");channelsList.replaceChildren();
+      if(!data.channels?.length){channelsList.append(node("p","feed-empty","No channels yet. Create one to start a community."));return;}
+      data.channels.forEach(channel=>{
+        const row=node("div","conversation-option");
+        const open=node("button","feed-action",(channel.name||"Channel")+" · "+(channel.member_count||0)+" members");open.type="button";
+        open.addEventListener("click",()=>openChannel(channel));row.append(open);
+        row.append(node("small","message-meta",(channel.visibility==="private"?"Private":"Public")+(channel.my_role?" · "+channel.my_role:"")));
+        if(!channel.my_role&&channel.visibility==="public"){
+          const join=node("button","feed-action","Join");join.type="button";
+          join.addEventListener("click",async()=>{join.disabled=true;try{await request("/api/social/channels/"+encodeURIComponent(channel.id)+"/join",{method:"POST"});channel.my_role="member";await loadChannels();await openChannel(channel);}catch(e){channelStatus.textContent=e.message;}finally{join.disabled=false;}});
+          row.append(join);
+        }
+        channelsList.append(row);
+      });
+    }catch(e){channelsList.replaceChildren(node("p","feed-empty",e.message));}
+  }
+  async function loadChannelPosts(){
+    if(!activeChannel)return;
+    try{
+      const data=await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/posts");channelPostsList.replaceChildren();
+      if(!data.posts?.length){channelPostsList.append(node("p","feed-empty","No posts in this channel yet."));return;}
+      data.posts.forEach(post=>{
+        const card=node("article","story-card");card.append(node("strong","",post.author_name||"Member"),node("p","",post.body),node("small","message-meta",new Date(post.created_at).toLocaleString()));
+        if(Number(post.author_id)===currentUserId||["owner","moderator"].includes(activeChannel.my_role)){
+          const remove=node("button","feed-action","Delete post");remove.type="button";
+          remove.addEventListener("click",async()=>{if(!window.confirm("Delete this channel post?"))return;remove.disabled=true;try{await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/posts/"+encodeURIComponent(post.id),{method:"DELETE"});await loadChannelPosts();}catch(e){channelStatus.textContent=e.message;}finally{remove.disabled=false;}});
+          card.append(remove);
+        }
+        channelPostsList.append(card);
+      });
+    }catch(e){channelPostsList.replaceChildren(node("p","feed-empty",e.message));}
+  }
+  async function openChannel(channel){
+    activeChannel=channel;channelDetail.hidden=false;
+    document.getElementById("activeChannelName").textContent=channel.name||"Channel";
+    document.getElementById("activeChannelDescription").textContent=channel.description||"";
+    channelPostForm.hidden=!channel.my_role;
+    document.getElementById("inviteChannelMember").hidden=!["owner","moderator"].includes(channel.my_role);
+    document.getElementById("transferChannelOwner").hidden=channel.my_role!=="owner";
+    await loadChannelPosts();
+  }
+  document.getElementById("createChannelForm").addEventListener("submit",async event=>{
+    event.preventDefault();const name=document.getElementById("newChannelName").value.trim();
+    if(name.length<2){channelStatus.textContent="Channel name must contain at least two characters.";return;}
+    const button=document.getElementById("createChannelButton");button.disabled=true;channelStatus.textContent="Creating channel…";
+    try{
+      const data=await request("/api/social/channels",{method:"POST",body:JSON.stringify({name,description:document.getElementById("newChannelDescription").value.trim(),visibility:document.getElementById("newChannelVisibility").value})});
+      event.currentTarget.reset();channelStatus.textContent="Channel created.";await loadChannels();await openChannel(data.channel);
+    }catch(e){channelStatus.textContent=e.message;}finally{button.disabled=false;}
+  });
+  channelPostForm.addEventListener("submit",async event=>{
+    event.preventDefault();if(!activeChannel)return;const body=channelPostBody.value.trim();if(!body)return;
+    const button=channelPostForm.querySelector("button[type='submit']");button.disabled=true;
+    try{await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/posts",{method:"POST",body:JSON.stringify({body})});channelPostBody.value="";await loadChannelPosts();await loadChannels();}
+    catch(e){channelStatus.textContent=e.message;}finally{button.disabled=false;}
+  });
+  document.getElementById("inviteChannelMember").addEventListener("click",async()=>{
+    if(!activeChannel)return;const value=window.prompt("Enter the IRHCF user ID to invite:");
+    if(value===null||!/^\d+$/.test(value))return;
+    try{await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/members",{method:"POST",body:JSON.stringify({memberId:Number(value)})});channelStatus.textContent="Member invited.";await loadChannels();}
+    catch(e){channelStatus.textContent=e.message;}
+  });
+  document.getElementById("transferChannelOwner").addEventListener("click",async()=>{
+    if(!activeChannel)return;const value=window.prompt("Enter the ID of an existing channel member to make owner:");
+    if(value===null||!/^\d+$/.test(value))return;
+    try{await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/transfer-ownership",{method:"POST",body:JSON.stringify({memberId:Number(value)})});activeChannel.my_role="moderator";document.getElementById("transferChannelOwner").hidden=true;document.getElementById("inviteChannelMember").hidden=false;channelStatus.textContent="Ownership transferred.";await loadChannels();}
+    catch(e){channelStatus.textContent=e.message;}
+  });
   const peopleSearch=document.getElementById("peopleSearch");
   const peopleResults=document.getElementById("peopleResults");
   const conversationList=document.getElementById("conversationList");
@@ -894,7 +968,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     }
     if (selected === "messages") { loadConversations(); if (activeConversation) loadMessages(); }
     if (selected === "friends") { loadFriendRequests(); loadFriends(); }
-    if (selected === "feed") { load(); loadStories(); }
+    if (selected === "feed") { load(); loadStories(); loadChannels(); }
     if (selected === "profile") { loadProfile(); loadProfileDocuments(); }
     window.scrollTo({top:0,behavior:"smooth"});
   }
@@ -907,6 +981,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   activateDashboard(requestedDashboard,false);
   load();
   loadStories();
+  loadChannels();
   loadConversations();
   loadFriendRequests();
   loadFriends();
