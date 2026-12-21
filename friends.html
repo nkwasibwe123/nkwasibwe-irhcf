@@ -1044,7 +1044,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     stopWatchLiveTimers();
     try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/leave",{method:"POST"});}catch(error){watchLiveStatus.textContent=error.message;}
     if(activeWatchLiveSession&&String(activeWatchLiveSession.id)===String(session.id))activeWatchLiveSession=null;
-    watchLiveChatPanel.hidden=true;
+    await closeWatchLiveMedia();watchLiveMediaPanel.hidden=true;watchLiveChatPanel.hidden=true;
   }
   async function loadWatchCreators(){
     if(!watchCreatorChannels)return;
@@ -1116,7 +1116,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
           actions.append(end);
         }else if(session.status==="live"){
           const join=node("button","feed-action",session.joined_by_me?"Joined · refresh presence":"Join room");join.type="button";join.disabled=Boolean(session.joined_by_me);
-          join.addEventListener("click",async()=>{join.disabled=true;try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/join",{method:"POST"});startWatchLiveTimers(session);watchLiveChatPanel.hidden=false;watchLiveChatTitle.textContent="Live chat · "+session.title;await loadWatchLiveMessages();await loadWatchLiveSessions();}catch(error){watchLiveStatus.textContent=error.message;}finally{join.disabled=false;}});
+          join.addEventListener("click",async()=>{join.disabled=true;try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/join",{method:"POST"});startWatchLiveTimers(session);watchLiveMediaRole="viewer";watchLiveMediaState.textContent="Waiting for host broadcast…";watchLiveMediaPanel.hidden=false;watchLiveChatPanel.hidden=false;watchLiveChatTitle.textContent="Live chat · "+session.title;await loadWatchLiveMessages();await loadWatchLiveSessions();}catch(error){watchLiveStatus.textContent=error.message;}finally{join.disabled=false;}});
           actions.append(join);
         }
         if(session.status==="live"&&session.joined_by_me&&!session.is_host){
@@ -1126,7 +1126,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         }
         if(session.status==="live"&&(session.is_host||session.joined_by_me)){
           const chat=node("button","feed-action","Open chat");chat.type="button";
-          chat.addEventListener("click",async()=>{if(session.joined_by_me||session.is_host)startWatchLiveTimers(session);watchLiveChatPanel.hidden=false;watchLiveChatTitle.textContent="Live chat · "+session.title;await loadWatchLiveMessages();});
+          chat.addEventListener("click",async()=>{if(session.joined_by_me||session.is_host){startWatchLiveTimers(session);if(!session.is_host){watchLiveMediaRole="viewer";watchLiveMediaState.textContent="Waiting for host broadcast…";}}watchLiveChatPanel.hidden=false;watchLiveChatTitle.textContent="Live chat · "+session.title;await loadWatchLiveMessages();});
           actions.append(chat);
         }
         if(actions.childElementCount)card.append(actions);
