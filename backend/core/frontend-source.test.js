@@ -1166,6 +1166,8 @@ test("Chat history pagination does not mark newer messages as read when loading 
   const handler=routes.slice(start,end);
   assert.match(handler,/if\(!beforeId\)\{[\s\S]*?UPDATE social_conversation_members SET last_read_at=NOW\(\)/,
     "Only the latest-page request may advance last_read_at.");
-  assert.match(handler,/if\(read\.rows\.length\)publishConversationEvent\(req\.params\.conversationId,"conversation\.read"/,
-    "A real read-cursor update must still publish the live read event.");
+  assert.match(handler,/UPDATE social_conversation_members SET last_read_at=NOW\(\) WHERE conversation_id=\$1 AND user_id=\$2 RETURNING last_read_at,COALESCE\(\(SELECT read_receipts_enabled/,
+    "The private unread cursor must advance even when read receipts are disabled.");
+  assert.match(handler,/if\(read\.rows\.length&&read\.rows\[0\]\.read_receipts_enabled\)publishConversationEvent\(req\.params\.conversationId,"conversation\.read"/,
+    "Only users who allow read receipts may broadcast a live Seen event.");
 });
