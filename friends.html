@@ -1443,36 +1443,46 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   }
   async function setupCallPeer(call,isCaller){
     if(!navigator.mediaDevices?.getUserMedia||typeof RTCPeerConnection==="undefined")throw new Error("This browser does not support WebRTC calls.");
-    const video=call.call_type==="video";
-    localCallStream=await navigator.mediaDevices.getUserMedia({audio:true,video});
-    localCallVideo.srcObject=localCallStream;localCallVideo.hidden=!video;refreshCallMediaControls();
-    remoteCallVideo.hidden=!video;remoteCallAudio.hidden=video;
+    const callId=String(call.id),video=call.call_type==="video";
+    const isCurrentCall=()=>String(activeCall?.id||"")===callId;
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true,video});
+    if(!isCurrentCall()){stream.getTracks().forEach(track=>track.stop());return;}
     const iceConfig=await request("/api/social/calls/ice-servers").catch(()=>({iceServers:[{urls:"stun:stun.l.google.com:19302"}],turnConfigured:false}));
+    if(!isCurrentCall()){stream.getTracks().forEach(track=>track.stop());return;}
+    localCallStream=stream;
+    localCallVideo.srcObject=stream;localCallVideo.hidden=!video;refreshCallMediaControls();
+    remoteCallVideo.hidden=!video;remoteCallAudio.hidden=video;
     callNetworkStatus.textContent=iceConfig.turnConfigured?"TURN relay is configured; calls have additional network traversal support.":"STUN-only mode: some mobile, office or restricted networks may block calls because a TURN relay is not configured.";
     const iceServers=Array.isArray(iceConfig.iceServers)&&iceConfig.iceServers.length?iceConfig.iceServers:[{urls:"stun:stun.l.google.com:19302"}];
-    callPeer=new RTCPeerConnection({iceServers});
-    localCallStream.getTracks().forEach(track=>callPeer.addTrack(track,localCallStream));
-    callPeer.ontrack=event=>{
-      const stream=event.streams&&event.streams[0];
-      if(stream){remoteCallVideo.srcObject=stream;remoteCallAudio.srcObject=stream;}
+    const peer=new RTCPeerConnection({iceServers});callPeer=peer;
+    stream.getTracks().forEach(track=>peer.addTrack(track,stream));
+    peer.ontrack=event=>{
+      if(!isCurrentCall()||callPeer!==peer)return;
+      const remoteStream=event.streams&&event.streams[0];
+      if(remoteStream){remoteCallVideo.srcObject=remoteStream;remoteCallAudio.srcObject=remoteStream;}
       callStatus.textContent="Connected. Peer-to-peer media is active.";
     };
-    callPeer.onicecandidate=event=>{
-      if(event.candidate)postCallSignal("ice",event.candidate.toJSON(),call.id).catch(error=>{if(String(activeCall?.id)===String(call.id))callStatus.textContent=error.message;});
+    peer.onicecandidate=event=>{
+      if(event.candidate&&isCurrentCall()&&callPeer===peer)postCallSignal("ice",event.candidate.toJSON(),callId).catch(error=>{if(isCurrentCall()&&callPeer===peer)callStatus.textContent=error.message;});
     };
-    callPeer.onconnectionstatechange=()=>{
-      if(!callPeer)return;
-      if(callPeer.connectionState==="connected")callStatus.textContent="Connected.";
-      if(callPeer.connectionState==="failed")callStatus.textContent="Connection failed. Your network may require a TURN relay.";
-      if(callPeer.connectionState==="disconnected")callStatus.textContent="Connection interrupted…";
+    peer.onconnectionstatechange=()=>{
+      if(!isCurrentCall()||callPeer!==peer)return;
+      if(peer.connectionState==="connected")callStatus.textContent="Connected.";
+      if(peer.connectionState==="failed")callStatus.textContent="Connection failed. Your network may require a TURN relay.";
+      if(peer.connectionState==="disconnected")callStatus.textContent="Connection interrupted…";
     };
     if(isCaller){
-      const offer=await callPeer.createOffer();await callPeer.setLocalDescription(offer);
-      await postCallSignal("offer",callPeer.localDescription.toJSON());
+      const offer=await peer.createOffer();
+      if(!isCurrentCall()||callPeer!==peer)return;
+      await peer.setLocalDescription(offer);
+      if(!isCurrentCall()||callPeer!==peer)return;
+      await postCallSignal("offer",peer.localDescription.toJSON(),callId);
+      if(!isCurrentCall()||callPeer!==peer)return;
       callStatus.textContent="Calling… waiting for the other person.";
     }else{
       callStatus.textContent="Joining call…";
     }
+    if(!isCurrentCall()||callPeer!==peer)return;
     activeCallPanel.hidden=false;
     activeCallLabel.textContent=(video?"Video":"Audio")+" call";
     callPollTimer=window.setInterval(pollCallSignals,1000);

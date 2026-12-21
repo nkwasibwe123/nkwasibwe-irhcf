@@ -1214,7 +1214,22 @@ test("Audio and video calls expose working local microphone and camera toggles",
   assert.match(html,/toggleCallMicrophoneButton\.addEventListener\("click",toggleCallMicrophone\)/);
   assert.match(html,/toggleCallCameraButton\.addEventListener\("click",toggleCallCamera\)/);
   assert.match(html,/toggleCallCameraButton\.hidden=activeCall\?\.call_type!=="video"/);
-  assert.match(html,/localCallStream=await navigator\.mediaDevices\.getUserMedia\(\{audio:true,video\}\);\s*localCallVideo\.srcObject=localCallStream;localCallVideo\.hidden=!video;refreshCallMediaControls\(\)/);
+  assert.match(html,/const stream=await navigator\.mediaDevices\.getUserMedia\(\{audio:true,video\}\);[\s\S]*?localCallStream=stream;\s*localCallVideo\.srcObject=stream;localCallVideo\.hidden=!video;refreshCallMediaControls\(\)/);
+});
+
+test("WebRTC setup stops late media permissions and scopes peer callbacks to their call",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  const start=html.indexOf("async function setupCallPeer(call,isCaller)");
+  const end=html.indexOf("\n  async function pollCallSignals",start);
+  const setup=html.slice(start,end);
+  assert.match(setup,/const callId=String\(call\.id\),video=call\.call_type==="video"/);
+  assert.match(setup,/const isCurrentCall=\(\)=>String\(activeCall\?\.id\|\|""\)===callId/);
+  assert.match(setup,/const stream=await navigator\.mediaDevices\.getUserMedia\(\{audio:true,video\}\);\s*if\(!isCurrentCall\(\)\)\{stream\.getTracks\(\)\.forEach\(track=>track\.stop\(\)\);return;\}/);
+  assert.match(setup,/await request\("\/api\/social\/calls\/ice-servers"\)[\s\S]*?if\(!isCurrentCall\(\)\)\{stream\.getTracks\(\)\.forEach\(track=>track\.stop\(\)\);return;\}/);
+  assert.match(setup,/const peer=new RTCPeerConnection\(\{iceServers\}\);callPeer=peer/);
+  assert.match(setup,/if\(!isCurrentCall\(\)\|\|callPeer!==peer\)return;/);
+  assert.match(setup,/postCallSignal\("offer",peer\.localDescription\.toJSON\(\),callId\)/);
+  assert.match(setup,/postCallSignal\("ice",event\.candidate\.toJSON\(\),callId\)/);
 });
 
 test("Incoming call alerts clear after cancellation or expiry and cannot race accept or decline",()=>{
@@ -1245,7 +1260,7 @@ test("WebRTC signal polling is serialized and scoped to the call that created it
   assert.match(poll,/String\(activeCall\?\.id\)!==String\(call\.id\)/);
   assert.match(poll,/callPeer!==peer/);
   assert.match(poll,/finally\{\s*callSignalPollInFlight=false;\s*\}/);
-  assert.match(html,/postCallSignal\("ice",event\.candidate\.toJSON\(\),call\.id\)/);
+  assert.match(html,/postCallSignal\("ice",event\.candidate\.toJSON\(\),callId\)/);
   assert.match(html,/postCallSignal\("answer",peer\.localDescription\.toJSON\(\),call\.id\)/);
 });
 
