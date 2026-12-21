@@ -1658,7 +1658,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       if(String(activeConversation||"")!==conversationId)return;
       const fetchedMessages=Array.isArray(data.messages)?data.messages:[];
       messagesHaveOlder=fetchedMessages.length>50;
-      const pageMessages=fetchedMessages.slice(-50);
+      const pageMessages=older?fetchedMessages.slice(0,50):fetchedMessages.slice(-50);
       const existingMessages=older?Array.from(messageList.children):[];
       messageList.replaceChildren();
       pageMessages.forEach(m=>{
