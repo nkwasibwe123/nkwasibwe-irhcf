@@ -1214,7 +1214,7 @@ test("Audio and video calls expose working local microphone and camera toggles",
   assert.match(html,/toggleCallMicrophoneButton\.addEventListener\("click",toggleCallMicrophone\)/);
   assert.match(html,/toggleCallCameraButton\.addEventListener\("click",toggleCallCamera\)/);
   assert.match(html,/toggleCallCameraButton\.hidden=activeCall\?\.call_type!=="video"/);
-  assert.match(html,/localCallStream=await navigator\.mediaDevices\.getUserMedia\(\{audio:true,video\}\);\s*localCallVideo\.srcObject=localCallStream;localCallVideo\.hidden=!video;refreshCallMediaControls\(\)/);
+  assert.match(html,/const stream=await navigator\.mediaDevices\.getUserMedia\(\{audio:true,video\}\);[\s\S]*?localCallStream=stream;\s*localCallVideo\.srcObject=stream;localCallVideo\.hidden=!video;refreshCallMediaControls\(\)/);
 });
 
 test("WebRTC setup stops late media permissions and scopes peer callbacks to their call",()=>{
@@ -1260,7 +1260,7 @@ test("WebRTC signal polling is serialized and scoped to the call that created it
   assert.match(poll,/String\(activeCall\?\.id\)!==String\(call\.id\)/);
   assert.match(poll,/callPeer!==peer/);
   assert.match(poll,/finally\{\s*callSignalPollInFlight=false;\s*\}/);
-  assert.match(html,/postCallSignal\("ice",event\.candidate\.toJSON\(\),call\.id\)/);
+  assert.match(html,/postCallSignal\("ice",event\.candidate\.toJSON\(\),callId\)/);
   assert.match(html,/postCallSignal\("answer",peer\.localDescription\.toJSON\(\),call\.id\)/);
 });
 
