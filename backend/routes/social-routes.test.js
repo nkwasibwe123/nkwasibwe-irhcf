@@ -1117,3 +1117,35 @@ test("conversation listing includes unread message counts scoped to the current 
     assert.deepEqual(params,[7]);
   });
 });
+
+test("message deletion for me hides only the requesting member's copy",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};if(/INSERT INTO social_message_hidden_for/.test(sql))return {rows:[{message_id:"31"}]};throw new Error("Unexpected query");}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages/31",{method:"DELETE",headers:{"content-type":"application/json"},body:JSON.stringify({scope:"for_me"})});
+    assert.equal(r.status,200);
+    assert.deepEqual(await r.json(),{success:true,scope:"for_me",messageId:"31"});
+    assert.match(calls[1].sql,/INSERT INTO social_message_hidden_for/);
+    assert.deepEqual(calls[1].params,["31","12",7]);
+  });
+});
+
+test("delete for everyone is limited to the message sender",async()=>{
+  let updateSql="",updateParams;
+  const pool={query:async(sql,params)=>{if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};if(/UPDATE social_messages SET body='This message was deleted'/.test(sql)){updateSql=sql;updateParams=params;return {rows:[{id:"31",conversation_id:"12",sender_id:7,body:"This message was deleted"}]};}throw new Error("Unexpected query");}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages/31",{method:"DELETE",headers:{"content-type":"application/json"},body:JSON.stringify({scope:"everyone"})});
+    assert.equal(r.status,200);
+    assert.match(updateSql,/sender_id=\$3/);
+    assert.deepEqual(updateParams,["31","12",7]);
+    assert.equal((await r.json()).message.body,"This message was deleted");
+  });
+});
+
+test("message deletion rejects an invalid scope",async()=>{
+  const pool={query:async()=>{throw new Error("No database query expected");}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages/31",{method:"DELETE",headers:{"content-type":"application/json"},body:JSON.stringify({scope:"all"})});
+    assert.equal(r.status,400);
+  });
+});
