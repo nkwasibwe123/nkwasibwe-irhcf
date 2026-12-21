@@ -947,7 +947,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const watchLiveMessages=document.getElementById("watchLiveMessages");
   let watchManagedChannels=[];
   let activeWatchLiveSession=null,watchLivePresenceTimer=null,watchLiveChatPollTimer=null,watchLiveSignalTimer=null,watchLiveParticipantTimer=null;
-  let watchLiveLocalStream=null,watchLivePeerConnections=new Map(),watchLiveSignalCursor=0,watchLiveSignalBusy=false,watchLiveMediaRole=null;
+  let watchLiveLocalStream=null,watchLivePeerConnections=new Map(),watchLivePendingIce=new Map(),watchLiveSignalCursor=0,watchLiveSignalBusy=false,watchLiveMediaRole=null;
   const watchLiveMediaPanel=document.getElementById("watchLiveMediaPanel"),watchLiveLocalVideo=document.getElementById("watchLiveLocalVideo"),watchLiveRemoteVideo=document.getElementById("watchLiveRemoteVideo"),watchLiveMediaState=document.getElementById("watchLiveMediaState");
   const watchLiveStartBroadcast=document.getElementById("watchLiveStartBroadcast"),watchLiveStopBroadcast=document.getElementById("watchLiveStopBroadcast");
   function watchLivePeer(userId){
@@ -964,7 +964,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   }
   async function closeWatchLiveMedia(){
     for(const pc of watchLivePeerConnections.values())pc.close();
-    watchLivePeerConnections.clear();
+    watchLivePeerConnections.clear();watchLivePendingIce.clear();
     if(watchLiveLocalStream)watchLiveLocalStream.getTracks().forEach(track=>track.stop());
     watchLiveLocalStream=null;
     if(watchLiveLocalVideo)watchLiveLocalVideo.srcObject=null;
@@ -982,6 +982,11 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     const offer=await pc.createOffer();await pc.setLocalDescription(offer);
     await sendWatchLiveSignal(viewerId,"offer",pc.localDescription.toJSON());
   }
+  async function flushWatchLiveIce(peerId,pc){
+    const key=String(peerId),queued=watchLivePendingIce.get(key)||[];
+    watchLivePendingIce.delete(key);
+    for(const candidate of queued)await pc.addIceCandidate(new RTCIceCandidate(candidate));
+  }
   async function processWatchLiveSignals(){
     if(!activeWatchLiveSession||watchLiveSignalBusy)return;
     watchLiveSignalBusy=true;
@@ -989,18 +994,21 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       const data=await request("/api/social/live-sessions/"+encodeURIComponent(activeWatchLiveSession.id)+"/signals?afterId="+watchLiveSignalCursor);
       for(const signal of data.signals||[]){
         watchLiveSignalCursor=Math.max(watchLiveSignalCursor,Number(signal.id)||0);
-        const senderId=Number(signal.sender_id),pc=watchLivePeer(senderId);
+        const senderId=Number(signal.sender_id),peerKey=String(senderId),pc=watchLivePeer(senderId);
         if(signal.signal_type==="offer"&&watchLiveMediaRole!=="host"){
           await pc.setRemoteDescription(new RTCSessionDescription(signal.payload));
+          await flushWatchLiveIce(senderId,pc);
           const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
           await sendWatchLiveSignal(senderId,"answer",pc.localDescription.toJSON());
           watchLiveMediaState.textContent="Receiving host broadcast…";
         }else if(signal.signal_type==="answer"&&watchLiveMediaRole==="host"){
           await pc.setRemoteDescription(new RTCSessionDescription(signal.payload));
+          await flushWatchLiveIce(senderId,pc);
         }else if(signal.signal_type==="ice"&&signal.payload){
           if(pc.remoteDescription)await pc.addIceCandidate(new RTCIceCandidate(signal.payload));
+          else{const queue=watchLivePendingIce.get(peerKey)||[];if(queue.length<128)queue.push(signal.payload);watchLivePendingIce.set(peerKey,queue);}
         }else if(signal.signal_type==="leave"){
-          pc.close();watchLivePeerConnections.delete(String(senderId));
+          pc.close();watchLivePeerConnections.delete(peerKey);watchLivePendingIce.delete(peerKey);
         }
       }
     }catch(error){watchLiveMediaState.textContent=error.message;}
@@ -1042,6 +1050,11 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   });
   async function leaveWatchLiveSession(session){
     stopWatchLiveTimers();
+    if(activeWatchLiveSession&&String(activeWatchLiveSession.id)===String(session.id)){
+      const recipientId=Number(session.is_host?null:session.host_id);
+      if(recipientId)sendWatchLiveSignal(recipientId,"leave",{}).catch(()=>{});
+      for(const userId of watchLivePeerConnections.keys())sendWatchLiveSignal(Number(userId),"leave",{}).catch(()=>{});
+    }
     try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/leave",{method:"POST"});}catch(error){watchLiveStatus.textContent=error.message;}
     if(activeWatchLiveSession&&String(activeWatchLiveSession.id)===String(session.id))activeWatchLiveSession=null;
     await closeWatchLiveMedia();watchLiveMediaPanel.hidden=true;watchLiveChatPanel.hidden=true;
