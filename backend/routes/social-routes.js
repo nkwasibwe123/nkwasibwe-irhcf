@@ -673,6 +673,8 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     try {
       const limit = Math.min(50,Math.max(1,Number.parseInt(req.query.limit,10)||20));
       const beforeId = validId(req.query.beforeId) ? Number(req.query.beforeId) : null;
+      const sort = ["latest","following","trending"].includes(String(req.query.sort||"")) ? String(req.query.sort) : "latest";
+      const search = String(req.query.q||"").trim().slice(0,80);
       const result = await pool.query(
         `SELECT p.id,p.author_id,p.body,p.media,p.visibility,p.created_at,p.updated_at,
                 COALESCE(sp.display_name,u.name) AS author_name,
@@ -706,8 +708,13 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
              SELECT 1 FROM social_posts original WHERE original.id=p.shared_post_id
                AND (original.visibility='public' OR original.author_id=$1 OR (original.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=original.author_id)))
                AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=original.author_id) OR (b.blocker_id=original.author_id AND b.blocked_id=$1))))
-         ORDER BY p.id DESC LIMIT $3`,
-        [userId(req),beforeId,limit]
+           AND ($4 <> 'following' OR p.author_id=$1 OR EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=p.author_id))
+           AND ($5='' OR POSITION(LOWER($5) IN LOWER(p.body))>0 OR POSITION(LOWER($5) IN LOWER(COALESCE(sp.display_name,u.name)))>0)
+         ORDER BY CASE WHEN $4='trending' THEN
+           ((SELECT COUNT(*) FROM social_post_reactions score_r WHERE score_r.post_id=p.id)*3 +
+            (SELECT COUNT(*) FROM social_post_comments score_c WHERE score_c.post_id=p.id)*2)
+           ELSE 0 END DESC,p.id DESC LIMIT $3`,
+        [userId(req),beforeId,limit,sort,search]
       );
       return res.json({success:true,posts:result.rows,nextBeforeId:result.rows.length===limit?result.rows[result.rows.length-1].id:null});
     } catch (error) { return next(error); }
