@@ -172,6 +172,22 @@ function ensureSocialSchema(pool) {
     CREATE INDEX IF NOT EXISTS idx_social_channels_visibility ON social_channels(visibility,created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_social_channel_members_user ON social_channel_members(user_id,channel_id);
     CREATE INDEX IF NOT EXISTS idx_social_channel_posts_feed ON social_channel_posts(channel_id,created_at DESC,id DESC);
+    CREATE TABLE IF NOT EXISTS social_channel_post_reactions (
+      post_id BIGINT NOT NULL REFERENCES social_channel_posts(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reaction TEXT NOT NULL CHECK(reaction IN ('like','love','laugh','wow','sad','angry')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(post_id,user_id)
+    );
+    CREATE TABLE IF NOT EXISTS social_channel_post_comments (
+      id BIGSERIAL PRIMARY KEY,
+      post_id BIGINT NOT NULL REFERENCES social_channel_posts(id) ON DELETE CASCADE,
+      author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 2000),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      deleted_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_channel_comments_post ON social_channel_post_comments(post_id,created_at ASC);
 
 
     CREATE TABLE IF NOT EXISTS social_messages (
@@ -1334,7 +1350,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     try {
       const access=await pool.query("SELECT 1 FROM social_channels c WHERE c.id=$1 AND (c.visibility='public' OR EXISTS(SELECT 1 FROM social_channel_members m WHERE m.channel_id=c.id AND m.user_id=$2))",[req.params.channelId,userId(req)]);
       if(!access.rows.length)return fail(res,404,"Channel not found.");
-      const result=await pool.query("SELECT p.id,p.channel_id,p.author_id,COALESCE(profile.display_name,u.name) AS author_name,p.body,p.created_at,p.edited_at FROM social_channel_posts p JOIN users u ON u.id=p.author_id LEFT JOIN social_profiles profile ON profile.user_id=u.id WHERE p.channel_id=$1 ORDER BY p.created_at DESC,p.id DESC LIMIT 100",[req.params.channelId]);
+      const result=await pool.query("SELECT p.id,p.channel_id,p.author_id,COALESCE(profile.display_name,u.name) AS author_name,p.body,p.created_at,p.edited_at,(SELECT COUNT(*)::int FROM social_channel_post_comments c WHERE c.post_id=p.id AND c.deleted_at IS NULL) AS comment_count,(SELECT COALESCE(jsonb_object_agg(r.reaction,r.total),'{}'::jsonb) FROM (SELECT reaction,COUNT(*)::int AS total FROM social_channel_post_reactions WHERE post_id=p.id GROUP BY reaction) r) AS reaction_counts,(SELECT reaction FROM social_channel_post_reactions WHERE post_id=p.id AND user_id=$2) AS my_reaction FROM social_channel_posts p JOIN users u ON u.id=p.author_id LEFT JOIN social_profiles profile ON profile.user_id=u.id WHERE p.channel_id=$1 ORDER BY p.created_at DESC,p.id DESC LIMIT 100",[req.params.channelId,userId(req)]);
       return res.json({success:true,posts:result.rows});
     } catch(error){return next(error);}
   });
@@ -1348,6 +1364,55 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       if(!member.rows.length)return fail(res,403,"Join the channel before posting.");
       const result=await pool.query("INSERT INTO social_channel_posts(channel_id,author_id,body) VALUES($1,$2,$3) RETURNING id,channel_id,author_id,body,created_at",[req.params.channelId,userId(req),body]);
       return res.status(201).json({success:true,post:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/channels/:channelId/posts/:postId/comments", async (req,res,next) => {
+    if(!validId(req.params.channelId)||!validId(req.params.postId))return fail(res,400,"Invalid channel or post ID.");
+    try {
+      const access=await pool.query("SELECT 1 FROM social_channels c WHERE c.id=$1 AND (c.visibility='public' OR EXISTS(SELECT 1 FROM social_channel_members m WHERE m.channel_id=c.id AND m.user_id=$2))",[req.params.channelId,userId(req)]);
+      if(!access.rows.length)return fail(res,404,"Channel not found.");
+      const result=await pool.query("SELECT c.id,c.author_id,COALESCE(p.display_name,u.name) AS author_name,c.body,c.created_at FROM social_channel_post_comments c JOIN users u ON u.id=c.author_id LEFT JOIN social_profiles p ON p.user_id=u.id WHERE c.post_id=$1 AND c.deleted_at IS NULL ORDER BY c.created_at ASC LIMIT 200",[req.params.postId]);
+      return res.json({success:true,comments:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/channels/:channelId/posts/:postId/comments", async (req,res,next) => {
+    if(!validId(req.params.channelId)||!validId(req.params.postId))return fail(res,400,"Invalid channel or post ID.");
+    const body=String(req.body?.body||"").trim().slice(0,2000);
+    if(!body)return fail(res,400,"Comment cannot be empty.");
+    try {
+      const member=await pool.query("SELECT 1 FROM social_channel_members WHERE channel_id=$1 AND user_id=$2",[req.params.channelId,userId(req)]);
+      if(!member.rows.length)return fail(res,403,"Join the channel before commenting.");
+      const result=await pool.query("INSERT INTO social_channel_post_comments(post_id,author_id,body) SELECT p.id,$3,$4 FROM social_channel_posts p WHERE p.id=$1 AND p.channel_id=$2 RETURNING id,post_id,author_id,body,created_at",[req.params.postId,req.params.channelId,userId(req),body]);
+      if(!result.rows.length)return fail(res,404,"Channel post not found.");
+      return res.status(201).json({success:true,comment:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.delete("/channels/:channelId/posts/:postId/comments/:commentId", async (req,res,next) => {
+    if(!validId(req.params.channelId)||!validId(req.params.postId)||!validId(req.params.commentId))return fail(res,400,"Invalid channel, post or comment ID.");
+    try {
+      const result=await pool.query("UPDATE social_channel_post_comments c SET deleted_at=NOW() WHERE c.id=$1 AND c.post_id=$2 AND c.deleted_at IS NULL AND (c.author_id=$3 OR EXISTS(SELECT 1 FROM social_channel_members m WHERE m.channel_id=$4 AND m.user_id=$3 AND m.role IN ('owner','moderator'))) RETURNING c.id",[req.params.commentId,req.params.postId,userId(req),req.params.channelId]);
+      if(!result.rows.length)return fail(res,404,"Comment not found or you do not have permission to remove it.");
+      return res.json({success:true,deletedId:Number(result.rows[0].id)});
+    } catch(error){return next(error);}
+  });
+
+  router.put("/channels/:channelId/posts/:postId/reaction", async (req,res,next) => {
+    if(!validId(req.params.channelId)||!validId(req.params.postId))return fail(res,400,"Invalid channel or post ID.");
+    const reaction=req.body?.reaction==null?null:String(req.body.reaction);
+    if(reaction!==null&&!["like","love","laugh","wow","sad","angry"].includes(reaction))return fail(res,400,"Unsupported reaction.");
+    try {
+      const member=await pool.query("SELECT 1 FROM social_channel_members WHERE channel_id=$1 AND user_id=$2",[req.params.channelId,userId(req)]);
+      if(!member.rows.length)return fail(res,403,"Join the channel before reacting.");
+      if(reaction===null){
+        await pool.query("DELETE FROM social_channel_post_reactions r USING social_channel_posts p WHERE r.post_id=p.id AND p.id=$1 AND p.channel_id=$2 AND r.user_id=$3",[req.params.postId,req.params.channelId,userId(req)]);
+      }else{
+        const result=await pool.query("INSERT INTO social_channel_post_reactions(post_id,user_id,reaction) SELECT p.id,$3,$4 FROM social_channel_posts p WHERE p.id=$1 AND p.channel_id=$2 ON CONFLICT(post_id,user_id) DO UPDATE SET reaction=EXCLUDED.reaction,created_at=NOW() RETURNING reaction",[req.params.postId,req.params.channelId,userId(req),reaction]);
+        if(!result.rows.length)return fail(res,404,"Channel post not found.");
+      }
+      return res.json({success:true,reaction});
     } catch(error){return next(error);}
   });
 
