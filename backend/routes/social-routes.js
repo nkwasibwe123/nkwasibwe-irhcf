@@ -272,6 +272,41 @@ function ensureSocialSchema(pool) {
     CREATE INDEX IF NOT EXISTS idx_social_channel_comments_post ON social_channel_post_comments(post_id,created_at ASC);
 
 
+    CREATE TABLE IF NOT EXISTS social_companies (
+      id BIGSERIAL PRIMARY KEY,
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL CHECK(length(name) BETWEEN 2 AND 120),
+      description TEXT NOT NULL DEFAULT '' CHECK(length(description)<=3000),
+      website TEXT NOT NULL DEFAULT '' CHECK(length(website)<=500),
+      location TEXT NOT NULL DEFAULT '' CHECK(length(location)<=200),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_companies_owner ON social_companies(owner_id,created_at DESC);
+    CREATE TABLE IF NOT EXISTS social_jobs (
+      id BIGSERIAL PRIMARY KEY,
+      company_id BIGINT NOT NULL REFERENCES social_companies(id) ON DELETE CASCADE,
+      created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL CHECK(length(title) BETWEEN 3 AND 160),
+      description TEXT NOT NULL CHECK(length(description) BETWEEN 20 AND 10000),
+      location TEXT NOT NULL DEFAULT '' CHECK(length(location)<=200),
+      employment_type TEXT NOT NULL DEFAULT 'full-time' CHECK(employment_type IN ('full-time','part-time','contract','internship','temporary')),
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_jobs_discovery ON social_jobs(status,created_at DESC,id DESC);
+    CREATE TABLE IF NOT EXISTS social_job_applications (
+      id BIGSERIAL PRIMARY KEY,
+      job_id BIGINT NOT NULL REFERENCES social_jobs(id) ON DELETE CASCADE,
+      applicant_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      cover_note TEXT NOT NULL DEFAULT '' CHECK(length(cover_note)<=3000),
+      status TEXT NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted','reviewing','shortlisted','rejected','accepted')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(job_id,applicant_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_job_applications_job ON social_job_applications(job_id,created_at DESC);
     CREATE TABLE IF NOT EXISTS social_video_playlists (
       id BIGSERIAL PRIMARY KEY,
       owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2352,6 +2387,78 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const result=await pool.query("DELETE FROM social_channel_posts p WHERE p.id=$1 AND p.channel_id=$2 AND (p.author_id=$3 OR EXISTS(SELECT 1 FROM social_channel_members m WHERE m.channel_id=p.channel_id AND m.user_id=$3 AND m.role IN ('owner','moderator'))) RETURNING p.id",[req.params.postId,req.params.channelId,userId(req)]);
       if(!result.rows.length)return fail(res,404,"Post not found or you do not have permission to delete it.");
       return res.json({success:true,deletedId:Number(result.rows[0].id)});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/companies", async (req,res,next) => {
+    try {
+      const result=await pool.query("SELECT c.id,c.owner_id,c.name,c.description,c.website,c.location,c.created_at,(SELECT COUNT(*)::int FROM social_jobs j WHERE j.company_id=c.id AND j.status='open') AS open_jobs FROM social_companies c ORDER BY c.created_at DESC LIMIT 100");
+      return res.json({success:true,companies:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/companies", async (req,res,next) => {
+    const name=String(req.body?.name||"").trim().slice(0,120);
+    const description=String(req.body?.description||"").trim().slice(0,3000);
+    const website=String(req.body?.website||"").trim().slice(0,500);
+    const location=String(req.body?.location||"").trim().slice(0,200);
+    if(name.length<2)return fail(res,400,"Company name must contain at least two characters.");
+    if(website&&!/^https?:[/][/]/i.test(website))return fail(res,400,"Company website must start with http:// or https://.");
+    try {
+      const result=await pool.query("INSERT INTO social_companies(owner_id,name,description,website,location) VALUES($1,$2,$3,$4,$5) RETURNING id,owner_id,name,description,website,location,created_at",[userId(req),name,description,website,location]);
+      return res.status(201).json({success:true,company:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/companies/:companyId/jobs", async (req,res,next) => {
+    if(!validId(req.params.companyId))return fail(res,400,"Invalid company ID.");
+    try {
+      const result=await pool.query("SELECT j.id,j.company_id,j.title,j.description,j.location,j.employment_type,j.status,j.created_at,c.name AS company_name FROM social_jobs j JOIN social_companies c ON c.id=j.company_id WHERE j.company_id=$1 AND (j.status='open' OR c.owner_id=$2) ORDER BY j.created_at DESC LIMIT 100",[req.params.companyId,userId(req)]);
+      return res.json({success:true,jobs:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/jobs", async (req,res,next) => {
+    const q=String(req.query.q||"").trim().slice(0,120);
+    const location=String(req.query.location||"").trim().slice(0,120);
+    try {
+      const result=await pool.query("SELECT j.id,j.company_id,j.title,j.description,j.location,j.employment_type,j.created_at,c.name AS company_name FROM social_jobs j JOIN social_companies c ON c.id=j.company_id WHERE j.status='open' AND ($1='' OR j.title ILIKE '%'||$1||'%' OR j.description ILIKE '%'||$1||'%' OR c.name ILIKE '%'||$1||'%') AND ($2='' OR j.location ILIKE '%'||$2||'%') ORDER BY j.created_at DESC,j.id DESC LIMIT 100",[q,location]);
+      return res.json({success:true,jobs:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/companies/:companyId/jobs", async (req,res,next) => {
+    if(!validId(req.params.companyId))return fail(res,400,"Invalid company ID.");
+    const title=String(req.body?.title||"").trim().slice(0,160);
+    const description=String(req.body?.description||"").trim().slice(0,10000);
+    const location=String(req.body?.location||"").trim().slice(0,200);
+    const employmentType=String(req.body?.employmentType||"full-time");
+    if(title.length<3||description.length<20)return fail(res,400,"A job title and description of at least 20 characters are required.");
+    if(!["full-time","part-time","contract","internship","temporary"].includes(employmentType))return fail(res,400,"Unsupported employment type.");
+    try {
+      const result=await pool.query("INSERT INTO social_jobs(company_id,created_by,title,description,location,employment_type) SELECT c.id,$2,$3,$4,$5,$6 FROM social_companies c WHERE c.id=$1 AND c.owner_id=$2 RETURNING id,company_id,title,description,location,employment_type,status,created_at",[req.params.companyId,userId(req),title,description,location,employmentType]);
+      if(!result.rows.length)return fail(res,404,"Company not found or you do not own it.");
+      return res.status(201).json({success:true,job:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/jobs/:jobId/applications", async (req,res,next) => {
+    if(!validId(req.params.jobId))return fail(res,400,"Invalid job ID.");
+    const coverNote=String(req.body?.coverNote||"").trim().slice(0,3000);
+    try {
+      const result=await pool.query("INSERT INTO social_job_applications(job_id,applicant_id,cover_note) SELECT j.id,$2,$3 FROM social_jobs j WHERE j.id=$1 AND j.status='open' AND j.created_by<>$2 ON CONFLICT(job_id,applicant_id) DO NOTHING RETURNING id,job_id,applicant_id,status,created_at",[req.params.jobId,userId(req),coverNote]);
+      if(!result.rows.length)return fail(res,409,"Job is unavailable, owned by you, or you have already applied.");
+      return res.status(201).json({success:true,application:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/jobs/:jobId/applications", async (req,res,next) => {
+    if(!validId(req.params.jobId))return fail(res,400,"Invalid job ID.");
+    try {
+      const result=await pool.query("SELECT a.id,a.job_id,a.applicant_id,a.cover_note,a.status,a.created_at FROM social_job_applications a JOIN social_jobs j ON j.id=a.job_id WHERE a.job_id=$1 AND j.created_by=$2 ORDER BY a.created_at DESC LIMIT 200",[req.params.jobId,userId(req)]);
+      const ownsJob=await pool.query("SELECT 1 FROM social_jobs WHERE id=$1 AND created_by=$2",[req.params.jobId,userId(req)]);
+      if(!ownsJob.rows.length)return fail(res,404,"Job not found or you do not own it.");
+      return res.json({success:true,applications:result.rows});
     } catch(error){return next(error);}
   });
 

@@ -1780,3 +1780,34 @@ test("video playlist removal is restricted to its owner",async()=>{
     assert.equal(r.status,200);assert.match(sqls[0],/pl\.owner_id=\$3/);assert.deepEqual(paramsByQuery[0],["5","17",7]);
   });
 });
+
+test("company creation validates fields and inserts an owner-bound company",async()=>{
+  let params=[];
+  const pool={query:async(_q,p)=>{params=p;return {rows:[{id:"3",owner_id:7,name:"IRHCF Labs"}]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/companies",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"x"})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/companies",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"IRHCF Labs",website:"https://example.org",location:"Rwanda"})});
+    assert.equal(r.status,201);assert.deepEqual(params,[7,"IRHCF Labs","","https://example.org","Rwanda"]);
+  });
+});
+
+test("job discovery returns only open jobs with parameterized search",async()=>{
+  let sql="",params=[];
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/jobs?q=developer&location=Kigali");
+    assert.equal(r.status,200);assert.match(sql,/j\.status='open'/);assert.match(sql,/ILIKE/);assert.deepEqual(params,["developer","Kigali"]);
+  });
+});
+
+test("only company owners can publish jobs and job applications are unique per user",async()=>{
+  let sql="",params=[];
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"8",company_id:"3",title:"Engineer"}]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/companies/3/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:"Engineer",description:"Build and maintain reliable software systems.",employmentType:"full-time"})});
+    assert.equal(r.status,201);assert.match(sql,/c\.owner_id=\$2/);assert.deepEqual(params,["3",7,"Engineer","Build and maintain reliable software systems.","","full-time"]);
+    r=await fetch(base+"/api/social/jobs/8/applications",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({coverNote:"I am interested."})});
+    assert.equal(r.status,201);assert.match(sql,/ON CONFLICT\(job_id,applicant_id\) DO NOTHING/);assert.deepEqual(params,["8",7,"I am interested."]);
+  });
+});
