@@ -5,6 +5,18 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
+test("Chat with Friends sends delayed uploads to the conversation selected when submission began", () => {
+  const root = path.join(__dirname, "..", "..");
+  const source = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(source, /const conversationId=String\(activeConversation\|\|""\);/);
+  assert.match(source, /encodeURIComponent\(conversationId\)\+"\/messages"/,
+    "The message POST must use the captured conversation ID, not mutable activeConversation.");
+  assert.match(source, /async function setTyping\(isTyping,conversationId=activeConversation\)/,
+    "Typing cleanup must target the conversation whose message was submitted.");
+  assert.match(source, /if\(String\(activeConversation\|\|""\)===conversationId\)/,
+    "A delayed send must not clear a draft typed in a different conversation.");
+});
+
 test("frontend source has no standalone async tokens before section comments", () => {
   const appPath = path.join(__dirname, "..", "..", "app.js");
   const source = fs.readFileSync(appPath, "utf8");
