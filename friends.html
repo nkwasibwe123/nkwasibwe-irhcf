@@ -1058,7 +1058,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         actions.append(like,commentsToggle,shareVideo);
         card.append(actions,commentsPanel);shortVideosList.append(card);
       });
-      if(watchVideoSort?.value==="popular")watchVideoSort.dispatchEvent(new Event("change"));
+      watchVideoSort?.dispatchEvent(new Event("change"));
       applyWatchFilters();
       const sharedVideoId=new URLSearchParams(window.location.search).get("watchVideo");
       if(sharedVideoId){const sharedCard=document.getElementById("watch-video-"+sharedVideoId);if(sharedCard){sharedCard.setAttribute("tabindex","-1");sharedCard.scrollIntoView({behavior:"smooth",block:"center"});sharedCard.focus({preventScroll:true});}}
