@@ -109,6 +109,31 @@ function ensureSocialSchema(pool) {
       FROM social_conversations conv
       WHERE conv.id=m.conversation_id AND conv.is_group=TRUE
         AND conv.created_by=m.user_id AND m.role='member';
+    CREATE TABLE IF NOT EXISTS social_privacy_settings (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      profile_visibility TEXT NOT NULL DEFAULT 'public' CHECK(profile_visibility IN ('public','friends','private')),
+      online_status_visibility TEXT NOT NULL DEFAULT 'friends' CHECK(online_status_visibility IN ('everyone','friends','nobody')),
+      read_receipts_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      story_default_audience TEXT NOT NULL DEFAULT 'friends' CHECK(story_default_audience IN ('public','friends','private')),
+      allow_friend_requests TEXT NOT NULL DEFAULT 'everyone' CHECK(allow_friend_requests IN ('everyone','friends_of_friends','nobody')),
+      searchable BOOLEAN NOT NULL DEFAULT TRUE,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS social_reports (
+      id BIGSERIAL PRIMARY KEY,
+      reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      target_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      post_id BIGINT REFERENCES social_posts(id) ON DELETE CASCADE,
+      message_id BIGINT REFERENCES social_messages(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL CHECK(reason IN ('spam','harassment','hate','violence','nudity','scam','impersonation','privacy','other')),
+      details TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','reviewing','actioned','dismissed')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK(num_nonnulls(target_user_id,post_id,message_id)=1),
+      CHECK(length(details)<=2000)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_reports_review ON social_reports(status,created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_social_reports_reporter ON social_reports(reporter_id,created_at DESC);
     CREATE TABLE IF NOT EXISTS social_presence (
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -1093,6 +1118,70 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       publishConversationEvent(req.params.conversationId,"message.reaction_updated",{messageId:req.params.messageId,userId:userId(req),reaction:reaction==="none"?null:reaction});
       return res.json({success:true,reaction:reaction==="none"?null:reaction});
     } catch(error){return next(error);}
+  });
+
+  const privacyDefaults = {profile_visibility:"public",online_status_visibility:"friends",read_receipts_enabled:true,story_default_audience:"friends",allow_friend_requests:"everyone",searchable:true};
+  router.get("/settings/privacy",async(req,res,next)=>{
+    try{
+      const q=await pool.query("SELECT profile_visibility,online_status_visibility,read_receipts_enabled,story_default_audience,allow_friend_requests,searchable FROM social_privacy_settings WHERE user_id=$1",[userId(req)]);
+      return res.json({success:true,privacy:{...privacyDefaults,...(q.rows[0]||{})}});
+    }catch(error){return next(error);}
+  });
+  router.put("/settings/privacy",async(req,res,next)=>{
+    const body=req.body||{},allowed={
+      profile_visibility:["public","friends","private"],
+      online_status_visibility:["everyone","friends","nobody"],
+      story_default_audience:["public","friends","private"],
+      allow_friend_requests:["everyone","friends_of_friends","nobody"]
+    };
+    const update={};
+    for(const [key,values] of Object.entries(allowed)){
+      if(body[key]!==undefined){if(!values.includes(body[key]))return fail(res,400,"Invalid "+key+".");update[key]=body[key];}
+    }
+    for(const key of ["read_receipts_enabled","searchable"]){
+      if(body[key]!==undefined){if(typeof body[key]!=="boolean")return fail(res,400,"Invalid "+key+".");update[key]=body[key];}
+    }
+    if(!Object.keys(update).length)return fail(res,400,"Provide at least one supported privacy setting.");
+    const keys=Object.keys(update),values=keys.map(key=>update[key]);
+    const columns=keys.map((key,index)=>key+"=$"+(index+2)).join(",");
+    try{
+      const q=await pool.query(
+        "INSERT INTO social_privacy_settings(user_id,"+keys.join(",")+") VALUES($1,"+values.map((_,i)=>"$"+(i+2)).join(",")+") ON CONFLICT(user_id) DO UPDATE SET "+columns+",updated_at=NOW() RETURNING profile_visibility,online_status_visibility,read_receipts_enabled,story_default_audience,allow_friend_requests,searchable",
+        [userId(req),...values]
+      );
+      return res.json({success:true,privacy:{...privacyDefaults,...q.rows[0]}});
+    }catch(error){return next(error);}
+  });
+  router.get("/blocks",async(req,res,next)=>{
+    try{
+      const q=await pool.query("SELECT b.blocked_id AS id,COALESCE(p.display_name,u.name) AS display_name,b.created_at FROM social_blocks b JOIN users u ON u.id=b.blocked_id LEFT JOIN social_profiles p ON p.user_id=u.id WHERE b.blocker_id=$1 ORDER BY b.created_at DESC",[userId(req)]);
+      return res.json({success:true,blocks:q.rows});
+    }catch(error){return next(error);}
+  });
+  router.delete("/blocks/:targetId",async(req,res,next)=>{
+    if(!validId(req.params.targetId)||Number(req.params.targetId)===userId(req))return fail(res,400,"A valid target ID is required.");
+    try{
+      const q=await pool.query("DELETE FROM social_blocks WHERE blocker_id=$1 AND blocked_id=$2 RETURNING blocked_id",[userId(req),req.params.targetId]);
+      if(!q.rows.length)return fail(res,404,"Blocked user not found.");
+      return res.json({success:true,unblockedId:Number(q.rows[0].blocked_id)});
+    }catch(error){return next(error);}
+  });
+  router.post("/reports",async(req,res,next)=>{
+    const body=req.body||{},type=String(body.resourceType||""),id=body.resourceId,reason=String(body.reason||""),details=String(body.details||"").trim();
+    if(!["user","post","message"].includes(type)||!validId(id))return fail(res,400,"A valid report target is required.");
+    if(!["spam","harassment","hate","violence","nudity","scam","impersonation","privacy","other"].includes(reason))return fail(res,400,"Unsupported report reason.");
+    if(details.length>2000)return fail(res,400,"Report details are too long.");
+    if(type==="user"&&Number(id)===userId(req))return fail(res,400,"You cannot report yourself.");
+    try{
+      let target;
+      if(type==="user")target=await pool.query("SELECT id FROM users WHERE id=$1 AND id<>$2",[id,userId(req)]);
+      else if(type==="post")target=await pool.query("SELECT id,author_id FROM social_posts WHERE id=$1",[id]);
+      else target=await pool.query("SELECT msg.id,msg.sender_id FROM social_messages msg JOIN social_conversation_members m ON m.conversation_id=msg.conversation_id WHERE msg.id=$1 AND m.user_id=$2 AND (msg.expires_at IS NULL OR msg.expires_at>NOW())",[id,userId(req)]);
+      if(!target.rows.length)return fail(res,404,"Report target not found.");
+      const column=type==="user"?"target_user_id":type==="post"?"post_id":"message_id";
+      const q=await pool.query("INSERT INTO social_reports(reporter_id,"+column+",reason,details) VALUES($1,$2,$3,$4) RETURNING id,reason,status,created_at",[userId(req),id,reason,details]);
+      return res.status(201).json({success:true,report:q.rows[0]});
+    }catch(error){return next(error);}
   });
 
   router.post("/presence/heartbeat", async (req,res,next) => {
