@@ -1394,7 +1394,7 @@ test("event RSVP only accepts supported responses and verifies event visibility"
   const calls=[];
   const pool={query:async(sql,params)=>{
     calls.push({sql,params});
-    if(/SELECT e\.id FROM social_events/.test(sql))return {rows:[{id:"41"}]};
+    if(/SELECT e\.id(?:,e\.creator_id)? FROM social_events/.test(sql))return {rows:[{id:"41",creator_id:9}]};
     return {rows:[]};
   }};
   await withServer(appFor(pool),async base=>{
@@ -1408,6 +1408,25 @@ test("event RSVP only accepts supported responses and verifies event visibility"
   });
 });
 
+
+test("event RSVP changes notify the event creator without duplicate notifications",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/SELECT e\.id,e\.creator_id FROM social_events/.test(sql))return {rows:[{id:"41",creator_id:9}]};
+    if(/INSERT INTO social_event_rsvps/.test(sql))return {rows:[{response:"going"}],rowCount:1};
+    if(/INSERT INTO social_notifications/.test(sql))return {rows:[],rowCount:1};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/community-events/41/rsvp",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({response:"going"})});
+    assert.equal(r.status,200);
+    const notification=calls.find(x=>/INSERT INTO social_notifications/.test(x.sql));
+    assert.ok(notification);
+    assert.deepEqual(notification.params.slice(0,3),[9,7,"event_rsvp"]);
+    assert.equal(notification.params[6],"41");
+  });
+});
 
 test("notification inbox is scoped to the authenticated user and returns unread count",async()=>{
   const calls=[];

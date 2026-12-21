@@ -734,7 +734,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     if(!["going","interested","not_going"].includes(response))return fail(res,400,"Choose going, interested, or not_going.");
     try{
       const visible=await pool.query(
-        `SELECT e.id FROM social_events e WHERE e.id=$1 AND
+        `SELECT e.id,e.creator_id FROM social_events e WHERE e.id=$1 AND
          (e.visibility='public' OR e.creator_id=$2 OR (e.visibility='friends' AND EXISTS(
            SELECT 1 FROM social_follows f WHERE f.follower_id=$2 AND f.followed_id=e.creator_id)))
          AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE
@@ -742,10 +742,11 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         [req.params.eventId,userId(req)]
       );
       if(!visible.rows.length)return fail(res,404,"Event not found.");
-      await pool.query(
-        "INSERT INTO social_event_rsvps(event_id,user_id,response) VALUES($1,$2,$3) ON CONFLICT(event_id,user_id) DO UPDATE SET response=EXCLUDED.response,updated_at=NOW()",
+      const saved=await pool.query(
+        "INSERT INTO social_event_rsvps(event_id,user_id,response) VALUES($1,$2,$3) ON CONFLICT(event_id,user_id) DO UPDATE SET response=EXCLUDED.response,updated_at=NOW() WHERE social_event_rsvps.response IS DISTINCT FROM EXCLUDED.response RETURNING response",
         [req.params.eventId,userId(req),response]
       );
+      if(saved.rows.length)await createNotification(visible.rows[0].creator_id,userId(req),"event_rsvp","Event RSVP update",response==="going"?"Someone is going to your event.":response==="interested"?"Someone is interested in your event.":"Someone changed their RSVP.", "event",req.params.eventId);
       return res.json({success:true,eventId:req.params.eventId,response});
     }catch(error){return next(error);}
   });
