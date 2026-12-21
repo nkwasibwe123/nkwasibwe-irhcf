@@ -1884,6 +1884,10 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
            SELECT 1 FROM social_messages msg
            JOIN social_conversation_members member ON member.conversation_id=msg.conversation_id
            WHERE member.user_id=$2 AND (msg.expires_at IS NULL OR msg.expires_at>NOW())
+             AND NOT EXISTS(
+               SELECT 1 FROM social_message_hidden_for hidden
+               WHERE hidden.message_id=msg.id AND hidden.user_id=$2
+             )
              AND msg.media @> jsonb_build_array(jsonb_build_object('mediaId',a.id::text))
          )`,
         [req.params.mediaId,userId(req)]
