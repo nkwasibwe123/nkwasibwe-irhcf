@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="market.css?v=14">
   <script defer src="market.js?v=17"></script>
   <link rel="stylesheet" href="market-chat.css?v=1">
-  <script defer src="market-chat.js?v=7"></script>
+  <script defer src="market-chat.js?v=8"></script>
 </head>
 <body>
   <header class="market-header">
@@ -45,7 +45,7 @@
           <button id="loadOlderMessages" class="market-chat-load-older" type="button" hidden>Load older messages</button>
           <div id="chatMessages" class="market-chat-messages" aria-live="polite"><p class="muted">Your messages will appear here.</p></div>
           <div id="chatReplyPreview" class="chat-reply-preview" hidden></div>
-          <form id="chatSendForm" class="market-chat-compose"><input id="chatAttachmentInput" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,audio/mpeg,audio/ogg" hidden><button id="chatAttachmentButton" type="button" disabled aria-label="Attach a file">Attach</button><textarea id="chatMessageInput" maxlength="4000" rows="2" placeholder="Write a message…" required disabled></textarea><button id="chatSendButton" class="primary-button" type="submit" disabled>Send</button></form>
+          <form id="chatSendForm" class="market-chat-compose"><input id="chatAttachmentInput" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,audio/mpeg,audio/ogg,audio/webm" hidden><button id="chatAttachmentButton" type="button" disabled aria-label="Attach a file">Attach</button><button id="chatVoiceNoteButton" type="button" disabled aria-label="Record a voice note">Record voice</button><textarea id="chatMessageInput" maxlength="4000" rows="2" placeholder="Write a message…" required disabled></textarea><button id="chatSendButton" class="primary-button" type="submit" disabled>Send</button></form>
           <p id="chatStatus" class="muted" role="status"></p>
         </section>
       </div>
