@@ -175,6 +175,14 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 </form>
 <div class="chat-layout" style="margin-top:16px"><div><h3>Conversations</h3><div id="conversationList" class="conversation-list"><p class="feed-empty">Sign in to load conversations.</p></div></div>
 <div><h3 id="activeConversationTitle">Choose a conversation</h3>
+<div class="message-extra-tools">
+  <input id="messageSearchQuery" maxlength="120" placeholder="Search messages…" aria-label="Search messages">
+  <button id="searchMessages" type="button" class="feed-action">Search</button>
+  <button id="showPinnedMessages" type="button" class="feed-action">Pinned</button>
+  <button id="toggleConversationMute" type="button" class="feed-action">Mute 24h</button>
+</div>
+<div id="messageSearchResults" class="feed-panel" hidden aria-live="polite"></div>
+<div id="pinnedMessagesPanel" class="feed-panel" hidden><strong>Pinned messages</strong><div id="pinnedMessagesList"></div></div>
 <div class="post-actions" id="callControls">
   <button id="audioCallButton" type="button" class="feed-action" disabled>Audio call</button>
   <button id="videoCallButton" type="button" class="feed-action" disabled>Video call</button>
