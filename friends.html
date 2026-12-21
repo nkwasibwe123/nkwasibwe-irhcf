@@ -1441,6 +1441,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     await stopCallMedia();activeCallPanel.hidden=true;callNetworkStatus.textContent="";
     if(!remoteEnded&&old){try{await request("/api/social/calls/"+encodeURIComponent(old.id)+"/end",{method:"POST"});}catch(e){}}
     callStatus.textContent=remoteEnded?"Call ended.":"";
+    if(!document.getElementById("callHistoryPanel").hidden)await loadCallHistory(false);
     audioCallButton.disabled=!activeConversation||activeConversationIsGroup;
     videoCallButton.disabled=!activeConversation||activeConversationIsGroup;
   }
