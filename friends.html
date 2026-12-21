@@ -41,7 +41,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 .channel-posts{display:grid;gap:10px;max-height:480px;overflow:auto;margin:12px 0}
 .channel-posts .story-card{border:1px solid var(--line);border-radius:10px;padding:12px;overflow-wrap:anywhere}
 @media(max-width:700px){.channels-layout{grid-template-columns:1fr}.channel-posts{max-height:360px}}
-.message-extra-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.message-extra-tools input{flex:1 1 180px;min-width:0;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font:inherit}.message-extra-tools .feed-action{background:#fff}.feed-panel{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#fff}.channel-comments{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;display:grid;gap:8px}.comment-row{padding:8px;border-radius:8px;background:#f7f8fa}.comment-row p{margin:4px 0}.comment-form{display:flex;gap:8px;align-items:flex-end;margin-top:8px}.comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}.channel-comments[hidden]{display:none}.channel-members{border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}.channel-member-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}.channel-member-row:last-child{border-bottom:0}.channel-member-actions{display:flex;gap:6px;flex-wrap:wrap}.channel-member-actions button{font-size:12px;padding:6px 8px}</style>
+.message-extra-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.message-extra-tools input{flex:1 1 180px;min-width:0;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font:inherit}.message-extra-tools .feed-action{background:#fff}.feed-panel{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#fff}.channel-comments{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;display:grid;gap:8px}.comment-row{padding:8px;border-radius:8px;background:#f7f8fa}.comment-row p{margin:4px 0}.comment-form{display:flex;gap:8px;align-items:flex-end;margin-top:8px}.comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}.channel-comments[hidden]{display:none}.channel-members{border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}.channel-member-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}.channel-member-row:last-child{border-bottom:0}.channel-member-actions{display:flex;gap:6px;flex-wrap:wrap}.channel-member-actions button{font-size:12px;padding:6px 8px}.channel-discovery>label{display:block;font-size:13px;font-weight:650;margin:0 0 6px}.channel-discovery>input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font:inherit;margin-bottom:10px}</style>
 </head>
 <body>
 <header class="top"><div class="brand"><div class="mark">N</div><span>Nkwasibwe IRHCF</span></div><a href="index.html">← Back to IRHCF</a></header>
@@ -94,7 +94,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     <div id="channelStatus" class="feed-status" aria-live="polite"></div>
   </form>
   <div class="channels-layout">
-    <div id="socialChannelsList" class="conversation-list"><p class="feed-empty">Loading channels…</p></div>
+    <div class="channel-discovery"><label for="channelSearchInput">Find a community</label><input id="channelSearchInput" type="search" maxlength="80" placeholder="Search channel name or description"><div id="socialChannelsList" class="conversation-list"><p class="feed-empty">Loading channels…</p></div></div>
     <section id="channelDetail" class="channel-detail" hidden>
       <h4 id="activeChannelName">Choose a channel</h4><p id="activeChannelDescription" class="feed-subtitle"></p>
       <div class="post-actions"><button id="showChannelMembers" type="button" class="feed-action">Members</button><button id="inviteChannelMember" type="button" class="feed-action" hidden>Invite member</button><button id="transferChannelOwner" type="button" class="feed-action" hidden>Transfer ownership</button></div><section id="channelMembersPanel" class="channel-members" hidden aria-label="Channel members"><h5>Community members</h5><div id="channelMembersList"></div></section>
@@ -441,7 +441,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   let activeChannel=null;
   async function loadChannels(){
     try{
-      const data=await request("/api/social/channels");channelsList.replaceChildren();
+      const data=await request("/api/social/channels?q="+encodeURIComponent(document.getElementById("channelSearchInput").value.trim()));channelsList.replaceChildren();
       if(!data.channels?.length){channelsList.append(node("p","feed-empty","No channels yet. Create one to start a community."));return;}
       data.channels.forEach(channel=>{
         const row=node("div","conversation-option");
@@ -518,6 +518,11 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     document.getElementById("transferChannelOwner").hidden=channel.my_role!=="owner";
     await loadChannelPosts();
   }
+  let channelSearchTimer=null;
+  document.getElementById("channelSearchInput").addEventListener("input",()=>{
+    if(channelSearchTimer)clearTimeout(channelSearchTimer);
+    channelSearchTimer=setTimeout(loadChannels,250);
+  });
   document.getElementById("createChannelForm").addEventListener("submit",async event=>{
     event.preventDefault();const name=document.getElementById("newChannelName").value.trim();
     if(name.length<2){channelStatus.textContent="Channel name must contain at least two characters.";return;}
