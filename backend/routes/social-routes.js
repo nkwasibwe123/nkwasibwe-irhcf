@@ -81,6 +81,29 @@ function ensureSocialSchema(pool) {
       PRIMARY KEY(post_id,user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_social_poll_votes_post ON social_poll_votes(post_id,option_index);
+    CREATE TABLE IF NOT EXISTS social_events (
+      id BIGSERIAL PRIMARY KEY,
+      creator_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 160),
+      description TEXT NOT NULL DEFAULT '' CHECK(length(description)<=5000),
+      location TEXT NOT NULL DEFAULT '' CHECK(length(location)<=200),
+      starts_at TIMESTAMPTZ NOT NULL,
+      ends_at TIMESTAMPTZ NOT NULL,
+      visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','friends','private')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK(ends_at>starts_at)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_events_calendar ON social_events(starts_at,id);
+    CREATE INDEX IF NOT EXISTS idx_social_events_creator ON social_events(creator_id,starts_at DESC);
+    CREATE TABLE IF NOT EXISTS social_event_rsvps (
+      event_id BIGINT NOT NULL REFERENCES social_events(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      response TEXT NOT NULL CHECK(response IN ('going','interested','not_going')),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(event_id,user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_event_rsvps_event ON social_event_rsvps(event_id,response);
     CREATE TABLE IF NOT EXISTS social_blocks (
       blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -588,6 +611,74 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         [req.params.postId,userId(req),optionIndex]
       );
       return res.json({success:true,voted:optionIndex});
+    }catch(error){return next(error);}
+  });
+
+  router.get("/events", async (req,res,next) => {
+    const limit=Math.min(50,Math.max(1,Number.parseInt(req.query.limit,10)||20));
+    const before=req.query.before;
+    try{
+      const result=await pool.query(
+        `SELECT e.id,e.creator_id,e.title,e.description,e.location,e.starts_at,e.ends_at,e.visibility,e.created_at,
+          COALESCE(r.going_count,0)::int AS going_count,
+          COALESCE(r.interested_count,0)::int AS interested_count,
+          mine.response AS my_response
+         FROM social_events e
+         LEFT JOIN LATERAL (SELECT COUNT(*) FILTER(WHERE response='going') AS going_count,
+           COUNT(*) FILTER(WHERE response='interested') AS interested_count
+           FROM social_event_rsvps WHERE event_id=e.id) r ON TRUE
+         LEFT JOIN social_event_rsvps mine ON mine.event_id=e.id AND mine.user_id=$1
+         WHERE (e.visibility='public' OR e.creator_id=$1 OR
+           (e.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=e.creator_id)))
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE
+             (b.blocker_id=$1 AND b.blocked_id=e.creator_id) OR (b.blocker_id=e.creator_id AND b.blocked_id=$1))
+           AND ($2::timestamptz IS NULL OR e.starts_at<$2::timestamptz)
+         ORDER BY e.starts_at ASC,e.id ASC LIMIT $3`,
+        [userId(req),before||null,limit]
+      );
+      return res.json({success:true,events:result.rows});
+    }catch(error){return next(error);}
+  });
+
+  router.post("/events", async (req,res,next) => {
+    const title=String(req.body?.title||"").trim();
+    const description=String(req.body?.description||"").trim();
+    const location=String(req.body?.location||"").trim();
+    const startsAt=String(req.body?.startsAt||"");
+    const endsAt=String(req.body?.endsAt||"");
+    const startMs=Date.parse(startsAt),endMs=Date.parse(endsAt);
+    const visibility=["public","friends","private"].includes(req.body?.visibility)?req.body.visibility:"public";
+    if(!title||title.length>160||description.length>5000||location.length>200||
+       !Number.isFinite(startMs)||!Number.isFinite(endMs)||endMs<=startMs)
+      return fail(res,400,"Provide a title, valid start/end dates (end after start), and valid description/location lengths.");
+    try{
+      const result=await pool.query(
+        "INSERT INTO social_events(creator_id,title,description,location,starts_at,ends_at,visibility) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,creator_id,title,description,location,starts_at,ends_at,visibility,created_at",
+        [userId(req),title,description,location,new Date(startMs).toISOString(),new Date(endMs).toISOString(),visibility]
+      );
+      return res.status(201).json({success:true,event:result.rows[0]});
+    }catch(error){return next(error);}
+  });
+
+  router.put("/events/:eventId/rsvp", async (req,res,next) => {
+    if(!validId(req.params.eventId))return fail(res,400,"Invalid event ID.");
+    const response=req.body?.response;
+    if(!["going","interested","not_going"].includes(response))return fail(res,400,"Choose going, interested, or not_going.");
+    try{
+      const visible=await pool.query(
+        `SELECT e.id FROM social_events e WHERE e.id=$1 AND
+         (e.visibility='public' OR e.creator_id=$2 OR (e.visibility='friends' AND EXISTS(
+           SELECT 1 FROM social_follows f WHERE f.follower_id=$2 AND f.followed_id=e.creator_id)))
+         AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE
+           (b.blocker_id=$2 AND b.blocked_id=e.creator_id) OR (b.blocker_id=e.creator_id AND b.blocked_id=$2))`,
+        [req.params.eventId,userId(req)]
+      );
+      if(!visible.rows.length)return fail(res,404,"Event not found.");
+      await pool.query(
+        "INSERT INTO social_event_rsvps(event_id,user_id,response) VALUES($1,$2,$3) ON CONFLICT(event_id,user_id) DO UPDATE SET response=EXCLUDED.response,updated_at=NOW()",
+        [req.params.eventId,userId(req),response]
+      );
+      return res.json({success:true,eventId:req.params.eventId,response});
     }catch(error){return next(error);}
   });
 
