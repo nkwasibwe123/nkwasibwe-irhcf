@@ -1159,6 +1159,7 @@ test("read receipts are visible only to conversation members and report each mem
     assert.equal(data.receipts[0].last_read_message_id,"501");
     assert.match(statements[1].sql,/msg\.created_at<=m\.last_read_at/);
     assert.match(statements[1].sql,/m\.user_id<>\$2/);
+    assert.match(statements[1].sql,/read_receipts_enabled/);
     assert.deepEqual(statements[1].params,["12",7]);
   });
 });
