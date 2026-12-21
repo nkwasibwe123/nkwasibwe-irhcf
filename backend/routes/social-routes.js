@@ -886,7 +886,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
       if(!member.rows.length) return fail(res,404,"Conversation not found.");
       const beforeId=validId(req.query.beforeId)?Number(req.query.beforeId):null;
-      await pool.query(
+      const deliveries=await pool.query(
         `INSERT INTO social_message_deliveries(message_id,user_id)
          SELECT incoming.id,$4 FROM (
            SELECT id FROM social_messages WHERE conversation_id=$1 AND sender_id<>$4
@@ -894,9 +894,15 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
              AND NOT EXISTS (SELECT 1 FROM social_message_hidden_for h WHERE h.message_id=social_messages.id AND h.user_id=$4)
            ORDER BY id DESC LIMIT $3
          ) incoming
-         ON CONFLICT(message_id,user_id) DO NOTHING`,
+         ON CONFLICT(message_id,user_id) DO NOTHING
+         RETURNING message_id`,
         [req.params.conversationId,beforeId,limit,userId(req)]
       );
+      if(deliveries.rows.length){
+        publishConversationEvent(req.params.conversationId,"message.delivered",{
+          userId:userId(req),messageIds:deliveries.rows.map(row=>String(row.message_id))
+        });
+      }
       const result=await pool.query(
         `SELECT recent.id,recent.conversation_id,recent.sender_id,recent.body,recent.created_at,recent.edited_at,recent.reply_to_message_id,recent.forwarded_from_message_id,recent.media,recent.pinned_at,recent.pinned_by,recent.expires_at,
                 (SELECT COUNT(*)::int FROM social_message_deliveries d WHERE d.message_id=recent.id) AS delivered_count,
