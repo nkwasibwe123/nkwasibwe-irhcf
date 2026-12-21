@@ -2535,8 +2535,12 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||30));
     const beforeId=validId(req.query.beforeId)?Number(req.query.beforeId):null;
     try{
-      const access=await pool.query("SELECT 1 FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id WHERE live.id=$1 AND c.visibility='public' AND live.status IN ('live','ended')
-         AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=live.host_id) OR (b.blocker_id=live.host_id AND b.blocked_id=$2))",[req.params.sessionId]);
+      const access=await pool.query(
+        `SELECT 1 FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id
+         WHERE live.id=$1 AND c.visibility='public' AND live.status IN ('live','ended')
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=live.host_id) OR (b.blocker_id=live.host_id AND b.blocked_id=$2))`,
+        [req.params.sessionId,userId(req)]
+      );
       if(!access.rows.length)return fail(res,404,"Live session not found.");
       const result=await pool.query("SELECT msg.id,msg.session_id,msg.author_id,msg.body,msg.created_at,COALESCE(profile.display_name,u.name) AS author_name FROM social_live_session_messages msg JOIN users u ON u.id=msg.author_id LEFT JOIN social_profiles profile ON profile.user_id=u.id WHERE msg.session_id=$1 AND ($2::bigint IS NULL OR msg.id<$2) ORDER BY msg.id DESC LIMIT $3",[req.params.sessionId,beforeId,limit]);
       return res.json({success:true,messages:result.rows,nextBeforeId:result.rows.length===limit?result.rows[result.rows.length-1].id:null});
