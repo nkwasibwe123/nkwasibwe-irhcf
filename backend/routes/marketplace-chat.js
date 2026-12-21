@@ -13,6 +13,7 @@ function detectAttachmentMime(buffer) {
   if (buffer.length >= 3 && buffer.subarray(0,3).toString()==="ID3") return "audio/mpeg";
   if (buffer.length >= 2 && buffer[0]===0xff && (buffer[1]&0xe0)===0xe0) return "audio/mpeg";
   if (buffer.length >= 4 && buffer.subarray(0,4).toString()==="OggS") return "audio/ogg";
+  if (buffer.length >= 4 && buffer.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3]))) return "audio/webm";
   return null;
 }
 const isUuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value));
@@ -120,7 +121,7 @@ async function ensureMarketplaceChatSchema(pool) {
       message_id BIGINT NOT NULL UNIQUE,
       uploader_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       file_name TEXT NOT NULL CHECK(length(file_name) BETWEEN 1 AND 120),
-      mime_type TEXT NOT NULL CHECK(mime_type IN ('image/png','image/jpeg','image/webp','application/pdf','audio/mpeg','audio/ogg')),
+      mime_type TEXT NOT NULL CHECK(mime_type IN ('image/png','image/jpeg','image/webp','application/pdf','audio/mpeg','audio/ogg','audio/webm')),
       size_bytes INTEGER NOT NULL CHECK(size_bytes BETWEEN 1 AND 4194304),
       sha256 CHAR(64) NOT NULL,
       content BYTEA NOT NULL,
@@ -128,6 +129,8 @@ async function ensureMarketplaceChatSchema(pool) {
       FOREIGN KEY(message_id,conversation_id) REFERENCES marketplace_messages(id,conversation_id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_marketplace_message_attachments_conversation ON marketplace_message_attachments(conversation_id,created_at DESC);
+    ALTER TABLE marketplace_message_attachments DROP CONSTRAINT IF EXISTS marketplace_message_attachments_mime_type_check;
+    ALTER TABLE marketplace_message_attachments ADD CONSTRAINT marketplace_message_attachments_mime_type_check CHECK(mime_type IN ('image/png','image/jpeg','image/webp','application/pdf','audio/mpeg','audio/ogg','audio/webm'));
     CREATE TABLE IF NOT EXISTS marketplace_chat_notifications (
       id BIGSERIAL PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
