@@ -1,6 +1,7 @@
 "use strict";
 
 const express = require("express");
+const crypto = require("node:crypto");
 
 function ensureSocialSchema(pool) {
   if (!pool || typeof pool.query !== "function") throw new Error("Social routes require a database pool.");
@@ -2138,6 +2139,19 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       return res.json({success:true,ownerId:newOwner});
     } catch(error){if(client)await db.query("ROLLBACK");return next(error);}
     finally{if(client)client.release();}
+  });
+
+  router.get("/calls/ice-servers", async (req,res) => {
+    const iceServers=[{urls:"stun:stun.l.google.com:19302"}];
+    const sharedSecret=String(process.env.IRHCF_TURN_SHARED_SECRET||"");
+    const urls=String(process.env.IRHCF_TURN_URLS||"").split(",").map(value=>value.trim()).filter(value=>/^turns?:/i.test(value));
+    if(sharedSecret&&urls.length){
+      const expiresAt=Math.floor(Date.now()/1000)+3600;
+      const username=expiresAt+":"+userId(req);
+      const credential=crypto.createHmac("sha1",sharedSecret).update(username).digest("base64");
+      iceServers.push({urls,username,credential});
+    }
+    return res.json({success:true,iceServers,turnConfigured:iceServers.length>1});
   });
 
   router.post("/conversations/:conversationId/calls", async (req,res,next) => {
