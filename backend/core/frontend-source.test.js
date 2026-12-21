@@ -1122,3 +1122,15 @@ test("Stories record qualified views and expose viewer lists only to the story o
   assert.match(routes,/router\.get\("\/stories\/:storyId\/views"/);
   assert.match(routes,/view_count/);
 });
+
+
+test("Channels support owner post editing and moderator pin controls",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  const routes=fs.readFileSync(path.join(__dirname,"..","routes","social-routes.js"),"utf8");
+  assert.match(html,/Edit post/);
+  assert.match(html,/Pin post/);
+  assert.match(html,/\/posts\/"\+encodeURIComponent\(post\.id\)\+"\/pin/);
+  assert.match(routes,/ALTER TABLE social_channel_posts ADD COLUMN IF NOT EXISTS is_pinned/);
+  assert.match(routes,/router\.patch\("\/channels\/:channelId\/posts\/:postId"/);
+  assert.match(routes,/router\.put\("\/channels\/:channelId\/posts\/:postId\/pin"/);
+});

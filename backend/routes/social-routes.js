@@ -255,6 +255,11 @@ function ensureSocialSchema(pool) {
     CREATE INDEX IF NOT EXISTS idx_social_channels_visibility ON social_channels(visibility,created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_social_channel_members_user ON social_channel_members(user_id,channel_id);
     CREATE INDEX IF NOT EXISTS idx_social_channel_posts_feed ON social_channel_posts(channel_id,created_at DESC,id DESC);
+    ALTER TABLE social_channel_posts ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE social_channel_posts ADD COLUMN IF NOT EXISTS pinned_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+    ALTER TABLE social_channel_posts ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
+    CREATE INDEX IF NOT EXISTS idx_social_channel_posts_pinned ON social_channel_posts(channel_id,is_pinned,pinned_at DESC,id DESC);
+
     CREATE TABLE IF NOT EXISTS social_channel_post_reactions (
       post_id BIGINT NOT NULL REFERENCES social_channel_posts(id) ON DELETE CASCADE,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2409,7 +2414,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     try {
       const access=await pool.query("SELECT 1 FROM social_channels c WHERE c.id=$1 AND (c.visibility='public' OR EXISTS(SELECT 1 FROM social_channel_members m WHERE m.channel_id=c.id AND m.user_id=$2))",[req.params.channelId,userId(req)]);
       if(!access.rows.length)return fail(res,404,"Channel not found.");
-      const result=await pool.query("SELECT p.id,p.channel_id,p.author_id,COALESCE(profile.display_name,u.name) AS author_name,p.body,p.created_at,p.edited_at,(SELECT COUNT(*)::int FROM social_channel_post_comments c WHERE c.post_id=p.id AND c.deleted_at IS NULL) AS comment_count,(SELECT COALESCE(jsonb_object_agg(r.reaction,r.total),'{}'::jsonb) FROM (SELECT reaction,COUNT(*)::int AS total FROM social_channel_post_reactions WHERE post_id=p.id GROUP BY reaction) r) AS reaction_counts,(SELECT reaction FROM social_channel_post_reactions WHERE post_id=p.id AND user_id=$2) AS my_reaction FROM social_channel_posts p JOIN users u ON u.id=p.author_id LEFT JOIN social_profiles profile ON profile.user_id=u.id WHERE p.channel_id=$1 ORDER BY p.created_at DESC,p.id DESC LIMIT 100",[req.params.channelId,userId(req)]);
+      const result=await pool.query("SELECT p.id,p.channel_id,p.author_id,COALESCE(profile.display_name,u.name) AS author_name,p.body,p.created_at,p.edited_at,p.is_pinned,p.pinned_at,(SELECT COUNT(*)::int FROM social_channel_post_comments c WHERE c.post_id=p.id AND c.deleted_at IS NULL) AS comment_count,(SELECT COALESCE(jsonb_object_agg(r.reaction,r.total),'{}'::jsonb) FROM (SELECT reaction,COUNT(*)::int AS total FROM social_channel_post_reactions WHERE post_id=p.id GROUP BY reaction) r) AS reaction_counts,(SELECT reaction FROM social_channel_post_reactions WHERE post_id=p.id AND user_id=$2) AS my_reaction FROM social_channel_posts p JOIN users u ON u.id=p.author_id LEFT JOIN social_profiles profile ON profile.user_id=u.id WHERE p.channel_id=$1 ORDER BY p.is_pinned DESC,p.pinned_at DESC NULLS LAST,p.created_at DESC,p.id DESC LIMIT 100",[req.params.channelId,userId(req)]);
       return res.json({success:true,posts:result.rows});
     } catch(error){return next(error);}
   });
@@ -2434,6 +2439,36 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const result=await pool.query("SELECT c.id,c.author_id,COALESCE(profile.display_name,u.name) AS author_name,c.body,c.created_at FROM social_channel_post_comments c JOIN social_channel_posts post ON post.id=c.post_id AND post.channel_id=$2 JOIN users u ON u.id=c.author_id LEFT JOIN social_profiles profile ON profile.user_id=u.id WHERE c.post_id=$1 AND c.deleted_at IS NULL ORDER BY c.created_at ASC LIMIT 200",[req.params.postId,req.params.channelId]);
       return res.json({success:true,comments:result.rows});
     } catch(error){return next(error);}
+  });
+
+  router.patch("/channels/:channelId/posts/:postId", async (req,res,next) => {
+    if(!validId(req.params.channelId)||!validId(req.params.postId))return fail(res,400,"Invalid channel or post ID.");
+    const body=String(req.body?.body||"").trim().slice(0,5000);
+    if(!body)return fail(res,400,"Post cannot be empty.");
+    try{
+      const result=await pool.query(
+        "UPDATE social_channel_posts p SET body=$4,edited_at=NOW() WHERE p.id=$1 AND p.channel_id=$2 AND p.author_id=$3 RETURNING p.id,p.body,p.edited_at",
+        [req.params.postId,req.params.channelId,userId(req),body]
+      );
+      if(!result.rows.length)return fail(res,404,"Post not found or you are not its author.");
+      return res.json({success:true,post:result.rows[0]});
+    }catch(error){return next(error);}
+  });
+
+  router.put("/channels/:channelId/posts/:postId/pin", async (req,res,next) => {
+    if(!validId(req.params.channelId)||!validId(req.params.postId))return fail(res,400,"Invalid channel or post ID.");
+    const pinned=req.body?.pinned;
+    if(typeof pinned!=="boolean")return fail(res,400,"Pinned must be true or false.");
+    try{
+      const permission=await pool.query("SELECT 1 FROM social_channel_members WHERE channel_id=$1 AND user_id=$2 AND role IN ('owner','moderator')",[req.params.channelId,userId(req)]);
+      if(!permission.rows.length)return fail(res,403,"Only channel owners or moderators can pin posts.");
+      const result=await pool.query(
+        "UPDATE social_channel_posts SET is_pinned=$3,pinned_by=CASE WHEN $3 THEN $4 ELSE NULL END,pinned_at=CASE WHEN $3 THEN NOW() ELSE NULL END WHERE id=$1 AND channel_id=$2 RETURNING id,is_pinned,pinned_at",
+        [req.params.postId,req.params.channelId,pinned,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Channel post not found.");
+      return res.json({success:true,post:result.rows[0]});
+    }catch(error){return next(error);}
   });
 
   router.post("/channels/:channelId/posts/:postId/comments", async (req,res,next) => {
