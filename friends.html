@@ -167,7 +167,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   <button type="button" id="dashboardBackButton" class="dashboard-back-button" data-dashboard-target="overview" hidden>← Back</button>
   <button type="button" data-dashboard-target="overview" aria-current="page"><span class="dash-icon">⌂</span><span class="dash-label">Home</span></button>
   <button type="button" data-dashboard-target="friends"><span class="dash-icon">👥</span><span class="dash-label">Friends</span></button>
-  <button type="button" data-dashboard-target="discover"><span class="dash-icon">▶</span><span class="dash-label">Watch</span></button>
+  <button type="button" data-dashboard-target="watch"><span class="dash-icon">▶</span><span class="dash-label">Watch</span></button>
   <button type="button" data-dashboard-target="messages"><span class="dash-icon">💬</span><span class="dash-label">Messages</span></button>
   <button type="button" data-dashboard-target="menu"><span class="dash-icon">☰</span><span class="dash-label">Menu</span></button>
 </nav>
@@ -175,7 +175,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 /* Navigation bootstrap is deliberately independent of the feature scripts below.
    It keeps the dashboard usable even if a social API/widget script fails to initialize. */
 (function(){
-  const valid = new Set(["overview","menu","messages","notifications","friends","feed","profile","communication","discover","downloads","work"]);
+  const valid = new Set(["overview","menu","messages","notifications","friends","feed","profile","communication","discover","watch","downloads","work"]);
   function activate(name, updateUrl){
     const selected = valid.has(name) ? name : "overview";
     document.body.classList.add("dashboard-focused");
@@ -235,6 +235,9 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 </section>
 <section class="feed-panel" data-dashboard="feed" aria-labelledby="feedTitle">
 <h2 id="feedTitle">Community feed</h2>
+</section>
+<section class="feed-panel" data-dashboard="watch" aria-labelledby="watchSectionTitle">
+<h2 id="watchSectionTitle">Watch</h2>
 <section class="short-video-panel" aria-labelledby="shortVideosTitle">
   <div class="stories-heading"><div><h3 id="shortVideosTitle">Short Videos</h3><p class="feed-subtitle">A vertical video feed from people you can see. Upload a clip or explore community videos.</p></div><span class="pill ready">Creator feed</span></div>
   <div class="watch-toolbar" role="search" aria-label="Search videos">
@@ -271,6 +274,9 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     <div id="videoPlaylistDetail" class="short-video-feed" aria-live="polite"></div>
   </div>
 </section>
+</section>
+<section class="feed-panel" data-dashboard="feed" aria-label="Community stories and channels">
+<h2>Stories & communities</h2>
 <div class="stories-panel" aria-labelledby="storiesTitle">
   <div class="stories-heading"><div><h3 id="storiesTitle">Stories · 24 hours</h3><p class="feed-subtitle">Share a short update with friends or everyone.</p></div><span class="pill ready">Auto-expire</span></div>
   <form id="socialStoryForm" class="composer">
@@ -945,11 +951,15 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     try{
       if(currentUserId===null){const profile=await request("/api/social/profile");currentUserId=Number(profile.profile.id);}
       const data=await request("/api/social/short-videos?limit=20");
-      let savedVideoIds=new Set();
-      try{const saved=await request("/api/social/saved-posts?limit=50");savedVideoIds=new Set((saved.posts||[]).filter(item=>(item.media||[]).some(media=>String(media.mimeType||"").startsWith("video/"))).map(item=>String(item.id)));}catch(_){/* Feed remains usable if saved-post retrieval is temporarily unavailable. */}
+      let savedVideoPosts=[];
+      try{const saved=await request("/api/social/saved-posts?limit=50");savedVideoPosts=(saved.posts||[]).filter(item=>(item.media||[]).some(media=>String(media.mimeType||"").startsWith("video/")));}catch(_){/* Feed remains usable if saved-post retrieval is temporarily unavailable. */}
+      const uniqueVideos=new Map();
+      [...(data.videos||[]),...savedVideoPosts].forEach(item=>uniqueVideos.set(String(item.id),item));
+      const watchVideos=Array.from(uniqueVideos.values());
+      const savedVideoIds=new Set(savedVideoPosts.map(item=>String(item.id)));
       shortVideosList.replaceChildren();
-      if(!data.videos?.length){shortVideosList.append(node("p","feed-empty","No short videos yet. Publish the first clip."));if(watchVideoCount)watchVideoCount.textContent="0 videos";return;}
-      data.videos.forEach(post=>{
+      if(!watchVideos.length){shortVideosList.append(node("p","feed-empty","No short videos yet. Publish the first clip."));if(watchVideoCount)watchVideoCount.textContent="0 videos";return;}
+      watchVideos.forEach(post=>{
         const card=node("article","short-video-card");
         card.dataset.search=[post.author_name||"",post.body||""].join(" ").toLocaleLowerCase();
         card.dataset.likes=String(Number(post.reaction_count||0));
@@ -2360,7 +2370,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   });
   loadCommunityEvents();
   function activateDashboard(name, updateUrl=true) {
-    const valid = new Set(["overview","menu","messages","notifications","friends","feed","profile","communication","discover","downloads","work"]);
+    const valid = new Set(["overview","menu","messages","notifications","friends","feed","profile","communication","discover","watch","downloads","work"]);
     const selected = valid.has(name) ? name : "overview";
     document.body.classList.add("dashboard-focused");
     const backButton=document.getElementById("dashboardBackButton");
@@ -2382,7 +2392,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     if (selected === "messages") { loadConversations(); if (activeConversation) loadMessages(); }
     if (selected === "notifications") loadNotifications();
     if (selected === "friends") { loadFriendRequests(); loadSentFriendRequests(); loadFriends(); }
-    if (selected === "feed") { load(); loadStories(); loadChannels(); loadShortVideos(); }
+    if (selected === "feed") { load(); loadStories(); loadChannels(); }
+    if (selected === "watch") { loadShortVideos(); loadShortVideoHistory(); loadVideoPlaylists(); }
     if (selected === "profile") { loadProfile(); loadProfileDocuments(); }
     if (selected === "work") { loadPrivacySettings(); loadPrivacyBlocks(); }
     window.scrollTo({top:0,behavior:"smooth"});
