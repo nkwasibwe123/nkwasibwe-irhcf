@@ -157,7 +157,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 
 </style>
 </head>
-<body>
+<body class="dashboard-focused">
 <header class="top"><a class="top-back" href="index.html" aria-label="Back to IRHCF">← Back</a></header>
 <main class="wrap">
 <nav class="friends-dashboard-nav" id="friendsDashboardNav" aria-label="Main navigation">
@@ -168,6 +168,42 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   <button type="button" data-dashboard-target="messages"><span class="dash-icon">💬</span><span class="dash-label">Messages</span></button>
   <button type="button" data-dashboard-target="menu"><span class="dash-icon">☰</span><span class="dash-label">Menu</span></button>
 </nav>
+<script>
+/* Navigation bootstrap is deliberately independent of the feature scripts below.
+   It keeps the dashboard usable even if a social API/widget script fails to initialize. */
+(function(){
+  const valid = new Set(["overview","menu","messages","notifications","friends","feed","profile","communication","discover","downloads","work"]);
+  function activate(name, updateUrl){
+    const selected = valid.has(name) ? name : "overview";
+    document.body.classList.add("dashboard-focused");
+    const back = document.getElementById("dashboardBackButton");
+    if(back) back.hidden = selected === "overview";
+    document.querySelectorAll("[data-dashboard]").forEach(panel=>{
+      const active = panel.dataset.dashboard === selected;
+      panel.classList.toggle("dashboard-selected", active);
+      panel.setAttribute("aria-hidden", active ? "false" : "true");
+    });
+    document.querySelectorAll("[data-dashboard-target]").forEach(button=>{
+      if(button.dataset.dashboardTarget === selected) button.setAttribute("aria-current","page");
+      else button.removeAttribute("aria-current");
+    });
+    if(updateUrl){
+      const url = new URL(window.location.href);
+      url.hash = "dashboard-" + selected;
+      history.replaceState(null,"",url);
+    }
+    window.scrollTo({top:0,behavior:"auto"});
+  }
+  document.addEventListener("click",event=>{
+    const button = event.target.closest("[data-dashboard-target]");
+    if(!button || !button.closest("#friendsDashboardNav, .friends-menu-panel")) return;
+    activate(button.dataset.dashboardTarget,true);
+  });
+  window.addEventListener("hashchange",()=>activate(window.location.hash.replace("#dashboard-",""),false));
+  const initial = window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice(11) : "overview";
+  activate(initial,false);
+})();
+</script>
 <section class="friends-menu-panel" data-dashboard="menu" aria-labelledby="friendsMenuTitle">
   
   <div class="friends-menu-grid">
