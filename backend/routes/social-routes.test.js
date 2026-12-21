@@ -2001,3 +2001,55 @@ test("non-owners cannot retrieve private story viewer lists",async()=>{
     assert.equal(r.status,404);
   });
 });
+
+
+test("channel post authors can edit their own post without editing another member's post",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{statements.push({sql,params});return {rows:[{id:"99",body:"Edited",edited_at:"now"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts/99",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({body:"Edited"})});
+    assert.equal(r.status,200);
+    assert.match(statements[0].sql,/author_id=\$3/);
+    assert.match(statements[0].sql,/edited_at=NOW\(\)/);
+    assert.deepEqual(statements[0].params,["99","70",7,"Edited"]);
+  });
+});
+
+test("channel post editing rejects blank content before database access",async()=>{
+  let called=false;const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts/99",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({body:" "})});
+    assert.equal(r.status,400);assert.equal(called,false);
+  });
+});
+
+test("only channel owners and moderators can pin or unpin posts",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{statements.push({sql,params});if(/SELECT 1 FROM social_channel_members/.test(sql))return {rows:[{ok:1}]};return {rows:[{id:"99",is_pinned:true}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts/99/pin",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({pinned:true})});
+    assert.equal(r.status,200);
+    assert.match(statements[0].sql,/role IN \('owner','moderator'\)/);
+    assert.match(statements[1].sql,/is_pinned=\$3/);
+    assert.deepEqual(statements[1].params,["99","70",true,7]);
+  });
+});
+
+test("ordinary channel members cannot pin posts",async()=>{
+  let calls=0;const pool={query:async()=>{calls++;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts/99/pin",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({pinned:true})});
+    assert.equal(r.status,403);assert.equal(calls,1);
+  });
+});
+
+test("channel post listing sorts pinned posts first",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{statements.push({sql,params});if(/SELECT 1 FROM social_channels/.test(sql))return {rows:[{ok:1}]};return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts");
+    assert.equal(r.status,200);
+    assert.match(statements[1].sql,/ORDER BY p\.is_pinned DESC,p\.pinned_at DESC NULLS LAST/);
+    assert.match(statements[1].sql,/p\.is_pinned/);
+  });
+});
