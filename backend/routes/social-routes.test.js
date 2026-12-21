@@ -914,6 +914,7 @@ test("channel authors and moderators can remove comments",async()=>{
     const r=await fetch(base+"/api/social/channels/70/posts/99/comments/111",{method:"DELETE"});
     assert.equal(r.status,200);
     assert.match(sql,/role IN \('owner','moderator'\)/);
+    assert.match(sql,/post\.channel_id=\$4/);
     assert.deepEqual(params,["111","99",7,"70"]);
   });
 });
@@ -942,4 +943,16 @@ test("social schema creates channel post reactions and comments",async()=>{
   await ensureSocialSchema({query:async(q)=>{sql=q;return {rows:[]};}});
   assert.match(sql,/CREATE TABLE IF NOT EXISTS social_channel_post_reactions/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS social_channel_post_comments/);
+});
+
+
+test("channel comment listing verifies the post belongs to the requested channel",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{statements.push({sql:q,params:p});if(/SELECT 1 FROM social_channels/.test(q))return {rows:[{ok:1}]};return {rows:[{id:"111",body:"Comment"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts/99/comments");
+    assert.equal(r.status,200);
+    assert.match(statements[1].sql,/post\.channel_id=\$2/);
+    assert.deepEqual(statements[1].params,["99","70"]);
+  });
 });
