@@ -457,17 +457,53 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       });
     }catch(e){channelsList.replaceChildren(node("p","feed-empty",e.message));}
   }
+  async function loadChannelComments(postId,container){
+    try{
+      const data=await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/posts/"+encodeURIComponent(postId)+"/comments");
+      container.replaceChildren();
+      (data.comments||[]).forEach(comment=>{
+        const row=node("div","comment-row");row.append(node("strong","",comment.author_name||"Member"),node("p","",comment.body));
+        if(Number(comment.author_id)===currentUserId||["owner","moderator"].includes(activeChannel.my_role)){
+          const remove=node("button","feed-action","Delete comment");remove.type="button";
+          remove.addEventListener("click",async()=>{remove.disabled=true;try{await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/posts/"+encodeURIComponent(postId)+"/comments/"+encodeURIComponent(comment.id),{method:"DELETE"});await loadChannelComments(postId,container);await loadChannelPosts();}catch(e){channelStatus.textContent=e.message;}finally{remove.disabled=false;}});
+          row.append(remove);
+        }
+        container.append(row);
+      });
+      if(!(data.comments||[]).length)container.append(node("p","feed-empty","No comments yet."));
+    }catch(e){container.replaceChildren(node("p","feed-empty",e.message));}
+  }
   async function loadChannelPosts(){
     if(!activeChannel)return;
     try{
       const data=await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/posts");channelPostsList.replaceChildren();
       if(!data.posts?.length){channelPostsList.append(node("p","feed-empty","No posts in this channel yet."));return;}
       data.posts.forEach(post=>{
-        const card=node("article","story-card");card.append(node("strong","",post.author_name||"Member"),node("p","",post.body),node("small","message-meta",new Date(post.created_at).toLocaleString()));
+        const card=node("article","story-card");
+        card.append(node("strong","",post.author_name||"Member"),node("p","",post.body),node("small","message-meta",new Date(post.created_at).toLocaleString()));
+        const actions=node("div","post-actions");
+        if(activeChannel.my_role){
+          const reacted=Boolean(post.my_reaction);
+          const like=node("button","feed-action",(reacted?"Remove reaction":"Like")+" ("+Number(post.reaction_counts?.like||0)+")");like.type="button";
+          like.addEventListener("click",async()=>{like.disabled=true;try{await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/posts/"+encodeURIComponent(post.id)+"/reaction",{method:"PUT",body:JSON.stringify({reaction:reacted?null:"like"})});await loadChannelPosts();}catch(e){channelStatus.textContent=e.message;}finally{like.disabled=false;}});
+          actions.append(like);
+        }
+        const commentsButton=node("button","feed-action","Comments ("+Number(post.comment_count||0)+")");commentsButton.type="button";
+        const commentsPanel=node("div","channel-comments");commentsPanel.hidden=true;
+        commentsButton.addEventListener("click",async()=>{commentsPanel.hidden=!commentsPanel.hidden;if(!commentsPanel.hidden)await loadChannelComments(post.id,commentsPanel);});
+        actions.append(commentsButton);
         if(Number(post.author_id)===currentUserId||["owner","moderator"].includes(activeChannel.my_role)){
           const remove=node("button","feed-action","Delete post");remove.type="button";
           remove.addEventListener("click",async()=>{if(!window.confirm("Delete this channel post?"))return;remove.disabled=true;try{await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/posts/"+encodeURIComponent(post.id),{method:"DELETE"});await loadChannelPosts();}catch(e){channelStatus.textContent=e.message;}finally{remove.disabled=false;}});
-          card.append(remove);
+          actions.append(remove);
+        }
+        card.append(actions,commentsPanel);
+        if(activeChannel.my_role){
+          const form=node("form","comment-form"),input=node("textarea","");
+          input.rows=2;input.maxLength=2000;input.placeholder="Write a comment…";input.setAttribute("aria-label","Write a comment");
+          const submit=node("button","feed-action","Comment");submit.type="submit";form.append(input,submit);
+          form.addEventListener("submit",async event=>{event.preventDefault();const body=input.value.trim();if(!body)return;submit.disabled=true;try{await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/posts/"+encodeURIComponent(post.id)+"/comments",{method:"POST",body:JSON.stringify({body})});input.value="";await loadChannelComments(post.id,commentsPanel);await loadChannelPosts();}catch(e){channelStatus.textContent=e.message;}finally{submit.disabled=false;}});
+          card.append(form);
         }
         channelPostsList.append(card);
       });
