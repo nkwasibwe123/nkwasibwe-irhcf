@@ -324,6 +324,17 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       if(post.is_mine){
         const del=node("button","feed-action","Delete");
         del.type="button";del.addEventListener("click",()=>removePost(post.id));actions.append(del);
+      }else{
+        const report=node("button","feed-action","Report post");
+        report.type="button";report.addEventListener("click",async()=>{
+          const reason=window.prompt("Report reason: spam, harassment, hate, violence, nudity, scam, impersonation, privacy or other","spam");
+          if(!reason)return;
+          const normalized=reason.trim().toLowerCase();
+          if(!["spam","harassment","hate","violence","nudity","scam","impersonation","privacy","other"].includes(normalized)){say("Choose one of the supported report reasons.");return;}
+          report.disabled=true;
+          try{await request("/api/social/reports",{method:"POST",body:JSON.stringify({resourceType:"post",resourceId:post.id,reason:normalized})});say("Report submitted for review.");}
+          catch(e){say(e.message);}finally{report.disabled=false;}
+        });actions.append(report);
       }
       card.append(actions);
       const comments=node("div","post-comments");
