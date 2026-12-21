@@ -2448,6 +2448,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
           (live.host_id=$1) AS is_host
          FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id JOIN users u ON u.id=live.host_id LEFT JOIN social_profiles profile ON profile.user_id=u.id
          WHERE live.status IN ('scheduled','live') AND c.visibility='public'
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=live.host_id) OR (b.blocker_id=live.host_id AND b.blocked_id=$1))
          ORDER BY CASE live.status WHEN 'live' THEN 0 ELSE 1 END,live.scheduled_at ASC NULLS LAST,live.created_at DESC LIMIT 100`,
         [userId(req)]
       );
@@ -2495,6 +2496,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         `INSERT INTO social_live_session_viewers(session_id,user_id)
          SELECT live.id,$2 FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id
          WHERE live.id=$1 AND live.status='live' AND c.visibility='public'
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=live.host_id) OR (b.blocker_id=live.host_id AND b.blocked_id=$2))
          ON CONFLICT(session_id,user_id) DO UPDATE SET last_seen_at=NOW()
          RETURNING session_id,user_id,joined_at,last_seen_at`,
         [req.params.sessionId,userId(req)]
@@ -2533,7 +2535,8 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||30));
     const beforeId=validId(req.query.beforeId)?Number(req.query.beforeId):null;
     try{
-      const access=await pool.query("SELECT 1 FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id WHERE live.id=$1 AND c.visibility='public' AND live.status IN ('live','ended')",[req.params.sessionId]);
+      const access=await pool.query("SELECT 1 FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id WHERE live.id=$1 AND c.visibility='public' AND live.status IN ('live','ended')
+         AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=live.host_id) OR (b.blocker_id=live.host_id AND b.blocked_id=$2))",[req.params.sessionId]);
       if(!access.rows.length)return fail(res,404,"Live session not found.");
       const result=await pool.query("SELECT msg.id,msg.session_id,msg.author_id,msg.body,msg.created_at,COALESCE(profile.display_name,u.name) AS author_name FROM social_live_session_messages msg JOIN users u ON u.id=msg.author_id LEFT JOIN social_profiles profile ON profile.user_id=u.id WHERE msg.session_id=$1 AND ($2::bigint IS NULL OR msg.id<$2) ORDER BY msg.id DESC LIMIT $3",[req.params.sessionId,beforeId,limit]);
       return res.json({success:true,messages:result.rows,nextBeforeId:result.rows.length===limit?result.rows[result.rows.length-1].id:null});
@@ -2549,6 +2552,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         `INSERT INTO social_live_session_messages(session_id,author_id,body)
          SELECT live.id,$2,$3 FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id
          WHERE live.id=$1 AND live.status='live' AND c.visibility='public'
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=live.host_id) OR (b.blocker_id=live.host_id AND b.blocked_id=$2))
            AND (live.host_id=$2 OR EXISTS(SELECT 1 FROM social_live_session_viewers v WHERE v.session_id=live.id AND v.user_id=$2 AND v.last_seen_at>NOW()-INTERVAL '90 seconds'))
          RETURNING id,session_id,author_id,body,created_at`,
         [req.params.sessionId,userId(req),body]
