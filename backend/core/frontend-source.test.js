@@ -915,3 +915,58 @@ test("Chat with Friends reconnects SSE and catches up messages when live streami
   assert.ok(html.includes("Authenticated Server-Sent Events (SSE)"));
   assert.ok(!html.includes("Message updates currently use polling"));
 });
+
+
+
+test("every static Chat with Friends button is connected to a real action handler", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
+    .map((match) => match[1]).join("\n");
+  const buttons = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/gi)];
+  const bindings = new Map();
+  for (const match of script.matchAll(/([A-Za-z_$][\w$]*)\s*=\s*document\.getElementById\(["']([^"']+)["']\)/g)) {
+    bindings.set(match[2], match[1]);
+  }
+
+  assert.ok(buttons.length > 0, "Chat with Friends should expose its button controls.");
+
+  for (const match of buttons) {
+    const attrs = match[1];
+    const label = match[2].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    const id = (attrs.match(/\bid=["']([^"']+)["']/) || [])[1];
+    const target = (attrs.match(/\bdata-dashboard-target=["']([^"']+)["']/) || [])[1];
+    const type = (attrs.match(/\btype=["']([^"']+)["']/) || [])[1] || "button";
+
+    if (target) {
+      assert.ok(script.includes('document.addEventListener("click"'),
+        "Navigation must have a delegated click handler: " + label);
+      assert.ok(html.includes('data-dashboard="' + target + '"'),
+        "Navigation target must have a matching panel: " + label);
+      continue;
+    }
+
+    assert.ok(id || type === "submit", "Action button must have an id or submit a form: " + label);
+
+    if (type === "submit") {
+      const formStart = html.lastIndexOf("<form", match.index);
+      const formEnd = html.indexOf(">", formStart);
+      assert.ok(formStart >= 0 && formEnd > formStart, "Submit button must belong to a form: " + label);
+      const formAttrs = html.slice(formStart, formEnd + 1);
+      const formId = (formAttrs.match(/\bid=["']([^"']+)["']/) || [])[1];
+      assert.ok(formId, "Submit form must have an id: " + label);
+      const variable = bindings.get(formId);
+      const wired = script.includes('document.getElementById("' + formId + '").addEventListener("submit"') ||
+        script.includes('document.getElementById("' + formId + '")?.addEventListener("submit"') ||
+        (variable && (script.includes(variable + '.addEventListener("submit"') || script.includes(variable + '?.addEventListener("submit"')));
+      assert.ok(wired, "Submit button must reach a submit handler: " + label + " (" + formId + ")");
+      continue;
+    }
+
+    const variable = bindings.get(id);
+    const wired = script.includes('document.getElementById("' + id + '").addEventListener("click"') ||
+      script.includes('document.getElementById("' + id + '")?.addEventListener("click"') ||
+      (variable && (script.includes(variable + '.addEventListener("click"') || script.includes(variable + '?.addEventListener("click"')));
+    assert.ok(wired, "Button must reach a click handler: " + label + " (" + id + ")");
+  }
+});
