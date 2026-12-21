@@ -772,6 +772,8 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       );
       if (!visible.rows.length) return fail(res,404,"Post not found.");
       const result = await pool.query("INSERT INTO social_post_comments(post_id,author_id,body) VALUES($1,$2,$3) RETURNING id,post_id,author_id,body,created_at",[req.params.postId,userId(req),body]);
+      const owner=await pool.query("SELECT author_id FROM social_posts WHERE id=$1",[req.params.postId]);
+      if(owner.rows.length)await createNotification(owner.rows[0].author_id,userId(req),"comment","New comment",body,"post",req.params.postId);
       return res.status(201).json({success:true,comment:result.rows[0]});
     } catch (error) { return next(error); }
   });
@@ -784,7 +786,11 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const visible = await pool.query("SELECT id FROM social_posts p WHERE id=$1 AND (visibility='public' OR author_id=$2 OR (visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$2 AND f.followed_id=p.author_id))) AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$2))",[req.params.postId,userId(req)]);
       if (!visible.rows.length) return fail(res,404,"Post not found.");
       if (reaction==="none") await pool.query("DELETE FROM social_post_reactions WHERE post_id=$1 AND user_id=$2",[req.params.postId,userId(req)]);
-      else await pool.query("INSERT INTO social_post_reactions(post_id,user_id,reaction) VALUES($1,$2,$3) ON CONFLICT(post_id,user_id) DO UPDATE SET reaction=EXCLUDED.reaction,created_at=NOW()",[req.params.postId,userId(req),reaction]);
+      else {
+        await pool.query("INSERT INTO social_post_reactions(post_id,user_id,reaction) VALUES($1,$2,$3) ON CONFLICT(post_id,user_id) DO UPDATE SET reaction=EXCLUDED.reaction,created_at=NOW()",[req.params.postId,userId(req),reaction]);
+        const owner=await pool.query("SELECT author_id FROM social_posts WHERE id=$1",[req.params.postId]);
+        if(owner.rows.length)await createNotification(owner.rows[0].author_id,userId(req),"reaction","New post reaction","Someone reacted to your post.","post",req.params.postId);
+      }
       return res.json({success:true,reaction:reaction==="none"?null:reaction});
     } catch (error) { return next(error); }
   });
@@ -811,6 +817,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
          RETURNING id,sender_id,recipient_id,status,created_at`,
         [userId(req),recipientId]
       );
+      await createNotification(recipientId,userId(req),"friend_request","New friend request","Someone sent you a friend request.","friend_request",result.rows[0].id);
       return res.status(201).json({success:true,request:result.rows[0]});
     } catch (error) { return next(error); }
   });
@@ -837,6 +844,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       if (!result.rows.length) return fail(res,404,"Pending request not found.");
       const request=result.rows[0];
       await pool.query("INSERT INTO social_follows(follower_id,followed_id) VALUES($1,$2),($2,$1) ON CONFLICT DO NOTHING",[request.sender_id,request.recipient_id]);
+      await createNotification(request.sender_id,userId(req),"friend_accepted","Friend request accepted","Your friend request was accepted.","friend_request",request.id);
       return res.json({success:true,request});
     } catch (error) { return next(error); }
   });
@@ -1182,6 +1190,8 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         await db.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
         if(client) await db.query("COMMIT");
         publishConversationEvent(req.params.conversationId,"message.created",{message:inserted.rows[0]});
+        const recipients=await pool.query("SELECT user_id FROM social_conversation_members WHERE conversation_id=$1 AND user_id<>$2",[req.params.conversationId,userId(req)]);
+        for(const recipient of recipients.rows)await createNotification(recipient.user_id,userId(req),"message","New message",body.slice(0,180),"conversation",inserted.rows[0].id,req.params.conversationId);
         return res.status(201).json({success:true,message:inserted.rows[0]});
       } catch(error){if(client) await db.query("ROLLBACK");throw error;}
       finally {if(client) client.release();}
