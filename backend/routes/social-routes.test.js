@@ -1545,7 +1545,7 @@ test("notification inbox supports unread-only filtering and cursor pagination",a
   const calls=[];
   const pool={query:async(sql,params)=>{
     calls.push({sql,params});
-    if(/COUNT\\(\\*\\)::int AS unread_count/.test(sql))return {rows:[{unread_count:2}]};
+    if(/COUNT\(\*\)::int AS unread_count/.test(sql))return {rows:[{unread_count:2}]};
     if(/FROM social_notifications/.test(sql))return {rows:[{id:"8",type:"comment",title:"Comment",is_read:false},{id:"7",type:"reaction",title:"Reaction",is_read:false}]};
     throw new Error("Unexpected query: "+sql);
   }};
