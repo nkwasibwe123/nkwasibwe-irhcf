@@ -281,6 +281,18 @@ function ensureSocialSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_social_live_messages_session ON social_live_session_messages(session_id,id DESC);
+    CREATE TABLE IF NOT EXISTS social_live_session_signals (
+      id BIGSERIAL PRIMARY KEY,
+      session_id BIGINT NOT NULL REFERENCES social_live_sessions(id) ON DELETE CASCADE,
+      sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      signal_type TEXT NOT NULL CHECK(signal_type IN ('offer','answer','ice','leave')),
+      payload JSONB NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(payload)='object'),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK(sender_id<>recipient_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_live_signals_recipient ON social_live_session_signals(session_id,recipient_id,id);
+
 
     CREATE TABLE IF NOT EXISTS social_channel_posts (
       id BIGSERIAL PRIMARY KEY,
@@ -2528,6 +2540,54 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     try{
       await pool.query("DELETE FROM social_live_session_viewers WHERE session_id=$1 AND user_id=$2",[req.params.sessionId,userId(req)]);
       return res.json({success:true,joined:false});
+    }catch(error){return next(error);}
+  });
+
+  router.post("/live-sessions/:sessionId/signals",async(req,res,next)=>{
+    if(!validId(req.params.sessionId))return fail(res,400,"Invalid live session ID.");
+    const signalType=String(req.body?.signalType||"");
+    const recipientId=Number(req.body?.recipientId);
+    const payload=req.body?.payload===undefined?{}:req.body.payload;
+    if(!["offer","answer","ice","leave"].includes(signalType)||!validId(recipientId)||recipientId===userId(req)||!payload||typeof payload!=="object"||Array.isArray(payload))return fail(res,400,"Invalid live signal.");
+    if(Buffer.byteLength(JSON.stringify(payload),"utf8")>16384)return fail(res,413,"Live signal is too large.");
+    try{
+      const access=await pool.query(
+        `SELECT live.host_id FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id
+         WHERE live.id=$1 AND live.status='live' AND c.visibility='public'
+           AND (live.host_id=$2 OR EXISTS(SELECT 1 FROM social_live_session_viewers v WHERE v.session_id=live.id AND v.user_id=$2 AND v.last_seen_at>NOW()-INTERVAL '90 seconds'))
+           AND (live.host_id=$3 OR EXISTS(SELECT 1 FROM social_live_session_viewers v WHERE v.session_id=live.id AND v.user_id=$3 AND v.last_seen_at>NOW()-INTERVAL '90 seconds'))
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=$3) OR (b.blocker_id=$3 AND b.blocked_id=$2))`,
+        [req.params.sessionId,userId(req),recipientId]
+      );
+      if(!access.rows.length)return fail(res,403,"Both participants must be active in this live room and not blocked.");
+      const hostId=Number(access.rows[0].host_id);
+      if(signalType==="offer"&&userId(req)!==hostId)return fail(res,403,"Only the live host can send an offer.");
+      if(signalType==="answer"&&recipientId!==hostId)return fail(res,403,"A viewer must send the answer to the live host.");
+      const inserted=await pool.query(
+        "INSERT INTO social_live_session_signals(session_id,sender_id,recipient_id,signal_type,payload) VALUES($1,$2,$3,$4,$5::jsonb) RETURNING id,created_at",
+        [req.params.sessionId,userId(req),recipientId,signalType,JSON.stringify(payload)]
+      );
+      return res.status(201).json({success:true,signal:inserted.rows[0]});
+    }catch(error){return next(error);}
+  });
+
+  router.get("/live-sessions/:sessionId/signals",async(req,res,next)=>{
+    if(!validId(req.params.sessionId))return fail(res,400,"Invalid live session ID.");
+    const afterId=req.query.afterId==null?0:Number(req.query.afterId);
+    if(!Number.isSafeInteger(afterId)||afterId<0)return fail(res,400,"Invalid signal cursor.");
+    try{
+      const access=await pool.query(
+        `SELECT live.host_id FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id
+         WHERE live.id=$1 AND live.status='live' AND c.visibility='public'
+           AND (live.host_id=$2 OR EXISTS(SELECT 1 FROM social_live_session_viewers v WHERE v.session_id=live.id AND v.user_id=$2 AND v.last_seen_at>NOW()-INTERVAL '90 seconds'))`,
+        [req.params.sessionId,userId(req)]
+      );
+      if(!access.rows.length)return fail(res,404,"Active live room membership not found.");
+      const result=await pool.query(
+        "SELECT id,sender_id,signal_type,payload,created_at FROM social_live_session_signals WHERE session_id=$1 AND recipient_id=$2 AND id>$3 ORDER BY id ASC LIMIT 100",
+        [req.params.sessionId,userId(req),afterId]
+      );
+      return res.json({success:true,signals:result.rows});
     }catch(error){return next(error);}
   });
 
