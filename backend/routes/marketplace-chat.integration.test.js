@@ -200,6 +200,23 @@ describe("Market chat PostgreSQL buyer/seller integration", { skip: !databaseUrl
     assert.equal(downloaded.status, 200);
     assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), png);
 
+    const webmVoice = Buffer.from([0x1a,0x45,0xdf,0xa3,0x93,0x42,0x82,0x88,0x77,0x65,0x62,0x6d]);
+    const voiceUpload = await call("/api/marketplace/chat/conversations/" + conversationId + "/attachments", "buyer", {
+      method: "POST",
+      headers: {
+        "content-type": "application/octet-stream",
+        "x-file-name": encodeURIComponent("voice-note.webm"),
+        "x-client-message-id": "123e4567-e89b-42d3-a456-426614174005"
+      },
+      body: webmVoice
+    });
+    assert.equal(voiceUpload.status, 201);
+    const voiceBody = await json(voiceUpload);
+    assert.equal(voiceBody.attachment.mime_type, "audio/webm");
+    const voiceDownload = await call("/api/marketplace/chat/conversations/" + conversationId + "/attachments/" + voiceBody.attachment.id, "seller");
+    assert.equal(voiceDownload.status, 200);
+    assert.deepEqual(Buffer.from(await voiceDownload.arrayBuffer()), webmVoice);
+
     const blocked = await call("/api/marketplace/chat/conversations/" + conversationId + "/block", "seller", { method: "POST" });
     assert.equal(blocked.status, 200);
     const blockedSend = await call("/api/marketplace/chat/conversations/" + conversationId + "/messages", "buyer", {
