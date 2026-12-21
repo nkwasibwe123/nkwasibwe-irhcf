@@ -945,6 +945,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     try{
       if(currentUserId===null){const profile=await request("/api/social/profile");currentUserId=Number(profile.profile.id);}
       const data=await request("/api/social/short-videos?limit=20");
+      let savedVideoIds=new Set();
+      try{const saved=await request("/api/social/saved-posts?limit=50");savedVideoIds=new Set((saved.posts||[]).filter(item=>(item.media||[]).some(media=>String(media.mimeType||"").startsWith("video/"))).map(item=>String(item.id)));}catch(_){/* Feed remains usable if saved-post retrieval is temporarily unavailable. */}
       shortVideosList.replaceChildren();
       if(!data.videos?.length){shortVideosList.append(node("p","feed-empty","No short videos yet. Publish the first clip."));return;}
       data.videos.forEach(post=>{
@@ -952,6 +954,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         card.dataset.search=[post.author_name||"",post.body||""].join(" ").toLocaleLowerCase();
         card.dataset.likes=String(Number(post.reaction_count||0));
         card.dataset.created=String(new Date(post.created_at||0).getTime()||0);
+        card.dataset.saved=String(savedVideoIds.has(String(post.id)));
         const heading=node("div","post-head");
         heading.append(node("strong","",post.author_name||"IRHCF creator"),node("small","message-meta",new Date(post.created_at).toLocaleString()));
         card.append(heading);
@@ -973,8 +976,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         const actions=node("div","post-actions");
         const like=node("button","feed-action",(post.reacted_by_me?"♥ Liked":"♡ Like")+" · "+Number(post.reaction_count||0));
         like.type="button";like.addEventListener("click",async()=>{like.disabled=true;try{await request("/api/social/posts/"+encodeURIComponent(post.id)+"/reaction",{method:"PUT",body:JSON.stringify({reaction:post.reacted_by_me?"none":"like"})});await loadShortVideos();}catch(e){shortVideoStatus.textContent=e.message;}finally{like.disabled=false;}});
-        const watchLater=node("button","feed-action watch-later-button","＋ Watch later");
-        watchLater.type="button";watchLater.setAttribute("aria-pressed","false");
+        const watchLater=node("button","feed-action watch-later-button",card.dataset.saved==="true"?"✓ Saved for later":"＋ Watch later");
+        watchLater.type="button";watchLater.setAttribute("aria-pressed",card.dataset.saved);
         watchLater.addEventListener("click",async()=>{
           watchLater.disabled=true;
           try{
