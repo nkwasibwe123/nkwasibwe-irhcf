@@ -634,8 +634,14 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     const recipientId = Number(req.body?.recipientId);
     if (!validId(recipientId) || recipientId===userId(req)) return fail(res,400,"A valid different recipientId is required.");
     try {
-      const recipient = await pool.query("SELECT id FROM users WHERE id=$1",[recipientId]);
+      const recipient = await pool.query("SELECT u.id,COALESCE(ps.allow_friend_requests,'everyone') AS allow_friend_requests FROM users u LEFT JOIN social_privacy_settings ps ON ps.user_id=u.id WHERE u.id=$1",[recipientId]);
       if (!recipient.rows.length) return fail(res,404,"Recipient not found.");
+      const policy=recipient.rows[0].allow_friend_requests;
+      if(policy==="nobody")return fail(res,403,"This account is not accepting friend requests.");
+      if(policy==="friends_of_friends"){
+        const mutual=await pool.query("SELECT 1 FROM social_follows a JOIN social_follows b ON b.follower_id=$2 AND b.followed_id=a.follower_id WHERE a.follower_id=$1 AND a.followed_id=$2 LIMIT 1",[recipientId,userId(req)]);
+        if(!mutual.rows.length)return fail(res,403,"Friend requests are limited to friends of friends.");
+      }
       const blocked = await pool.query("SELECT 1 FROM social_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1) LIMIT 1",[userId(req),recipientId]);
       if (blocked.rows.length) return fail(res,403,"Friend request is unavailable.");
       const existing = await pool.query("SELECT id,status FROM social_friend_requests WHERE sender_id=$1 AND recipient_id=$2",[userId(req),recipientId]);
@@ -741,8 +747,9 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     try {
       const result=await pool.query(
         `SELECT u.id,COALESCE(p.display_name,u.name) AS display_name,COALESCE(p.bio,'') AS bio
-         FROM users u LEFT JOIN social_profiles p ON p.user_id=u.id
+         FROM users u LEFT JOIN social_profiles p ON p.user_id=u.id LEFT JOIN social_privacy_settings ps ON ps.user_id=u.id
          WHERE u.id<>$1 AND COALESCE(p.visibility,'public')='public'
+           AND COALESCE(ps.searchable,TRUE)=TRUE AND COALESCE(ps.profile_visibility,'public')='public'
            AND (COALESCE(p.display_name,u.name) ILIKE $2)
            AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE
              (b.blocker_id=$1 AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=$1))
