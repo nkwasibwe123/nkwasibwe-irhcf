@@ -134,7 +134,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   <button id="createGroupChat" class="feed-action" type="submit">Create group chat</button>
 </form>
 <div class="chat-layout" style="margin-top:16px"><div><h3>Conversations</h3><div id="conversationList" class="conversation-list"><p class="feed-empty">Sign in to load conversations.</p></div></div>
-<div><h3 id="activeConversationTitle">Choose a conversation</h3><div class="chat-messages"><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><button id="sendMessage" type="submit" disabled>Send</button></form></div></div></div>
+<div><h3 id="activeConversationTitle">Choose a conversation</h3><p id="conversationPresence" class="feed-subtitle" aria-live="polite">Select a conversation to see member presence.</p><p id="conversationTyping" class="feed-subtitle" aria-live="polite"></p><div class="chat-messages"><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><button id="sendMessage" type="submit" disabled>Send</button></form></div></div></div>
 </section>
 <div class="section-title" data-dashboard="communication"><h2>Communication</h2><span>Private by default</span></div>
 <section class="grid" data-dashboard="communication">
@@ -314,7 +314,29 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   const messageTitle=document.getElementById("activeConversationTitle");
   const messageBody=document.getElementById("messageBody");
   const sendMessage=document.getElementById("sendMessage");
-  let activeConversation=null, searchTimer=null, currentUserId=null, replyToMessageId=null;
+  let activeConversation=null, searchTimer=null, currentUserId=null, replyToMessageId=null, typingDebounce=null;
+  const presenceLabel=document.getElementById("conversationPresence");
+  const typingLabel=document.getElementById("conversationTyping");
+  async function heartbeatPresence(){try{await request("/api/social/presence/heartbeat",{method:"POST"});}catch(e){}}
+  async function loadConversationPresence(){
+    if(!activeConversation)return;
+    try{
+      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/presence");
+      const online=(data.members||[]).filter(member=>member.online).length;
+      presenceLabel.textContent=online+" member(s) online · last seen updates automatically";
+    }catch(e){presenceLabel.textContent="Presence unavailable.";}
+  }
+  async function loadTypingStatus(){
+    if(!activeConversation)return;
+    try{
+      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/typing");
+      typingLabel.textContent=(data.typingUsers||[]).length?"Someone is typing…":"";
+    }catch(e){typingLabel.textContent="";}
+  }
+  async function setTyping(isTyping){
+    if(!activeConversation)return;
+    try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/typing",{method:"PUT",body:JSON.stringify({isTyping})});}catch(e){}
+  }
   async function loadConversations(){
     try{
       const profile=await request("/api/social/profile");currentUserId=Number(profile.profile.id);
@@ -330,7 +352,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   }
   async function openConversation(c){
     activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);
-    messageBody.disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();
+    messageBody.disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();
   }
   async function loadMessages(){
     if(!activeConversation)return;
@@ -467,10 +489,17 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     }catch(e){say(e.message);}
   }
   peopleSearch.addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(searchPeople,250);});
+  messageBody.addEventListener("input",()=>{
+    if(!activeConversation)return;
+    if(typingDebounce)clearTimeout(typingDebounce);
+    setTyping(true);
+    typingDebounce=setTimeout(()=>setTyping(false),2500);
+  });
+  messageBody.addEventListener("blur",()=>{if(typingDebounce)clearTimeout(typingDebounce);setTyping(false);});
   document.getElementById("messageComposer").addEventListener("submit",async event=>{
     event.preventDefault();const text=messageBody.value.trim();if(!text||!activeConversation)return;
     sendMessage.disabled=true;
-    try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages",{method:"POST",body:JSON.stringify({body:text,replyToMessageId})});messageBody.value="";replyToMessageId=null;messageBody.placeholder="Write a message…";await loadMessages();await loadConversations();}
+    try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages",{method:"POST",body:JSON.stringify({body:text,replyToMessageId})});messageBody.value="";replyToMessageId=null;messageBody.placeholder="Write a message…";await setTyping(false);await loadMessages();await loadConversations();}
     catch(e){say(e.message);}finally{sendMessage.disabled=false;}
   });
   const profileDocumentForm=document.getElementById("profileDocumentForm"),profileDocumentList=document.getElementById("profileDocumentList"),profileDocumentStatus=document.getElementById("profileDocumentStatus");
@@ -541,6 +570,9 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   loadFriends();
   loadProfile();
   let pollingBusy=false;
+  heartbeatPresence();
+  window.setInterval(()=>{if(document.visibilityState==="visible"&&token())heartbeatPresence();},30000);
+  window.setInterval(()=>{if(document.visibilityState==="visible"&&token()&&activeConversation){loadConversationPresence();loadTypingStatus();}},4000);
   window.setInterval(async()=>{
     if(pollingBusy||document.visibilityState!=="visible"||!token())return;
     pollingBusy=true;
