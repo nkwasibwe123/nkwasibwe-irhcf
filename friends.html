@@ -418,7 +418,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   async function openConversation(c){
     activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);
     activeConversationIsGroup=Boolean(c.is_group);activeConversationRole=c.my_role||"member";
-    groupPanel.hidden=!activeConversationIsGroup;groupRoleLabel.textContent=activeConversationIsGroup?"Your role: "+activeConversationRole:"";
+    groupPanel.hidden=!activeConversationIsGroup;groupRoleLabel.textContent=activeConversationIsGroup?"Your role: "+activeConversationRole:"";document.getElementById("renameGroup").hidden=!["owner","admin"].includes(activeConversationRole);document.getElementById("addGroupMembers").hidden=!["owner","admin"].includes(activeConversationRole);
     messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();if(activeConversationIsGroup)await loadGroupMembers();
   }
   async function loadMessages(){
