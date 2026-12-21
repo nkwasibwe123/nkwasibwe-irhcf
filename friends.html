@@ -49,6 +49,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 <nav class="friends-dashboard-nav" id="friendsDashboardNav" aria-label="Chat with Friends dashboards">
   <button type="button" data-dashboard-target="overview" aria-current="page"><span class="dash-icon">⌂</span><span class="dash-label">Overview</span></button>
   <button type="button" data-dashboard-target="messages"><span class="dash-icon">💬</span><span class="dash-label">Messages</span></button>
+  <button type="button" id="notificationInboxButton" data-dashboard-target="notifications"><span class="dash-icon">🔔</span><span class="dash-label">Notifications <span id="notificationUnreadBadge" aria-live="polite">0</span></span></button>
   <button type="button" data-dashboard-target="friends"><span class="dash-icon">👥</span><span class="dash-label">Friends</span></button>
   <button type="button" data-dashboard-target="feed"><span class="dash-icon">📰</span><span class="dash-label">Feed</span></button>
   <button type="button" data-dashboard-target="profile"><span class="dash-icon">🧑‍💼</span><span class="dash-label">Profile & files</span></button>
@@ -71,6 +72,12 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     <button type="button" data-dashboard-target="downloads"><span>⬇️</span><strong>Telegram & downloads</strong><small>Messaging integrations and files</small></button>
     <button type="button" data-dashboard-target="work"><span>💼</span><strong>Work & safety</strong><small>Professional tools and privacy</small></button>
   </div>
+</section>
+<section class="feed-panel" data-dashboard="notifications" aria-labelledby="notificationInboxTitle">
+<h2 id="notificationInboxTitle">Notifications</h2>
+<p class="feed-subtitle">Friend requests, messages, comments and reactions from your community.</p>
+<div class="post-actions"><button type="button" class="feed-action" id="markAllNotificationsRead">Mark all as read</button></div>
+<div id="socialNotificationsList" class="feed-list" aria-live="polite"><p class="feed-empty">Loading notifications…</p></div>
 </section>
 <section class="feed-panel" data-dashboard="feed" aria-labelledby="feedTitle">
 <h2 id="feedTitle">Community feed</h2>
@@ -1387,8 +1394,36 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   loadFriendRequests();
   loadFriends();
   loadProfile();
-  let pollingBusy=false;
+  const notificationList=document.getElementById("socialNotificationsList");
+  const notificationBadge=document.getElementById("notificationUnreadBadge");
+  async function loadNotifications(){
+    if(!token()||!notificationList)return;
+    try{
+      const data=await request("/api/social/notifications?limit=30");
+      notificationBadge.textContent=String(data.unread_count||0);
+      notificationBadge.hidden=!(Number(data.unread_count)>0);
+      notificationList.replaceChildren();
+      for(const item of data.notifications||[]){
+        const row=node("article","post");
+        const heading=node("strong","",item.title||"Notification");
+        const body=node("p","post-body",item.body||"");
+        const meta=node("small","message-meta",new Date(item.created_at).toLocaleString()+(item.is_read?" · Read":" · Unread"));
+        row.append(heading,body,meta);
+        if(!item.is_read){
+          const mark=node("button","feed-action","Mark as read");mark.type="button";
+          mark.addEventListener("click",async()=>{mark.disabled=true;try{await request("/api/social/notifications/read",{method:"PATCH",body:JSON.stringify({notificationId:item.id})});await loadNotifications();}catch(e){say(e.message);}finally{mark.disabled=false;}});
+          row.append(mark);
+        }
+        notificationList.append(row);
+      }
+      if(!(data.notifications||[]).length)notificationList.append(node("p","feed-empty","You are all caught up."));
+    }catch(e){notificationList.replaceChildren(node("p","feed-empty",e.message));}
+  }
+  document.getElementById("markAllNotificationsRead")?.addEventListener("click",async()=>{try{await request("/api/social/notifications/read",{method:"PATCH",body:JSON.stringify({})});await loadNotifications();}catch(e){say(e.message);}});
+    let pollingBusy=false;
   heartbeatPresence();
+  loadNotifications();
+  window.setInterval(()=>{if(document.visibilityState==="visible"&&token())loadNotifications();},30000);
   window.setInterval(()=>{if(document.visibilityState==="visible"&&token())heartbeatPresence();},30000);
   window.setInterval(()=>{if(document.visibilityState==="visible"&&token()&&activeConversation){loadConversationPresence();loadTypingStatus();}},4000);
   window.addEventListener("beforeunload",()=>conversationEventController?.abort());
