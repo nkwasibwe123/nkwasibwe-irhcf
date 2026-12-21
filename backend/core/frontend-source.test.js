@@ -1108,3 +1108,17 @@ test("Chat with Friends loads authenticated TURN ICE configuration for WebRTC ca
   assert.match(html,/new RTCPeerConnection\(\{iceServers\}\)/);
   assert.match(html,/turnConfigured:false/,"STUN fallback must remain available when TURN is not configured.");
 });
+
+
+test("Stories record qualified views and expose viewer lists only to the story owner",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  const routes=fs.readFileSync(path.join(__dirname,"..","routes","social-routes.js"),"utf8");
+  assert.match(html,/IntersectionObserver/);
+  assert.match(html,/\/api\/social\/stories\/"\+encodeURIComponent\(story\.id\)\+"\/view/);
+  assert.match(html,/\/api\/social\/stories\/"\+encodeURIComponent\(story\.id\)\+"\/views/);
+  assert.match(html,/See viewers/);
+  assert.match(routes,/CREATE TABLE IF NOT EXISTS social_story_views/);
+  assert.match(routes,/router\.post\("\/stories\/:storyId\/view"/);
+  assert.match(routes,/router\.get\("\/stories\/:storyId\/views"/);
+  assert.match(routes,/view_count/);
+});
