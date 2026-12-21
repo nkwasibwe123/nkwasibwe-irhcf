@@ -329,3 +329,30 @@ test("media upload accepts a valid WebM voice-note signature",async()=>{
     assert.equal(params[2],"audio/webm");
   });
 });
+
+
+test("message attachment bytes are delivered to a conversation member",async()=>{
+  const bytes=Buffer.from("voice-data");
+  let sql="";
+  const pool={query:async(q)=>{sql=q;return {rows:[{file_name:"voice.webm",mime_type:"audio/webm",content:bytes}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/messages/media/31/content");
+    assert.equal(r.status,200);
+    assert.equal(r.headers.get("content-type"),"audio/webm");
+    assert.deepEqual(Buffer.from(await r.arrayBuffer()),bytes);
+    assert.match(sql,/member\.user_id=\$2/);
+  });
+});
+
+test("message creation rejects an attachment owned by another account",async()=>{
+  const pool={query:async(sql)=>{
+    if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
+    if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
+    if(/SELECT id,file_name,mime_type,byte_size FROM social_media_assets/.test(sql))return {rows:[]};
+    throw new Error("Unexpected query");
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"attachment",mediaAssetIds:[31]})});
+    assert.equal(r.status,404);
+  });
+});
