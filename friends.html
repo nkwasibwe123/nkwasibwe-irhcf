@@ -946,18 +946,100 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const watchLiveChatPanel=document.getElementById("watchLiveChatPanel");
   const watchLiveMessages=document.getElementById("watchLiveMessages");
   let watchManagedChannels=[];
-  let activeWatchLiveSession=null,watchLivePresenceTimer=null,watchLiveChatPollTimer=null;
+  let activeWatchLiveSession=null,watchLivePresenceTimer=null,watchLiveChatPollTimer=null,watchLiveSignalTimer=null,watchLiveParticipantTimer=null;
+  let watchLiveLocalStream=null,watchLivePeerConnections=new Map(),watchLiveSignalCursor=0,watchLiveSignalBusy=false,watchLiveMediaRole=null;
+  const watchLiveMediaPanel=document.getElementById("watchLiveMediaPanel"),watchLiveLocalVideo=document.getElementById("watchLiveLocalVideo"),watchLiveRemoteVideo=document.getElementById("watchLiveRemoteVideo"),watchLiveMediaState=document.getElementById("watchLiveMediaState");
+  const watchLiveStartBroadcast=document.getElementById("watchLiveStartBroadcast"),watchLiveStopBroadcast=document.getElementById("watchLiveStopBroadcast");
+  function watchLivePeer(userId){
+    const key=String(userId);if(watchLivePeerConnections.has(key))return watchLivePeerConnections.get(key);
+    const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+    pc.onicecandidate=event=>{if(event.candidate&&activeWatchLiveSession)sendWatchLiveSignal(Number(key),"ice",event.candidate.toJSON()).catch(error=>watchLiveMediaState.textContent=error.message);};
+    pc.onconnectionstatechange=()=>{watchLiveMediaState.textContent="Connection: "+pc.connectionState;if(["failed","closed"].includes(pc.connectionState))watchLivePeerConnections.delete(key);};
+    pc.ontrack=event=>{watchLiveRemoteVideo.srcObject=event.streams[0]||new MediaStream([event.track]);watchLiveRemoteVideo.hidden=false;watchLiveRemoteVideo.play().catch(()=>{});};
+    watchLivePeerConnections.set(key,pc);return pc;
+  }
+  async function sendWatchLiveSignal(recipientId,signalType,payload){
+    if(!activeWatchLiveSession)throw new Error("No active live room.");
+    return request("/api/social/live-sessions/"+encodeURIComponent(activeWatchLiveSession.id)+"/signals",{method:"POST",body:JSON.stringify({recipientId,signalType,payload})});
+  }
+  async function closeWatchLiveMedia(){
+    for(const pc of watchLivePeerConnections.values())pc.close();
+    watchLivePeerConnections.clear();
+    if(watchLiveLocalStream)watchLiveLocalStream.getTracks().forEach(track=>track.stop());
+    watchLiveLocalStream=null;
+    if(watchLiveLocalVideo)watchLiveLocalVideo.srcObject=null;
+    if(watchLiveRemoteVideo)watchLiveRemoteVideo.srcObject=null;
+    if(watchLiveLocalVideo)watchLiveLocalVideo.hidden=true;
+    if(watchLiveRemoteVideo)watchLiveRemoteVideo.hidden=true;
+    if(watchLiveStartBroadcast)watchLiveStartBroadcast.disabled=false;
+    if(watchLiveStopBroadcast)watchLiveStopBroadcast.disabled=true;
+    watchLiveMediaRole=null;watchLiveMediaState.textContent="Camera and microphone stopped";
+  }
+  async function offerWatchLiveViewer(viewerId){
+    if(!watchLiveLocalStream||watchLivePeerConnections.has(String(viewerId)))return;
+    const pc=watchLivePeer(viewerId);
+    watchLiveLocalStream.getTracks().forEach(track=>pc.addTrack(track,watchLiveLocalStream));
+    const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+    await sendWatchLiveSignal(viewerId,"offer",pc.localDescription.toJSON());
+  }
+  async function processWatchLiveSignals(){
+    if(!activeWatchLiveSession||watchLiveSignalBusy)return;
+    watchLiveSignalBusy=true;
+    try{
+      const data=await request("/api/social/live-sessions/"+encodeURIComponent(activeWatchLiveSession.id)+"/signals?afterId="+watchLiveSignalCursor);
+      for(const signal of data.signals||[]){
+        watchLiveSignalCursor=Math.max(watchLiveSignalCursor,Number(signal.id)||0);
+        const senderId=Number(signal.sender_id),pc=watchLivePeer(senderId);
+        if(signal.signal_type==="offer"&&watchLiveMediaRole!=="host"){
+          await pc.setRemoteDescription(new RTCSessionDescription(signal.payload));
+          const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
+          await sendWatchLiveSignal(senderId,"answer",pc.localDescription.toJSON());
+          watchLiveMediaState.textContent="Receiving host broadcast…";
+        }else if(signal.signal_type==="answer"&&watchLiveMediaRole==="host"){
+          await pc.setRemoteDescription(new RTCSessionDescription(signal.payload));
+        }else if(signal.signal_type==="ice"&&signal.payload){
+          if(pc.remoteDescription)await pc.addIceCandidate(new RTCIceCandidate(signal.payload));
+        }else if(signal.signal_type==="leave"){
+          pc.close();watchLivePeerConnections.delete(String(senderId));
+        }
+      }
+    }catch(error){watchLiveMediaState.textContent=error.message;}
+    finally{watchLiveSignalBusy=false;}
+  }
+  async function pollWatchLiveParticipants(){
+    if(!activeWatchLiveSession||watchLiveMediaRole!=="host"||!watchLiveLocalStream)return;
+    try{const data=await request("/api/social/live-sessions/"+encodeURIComponent(activeWatchLiveSession.id)+"/participants");for(const participant of data.participants||[])await offerWatchLiveViewer(Number(participant.user_id));}
+    catch(error){watchLiveMediaState.textContent=error.message;}
+  }
   function stopWatchLiveTimers(){
-    if(watchLivePresenceTimer)clearInterval(watchLivePresenceTimer);
-    if(watchLiveChatPollTimer)clearInterval(watchLiveChatPollTimer);
-    watchLivePresenceTimer=null;watchLiveChatPollTimer=null;
+    [watchLivePresenceTimer,watchLiveChatPollTimer,watchLiveSignalTimer,watchLiveParticipantTimer].forEach(timer=>{if(timer)clearInterval(timer);});
+    watchLivePresenceTimer=watchLiveChatPollTimer=watchLiveSignalTimer=watchLiveParticipantTimer=null;
   }
   function startWatchLiveTimers(session){
-    stopWatchLiveTimers();activeWatchLiveSession=session;
-    const heartbeat=()=>request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/presence",{method:"POST"}).catch(error=>{watchLiveStatus.textContent=error.message;stopWatchLiveTimers();});
+    stopWatchLiveTimers();activeWatchLiveSession=session;watchLiveSignalCursor=0;
+    const heartbeat=()=>request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/presence",{method:"POST"}).catch(error=>{watchLiveStatus.textContent=error.message;stopWatchLiveTimers();closeWatchLiveMedia();});
     watchLivePresenceTimer=setInterval(heartbeat,30000);
     watchLiveChatPollTimer=setInterval(()=>{if(!watchLiveChatPanel.hidden)loadWatchLiveMessages();},5000);
+    watchLiveSignalTimer=setInterval(processWatchLiveSignals,1000);
+    watchLiveParticipantTimer=setInterval(pollWatchLiveParticipants,2500);
+    watchLiveMediaPanel.hidden=false;
   }
+  watchLiveStartBroadcast?.addEventListener("click",async()=>{
+    if(!activeWatchLiveSession||!activeWatchLiveSession.is_host){watchLiveMediaState.textContent="Only the live host can start the camera broadcast.";return;}
+    if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection){watchLiveMediaState.textContent="This browser does not support camera/microphone WebRTC.";return;}
+    watchLiveStartBroadcast.disabled=true;
+    try{
+      watchLiveLocalStream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30}},audio:{echoCancellation:true,noiseSuppression:true}});
+      watchLiveLocalVideo.srcObject=watchLiveLocalStream;watchLiveLocalVideo.hidden=false;await watchLiveLocalVideo.play();
+      watchLiveMediaRole="host";watchLiveStopBroadcast.disabled=false;watchLiveMediaState.textContent="Broadcasting to connected viewers (direct WebRTC).";
+      await pollWatchLiveParticipants();
+    }catch(error){await closeWatchLiveMedia();watchLiveMediaState.textContent="Could not start camera/microphone: "+error.message;}
+    finally{watchLiveStartBroadcast.disabled=false;}
+  });
+  watchLiveStopBroadcast?.addEventListener("click",async()=>{
+    if(activeWatchLiveSession)for(const userId of watchLivePeerConnections.keys())sendWatchLiveSignal(Number(userId),"leave",{}).catch(()=>{});
+    await closeWatchLiveMedia();
+  });
   async function leaveWatchLiveSession(session){
     stopWatchLiveTimers();
     try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/leave",{method:"POST"});}catch(error){watchLiveStatus.textContent=error.message;}
