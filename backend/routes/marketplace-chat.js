@@ -18,6 +18,18 @@ function detectAttachmentMime(buffer) {
 const isUuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value));
 const isPositiveBigIntId = value => /^[1-9][0-9]{0,18}$/.test(String(value)) && BigInt(value) <= 9223372036854775807n;
 
+async function consumeChatRateLimit(db,userId,action,limit) {
+  const result=await db.query(`INSERT INTO marketplace_chat_rate_limits(user_id,action,window_started_at,request_count)
+    VALUES($1,$2,CURRENT_TIMESTAMP,1)
+    ON CONFLICT(user_id,action) DO UPDATE SET
+      window_started_at=CASE WHEN marketplace_chat_rate_limits.window_started_at<=CURRENT_TIMESTAMP-INTERVAL '1 minute' THEN CURRENT_TIMESTAMP ELSE marketplace_chat_rate_limits.window_started_at END,
+      request_count=CASE WHEN marketplace_chat_rate_limits.window_started_at<=CURRENT_TIMESTAMP-INTERVAL '1 minute' THEN 1 ELSE marketplace_chat_rate_limits.request_count+1 END
+    WHERE marketplace_chat_rate_limits.window_started_at<=CURRENT_TIMESTAMP-INTERVAL '1 minute'
+       OR marketplace_chat_rate_limits.request_count<$3
+    RETURNING request_count`,[userId,action,limit]);
+  return result.rows.length>0;
+}
+
 async function ensureMarketplaceChatSchema(pool) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS marketplace_conversations (
@@ -95,6 +107,13 @@ async function ensureMarketplaceChatSchema(pool) {
       PRIMARY KEY(conversation_id,user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_marketplace_chat_presence_user ON marketplace_chat_presence(user_id,last_seen_at DESC);
+    CREATE TABLE IF NOT EXISTS marketplace_chat_rate_limits (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      action TEXT NOT NULL CHECK(action IN ('message','attachment')),
+      window_started_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      request_count INTEGER NOT NULL DEFAULT 0 CHECK(request_count>=0),
+      PRIMARY KEY(user_id,action)
+    );
     CREATE TABLE IF NOT EXISTS marketplace_message_attachments (
       id UUID PRIMARY KEY,
       conversation_id UUID NOT NULL,
@@ -344,6 +363,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       const blocked=await pool.query("SELECT 1 FROM marketplace_chat_blocks b JOIN marketplace_conversations c ON c.id=$1 WHERE (b.blocker_user_id=c.buyer_user_id AND b.blocked_user_id=c.seller_user_id) OR (b.blocker_user_id=c.seller_user_id AND b.blocked_user_id=c.buyer_user_id) LIMIT 1",[id]);
       if(blocked.rows.length)return res.status(403).json({success:false,code:"CHAT_BLOCKED",error:"Messaging is unavailable between these accounts."});
       if(replyToMessageId!==null){const parent=await pool.query("SELECT id FROM marketplace_messages WHERE id=$1 AND conversation_id=$2",[replyToMessageId,id]);if(!parent.rows.length)return res.status(404).json({success:false,code:"CHAT_REPLY_NOT_FOUND",error:"The message you are replying to was not found in this conversation."});}
+      if(!await consumeChatRateLimit(pool,req.user.id,"message",20))return res.status(429).set("Retry-After","60").json({success:false,code:"CHAT_RATE_LIMITED",error:"You are sending messages too quickly. Try again in about a minute."});
       const result=await pool.query(`INSERT INTO marketplace_messages(conversation_id,sender_user_id,body,client_message_id,reply_to_message_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(sender_user_id,client_message_id) DO UPDATE SET body=marketplace_messages.body WHERE marketplace_messages.conversation_id=EXCLUDED.conversation_id RETURNING id,sender_user_id,body,client_message_id,created_at,read_at,reply_to_message_id`,[id,req.user.id,body,clientMessageId,replyToMessageId]);
       if(!result.rows[0])return res.status(409).json({success:false,code:"CHAT_MESSAGE_ID_REUSED",error:"This message identifier was already used in another conversation. Retry with a new message."});
       await pool.query("UPDATE marketplace_conversations SET last_message_at=GREATEST(COALESCE(last_message_at,'epoch'::timestamptz),$2::timestamptz) WHERE id=$1",[id,result.rows[0].created_at]);
@@ -414,6 +434,10 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       if(!member.rows.length){await client.query("ROLLBACK");return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});}
       const blocked=await client.query("SELECT 1 FROM marketplace_chat_blocks b JOIN marketplace_conversations c ON c.id=$1 WHERE (b.blocker_user_id=c.buyer_user_id AND b.blocked_user_id=c.seller_user_id) OR (b.blocker_user_id=c.seller_user_id AND b.blocked_user_id=c.buyer_user_id) LIMIT 1",[id]);
       if(blocked.rows.length){await client.query("ROLLBACK");return res.status(403).json({success:false,code:"CHAT_BLOCKED",error:"Messaging is unavailable between these accounts."});}
+      if(!await consumeChatRateLimit(client,req.user.id,"attachment",6)){await client.query("ROLLBACK");return res.status(429).set("Retry-After","60").json({success:false,code:"CHAT_RATE_LIMITED",error:"You are uploading files too quickly. Try again in about a minute."});}
+      await client.query("SELECT pg_advisory_xact_lock($1::bigint)",[req.user.id]);
+      const dailyUsage=await client.query("SELECT COUNT(*)::int AS file_count,COALESCE(SUM(size_bytes),0)::bigint AS total_bytes FROM marketplace_message_attachments WHERE uploader_user_id=$1 AND created_at>=date_trunc('day',CURRENT_TIMESTAMP)",[req.user.id]);
+      if(Number(dailyUsage.rows[0]?.file_count||0)>=20||Number(dailyUsage.rows[0]?.total_bytes||0)+content.length>50*1024*1024){await client.query("ROLLBACK");return res.status(429).set("Retry-After","3600").json({success:false,code:"CHAT_ATTACHMENT_DAILY_LIMIT",error:"Daily attachment allowance reached (20 files or 50 MB). Try again tomorrow."});}
       let message=(await client.query("INSERT INTO marketplace_messages(conversation_id,sender_user_id,body,client_message_id) VALUES($1,$2,$3,$4) ON CONFLICT(sender_user_id,client_message_id) DO NOTHING RETURNING id,sender_user_id,body,client_message_id,created_at,read_at",[id,req.user.id,body,clientMessageId])).rows[0];
       if(!message){
         const existing=(await client.query("SELECT id,sender_user_id,body,client_message_id,created_at,read_at FROM marketplace_messages WHERE conversation_id=$1 AND sender_user_id=$2 AND client_message_id=$3",[id,req.user.id,clientMessageId])).rows[0];
