@@ -74,6 +74,24 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   </form>
   <div id="socialStoriesList" class="stories-list"><p class="feed-empty">Loading stories…</p></div>
 </div>
+<div class="channels-panel" aria-labelledby="channelsTitle">
+  <div class="stories-heading"><div><h3 id="channelsTitle">Channels & Communities</h3><p class="feed-subtitle">Join public communities or create a private channel for invited members.</p></div></div>
+  <form id="createChannelForm" class="composer">
+    <input id="newChannelName" maxlength="80" placeholder="Channel name" aria-label="Channel name" required>
+    <input id="newChannelDescription" maxlength="500" placeholder="Short description (optional)" aria-label="Channel description">
+    <div class="composer-row"><label>Visibility <select id="newChannelVisibility"><option value="public">Public</option><option value="private">Private · invite only</option></select></label><button type="submit" id="createChannelButton">Create channel</button></div>
+    <div id="channelStatus" class="feed-status" aria-live="polite"></div>
+  </form>
+  <div class="channels-layout">
+    <div id="socialChannelsList" class="conversation-list"><p class="feed-empty">Loading channels…</p></div>
+    <section id="channelDetail" class="channel-detail" hidden>
+      <h4 id="activeChannelName">Choose a channel</h4><p id="activeChannelDescription" class="feed-subtitle"></p>
+      <div class="post-actions"><button id="inviteChannelMember" type="button" class="feed-action" hidden>Invite member</button><button id="transferChannelOwner" type="button" class="feed-action" hidden>Transfer ownership</button></div>
+      <div id="channelPostsList" class="channel-posts"><p class="feed-empty">Select a channel to view posts.</p></div>
+      <form id="channelPostForm" class="composer" hidden><textarea id="channelPostBody" maxlength="5000" rows="2" placeholder="Write to this community…" aria-label="Channel post"></textarea><button type="submit">Publish</button></form>
+    </section>
+  </div>
+</div>
 <p class="feed-subtitle">This connected feature supports authenticated text posts, audience settings, feed loading, six reaction types, comments and deleting your own posts. Sign in to IRHCF first.</p>
 <form id="socialComposer" class="composer">
 <textarea id="socialPostBody" maxlength="5000" placeholder="Share something with your community…" aria-label="Post text"></textarea>
