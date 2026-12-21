@@ -123,6 +123,38 @@ body.dashboard-focused .friends-dashboard-nav button{min-height:48px}
  .top{min-height:48px;padding:6px 10px}
  .top-back{min-height:38px}
 }
+
+/* Final visual polish: five clear destinations, compact top Back, no launcher clutter. */
+.top{height:52px;min-height:52px;background:rgba(255,255,255,.98);border-bottom:1px solid var(--line);box-shadow:0 2px 10px rgba(23,32,51,.04)}
+.top-back{background:#fff;color:var(--accent);border:1px solid #dbe4f2;border-radius:11px;padding:8px 15px;min-height:38px;box-shadow:0 1px 2px rgba(23,32,51,.04)}
+.friends-dashboard-nav{top:52px;max-width:100%;padding:8px;gap:8px;background:rgba(255,255,255,.98);border:1px solid #e4eaf3;border-top:0;box-shadow:0 7px 22px rgba(23,32,51,.07)}
+.friends-dashboard-nav button{flex:1 1 0;justify-content:center;min-width:0;min-height:48px;padding:10px 14px;border-radius:11px;color:#526176;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+.friends-dashboard-nav button:hover{background:#f3f6fc;border-color:#e2e9f5;transform:translateY(-1px)}
+.friends-dashboard-nav button[aria-current="page"]{background:#eaf0ff;border-color:#cbd8ff;color:#1949bf;box-shadow:inset 0 -2px #2457d6}
+.friends-dashboard-nav .dash-icon{font-size:19px;line-height:1}
+.friends-dashboard-nav .dash-label{font-size:13px;font-weight:750}
+.dashboard-back-button{flex:0 0 auto!important;min-width:74px!important}
+body.dashboard-focused .wrap{max-width:1240px;padding-top:12px}
+body.dashboard-focused [data-dashboard="overview"]{display:none!important}
+body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2vw,20px);border-radius:15px;box-shadow:0 5px 20px rgba(23,32,51,.04)}
+.friends-menu-grid button{min-height:76px;padding:13px;border-radius:12px;transition:border-color .16s ease,background .16s ease,transform .16s ease}
+.friends-menu-grid button:hover{transform:translateY(-1px);box-shadow:0 5px 14px rgba(23,32,51,.06)}
+.friends-dashboard-nav button:focus-visible,.top-back:focus-visible,.friends-menu-grid button:focus-visible{outline:3px solid #91adff;outline-offset:2px}
+@media(max-width:700px){
+ .top{height:50px;min-height:50px;padding:5px 12px}
+ .top-back{min-height:36px;padding:7px 13px}
+ .friends-dashboard-nav{top:50px;display:flex;flex-wrap:nowrap;gap:4px;margin:0 -8px 12px;padding:6px 7px;border-radius:0 0 13px 13px;overflow-x:auto;scrollbar-width:none}
+ .friends-dashboard-nav::-webkit-scrollbar{display:none}
+ .friends-dashboard-nav button{flex:1 0 62px;min-width:62px;min-height:54px;padding:6px 4px;display:flex;flex-direction:column;justify-content:center;gap:4px;border-radius:10px}
+ .friends-dashboard-nav .dash-icon{font-size:20px}
+ .friends-dashboard-nav .dash-label{font-size:10px;line-height:1.15}
+ .friends-dashboard-nav button[aria-current="page"]{box-shadow:inset 0 -3px #2457d6}
+ .dashboard-back-button{flex-basis:62px!important;min-width:62px!important}
+ .friends-menu-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .friends-menu-grid button{min-height:68px;padding:10px}
+}
+@media(prefers-reduced-motion:reduce){.friends-dashboard-nav button,.friends-menu-grid button{transition:none}.friends-dashboard-nav button:hover,.friends-menu-grid button:hover{transform:none}}
+
 </style>
 </head>
 <body>
