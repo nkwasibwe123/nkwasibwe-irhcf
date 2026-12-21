@@ -1082,8 +1082,9 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
          FROM social_post_comments c JOIN users u ON u.id=c.author_id
          LEFT JOIN social_profiles sp ON sp.user_id=u.id
          WHERE c.post_id=$1 AND ($2::bigint IS NULL OR c.id<$2)
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$4 AND b.blocked_id=c.author_id) OR (b.blocker_id=c.author_id AND b.blocked_id=$4))
          ORDER BY c.id DESC LIMIT $3`,
-        [req.params.postId,beforeId,limit]
+        [req.params.postId,beforeId,limit,userId(req)]
       );
       return res.json({success:true,comments:result.rows,nextBeforeId:result.rows.length===limit?result.rows[result.rows.length-1].id:null});
     }catch(error){return next(error);}
