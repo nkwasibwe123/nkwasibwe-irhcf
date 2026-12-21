@@ -307,6 +307,16 @@ function ensureSocialSchema(pool) {
       UNIQUE(job_id,applicant_id)
     );
     CREATE INDEX IF NOT EXISTS idx_social_job_applications_job ON social_job_applications(job_id,created_at DESC);
+    CREATE TABLE IF NOT EXISTS social_video_watch_history (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      post_id BIGINT NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,
+      watched_seconds INTEGER NOT NULL DEFAULT 0 CHECK(watched_seconds>=0),
+      duration_seconds INTEGER NOT NULL DEFAULT 0 CHECK(duration_seconds>=0),
+      completed BOOLEAN NOT NULL DEFAULT FALSE,
+      last_watched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(user_id,post_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_video_watch_history_recent ON social_video_watch_history(user_id,last_watched_at DESC);
     CREATE TABLE IF NOT EXISTS social_video_playlists (
       id BIGSERIAL PRIMARY KEY,
       owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2459,6 +2469,46 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const ownsJob=await pool.query("SELECT 1 FROM social_jobs WHERE id=$1 AND created_by=$2",[req.params.jobId,userId(req)]);
       if(!ownsJob.rows.length)return fail(res,404,"Job not found or you do not own it.");
       return res.json({success:true,applications:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/short-videos/watch-history", async (req,res,next) => {
+    const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||30));
+    try {
+      const result=await pool.query(
+        `SELECT h.post_id,h.watched_seconds,h.duration_seconds,h.completed,h.last_watched_at,
+                p.body,p.media,p.created_at,COALESCE(profile.display_name,u.name) AS author_name
+           FROM social_video_watch_history h JOIN social_posts p ON p.id=h.post_id
+           JOIN users u ON u.id=p.author_id LEFT JOIN social_profiles profile ON profile.user_id=u.id
+          WHERE h.user_id=$1
+            AND (p.visibility='public' OR p.author_id=$1 OR (p.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=p.author_id)))
+            AND EXISTS(SELECT 1 FROM jsonb_array_elements(p.media) asset WHERE asset->>'mimeType' LIKE 'video/%')
+            AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$1))
+          ORDER BY h.last_watched_at DESC LIMIT $2`,
+        [userId(req),limit]
+      );
+      return res.json({success:true,history:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/short-videos/:postId/watch", async (req,res,next) => {
+    if(!validId(req.params.postId))return fail(res,400,"Invalid video post ID.");
+    const watched=Number(req.body?.watchedSeconds),duration=Number(req.body?.durationSeconds);
+    if(!Number.isInteger(watched)||watched<0||watched>86400||!Number.isInteger(duration)||duration<0||duration>86400)return fail(res,400,"Watch progress must use valid whole seconds.");
+    try {
+      const result=await pool.query(
+        `INSERT INTO social_video_watch_history(user_id,post_id,watched_seconds,duration_seconds,completed)
+         SELECT $1,p.id,LEAST($3,$4),$4,($4>0 AND $3>=$4*0.9)
+           FROM social_posts p WHERE p.id=$2
+             AND (p.visibility='public' OR p.author_id=$1 OR (p.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=p.author_id)))
+             AND EXISTS(SELECT 1 FROM jsonb_array_elements(p.media) asset WHERE asset->>'mimeType' LIKE 'video/%')
+             AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$1))
+         ON CONFLICT(user_id,post_id) DO UPDATE SET watched_seconds=GREATEST(social_video_watch_history.watched_seconds,EXCLUDED.watched_seconds),duration_seconds=GREATEST(social_video_watch_history.duration_seconds,EXCLUDED.duration_seconds),completed=social_video_watch_history.completed OR EXCLUDED.completed,last_watched_at=NOW()
+         RETURNING post_id,watched_seconds,duration_seconds,completed,last_watched_at`,
+        [userId(req),req.params.postId,watched,duration]
+      );
+      if(!result.rows.length)return fail(res,404,"Accessible video not found.");
+      return res.json({success:true,history:result.rows[0]});
     } catch(error){return next(error);}
   });
 
