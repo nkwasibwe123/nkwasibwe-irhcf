@@ -715,6 +715,42 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   document.getElementById("endActiveCall").addEventListener("click",()=>finishCall(false));
   window.setInterval(pollIncomingCalls,4000);
   pollIncomingCalls();
+  const messageSearchQuery=document.getElementById("messageSearchQuery"),messageSearchResults=document.getElementById("messageSearchResults");
+  const pinnedMessagesPanel=document.getElementById("pinnedMessagesPanel"),pinnedMessagesList=document.getElementById("pinnedMessagesList");
+  const muteConversationButton=document.getElementById("toggleConversationMute");
+  async function loadPinnedMessages(){
+    if(!activeConversation)return;
+    try{
+      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/pinned");
+      pinnedMessagesList.replaceChildren();
+      (data.messages||[]).forEach(item=>pinnedMessagesList.append(node("p","message-meta","#"+item.id+" · "+item.body)));
+      pinnedMessagesPanel.hidden=!(data.messages||[]).length;
+    }catch(e){pinnedMessagesPanel.hidden=true;}
+  }
+  async function searchConversationMessages(){
+    if(!activeConversation)return;
+    const q=messageSearchQuery.value.trim();if(q.length<2){messageSearchResults.hidden=true;return;}
+    try{
+      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/search?q="+encodeURIComponent(q));
+      messageSearchResults.replaceChildren(node("strong","","Search results"));
+      if(!data.messages?.length)messageSearchResults.append(node("p","feed-empty","No matching messages."));
+      (data.messages||[]).forEach(item=>messageSearchResults.append(node("p","message-meta","#"+item.id+" · "+item.body)));
+      messageSearchResults.hidden=false;
+    }catch(e){messageSearchResults.replaceChildren(node("p","feed-empty",e.message));messageSearchResults.hidden=false;}
+  }
+  async function refreshMuteButton(){
+    if(!activeConversation)return;
+    try{const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/preferences");muteConversationButton.textContent=data.isMuted?"Unmute conversation":"Mute 24h";}
+    catch(e){muteConversationButton.textContent="Mute 24h";}
+  }
+  document.getElementById("searchMessages").addEventListener("click",searchConversationMessages);
+  messageSearchQuery.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();searchConversationMessages();}});
+  document.getElementById("showPinnedMessages").addEventListener("click",async()=>{pinnedMessagesPanel.hidden=!pinnedMessagesPanel.hidden;if(!pinnedMessagesPanel.hidden)await loadPinnedMessages();});
+  muteConversationButton.addEventListener("click",async()=>{
+    if(!activeConversation)return;muteConversationButton.disabled=true;
+    try{const current=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/preferences");const mutedUntil=current.isMuted?null:new Date(Date.now()+24*60*60*1000).toISOString();await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/preferences",{method:"PUT",body:JSON.stringify({mutedUntil})});await refreshMuteButton();}
+    catch(e){say(e.message);}finally{muteConversationButton.disabled=false;}
+  });
   async function loadConversations(){
     try{
       const profile=await request("/api/social/profile");currentUserId=Number(profile.profile.id);
@@ -722,7 +758,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       conversationList.replaceChildren();
       if(!data.conversations.length){conversationList.append(node("p","feed-empty","No conversations yet. Search for someone above to start one."));return;}
       data.conversations.forEach(c=>{
-        const btn=node("button","conversation-option",(c.title||("Conversation #"+c.id))+(c.member_count>2?" · "+c.member_count+" members":""));
+        const btn=node("button","conversation-option",(c.title||("Conversation #"+c.id))+(c.member_count>2?" · "+c.member_count+" members":"")+(c.is_muted?" · 🔕":""));
         btn.type="button";if(String(c.id)===String(activeConversation))btn.classList.add("active");
         btn.addEventListener("click",()=>openConversation(c));conversationList.append(btn);
       });
@@ -732,7 +768,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);
     activeConversationIsGroup=Boolean(c.is_group);activeConversationRole=c.my_role||"member";audioCallButton.disabled=Boolean(c.is_group);videoCallButton.disabled=Boolean(c.is_group);callStatus.textContent=c.is_group?"One-to-one calls are available in direct conversations.":"";
     groupPanel.hidden=!activeConversationIsGroup;groupRoleLabel.textContent=activeConversationIsGroup?"Your role: "+activeConversationRole:"";document.getElementById("renameGroup").hidden=!["owner","admin"].includes(activeConversationRole);document.getElementById("addGroupMembers").hidden=!["owner","admin"].includes(activeConversationRole);
-    messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;voiceNoteButton.disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();if(activeConversationIsGroup)await loadGroupMembers();
+    messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;voiceNoteButton.disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();await loadPinnedMessages();await refreshMuteButton();if(activeConversationIsGroup)await loadGroupMembers();
   }
   async function loadMessages(){
     if(!activeConversation)return;
@@ -746,6 +782,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         bubble.title=m.created_at?new Date(m.created_at).toLocaleString():"";
         wrap.append(bubble);
         if(m.edited_at)wrap.append(node("small","message-meta","Edited"));
+        if(m.pinned_at)wrap.append(node("small","message-meta","Pinned"));
         (m.media||[]).forEach(asset=>{
           const url=String(asset.url||"");
           if(!url.startsWith("/api/social/messages/media/"))return;
@@ -767,6 +804,11 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         const react=node("button","feed-action",m.my_reaction?("React: "+m.my_reaction):"React");react.type="button";
         react.addEventListener("click",async()=>{const choice=window.prompt("Reaction: like, love, laugh, wow, sad, angry (or none to remove)",m.my_reaction||"like");if(!choice)return;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id)+"/reaction",{method:"PUT",body:JSON.stringify({reaction:choice.trim().toLowerCase()})});await loadMessages();}catch(e){say(e.message);}});
         actions.append(react);
+        if(!activeConversationIsGroup||["owner","admin"].includes(activeConversationRole)){
+          const pin=node("button","feed-action",m.pinned_at?"Unpin":"Pin");pin.type="button";
+          pin.addEventListener("click",async()=>{pin.disabled=true;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id)+"/pin",{method:"PATCH",body:JSON.stringify({pinned:!m.pinned_at})});await loadMessages();await loadPinnedMessages();}catch(e){say(e.message);}finally{pin.disabled=false;}});
+          actions.append(pin);
+        }
         if(mine){const edit=node("button","feed-action","Edit");edit.type="button";edit.addEventListener("click",async()=>{const next=window.prompt("Edit your message",m.body);if(next===null)return;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id),{method:"PATCH",body:JSON.stringify({body:next})});await loadMessages();}catch(e){say(e.message);}});actions.append(edit);}
         wrap.append(actions);messageList.append(wrap);
       });
