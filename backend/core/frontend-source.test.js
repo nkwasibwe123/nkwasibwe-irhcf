@@ -1217,6 +1217,16 @@ test("Audio and video calls expose working local microphone and camera toggles",
   assert.match(html,/const stream=await navigator\.mediaDevices\.getUserMedia\(\{audio:true,video\}\);[\s\S]*?localCallStream=stream;\s*localCallVideo\.srcObject=stream;localCallVideo\.hidden=!video;refreshCallMediaControls\(\)/);
 });
 
+test("An obsolete conversation SSE stream cannot clear or reconnect over a newer stream",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  const start=html.indexOf("async function connectConversationEvents(conversationId)");
+  const end=html.indexOf("\n  async function request(",start);
+  const source=html.slice(start,end);
+  assert.match(source,/if\(controller\.signal\.aborted\|\|conversationEventController!==controller\)return;[\s\S]*?if\(!response\.ok\)/);
+  assert.match(source,/catch\(error\)\{[\s\S]*?if\(controller\.signal\.aborted\|\|conversationEventController!==controller\)return;\s*conversationEventsConnected=false;/);
+  assert.match(source,/conversationReconnectTimer=window\.setTimeout\(\(\)=>\{\s*if\(String\(activeConversation\)===String\(conversationId\)\)connectConversationEvents\(conversationId\);/);
+});
+
 test("WebRTC setup stops late media permissions and scopes peer callbacks to their call",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   const start=html.indexOf("async function setupCallPeer(call,isCaller)");
