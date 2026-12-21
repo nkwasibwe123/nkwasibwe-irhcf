@@ -132,6 +132,18 @@ function ensureSocialSchema(pool) {
       FROM social_conversations conv
       WHERE conv.id=m.conversation_id AND conv.is_group=TRUE
         AND conv.created_by=m.user_id AND m.role='member';
+    CREATE TABLE IF NOT EXISTS social_group_invites (
+      id BIGSERIAL PRIMARY KEY,
+      conversation_id BIGINT NOT NULL REFERENCES social_conversations(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      max_uses INTEGER NOT NULL DEFAULT 50 CHECK(max_uses BETWEEN 1 AND 50),
+      use_count INTEGER NOT NULL DEFAULT 0 CHECK(use_count>=0),
+      revoked_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_group_invites_active ON social_group_invites(conversation_id,expires_at) WHERE revoked_at IS NULL;
     CREATE TABLE IF NOT EXISTS social_privacy_settings (
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       profile_visibility TEXT NOT NULL DEFAULT 'public' CHECK(profile_visibility IN ('public','friends','private')),
@@ -1510,6 +1522,82 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     } catch(error){return next(error);}
   });
 
+
+  router.post("/conversations/:conversationId/invites", async (req,res,next) => {
+    if(!validId(req.params.conversationId))return fail(res,400,"Invalid conversation ID.");
+    const ttlHours=Number(req.body?.ttlHours??168),maxUses=Number(req.body?.maxUses??50);
+    if(!Number.isInteger(ttlHours)||ttlHours<1||ttlHours>720||!Number.isInteger(maxUses)||maxUses<1||maxUses>50)
+      return fail(res,400,"Invite expiry must be 1–720 hours and maxUses 1–50.");
+    try {
+      const permission=await pool.query(
+        "SELECT 1 FROM social_conversations c JOIN social_conversation_members m ON m.conversation_id=c.id WHERE c.id=$1 AND c.is_group=TRUE AND m.user_id=$2 AND m.role IN ('owner','admin')",
+        [req.params.conversationId,userId(req)]
+      );
+      if(!permission.rows.length)return fail(res,403,"Only group owners and admins can create invite links.");
+      const crypto=require("node:crypto");
+      const token=crypto.randomBytes(32).toString("base64url");
+      const tokenHash=crypto.createHash("sha256").update(token).digest("hex");
+      const result=await pool.query(
+        "INSERT INTO social_group_invites(conversation_id,token_hash,created_by,expires_at,max_uses) VALUES($1,$2,$3,NOW()+($4::int * INTERVAL '1 hour'),$5) RETURNING id,expires_at,max_uses",
+        [req.params.conversationId,tokenHash,userId(req),ttlHours,maxUses]
+      );
+      return res.status(201).json({success:true,invite:{...result.rows[0],token}});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/conversations/:conversationId/invites", async (req,res,next) => {
+    if(!validId(req.params.conversationId))return fail(res,400,"Invalid conversation ID.");
+    try {
+      const result=await pool.query(
+        "SELECT i.id,i.expires_at,i.max_uses,i.use_count,i.created_at FROM social_group_invites i JOIN social_conversation_members m ON m.conversation_id=i.conversation_id AND m.user_id=$2 AND m.role IN ('owner','admin') WHERE i.conversation_id=$1 AND i.revoked_at IS NULL AND i.expires_at>NOW() ORDER BY i.created_at DESC LIMIT 50",
+        [req.params.conversationId,userId(req)]
+      );
+      const permission=await pool.query("SELECT 1 FROM social_conversation_members m JOIN social_conversations c ON c.id=m.conversation_id WHERE m.conversation_id=$1 AND m.user_id=$2 AND c.is_group=TRUE AND m.role IN ('owner','admin')",[req.params.conversationId,userId(req)]);
+      if(!permission.rows.length)return fail(res,403,"Only group owners and admins can view active invite links.");
+      return res.json({success:true,invites:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.delete("/conversations/:conversationId/invites/:inviteId", async (req,res,next) => {
+    if(!validId(req.params.conversationId)||!validId(req.params.inviteId))return fail(res,400,"Invalid group or invite ID.");
+    try {
+      const result=await pool.query(
+        "UPDATE social_group_invites i SET revoked_at=NOW() WHERE i.id=$1 AND i.conversation_id=$2 AND i.revoked_at IS NULL AND EXISTS(SELECT 1 FROM social_conversation_members m WHERE m.conversation_id=i.conversation_id AND m.user_id=$3 AND m.role IN ('owner','admin')) RETURNING i.id",
+        [req.params.inviteId,req.params.conversationId,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Active invite not found or permission denied.");
+      return res.json({success:true,revoked:true});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/group-invites/:token/join", async (req,res,next) => {
+    const token=String(req.params.token||"");
+    if(!/^[A-Za-z0-9_-]{40,60}$/.test(token))return fail(res,400,"Invalid invite token.");
+    const crypto=require("node:crypto");
+    const tokenHash=crypto.createHash("sha256").update(token).digest("hex");
+    let client=null;
+    try {
+      client=typeof pool.connect==="function"?await pool.connect():null;
+      const db=client||pool;if(client)await db.query("BEGIN");
+      const invite=await db.query(
+        "SELECT i.id,i.conversation_id FROM social_group_invites i JOIN social_conversations c ON c.id=i.conversation_id WHERE i.token_hash=$1 AND i.revoked_at IS NULL AND i.expires_at>NOW() AND i.use_count<i.max_uses AND c.is_group=TRUE FOR UPDATE OF i,c",
+        [tokenHash]
+      );
+      if(!invite.rows.length){if(client)await db.query("ROLLBACK");return fail(res,404,"Invite link is invalid, expired, revoked or full.");}
+      const conversationId=invite.rows[0].conversation_id,me=userId(req);
+      const existing=await db.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[conversationId,me]);
+      if(existing.rows.length){if(client)await db.query("ROLLBACK");return fail(res,409,"You are already a group member.");}
+      const group=await db.query("SELECT 1 FROM social_conversations c WHERE c.id=$1 AND (SELECT COUNT(*) FROM social_conversation_members m WHERE m.conversation_id=c.id)<50",[conversationId]);
+      if(!group.rows.length){if(client)await db.query("ROLLBACK");return fail(res,409,"This group has reached its 50-member limit.");}
+      const blocked=await db.query("SELECT 1 FROM social_blocks b JOIN social_conversation_members m ON m.conversation_id=$1 WHERE (b.blocker_id=m.user_id AND b.blocked_id=$2) OR (b.blocker_id=$2 AND b.blocked_id=m.user_id) LIMIT 1",[conversationId,me]);
+      if(blocked.rows.length){if(client)await db.query("ROLLBACK");return fail(res,403,"You cannot join this group because a block exists with a participant.");}
+      await db.query("INSERT INTO social_conversation_members(conversation_id,user_id,role) VALUES($1,$2,'member')",[conversationId,me]);
+      await db.query("UPDATE social_group_invites SET use_count=use_count+1 WHERE id=$1",[invite.rows[0].id]);
+      if(client)await db.query("COMMIT");
+      return res.status(200).json({success:true,conversationId});
+    } catch(error){if(client)await client.query("ROLLBACK");return next(error);}
+    finally{if(client)client.release();}
+  });
 
   router.get("/conversations/:conversationId/members", async (req,res,next) => {
     if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
