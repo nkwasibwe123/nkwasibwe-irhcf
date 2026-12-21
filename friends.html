@@ -352,7 +352,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   }
   async function openConversation(c){
     activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);
-    messageBody.disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();
+    messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();
   }
   async function loadMessages(){
     if(!activeConversation)return;
