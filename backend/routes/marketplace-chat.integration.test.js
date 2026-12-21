@@ -200,7 +200,7 @@ describe("Market chat PostgreSQL buyer/seller integration", { skip: !databaseUrl
     assert.equal(downloaded.status, 200);
     assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), png);
 
-    const webmVoice = Buffer.from([0x1a,0x45,0xdf,0xa3,0x93,0x42,0x82,0x88,0x77,0x65,0x62,0x6d]);
+    const webmVoice = Buffer.from([0x1a,0x45,0xdf,0xa3,0x9f,0x42,0x82,0x84,0x77,0x65,0x62,0x6d]);
     const voiceUpload = await call("/api/marketplace/chat/conversations/" + conversationId + "/attachments", "buyer", {
       method: "POST",
       headers: {
