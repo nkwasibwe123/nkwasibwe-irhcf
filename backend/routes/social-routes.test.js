@@ -632,7 +632,7 @@ test("call signal polling returns only signals from the other participant after 
   const statements=[];
   const pool={query:async(q,p)=>{
     statements.push({sql:q,params:p});
-    if(/SELECT 1 FROM social_calls/.test(q))return {rows:[{ok:1}]};
+    if(/SELECT status FROM social_calls/.test(q))return {rows:[{status:"accepted"}]};
     return {rows:[{id:"103",sender_id:8,signal_type:"answer",payload:{type:"answer"}}]};
   }};
   await withServer(appFor(pool),async base=>{
@@ -640,7 +640,7 @@ test("call signal polling returns only signals from the other participant after 
     assert.equal(r.status,200);
     assert.match(statements[1].sql,/sender_id<>\$2/);
     assert.deepEqual(statements[1].params,["91",7,100]);
-    assert.equal((await r.json()).signals[0].signal_type,"answer");
+    const data=await r.json();assert.equal(data.callStatus,"accepted");assert.equal(data.signals[0].signal_type,"answer");
   });
 });
 
@@ -650,4 +650,23 @@ test("social schema creates private call sessions and signaling records",async()
   assert.match(sql,/CREATE TABLE IF NOT EXISTS social_calls/);
   assert.match(sql,/idx_social_calls_one_active_per_conversation/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS social_call_signals/);
+});
+
+
+test("call signal polling rejects users who are not call participants",async()=>{
+  const pool={query:async()=>({rows:[]})};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/calls/91/signals");
+    assert.equal(r.status,404);
+  });
+});
+
+test("oversized call signaling payloads are rejected before database access",async()=>{
+  let called=false;
+  const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/calls/91/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({signalType:"offer",payload:{sdp:"x".repeat(17000)}})});
+    assert.equal(r.status,413);
+    assert.equal(called,false);
+  });
 });
