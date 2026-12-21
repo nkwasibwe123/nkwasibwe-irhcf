@@ -538,17 +538,20 @@ test("story creation verifies uploaded media ownership and persists 24-hour expi
   const statements=[];
   const pool={query:async(q,p)=>{
     statements.push({sql:q,params:p});
+    if(/SELECT story_default_audience FROM social_privacy_settings/.test(q))return {rows:[{story_default_audience:"private"}]};
     if(/SELECT id,file_name,mime_type,byte_size FROM social_media_assets/.test(q))return {rows:[{id:"31",file_name:"story.png",mime_type:"image/png",byte_size:1024}]};
-    return {rows:[{id:"42",author_id:7,body:"",media:JSON.parse(p[2]),visibility:"friends",expires_at:"tomorrow"}]};
+    return {rows:[{id:"42",author_id:7,body:"",media:JSON.parse(p[2]),visibility:p[3],expires_at:"tomorrow"}]};
   }};
   await withServer(appFor(pool),async base=>{
     const r=await fetch(base+"/api/social/stories",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mediaIds:[31]})});
     assert.equal(r.status,201);
-    assert.match(statements[0].sql,/owner_id=\$1/);
-    assert.match(statements[1].sql,/NOW\(\)\+INTERVAL '24 hours'/);
+    assert.match(statements[0].sql,/story_default_audience/);
+    assert.match(statements[1].sql,/owner_id=\$1/);
+    assert.match(statements[2].sql,/NOW\(\)\+INTERVAL '24 hours'/);
     const data=await r.json();
     assert.equal(data.story.media[0].url,"/api/social/media/31/content");
-    assert.equal(statements[0].params[0],7);
+    assert.equal(data.story.visibility,"private");
+    assert.equal(statements[1].params[0],7);
   });
 });
 
@@ -1156,6 +1159,7 @@ test("read receipts are visible only to conversation members and report each mem
     assert.equal(data.receipts[0].last_read_message_id,"501");
     assert.match(statements[1].sql,/msg\.created_at<=m\.last_read_at/);
     assert.match(statements[1].sql,/m\.user_id<>\$2/);
+    assert.match(statements[1].sql,/read_receipts_enabled/);
     assert.deepEqual(statements[1].params,["12",7]);
   });
 });
@@ -1251,5 +1255,56 @@ test("message forwarding rejects same source and destination conversation",async
   await withServer(appFor(pool),async base=>{
     const r=await fetch(base+"/api/social/conversations/12/messages/31/forward",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({sourceConversationId:"12"})});
     assert.equal(r.status,400);
+  });
+});
+
+test("privacy settings reject invalid values and update only allowlisted fields",async()=>{
+  let sql="",params=[];
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{profile_visibility:"friends",online_status_visibility:"nobody",read_receipts_enabled:false,story_default_audience:"friends",allow_friend_requests:"everyone",searchable:true}]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/settings/privacy",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({online_status_visibility:"all",isAdmin:true})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/settings/privacy",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({profile_visibility:"friends",online_status_visibility:"nobody",read_receipts_enabled:false})});
+    assert.equal(r.status,200);
+    assert.match(sql,/INSERT INTO social_privacy_settings/);
+    assert.deepEqual(params,[7,"friends","nobody",false]);
+    assert.equal((await r.json()).privacy.read_receipts_enabled,false);
+  });
+});
+test("privacy settings read safe defaults for accounts without saved preferences",async()=>{
+  const pool={query:async()=>({rows:[]})};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/settings/privacy");
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.privacy.profile_visibility,"public");
+    assert.equal(data.privacy.online_status_visibility,"friends");
+    assert.equal(data.privacy.read_receipts_enabled,true);
+  });
+});
+test("reports validate reason and resource membership before storing",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{statements.push({sql,params});if(/FROM social_messages msg JOIN social_conversation_members/.test(sql))return {rows:[{id:"42",sender_id:9}]};if(/INSERT INTO social_reports/.test(sql))return {rows:[{id:"5",reason:"harassment",status:"pending"}]};return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/reports",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({resourceType:"message",resourceId:"42",reason:"bad"})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/reports",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({resourceType:"message",resourceId:"42",reason:"harassment",details:"Please review"})});
+    assert.equal(r.status,201);
+    assert.match(statements[0].sql,/social_conversation_members/);
+    assert.match(statements[1].sql,/INSERT INTO social_reports/);
+    assert.deepEqual(statements[1].params,[7,"42","harassment","Please review"]);
+  });
+});
+test("block list is private to the authenticated account and unblock is scoped",async()=>{
+  let sql="",params=[];
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{blocked_id:"9"}]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/blocks");
+    assert.equal(r.status,200);
+    assert.match(sql,/b\.blocker_id=\$1/);
+    r=await fetch(base+"/api/social/blocks/9",{method:"DELETE"});
+    assert.equal(r.status,200);
+    assert.match(sql,/blocker_id=\$1 AND blocked_id=\$2/);
+    assert.deepEqual(params,[7,"9"]);
   });
 });

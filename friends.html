@@ -232,6 +232,21 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 <article class="card"><div class="icon">📂</div><h3>Status saver & file manager</h3><p>Import accessible status media with permission, preview files, organize downloads and play supported media offline. Respect copyright, privacy, DRM and platform rules.</p><span class="pill">Android integration pending</span></article>
 </section>
 <div class="section-title" data-dashboard="work"><h2>Work & identity</h2><span>Professional connections</span></div>
+<section class="feed-panel" data-dashboard="work" aria-labelledby="privacySettingsTitle">
+<h2 id="privacySettingsTitle">Privacy & safety controls</h2>
+<p class="feed-subtitle">Control who can discover you, see your activity and send requests. Changes are saved to your account.</p>
+<form id="privacySettingsForm" class="composer">
+<label>Profile visibility <select id="privacyProfileVisibility"><option value="public">Public</option><option value="friends">Friends only</option><option value="private">Private</option></select></label>
+<label>Online status <select id="privacyOnlineVisibility"><option value="everyone">Everyone</option><option value="friends">Friends</option><option value="nobody">Nobody</option></select></label>
+<label>Default story audience <select id="privacyStoryAudience"><option value="public">Public</option><option value="friends">Friends</option><option value="private">Private</option></select></label>
+<label>Friend requests <select id="privacyFriendRequests"><option value="everyone">Everyone</option><option value="friends_of_friends">Friends of friends</option><option value="nobody">Nobody</option></select></label>
+<label><input id="privacyReadReceipts" type="checkbox"> Share read receipts</label>
+<label><input id="privacySearchable" type="checkbox"> Allow people to find me in search</label>
+<div class="composer-row"><button id="privacySave" type="submit">Save privacy settings</button><span id="privacyStatus" class="feed-status" aria-live="polite"></span></div>
+</form>
+<div class="section-title"><h3>Blocked accounts</h3><span>Only you can see this list</span></div>
+<div id="privacyBlocksList" class="conversation-list"><p class="feed-empty">Loading blocked accounts…</p></div>
+</section>
 <section class="grid" data-dashboard="work">
 <article class="card"><div class="icon">🧑‍💼</div><h3>Professional profile</h3><p>Skills, experience, education, connections, company pages and professional posts.</p><span class="pill ready">Profile API connected</span></article>
 <article class="card"><div class="icon">💼</div><h3>Jobs & applications</h3><p>Job listings, search, application tracking, employer profiles and status notifications.</p><span class="pill">Jobs module pending</span></article>
@@ -309,6 +324,17 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       if(post.is_mine){
         const del=node("button","feed-action","Delete");
         del.type="button";del.addEventListener("click",()=>removePost(post.id));actions.append(del);
+      }else{
+        const report=node("button","feed-action","Report post");
+        report.type="button";report.addEventListener("click",async()=>{
+          const reason=window.prompt("Report reason: spam, harassment, hate, violence, nudity, scam, impersonation, privacy or other","spam");
+          if(!reason)return;
+          const normalized=reason.trim().toLowerCase();
+          if(!["spam","harassment","hate","violence","nudity","scam","impersonation","privacy","other"].includes(normalized)){say("Choose one of the supported report reasons.");return;}
+          report.disabled=true;
+          try{await request("/api/social/reports",{method:"POST",body:JSON.stringify({resourceType:"post",resourceId:post.id,reason:normalized})});say("Report submitted for review.");}
+          catch(e){say(e.message);}finally{report.disabled=false;}
+        });actions.append(report);
       }
       card.append(actions);
       const comments=node("div","post-comments");
@@ -983,6 +1009,18 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         const hide=node("button","feed-action","Delete for me");hide.type="button";
         hide.addEventListener("click",async()=>{if(!window.confirm("Hide this message from your chat? Other participants will still see it."))return;hide.disabled=true;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id),{method:"DELETE",body:JSON.stringify({scope:"for_me"})});await loadMessages();}catch(e){say(e.message);}finally{hide.disabled=false;}});
         actions.append(hide);
+        if(!mine&&m.body!=="This message was deleted"){
+          const report=node("button","feed-action","Report message");report.type="button";
+          report.addEventListener("click",async()=>{
+            const reason=window.prompt("Report reason: spam, harassment, hate, violence, nudity, scam, impersonation, privacy or other","harassment");
+            if(!reason)return;
+            const normalized=reason.trim().toLowerCase();
+            if(!["spam","harassment","hate","violence","nudity","scam","impersonation","privacy","other"].includes(normalized)){say("Choose one of the supported report reasons.");return;}
+            report.disabled=true;
+            try{await request("/api/social/reports",{method:"POST",body:JSON.stringify({resourceType:"message",resourceId:m.id,reason:normalized})});say("Message report submitted for review.");}
+            catch(e){say(e.message);}finally{report.disabled=false;}
+          });actions.append(report);
+        }
         if(mine&&m.body!=="This message was deleted"){
           const everyone=node("button","feed-action","Delete for everyone");everyone.type="button";
           everyone.addEventListener("click",async()=>{if(!window.confirm("Delete this message for everyone in the conversation?"))return;everyone.disabled=true;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id),{method:"DELETE",body:JSON.stringify({scope:"everyone"})});await loadMessages();}catch(e){say(e.message);}finally{everyone.disabled=false;}});
@@ -1207,6 +1245,43 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       profileDocumentForm.reset();profileDocumentStatus.textContent="Document saved privately.";await loadProfileDocuments();
     }catch(e){profileDocumentStatus.textContent=e.message;}finally{submit.disabled=false;}
   });
+  const privacyForm=document.getElementById("privacySettingsForm"),privacyStatus=document.getElementById("privacyStatus"),privacyBlocksList=document.getElementById("privacyBlocksList");
+  async function loadPrivacySettings(){
+    try{
+      const data=await request("/api/social/settings/privacy"),p=data.privacy||{};
+      document.getElementById("privacyProfileVisibility").value=p.profile_visibility||"public";
+      document.getElementById("privacyOnlineVisibility").value=p.online_status_visibility||"friends";
+      document.getElementById("privacyStoryAudience").value=p.story_default_audience||"friends";
+      document.getElementById("privacyFriendRequests").value=p.allow_friend_requests||"everyone";
+      document.getElementById("privacyReadReceipts").checked=p.read_receipts_enabled!==false;
+      document.getElementById("privacySearchable").checked=p.searchable!==false;
+    }catch(e){privacyStatus.textContent=e.message;}
+  }
+  async function loadPrivacyBlocks(){
+    try{
+      const data=await request("/api/social/blocks");privacyBlocksList.replaceChildren();
+      if(!data.blocks?.length){privacyBlocksList.append(node("p","feed-empty","You have not blocked anyone."));return;}
+      data.blocks.forEach(block=>{
+        const row=node("div","conversation-option"),name=node("strong","",block.display_name||("Account "+block.id)),unblock=node("button","feed-action","Unblock");
+        unblock.type="button";unblock.addEventListener("click",async()=>{unblock.disabled=true;try{await request("/api/social/blocks/"+encodeURIComponent(block.id),{method:"DELETE"});await loadPrivacyBlocks();}catch(e){privacyStatus.textContent=e.message;unblock.disabled=false;}});
+        row.append(name,unblock);privacyBlocksList.append(row);
+      });
+    }catch(e){privacyBlocksList.replaceChildren(node("p","feed-empty",e.message));}
+  }
+  privacyForm.addEventListener("submit",async event=>{
+    event.preventDefault();const save=document.getElementById("privacySave");save.disabled=true;privacyStatus.textContent="Saving…";
+    try{
+      await request("/api/social/settings/privacy",{method:"PUT",body:JSON.stringify({
+        profile_visibility:document.getElementById("privacyProfileVisibility").value,
+        online_status_visibility:document.getElementById("privacyOnlineVisibility").value,
+        story_default_audience:document.getElementById("privacyStoryAudience").value,
+        allow_friend_requests:document.getElementById("privacyFriendRequests").value,
+        read_receipts_enabled:document.getElementById("privacyReadReceipts").checked,
+        searchable:document.getElementById("privacySearchable").checked
+      })});
+      privacyStatus.textContent="Privacy settings saved.";
+    }catch(e){privacyStatus.textContent=e.message;}finally{save.disabled=false;}
+  });
   function activateDashboard(name, updateUrl=true) {
     const valid = new Set(["overview","messages","friends","feed","profile","communication","discover","downloads","work"]);
     const selected = valid.has(name) ? name : "overview";
@@ -1229,6 +1304,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     if (selected === "friends") { loadFriendRequests(); loadFriends(); }
     if (selected === "feed") { load(); loadStories(); loadChannels(); }
     if (selected === "profile") { loadProfile(); loadProfileDocuments(); }
+    if (selected === "work") { loadPrivacySettings(); loadPrivacyBlocks(); }
     window.scrollTo({top:0,behavior:"smooth"});
   }
   document.getElementById("friendsDashboardNav").addEventListener("click", event => {
