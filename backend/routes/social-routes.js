@@ -184,6 +184,15 @@ function ensureSocialSchema(pool) {
     CREATE INDEX IF NOT EXISTS idx_social_messages_conversation ON social_messages(conversation_id,id DESC);
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS media JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
+    ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS pinned_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+    CREATE TABLE IF NOT EXISTS social_conversation_preferences (
+      conversation_id BIGINT NOT NULL REFERENCES social_conversations(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      muted_until TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(conversation_id,user_id)
+    );
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS reply_to_message_id BIGINT REFERENCES social_messages(id) ON DELETE SET NULL;
     CREATE TABLE IF NOT EXISTS social_message_reactions (
       message_id BIGINT NOT NULL REFERENCES social_messages(id) ON DELETE CASCADE,
@@ -665,10 +674,12 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     try {
       const result=await pool.query(
         `SELECT c.id,c.title,c.is_group,c.created_by,c.created_at,c.updated_at,mine.role AS my_role,
-          (SELECT COUNT(*)::int FROM social_conversation_members m WHERE m.conversation_id=c.id) AS member_count,
+          prefs.muted_until,(prefs.muted_until>NOW()) AS is_muted,
+(SELECT COUNT(*)::int FROM social_conversation_members m WHERE m.conversation_id=c.id) AS member_count,
           (SELECT json_build_object('id',msg.id,'body',msg.body,'sender_id',msg.sender_id,'created_at',msg.created_at)
            FROM social_messages msg WHERE msg.conversation_id=c.id ORDER BY msg.id DESC LIMIT 1) AS last_message
          FROM social_conversations c JOIN social_conversation_members mine ON mine.conversation_id=c.id AND mine.user_id=$1
+         LEFT JOIN social_conversation_preferences prefs ON prefs.conversation_id=c.id AND prefs.user_id=$1
          ORDER BY c.updated_at DESC,c.id DESC LIMIT 100`,
         [userId(req)]
       );
@@ -715,6 +726,67 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     } catch(error){return next(error);}
   });
 
+  router.get("/conversations/:conversationId/messages/search", async (req,res,next) => {
+    if(!validId(req.params.conversationId))return fail(res,400,"Invalid conversation ID.");
+    const query=String(req.query.q||"").trim().slice(0,120);
+    if(query.length<2)return fail(res,400,"Enter at least two characters to search.");
+    try {
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length)return fail(res,404,"Conversation not found.");
+      const result=await pool.query(
+        "SELECT id,conversation_id,sender_id,body,created_at,edited_at,pinned_at FROM social_messages WHERE conversation_id=$1 AND strpos(lower(body),lower($2))>0 ORDER BY id DESC LIMIT 50",
+        [req.params.conversationId,query]
+      );
+      return res.json({success:true,query,messages:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/conversations/:conversationId/pinned", async (req,res,next) => {
+    if(!validId(req.params.conversationId))return fail(res,400,"Invalid conversation ID.");
+    try {
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length)return fail(res,404,"Conversation not found.");
+      const result=await pool.query("SELECT id,sender_id,body,pinned_at,pinned_by FROM social_messages WHERE conversation_id=$1 AND pinned_at IS NOT NULL ORDER BY pinned_at DESC LIMIT 20",[req.params.conversationId]);
+      return res.json({success:true,messages:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.patch("/conversations/:conversationId/messages/:messageId/pin", async (req,res,next) => {
+    if(!validId(req.params.conversationId)||!validId(req.params.messageId))return fail(res,400,"Invalid conversation or message ID.");
+    if(typeof req.body?.pinned!=="boolean")return fail(res,400,"pinned must be a boolean.");
+    try {
+      const result=await pool.query(
+        "UPDATE social_messages msg SET pinned_at=CASE WHEN $4 THEN NOW() ELSE NULL END,pinned_by=CASE WHEN $4 THEN $2 ELSE NULL END WHERE msg.id=$3 AND msg.conversation_id=$1 AND EXISTS(SELECT 1 FROM social_conversation_members m JOIN social_conversations c ON c.id=m.conversation_id WHERE m.conversation_id=$1 AND m.user_id=$2 AND (c.is_group=FALSE OR m.role IN ('owner','admin'))) RETURNING msg.id,msg.pinned_at,msg.pinned_by",
+        [req.params.conversationId,userId(req),req.params.messageId,req.body.pinned]
+      );
+      if(!result.rows.length)return fail(res,404,"Message not found or you do not have permission to pin it.");
+      return res.json({success:true,message:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/conversations/:conversationId/preferences", async (req,res,next) => {
+    if(!validId(req.params.conversationId))return fail(res,400,"Invalid conversation ID.");
+    try {
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length)return fail(res,404,"Conversation not found.");
+      const result=await pool.query("SELECT muted_until,(muted_until>NOW()) AS is_muted FROM social_conversation_preferences WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      return res.json({success:true,mutedUntil:result.rows[0]?.muted_until||null,isMuted:result.rows[0]?.is_muted===true});
+    } catch(error){return next(error);}
+  });
+
+  router.put("/conversations/:conversationId/preferences", async (req,res,next) => {
+    if(!validId(req.params.conversationId))return fail(res,400,"Invalid conversation ID.");
+    const raw=req.body?.mutedUntil;
+    let mutedUntil=null;
+    if(raw!==null&&raw!==undefined){const parsed=Date.parse(raw);if(!Number.isFinite(parsed)||parsed<=Date.now()||parsed>Date.now()+365*24*60*60*1000)return fail(res,400,"mutedUntil must be a future date within one year or null.");mutedUntil=new Date(parsed).toISOString();}
+    try {
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length)return fail(res,404,"Conversation not found.");
+      const result=await pool.query("INSERT INTO social_conversation_preferences(conversation_id,user_id,muted_until) VALUES($1,$2,$3) ON CONFLICT(conversation_id,user_id) DO UPDATE SET muted_until=EXCLUDED.muted_until,updated_at=NOW() RETURNING muted_until,(muted_until>NOW()) AS is_muted",[req.params.conversationId,userId(req),mutedUntil]);
+      return res.json({success:true,mutedUntil:result.rows[0].muted_until,isMuted:result.rows[0].is_muted===true});
+    } catch(error){return next(error);}
+  });
+
   router.get("/conversations/:conversationId/messages", async (req,res,next) => {
     if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
     const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||50));
@@ -723,12 +795,12 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       if(!member.rows.length) return fail(res,404,"Conversation not found.");
       const beforeId=validId(req.query.beforeId)?Number(req.query.beforeId):null;
       const result=await pool.query(
-        `SELECT recent.id,recent.conversation_id,recent.sender_id,recent.body,recent.created_at,recent.edited_at,recent.reply_to_message_id,recent.media,
+        `SELECT recent.id,recent.conversation_id,recent.sender_id,recent.body,recent.created_at,recent.edited_at,recent.reply_to_message_id,recent.media,recent.pinned_at,recent.pinned_by,
                 COALESCE((SELECT json_agg(json_build_object('reaction',r.reaction,'count',r.reaction_count) ORDER BY r.reaction) FROM
                   (SELECT reaction,COUNT(*)::int AS reaction_count FROM social_message_reactions WHERE message_id=recent.id GROUP BY reaction) r),'[]'::json) AS reactions,
                 (SELECT mr.reaction FROM social_message_reactions mr WHERE mr.message_id=recent.id AND mr.user_id=$4) AS my_reaction
          FROM (
-           SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media FROM social_messages
+           SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,pinned_at,pinned_by FROM social_messages
            WHERE conversation_id=$1 AND ($2::bigint IS NULL OR id<$2)
            ORDER BY id DESC LIMIT $3
          ) recent ORDER BY recent.id ASC`,
