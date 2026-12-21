@@ -2216,6 +2216,7 @@ test("live room presence heartbeat refreshes only active public session viewers"
     const response=await fetch(base+"/api/social/live-sessions/81/presence",{method:"POST"});
     assert.equal(response.status,200);
     assert.match(sql,/live\.status='live'/);
+    assert.match(sql,/NOT EXISTS\(SELECT 1 FROM social_blocks/,"Presence heartbeats must reject host/viewer block relationships.");
     assert.match(sql,/ON CONFLICT\(session_id,user_id\) DO UPDATE SET last_seen_at=NOW\(\)/);
     assert.deepEqual(params,["81",7]);
   });
