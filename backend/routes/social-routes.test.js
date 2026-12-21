@@ -1149,3 +1149,41 @@ test("message deletion rejects an invalid scope",async()=>{
     assert.equal(r.status,400);
   });
 });
+
+test("message forwarding requires membership in both conversations and creates a text-only copy",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});
+    if(/SELECT conversation_id FROM social_conversation_members/.test(sql))return {rows:[{conversation_id:"12"},{conversation_id:"13"}]};
+    if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
+    if(/SELECT 1 FROM social_blocks b JOIN/.test(sql))return {rows:[]};
+    if(/SELECT id,body FROM social_messages/.test(sql))return {rows:[{id:"31",body:"Hello from source"}]};
+    if(/INSERT INTO social_messages\(conversation_id,sender_id,body,forwarded_from_message_id\)/.test(sql))return {rows:[{id:"41",conversation_id:"13",sender_id:7,body:"Hello from source",forwarded_from_message_id:"31",media:[]}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/13/messages/31/forward",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({sourceConversationId:"12"})});
+    assert.equal(r.status,201);
+    const data=await r.json();
+    assert.equal(data.message.forwarded_from_message_id,"31");
+    assert.equal(data.message.body,"Hello from source");
+    assert.deepEqual(data.message.media,[]);
+    const insert=calls.find(c=>/INSERT INTO social_messages\(conversation_id,sender_id,body,forwarded_from_message_id\)/.test(c.sql));
+    assert.deepEqual(insert.params,["13",7,"Hello from source","31"]);
+  });
+});
+
+test("message forwarding rejects a user who is not a member of both conversations",async()=>{
+  const pool={query:async(sql)=>{if(/SELECT conversation_id FROM social_conversation_members/.test(sql))return {rows:[{conversation_id:"12"}]};throw new Error("No further query expected");}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/13/messages/31/forward",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({sourceConversationId:"12"})});
+    assert.equal(r.status,404);
+  });
+});
+
+test("message forwarding rejects same source and destination conversation",async()=>{
+  const pool={query:async()=>{throw new Error("No database query expected");}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages/31/forward",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({sourceConversationId:"12"})});
+    assert.equal(r.status,400);
+  });
+});

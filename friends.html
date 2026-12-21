@@ -894,7 +894,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       if(!data.conversations.length){conversationList.append(node("p","feed-empty","No conversations yet. Search for someone above to start one."));return;}
       data.conversations.forEach(c=>{
         const btn=node("button","conversation-option",(c.title||("Conversation #"+c.id))+(c.member_count>2?" · "+c.member_count+" members":"")+(Number(c.unread_count)>0?" · "+c.unread_count+" unread":"")+(c.is_muted?" · 🔕":""));
-        btn.type="button";if(String(c.id)===String(activeConversation))btn.classList.add("active");
+        btn.type="button";btn.dataset.conversationId=String(c.id);if(String(c.id)===String(activeConversation))btn.classList.add("active");
         btn.addEventListener("click",()=>openConversation(c));conversationList.append(btn);
       });
     }catch(e){conversationList.replaceChildren(node("p","feed-empty",e.message));}
@@ -916,6 +916,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         wrap.dataset.messageId=String(m.id);
         wrap.dataset.messageMine=String(mine);
         wrap.dataset.messageCreatedAt=m.created_at||"";
+        if(m.forwarded_from_message_id)wrap.append(node("small","message-meta","Forwarded message"));
         const bubble=node("div","message-bubble"+(mine?" mine":""),m.body);
         bubble.title=m.created_at?new Date(m.created_at).toLocaleString():"";
         wrap.append(bubble);
@@ -939,6 +940,19 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         const reply=node("button","feed-action","Reply");reply.type="button";
         reply.addEventListener("click",()=>{replyToMessageId=String(m.id);messageBody.placeholder="Replying to message #"+m.id+"…";messageBody.focus();});
         actions.append(reply);
+        const forward=node("button","feed-action","Forward");forward.type="button";
+        forward.addEventListener("click",async()=>{
+          const available=Array.from(conversationList.querySelectorAll("[data-conversation-id]")).map(item=>item.dataset.conversationId+" ("+item.textContent+")").join("\n");
+          const destination=window.prompt("Enter destination conversation ID from your list:\n"+available);
+          if(destination===null)return;
+          const destinationId=destination.trim();
+          if(!/^\d+$/.test(destinationId)||destinationId===String(activeConversation)){say("Enter a different valid conversation ID.");return;}
+          forward.disabled=true;
+          try{await request("/api/social/conversations/"+encodeURIComponent(destinationId)+"/messages/"+encodeURIComponent(m.id)+"/forward",{method:"POST",body:JSON.stringify({sourceConversationId:activeConversation})});say("Message forwarded.");}
+          catch(e){say(e.message);}
+          finally{forward.disabled=false;}
+        });
+        actions.append(forward);
         const react=node("button","feed-action",m.my_reaction?("React: "+m.my_reaction):"React");react.type="button";
         react.addEventListener("click",async()=>{const choice=window.prompt("Reaction: like, love, laugh, wow, sad, angry (or none to remove)",m.my_reaction||"like");if(!choice)return;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id)+"/reaction",{method:"PUT",body:JSON.stringify({reaction:choice.trim().toLowerCase()})});await loadMessages();}catch(e){say(e.message);}});
         actions.append(react);
@@ -1046,10 +1060,10 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       document.getElementById("socialDislikes").value=Array.isArray(data.profile.dislikes)?data.profile.dislikes.join(", "):"";
       document.getElementById("socialWishes").value=Array.isArray(data.profile.wishes)?data.profile.wishes.join(", "):"";
       document.getElementById("socialPersonalStatement").value=data.profile.personal_statement||"";
-      document.getElementById("socialEducation").value=Array.isArray(data.profile.education)?data.profile.education.join("\\n"):"";
-      document.getElementById("socialSkills").value=Array.isArray(data.profile.skills)?data.profile.skills.join("\\n"):"";
-      document.getElementById("socialLanguages").value=Array.isArray(data.profile.languages)?data.profile.languages.join("\\n"):"";
-      document.getElementById("socialEmploymentHistory").value=Array.isArray(data.profile.employment_history)?data.profile.employment_history.join("\\n"):"";
+      document.getElementById("socialEducation").value=Array.isArray(data.profile.education)?data.profile.education.join("\n"):"";
+      document.getElementById("socialSkills").value=Array.isArray(data.profile.skills)?data.profile.skills.join("\n"):"";
+      document.getElementById("socialLanguages").value=Array.isArray(data.profile.languages)?data.profile.languages.join("\n"):"";
+      document.getElementById("socialEmploymentHistory").value=Array.isArray(data.profile.employment_history)?data.profile.employment_history.join("\n"):"";
       document.getElementById("socialProfileVisibility").value=data.profile.visibility||"public";
     }catch(e){say(e.message);}
   }
