@@ -879,11 +879,17 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     cards.sort((a,b)=>watchVideoSort.value==="popular"?Number(b.dataset.likes||0)-Number(a.dataset.likes||0):Number(b.dataset.created||0)-Number(a.dataset.created||0));
     cards.forEach(card=>shortVideosList.append(card));applyWatchFilters();
   });
-  document.querySelectorAll("[data-watch-filter]").forEach(button=>button.addEventListener("click",()=>{
+  const watchFilterAll=document.getElementById("watchFilterAll");
+  const watchFilterPopular=document.getElementById("watchFilterPopular");
+  const watchFilterSaved=document.getElementById("watchFilterSaved");
+  function selectWatchFilter(button){
     activeWatchFilter=button.dataset.watchFilter;
-    document.querySelectorAll("[data-watch-filter]").forEach(item=>item.setAttribute("aria-pressed",String(item===button)));
+    [watchFilterAll,watchFilterPopular,watchFilterSaved].forEach(item=>item?.setAttribute("aria-pressed",String(item===button)));
     applyWatchFilters();
-  }));
+  }
+  watchFilterAll?.addEventListener("click",()=>selectWatchFilter(watchFilterAll));
+  watchFilterPopular?.addEventListener("click",()=>selectWatchFilter(watchFilterPopular));
+  watchFilterSaved?.addEventListener("click",()=>selectWatchFilter(watchFilterSaved));
   let cachedVideoPlaylists=[];
   async function loadVideoPlaylists(){
     if(!videoPlaylistsList)return;
