@@ -720,6 +720,31 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     } catch (error) { return next(error); }
   });
 
+  router.get("/short-videos", async (req,res,next) => {
+    try {
+      const limit=Math.min(30,Math.max(1,Number.parseInt(req.query.limit,10)||12));
+      const beforeId=validId(req.query.beforeId)?Number(req.query.beforeId):null;
+      const result=await pool.query(
+        `SELECT p.id,p.author_id,p.body,p.media,p.visibility,p.created_at,
+                COALESCE(sp.display_name,u.name) AS author_name,
+                (p.author_id=$1) AS is_mine,
+                (SELECT COUNT(*)::int FROM social_post_reactions r WHERE r.post_id=p.id) AS reaction_count,
+                (SELECT COUNT(*)::int FROM social_post_comments c WHERE c.post_id=p.id) AS comment_count,
+                EXISTS(SELECT 1 FROM social_post_reactions r WHERE r.post_id=p.id AND r.user_id=$1) AS reacted_by_me,
+                (SELECT r.reaction FROM social_post_reactions r WHERE r.post_id=p.id AND r.user_id=$1) AS my_reaction
+           FROM social_posts p JOIN users u ON u.id=p.author_id
+           LEFT JOIN social_profiles sp ON sp.user_id=u.id
+          WHERE (p.visibility='public' OR p.author_id=$1 OR (p.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=p.author_id)))
+            AND ($2::bigint IS NULL OR p.id<$2)
+            AND EXISTS(SELECT 1 FROM jsonb_array_elements(p.media) AS asset WHERE asset->>'mimeType' LIKE 'video/%')
+            AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$1))
+          ORDER BY p.id DESC LIMIT $3`,
+        [userId(req),beforeId,limit]
+      );
+      return res.json({success:true,videos:result.rows,nextBeforeId:result.rows.length===limit?result.rows[result.rows.length-1].id:null});
+    } catch(error){return next(error);}
+  });
+
   router.post("/posts", async (req, res, next) => {
     try {
       const body = String(req.body?.body || "").trim();
