@@ -270,6 +270,25 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   const userId = req => Number(req.user?.id);
   const validId = value => /^\d+$/.test(String(value || "")) && Number(value) > 0;
   const fail = (res, status, error) => res.status(status).json({ success: false, error });
+  const conversationEventClients = new Map();
+  async function publishConversationEvent(conversationId,eventType,payload) {
+    try {
+      const members=await pool.query("SELECT user_id FROM social_conversation_members WHERE conversation_id=$1",[conversationId]);
+      const frame="event: "+eventType+"\\ndata: "+JSON.stringify(payload)+"\\n\\n";
+      for(const member of members.rows){
+        const clients=conversationEventClients.get(Number(member.user_id));
+        if(!clients)continue;
+        for(const client of clients){
+          if(client.conversationId===String(conversationId)&&!client.response.writableEnded&&!client.response.destroyed){
+            try{client.response.write(frame);}catch(error){clients.delete(client);}
+          }
+        }
+      }
+    } catch(error) {
+      // Realtime is best-effort; the durable message API remains authoritative.
+    }
+  }
+
   const allowedMediaTypes = new Set(["image/jpeg","image/png","image/gif","image/webp","video/mp4","video/webm","audio/mpeg","audio/wav","audio/ogg","audio/webm","application/pdf"]);
   function matchesMediaSignature(type, bytes) {
     if(type==="image/jpeg") return bytes.length>=3 && bytes[0]===255 && bytes[1]===216 && bytes[2]===255;
@@ -686,6 +705,38 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     } catch(error){return next(error);}
   });
 
+
+  router.get("/events", async (req,res,next) => {
+    const conversationId=req.query.conversationId;
+    if(!validId(conversationId))return fail(res,400,"A valid conversationId is required.");
+    const id=String(conversationId),uid=userId(req);
+    try {
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[id,uid]);
+      if(!member.rows.length)return fail(res,404,"Conversation not found.");
+      const existing=conversationEventClients.get(uid)||new Set();
+      if(existing.size>=4)return fail(res,429,"Too many live conversation connections.");
+      res.status(200);
+      res.set({
+        "Content-Type":"text/event-stream; charset=utf-8",
+        "Cache-Control":"no-cache, no-transform",
+        "Connection":"keep-alive",
+        "X-Accel-Buffering":"no"
+      });
+      res.flushHeaders?.();
+      const client={conversationId:id,response:res};
+      existing.add(client);conversationEventClients.set(uid,existing);
+      res.write("event: ready\\ndata: "+JSON.stringify({conversationId:id})+"\\n\\n");
+      const heartbeat=setInterval(()=>{if(!res.writableEnded)res.write(": keepalive\\n\\n");},20000);
+      heartbeat.unref?.();
+      const cleanup=()=>{
+        clearInterval(heartbeat);
+        const clients=conversationEventClients.get(uid);
+        if(clients){clients.delete(client);if(!clients.size)conversationEventClients.delete(uid);}
+      };
+      res.on("close",cleanup);
+    } catch(error){return next(error);}
+  });
+
   router.get("/conversations", async (req,res,next) => {
     try {
       const result=await pool.query(
@@ -868,6 +919,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         await db.query("UPDATE social_conversations SET updated_at=NOW() WHERE id=$1",[req.params.conversationId]);
         await db.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
         if(client) await db.query("COMMIT");
+        publishConversationEvent(req.params.conversationId,"message.created",{message:inserted.rows[0]});
         return res.status(201).json({success:true,message:inserted.rows[0]});
       } catch(error){if(client) await db.query("ROLLBACK");throw error;}
       finally {if(client) client.release();}
@@ -886,6 +938,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         [req.params.messageId,req.params.conversationId,body,userId(req)]
       );
       if(!updated.rows.length) return fail(res,404,"Your message was not found.");
+      publishConversationEvent(req.params.conversationId,"message.updated",{message:updated.rows[0]});
       return res.json({success:true,message:updated.rows[0]});
     } catch(error){return next(error);}
   });
