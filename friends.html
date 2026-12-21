@@ -281,7 +281,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     <div class="channel-discovery"><label for="channelSearchInput">Find a community</label><input id="channelSearchInput" type="search" maxlength="80" placeholder="Search channel name or description"><div id="socialChannelsList" class="conversation-list"><p class="feed-empty">Loading channels…</p></div></div>
     <section id="channelDetail" class="channel-detail" hidden>
       <h4 id="activeChannelName">Choose a channel</h4><p id="activeChannelDescription" class="feed-subtitle"></p>
-      <div class="post-actions"><button id="showChannelMembers" type="button" class="feed-action">Members</button><button id="inviteChannelMember" type="button" class="feed-action" hidden>Invite member</button><button id="transferChannelOwner" type="button" class="feed-action" hidden>Transfer ownership</button></div><section id="channelMembersPanel" class="channel-members" hidden aria-label="Channel members"><h5>Community members</h5><div id="channelMembersList"></div></section>
+      <div class="post-actions"><button id="showChannelMembers" type="button" class="feed-action">Members</button><button id="inviteChannelMember" type="button" class="feed-action" hidden>Invite member</button><button id="transferChannelOwner" type="button" class="feed-action" hidden>Transfer ownership</button><button id="leaveChannelButton" type="button" class="feed-action" hidden>Leave channel</button></div><section id="channelInvitePanel" class="channel-members" hidden aria-label="Invite a member"><label for="channelInviteSearch">Find a person to invite</label><input id="channelInviteSearch" type="search" maxlength="80" placeholder="Search by display name"><div id="channelInviteResults"></div></section><section id="channelMembersPanel" class="channel-members" hidden aria-label="Channel members"><h5>Community members</h5><div id="channelMembersList"></div></section>
       <div id="channelPostsList" class="channel-posts"><p class="feed-empty">Select a channel to view posts.</p></div>
       <form id="channelPostForm" class="composer" hidden><textarea id="channelPostBody" maxlength="5000" rows="2" placeholder="Write to this community…" aria-label="Channel post"></textarea><button type="submit">Publish</button></form>
     </section>
@@ -1011,8 +1011,12 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const channelPostForm=document.getElementById("channelPostForm"),channelPostBody=document.getElementById("channelPostBody");
   let activeChannel=null;
   async function loadChannels(){
+    const query=document.getElementById("channelSearchInput").value.trim();
     try{
-      const data=await request("/api/social/channels?q="+encodeURIComponent(document.getElementById("channelSearchInput").value.trim()));channelsList.replaceChildren();
+      if(currentUserId===null){const profile=await request("/api/social/profile");currentUserId=Number(profile.profile.id);}
+      const data=await request("/api/social/channels?q="+encodeURIComponent(query));
+      if(document.getElementById("channelSearchInput").value.trim()!==query)return;
+      channelsList.replaceChildren();
       if(!data.channels?.length){channelsList.append(node("p","feed-empty","No channels yet. Create one to start a community."));return;}
       data.channels.forEach(channel=>{
         const row=node("div","conversation-option");
@@ -1110,6 +1114,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     channelPostForm.hidden=!channel.my_role;
     document.getElementById("inviteChannelMember").hidden=!["owner","moderator"].includes(channel.my_role);
     document.getElementById("transferChannelOwner").hidden=channel.my_role!=="owner";
+    document.getElementById("leaveChannelButton").hidden=!["member","moderator"].includes(channel.my_role);
+    document.getElementById("channelInvitePanel").hidden=true;
     await loadChannelPosts();
   }
   let channelSearchTimer=null;
@@ -1181,11 +1187,50 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   document.getElementById("showChannelMembers").addEventListener("click",()=>{
     if(channelMembersPanel.hidden)loadChannelMembers();else channelMembersPanel.hidden=true;
   });
-  document.getElementById("inviteChannelMember").addEventListener("click",async()=>{
-    if(!activeChannel)return;const value=window.prompt("Enter the IRHCF user ID to invite:");
-    if(value===null||!/^\d+$/.test(value))return;
-    try{await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/members",{method:"POST",body:JSON.stringify({memberId:Number(value)})});channelStatus.textContent="Member invited.";await loadChannels();}
-    catch(e){channelStatus.textContent=e.message;}
+  const channelInvitePanel=document.getElementById("channelInvitePanel");
+  const channelInviteSearch=document.getElementById("channelInviteSearch");
+  const channelInviteResults=document.getElementById("channelInviteResults");
+  let channelInviteTimer=null;
+  document.getElementById("inviteChannelMember").addEventListener("click",()=>{
+    channelInvitePanel.hidden=!channelInvitePanel.hidden;
+    if(!channelInvitePanel.hidden)channelInviteSearch.focus();
+  });
+  channelInviteSearch.addEventListener("input",()=>{
+    if(channelInviteTimer)clearTimeout(channelInviteTimer);
+    channelInviteTimer=setTimeout(async()=>{
+      const query=channelInviteSearch.value.trim();
+      channelInviteResults.replaceChildren();
+      if(query.length<2){channelInviteResults.append(node("p","feed-empty","Enter at least two characters."));return;}
+      try{
+        const data=await request("/api/social/people?q="+encodeURIComponent(query));
+        channelInviteResults.replaceChildren();
+        if(!(data.people||[]).length){channelInviteResults.append(node("p","feed-empty","No discoverable people found."));return;}
+        data.people.forEach(person=>{
+          const row=node("div","channel-member-row");
+          row.append(node("strong","",person.display_name||("Member "+person.id)));
+          if(person.bio)row.append(node("small","message-meta",person.bio));
+          const invite=node("button","feed-action","Invite");invite.type="button";
+          invite.addEventListener("click",async()=>{
+            invite.disabled=true;
+            try{
+              await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/members",{method:"POST",body:JSON.stringify({memberId:Number(person.id)})});
+              row.replaceChildren(node("strong","","Invited ✓"));channelStatus.textContent="Member invited.";await loadChannels();
+            }catch(error){channelStatus.textContent=error.message;invite.disabled=false;}
+          });
+          row.append(invite);channelInviteResults.append(row);
+        });
+      }catch(error){channelInviteResults.replaceChildren(node("p","feed-empty",error.message));}
+    },250);
+  });
+  document.getElementById("leaveChannelButton").addEventListener("click",async()=>{
+    if(!activeChannel||!["member","moderator"].includes(activeChannel.my_role))return;
+    if(!window.confirm("Leave "+(activeChannel.name||"this channel")+"? You will need to join again to see member-only posts."))return;
+    const button=document.getElementById("leaveChannelButton");button.disabled=true;
+    try{
+      await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/members/"+encodeURIComponent(currentUserId),{method:"DELETE"});
+      channelStatus.textContent="You left the channel.";activeChannel=null;channelDetail.hidden=true;channelMembersPanel.hidden=true;channelInvitePanel.hidden=true;await loadChannels();
+    }catch(error){channelStatus.textContent=error.message;}
+    finally{button.disabled=false;}
   });
   document.getElementById("transferChannelOwner").addEventListener("click",async()=>{
     if(!activeChannel)return;const value=window.prompt("Enter the ID of an existing channel member to make owner:");
