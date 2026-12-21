@@ -249,6 +249,20 @@ function ensureSocialSchema(pool) {
     ALTER TABLE social_reports ADD COLUMN IF NOT EXISTS reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
     ALTER TABLE social_reports ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
     ALTER TABLE social_reports ADD COLUMN IF NOT EXISTS moderator_note TEXT NOT NULL DEFAULT '' CHECK(length(moderator_note)<=2000);
+    CREATE TABLE IF NOT EXISTS social_notifications (
+      id BIGSERIAL PRIMARY KEY,
+      recipient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      type TEXT NOT NULL CHECK(type IN ('friend_request','friend_accepted','message','comment','reaction','event_rsvp')),
+      resource_type TEXT NOT NULL DEFAULT '',
+      resource_id BIGINT,
+      conversation_id BIGINT REFERENCES social_conversations(id) ON DELETE CASCADE,
+      title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 160),
+      body TEXT NOT NULL DEFAULT '' CHECK(length(body)<=500),
+      is_read BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_notifications_inbox ON social_notifications(recipient_id,is_read,id DESC);
     CREATE TABLE IF NOT EXISTS social_action_limits (
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       action TEXT NOT NULL,
@@ -355,6 +369,18 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   const requireModerator = (req,res,next) => moderatorIds.has(userId(req))
     ? next()
     : fail(res,403,"Moderator access is not enabled for this account.");
+  async function createNotification(recipientId,actorId,type,title,body="",resourceType="",resourceId=null,conversationId=null) {
+    const recipient=Number(recipientId),actor=actorId==null?null:Number(actorId);
+    if(!Number.isSafeInteger(recipient)||recipient<=0||recipient===actor)return;
+    try {
+      await pool.query(
+        "INSERT INTO social_notifications(recipient_id,actor_id,type,title,body,resource_type,resource_id,conversation_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+        [recipient,actor,type,String(title).slice(0,160),String(body).slice(0,500),resourceType,resourceId,conversationId]
+      );
+    } catch(error) {
+      // Notification persistence must not fail the primary social action.
+    }
+  }
   const conversationEventClients = new Map();
   async function publishConversationEvent(conversationId,eventType,payload) {
     try {
@@ -390,6 +416,31 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     return false;
   }
 
+
+  router.get("/notifications",async(req,res,next)=>{
+    const limit=Math.min(50,Math.max(1,Number.parseInt(req.query.limit,10)||20));
+    const before=validId(req.query.before)?Number(req.query.before):null;
+    try{
+      const q=await pool.query(
+        `SELECT id,actor_id,type,title,body,resource_type,resource_id,conversation_id,is_read,created_at
+         FROM social_notifications WHERE recipient_id=$1 AND ($2::bigint IS NULL OR id<$2)
+         ORDER BY id DESC LIMIT $3`,
+        [userId(req),before,limit]
+      );
+      const count=await pool.query("SELECT COUNT(*)::int AS unread_count FROM social_notifications WHERE recipient_id=$1 AND is_read=FALSE",[userId(req)]);
+      return res.json({success:true,notifications:q.rows,unread_count:count.rows[0]?.unread_count||0,limit});
+    }catch(error){return next(error);}
+  });
+  router.patch("/notifications/read",async(req,res,next)=>{
+    const id=req.body?.notificationId;
+    if(id!==undefined&&!validId(id))return fail(res,400,"Invalid notification ID.");
+    try{
+      const q=id===undefined
+        ? await pool.query("UPDATE social_notifications SET is_read=TRUE WHERE recipient_id=$1 AND is_read=FALSE RETURNING id",[userId(req)])
+        : await pool.query("UPDATE social_notifications SET is_read=TRUE WHERE recipient_id=$1 AND id=$2 AND is_read=FALSE RETURNING id",[userId(req),id]);
+      return res.json({success:true,updated_count:q.rowCount||q.rows.length});
+    }catch(error){return next(error);}
+  });
 
   router.post("/media", async (req,res,next) => {
     const fileName=String(req.body?.fileName||"upload").replace(/[\\/\\r\\n\\0]/g,"_").replace(/[^a-zA-Z0-9._ -]/g,"_").trim().slice(0,120)||"upload";
