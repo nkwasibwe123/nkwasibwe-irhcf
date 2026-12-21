@@ -2513,6 +2513,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         `INSERT INTO social_live_session_viewers(session_id,user_id)
          SELECT live.id,$2 FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id
          WHERE live.id=$1 AND live.status='live' AND c.visibility='public'
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=live.host_id) OR (b.blocker_id=live.host_id AND b.blocked_id=$2))
          ON CONFLICT(session_id,user_id) DO UPDATE SET last_seen_at=NOW()
          RETURNING session_id,user_id,last_seen_at`,
         [req.params.sessionId,userId(req)]
