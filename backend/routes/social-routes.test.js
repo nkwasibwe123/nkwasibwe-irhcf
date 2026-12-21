@@ -2218,3 +2218,18 @@ test("live room presence heartbeat refreshes only active public session viewers"
     assert.deepEqual(params,["81",7]);
   });
 });
+
+test("creator channel directory includes subscriber count and viewer follow state",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"70",subscriber_count:12,subscribed_by_me:true}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/channels");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.channels[0].subscriber_count,12);
+    assert.equal(data.channels[0].subscribed_by_me,true);
+    assert.match(sql,/social_channel_subscriptions/);
+    assert.match(sql,/subscribed_by_me/);
+    assert.deepEqual(params,[7,""]);
+  });
+});
