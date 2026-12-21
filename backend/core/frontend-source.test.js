@@ -1147,3 +1147,15 @@ test("Channel invitations support privacy-respecting people search and members c
   assert.match(routes,/router\.delete\("\/channels\/:channelId\/members\/:memberId"/);
   assert.match(routes,/target\.user_id=\$2/);
 });
+
+
+test("Chat with Friends message history supports cursor pagination and preserves scroll position when loading older messages",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  assert.match(html,/id="loadOlderMessages"/);
+  assert.match(html,/messages\?limit=51/);
+  assert.match(html,/query\.set\("beforeId",beforeId\)/);
+  assert.match(html,/messagesHaveOlder=fetchedMessages\.length>50/);
+  assert.match(html,/existingMessages\.forEach\(item=>messageList\.append\(item\)\)/);
+  assert.match(html,/messageList\.scrollTop=previousTop\+\(messageList\.scrollHeight-previousHeight\)/);
+  assert.match(html,/loadOlderMessagesButton\.addEventListener\("click",\(\)=>loadMessages\(\{older:true\}\)\)/);
+});
