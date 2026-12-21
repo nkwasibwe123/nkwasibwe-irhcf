@@ -366,6 +366,25 @@ test("message attachment bytes are delivered to a conversation member",async()=>
   });
 });
 
+test("new messages inherit the sender's disappearing timer and persist expiry",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{statements.push({sql,params});
+    if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
+    if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
+    if(/SELECT disappearing_seconds FROM social_conversation_preferences/.test(sql))return {rows:[{disappearing_seconds:300}]};
+    if(/INSERT INTO social_messages\(conversation_id,sender_id,body,reply_to_message_id,media,expires_at\)/.test(sql))return {rows:[{id:"31",expires_at:"2026-12-21T09:05:00Z"}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"This will disappear"})});
+    assert.equal(r.status,201);
+    const data=await r.json();assert.equal(data.message.expires_at,"2026-12-21T09:05:00Z");
+    const insert=statements.find(item=>/INSERT INTO social_messages\(conversation_id,sender_id,body,reply_to_message_id,media,expires_at\)/.test(item.sql));
+    assert.equal(insert.params[5],300);
+    assert.match(insert.sql,/INTERVAL '1 second'/);
+  });
+});
+
 test("message creation rejects an attachment owned by another account",async()=>{
   const pool={query:async(sql)=>{
     if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
