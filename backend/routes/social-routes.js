@@ -246,6 +246,9 @@ function ensureSocialSchema(pool) {
     );
     CREATE INDEX IF NOT EXISTS idx_social_reports_review ON social_reports(status,created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_social_reports_reporter ON social_reports(reporter_id,created_at DESC);
+    ALTER TABLE social_reports ADD COLUMN IF NOT EXISTS reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+    ALTER TABLE social_reports ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+    ALTER TABLE social_reports ADD COLUMN IF NOT EXISTS moderator_note TEXT NOT NULL DEFAULT '' CHECK(length(moderator_note)<=2000);
     CREATE TABLE IF NOT EXISTS social_action_limits (
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       action TEXT NOT NULL,
@@ -345,6 +348,13 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   const userId = req => Number(req.user?.id);
   const validId = value => /^\d+$/.test(String(value || "")) && Number(value) > 0;
   const fail = (res, status, error) => res.status(status).json({ success: false, error });
+  // Moderator access is deliberately fail-closed and controlled by deployment
+  // configuration, never by a client-supplied role or profile field.
+  const moderatorIds = new Set(String(process.env.SOCIAL_MODERATOR_USER_IDS || "")
+    .split(",").map(value => Number(value.trim())).filter(value => Number.isSafeInteger(value) && value > 0));
+  const requireModerator = (req,res,next) => moderatorIds.has(userId(req))
+    ? next()
+    : fail(res,403,"Moderator access is not enabled for this account.");
   const conversationEventClients = new Map();
   async function publishConversationEvent(conversationId,eventType,payload) {
     try {
@@ -1273,6 +1283,45 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const q=await pool.query("DELETE FROM social_blocks WHERE blocker_id=$1 AND blocked_id=$2 RETURNING blocked_id",[userId(req),req.params.targetId]);
       if(!q.rows.length)return fail(res,404,"Blocked user not found.");
       return res.json({success:true,unblockedId:Number(q.rows[0].blocked_id)});
+    }catch(error){return next(error);}
+  });
+
+  router.get("/moderation/reports",requireModerator,async(req,res,next)=>{
+    const status=String(req.query.status||"pending");
+    if(!["pending","reviewing","actioned","dismissed","all"].includes(status))return fail(res,400,"Unsupported report status.");
+    const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||30));
+    const before=validId(req.query.before)?Number(req.query.before):null;
+    try{
+      const q=await pool.query(
+        `SELECT r.id,r.reporter_id,r.target_user_id,r.post_id,r.message_id,r.reason,r.details,r.status,r.created_at,r.reviewed_by,r.reviewed_at,r.moderator_note,
+          COALESCE(target.name,post_author.name,message_sender.name) AS target_name
+         FROM social_reports r
+         LEFT JOIN users target ON target.id=r.target_user_id
+         LEFT JOIN social_posts p ON p.id=r.post_id
+         LEFT JOIN users post_author ON post_author.id=p.author_id
+         LEFT JOIN social_messages m ON m.id=r.message_id
+         LEFT JOIN users message_sender ON message_sender.id=m.sender_id
+         WHERE ($1='all' OR r.status=$1) AND ($2::bigint IS NULL OR r.id<$2)
+         ORDER BY r.id DESC LIMIT $3`,
+        [status,before,limit]
+      );
+      return res.json({success:true,reports:q.rows,limit});
+    }catch(error){return next(error);}
+  });
+  router.patch("/moderation/reports/:reportId",requireModerator,async(req,res,next)=>{
+    if(!validId(req.params.reportId))return fail(res,400,"A valid report ID is required.");
+    const status=String(req.body?.status||""),note=String(req.body?.moderatorNote||"").trim();
+    if(!["reviewing","actioned","dismissed"].includes(status))return fail(res,400,"Unsupported moderation decision.");
+    if(note.length>2000)return fail(res,400,"Moderator note is too long.");
+    try{
+      const q=await pool.query(
+        `UPDATE social_reports SET status=$2,reviewed_by=$3,reviewed_at=NOW(),moderator_note=$4
+         WHERE id=$1 AND status IN ('pending','reviewing')
+         RETURNING id,status,reviewed_by,reviewed_at,moderator_note`,
+        [req.params.reportId,status,userId(req),note]
+      );
+      if(!q.rows.length)return fail(res,404,"Report not found or already closed.");
+      return res.json({success:true,report:q.rows[0]});
     }catch(error){return next(error);}
   });
   router.post("/reports",async(req,res,next)=>{
