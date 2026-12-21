@@ -1219,10 +1219,20 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
       if(!member.rows.length) return fail(res,404,"Conversation not found.");
       const result=await pool.query(
-        `SELECT m.user_id, p.last_seen_at,
-          (p.last_seen_at >= NOW() - INTERVAL '75 seconds') AS online
+        `SELECT m.user_id,
+          CASE WHEN COALESCE(ps.online_status_visibility,'friends')='nobody' THEN NULL
+               WHEN COALESCE(ps.online_status_visibility,'friends')='friends' AND NOT EXISTS(
+                 SELECT 1 FROM social_follows f WHERE f.follower_id=$2 AND f.followed_id=m.user_id
+                   AND EXISTS(SELECT 1 FROM social_follows mutual WHERE mutual.follower_id=m.user_id AND mutual.followed_id=$2)
+               ) THEN NULL ELSE p.last_seen_at END AS last_seen_at,
+          CASE WHEN COALESCE(ps.online_status_visibility,'friends')='nobody' THEN FALSE
+               WHEN COALESCE(ps.online_status_visibility,'friends')='friends' AND NOT EXISTS(
+                 SELECT 1 FROM social_follows f WHERE f.follower_id=$2 AND f.followed_id=m.user_id
+                   AND EXISTS(SELECT 1 FROM social_follows mutual WHERE mutual.follower_id=m.user_id AND mutual.followed_id=$2)
+               ) THEN FALSE ELSE (p.last_seen_at >= NOW() - INTERVAL '75 seconds') END AS online
          FROM social_conversation_members m
          LEFT JOIN social_presence p ON p.user_id=m.user_id
+         LEFT JOIN social_privacy_settings ps ON ps.user_id=m.user_id
          WHERE m.conversation_id=$1 AND m.user_id<>$2
          ORDER BY m.user_id`,
         [req.params.conversationId,userId(req)]
