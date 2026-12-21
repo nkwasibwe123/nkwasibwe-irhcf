@@ -202,6 +202,7 @@ function ensureSocialSchema(pool) {
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS media JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS pinned_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+    ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS forwarded_from_message_id BIGINT REFERENCES social_messages(id) ON DELETE SET NULL;
     CREATE TABLE IF NOT EXISTS social_conversation_preferences (
       conversation_id BIGINT NOT NULL REFERENCES social_conversations(id) ON DELETE CASCADE,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -871,12 +872,12 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       if(!member.rows.length) return fail(res,404,"Conversation not found.");
       const beforeId=validId(req.query.beforeId)?Number(req.query.beforeId):null;
       const result=await pool.query(
-        `SELECT recent.id,recent.conversation_id,recent.sender_id,recent.body,recent.created_at,recent.edited_at,recent.reply_to_message_id,recent.media,recent.pinned_at,recent.pinned_by,
+        `SELECT recent.id,recent.conversation_id,recent.sender_id,recent.body,recent.created_at,recent.edited_at,recent.reply_to_message_id,recent.forwarded_from_message_id,recent.media,recent.pinned_at,recent.pinned_by,
                 COALESCE((SELECT json_agg(json_build_object('reaction',r.reaction,'count',r.reaction_count) ORDER BY r.reaction) FROM
                   (SELECT reaction,COUNT(*)::int AS reaction_count FROM social_message_reactions WHERE message_id=recent.id GROUP BY reaction) r),'[]'::json) AS reactions,
                 (SELECT mr.reaction FROM social_message_reactions mr WHERE mr.message_id=recent.id AND mr.user_id=$4) AS my_reaction
          FROM (
-           SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,pinned_at,pinned_by FROM social_messages
+           SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,forwarded_from_message_id,media,pinned_at,pinned_by FROM social_messages
            WHERE conversation_id=$1 AND ($2::bigint IS NULL OR id<$2)
              AND NOT EXISTS (SELECT 1 FROM social_message_hidden_for hidden WHERE hidden.message_id=social_messages.id AND hidden.user_id=$4)
            ORDER BY id DESC LIMIT $3
@@ -953,6 +954,40 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         return res.status(201).json({success:true,message:inserted.rows[0]});
       } catch(error){if(client) await db.query("ROLLBACK");throw error;}
       finally {if(client) client.release();}
+    } catch(error){return next(error);}
+  });
+
+  router.post("/conversations/:conversationId/messages/:messageId/forward", async (req,res,next) => {
+    if(!validId(req.params.conversationId)||!validId(req.params.messageId)) return fail(res,400,"Invalid conversation or message ID.");
+    const sourceConversationId=req.body?.sourceConversationId;
+    if(!validId(sourceConversationId)) return fail(res,400,"A valid source conversation ID is required.");
+    if(String(sourceConversationId)===String(req.params.conversationId)) return fail(res,400,"Choose a different destination conversation.");
+    try {
+      const membership=await pool.query(
+        "SELECT conversation_id FROM social_conversation_members WHERE user_id=$1 AND conversation_id=ANY($2::bigint[])",
+        [userId(req),[sourceConversationId,req.params.conversationId]]
+      );
+      const ids=new Set(membership.rows.map(row=>String(row.conversation_id)));
+      if(!ids.has(String(sourceConversationId))||!ids.has(String(req.params.conversationId))) return fail(res,404,"Source or destination conversation not found.");
+      const blocked=await pool.query(
+        `SELECT 1 FROM social_blocks b JOIN social_conversation_members other
+         ON ((b.blocker_id=$2 AND b.blocked_id=other.user_id) OR (b.blocked_id=$2 AND b.blocker_id=other.user_id))
+         WHERE other.conversation_id=$1 AND other.user_id<>$2 LIMIT 1`,
+        [req.params.conversationId,userId(req)]
+      );
+      if(blocked.rows.length) return fail(res,403,"Forwarding is unavailable because a destination participant is blocked.");
+      const source=await pool.query(
+        "SELECT id,body FROM social_messages WHERE id=$1 AND conversation_id=$2 AND body<>'This message was deleted' AND NOT EXISTS (SELECT 1 FROM social_message_hidden_for h WHERE h.message_id=social_messages.id AND h.user_id=$3)",
+        [req.params.messageId,sourceConversationId,userId(req)]
+      );
+      if(!source.rows.length) return fail(res,404,"Source message not found.");
+      const forwarded=await pool.query(
+        "INSERT INTO social_messages(conversation_id,sender_id,body,forwarded_from_message_id) VALUES($1,$2,$3,$4) RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,forwarded_from_message_id,media",
+        [req.params.conversationId,userId(req),source.rows[0].body,source.rows[0].id]
+      );
+      await pool.query("UPDATE social_conversations SET updated_at=NOW() WHERE id=$1",[req.params.conversationId]);
+      publishConversationEvent(req.params.conversationId,"message.created",{message:forwarded.rows[0],forwarded:true});
+      return res.status(201).json({success:true,message:forwarded.rows[0]});
     } catch(error){return next(error);}
   });
 
