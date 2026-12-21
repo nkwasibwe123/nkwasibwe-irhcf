@@ -83,8 +83,8 @@ test("opening a conversation records delivery for incoming messages and returns 
   const statements=[];
   const pool={query:async(sql,params)=>{
     statements.push({sql,params});
-    if(/SELECT 1 FROM social_conversation_members WHERE conversation_id=\\$1 AND user_id=\\$2/.test(sql))return {rows:[{ok:1}]};
-    if(/SELECT recent\\.id/.test(sql))return {rows:[{id:"31",sender_id:8,delivered_count:2,recipient_count:3}]};
+    if(/SELECT 1 FROM social_conversation_members WHERE conversation_id=\$1 AND user_id=\$2/.test(sql))return {rows:[{ok:1}]};
+    if(/SELECT recent\.id/.test(sql))return {rows:[{id:"31",sender_id:8,delivered_count:2,recipient_count:3}]};
     if(/UPDATE social_conversation_members SET last_read_at/.test(sql))return {rows:[{last_read_at:"2026-12-21T09:00:00Z"}]};
     return {rows:[]};
   }};
