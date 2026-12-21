@@ -1519,6 +1519,39 @@ test("event RSVP changes notify the event creator without duplicate notification
   });
 });
 
+
+test("sent friend requests are private to the sender and can only be cancelled by that sender",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/SELECT r\.id,r\.sender_id,r\.recipient_id,r\.status,r\.created_at/.test(sql))return {rows:[{id:"91",sender_id:7,recipient_id:12,recipient_name:"Friend",status:"pending"}]};
+    if(/UPDATE social_friend_requests SET status='cancelled'/.test(sql))return {rows:[{id:"91"}],rowCount:1};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const list=await fetch(base+"/api/social/friend-requests/sent");
+    assert.equal(list.status,200);
+    const data=await list.json();
+    assert.equal(data.requests.length,1);
+    assert.equal(data.requests[0].recipient_name,"Friend");
+    assert.deepEqual(calls[0].params,[7]);
+    const cancel=await fetch(base+"/api/social/friend-requests/91",{method:"DELETE"});
+    assert.equal(cancel.status,200);
+    assert.deepEqual(calls[1].params,["91",7]);
+    assert.match(calls[1].sql,/sender_id=\$2 AND status='pending'/);
+  });
+});
+
+test("sent friend request cancellation rejects malformed IDs without database access",async()=>{
+  let called=false;
+  const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/friend-requests/not-an-id",{method:"DELETE"});
+    assert.equal(response.status,400);
+    assert.equal(called,false);
+  });
+});
+
 test("notification inbox is scoped to the authenticated user and returns unread count",async()=>{
   const calls=[];
   const pool={query:async(sql,params)=>{
