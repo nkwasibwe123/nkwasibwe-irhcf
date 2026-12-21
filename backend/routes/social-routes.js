@@ -1011,7 +1011,10 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       );
       if(!source.rows.length) return fail(res,404,"Source message not found.");
       const forwarded=await pool.query(
-        "INSERT INTO social_messages(conversation_id,sender_id,body,forwarded_from_message_id) VALUES($1,$2,$3,$4) RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,forwarded_from_message_id,media",
+        `INSERT INTO social_messages(conversation_id,sender_id,body,forwarded_from_message_id,expires_at)
+         VALUES($1,$2,$3,$4,CASE WHEN COALESCE((SELECT disappearing_seconds FROM social_conversation_preferences WHERE conversation_id=$1 AND user_id=$2),0)>0
+           THEN NOW()+(COALESCE((SELECT disappearing_seconds FROM social_conversation_preferences WHERE conversation_id=$1 AND user_id=$2),0)*INTERVAL '1 second') ELSE NULL END)
+         RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,forwarded_from_message_id,media,expires_at`,
         [req.params.conversationId,userId(req),source.rows[0].body,source.rows[0].id]
       );
       await pool.query("UPDATE social_conversations SET updated_at=NOW() WHERE id=$1",[req.params.conversationId]);
