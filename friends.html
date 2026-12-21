@@ -856,7 +856,6 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const watchVideoCount=document.getElementById("watchVideoCount");
   let activeWatchFilter="all";
   let watchVideoCursor=null;
-  let watchVideoHasMore=false;
   let watchVideoLoading=false;
   function applyWatchFilters(){
     if(!shortVideosList)return;
@@ -961,7 +960,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       const videoParams=new URLSearchParams({limit:"20"});
       if(append&&watchVideoCursor)videoParams.set("beforeId",watchVideoCursor);
       const data=await request("/api/social/short-videos?"+videoParams.toString());
-      watchVideoCursor=data.nextBeforeId||null;watchVideoHasMore=Boolean(data.nextBeforeId);
+      watchVideoCursor=data.nextBeforeId||null;
       if(loadMoreButton)loadMoreButton.hidden=!watchVideoHasMore;
       let savedVideoPosts=[];
       try{const saved=await request("/api/social/saved-posts?limit=50");savedVideoPosts=(saved.posts||[]).filter(item=>(item.media||[]).some(media=>String(media.mimeType||"").startsWith("video/")));}catch(_){/* Feed remains usable if saved-post retrieval is temporarily unavailable. */}
