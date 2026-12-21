@@ -1470,3 +1470,65 @@ test("notification read endpoint rejects invalid IDs",async()=>{
     assert.equal(called,false);
   });
 });
+
+
+test("group invite creation is restricted to admins and stores only a token hash",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/SELECT 1 FROM social_conversations c JOIN social_conversation_members/.test(sql))return {rows:[{ok:1}]};
+    if(/INSERT INTO social_group_invites/.test(sql))return {rows:[{id:"5",expires_at:"2026-12-28T00:00:00Z",max_uses:10}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/conversations/42/invites",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ttlHours:168,maxUses:10})});
+    assert.equal(r.status,201);
+    const data=await r.json();
+    assert.equal(data.success,true);
+    assert.match(data.invite.token,/^[A-Za-z0-9_-]{40,60}$/);
+    assert.doesNotMatch(calls[1].sql,/token\s*\)/i);
+    assert.equal(calls[1].params[1].length,64);
+    assert.notEqual(calls[1].params[1],data.invite.token);
+    r=await fetch(base+"/api/social/conversations/42/invites",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ttlHours:721})});
+    assert.equal(r.status,400);
+  });
+});
+
+test("group invite join validates token, membership, blocks and member capacity",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/SELECT i\.id,i\.conversation_id FROM social_group_invites/.test(sql))return {rows:[{id:"5",conversation_id:"42"}]};
+    if(/SELECT 1 FROM social_conversation_members WHERE conversation_id=\$1 AND user_id=\$2/.test(sql))return {rows:[]};
+    if(/SELECT 1 FROM social_conversations c WHERE c\.id=\$1/.test(sql))return {rows:[{ok:1}]};
+    if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
+    if(/INSERT INTO social_conversation_members/.test(sql))return {rows:[{conversation_id:"42",user_id:7,role:"member"}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/group-invites/not-valid/join",{method:"POST"});
+    assert.equal(r.status,400);
+    const token="A".repeat(43);
+    r=await fetch(base+"/api/social/group-invites/"+token+"/join",{method:"POST"});
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.conversationId,"42");
+    assert.match(calls[0].sql,/token_hash/);
+    assert.match(calls[0].sql,/use_count<i\.max_uses/);
+    assert.match(calls[3].sql,/social_blocks/);
+    assert.match(calls[4].sql,/INSERT INTO social_conversation_members/);
+    assert.match(calls[5].sql,/use_count=use_count\+1/);
+  });
+});
+
+test("group invite management requires owner or admin and revoke is scoped",async()=>{
+  let sql="",params=[];
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"8"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/42/invites/8",{method:"DELETE"});
+    assert.equal(r.status,200);
+    assert.match(sql,/i\.conversation_id=\$2/);
+    assert.match(sql,/m\.role IN \('owner','admin'\)/);
+    assert.deepEqual(params,["8","42",7]);
+  });
+});
