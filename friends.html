@@ -41,7 +41,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 .channel-posts{display:grid;gap:10px;max-height:480px;overflow:auto;margin:12px 0}
 .channel-posts .story-card{border:1px solid var(--line);border-radius:10px;padding:12px;overflow-wrap:anywhere}
 @media(max-width:700px){.channels-layout{grid-template-columns:1fr}.channel-posts{max-height:360px}}
-.message-extra-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.message-extra-tools input{flex:1 1 180px;min-width:0;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font:inherit}.message-extra-tools .feed-action{background:#fff}.feed-panel{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#fff}.channel-comments{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;display:grid;gap:8px}.comment-row{padding:8px;border-radius:8px;background:#f7f8fa}.comment-row p{margin:4px 0}.comment-form{display:flex;gap:8px;align-items:flex-end;margin-top:8px}.comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}.channel-comments[hidden]{display:none}</style>
+.message-extra-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.message-extra-tools input{flex:1 1 180px;min-width:0;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font:inherit}.message-extra-tools .feed-action{background:#fff}.feed-panel{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#fff}.channel-comments{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;display:grid;gap:8px}.comment-row{padding:8px;border-radius:8px;background:#f7f8fa}.comment-row p{margin:4px 0}.comment-form{display:flex;gap:8px;align-items:flex-end;margin-top:8px}.comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}.channel-comments[hidden]{display:none}.channel-members{border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}.channel-member-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}.channel-member-row:last-child{border-bottom:0}.channel-member-actions{display:flex;gap:6px;flex-wrap:wrap}.channel-member-actions button{font-size:12px;padding:6px 8px}</style>
 </head>
 <body>
 <header class="top"><div class="brand"><div class="mark">N</div><span>Nkwasibwe IRHCF</span></div><a href="index.html">← Back to IRHCF</a></header>
@@ -97,7 +97,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     <div id="socialChannelsList" class="conversation-list"><p class="feed-empty">Loading channels…</p></div>
     <section id="channelDetail" class="channel-detail" hidden>
       <h4 id="activeChannelName">Choose a channel</h4><p id="activeChannelDescription" class="feed-subtitle"></p>
-      <div class="post-actions"><button id="inviteChannelMember" type="button" class="feed-action" hidden>Invite member</button><button id="transferChannelOwner" type="button" class="feed-action" hidden>Transfer ownership</button></div>
+      <div class="post-actions"><button id="showChannelMembers" type="button" class="feed-action">Members</button><button id="inviteChannelMember" type="button" class="feed-action" hidden>Invite member</button><button id="transferChannelOwner" type="button" class="feed-action" hidden>Transfer ownership</button></div><section id="channelMembersPanel" class="channel-members" hidden aria-label="Channel members"><h5>Community members</h5><div id="channelMembersList"></div></section>
       <div id="channelPostsList" class="channel-posts"><p class="feed-empty">Select a channel to view posts.</p></div>
       <form id="channelPostForm" class="composer" hidden><textarea id="channelPostBody" maxlength="5000" rows="2" placeholder="Write to this community…" aria-label="Channel post"></textarea><button type="submit">Publish</button></form>
     </section>
@@ -510,7 +510,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     }catch(e){channelPostsList.replaceChildren(node("p","feed-empty",e.message));}
   }
   async function openChannel(channel){
-    activeChannel=channel;channelDetail.hidden=false;
+    activeChannel=channel;channelDetail.hidden=false;channelMembersPanel.hidden=true;
     document.getElementById("activeChannelName").textContent=channel.name||"Channel";
     document.getElementById("activeChannelDescription").textContent=channel.description||"";
     channelPostForm.hidden=!channel.my_role;
@@ -532,6 +532,55 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     const button=channelPostForm.querySelector("button[type='submit']");button.disabled=true;
     try{await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/posts",{method:"POST",body:JSON.stringify({body})});channelPostBody.value="";await loadChannelPosts();await loadChannels();}
     catch(e){channelStatus.textContent=e.message;}finally{button.disabled=false;}
+  });
+  const channelMembersPanel=document.getElementById("channelMembersPanel"),channelMembersList=document.getElementById("channelMembersList");
+  async function loadChannelMembers(){
+    if(!activeChannel)return;
+    channelMembersPanel.hidden=false;channelMembersList.replaceChildren(node("p","feed-empty","Loading members…"));
+    try{
+      const data=await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/members");
+      channelMembersList.replaceChildren();
+      (data.members||[]).forEach(member=>{
+        const row=node("div","channel-member-row");
+        const info=node("div","",member.display_name||("Member "+member.user_id));
+        info.append(node("small","message-meta"," · "+member.role));row.append(info);
+        const actions=node("div","channel-member-actions");
+        const isSelf=Number(member.user_id)===currentUserId;
+        const canManage=activeChannel.my_role==="owner"||(activeChannel.my_role==="moderator"&&member.role==="member");
+        if(activeChannel.my_role==="owner"&&!isSelf&&member.role!=="owner"){
+          const roleButton=node("button","feed-action",member.role==="moderator"?"Make member":"Make moderator");
+          roleButton.type="button";
+          roleButton.addEventListener("click",async()=>{
+            roleButton.disabled=true;
+            try{
+              const role=member.role==="moderator"?"member":"moderator";
+              await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/members/"+encodeURIComponent(member.user_id)+"/role",{method:"PATCH",body:JSON.stringify({role})});
+              channelStatus.textContent="Member role updated.";await loadChannelMembers();await loadChannels();
+            }catch(e){channelStatus.textContent=e.message;}finally{roleButton.disabled=false;}
+          });
+          actions.append(roleButton);
+        }
+        if(!isSelf&&canManage){
+          const remove=node("button","feed-action","Remove");
+          remove.type="button";
+          remove.addEventListener("click",async()=>{
+            if(!window.confirm("Remove this member from the channel?"))return;
+            remove.disabled=true;
+            try{
+              await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/members/"+encodeURIComponent(member.user_id),{method:"DELETE"});
+              channelStatus.textContent="Member removed.";await loadChannelMembers();await loadChannels();
+            }catch(e){channelStatus.textContent=e.message;}finally{remove.disabled=false;}
+          });
+          actions.append(remove);
+        }
+        if(actions.childNodes.length)row.append(actions);
+        channelMembersList.append(row);
+      });
+      if(!data.members?.length)channelMembersList.append(node("p","feed-empty","No members found."));
+    }catch(e){channelMembersList.replaceChildren(node("p","feed-empty",e.message));}
+  }
+  document.getElementById("showChannelMembers").addEventListener("click",()=>{
+    if(channelMembersPanel.hidden)loadChannelMembers();else channelMembersPanel.hidden=true;
   });
   document.getElementById("inviteChannelMember").addEventListener("click",async()=>{
     if(!activeChannel)return;const value=window.prompt("Enter the IRHCF user ID to invite:");

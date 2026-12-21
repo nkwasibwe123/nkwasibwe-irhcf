@@ -956,3 +956,47 @@ test("channel comment listing verifies the post belongs to the requested channel
     assert.deepEqual(statements[1].params,["99","70"]);
   });
 });
+
+
+test("channel owner can promote or demote non-owner members",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{user_id:8,role:"moderator"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/members/8/role",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({role:"moderator"})});
+    assert.equal(r.status,200);
+    assert.match(sql,/actor\.role='owner'/);
+    assert.match(sql,/target\.role<>'owner'/);
+    assert.deepEqual(params,["70",7,"8","moderator"]);
+  });
+});
+
+test("channel moderators cannot change member roles",async()=>{
+  let sql="";
+  const pool={query:async(q)=>{sql=q;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/members/8/role",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({role:"moderator"})});
+    assert.equal(r.status,404);
+    assert.match(sql,/actor\.role='owner'/);
+  });
+});
+
+test("channel moderator can remove regular members but cannot remove another moderator",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{user_id:8}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/members/8",{method:"DELETE"});
+    assert.equal(r.status,200);
+    assert.match(sql,/actor\.role='owner' OR \(actor\.role='moderator' AND target\.role='member'\)/);
+    assert.deepEqual(params,["70",7,"8"]);
+  });
+});
+
+test("channel owner cannot be removed by member-removal endpoint",async()=>{
+  let sql="";
+  const pool={query:async(q)=>{sql=q;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/members/7",{method:"DELETE"});
+    assert.equal(r.status,404);
+    assert.match(sql,/target\.role<>'owner'/);
+  });
+});
