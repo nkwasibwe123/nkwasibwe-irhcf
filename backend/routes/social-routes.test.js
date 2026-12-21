@@ -1764,8 +1764,8 @@ test("video playlist creation validates input before inserting",async()=>{
 });
 
 test("video playlist items require playlist ownership and an accessible video post",async()=>{
-  let sql="",params=[];
-  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{playlist_id:"5",post_id:"17",added_by:7}]};}};
+  let sqls=[],params=[];
+  const pool={query:async(q,p)=>{sqls.push(q);params=p;return {rows:[{playlist_id:"5",post_id:"17",added_by:7}]};}};
   await withServer(appFor(pool),async base=>{
     const r=await fetch(base+"/api/social/video-playlists/5/items",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({postId:"17"})});
     assert.equal(r.status,201);assert.match(sql,/pl\.owner_id=\$3/);assert.match(sql,/jsonb_array_elements\(p\.media\)/);assert.match(sql,/social_blocks/);assert.deepEqual(params,["5","17",7]);
@@ -1773,8 +1773,8 @@ test("video playlist items require playlist ownership and an accessible video po
 });
 
 test("video playlist removal is restricted to its owner",async()=>{
-  let sql="",params=[];
-  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{post_id:"17"}]};}};
+  let sqls=[],params=[];
+  const pool={query:async(q,p)=>{sqls.push(q);params=p;return {rows:[{post_id:"17"}]};}};
   await withServer(appFor(pool),async base=>{
     const r=await fetch(base+"/api/social/video-playlists/5/items/17",{method:"DELETE"});
     assert.equal(r.status,200);assert.match(sql,/pl\.owner_id=\$3/);assert.deepEqual(params,["5","17",7]);
