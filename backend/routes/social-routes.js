@@ -1042,7 +1042,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   router.get("/calls/incoming", async (req,res,next) => {
     try {
       const result=await pool.query(
-        "SELECT c.id,c.conversation_id,c.caller_id,c.callee_id,c.call_type,c.status,c.created_at,c.expires_at FROM social_calls c WHERE c.callee_id=$1 AND c.status='ringing' AND c.expires_at>NOW() ORDER BY c.created_at DESC LIMIT 20",
+        "SELECT c.id,c.conversation_id,c.caller_id,c.callee_id,COALESCE(p.display_name,u.name) AS caller_name,c.call_type,c.status,c.created_at,c.expires_at FROM social_calls c JOIN users u ON u.id=c.caller_id LEFT JOIN social_profiles p ON p.user_id=u.id WHERE c.callee_id=$1 AND c.status='ringing' AND c.expires_at>NOW() ORDER BY c.created_at DESC LIMIT 20",
         [userId(req)]
       );
       return res.json({success:true,calls:result.rows});
@@ -1113,13 +1113,13 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     const afterId=req.query.afterId==null?0:Number(req.query.afterId);
     if(!Number.isSafeInteger(afterId)||afterId<0)return fail(res,400,"Invalid signal cursor.");
     try {
-      const member=await pool.query("SELECT 1 FROM social_calls WHERE id=$1 AND (caller_id=$2 OR callee_id=$2)",[req.params.callId,userId(req)]);
+      const member=await pool.query("SELECT status FROM social_calls WHERE id=$1 AND (caller_id=$2 OR callee_id=$2)",[req.params.callId,userId(req)]);
       if(!member.rows.length)return fail(res,404,"Call not found.");
       const result=await pool.query(
         "SELECT id,sender_id,signal_type,payload,created_at FROM social_call_signals WHERE call_id=$1 AND sender_id<>$2 AND id>$3 ORDER BY id ASC LIMIT 100",
         [req.params.callId,userId(req),afterId]
       );
-      return res.json({success:true,signals:result.rows});
+      return res.json({success:true,callStatus:member.rows[0].status,signals:result.rows});
     } catch(error){return next(error);}
   });
 
