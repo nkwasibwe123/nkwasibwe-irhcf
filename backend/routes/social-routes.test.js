@@ -450,3 +450,27 @@ test("social schema migration adds group roles and promotes conversation creator
   assert.match(sql,/ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member'/);
   assert.match(sql,/conv\.created_by=m\.user_id/);
 });
+
+
+test("new groups assign owner role to creator and member role to invitees",async()=>{
+  const statements=[];
+  const client={
+    query:async(sql,params)=>{
+      statements.push({sql,params});
+      if(/INSERT INTO social_conversations/.test(sql))return {rows:[{id:"12",title:"Team",is_group:true,created_by:7}]};
+      return {rows:[]};
+    },
+    release(){}
+  };
+  const pool={
+    query:async(sql)=>{if(/SELECT id FROM users/.test(sql))return {rows:[{id:8},{id:9}]};return {rows:[]};},
+    connect:async()=>client
+  };
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({participantIds:[8,9],title:"Team"})});
+    assert.equal(r.status,201);
+    const memberInsert=statements.find(x=>/INSERT INTO social_conversation_members/.test(x.sql));
+    assert.match(memberInsert.sql,/CASE WHEN member_id=\$3 THEN 'owner' ELSE 'member' END/);
+    assert.deepEqual(memberInsert.params,["12",[7,8,9],7]);
+  });
+});
