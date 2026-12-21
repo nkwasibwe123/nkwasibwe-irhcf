@@ -1009,6 +1009,18 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         const hide=node("button","feed-action","Delete for me");hide.type="button";
         hide.addEventListener("click",async()=>{if(!window.confirm("Hide this message from your chat? Other participants will still see it."))return;hide.disabled=true;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id),{method:"DELETE",body:JSON.stringify({scope:"for_me"})});await loadMessages();}catch(e){say(e.message);}finally{hide.disabled=false;}});
         actions.append(hide);
+        if(!mine&&m.body!=="This message was deleted"){
+          const report=node("button","feed-action","Report message");report.type="button";
+          report.addEventListener("click",async()=>{
+            const reason=window.prompt("Report reason: spam, harassment, hate, violence, nudity, scam, impersonation, privacy or other","harassment");
+            if(!reason)return;
+            const normalized=reason.trim().toLowerCase();
+            if(!["spam","harassment","hate","violence","nudity","scam","impersonation","privacy","other"].includes(normalized)){say("Choose one of the supported report reasons.");return;}
+            report.disabled=true;
+            try{await request("/api/social/reports",{method:"POST",body:JSON.stringify({resourceType:"message",resourceId:m.id,reason:normalized})});say("Message report submitted for review.");}
+            catch(e){say(e.message);}finally{report.disabled=false;}
+          });actions.append(report);
+        }
         if(mine&&m.body!=="This message was deleted"){
           const everyone=node("button","feed-action","Delete for everyone");everyone.type="button";
           everyone.addEventListener("click",async()=>{if(!window.confirm("Delete this message for everyone in the conversation?"))return;everyone.disabled=true;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id),{method:"DELETE",body:JSON.stringify({scope:"everyone"})});await loadMessages();}catch(e){say(e.message);}finally{everyone.disabled=false;}});
