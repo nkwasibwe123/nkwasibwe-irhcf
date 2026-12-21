@@ -876,7 +876,27 @@ test("conversation mute preferences require membership and upsert per-user state
     const r=await fetch(base+"/api/social/conversations/12/preferences",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({mutedUntil:"2026-12-22T07:00:00.000Z"})});
     assert.equal(r.status,200);
     assert.match(statements[1].sql,/ON CONFLICT\(conversation_id,user_id\) DO UPDATE/);
-    assert.deepEqual(statements[1].params,["12",7,"2026-12-22T07:00:00.000Z"]);
+    assert.deepEqual(statements[1].params,["12",7,"2026-12-22T07:00:00.000Z",null]);
+  });
+});
+
+test("disappearing message timer validates allowed durations and stores per-user preference",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{statements.push({sql,params});if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};return {rows:[{muted_until:null,is_muted:false,disappearing_seconds:300}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/preferences",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({mutedUntil:null,disappearingSeconds:300})});
+    assert.equal(r.status,200);
+    const data=await r.json();assert.equal(data.disappearingSeconds,300);
+    assert.match(statements[1].sql,/disappearing_seconds=COALESCE/);
+    assert.deepEqual(statements[1].params,["12",7,null,300]);
+  });
+});
+
+test("unsupported disappearing message duration is rejected before database access",async()=>{
+  let called=false;const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/preferences",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({disappearingSeconds:42})});
+    assert.equal(r.status,400);assert.equal(called,false);
   });
 });
 
@@ -892,6 +912,8 @@ test("social schema adds pinned-message fields and per-user conversation prefere
   let sql="";
   await ensureSocialSchema({query:async(q)=>{sql=q;return {rows:[]};}});
   assert.match(sql,/ADD COLUMN IF NOT EXISTS pinned_at/);
+  assert.match(sql,/ADD COLUMN IF NOT EXISTS expires_at/);
+  assert.match(sql,/disappearing_seconds INTEGER NOT NULL DEFAULT 0/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS social_conversation_preferences/);
 });
 
