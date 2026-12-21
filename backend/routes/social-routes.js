@@ -104,6 +104,17 @@ function ensureSocialSchema(pool) {
       PRIMARY KEY(conversation_id,user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_social_members_user ON social_conversation_members(user_id,conversation_id);
+    CREATE TABLE IF NOT EXISTS social_presence (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS social_typing (
+      conversation_id BIGINT NOT NULL REFERENCES social_conversations(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(conversation_id,user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_typing_expiry ON social_typing(conversation_id,updated_at);
     CREATE TABLE IF NOT EXISTS social_messages (
       id BIGSERIAL PRIMARY KEY,
       conversation_id BIGINT NOT NULL REFERENCES social_conversations(id) ON DELETE CASCADE,
@@ -667,6 +678,73 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         [req.params.messageId,userId(req),reaction]
       );
       return res.json({success:true,reaction:reaction==="none"?null:reaction});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/presence/heartbeat", async (req,res,next) => {
+    try {
+      const result=await pool.query(
+        "INSERT INTO social_presence(user_id,last_seen_at) VALUES($1,NOW()) ON CONFLICT(user_id) DO UPDATE SET last_seen_at=NOW() RETURNING last_seen_at",
+        [userId(req)]
+      );
+      return res.json({success:true,lastSeenAt:result.rows[0].last_seen_at});
+    } catch(error){return next(error);}
+  });
+
+  router.delete("/presence", async (req,res,next) => {
+    try {
+      await pool.query("DELETE FROM social_presence WHERE user_id=$1",[userId(req)]);
+      await pool.query("DELETE FROM social_typing WHERE user_id=$1",[userId(req)]);
+      return res.json({success:true});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/conversations/:conversationId/presence", async (req,res,next) => {
+    if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
+    try {
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length) return fail(res,404,"Conversation not found.");
+      const result=await pool.query(
+        `SELECT m.user_id, p.last_seen_at,
+          (p.last_seen_at >= NOW() - INTERVAL '75 seconds') AS online
+         FROM social_conversation_members m
+         LEFT JOIN social_presence p ON p.user_id=m.user_id
+         WHERE m.conversation_id=$1 AND m.user_id<>$2
+         ORDER BY m.user_id`,
+        [req.params.conversationId,userId(req)]
+      );
+      return res.json({success:true,members:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.put("/conversations/:conversationId/typing", async (req,res,next) => {
+    if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
+    const isTyping=req.body?.isTyping===true;
+    try {
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length) return fail(res,404,"Conversation not found.");
+      if(isTyping) await pool.query(
+        "INSERT INTO social_typing(conversation_id,user_id,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(conversation_id,user_id) DO UPDATE SET updated_at=NOW()",
+        [req.params.conversationId,userId(req)]
+      );
+      else await pool.query("DELETE FROM social_typing WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      return res.json({success:true,isTyping});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/conversations/:conversationId/typing", async (req,res,next) => {
+    if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
+    try {
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length) return fail(res,404,"Conversation not found.");
+      const result=await pool.query(
+        `SELECT t.user_id FROM social_typing t
+         JOIN social_conversation_members m ON m.conversation_id=t.conversation_id AND m.user_id=t.user_id
+         WHERE t.conversation_id=$1 AND t.user_id<>$2 AND t.updated_at >= NOW() - INTERVAL '8 seconds'
+         ORDER BY t.updated_at DESC`,
+        [req.params.conversationId,userId(req)]
+      );
+      return res.json({success:true,typingUsers:result.rows.map(row=>Number(row.user_id))});
     } catch(error){return next(error);}
   });
 
