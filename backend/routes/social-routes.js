@@ -379,6 +379,14 @@ function ensureSocialSchema(pool) {
     );
     CREATE INDEX IF NOT EXISTS idx_social_stories_expiry ON social_stories(expires_at DESC,id DESC);
     CREATE INDEX IF NOT EXISTS idx_social_stories_author ON social_stories(author_id,expires_at DESC);
+    CREATE TABLE IF NOT EXISTS social_story_reactions (
+      story_id BIGINT NOT NULL REFERENCES social_stories(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reaction TEXT NOT NULL CHECK(reaction IN ('like','love','laugh','wow','sad','angry')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(story_id,user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_story_reactions_story ON social_story_reactions(story_id,reaction);
     CREATE TABLE IF NOT EXISTS social_profile_documents (
       id BIGSERIAL PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       category TEXT NOT NULL CHECK(length(category) BETWEEN 1 AND 80),
@@ -531,7 +539,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   router.get("/stories", async (req,res,next) => {
     try {
       const result=await pool.query(
-        "SELECT s.id,s.author_id,COALESCE(p.display_name,u.name) AS author_name,s.body,s.media,s.visibility,s.created_at,s.expires_at,(s.author_id=$1) AS is_mine FROM social_stories s JOIN users u ON u.id=s.author_id LEFT JOIN social_profiles p ON p.user_id=s.author_id WHERE s.expires_at>NOW() AND (s.author_id=$1 OR s.visibility='public' OR (s.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=s.author_id))) AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=s.author_id) OR (b.blocker_id=s.author_id AND b.blocked_id=$1)) ORDER BY s.created_at DESC,s.id DESC LIMIT 100",
+        "SELECT s.id,s.author_id,COALESCE(p.display_name,u.name) AS author_name,s.body,s.media,s.visibility,s.created_at,s.expires_at,(s.author_id=$1) AS is_mine,(SELECT r.reaction FROM social_story_reactions r WHERE r.story_id=s.id AND r.user_id=$1) AS my_reaction FROM social_stories s JOIN users u ON u.id=s.author_id LEFT JOIN social_profiles p ON p.user_id=s.author_id WHERE s.expires_at>NOW() AND (s.author_id=$1 OR s.visibility='public' OR (s.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=s.author_id))) AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=s.author_id) OR (b.blocker_id=s.author_id AND b.blocked_id=$1)) ORDER BY s.created_at DESC,s.id DESC LIMIT 100",
         [userId(req)]
       );
       return res.json({success:true,stories:result.rows});
@@ -564,6 +572,28 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         [userId(req),body,JSON.stringify(media),visibility]
       );
       return res.status(201).json({success:true,story:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.put("/stories/:storyId/reaction", async (req,res,next) => {
+    if(!validId(req.params.storyId))return fail(res,400,"Invalid story ID.");
+    const reaction=String(req.body?.reaction||"").toLowerCase();
+    if(!["none","like","love","laugh","wow","sad","angry"].includes(reaction))return fail(res,400,"Unsupported story reaction.");
+    try {
+      const visible=await pool.query(
+        "SELECT s.id,s.author_id FROM social_stories s WHERE s.id=$1 AND s.expires_at>NOW() AND (s.author_id=$2 OR s.visibility='public' OR (s.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$2 AND f.followed_id=s.author_id))) AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=s.author_id) OR (b.blocker_id=s.author_id AND b.blocked_id=$2))",
+        [req.params.storyId,userId(req)]
+      );
+      if(!visible.rows.length)return fail(res,404,"Story not found.");
+      if(reaction==="none"){
+        await pool.query("DELETE FROM social_story_reactions WHERE story_id=$1 AND user_id=$2",[req.params.storyId,userId(req)]);
+        return res.json({success:true,reaction:null});
+      }
+      const result=await pool.query(
+        "INSERT INTO social_story_reactions(story_id,user_id,reaction) VALUES($1,$2,$3) ON CONFLICT(story_id,user_id) DO UPDATE SET reaction=EXCLUDED.reaction,created_at=NOW() RETURNING reaction",
+        [req.params.storyId,userId(req),reaction]
+      );
+      return res.json({success:true,reaction:result.rows[0].reaction});
     } catch(error){return next(error);}
   });
 

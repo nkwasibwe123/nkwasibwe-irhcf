@@ -1645,3 +1645,29 @@ test("saving a post rejects inaccessible posts",async()=>{
     assert.equal(r.status,404);
   });
 });
+
+test("story reactions enforce story visibility and support setting and removing a reaction",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{
+    statements.push({sql,params});
+    if(/SELECT s.id,s.author_id FROM social_stories/.test(sql))return {rows:[{id:"41",author_id:8}]};
+    if(/INSERT INTO social_story_reactions/.test(sql))return {rows:[{reaction:params[2]}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/stories/41/reaction",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({reaction:"love"})});
+    assert.equal(r.status,200);assert.equal((await r.json()).reaction,"love");
+    r=await fetch(base+"/api/social/stories/41/reaction",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({reaction:"none"})});
+    assert.equal(r.status,200);assert.equal((await r.json()).reaction,null);
+    assert.match(statements[0].sql,/expires_at>NOW\(\)/);assert.match(statements[0].sql,/social_blocks/);
+    assert.match(statements[1].sql,/INSERT INTO social_story_reactions/);
+    assert.match(statements[3].sql,/DELETE FROM social_story_reactions/);
+  });
+});
+test("story reactions reject invalid values before database access",async()=>{
+  let called=false;const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/stories/41/reaction",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({reaction:"fire"})});
+    assert.equal(r.status,400);assert.equal(called,false);
+  });
+});

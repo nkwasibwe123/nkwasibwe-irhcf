@@ -553,6 +553,14 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
           else{const link=node("a","feed-action",asset.fileName||"Open story media");link.href=url;link.target="_blank";link.rel="noopener noreferrer";card.append(link);}
         });
         card.append(node("small","",new Date(story.created_at).toLocaleString()+" · expires "+new Date(story.expires_at).toLocaleString()));
+        const reactions=node("div","post-actions");
+        const currentReaction=story.my_reaction||null;
+        for(const [value,label] of [["like","👍"],["love","❤️"],["laugh","😂"],["wow","😮"],["sad","😢"],["angry","😡"]]){
+          const react=node("button","feed-action",label+(currentReaction===value?" ✓":""));react.type="button";react.setAttribute("aria-label","React "+value+" to story");react.setAttribute("aria-pressed",String(currentReaction===value));
+          react.addEventListener("click",async()=>{react.disabled=true;try{await request("/api/social/stories/"+encodeURIComponent(story.id)+"/reaction",{method:"PUT",body:JSON.stringify({reaction:currentReaction===value?"none":value})});await loadStories();}catch(e){storyStatus.textContent=e.message;}finally{react.disabled=false;}});
+          reactions.append(react);
+        }
+        card.append(reactions);
         if(story.is_mine===true){const remove=node("button","feed-action","Delete story");remove.type="button";remove.addEventListener("click",async()=>{remove.disabled=true;try{await request("/api/social/stories/"+encodeURIComponent(story.id),{method:"DELETE"});await loadStories();}catch(e){storyStatus.textContent=e.message;}finally{remove.disabled=false;}});card.append(remove);}
         storiesList.append(card);
       });
