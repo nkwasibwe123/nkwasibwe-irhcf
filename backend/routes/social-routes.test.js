@@ -2156,7 +2156,7 @@ test("live session creation requires a channel owner or moderator",async()=>{
     assert.equal(response.status,201);
     assert.match(statements[0].sql,/role IN \('owner','moderator'\)/);
     assert.match(statements[1].sql,/INSERT INTO social_live_sessions/);
-    assert.equal((await response.json()).videoTransportReady,false);
+    assert.equal((await response.json()).videoTransportReady,true);
   });
 });
 
@@ -2198,14 +2198,16 @@ test("live chat requires fresh viewer presence and an active session",async()=>{
   });
 });
 
-test("live session list explicitly reports that video transport is not configured",async()=>{
+test("live session list reports direct WebRTC and discloses missing TURN relay",async()=>{
   const pool={query:async()=>({rows:[]})};
   await withServer(appFor(pool),async base=>{
     const response=await fetch(base+"/api/social/live-sessions");
     assert.equal(response.status,200);
     const data=await response.json();
-    assert.equal(data.transport.available,false);
-    assert.match(data.transport.reason,/video\/audio streaming transport is not configured/);
+    assert.equal(data.transport.available,true);
+    assert.equal(data.transport.mode,"browser-webrtc-p2p");
+    assert.equal(data.transport.turnRelayConfigured,false);
+    assert.match(data.transport.reason,/no TURN relay or SFU is configured/);
   });
 });
 
