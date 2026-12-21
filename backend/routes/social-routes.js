@@ -50,6 +50,8 @@ function ensureSocialSchema(pool) {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CHECK (length(body) <= 5000)
     );
+    ALTER TABLE social_posts ADD COLUMN IF NOT EXISTS shared_post_id BIGINT REFERENCES social_posts(id) ON DELETE CASCADE;
+    CREATE INDEX IF NOT EXISTS idx_social_posts_shared ON social_posts(shared_post_id) WHERE shared_post_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_social_posts_feed ON social_posts(created_at DESC,id DESC);
     CREATE INDEX IF NOT EXISTS idx_social_posts_author ON social_posts(author_id,created_at DESC);
     CREATE TABLE IF NOT EXISTS social_post_comments (
@@ -680,6 +682,12 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
                 COALESCE((SELECT json_agg(json_build_object('id',c.id,'author_name',COALESCE(csp.display_name,cu.name),'body',c.body,'created_at',c.created_at) ORDER BY c.created_at ASC) FROM social_post_comments c JOIN users cu ON cu.id=c.author_id LEFT JOIN social_profiles csp ON csp.user_id=cu.id WHERE c.post_id=p.id),'[]'::json) AS comments,
                 EXISTS(SELECT 1 FROM social_post_reactions r WHERE r.post_id=p.id AND r.user_id=$1) AS reacted_by_me,
                 (SELECT r.reaction FROM social_post_reactions r WHERE r.post_id=p.id AND r.user_id=$1) AS my_reaction,
+                (SELECT json_build_object('id',original.id,'author_id',original.author_id,'author_name',COALESCE(original_profile.display_name,original_user.name),'body',original.body,'media',original.media,'created_at',original.created_at)
+                   FROM social_posts original JOIN users original_user ON original_user.id=original.author_id
+                   LEFT JOIN social_profiles original_profile ON original_profile.user_id=original.author_id
+                  WHERE original.id=p.shared_post_id
+                    AND (original.visibility='public' OR original.author_id=$1 OR (original.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=original.author_id)))
+                    AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=original.author_id) OR (b.blocker_id=original.author_id AND b.blocked_id=$1))) AS shared_post,
                 (SELECT json_build_object(
                   'question',pl.question,
                   'options',pl.options,
@@ -693,6 +701,10 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
            AND ($2::bigint IS NULL OR p.id<$2)
            AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE
              (b.blocker_id=$1 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$1))
+           AND (p.shared_post_id IS NULL OR EXISTS(
+             SELECT 1 FROM social_posts original WHERE original.id=p.shared_post_id
+               AND (original.visibility='public' OR original.author_id=$1 OR (original.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=original.author_id)))
+               AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=original.author_id) OR (b.blocker_id=original.author_id AND b.blocked_id=$1))))
          ORDER BY p.id DESC LIMIT $3`,
         [userId(req),beforeId,limit]
       );
@@ -734,6 +746,30 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     } catch (error) { return next(error); }
   });
 
+
+  router.post("/posts/:postId/repost", async (req,res,next) => {
+    if(!validId(req.params.postId)) return fail(res,400,"Invalid post ID.");
+    const body=String(req.body?.body||"").trim();
+    if(body.length>1000) return fail(res,400,"Repost commentary cannot exceed 1000 characters.");
+    try {
+      const original=await pool.query(
+        `SELECT p.id,p.author_id,p.visibility FROM social_posts p
+         WHERE p.id=$1
+           AND (p.visibility='public' OR p.author_id=$2 OR (p.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$2 AND f.followed_id=p.author_id)))
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$2))`,
+        [req.params.postId,userId(req)]
+      );
+      if(!original.rows.length) return fail(res,404,"Post not found.");
+      if(Number(original.rows[0].author_id)===userId(req)) return fail(res,400,"You cannot repost your own post.");
+      const duplicate=await pool.query("SELECT id FROM social_posts WHERE author_id=$1 AND shared_post_id=$2 LIMIT 1",[userId(req),req.params.postId]);
+      if(duplicate.rows.length) return fail(res,409,"You have already reposted this post.");
+      const created=await pool.query(
+        "INSERT INTO social_posts(author_id,body,media,visibility,shared_post_id) VALUES($1,$2,'[]'::jsonb,$3,$4) RETURNING id,author_id,body,media,visibility,shared_post_id,created_at,updated_at",
+        [userId(req),body,original.rows[0].visibility,req.params.postId]
+      );
+      return res.status(201).json({success:true,post:created.rows[0]});
+    } catch(error) { return next(error); }
+  });
 
   router.get("/saved-posts", async (req,res,next) => {
     const limit=Math.min(50,Math.max(1,Number.parseInt(req.query.limit,10)||20));
