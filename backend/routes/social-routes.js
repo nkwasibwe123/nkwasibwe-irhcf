@@ -894,7 +894,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
          WHERE saved.user_id=$1 AND ($2::bigint IS NULL OR p.id<$2)
            AND (p.visibility='public' OR p.author_id=$1 OR (p.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=p.author_id)))
            AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$1))
-         ORDER BY saved.created_at DESC,saved.post_id DESC LIMIT $3`,
+         ORDER BY p.id DESC LIMIT $3`,
         [userId(req),beforeId,limit]
       );
       return res.json({success:true,posts:result.rows,nextBeforeId:result.rows.length===limit?result.rows[result.rows.length-1].id:null});
