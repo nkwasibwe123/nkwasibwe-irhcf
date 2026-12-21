@@ -1774,7 +1774,7 @@ test("video playlist items require playlist ownership and an accessible video po
 
 test("video playlist removal is restricted to its owner",async()=>{
   let sqls=[],paramsByQuery=[];
-  const pool={query:async(q,p)=>{sqls.push(q);params=p;return {rows:[{post_id:"17"}]};}};
+  const pool={query:async(q,p)=>{sqls.push(q);paramsByQuery.push(p);return {rows:[{post_id:"17"}]};}};
   await withServer(appFor(pool),async base=>{
     const r=await fetch(base+"/api/social/video-playlists/5/items/17",{method:"DELETE"});
     assert.equal(r.status,200);assert.match(sqls[0],/pl\.owner_id=\$3/);assert.deepEqual(paramsByQuery[0],["5","17",7]);
