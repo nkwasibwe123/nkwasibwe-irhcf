@@ -2488,7 +2488,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     try{
       const result=await pool.query("UPDATE social_live_sessions SET status='live',started_at=NOW(),updated_at=NOW() WHERE id=$1 AND host_id=$2 AND status='scheduled' AND (scheduled_at IS NULL OR scheduled_at<=NOW()+INTERVAL '15 minutes') RETURNING id,channel_id,host_id,title,status,started_at",[req.params.sessionId,userId(req)]);
       if(!result.rows.length)return fail(res,404,"Scheduled session not found, not owned by you, or not ready to start.");
-      return res.json({success:true,session:result.rows[0],videoTransportReady:false});
+      return res.json({success:true,session:result.rows[0],videoTransportReady:true,transport:{mode:"browser-webrtc-p2p",turnRelayConfigured:false,scalable:false}});
     }catch(error){return next(error);}
   });
 
