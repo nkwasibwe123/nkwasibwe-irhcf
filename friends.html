@@ -2078,7 +2078,6 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       if(!append&&!items.length)notificationList.append(node("p","feed-empty",notificationUnreadOnly?.checked?"No unread notifications.":"You are all caught up."));
       if(append&&!items.length)notificationStatus.textContent="There are no older notifications.";
       notificationCursor=items.length?String(items[items.length-1].id):notificationCursor;
-      notificationHasMore===true;
       notificationHasMore=Boolean(data.has_more);
       notificationLoadOlder.hidden=!notificationHasMore;
       notificationStatus.textContent=items.length?("Showing "+notificationList.querySelectorAll("article").length+" notifications · "+(data.unread_count||0)+" unread"):"No more notifications to show.";
