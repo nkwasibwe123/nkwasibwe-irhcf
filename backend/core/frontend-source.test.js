@@ -1181,3 +1181,21 @@ test("Opening a conversation refreshes unread badges after marking the latest me
   assert.ok(opener.indexOf("await loadMessages();")>=0&&opener.indexOf("await loadConversations();")>opener.indexOf("await loadMessages();"),
     "The conversation list must refresh after the latest-page request advances the unread cursor.");
 });
+
+test("Private chat attachments load through authenticated blob URLs",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  const start=html.indexOf("async function loadMessages");
+  const end=html.indexOf("loadOlderMessagesButton.addEventListener",start);
+  assert.ok(start>=0&&end>start,"Message history renderer must exist.");
+  const renderer=html.slice(start,end);
+  assert.match(renderer,/loadInternalMediaBlob\(API_BASE\+url\)/,
+    "Private message attachments must be fetched with the authenticated media helper.");
+  assert.match(renderer,/URL\.createObjectURL\(blob\)/,
+    "Image, audio, video and document previews must use a local blob URL.");
+  assert.match(renderer,/if\(!wrap\.isConnected\|\|String\(activeConversation\|\|""\)!==conversationId\)return;/,
+    "A late media response must not attach to a stale conversation.");
+  assert.match(renderer,/messageMediaObjectUrls\.forEach\(url=>URL\.revokeObjectURL\(url\)\)/,
+    "Previous chat media blob URLs must be released when the latest history is rendered.");
+  assert.doesNotMatch(renderer,/preview\.src=url|player\.src=url|link\.href=url/,
+    "Protected media URLs must never be assigned directly to browser media elements.");
+});
