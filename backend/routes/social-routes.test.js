@@ -619,11 +619,11 @@ test("only call participants can send valid bounded signaling payloads",async()=
   });
 });
 
-test("call recipient cannot submit the caller's offer and oversized signaling is rejected",async()=>{
+test("caller cannot submit the recipient's answer",async()=>{
   let called=false;
   const pool={query:async()=>{called=true;return {rows:[{caller_id:7,callee_id:8,status:"ringing"}]};}};
   await withServer(appFor(pool),async base=>{
-    const denied=await fetch(base+"/api/social/calls/91/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({signalType:"offer",payload:{type:"offer"}})});
+    const denied=await fetch(base+"/api/social/calls/91/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({signalType:"answer",payload:{type:"answer"}})});
     assert.equal(denied.status,403);
     assert.equal(called,true);
   });
