@@ -854,7 +854,6 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const watchVideoSort=document.getElementById("watchVideoSort");
   const watchVideoCount=document.getElementById("watchVideoCount");
   let activeWatchFilter="all";
-  let cachedShortVideos=[];
   function applyWatchFilters(){
     if(!shortVideosList)return;
     const query=String(watchVideoSearch?.value||"").trim().toLocaleLowerCase();
@@ -1061,7 +1060,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       watchVideoSort?.dispatchEvent(new Event("change"));
       applyWatchFilters();
       const sharedVideoId=new URLSearchParams(window.location.search).get("watchVideo");
-      if(sharedVideoId){const sharedCard=document.getElementById("watch-video-"+sharedVideoId);if(sharedCard){sharedCard.setAttribute("tabindex","-1");sharedCard.scrollIntoView({behavior:"smooth",block:"center"});sharedCard.focus({preventScroll:true});}}
+      if(sharedVideoId){const sharedCard=document.getElementById("watch-video-"+sharedVideoId);if(sharedCard){sharedCard.setAttribute("tabindex","-1");sharedCard.scrollIntoView({behavior:"smooth",block:"center"});try{sharedCard.focus({preventScroll:true});}catch(_){sharedCard.focus();}}}
     }catch(error){shortVideosList.replaceChildren(node("p","feed-empty",error.message));if(watchVideoCount)watchVideoCount.textContent="Videos could not be loaded.";}
   }
   shortVideoForm.addEventListener("submit",async event=>{
