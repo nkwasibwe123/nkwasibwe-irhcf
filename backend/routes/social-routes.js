@@ -52,6 +52,7 @@ function ensureSocialSchema(pool) {
     );
     ALTER TABLE social_posts ADD COLUMN IF NOT EXISTS shared_post_id BIGINT REFERENCES social_posts(id) ON DELETE CASCADE;
     CREATE INDEX IF NOT EXISTS idx_social_posts_shared ON social_posts(shared_post_id) WHERE shared_post_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_social_posts_unique_repost ON social_posts(author_id,shared_post_id) WHERE shared_post_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_social_posts_feed ON social_posts(created_at DESC,id DESC);
     CREATE INDEX IF NOT EXISTS idx_social_posts_author ON social_posts(author_id,created_at DESC);
     CREATE TABLE IF NOT EXISTS social_post_comments (
@@ -764,9 +765,10 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const duplicate=await pool.query("SELECT id FROM social_posts WHERE author_id=$1 AND shared_post_id=$2 LIMIT 1",[userId(req),req.params.postId]);
       if(duplicate.rows.length) return fail(res,409,"You have already reposted this post.");
       const created=await pool.query(
-        "INSERT INTO social_posts(author_id,body,media,visibility,shared_post_id) VALUES($1,$2,'[]'::jsonb,$3,$4) RETURNING id,author_id,body,media,visibility,shared_post_id,created_at,updated_at",
+        "INSERT INTO social_posts(author_id,body,media,visibility,shared_post_id) VALUES($1,$2,'[]'::jsonb,$3,$4) ON CONFLICT(author_id,shared_post_id) WHERE shared_post_id IS NOT NULL DO NOTHING RETURNING id,author_id,body,media,visibility,shared_post_id,created_at,updated_at",
         [userId(req),body,original.rows[0].visibility,req.params.postId]
       );
+      if(!created.rows.length) return fail(res,409,"You have already reposted this post.");
       return res.status(201).json({success:true,post:created.rows[0]});
     } catch(error) { return next(error); }
   });
