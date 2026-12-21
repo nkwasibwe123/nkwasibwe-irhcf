@@ -13,7 +13,7 @@ function detectAttachmentMime(buffer) {
   if (buffer.length >= 3 && buffer.subarray(0,3).toString()==="ID3") return "audio/mpeg";
   if (buffer.length >= 2 && buffer[0]===0xff && (buffer[1]&0xe0)===0xe0) return "audio/mpeg";
   if (buffer.length >= 4 && buffer.subarray(0,4).toString()==="OggS") return "audio/ogg";
-  if (buffer.length >= 4 && buffer.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3]))) return "audio/webm";
+  if (buffer.length >= 12 && buffer.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3])) && buffer.subarray(4,64).includes(Buffer.from([0x42,0x82,0x84,0x77,0x65,0x62,0x6d]))) return "audio/webm";
   return null;
 }
 const isUuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value));
