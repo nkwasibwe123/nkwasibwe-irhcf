@@ -1065,6 +1065,30 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     } catch (error) { return next(error); }
   });
 
+  router.get("/posts/:postId/comments", async (req,res,next) => {
+    if(!validId(req.params.postId))return fail(res,400,"Invalid post ID.");
+    const limit=Math.min(50,Math.max(1,Number.parseInt(req.query.limit,10)||20));
+    const beforeId=validId(req.query.beforeId)?Number(req.query.beforeId):null;
+    try{
+      const visible=await pool.query(
+        `SELECT p.id FROM social_posts p WHERE p.id=$1 AND
+          (p.visibility='public' OR p.author_id=$2 OR (p.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$2 AND f.followed_id=p.author_id)))
+          AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$2))`,
+        [req.params.postId,userId(req)]
+      );
+      if(!visible.rows.length)return fail(res,404,"Post not found.");
+      const result=await pool.query(
+        `SELECT c.id,c.post_id,c.author_id,c.body,c.created_at,COALESCE(sp.display_name,u.name) AS author_name
+         FROM social_post_comments c JOIN users u ON u.id=c.author_id
+         LEFT JOIN social_profiles sp ON sp.user_id=u.id
+         WHERE c.post_id=$1 AND ($2::bigint IS NULL OR c.id<$2)
+         ORDER BY c.id DESC LIMIT $3`,
+        [req.params.postId,beforeId,limit]
+      );
+      return res.json({success:true,comments:result.rows,nextBeforeId:result.rows.length===limit?result.rows[result.rows.length-1].id:null});
+    }catch(error){return next(error);}
+  });
+
   router.post("/posts/:postId/comments", async (req, res, next) => {
     if (!validId(req.params.postId)) return fail(res,400,"Invalid post ID.");
     const body = String(req.body?.body || "").trim();
