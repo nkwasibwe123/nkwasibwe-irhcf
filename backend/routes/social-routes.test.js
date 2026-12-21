@@ -1716,3 +1716,29 @@ test("story reactions reject invalid values before database access",async()=>{
     assert.equal(r.status,400);assert.equal(called,false);
   });
 });
+
+test("short video feed returns only visible video posts and excludes blocked authors",async()=>{
+  let sql="",params=[];
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"17",media:[{mimeType:"video/mp4",url:"/api/social/media/3/content"}]}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/short-videos?limit=8");
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.videos.length,1);
+    assert.match(sql,/jsonb_array_elements\(p\.media\)/);
+    assert.match(sql,/mimeType.*video\/%/);
+    assert.match(sql,/social_follows/);
+    assert.match(sql,/social_blocks/);
+    assert.deepEqual(params,[7,null,8]);
+  });
+});
+
+test("short video feed rejects invalid cursors by safely starting from newest",async()=>{
+  let params=[];
+  const pool={query:async(_q,p)=>{params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/short-videos?beforeId=not-an-id");
+    assert.equal(r.status,200);
+    assert.equal(params[1],null);
+  });
+});
