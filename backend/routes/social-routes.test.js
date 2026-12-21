@@ -418,6 +418,19 @@ test("message attachment content is hidden from non-members",async()=>{
   });
 });
 
+test("message attachment content is hidden when its message was deleted for the requesting member",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/messages/media/31/content");
+    assert.equal(r.status,404);
+    assert.match(sql,/social_message_hidden_for/);
+    assert.match(sql,/hidden\.message_id=msg\.id/);
+    assert.match(sql,/hidden\.user_id=\$2/);
+    assert.deepEqual(params,["31",7]);
+  });
+});
+
 
 test("media upload accepts a valid WebM voice-note signature",async()=>{
   let sql,params;
