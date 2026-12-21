@@ -1100,3 +1100,11 @@ test("Chat with Friends ignores stale message and search responses after switchi
   assert.match(html,/messages\/search\?q=[\s\S]*?if\(String\(activeConversation\|\|\"\"\)!==conversationId\|\|messageSearchQuery\.value\.trim\(\)!==q\)return;/,
     "Search results must match both the currently selected conversation and current query.");
 });
+
+
+test("Chat with Friends loads authenticated TURN ICE configuration for WebRTC calls",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  assert.match(html,/request\("\/api\/social\/calls\/ice-servers"\)/);
+  assert.match(html,/new RTCPeerConnection\(\{iceServers\}\)/);
+  assert.match(html,/turnConfigured:false/,"STUN fallback must remain available when TURN is not configured.");
+});
