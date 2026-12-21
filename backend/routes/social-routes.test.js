@@ -715,7 +715,19 @@ test("channel directory returns public channels and private channels only to mem
     const r=await fetch(base+"/api/social/channels");
     assert.equal(r.status,200);
     assert.match(sql,/c.visibility='public' OR mine.user_id=\$1/);
-    assert.deepEqual(params,[7]);
+    assert.deepEqual(params,[7,""]);
+  });
+});
+
+test("channel directory search filters by name or description with a bounded query",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels?q="+encodeURIComponent("  Creators  "));
+    assert.equal(r.status,200);
+    assert.match(sql,/c\.name ILIKE '%'\|\|\$2\|\|'%'/);
+    assert.match(sql,/c\.description ILIKE/);
+    assert.deepEqual(params,[7,"Creators"]);
   });
 });
 
