@@ -2083,3 +2083,41 @@ test("channel post listing sorts pinned posts first",async()=>{
     assert.match(statements[1].sql,/p\.is_pinned/);
   });
 });
+
+
+test("video comments are readable only for posts visible to the authenticated viewer",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{statements.push({sql,params});if(/SELECT p\.id FROM social_posts p/.test(sql))return {rows:[{id:"17"}]};return {rows:[{id:"91",post_id:"17",author_id:8,body:"Great clip",author_name:"Creator"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/posts/17/comments?limit=10");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.comments[0].author_name,"Creator");
+    assert.match(statements[0].sql,/social_blocks/);
+    assert.match(statements[0].sql,/social_follows/);
+    assert.match(statements[1].sql,/social_post_comments/);
+    assert.deepEqual(statements[0].params,["17",7]);
+    assert.deepEqual(statements[1].params,["17",null,10]);
+  });
+});
+
+test("video comment listing hides inaccessible or blocked posts",async()=>{
+  let calls=0,sql="";
+  const pool={query:async(q)=>{calls++;sql=q;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/posts/17/comments");
+    assert.equal(response.status,404);
+    assert.equal(calls,1);
+    assert.match(sql,/social_blocks/);
+  });
+});
+
+test("video comment listing rejects malformed post IDs before database access",async()=>{
+  let called=false;
+  const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/posts/not-an-id/comments");
+    assert.equal(response.status,400);
+    assert.equal(called,false);
+  });
+});
