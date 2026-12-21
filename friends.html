@@ -922,6 +922,10 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         wrap.append(bubble);
         if(m.edited_at)wrap.append(node("small","message-meta","Edited"));
         if(m.pinned_at)wrap.append(node("small","message-meta","Pinned"));
+        if(mine&&Number(m.recipient_count)>0){
+          const delivered=Number(m.delivered_count)||0,total=Number(m.recipient_count)||0;
+          wrap.append(node("small","message-meta",delivered>=total?"Delivered to everyone":"Delivered to "+delivered+"/"+total));
+        }
         (m.media||[]).forEach(asset=>{
           const url=String(asset.url||"");
           if(!url.startsWith("/api/social/messages/media/"))return;
