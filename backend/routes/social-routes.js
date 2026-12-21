@@ -119,21 +119,6 @@ function ensureSocialSchema(pool) {
       searchable BOOLEAN NOT NULL DEFAULT TRUE,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    CREATE TABLE IF NOT EXISTS social_reports (
-      id BIGSERIAL PRIMARY KEY,
-      reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      target_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
-      post_id BIGINT REFERENCES social_posts(id) ON DELETE CASCADE,
-      message_id BIGINT REFERENCES social_messages(id) ON DELETE CASCADE,
-      reason TEXT NOT NULL CHECK(reason IN ('spam','harassment','hate','violence','nudity','scam','impersonation','privacy','other')),
-      details TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','reviewing','actioned','dismissed')),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      CHECK(num_nonnulls(target_user_id,post_id,message_id)=1),
-      CHECK(length(details)<=2000)
-    );
-    CREATE INDEX IF NOT EXISTS idx_social_reports_review ON social_reports(status,created_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_social_reports_reporter ON social_reports(reporter_id,created_at DESC);
     CREATE TABLE IF NOT EXISTS social_presence (
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -223,6 +208,21 @@ function ensureSocialSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_social_messages_conversation ON social_messages(conversation_id,id DESC);
+    CREATE TABLE IF NOT EXISTS social_reports (
+      id BIGSERIAL PRIMARY KEY,
+      reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      target_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      post_id BIGINT REFERENCES social_posts(id) ON DELETE CASCADE,
+      message_id BIGINT REFERENCES social_messages(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL CHECK(reason IN ('spam','harassment','hate','violence','nudity','scam','impersonation','privacy','other')),
+      details TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','reviewing','actioned','dismissed')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK(num_nonnulls(target_user_id,post_id,message_id)=1),
+      CHECK(length(details)<=2000)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_reports_review ON social_reports(status,created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_social_reports_reporter ON social_reports(reporter_id,created_at DESC);
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS media JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
