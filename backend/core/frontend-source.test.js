@@ -1371,5 +1371,7 @@ test("Watch provides accessible discovery filters and persists Watch Later throu
   assert.match(html, /\/api\/social\/saved-posts\?limit=50/, "Saved video state must be restored for the signed-in user.");
   assert.match(html, /\/api\/social\/posts\/"\+encodeURIComponent\(post\.id\)\+"\/save/, "Watch Later must persist through the authenticated saved-post API.");
   assert.match(html, /applyWatchFilters\(\)/, "Search and filters must update the rendered video list.");
+  assert.match(html, /\/api\/social\/posts\/"\+encodeURIComponent\(post\.id\)\+"\/comments\?limit=20/, "Watch must retrieve comments from the protected comments endpoint.");
+  assert.match(html, /\/api\/social\/posts\/"\+encodeURIComponent\(post\.id\)\+"\/comments/, "Watch must submit comments to the authenticated comments endpoint.");
 });
 
