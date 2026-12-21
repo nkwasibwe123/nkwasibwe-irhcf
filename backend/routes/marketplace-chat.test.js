@@ -12,6 +12,7 @@ function response() {
     statusCode: 200,
     body: null,
     status(code) { this.statusCode=code; return this; },
+    set(name,value) { this.headers??={}; this.headers[name]=value; return this; },
     json(value) { this.body=value; return this; }
   };
 }
@@ -37,7 +38,7 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_reports/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_presence/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_rate_limits/);
-  assert.match(sql,/PRIMARY KEY\\(user_id,action\\)/);
+  assert.ok(sql.includes("PRIMARY KEY(user_id,action)"));
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_attachments/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_notifications/);
   assert.ok(sql.includes("UNIQUE(user_id,message_id,type)"));
@@ -123,6 +124,7 @@ test("reused client message IDs from another conversation return conflict", asyn
   const pool={query:async(sql)=>{
     if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
     if(sql.startsWith("SELECT 1 FROM marketplace_chat_blocks"))return {rows:[]};
+    if(sql.startsWith("INSERT INTO marketplace_chat_rate_limits"))return {rows:[{request_count:1}]};
     if(sql.startsWith("INSERT INTO marketplace_messages"))return {rows:[]};
     throw new Error("Unexpected query");
   }};
