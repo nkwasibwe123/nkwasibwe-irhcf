@@ -2179,6 +2179,7 @@ test("live session join only records presence for an active public session",asyn
     const response=await fetch(base+"/api/social/live-sessions/81/join",{method:"POST"});
     assert.equal(response.status,200);
     assert.match(sql,/live\.status='live'/);
+    assert.match(sql,/social_blocks/);
     assert.match(sql,/ON CONFLICT\(session_id,user_id\) DO UPDATE SET last_seen_at=NOW\(\)/);
     assert.deepEqual(params,["81",7]);
   });
@@ -2192,6 +2193,7 @@ test("live chat requires fresh viewer presence and an active session",async()=>{
     assert.equal(response.status,201);
     assert.match(sql,/live\.status='live'/);
     assert.match(sql,/last_seen_at>NOW\(\)-INTERVAL '90 seconds'/);
+    assert.match(sql,/social_blocks/);
     assert.deepEqual(params,["81",7,"Hello"]);
   });
 });
