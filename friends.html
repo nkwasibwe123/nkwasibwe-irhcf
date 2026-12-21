@@ -273,7 +273,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 </section>
 <div class="section-title" data-dashboard="discover"><h2>Share & discover</h2><span>Feed and creator tools</span></div>
 <section class="grid" data-dashboard="discover">
-<article class="card"><div class="icon">📰</div><h3>Social feed</h3><p>Text and media posts, audience settings, polls, comments, six reaction types and post deletion. Reposts, ranking and advanced discovery are not yet implemented.</p><span class="pill ready">Posts, media, polls, comments and reactions connected</span></article>
+<article class="card"><div class="icon">📰</div><h3>Social feed</h3><p>Text and media posts, audience settings, polls, comments, six reaction types, reposts and saved posts. Ranking and advanced discovery remain in the roadmap.</p><span class="pill ready">Posts, media, polls, comments and reactions connected</span></article>
 <article class="card"><div class="icon">▶️</div><h3>Video & channels</h3><p>Creator channels, video processing, captions, playlists, subscriptions, watch history and search.</p><span class="pill">Media pipeline pending</span></article>
 <article class="card"><div class="icon">🎬</div><h3>Short videos</h3><p>Vertical playback, creator profiles, captions, likes, comments and user-controlled recommendations.</p><span class="pill">Upload + feed pending</span></article>
 </section>
@@ -328,6 +328,25 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       head.append(node("span","",post.author_name || "IRHCF member"));
       head.append(node("time","",post.created_at ? new Date(post.created_at).toLocaleString() : ""));
       card.append(head,node("p","post-body",post.body || (Array.isArray(post.media)&&post.media.length ? "Media post" : "")));
+      if(post.shared_post){
+        const shared=node("section","shared-post");
+        shared.style.cssText="border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:var(--wash)";
+        shared.append(node("strong","", "Shared from "+(post.shared_post.author_name||"IRHCF member")));
+        if(post.shared_post.body) shared.append(node("p","post-body",post.shared_post.body));
+        (Array.isArray(post.shared_post.media)?post.shared_post.media:[]).forEach(item=>{
+          if(!item||typeof item.url!=="string")return;
+          const mime=String(item.mimeType||"");
+          const url=item.url.startsWith("/")?API_BASE+item.url:item.url;
+          if(mime.startsWith("image/")){
+            const img=node("img","post-media");img.alt=item.fileName||"Shared post image";img.loading="lazy";shared.append(img);
+            if(item.url.startsWith("/api/social/media/"))loadInternalMediaBlob(url).then(blob=>{img.src=URL.createObjectURL(blob);}).catch(()=>{img.alt+=" (could not load)";});else img.src=url;
+          }else if(mime.startsWith("video/")||mime.startsWith("audio/")){
+            const media=node(mime.startsWith("video/")?"video":"audio","post-media");media.controls=true;media.preload="metadata";shared.append(media);
+            if(item.url.startsWith("/api/social/media/"))loadInternalMediaBlob(url).then(blob=>{media.src=URL.createObjectURL(blob);}).catch(()=>{});else media.src=url;
+          }
+        });
+        card.append(shared);
+      }
       if(post.poll&&Array.isArray(post.poll.options)){
         const pollBox=node("div","social-poll");
         pollBox.append(node("strong","",post.poll.question||"Poll"));
@@ -369,6 +388,19 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       const actions=node("div","post-actions");
       const reactionChoices=[["like","👍 Like"],["love","❤️ Love"],["laugh","😂 Haha"],["wow","😮 Wow"],["sad","😢 Sad"],["angry","😠 Angry"]];
       const saveButton=node("button","feed-action",post.is_saved?"✓ Saved":"Save");saveButton.type="button";saveButton.setAttribute("aria-pressed",String(Boolean(post.is_saved)));saveButton.addEventListener("click",()=>toggleSavedPost(post.id,Boolean(post.is_saved),saveButton));actions.append(saveButton);
+      if(post.shared_post){
+        actions.append(node("span","feed-subtitle","Repost"));
+      }else if(!post.is_mine){
+        const repost=node("button","feed-action","↻ Repost");repost.type="button";
+        repost.addEventListener("click",async()=>{
+          const commentary=window.prompt("Add a comment to your repost (optional)","") ;
+          if(commentary===null)return;
+          repost.disabled=true;
+          try{await request("/api/social/posts/"+encodeURIComponent(post.id)+"/repost",{method:"POST",body:JSON.stringify({body:commentary})});say("Post reposted.");await load();}
+          catch(e){say(e.message);}finally{repost.disabled=false;}
+        });
+        actions.append(repost);
+      }
       reactionChoices.forEach(([value,label])=>{
         const button=node("button","feed-action",(post.my_reaction===value?"✓ ":"")+label+(value==="like"?" · "+(post.reaction_count||0):""));
         button.type="button";button.setAttribute("aria-pressed",String(post.my_reaction===value));
