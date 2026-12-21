@@ -1562,8 +1562,9 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       // Loading an older history page is not evidence that the newest messages were read.
       // Only the current/latest page advances the member read cursor.
       if(!beforeId){
-        const read=await pool.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2 AND COALESCE((SELECT read_receipts_enabled FROM social_privacy_settings WHERE user_id=$2),TRUE)=TRUE RETURNING last_read_at",[req.params.conversationId,userId(req)]);
-        if(read.rows.length)publishConversationEvent(req.params.conversationId,"conversation.read",{userId:userId(req),lastReadAt:read.rows[0].last_read_at});
+        const read=await pool.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2 RETURNING last_read_at,COALESCE((SELECT read_receipts_enabled FROM social_privacy_settings WHERE user_id=$2),TRUE) AS read_receipts_enabled",[req.params.conversationId,userId(req)]);
+        // Always advance this member's private unread cursor; only broadcast a receipt when permitted.
+        if(read.rows.length&&read.rows[0].read_receipts_enabled)publishConversationEvent(req.params.conversationId,"conversation.read",{userId:userId(req),lastReadAt:read.rows[0].last_read_at});
       }
       return res.json({success:true,messages:result.rows});
     } catch(error){return next(error);}
