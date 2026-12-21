@@ -216,7 +216,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     try {
       const result=await pool.query(
         `SELECT s.id,s.author_id,COALESCE(p.display_name,u.name) AS author_name,
-                s.body,s.media,s.visibility,s.created_at,s.expires_at
+                s.body,s.media,s.visibility,s.created_at,s.expires_at,(s.author_id=$1) AS is_mine
          FROM social_stories s JOIN users u ON u.id=s.author_id
          LEFT JOIN social_profiles p ON p.user_id=s.author_id
          WHERE s.expires_at>NOW()
