@@ -233,6 +233,39 @@ test("message reaction requires conversation membership and supports removal",as
   });
 });
 
+test("message thread retrieval is member-scoped and excludes expired or hidden replies",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{
+    statements.push({sql,params});
+    if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
+    if(/SELECT id,conversation_id,sender_id,body,created_at,edited_at,media FROM social_messages/.test(sql))return {rows:[{id:"90",conversation_id:"12",sender_id:7,body:"Root"}]};
+    if(/reply_to_message_id=\$2/.test(sql))return {rows:[{id:"91",conversation_id:"12",sender_id:8,body:"Reply",reply_to_message_id:"90"}]};
+    throw new Error("Unexpected query: "+sql);
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages/90/thread");
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.root.id,"90");
+    assert.equal(data.reply_count,1);
+    assert.equal(data.replies[0].reply_to_message_id,"90");
+    assert.match(statements[1].sql,/NOT EXISTS/);
+    assert.match(statements[2].sql,/expires_at IS NULL OR expires_at>NOW\(\)/);
+    assert.match(statements[2].sql,/NOT EXISTS/);
+    assert.deepEqual(statements[2].params,["12","90",7]);
+  });
+});
+
+test("message threads are not visible to non-members",async()=>{
+  let calls=0;
+  const pool={query:async()=>{calls++;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages/90/thread");
+    assert.equal(r.status,404);
+    assert.equal(calls,1);
+  });
+});
+
 test("message replies reject invalid targets before database access",async()=>{
   let called=false;const pool={query:async()=>{called=true;return {rows:[]};}};
   await withServer(appFor(pool),async base=>{
