@@ -829,26 +829,40 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   router.post("/conversations/:conversationId/members", async (req,res,next) => {
     if(!validId(req.params.conversationId)||!validId(req.body?.memberId))return fail(res,400,"Valid conversationId and memberId are required.");
     const memberId=Number(req.body.memberId);
+    let client=null;
     try {
-      const group=await pool.query(
+      client=typeof pool.connect==="function"?await pool.connect():null;
+      const db=client||pool;
+      if(client)await db.query("BEGIN");
+      const group=await db.query(
         `SELECT c.id FROM social_conversations c
          JOIN social_conversation_members actor ON actor.conversation_id=c.id AND actor.user_id=$2 AND actor.role IN ('owner','admin')
          WHERE c.id=$1 AND c.is_group=TRUE
-           AND (SELECT COUNT(*) FROM social_conversation_members WHERE conversation_id=c.id)<50`,
+           AND (SELECT COUNT(*) FROM social_conversation_members WHERE conversation_id=c.id)<50
+         FOR UPDATE OF c`,
         [req.params.conversationId,userId(req)]
       );
-      if(!group.rows.length)return fail(res,404,"Group not found, permission denied, or group is full.");
-      const blocked=await pool.query("SELECT 1 FROM social_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1) LIMIT 1",[userId(req),memberId]);
-      if(blocked.rows.length)return fail(res,403,"This member cannot be added because a block exists.");
-      const added=await pool.query(
+      if(!group.rows.length){if(client)await db.query("ROLLBACK");return fail(res,404,"Group not found, permission denied, or group is full.");}
+      const blocked=await db.query(
+        `SELECT 1 FROM social_blocks b
+         JOIN social_conversation_members member ON member.conversation_id=$1
+         WHERE (b.blocker_id=member.user_id AND b.blocked_id=$2)
+            OR (b.blocker_id=$2 AND b.blocked_id=member.user_id)
+         LIMIT 1`,
+        [req.params.conversationId,memberId]
+      );
+      if(blocked.rows.length){if(client)await db.query("ROLLBACK");return fail(res,403,"This member cannot be added because a block exists with a group participant.");}
+      const added=await db.query(
         `INSERT INTO social_conversation_members(conversation_id,user_id,role)
          SELECT $1,$2,'member' WHERE EXISTS(SELECT 1 FROM users WHERE id=$2)
          ON CONFLICT(conversation_id,user_id) DO NOTHING RETURNING conversation_id,user_id,role,joined_at`,
         [req.params.conversationId,memberId]
       );
-      if(!added.rows.length)return fail(res,404,"User not found or already a group member.");
+      if(!added.rows.length){if(client)await db.query("ROLLBACK");return fail(res,404,"User not found or already a group member.");}
+      if(client)await db.query("COMMIT");
       return res.status(201).json({success:true,member:added.rows[0]});
-    } catch(error){return next(error);}
+    } catch(error){if(client)await client.query("ROLLBACK");return next(error);}
+    finally{if(client)client.release();}
   });
 
   router.patch("/conversations/:conversationId/members/:memberId/role", async (req,res,next) => {
