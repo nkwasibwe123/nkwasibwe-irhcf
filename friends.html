@@ -214,13 +214,13 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 </section>
 <div class="section-title" data-dashboard="communication"><h2>Communication</h2><span>Private by default</span></div>
 <section class="grid" data-dashboard="communication">
-<article class="card"><div class="icon">💬</div><h3>Private & group chats</h3><p>One-to-one and group messages, replies, reactions, unread counts, voice notes and attachment sharing.</p><span class="pill build">Backend + realtime pending</span></article>
-<article class="card"><div class="icon">📞</div><h3>Audio & video calls</h3><p>Permission-based calls, call controls, reconnection and privacy-preserving call history.</p><span class="pill">WebRTC / signaling pending</span></article>
-<article class="card"><div class="icon">👥</div><h3>Friends & communities</h3><p>Friend requests, follows, groups, community roles, events, blocking and reporting.</p><span class="pill ready">Friend requests + follows API connected</span></article>
+<article class="card"><div class="icon">💬</div><h3>Private & group chats</h3><p>Direct and group messaging, replies, reactions, read receipts, voice notes, media attachments, message search, pins and mute controls. Message updates currently use polling rather than a persistent WebSocket connection.</p><span class="pill ready">Core messaging connected · WebSocket realtime pending</span></article>
+<article class="card"><div class="icon">📞</div><h3>Audio & video calls</h3><p>One-to-one browser WebRTC audio/video calls with microphone and camera permission, incoming-call accept/decline and hang-up controls. A TURN relay is not configured, so some mobile and restricted networks may not connect.</p><span class="pill ready">WebRTC signaling connected · TURN relay pending</span></article>
+<article class="card"><div class="icon">👥</div><h3>Friends & communities</h3><p>Friend requests, follows, public/private channels, member invitations, owner/moderator roles, member removal, community posts, comments and reactions.</p><span class="pill ready">Communities and moderation connected</span></article>
 </section>
 <div class="section-title" data-dashboard="discover"><h2>Share & discover</h2><span>Feed and creator tools</span></div>
 <section class="grid" data-dashboard="discover">
-<article class="card"><div class="icon">📰</div><h3>Social feed</h3><p>Text posts, audience settings, comments, six reaction types and post deletion. Media upload, reposts and discovery remain future work.</p><span class="pill ready">Text posts + comments + reactions connected</span></article>
+<article class="card"><div class="icon">📰</div><h3>Social feed</h3><p>Text and media posts, audience settings, polls, comments, six reaction types and post deletion. Reposts, ranking and advanced discovery are not yet implemented.</p><span class="pill ready">Posts, media, polls, comments and reactions connected</span></article>
 <article class="card"><div class="icon">▶️</div><h3>Video & channels</h3><p>Creator channels, video processing, captions, playlists, subscriptions, watch history and search.</p><span class="pill">Media pipeline pending</span></article>
 <article class="card"><div class="icon">🎬</div><h3>Short videos</h3><p>Vertical playback, creator profiles, captions, likes, comments and user-controlled recommendations.</p><span class="pill">Upload + feed pending</span></article>
 </section>
