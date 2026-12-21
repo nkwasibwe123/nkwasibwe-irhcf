@@ -376,6 +376,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   });
   document.getElementById("leaveGroup").addEventListener("click",async()=>{
     if(!activeConversation||!currentUserId)return;
+    if(activeConversationRole==="owner"){say("Transfer ownership to another group member before leaving.");return;}
     if(!window.confirm("Leave this group?"))return;
     try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/members/"+encodeURIComponent(currentUserId),{method:"DELETE"});activeConversation=null;activeConversationIsGroup=false;groupPanel.hidden=true;messageTitle.textContent="Choose a conversation";messageBody.disabled=true;document.getElementById("messageAttachment").disabled=true;sendMessage.disabled=true;messageList.replaceChildren(node("p","feed-empty","You left the group."));await loadConversations();}
     catch(e){say(e.message);}
