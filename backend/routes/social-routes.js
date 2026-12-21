@@ -81,6 +81,33 @@ function ensureSocialSchema(pool) {
       PRIMARY KEY(post_id,user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_social_poll_votes_post ON social_poll_votes(post_id,option_index);
+    CREATE TABLE IF NOT EXISTS social_chat_polls (
+      id BIGSERIAL PRIMARY KEY,
+      conversation_id BIGINT NOT NULL REFERENCES social_conversations(id) ON DELETE CASCADE,
+      created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      question TEXT NOT NULL CHECK(length(question) BETWEEN 3 AND 300),
+      multiple_choice BOOLEAN NOT NULL DEFAULT FALSE,
+      is_closed BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      closed_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_chat_polls_conversation ON social_chat_polls(conversation_id,id DESC);
+    CREATE TABLE IF NOT EXISTS social_chat_poll_options (
+      id BIGSERIAL PRIMARY KEY,
+      poll_id BIGINT NOT NULL REFERENCES social_chat_polls(id) ON DELETE CASCADE,
+      label TEXT NOT NULL CHECK(length(label) BETWEEN 1 AND 80),
+      position INTEGER NOT NULL CHECK(position BETWEEN 0 AND 9),
+      UNIQUE(poll_id,position),
+      UNIQUE(poll_id,label)
+    );
+    CREATE TABLE IF NOT EXISTS social_chat_poll_votes (
+      poll_id BIGINT NOT NULL REFERENCES social_chat_polls(id) ON DELETE CASCADE,
+      option_id BIGINT NOT NULL REFERENCES social_chat_poll_options(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(poll_id,option_id,user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_chat_poll_votes_user ON social_chat_poll_votes(poll_id,user_id);
     CREATE TABLE IF NOT EXISTS social_events (
       id BIGSERIAL PRIMARY KEY,
       creator_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1092,6 +1119,115 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const result=await pool.query("INSERT INTO social_conversation_preferences(conversation_id,user_id,muted_until,disappearing_seconds) VALUES($1,$2,$3,COALESCE($4,0)) ON CONFLICT(conversation_id,user_id) DO UPDATE SET muted_until=CASE WHEN $5 THEN EXCLUDED.muted_until ELSE social_conversation_preferences.muted_until END,disappearing_seconds=COALESCE($4,social_conversation_preferences.disappearing_seconds),updated_at=NOW() RETURNING muted_until,(muted_until>NOW()) AS is_muted,disappearing_seconds",[req.params.conversationId,userId(req),mutedUntil,disappearingSeconds,hasMutedUntil]);
       return res.json({success:true,mutedUntil:result.rows[0].muted_until,isMuted:result.rows[0].is_muted===true,disappearingSeconds:Number(result.rows[0].disappearing_seconds)||0});
     } catch(error){return next(error);}
+  });
+
+
+  // Group polls are separate from feed polls and are visible only to conversation members.
+  router.post("/conversations/:conversationId/polls", async (req,res,next) => {
+    const conversationId=req.params.conversationId, actor=userId(req);
+    const question=String(req.body?.question||"").trim();
+    const options=Array.isArray(req.body?.options)?req.body.options.map(value=>String(value||"").trim()):[];
+    const multipleChoice=req.body?.multipleChoice===true;
+    if(!validId(conversationId))return fail(res,400,"Invalid conversation ID.");
+    if(question.length<3||question.length>300)return fail(res,400,"Poll question must contain 3–300 characters.");
+    if(options.length<2||options.length>10||options.some(value=>!value||value.length>80))return fail(res,400,"A poll needs 2–10 options, each 1–80 characters.");
+    if(new Set(options.map(value=>value.toLocaleLowerCase())).size!==options.length)return fail(res,400,"Poll options must be unique.");
+    try{
+      const access=await pool.query("SELECT c.is_group FROM social_conversations c JOIN social_conversation_members m ON m.conversation_id=c.id WHERE c.id=$1 AND m.user_id=$2",[conversationId,actor]);
+      if(!access.rows.length)return fail(res,404,"Conversation not found.");
+      if(access.rows[0].is_group!==true)return fail(res,400,"Polls can only be created in group conversations.");
+      const result=await pool.query(
+        `WITH created AS (
+           INSERT INTO social_chat_polls(conversation_id,created_by,question,multiple_choice)
+           VALUES($1,$2,$3,$4) RETURNING id,conversation_id,created_by,question,multiple_choice,is_closed,created_at
+         ), added AS (
+           INSERT INTO social_chat_poll_options(poll_id,label,position)
+           SELECT created.id,item.label,item.position
+           FROM created CROSS JOIN LATERAL jsonb_to_recordset($5::jsonb) AS item(label text,position integer)
+           RETURNING id,poll_id,label,position
+         )
+         SELECT created.*,COALESCE(jsonb_agg(jsonb_build_object('id',added.id,'label',added.label,'position',added.position) ORDER BY added.position),'[]'::jsonb) AS options
+         FROM created LEFT JOIN added ON added.poll_id=created.id GROUP BY created.id`,
+        [conversationId,actor,question,multipleChoice,JSON.stringify(options.map((label,position)=>({label,position})))]
+      );
+      const poll=result.rows[0];
+      publishConversationEvent(conversationId,"poll.created",{pollId:String(poll.id)});
+      return res.status(201).json({success:true,poll});
+    }catch(error){return next(error);}
+  });
+
+  router.get("/conversations/:conversationId/polls", async (req,res,next) => {
+    const conversationId=req.params.conversationId,actor=userId(req);
+    if(!validId(conversationId))return fail(res,400,"Invalid conversation ID.");
+    const limit=Math.min(50,Math.max(1,Number.parseInt(req.query.limit,10)||30));
+    try{
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[conversationId,actor]);
+      if(!member.rows.length)return fail(res,404,"Conversation not found.");
+      const result=await pool.query(
+        `SELECT p.id,p.conversation_id,p.created_by,p.question,p.multiple_choice,p.is_closed,p.created_at,p.closed_at,
+          COALESCE(jsonb_agg(jsonb_build_object('id',o.id,'label',o.label,'position',o.position,'votes',COALESCE(vote_counts.votes,0),'my_vote',mine.user_id IS NOT NULL) ORDER BY o.position) FILTER(WHERE o.id IS NOT NULL),'[]'::jsonb) AS options,
+          COALESCE((SELECT COUNT(DISTINCT v.user_id)::int FROM social_chat_poll_votes v WHERE v.poll_id=p.id),0) AS voter_count
+         FROM social_chat_polls p
+         LEFT JOIN social_chat_poll_options o ON o.poll_id=p.id
+         LEFT JOIN (SELECT poll_id,option_id,COUNT(*)::int AS votes FROM social_chat_poll_votes GROUP BY poll_id,option_id) vote_counts ON vote_counts.poll_id=p.id AND vote_counts.option_id=o.id
+         LEFT JOIN social_chat_poll_votes mine ON mine.poll_id=p.id AND mine.option_id=o.id AND mine.user_id=$2
+         WHERE p.conversation_id=$1 GROUP BY p.id ORDER BY p.id DESC LIMIT $3`,
+        [conversationId,actor,limit]
+      );
+      return res.json({success:true,polls:result.rows});
+    }catch(error){return next(error);}
+  });
+
+  router.put("/polls/:pollId/vote", async (req,res,next) => {
+    const pollId=req.params.pollId,actor=userId(req),raw=req.body?.optionIds;
+    if(!validId(pollId))return fail(res,400,"Invalid poll ID.");
+    if(!Array.isArray(raw)||raw.length<1||raw.length>10||raw.some(id=>!validId(id)))return fail(res,400,"Choose one or more valid poll options.");
+    const optionIds=[...new Set(raw.map(Number))];
+    if(optionIds.length!==raw.length)return fail(res,400,"Duplicate poll options are not allowed.");
+    try{
+      const result=await pool.query(
+        `WITH target AS (
+           SELECT p.id,p.conversation_id,p.multiple_choice,p.is_closed
+           FROM social_chat_polls p JOIN social_conversation_members m ON m.conversation_id=p.conversation_id
+           WHERE p.id=$1 AND m.user_id=$2
+         ), valid_options AS (
+           SELECT COUNT(*)::int AS count FROM social_chat_poll_options o JOIN target t ON t.id=o.poll_id WHERE o.id=ANY($3::bigint[])
+         ), eligible AS (
+           SELECT t.* FROM target t,valid_options v WHERE t.is_closed=FALSE AND v.count=cardinality($3::bigint[]) AND (t.multiple_choice OR cardinality($3::bigint[])=1)
+         ), removed AS (
+           DELETE FROM social_chat_poll_votes v USING eligible e WHERE v.poll_id=e.id AND v.user_id=$2 RETURNING v.poll_id
+         ), saved AS (
+           INSERT INTO social_chat_poll_votes(poll_id,option_id,user_id)
+           SELECT e.id,option_id,$2 FROM eligible e CROSS JOIN unnest($3::bigint[]) option_id RETURNING poll_id
+         )
+         SELECT (SELECT COUNT(*) FROM target)::int AS visible,(SELECT COUNT(*) FROM eligible)::int AS eligible,(SELECT COUNT(*) FROM saved)::int AS saved`,
+        [pollId,actor,optionIds]
+      );
+      const row=result.rows[0]||{};
+      if(!row.visible)return fail(res,404,"Poll not found.");
+      if(!row.eligible)return fail(res,409,"Poll is closed or the selected options are invalid.");
+      const poll=await pool.query("SELECT conversation_id FROM social_chat_polls WHERE id=$1",[pollId]);
+      if(poll.rows[0])publishConversationEvent(poll.rows[0].conversation_id,"poll.updated",{pollId:String(pollId)});
+      return res.json({success:true,saved:Number(row.saved)||0});
+    }catch(error){return next(error);}
+  });
+
+  router.post("/polls/:pollId/close", async (req,res,next) => {
+    const pollId=req.params.pollId,actor=userId(req);
+    if(!validId(pollId))return fail(res,400,"Invalid poll ID.");
+    try{
+      const result=await pool.query(
+        `UPDATE social_chat_polls p SET is_closed=TRUE,closed_at=COALESCE(closed_at,NOW())
+         WHERE p.id=$1 AND p.is_closed=FALSE AND (p.created_by=$2 OR EXISTS(
+           SELECT 1 FROM social_conversation_members m WHERE m.conversation_id=p.conversation_id AND m.user_id=$2 AND m.role IN ('owner','admin')
+         )) AND EXISTS(SELECT 1 FROM social_conversation_members mine WHERE mine.conversation_id=p.conversation_id AND mine.user_id=$2)
+         RETURNING p.id,p.conversation_id,p.closed_at`,
+        [pollId,actor]
+      );
+      if(!result.rows.length)return fail(res,404,"Poll not found or you do not have permission to close it.");
+      publishConversationEvent(result.rows[0].conversation_id,"poll.updated",{pollId:String(pollId),closed:true});
+      return res.json({success:true,poll:result.rows[0]});
+    }catch(error){return next(error);}
   });
 
   router.get("/conversations/:conversationId/messages", async (req,res,next) => {
