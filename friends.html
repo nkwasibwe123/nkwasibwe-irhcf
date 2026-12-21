@@ -942,11 +942,11 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         actions.append(reply);
         const forward=node("button","feed-action","Forward");forward.type="button";
         forward.addEventListener("click",async()=>{
-          const available=Array.from(conversationList.querySelectorAll("[data-conversation-id]")).map(item=>item.dataset.conversationId+" ("+item.textContent+")").join("\\n");
-          const destination=window.prompt("Enter destination conversation ID from your list:\\n"+available);
+          const available=Array.from(conversationList.querySelectorAll("[data-conversation-id]")).map(item=>item.dataset.conversationId+" ("+item.textContent+")").join("\n");
+          const destination=window.prompt("Enter destination conversation ID from your list:\n"+available);
           if(destination===null)return;
           const destinationId=destination.trim();
-          if(!/^\\d+$/.test(destinationId)||destinationId===String(activeConversation)){say("Enter a different valid conversation ID.");return;}
+          if(!/^\d+$/.test(destinationId)||destinationId===String(activeConversation)){say("Enter a different valid conversation ID.");return;}
           forward.disabled=true;
           try{await request("/api/social/conversations/"+encodeURIComponent(destinationId)+"/messages/"+encodeURIComponent(m.id)+"/forward",{method:"POST",body:JSON.stringify({sourceConversationId:activeConversation})});say("Message forwarded.");}
           catch(e){say(e.message);}
@@ -1060,10 +1060,10 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       document.getElementById("socialDislikes").value=Array.isArray(data.profile.dislikes)?data.profile.dislikes.join(", "):"";
       document.getElementById("socialWishes").value=Array.isArray(data.profile.wishes)?data.profile.wishes.join(", "):"";
       document.getElementById("socialPersonalStatement").value=data.profile.personal_statement||"";
-      document.getElementById("socialEducation").value=Array.isArray(data.profile.education)?data.profile.education.join("\\n"):"";
-      document.getElementById("socialSkills").value=Array.isArray(data.profile.skills)?data.profile.skills.join("\\n"):"";
-      document.getElementById("socialLanguages").value=Array.isArray(data.profile.languages)?data.profile.languages.join("\\n"):"";
-      document.getElementById("socialEmploymentHistory").value=Array.isArray(data.profile.employment_history)?data.profile.employment_history.join("\\n"):"";
+      document.getElementById("socialEducation").value=Array.isArray(data.profile.education)?data.profile.education.join("\n"):"";
+      document.getElementById("socialSkills").value=Array.isArray(data.profile.skills)?data.profile.skills.join("\n"):"";
+      document.getElementById("socialLanguages").value=Array.isArray(data.profile.languages)?data.profile.languages.join("\n"):"";
+      document.getElementById("socialEmploymentHistory").value=Array.isArray(data.profile.employment_history)?data.profile.employment_history.join("\n"):"";
       document.getElementById("socialProfileVisibility").value=data.profile.visibility||"public";
     }catch(e){say(e.message);}
   }
