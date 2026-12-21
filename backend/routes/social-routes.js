@@ -120,6 +120,32 @@ function ensureSocialSchema(pool) {
       PRIMARY KEY(conversation_id,user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_social_typing_expiry ON social_typing(conversation_id,updated_at);
+    CREATE TABLE IF NOT EXISTS social_calls (
+      id BIGSERIAL PRIMARY KEY,
+      conversation_id BIGINT NOT NULL REFERENCES social_conversations(id) ON DELETE CASCADE,
+      caller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      callee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      call_type TEXT NOT NULL CHECK(call_type IN ('audio','video')),
+      status TEXT NOT NULL DEFAULT 'ringing' CHECK(status IN ('ringing','accepted','rejected','ended','expired')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW()+INTERVAL '60 seconds'),
+      accepted_at TIMESTAMPTZ,
+      ended_at TIMESTAMPTZ,
+      CHECK(caller_id<>callee_id)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_social_calls_one_active_per_conversation
+      ON social_calls(conversation_id) WHERE status IN ('ringing','accepted');
+    CREATE INDEX IF NOT EXISTS idx_social_calls_callee_pending ON social_calls(callee_id,status,created_at DESC);
+    CREATE TABLE IF NOT EXISTS social_call_signals (
+      id BIGSERIAL PRIMARY KEY,
+      call_id BIGINT NOT NULL REFERENCES social_calls(id) ON DELETE CASCADE,
+      sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      signal_type TEXT NOT NULL CHECK(signal_type IN ('offer','answer','ice')),
+      payload JSONB NOT NULL CHECK(jsonb_typeof(payload)='object'),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_call_signals_poll ON social_call_signals(call_id,id);
+
     CREATE TABLE IF NOT EXISTS social_messages (
       id BIGSERIAL PRIMARY KEY,
       conversation_id BIGINT NOT NULL REFERENCES social_conversations(id) ON DELETE CASCADE,
@@ -989,6 +1015,112 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       return res.json({success:true,ownerId:newOwner});
     } catch(error){if(client)await db.query("ROLLBACK");return next(error);}
     finally{if(client)client.release();}
+  });
+
+  router.post("/conversations/:conversationId/calls", async (req,res,next) => {
+    if(!validId(req.params.conversationId)||!validId(req.body?.targetUserId))return fail(res,400,"Valid conversation and target user IDs are required.");
+    const callerId=userId(req),calleeId=Number(req.body.targetUserId),callType=String(req.body?.callType||"audio");
+    if(callerId===calleeId)return fail(res,400,"You cannot call yourself.");
+    if(!["audio","video"].includes(callType))return fail(res,400,"Call type must be audio or video.");
+    try {
+      const participants=await pool.query(
+        "SELECT user_id FROM social_conversation_members WHERE conversation_id=$1 AND user_id=ANY($2::int[])",
+        [req.params.conversationId,[callerId,calleeId]]
+      );
+      if(participants.rows.length!==2)return fail(res,404,"Both callers must belong to this conversation.");
+      const blocked=await pool.query("SELECT 1 FROM social_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1) LIMIT 1",[callerId,calleeId]);
+      if(blocked.rows.length)return fail(res,403,"Calls are unavailable because a block exists.");
+      await pool.query("UPDATE social_calls SET status='expired',ended_at=NOW() WHERE conversation_id=$1 AND status='ringing' AND expires_at<=NOW()",[req.params.conversationId]);
+      const result=await pool.query(
+        "INSERT INTO social_calls(conversation_id,caller_id,callee_id,call_type,status,expires_at) VALUES($1,$2,$3,$4,'ringing',NOW()+INTERVAL '60 seconds') RETURNING id,conversation_id,caller_id,callee_id,call_type,status,created_at,expires_at",
+        [req.params.conversationId,callerId,calleeId,callType]
+      );
+      return res.status(201).json({success:true,call:result.rows[0]});
+    } catch(error){if(error.code==="23505")return fail(res,409,"This conversation already has an active call.");return next(error);}
+  });
+
+  router.get("/calls/incoming", async (req,res,next) => {
+    try {
+      const result=await pool.query(
+        "SELECT c.id,c.conversation_id,c.caller_id,c.callee_id,COALESCE(p.display_name,u.name) AS caller_name,c.call_type,c.status,c.created_at,c.expires_at FROM social_calls c JOIN users u ON u.id=c.caller_id LEFT JOIN social_profiles p ON p.user_id=u.id WHERE c.callee_id=$1 AND c.status='ringing' AND c.expires_at>NOW() ORDER BY c.created_at DESC LIMIT 20",
+        [userId(req)]
+      );
+      return res.json({success:true,calls:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/calls/:callId/accept", async (req,res,next) => {
+    if(!validId(req.params.callId))return fail(res,400,"Invalid call ID.");
+    try {
+      const result=await pool.query(
+        "UPDATE social_calls SET status='accepted',accepted_at=NOW() WHERE id=$1 AND callee_id=$2 AND status='ringing' AND expires_at>NOW() RETURNING id,conversation_id,caller_id,callee_id,call_type,status,accepted_at",
+        [req.params.callId,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Incoming call not found or it has expired.");
+      return res.json({success:true,call:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/calls/:callId/reject", async (req,res,next) => {
+    if(!validId(req.params.callId))return fail(res,400,"Invalid call ID.");
+    try {
+      const result=await pool.query(
+        "UPDATE social_calls SET status='rejected',ended_at=NOW() WHERE id=$1 AND callee_id=$2 AND status='ringing' RETURNING id",
+        [req.params.callId,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Incoming call not found.");
+      return res.json({success:true});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/calls/:callId/end", async (req,res,next) => {
+    if(!validId(req.params.callId))return fail(res,400,"Invalid call ID.");
+    try {
+      const result=await pool.query(
+        "UPDATE social_calls SET status='ended',ended_at=NOW() WHERE id=$1 AND (caller_id=$2 OR callee_id=$2) AND status IN ('ringing','accepted') RETURNING id",
+        [req.params.callId,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Active call not found.");
+      return res.json({success:true});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/calls/:callId/signals", async (req,res,next) => {
+    if(!validId(req.params.callId))return fail(res,400,"Invalid call ID.");
+    const signalType=String(req.body?.signalType||"");
+    const payload=req.body?.payload;
+    if(!["offer","answer","ice"].includes(signalType)||!payload||typeof payload!=="object"||Array.isArray(payload))return fail(res,400,"Invalid call signal.");
+    if(Buffer.byteLength(JSON.stringify(payload),"utf8")>16384)return fail(res,413,"Call signal is too large.");
+    try {
+      const call=await pool.query(
+        "SELECT caller_id,callee_id,status FROM social_calls WHERE id=$1 AND (caller_id=$2 OR callee_id=$2) AND status IN ('ringing','accepted')",
+        [req.params.callId,userId(req)]
+      );
+      if(!call.rows.length)return fail(res,404,"Active call not found.");
+      const row=call.rows[0],senderId=userId(req);
+      if(signalType==="offer"&&Number(row.caller_id)!==senderId)return fail(res,403,"Only the caller can send an offer.");
+      if(signalType==="answer"&&Number(row.callee_id)!==senderId)return fail(res,403,"Only the recipient can send an answer.");
+      const inserted=await pool.query(
+        "INSERT INTO social_call_signals(call_id,sender_id,signal_type,payload) VALUES($1,$2,$3,$4::jsonb) RETURNING id,created_at",
+        [req.params.callId,senderId,signalType,JSON.stringify(payload)]
+      );
+      return res.status(201).json({success:true,signal:inserted.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/calls/:callId/signals", async (req,res,next) => {
+    if(!validId(req.params.callId))return fail(res,400,"Invalid call ID.");
+    const afterId=req.query.afterId==null?0:Number(req.query.afterId);
+    if(!Number.isSafeInteger(afterId)||afterId<0)return fail(res,400,"Invalid signal cursor.");
+    try {
+      const member=await pool.query("SELECT status FROM social_calls WHERE id=$1 AND (caller_id=$2 OR callee_id=$2)",[req.params.callId,userId(req)]);
+      if(!member.rows.length)return fail(res,404,"Call not found.");
+      const result=await pool.query(
+        "SELECT id,sender_id,signal_type,payload,created_at FROM social_call_signals WHERE call_id=$1 AND sender_id<>$2 AND id>$3 ORDER BY id ASC LIMIT 100",
+        [req.params.callId,userId(req),afterId]
+      );
+      return res.json({success:true,callStatus:member.rows[0].status,signals:result.rows});
+    } catch(error){return next(error);}
   });
 
   return router;
