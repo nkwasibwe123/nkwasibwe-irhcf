@@ -122,6 +122,19 @@ function ensureSocialSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_social_media_owner_created ON social_media_assets(owner_id,created_at DESC);
+    CREATE TABLE IF NOT EXISTS social_stories (
+      id BIGSERIAL PRIMARY KEY,
+      author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL DEFAULT '',
+      media JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(media)='array'),
+      visibility TEXT NOT NULL DEFAULT 'friends' CHECK (visibility IN ('public','friends','private')),
+      expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '24 hours'),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (length(body) <= 1000),
+      CHECK (length(body) > 0 OR jsonb_array_length(media) > 0)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_stories_expiry ON social_stories(expires_at DESC,id DESC);
+    CREATE INDEX IF NOT EXISTS idx_social_stories_author ON social_stories(author_id,expires_at DESC);
     CREATE TABLE IF NOT EXISTS social_profile_documents (
       id BIGSERIAL PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       category TEXT NOT NULL CHECK(length(category) BETWEEN 1 AND 80),
@@ -199,6 +212,63 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       return res.status(200).set("Content-Type",a.mime_type).set("Content-Disposition",disposition+"; filename=\""+name+"\"").set("X-Content-Type-Options","nosniff").set("Cache-Control","private, max-age=300").send(a.content);
     } catch(error) { return next(error); }
   });
+  router.get("/stories", async (req,res,next) => {
+    try {
+      const result=await pool.query(
+        `SELECT s.id,s.author_id,COALESCE(p.display_name,u.name) AS author_name,
+                s.body,s.media,s.visibility,s.created_at,s.expires_at
+         FROM social_stories s JOIN users u ON u.id=s.author_id
+         LEFT JOIN social_profiles p ON p.user_id=s.author_id
+         WHERE s.expires_at>NOW()
+           AND (s.author_id=$1 OR s.visibility='public' OR
+             (s.visibility='friends' AND EXISTS(
+               SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=s.author_id
+             )))
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE
+             (b.blocker_id=$1 AND b.blocked_id=s.author_id) OR
+             (b.blocker_id=s.author_id AND b.blocked_id=$1))
+         ORDER BY s.created_at DESC,s.id DESC LIMIT 100`,
+        [userId(req)]
+      );
+      return res.json({success:true,stories:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/stories", async (req,res,next) => {
+    const body=String(req.body?.body||"").trim().slice(0,1000);
+    const rawIds=Array.isArray(req.body?.mediaIds)?req.body.mediaIds:[];
+    const mediaIds=[...new Set(rawIds.map(Number))];
+    const visibility=String(req.body?.visibility||"friends");
+    if(!["public","friends","private"].includes(visibility)) return fail(res,400,"Unsupported story audience.");
+    if(mediaIds.length>4||mediaIds.some(id=>!Number.isSafeInteger(id)||id<=0)) return fail(res,400,"Choose up to four valid uploaded media items.");
+    if(!body&&!mediaIds.length) return fail(res,400,"A story needs text or media.");
+    try {
+      let media=[];
+      if(mediaIds.length){
+        const assets=await pool.query(
+          "SELECT id,file_name,mime_type,byte_size FROM social_media_assets WHERE owner_id=$1 AND id=ANY($2::bigint[])",
+          [userId(req),mediaIds]
+        );
+        if(assets.rows.length!==mediaIds.length) return fail(res,404,"One or more uploaded media items were not found.");
+        media=assets.rows.map(a=>({id:a.id,fileName:a.file_name,mimeType:a.mime_type,size:a.byte_size,url:"/api/social/media/"+a.id+"/content"}));
+      }
+      const result=await pool.query(
+        "INSERT INTO social_stories(author_id,body,media,visibility,expires_at) VALUES($1,$2,$3::jsonb,$4,NOW()+INTERVAL '24 hours') RETURNING id,author_id,body,media,visibility,created_at,expires_at",
+        [userId(req),body,JSON.stringify(media),visibility]
+      );
+      return res.status(201).json({success:true,story:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.delete("/stories/:storyId", async (req,res,next) => {
+    if(!validId(req.params.storyId)) return fail(res,400,"Invalid story ID.");
+    try {
+      const result=await pool.query("DELETE FROM social_stories WHERE id=$1 AND author_id=$2 RETURNING id",[req.params.storyId,userId(req)]);
+      if(!result.rows.length) return fail(res,404,"Story not found.");
+      return res.json({success:true,deletedId:Number(result.rows[0].id)});
+    } catch(error){return next(error);}
+  });
+
   router.get("/profile", async (req, res, next) => {
     try {
       const result = await pool.query(
