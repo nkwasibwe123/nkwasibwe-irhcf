@@ -40,6 +40,8 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_rate_limits/);
   assert.ok(sql.includes("PRIMARY KEY(user_id,action)"));
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_attachments/);
+  assert.ok(sql.includes("audio/webm"));
+  assert.ok(sql.includes("DROP CONSTRAINT IF EXISTS marketplace_message_attachments_mime_type_check"));
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_notifications/);
   assert.ok(sql.includes("UNIQUE(user_id,message_id,type)"));
   assert.match(sql,/CREATE INDEX IF NOT EXISTS idx_marketplace_chat_notifications_unread/);
@@ -681,4 +683,15 @@ test("message rate limit returns 429 before inserting another message", async ()
   assert.equal(res.statusCode,429);
   assert.equal(res.body.code,"CHAT_RATE_LIMITED");
   assert.equal(res.headers["Retry-After"],"60");
+});
+
+
+test("WebM audio signature is recognized for browser voice notes", () => {
+  const { detectAttachmentMime } = require("./marketplace-chat");
+  assert.equal(detectAttachmentMime(Buffer.from([0x1a,0x45,0xdf,0xa3,0x9f,0x42,0x82,0x84,0x77,0x65,0x62,0x6d])), "audio/webm");
+});
+
+test("unknown audio containers are rejected by signature validation", () => {
+  const { detectAttachmentMime } = require("./marketplace-chat");
+  assert.equal(detectAttachmentMime(Buffer.from("audio/webm; codecs=opus")), null);
 });
