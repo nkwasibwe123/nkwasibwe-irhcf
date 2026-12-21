@@ -1381,10 +1381,10 @@ test("Watch provides accessible discovery filters and persists Watch Later throu
   assert.match(html, /new URLSearchParams\(window\.location\.search\)\.get\("watchVideo"\)/, "Shared video links must focus the selected video on arrival.");
   assert.match(html, /id="watchCreatorChannels"/, "Watch must render creator channels.");
   assert.match(html, /id="watchCreatorForm"/, "Creators must be able to create channels from Watch.");
-  assert.match(html, /social\\/channels\\/.*subscribe/, "Creator follows must use the authenticated subscription API.");
+  assert.ok(html.includes("/api/social/channels/") && html.includes("/subscribe"), "Creator follows must use the authenticated subscription API.");
   assert.match(html, /id="watchLiveSessions"/, "Watch must list scheduled and active live rooms.");
-  assert.match(html, /social\\/live-sessions\\//, "Live room controls must call the authenticated session API.");
+  assert.ok(html.includes("/api/social/live-sessions/"), "Live room controls must call the authenticated session API.");
   assert.match(html, /id="watchLiveChatForm"/, "Live rooms must provide an interactive chat composer.");
-  assert.match(html, /video\\/audio streaming transport is not configured yet/i, "The UI must not claim live video streaming is ready without a media transport.");
+  assert.ok(html.includes("video/audio streaming transport is not configured yet."), "The UI must not claim live video streaming is ready without a media transport.");
 });
 
