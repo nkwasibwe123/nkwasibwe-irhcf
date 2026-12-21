@@ -1054,3 +1054,18 @@ test("Chat with Friends navigation bootstraps independently and hides every non-
     assert.ok(bootstrap.includes('"' + target + '"'), "Missing dashboard route: " + target);
   }
 });
+
+
+test("Chat with Friends notifications inbox supports signed-out state, unread filtering and cursor pagination", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  const routes = fs.readFileSync(path.join(root, "backend", "routes", "social-routes.js"), "utf8");
+  assert.match(html, /id="notificationUnreadOnly"/);
+  assert.match(html, /id="loadOlderNotifications"/);
+  assert.match(html, /You are signed out\./);
+  assert.match(html, /params\.set\("unreadOnly","1"\)/);
+  assert.match(html, /loadNotifications\(\{append:true\}\)/);
+  assert.match(routes, /req\.query\.unreadOnly==="1"/);
+  assert.match(routes, /const hasMore=q\.rows\.length>limit/);
+  assert.match(routes, /next_before:notifications\.length\?notifications\[notifications\.length-1\]\.id:null/);
+});
