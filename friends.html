@@ -247,6 +247,22 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   </div>
   <div id="groupMemberList" class="conversation-list"><p class="feed-empty">Open a group to manage members.</p></div>
 </div>
+<section id="chatPollPanel" class="poll-composer" hidden>
+  <details id="chatPollDetails"><summary>Create a group poll</summary>
+    <form id="chatPollForm">
+      <label>Question<input id="chatPollQuestion" maxlength="300" minlength="3" required placeholder="Ask your group…"></label>
+      <div id="chatPollOptionFields">
+        <label>Option 1<input class="chat-poll-option" maxlength="80" required></label>
+        <label>Option 2<input class="chat-poll-option" maxlength="80" required></label>
+      </div>
+      <button id="addChatPollOption" type="button" class="feed-action">Add option</button>
+      <label><input id="chatPollMultiple" type="checkbox"> Allow multiple choices</label>
+      <button id="createChatPoll" type="submit" class="feed-action">Create poll</button>
+    </form>
+    <p id="chatPollStatus" class="feed-subtitle" aria-live="polite"></p>
+  </details>
+  <div id="chatPollList"></div>
+</section>
 <div class="chat-messages"><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><input id="messageAttachment" type="file" aria-label="Attach image, video, audio or PDF" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg,audio/webm,application/pdf" disabled><button id="recordVoiceNote" type="button" class="feed-action" disabled>Record voice note</button><button id="sendMessage" type="submit" disabled>Send</button></form><p id="messageAttachmentStatus" class="feed-subtitle" aria-live="polite">Attachments up to 4 MiB.</p><p id="voiceNoteStatus" class="feed-subtitle" aria-live="polite"></p><p id="messageRealtimeStatus" class="feed-subtitle" aria-live="polite">Live updates connect when a conversation is opened.</p></div></div></div>
 </section>
 <div class="section-title" data-dashboard="communication"><h2>Communication</h2><span>Private by default</span></div>
@@ -1037,6 +1053,68 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     groupPanel.hidden=!activeConversationIsGroup;groupRoleLabel.textContent=activeConversationIsGroup?"Your role: "+activeConversationRole:"";document.getElementById("renameGroup").hidden=!["owner","admin"].includes(activeConversationRole);document.getElementById("addGroupMembers").hidden=!["owner","admin"].includes(activeConversationRole);
     messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;voiceNoteButton.disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();await loadPinnedMessages();await refreshMuteButton();if(activeConversationIsGroup)await loadGroupMembers();
   }
+
+  const chatPollPanel=document.getElementById("chatPollPanel");
+  const chatPollList=document.getElementById("chatPollList");
+  const chatPollForm=document.getElementById("chatPollForm");
+  const chatPollStatus=document.getElementById("chatPollStatus");
+  const chatPollOptionFields=document.getElementById("chatPollOptionFields");
+  function syncPollPanel(){
+    if(!chatPollPanel)return;
+    chatPollPanel.hidden=!(activeConversation&&activeConversationIsGroup);
+    if(chatPollPanel.hidden){chatPollList.replaceChildren();return;}
+    loadChatPolls();
+  }
+  async function loadChatPolls(){
+    if(!activeConversation||!activeConversationIsGroup)return;
+    try{
+      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/polls?limit=30");
+      chatPollList.replaceChildren();
+      for(const poll of data.polls||[]){
+        const card=node("article","social-poll"),heading=node("strong","",poll.question);
+        card.append(heading,node("small","message-meta",(poll.is_closed?"Closed":"Open")+" · "+Number(poll.voter_count||0)+" voter(s)"));
+        const total=Math.max(1,Number(poll.voter_count)||0);
+        (poll.options||[]).forEach(option=>{
+          const count=Number(option.votes)||0,percent=Number(poll.voter_count)>0?Math.round(count/total*100):0;
+          const label=node("label","poll-option"),choice=node("input");
+          choice.type=poll.multiple_choice?"checkbox":"radio";choice.name="chat-poll-"+poll.id;choice.value=String(option.id);choice.checked=option.my_vote===true;choice.disabled=poll.is_closed===true;
+          label.append(choice,document.createTextNode(" "+option.label+" · "+count+" ("+percent+"%)"));
+          const bar=node("div","poll-result-track"),fill=node("div","poll-result-fill");bar.setAttribute("aria-label",percent+" percent");fill.style.width=percent+"%";bar.append(fill);label.append(bar);card.append(label);
+        });
+        const actions=node("div","post-actions");
+        if(!poll.is_closed){
+          const vote=node("button","feed-action","Submit vote");vote.type="button";
+          vote.addEventListener("click",async()=>{
+            const selected=[...card.querySelectorAll('input[name="chat-poll-'+poll.id+'"]:checked')].map(input=>Number(input.value));
+            if(!selected.length){chatPollStatus.textContent="Choose at least one option.";return;}
+            vote.disabled=true;try{await request("/api/social/polls/"+encodeURIComponent(poll.id)+"/vote",{method:"PUT",body:JSON.stringify({optionIds:selected})});await loadChatPolls();chatPollStatus.textContent="Vote saved.";}catch(error){chatPollStatus.textContent=error.message;}finally{vote.disabled=false;}
+          });actions.append(vote);
+          if(Number(poll.created_by)===currentUserId||["owner","admin"].includes(activeConversationRole)){
+            const close=node("button","feed-action","Close poll");close.type="button";
+            close.addEventListener("click",async()=>{if(!window.confirm("Close this poll? Voting will stop."))return;close.disabled=true;try{await request("/api/social/polls/"+encodeURIComponent(poll.id)+"/close",{method:"POST"});await loadChatPolls();}catch(error){chatPollStatus.textContent=error.message;close.disabled=false;}});actions.append(close);
+          }
+        }
+        card.append(actions);chatPollList.append(card);
+      }
+      if(!(data.polls||[]).length)chatPollList.append(node("p","feed-empty","No group polls yet."));
+    }catch(error){chatPollList.replaceChildren(node("p","feed-empty",error.message));}
+  }
+  document.getElementById("addChatPollOption").addEventListener("click",()=>{
+    const count=chatPollOptionFields.querySelectorAll("input").length;if(count>=10)return;
+    const label=node("label","","Option "+(count+1)),input=node("input");input.className="chat-poll-option";input.maxLength=80;input.required=true;label.append(input);chatPollOptionFields.append(label);
+  });
+  chatPollForm.addEventListener("submit",async event=>{
+    event.preventDefault();if(!activeConversationIsGroup)return;
+    const options=[...chatPollOptionFields.querySelectorAll("input")].map(input=>input.value.trim());
+    const submit=document.getElementById("createChatPoll");submit.disabled=true;chatPollStatus.textContent="Creating poll…";
+    try{
+      await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/polls",{method:"POST",body:JSON.stringify({question:document.getElementById("chatPollQuestion").value,options,multipleChoice:document.getElementById("chatPollMultiple").checked})});
+      chatPollForm.reset();chatPollOptionFields.replaceChildren();
+      for(let i=1;i<=2;i++){const label=node("label","","Option "+i),input=node("input");input.className="chat-poll-option";input.maxLength=80;input.required=true;label.append(input);chatPollOptionFields.append(label);}
+      chatPollStatus.textContent="Poll created.";document.getElementById("chatPollDetails").open=false;await loadChatPolls();
+    }catch(error){chatPollStatus.textContent=error.message;}finally{submit.disabled=false;}
+  });
+
   async function loadMessages(){
     if(!activeConversation)return;
     try{
