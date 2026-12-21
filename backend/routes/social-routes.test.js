@@ -1811,3 +1811,29 @@ test("only company owners can publish jobs and job applications are unique per u
     assert.equal(r.status,201);assert.match(sql,/ON CONFLICT\(job_id,applicant_id\) DO NOTHING/);assert.deepEqual(params,["8",7,"I am interested."]);
   });
 });
+
+test("short-video watch progress is stored only for accessible videos",async()=>{
+  let sql="",params=[];
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{post_id:"17",watched_seconds:20,duration_seconds:30,completed:false}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/short-videos/17/watch",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({watchedSeconds:20,durationSeconds:30})});
+    assert.equal(r.status,200);assert.match(sql,/jsonb_array_elements\(p\.media\)/);assert.match(sql,/social_blocks/);assert.match(sql,/social_follows/);assert.match(sql,/ON CONFLICT\(user_id,post_id\)/);assert.deepEqual(params,[7,"17",20,30]);
+  });
+});
+
+test("short-video watch progress rejects invalid seconds before database access",async()=>{
+  let called=false;const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/short-videos/17/watch",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({watchedSeconds:-1,durationSeconds:30})});
+    assert.equal(r.status,400);assert.equal(called,false);
+  });
+});
+
+test("watch history is private to the authenticated viewer and filters inaccessible videos",async()=>{
+  let sql="",params=[];
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/short-videos/watch-history?limit=12");
+    assert.equal(r.status,200);assert.match(sql,/h\.user_id=\$1/);assert.match(sql,/social_blocks/);assert.match(sql,/social_follows/);assert.deepEqual(params,[7,12]);
+  });
+});
