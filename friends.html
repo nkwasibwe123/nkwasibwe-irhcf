@@ -1316,7 +1316,9 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     localCallStream=await navigator.mediaDevices.getUserMedia({audio:true,video});
     localCallVideo.srcObject=localCallStream;localCallVideo.hidden=!video;
     remoteCallVideo.hidden=!video;remoteCallAudio.hidden=video;
-    callPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+    const iceConfig=await request("/api/social/calls/ice-servers").catch(()=>({iceServers:[{urls:"stun:stun.l.google.com:19302"}],turnConfigured:false}));
+    const iceServers=Array.isArray(iceConfig.iceServers)&&iceConfig.iceServers.length?iceConfig.iceServers:[{urls:"stun:stun.l.google.com:19302"}];
+    callPeer=new RTCPeerConnection({iceServers});
     localCallStream.getTracks().forEach(track=>callPeer.addTrack(track,localCallStream));
     callPeer.ontrack=event=>{
       const stream=event.streams&&event.streams[0];
