@@ -476,3 +476,72 @@ test("new groups assign owner role to creator and member role to invitees",async
     assert.deepEqual(memberInsert.params,["12",[7,8,9],7]);
   });
 });
+
+
+test("stories reject empty content, invalid audiences and duplicate media IDs before writes",async()=>{
+  let calls=0;const pool={query:async()=>{calls++;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/stories",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:" "})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/stories",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"hello",visibility:"everyone"})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/stories",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mediaIds:[31,31]})});
+    assert.equal(r.status,400);
+    assert.equal(calls,0);
+  });
+});
+
+test("story creation verifies uploaded media ownership and persists 24-hour expiry",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{
+    statements.push({sql:q,params:p});
+    if(/SELECT id,file_name,mime_type,byte_size FROM social_media_assets/.test(q))return {rows:[{id:"31",file_name:"story.png",mime_type:"image/png",byte_size:1024}]};
+    return {rows:[{id:"42",author_id:7,body:"",media:JSON.parse(p[2]),visibility:"friends",expires_at:"tomorrow"}]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/stories",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mediaIds:[31]})});
+    assert.equal(r.status,201);
+    assert.match(statements[0].sql,/owner_id=\$1/);
+    assert.match(statements[1].sql,/NOW\(\)\+INTERVAL '24 hours'/);
+    const data=await r.json();
+    assert.equal(data.story.media[0].url,"/api/social/media/31/content");
+    assert.equal(statements[0].params[0],7);
+  });
+});
+
+test("story feed excludes expired and blocked stories and enforces audience visibility",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/stories");
+    assert.equal(r.status,200);
+    assert.match(sql,/s\.expires_at>NOW\(\)/);
+    assert.match(sql,/social_blocks/);
+    assert.match(sql,/social_follows/);
+    assert.deepEqual(params,[7]);
+  });
+});
+
+test("users can delete only their own stories",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"42"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/stories/42",{method:"DELETE"});
+    assert.equal(r.status,200);
+    assert.match(sql,/author_id=\$2/);
+    assert.deepEqual(params,["42",7]);
+  });
+});
+
+test("story media is readable by eligible viewers through the authenticated media route",async()=>{
+  let sql="",params;
+  const bytes=Buffer.from("story-media");
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{file_name:"story.png",mime_type:"image/png",content:bytes}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/media/31/content");
+    assert.equal(r.status,200);
+    assert.match(sql,/social_stories/);
+    assert.deepEqual(params,["31",7]);
+    assert.deepEqual(Buffer.from(await r.arrayBuffer()),bytes);
+  });
+});
