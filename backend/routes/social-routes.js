@@ -894,8 +894,10 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     if(!validId(req.params.conversationId)||!validId(req.body?.memberId))return fail(res,400,"Valid conversation and member IDs are required.");
     const newOwner=Number(req.body.memberId),me=userId(req);
     if(newOwner===me)return fail(res,400,"Choose another group member.");
-    const client=typeof pool.connect==="function"?await pool.connect():null,db=client||pool;
+    let client=null;
     try {
+      client=typeof pool.connect==="function"?await pool.connect():null;
+      const db=client||pool;
       if(client)await db.query("BEGIN");
       const owner=await db.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2 AND role='owner'",[req.params.conversationId,me]);
       if(!owner.rows.length){if(client)await db.query("ROLLBACK");return fail(res,403,"Only the group owner can transfer ownership.");}
