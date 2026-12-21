@@ -36,6 +36,8 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_blocks/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_reports/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_presence/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_rate_limits/);
+  assert.match(sql,/PRIMARY KEY\\(user_id,action\\)/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_attachments/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_notifications/);
   assert.ok(sql.includes("UNIQUE(user_id,message_id,type)"));
@@ -98,6 +100,7 @@ test("message send is participant-scoped, idempotent and advances conversation a
     calls.push({sql,args});
     if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
     if(sql.startsWith("SELECT 1 FROM marketplace_chat_blocks"))return {rows:[]};
+    if(sql.startsWith("INSERT INTO marketplace_chat_rate_limits"))return {rows:[{request_count:1}]};
     if(sql.startsWith("INSERT INTO marketplace_messages"))return {rows:[{id:"21",sender_user_id:7,body:"Hello",client_message_id:"123e4567-e89b-42d3-a456-426614174001",created_at:"2026-12-20T10:00:00.000Z",read_at:null}]};
     return {rows:[]};
   }};
@@ -108,12 +111,12 @@ test("message send is participant-scoped, idempotent and advances conversation a
   },res);
   assert.equal(res.statusCode,201);
   assert.equal(res.body.message.body,"Hello");
-  assert.equal(calls.length,5);
-  assert.match(calls[2].sql,/ON CONFLICT\(sender_user_id,client_message_id\)/);
-  assert.match(calls[2].sql,/WHERE marketplace_messages.conversation_id=EXCLUDED.conversation_id/);
-  assert.deepEqual(calls[2].args.slice(0,3),[validId,7,"Hello"]);
-  assert.match(calls[3].sql,/GREATEST/);
-  assert.match(calls[4].sql,/INSERT INTO marketplace_chat_notifications/);
+  assert.equal(calls.length,6);
+  assert.match(calls[3].sql,/ON CONFLICT\(sender_user_id,client_message_id\)/);
+  assert.match(calls[3].sql,/WHERE marketplace_messages.conversation_id=EXCLUDED.conversation_id/);
+  assert.deepEqual(calls[3].args.slice(0,3),[validId,7,"Hello"]);
+  assert.match(calls[4].sql,/GREATEST/);
+  assert.match(calls[5].sql,/INSERT INTO marketplace_chat_notifications/);
 });
 
 test("reused client message IDs from another conversation return conflict", async () => {
@@ -656,4 +659,24 @@ test("mark all notifications read only affects the current account", async () =>
   assert.equal(res.body.markedRead,1);
   assert.ok(sqlSeen.includes("WHERE user_id=$1 AND read_at IS NULL"));
   assert.deepEqual(argsSeen,[7]);
+});
+
+
+test("message rate limit returns 429 before inserting another message", async () => {
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT id FROM marketplace_conversations"))return {rows:[{id:validId}]};
+    if(sql.startsWith("SELECT 1 FROM marketplace_chat_blocks"))return {rows:[]};
+    if(sql.startsWith("INSERT INTO marketplace_chat_rate_limits"))return {rows:[]};
+    throw new Error("Message insertion must not run after rate limit.");
+  }};
+  const router=createMarketplaceChatRouter({pool,authenticateToken:noopAuth});
+  const res=response();
+  await routeHandler(router,"post","/chat/conversations/:id/messages")({
+    params:{id:validId},body:{body:"Too fast",clientMessageId:"123e4567-e89b-42d3-a456-426614174099"},user:{id:7}
+  },res);
+  assert.equal(res.statusCode,429);
+  assert.equal(res.body.code,"CHAT_RATE_LIMITED");
+  assert.equal(res.headers["Retry-After"],"60");
 });
