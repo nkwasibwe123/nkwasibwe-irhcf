@@ -1095,12 +1095,10 @@ test("Friends dashboard exposes people discovery and sent-request management", (
 
 test("Chat with Friends ignores stale message and search responses after switching conversations",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
-  assert.match(html,/new URLSearchParams/);\n  assert.match(html,/if\\(String\\(activeConversation\\|\\|\\"\\"\\)!==conversationId\\)return;/,"Message history must ignore stale responses after switching conversations.");
-    "Message history must not let a slow response overwrite the newly selected conversation.");
-  assert.match(html,/messages\/search\?q=[\s\S]*?if\(String\(activeConversation\|\|\"\"\)!==conversationId\|\|messageSearchQuery\.value\.trim\(\)!==q\)return;/,
-    "Search results must match both the currently selected conversation and current query.");
+  assert.match(html,/new URLSearchParams/);
+  assert.match(html,/if\(String\(activeConversation\|\|""\)!==conversationId\)return;/,"Message history must ignore stale responses after switching conversations.");
+  assert.match(html,/messages\/search\?q=[\s\S]*?if\(String\(activeConversation\|\|""\)!==conversationId\|\|messageSearchQuery\.value\.trim\(\)!==q\)return;/,"Search results must match the selected conversation and query.");
 });
-
 
 test("Chat with Friends loads authenticated TURN ICE configuration for WebRTC calls",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
@@ -1148,4 +1146,13 @@ test("Channel invitations support privacy-respecting people search and members c
   assert.match(routes,/target\.user_id=\$2/);
 });
 
-test("Chat with Friends message history supports cursor pagination and preserves scroll position when loading older messages",()=>{\n  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");\n  assert.match(html,/id="loadOlderMessages"/);\n  assert.match(html,/new URLSearchParams/);\n  assert.match(html,/query\\.set\\("beforeId",beforeId\\)/);\n  assert.match(html,/messagesHaveOlder=fetchedMessages\\.length>50/);\n  assert.match(html,/existingMessages\\.forEach\\(item=>messageList\\.append\\(item\\)\\)/);\n  assert.match(html,/messageList\\.scrollTop=previousTop\\+\\(messageList\\.scrollHeight-previousHeight\\)/);\n  assert.match(html,/loadOlderMessagesButton\\.addEventListener\\("click",\\(\\)=>loadMessages\\(\\{older:true\\}\\)\\)/);\n});\n
+test("Chat with Friends message history supports cursor pagination and preserves scroll position when loading older messages",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  assert.match(html,/id="loadOlderMessages"/);
+  assert.match(html,/new URLSearchParams/);
+  assert.match(html,/query\.set\("beforeId",beforeId\)/);
+  assert.match(html,/messagesHaveOlder=fetchedMessages\.length>50/);
+  assert.match(html,/existingMessages\.forEach\(item=>messageList\.append\(item\)\)/);
+  assert.match(html,/messageList\.scrollTop=previousTop\+\(messageList\.scrollHeight-previousHeight\)/);
+  assert.match(html,/loadOlderMessagesButton\.addEventListener\("click",\(\)=>loadMessages\(\{older:true\}\)\)/);
+});
