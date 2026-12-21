@@ -2543,6 +2543,26 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     }catch(error){return next(error);}
   });
 
+  router.get("/live-sessions/:sessionId/participants",async(req,res,next)=>{
+    if(!validId(req.params.sessionId))return fail(res,400,"Invalid live session ID.");
+    try{
+      const access=await pool.query("SELECT host_id FROM social_live_sessions WHERE id=$1 AND status='live'",[req.params.sessionId]);
+      if(!access.rows.length)return fail(res,404,"Live room not found.");
+      if(Number(access.rows[0].host_id)!==userId(req))return fail(res,403,"Only the live host can list active viewers.");
+      const result=await pool.query(
+        `SELECT v.user_id,COALESCE(p.display_name,u.name) AS display_name
+         FROM social_live_session_viewers v JOIN users u ON u.id=v.user_id
+         LEFT JOIN social_profiles p ON p.user_id=u.id
+         WHERE v.session_id=$1 AND v.last_seen_at>NOW()-INTERVAL '90 seconds'
+           AND v.user_id<>$2
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=v.user_id) OR (b.blocker_id=v.user_id AND b.blocked_id=$2))
+         ORDER BY v.last_seen_at DESC LIMIT 50`,
+        [req.params.sessionId,userId(req)]
+      );
+      return res.json({success:true,participants:result.rows});
+    }catch(error){return next(error);}
+  });
+
   router.post("/live-sessions/:sessionId/signals",async(req,res,next)=>{
     if(!validId(req.params.sessionId))return fail(res,400,"Invalid live session ID.");
     const signalType=String(req.body?.signalType||"");
