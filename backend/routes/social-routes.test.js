@@ -2235,3 +2235,17 @@ test("creator channel directory includes subscriber count and viewer follow stat
     assert.deepEqual(params,[7,""]);
   });
 });
+
+test("live room chat history is protected by channel visibility and block state",async()=>{
+  const calls=[];
+  const pool={query:async(q,p)=>{calls.push({sql:q,params:p});if(/SELECT 1 FROM social_live_sessions/.test(q))return {rows:[{ok:1}]};return {rows:[{id:"9",body:"Hello",author_name:"Viewer"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/messages?limit=10");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.messages[0].author_name,"Viewer");
+    assert.match(calls[0].sql,/social_blocks/);
+    assert.deepEqual(calls[0].params,["81",7]);
+    assert.deepEqual(calls[1].params,["81",null,10]);
+  });
+});
