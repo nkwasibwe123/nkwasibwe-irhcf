@@ -1189,7 +1189,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         `WITH target AS (
            SELECT p.id,p.conversation_id,p.multiple_choice,p.is_closed
            FROM social_chat_polls p JOIN social_conversation_members m ON m.conversation_id=p.conversation_id
-           WHERE p.id=$1 AND m.user_id=$2
+           WHERE p.id=$1 AND m.user_id=$2 FOR UPDATE OF p
          ), valid_options AS (
            SELECT COUNT(*)::int AS count FROM social_chat_poll_options o JOIN target t ON t.id=o.poll_id WHERE o.id=ANY($3::bigint[])
          ), eligible AS (
