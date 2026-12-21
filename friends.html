@@ -42,7 +42,41 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 .channel-posts{display:grid;gap:10px;max-height:480px;overflow:auto;margin:12px 0}
 .channel-posts .story-card{border:1px solid var(--line);border-radius:10px;padding:12px;overflow-wrap:anywhere}
 @media(max-width:700px){.channels-layout{grid-template-columns:1fr}.channel-posts{max-height:360px}}
-.message-extra-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.message-extra-tools input{flex:1 1 180px;min-width:0;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font:inherit}.message-extra-tools .feed-action{background:#fff}.feed-panel{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#fff}.channel-comments{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;display:grid;gap:8px}.comment-row{padding:8px;border-radius:8px;background:#f7f8fa}.comment-row p{margin:4px 0}.comment-form{display:flex;gap:8px;align-items:flex-end;margin-top:8px}.comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}.channel-comments[hidden]{display:none}.channel-members{border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}.channel-member-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}.channel-member-row:last-child{border-bottom:0}.channel-member-actions{display:flex;gap:6px;flex-wrap:wrap}.channel-member-actions button{font-size:12px;padding:6px 8px}.channel-discovery>label{display:block;font-size:13px;font-weight:650;margin:0 0 6px}.channel-discovery>input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font:inherit;margin-bottom:10px}</style>
+.message-extra-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.message-extra-tools input{flex:1 1 180px;min-width:0;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font:inherit}.message-extra-tools .feed-action{background:#fff}.feed-panel{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#fff}.channel-comments{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;display:grid;gap:8px}.comment-row{padding:8px;border-radius:8px;background:#f7f8fa}.comment-row p{margin:4px 0}.comment-form{display:flex;gap:8px;align-items:flex-end;margin-top:8px}.comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}.channel-comments[hidden]{display:none}.channel-members{border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}.channel-member-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}.channel-member-row:last-child{border-bottom:0}.channel-member-actions{display:flex;gap:6px;flex-wrap:wrap}.channel-member-actions button{font-size:12px;padding:6px 8px}.channel-discovery>label{display:block;font-size:13px;font-weight:650;margin:0 0 6px}.channel-discovery>input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font:inherit;margin-bottom:10px}
+/* Mobile-first Facebook Lite-inspired navigation and compact content rhythm. */
+@media (max-width: 700px) {
+  body.dashboard-focused { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  body.dashboard-focused .friends-dashboard-nav {
+    position: fixed; inset: auto 0 0; z-index: 120;
+    display: flex; flex-wrap: nowrap; justify-content: flex-start;
+    gap: 2px; margin: 0; padding: 6px 5px calc(6px + env(safe-area-inset-bottom));
+    border: 1px solid var(--line); border-bottom: 0; border-radius: 13px 13px 0 0;
+    background: rgba(255,255,255,.98); box-shadow: 0 -8px 24px rgba(23,32,51,.10);
+    overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  }
+  body.dashboard-focused .friends-dashboard-nav::-webkit-scrollbar { display:none; }
+  body.dashboard-focused .friends-dashboard-nav button {
+    flex: 0 0 68px; min-height: 52px; padding: 5px 3px;
+    display: flex; flex-direction: column; justify-content: center; gap: 2px;
+    border-radius: 9px; font-size: 10px; white-space: normal;
+  }
+  body.dashboard-focused .friends-dashboard-nav .dash-icon { font-size: 19px; line-height: 1.2; }
+  body.dashboard-focused .friends-dashboard-nav .dash-label { font-size: 10px; line-height: 1.15; }
+  body.dashboard-focused .friends-dashboard-nav button[aria-current="page"] {
+    background: var(--soft); border-color: transparent; box-shadow: inset 0 -2px var(--accent);
+  }
+  body.dashboard-focused .wrap { padding-bottom: 18px; }
+  body.dashboard-focused .hero h1 { font-size: 29px; }
+  body.dashboard-focused .card, body.dashboard-focused .feed-panel,
+  body.dashboard-focused .chat-workspace { border-radius: 13px; }
+}
+.friends-dashboard-nav button:focus-visible,
+.friends-dashboard-nav a:focus-visible { outline: 3px solid #8aa8ff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  body.dashboard-focused [data-dashboard].dashboard-selected { animation: none; }
+}
+
+</style>
 </head>
 <body>
 <header class="top"><div class="brand"><div class="mark">N</div><span>Nkwasibwe IRHCF</span></div><a href="index.html">← Back to IRHCF</a></header>
@@ -1770,7 +1804,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   });
   loadCommunityEvents();
   function activateDashboard(name, updateUrl=true) {
-    const valid = new Set(["overview","messages","friends","feed","profile","communication","discover","downloads","work"]);
+    const valid = new Set(["overview","messages","notifications","friends","feed","profile","communication","discover","downloads","work"]);
     const selected = valid.has(name) ? name : "overview";
     document.body.classList.add("dashboard-focused");
     document.querySelectorAll("[data-dashboard]").forEach(panel => {
@@ -1788,6 +1822,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       history.replaceState(null,"",url);
     }
     if (selected === "messages") { loadConversations(); if (activeConversation) loadMessages(); }
+    if (selected === "notifications") loadNotifications();
     if (selected === "friends") { loadFriendRequests(); loadFriends(); }
     if (selected === "feed") { load(); loadStories(); loadChannels(); loadShortVideos(); }
     if (selected === "profile") { loadProfile(); loadProfileDocuments(); }
