@@ -324,7 +324,33 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 </section>
 <section class="grid" data-dashboard="work">
 <article class="card"><div class="icon">🧑‍💼</div><h3>Professional profile</h3><p>Skills, experience, education, connections, company pages and professional posts.</p><span class="pill ready">Profile API connected</span></article>
-<article class="card"><div class="icon">💼</div><h3>Jobs & applications</h3><p>Job listings, search, application tracking, employer profiles and status notifications.</p><span class="pill">Jobs module pending</span></article>
+<article class="card"><div class="icon">💼</div><h3>Jobs & applications</h3><p>Company profiles, job discovery and applications.</p><span class="pill ready">Company and job APIs connected</span></article>
+</section>
+<section class="feed-panel" data-dashboard="work" aria-labelledby="professionalJobsTitle">
+  <div class="section-title"><h2 id="professionalJobsTitle">Companies & jobs</h2><span>Employer tools and job discovery</span></div>
+  <form id="socialCompanyForm" class="composer">
+    <label>Company name<input id="socialCompanyName" maxlength="120" required minlength="2" placeholder="Company name"></label>
+    <label>Location<input id="socialCompanyLocation" maxlength="200" placeholder="Kigali, Rwanda"></label>
+    <label>Website<input id="socialCompanyWebsite" type="url" maxlength="500" placeholder="https://example.com"></label>
+    <label>Description<textarea id="socialCompanyDescription" maxlength="3000" rows="2" placeholder="About the company"></textarea></label>
+    <button class="primary-button" type="submit">Create company profile</button><span id="socialCompanyStatus" class="feed-status" role="status"></span>
+  </form>
+  <form id="socialJobForm" class="composer">
+    <label>Publish for company<select id="socialJobCompany" required><option value="">Choose your company</option></select></label>
+    <label>Job title<input id="socialJobTitle" maxlength="160" minlength="3" required></label>
+    <label>Job description<textarea id="socialJobDescription" maxlength="10000" minlength="20" rows="3" required></textarea></label>
+    <label>Location<input id="socialJobLocation" maxlength="200"></label>
+    <label>Employment type<select id="socialJobType"><option value="full-time">Full-time</option><option value="part-time">Part-time</option><option value="contract">Contract</option><option value="internship">Internship</option><option value="temporary">Temporary</option></select></label>
+    <button class="primary-button" type="submit">Publish job</button><span id="socialJobStatus" class="feed-status" role="status"></span>
+  </form>
+  <form id="socialJobSearchForm" class="composer">
+    <label>Find jobs<input id="socialJobQuery" maxlength="120" placeholder="Job title or company"></label>
+    <label>Location<input id="socialJobSearchLocation" maxlength="120" placeholder="Kigali"></label>
+    <button class="feed-action" type="submit">Search jobs</button>
+  </form>
+  <div id="socialJobResults" class="feed-list"><p class="feed-empty">Search available jobs.</p></div>
+</section>
+<section class="grid" data-dashboard="work">
 <article class="card"><div class="icon">🔔</div><h3>Notifications & privacy</h3><p>In-app alerts, session controls, privacy settings, content reports, moderation and account data controls.</p><span class="pill">Safety APIs pending</span></article>
 </section>
 <section class="bottom" data-dashboard="overview"><h2>Build sequence and release gates</h2><p>We will deliver the system in verified layers: authenticated data model → profiles and social graph → posts/feed → persistent messages → realtime → safe media storage → video/creator tools → professional features → security and Android end-to-end tests. External platforms will only be connected through documented APIs and user-authorized account linking. This page is not a claim of full feature parity: calls, realtime delivery, media uploads, video and browser/download modules remain pending.</p><div class="steps"><div class="step"><b>1 · Foundation</b><small>Workspace + contracts</small></div><div class="step"><b>2 · Core social</b><small>Profiles, feed, chat</small></div><div class="step"><b>3 · Media + realtime</b><small>Uploads, calls, video</small></div><div class="step"><b>4 · Release</b><small>Safety, tests, rollout</small></div></div></section>
@@ -1753,6 +1779,56 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   loadFriendRequests();
   loadFriends();
   loadProfile();
+  const companyForm=document.getElementById("socialCompanyForm");
+  const jobForm=document.getElementById("socialJobForm");
+  const jobSearchForm=document.getElementById("socialJobSearchForm");
+  const jobCompanySelect=document.getElementById("socialJobCompany");
+  const jobResults=document.getElementById("socialJobResults");
+  async function loadSocialCompanies(){
+    if(!token()||!jobCompanySelect)return;
+    try{
+      const data=await request("/api/social/companies");
+      jobCompanySelect.replaceChildren(new Option("Choose your company",""));
+      for(const company of data.companies||[])jobCompanySelect.add(new Option(company.name+" · "+(company.location||"Location not set"),String(company.id)));
+    }catch(e){document.getElementById("socialCompanyStatus").textContent=e.message;}
+  }
+  companyForm?.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const status=document.getElementById("socialCompanyStatus");status.textContent="Creating…";
+    try{
+      await request("/api/social/companies",{method:"POST",body:JSON.stringify({name:document.getElementById("socialCompanyName").value,description:document.getElementById("socialCompanyDescription").value,website:document.getElementById("socialCompanyWebsite").value,location:document.getElementById("socialCompanyLocation").value})});
+      companyForm.reset();status.textContent="Company profile created.";await loadSocialCompanies();
+    }catch(e){status.textContent=e.message;}
+  });
+  jobForm?.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const companyId=jobCompanySelect.value,status=document.getElementById("socialJobStatus");
+    if(!companyId){status.textContent="Create or choose your company first.";return;}
+    status.textContent="Publishing…";
+    try{
+      await request("/api/social/companies/"+encodeURIComponent(companyId)+"/jobs",{method:"POST",body:JSON.stringify({title:document.getElementById("socialJobTitle").value,description:document.getElementById("socialJobDescription").value,location:document.getElementById("socialJobLocation").value,employmentType:document.getElementById("socialJobType").value})});
+      jobForm.reset();status.textContent="Job published.";await searchSocialJobs();
+    }catch(e){status.textContent=e.message;}
+  });
+  async function searchSocialJobs(){
+    if(!token()||!jobResults)return;
+    const params=new URLSearchParams({q:document.getElementById("socialJobQuery").value,location:document.getElementById("socialJobSearchLocation").value});
+    jobResults.replaceChildren(node("p","feed-empty","Searching…"));
+    try{
+      const data=await request("/api/social/jobs?"+params.toString());jobResults.replaceChildren();
+      for(const job of data.jobs||[]){
+        const card=node("article","post");
+        card.append(node("strong","",job.title),node("p","post-body",(job.company_name||"Company")+" · "+(job.location||"Location not specified")+" · "+job.employment_type),node("p","post-body",job.description));
+        const apply=node("button","feed-action","Apply");apply.type="button";
+        apply.addEventListener("click",async()=>{apply.disabled=true;try{await request("/api/social/jobs/"+encodeURIComponent(job.id)+"/applications",{method:"POST",body:JSON.stringify({})});apply.textContent="Application submitted";}catch(e){apply.disabled=false;apply.textContent=e.message||"Could not apply";}});
+        card.append(apply);jobResults.append(card);
+      }
+      if(!(data.jobs||[]).length)jobResults.append(node("p","feed-empty","No open jobs matched your search."));
+    }catch(e){jobResults.replaceChildren(node("p","feed-empty",e.message));}
+  }
+  jobSearchForm?.addEventListener("submit",event=>{event.preventDefault();searchSocialJobs();});
+  loadSocialCompanies();
+  searchSocialJobs();
   const notificationList=document.getElementById("socialNotificationsList");
   const notificationBadge=document.getElementById("notificationUnreadBadge");
   async function loadNotifications(){
