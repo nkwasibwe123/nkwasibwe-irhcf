@@ -1139,6 +1139,24 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     } catch(error){return next(error);}
   });
 
+  router.get("/conversations/:conversationId/messages/:messageId/thread", async (req,res,next) => {
+    if(!validId(req.params.conversationId)||!validId(req.params.messageId))return fail(res,400,"Valid conversation and message IDs are required.");
+    try{
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length)return fail(res,404,"Conversation not found.");
+      const root=await pool.query(
+        "SELECT id,conversation_id,sender_id,body,created_at,edited_at,media FROM social_messages WHERE id=$1 AND conversation_id=$2 AND (expires_at IS NULL OR expires_at>NOW()) AND NOT EXISTS(SELECT 1 FROM social_message_hidden_for h WHERE h.message_id=social_messages.id AND h.user_id=$3)",
+        [req.params.messageId,req.params.conversationId,userId(req)]
+      );
+      if(!root.rows.length)return fail(res,404,"Thread message not found.");
+      const replies=await pool.query(
+        "SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media FROM social_messages WHERE conversation_id=$1 AND reply_to_message_id=$2 AND (expires_at IS NULL OR expires_at>NOW()) AND NOT EXISTS(SELECT 1 FROM social_message_hidden_for h WHERE h.message_id=social_messages.id AND h.user_id=$3) ORDER BY id ASC LIMIT 100",
+        [req.params.conversationId,req.params.messageId,userId(req)]
+      );
+      return res.json({success:true,root:root.rows[0],replies:replies.rows,reply_count:replies.rows.length});
+    }catch(error){return next(error);}
+  });
+
   router.get("/conversations/:conversationId/read-receipts", async (req,res,next) => {
     if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
     try {
