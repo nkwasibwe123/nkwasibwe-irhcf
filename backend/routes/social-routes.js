@@ -2224,6 +2224,21 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     } catch(error){if(error.code==="23505")return fail(res,409,"This conversation already has an active call.");return next(error);}
   });
 
+  router.get("/calls/history", async (req,res,next) => {
+    const limitValue=req.query.limit==null?20:Number(req.query.limit);
+    const limit=Number.isSafeInteger(limitValue)&&limitValue>0?Math.min(50,limitValue):20;
+    const beforeId=req.query.beforeId==null?null:String(req.query.beforeId);
+    if(beforeId!==null&&!validId(beforeId))return fail(res,400,"Invalid call history cursor.");
+    try{
+      const result=await pool.query(
+        "SELECT c.id::text AS id,c.conversation_id::text AS conversation_id,CASE WHEN c.caller_id=$1 THEN c.callee_id ELSE c.caller_id END AS peer_user_id,COALESCE(NULLIF(p.display_name,''),u.name) AS peer_name,CASE WHEN c.caller_id=$1 THEN 'outgoing' ELSE 'incoming' END AS direction,c.call_type,c.status,CASE WHEN c.status='rejected' AND c.callee_id=$1 THEN 'missed' WHEN c.status='rejected' AND c.caller_id=$1 THEN 'declined' WHEN c.status='ringing' AND c.expires_at<=NOW() AND c.callee_id=$1 THEN 'missed' WHEN c.status='ringing' AND c.expires_at<=NOW() THEN 'expired' ELSE c.status END AS result,c.created_at,c.accepted_at,c.ended_at,CASE WHEN c.accepted_at IS NULL THEN 0 ELSE GREATEST(0,FLOOR(EXTRACT(EPOCH FROM (COALESCE(c.ended_at,NOW())-c.accepted_at)))::int) END AS duration_seconds FROM social_calls c JOIN users u ON u.id=CASE WHEN c.caller_id=$1 THEN c.callee_id ELSE c.caller_id END LEFT JOIN social_profiles p ON p.user_id=u.id WHERE (c.caller_id=$1 OR c.callee_id=$1) AND ($2::bigint IS NULL OR c.id<$2::bigint) ORDER BY c.created_at DESC,c.id DESC LIMIT $3",
+        [userId(req),beforeId,limit+1]
+      );
+      const hasMore=result.rows.length>limit,calls=result.rows.slice(0,limit);
+      return res.json({success:true,calls,nextBeforeId:hasMore&&calls.length?String(calls[calls.length-1].id):null});
+    }catch(error){return next(error);}
+  });
+
   router.get("/calls/incoming", async (req,res,next) => {
     try {
       const result=await pool.query(
