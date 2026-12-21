@@ -915,3 +915,53 @@ test("Chat with Friends reconnects SSE and catches up messages when live streami
   assert.ok(html.includes("Authenticated Server-Sent Events (SSE)"));
   assert.ok(!html.includes("Message updates currently use polling"));
 });
+
+
+test("every static Chat with Friends button is connected to a real action handler", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  const script = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]
+    .map((match) => match[1]).join("\\n");
+  const buttons = [...html.matchAll(/<button\\b([^>]*)>([\\s\\S]*?)<\\/button>/gi)];
+
+  assert.ok(buttons.length > 0, "Chat with Friends should expose its button controls.");
+
+  for (const match of buttons) {
+    const attrs = match[1];
+    const label = match[2].replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+    const id = (attrs.match(/\\bid=["']([^"']+)["']/) || [])[1];
+    const target = (attrs.match(/\\bdata-dashboard-target=["']([^"']+)["']/) || [])[1];
+    const type = (attrs.match(/\\btype=["']([^"']+)["']/) || [])[1] || "button";
+
+    if (target) {
+      assert.match(script, /document\\.addEventListener\\(["']click["']/,
+        "Navigation button must be handled by delegated dashboard routing: " + label);
+      assert.match(html, new RegExp('data-dashboard=["']' + target + '["']'),
+        "Navigation target must have a matching panel: " + label);
+      continue;
+    }
+
+    if (type === "submit") {
+      const formStart = html.lastIndexOf("<form", match.index);
+      const formEnd = html.indexOf(">", formStart);
+      assert.ok(formStart >= 0 && formEnd > formStart,
+        "Submit button must belong to a form: " + label);
+      const formAttrs = html.slice(formStart, formEnd + 1);
+      const formId = (formAttrs.match(/\\bid=["']([^"']+)["']/) || [])[1];
+      assert.ok(formId, "Submit form must have an id: " + label);
+      const escaped = formId.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
+      const variable = (script.match(new RegExp('(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*document\\.getElementById\\(["\\x27]' + escaped + '["\\x27]\\)')) || [])[1];
+      const direct = new RegExp('document\\.getElementById\\(["\\x27]' + escaped + '["\\x27]\\)\\.addEventListener\\(["\\x27]submit["\\x27]').test(script);
+      const wired = direct || (variable && new RegExp('\\b' + variable + '\\.addEventListener\\(["\\x27]submit["\\x27]').test(script));
+      assert.ok(wired, "Submit button must reach a submit handler: " + label + " (" + formId + ")");
+      continue;
+    }
+
+    assert.ok(id, "Non-submit action button must have an id: " + label);
+    const escaped = id.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
+    const variable = (script.match(new RegExp('(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*document\\.getElementById\\(["\\x27]' + escaped + '["\\x27]\\)')) || [])[1];
+    const direct = new RegExp('document\\.getElementById\\(["\\x27]' + escaped + '["\\x27]\\)\\.addEventListener\\(["\\x27]click["\\x27]').test(script);
+    const wired = direct || (variable && new RegExp('\\b' + variable + '\\.addEventListener\\(["\\x27]click["\\x27]').test(script));
+    assert.ok(wired, "Button must reach a click handler: " + label + " (" + id + ")");
+  }
+});
