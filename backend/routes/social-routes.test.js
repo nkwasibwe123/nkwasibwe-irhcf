@@ -1012,3 +1012,41 @@ test("channel owner cannot be removed by member-removal endpoint",async()=>{
     assert.match(sql,/target\.role<>'owner'/);
   });
 });
+
+
+test("live conversation event stream requires membership and authentication",async()=>{
+  const pool={query:async()=>({rows:[]})};
+  await withServer(appFor(pool),async base=>{
+    const denied=await fetch(base+"/api/social/events?conversationId=70");
+    assert.equal(denied.status,404);
+  });
+  await withServer(appFor(pool,false),async base=>{
+    const denied=await fetch(base+"/api/social/events?conversationId=70");
+    assert.equal(denied.status,401);
+  });
+});
+
+test("live conversation event stream emits newly created messages to members",async()=>{
+  const message={id:"501",conversation_id:"70",sender_id:7,body:"Live hello",created_at:"2026-12-21T00:00:00Z"};
+  const pool={query:async(sql)=>{
+    if(/SELECT user_id FROM social_conversation_members/.test(sql))return {rows:[{user_id:7},{user_id:8}]};
+    if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
+    if(/INSERT INTO social_messages/.test(sql))return {rows:[message]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const controller=new AbortController();
+    const stream=await fetch(base+"/api/social/events?conversationId=70",{signal:controller.signal});
+    assert.equal(stream.status,200);
+    assert.match(stream.headers.get("content-type"),/text\/event-stream/);
+    const reader=stream.body.getReader(),decoder=new TextDecoder();
+    let ready=decoder.decode((await reader.read()).value);
+    assert.match(ready,/event: ready/);
+    const sent=await fetch(base+"/api/social/conversations/70/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"Live hello"})});
+    assert.equal(sent.status,201);
+    const chunk=await reader.read();ready+=decoder.decode(chunk.value||new Uint8Array());
+    assert.match(ready,/event: message\.created/);
+    assert.match(ready,/Live hello/);
+    controller.abort();
+  });
+});
