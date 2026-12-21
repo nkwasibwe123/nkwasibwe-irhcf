@@ -1182,6 +1182,24 @@ test("Opening a conversation refreshes unread badges after marking the latest me
     "The conversation list must refresh after the latest-page request advances the unread cursor.");
 });
 
+test("Incoming call alerts clear after cancellation or expiry and cannot race accept or decline",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  assert.match(html,/let activeCall=null,incomingCall=null,incomingCallPollInFlight=false,incomingCallActionInFlight=false/);
+  const acceptStart=html.indexOf("async function acceptIncomingCall()");
+  const rejectStart=html.indexOf("async function rejectIncomingCall()",acceptStart);
+  const pollStart=html.indexOf("async function pollIncomingCalls()",rejectStart);
+  const pollEnd=html.indexOf("\n  audioCallButton.addEventListener",pollStart);
+  const accept=html.slice(acceptStart,rejectStart),reject=html.slice(rejectStart,pollStart),poll=html.slice(pollStart,pollEnd);
+  assert.match(accept,/incomingCallActionInFlight=true/);
+  assert.match(accept,/finally\{incomingCallActionInFlight=false;\}/);
+  assert.match(reject,/incomingCallActionInFlight=true/);
+  assert.match(reject,/finally\{incomingCallActionInFlight=false;\}/);
+  assert.match(poll,/if\(activeCall\|\|incomingCallPollInFlight\|\|incomingCallActionInFlight\)return/);
+  assert.match(poll,/const stillRinging=calls\.find\(call=>String\(call\.id\)===String\(incomingCall\.id\)\)/);
+  assert.match(poll,/if\(!stillRinging\)\{incomingCall=null;incomingCallPanel\.hidden=true;callStatus\.textContent="Missed call or call ended\."/);
+  assert.match(poll,/finally\{incomingCallPollInFlight=false;\}/);
+});
+
 test("WebRTC signal polling is serialized and scoped to the call that created it",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   assert.match(html,/callSignalPollInFlight=false/);

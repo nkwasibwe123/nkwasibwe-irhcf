@@ -1390,7 +1390,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const callStatus=document.getElementById("callStatus"),incomingCallPanel=document.getElementById("incomingCallPanel"),incomingCallText=document.getElementById("incomingCallText");
   const activeCallPanel=document.getElementById("activeCallPanel"),activeCallLabel=document.getElementById("activeCallLabel");
   const localCallVideo=document.getElementById("localCallVideo"),remoteCallVideo=document.getElementById("remoteCallVideo"),remoteCallAudio=document.getElementById("remoteCallAudio");
-  let activeCall=null,callPeer=null,localCallStream=null,callSignalCursor=0,callPollTimer=null,callSignalPollInFlight=false,pendingRemoteIce=[];
+  let activeCall=null,incomingCall=null,incomingCallPollInFlight=false,incomingCallActionInFlight=false,callPeer=null,localCallStream=null,callSignalCursor=0,callPollTimer=null,callSignalPollInFlight=false,pendingRemoteIce=[];
   async function postCallSignal(signalType,payload,callId=activeCall?.id){
     if(!callId)return;
     await request("/api/social/calls/"+encodeURIComponent(callId)+"/signals",{method:"POST",body:JSON.stringify({signalType,payload})});
@@ -1493,7 +1493,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     }catch(error){const message=error.message;if(activeCall)await finishCall(false);else await stopCallMedia();callStatus.textContent=message;audioCallButton.disabled=false;videoCallButton.disabled=false;}
   }
   async function acceptIncomingCall(){
-    if(!incomingCall||activeCall)return;
+    if(!incomingCall||activeCall||incomingCallActionInFlight)return;
+    incomingCallActionInFlight=true;
     const call=incomingCall;incomingCall=null;incomingCallPanel.hidden=true;
     try{
       const conversations=await request("/api/social/conversations");
@@ -1503,18 +1504,31 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       activeCall={...call,...accepted.call};callSignalCursor=0;pendingRemoteIce=[];
       audioCallButton.disabled=true;videoCallButton.disabled=true;await setupCallPeer(activeCall,false);
     }catch(error){const message=error.message;if(activeCall)await finishCall(false);else await stopCallMedia();callStatus.textContent=message;}
+    finally{incomingCallActionInFlight=false;}
   }
   async function rejectIncomingCall(){
-    if(!incomingCall)return;
+    if(!incomingCall||incomingCallActionInFlight)return;
+    incomingCallActionInFlight=true;
     const call=incomingCall;incomingCall=null;incomingCallPanel.hidden=true;
     try{await request("/api/social/calls/"+encodeURIComponent(call.id)+"/reject",{method:"POST"});callStatus.textContent="Call declined.";}catch(error){callStatus.textContent=error.message;}
+    finally{incomingCallActionInFlight=false;}
   }
   async function pollIncomingCalls(){
-    if(activeCall||incomingCall)return;
+    if(activeCall||incomingCallPollInFlight||incomingCallActionInFlight)return;
+    incomingCallPollInFlight=true;
     try{
       const data=await request("/api/social/calls/incoming");
-      if(data.calls&&data.calls.length){incomingCall=data.calls[0];incomingCallText.textContent=(incomingCall.caller_name||"Someone")+" is calling ("+incomingCall.call_type+").";incomingCallPanel.hidden=false;}
+      if(activeCall||incomingCallActionInFlight)return;
+      const calls=data.calls||[];
+      if(incomingCall){
+        const stillRinging=calls.find(call=>String(call.id)===String(incomingCall.id));
+        if(!stillRinging){incomingCall=null;incomingCallPanel.hidden=true;callStatus.textContent="Missed call or call ended.";}
+        else incomingCall=stillRinging;
+        return;
+      }
+      if(calls.length){incomingCall=calls[0];incomingCallText.textContent=(incomingCall.caller_name||"Someone")+" is calling ("+incomingCall.call_type+").";incomingCallPanel.hidden=false;}
     }catch(e){}
+    finally{incomingCallPollInFlight=false;}
   }
   audioCallButton.addEventListener("click",()=>startOutgoingCall("audio"));
   videoCallButton.addEventListener("click",()=>startOutgoingCall("video"));
