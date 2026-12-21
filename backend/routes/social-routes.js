@@ -2464,7 +2464,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
          ORDER BY CASE live.status WHEN 'live' THEN 0 ELSE 1 END,live.scheduled_at ASC NULLS LAST,live.created_at DESC LIMIT 100`,
         [userId(req)]
       );
-      return res.json({success:true,sessions:result.rows,transport:{available:false,reason:"Live room scheduling, presence and chat are available; video/audio streaming transport is not configured yet."}});
+      return res.json({success:true,sessions:result.rows,transport:{available:true,mode:"browser-webrtc-p2p",scalable:false,turnRelayConfigured:false,reason:"Direct browser WebRTC is enabled; connectivity may fail behind restrictive NAT/firewalls because no TURN relay or SFU is configured."}});
     }catch(error){return next(error);}
   });
 
@@ -2479,7 +2479,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       if(!permission.rows.length)return fail(res,403,"Only channel owners or moderators can create live sessions.");
       const result=await pool.query("INSERT INTO social_live_sessions(channel_id,host_id,title,description,scheduled_at) SELECT c.id,$2,$3,$4,$5 FROM social_channels c WHERE c.id=$1 AND c.visibility='public' RETURNING id,channel_id,host_id,title,description,status,scheduled_at,created_at",[req.params.channelId,userId(req),title,description,scheduledAt]);
       if(!result.rows.length)return fail(res,404,"Public creator channel not found.");
-      return res.status(201).json({success:true,session:result.rows[0],videoTransportReady:false});
+      return res.status(201).json({success:true,session:result.rows[0],videoTransportReady:true});
     }catch(error){return next(error);}
   });
 
