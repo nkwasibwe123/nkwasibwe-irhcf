@@ -2504,6 +2504,22 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     }catch(error){return next(error);}
   });
 
+  router.post("/live-sessions/:sessionId/presence",async(req,res,next)=>{
+    if(!validId(req.params.sessionId))return fail(res,400,"Invalid live session ID.");
+    try{
+      const result=await pool.query(
+        `INSERT INTO social_live_session_viewers(session_id,user_id)
+         SELECT live.id,$2 FROM social_live_sessions live JOIN social_channels c ON c.id=live.channel_id
+         WHERE live.id=$1 AND live.status='live' AND c.visibility='public'
+         ON CONFLICT(session_id,user_id) DO UPDATE SET last_seen_at=NOW()
+         RETURNING session_id,user_id,last_seen_at`,
+        [req.params.sessionId,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Live session is no longer active.");
+      return res.json({success:true,presence:result.rows[0]});
+    }catch(error){return next(error);}
+  });
+
   router.post("/live-sessions/:sessionId/leave",async(req,res,next)=>{
     if(!validId(req.params.sessionId))return fail(res,400,"Invalid live session ID.");
     try{
