@@ -2472,6 +2472,30 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     } catch(error){return next(error);}
   });
 
+  router.get("/my-applications", async (req,res,next) => {
+    try {
+      const result=await pool.query(
+        "SELECT a.id,a.job_id,a.cover_note,a.status,a.created_at,a.updated_at,j.title AS job_title,j.location,j.employment_type,c.name AS company_name FROM social_job_applications a JOIN social_jobs j ON j.id=a.job_id JOIN social_companies c ON c.id=j.company_id WHERE a.applicant_id=$1 ORDER BY a.updated_at DESC,a.id DESC LIMIT 200",
+        [userId(req)]
+      );
+      return res.json({success:true,applications:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.patch("/jobs/:jobId/applications/:applicationId/status", async (req,res,next) => {
+    if(!validId(req.params.jobId)||!validId(req.params.applicationId))return fail(res,400,"Invalid job or application ID.");
+    const status=String(req.body?.status||"");
+    if(!["reviewing","shortlisted","rejected","accepted"].includes(status))return fail(res,400,"Unsupported application status.");
+    try {
+      const result=await pool.query(
+        "UPDATE social_job_applications a SET status=$3,updated_at=NOW() FROM social_jobs j WHERE a.job_id=j.id AND a.job_id=$1 AND a.id=$2 AND j.created_by=$4 RETURNING a.id,a.job_id,a.applicant_id,a.status,a.updated_at",
+        [req.params.jobId,req.params.applicationId,status,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Application not found or you do not own this job.");
+      return res.json({success:true,application:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
   router.get("/short-videos/watch-history", async (req,res,next) => {
     const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||30));
     try {

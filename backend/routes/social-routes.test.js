@@ -1801,6 +1801,27 @@ test("job discovery returns only open jobs with parameterized search",async()=>{
   });
 });
 
+test("applicants can only see their own application tracking records",async()=>{
+  let sql="",params=[];
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"12",job_id:"8",status:"reviewing"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/my-applications");
+    assert.equal(r.status,200);assert.match(sql,/a\.applicant_id=\$1/);assert.deepEqual(params,[7]);
+    const body=await r.json();assert.equal(body.applications[0].status,"reviewing");
+  });
+});
+
+test("employers can update only valid statuses for applications on their own jobs",async()=>{
+  let sql="",params=[];
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"12",job_id:"8",status:"shortlisted"}]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/jobs/8/applications/12/status",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({status:"shortlisted"})});
+    assert.equal(r.status,200);assert.match(sql,/j\.created_by=\$4/);assert.deepEqual(params,["8","12","shortlisted",7]);
+    r=await fetch(base+"/api/social/jobs/8/applications/12/status",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({status:"hired"})});
+    assert.equal(r.status,400);
+  });
+});
+
 test("only company owners can publish jobs and job applications are unique per user",async()=>{
   let sql="",params=[];
   const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"8",company_id:"3",title:"Engineer"}]};}};
