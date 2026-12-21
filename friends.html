@@ -231,7 +231,19 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     <button id="renameGroup" type="button" class="feed-action">Rename group</button>
     <button id="showGroupMembers" type="button" class="feed-action">Refresh members</button>
     <button id="addGroupMembers" type="button" class="feed-action">Add selected people</button>
+    <button id="createGroupInvite" type="button" class="feed-action">Create invite link</button>
+    <button id="refreshGroupInvites" type="button" class="feed-action">Active invites</button>
     <button id="leaveGroup" type="button" class="feed-action">Leave group</button>
+  </div>
+  <div id="groupInviteTools" class="feed-panel" hidden>
+    <strong>Group invite links</strong>
+    <p class="feed-subtitle">Create a time-limited link or revoke an existing one. Share links only with people you trust.</p>
+    <div id="groupInviteList" class="conversation-list"></div>
+    <div class="message-extra-tools">
+      <input id="groupInviteToken" type="text" autocomplete="off" placeholder="Paste an invite token or link" aria-label="Group invite token">
+      <button id="joinGroupInvite" type="button" class="feed-action">Join group</button>
+    </div>
+    <p id="groupInviteStatus" class="feed-subtitle" aria-live="polite"></p>
   </div>
   <div id="groupMemberList" class="conversation-list"><p class="feed-empty">Open a group to manage members.</p></div>
 </div>
@@ -736,6 +748,63 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       if(!(data.members||[]).length)groupMemberList.append(node("p","feed-empty","No members found."));
     }catch(e){groupMemberList.replaceChildren(node("p","feed-empty",e.message));}
   }
+  const groupInviteTools=document.getElementById("groupInviteTools");
+  const groupInviteList=document.getElementById("groupInviteList");
+  const groupInviteStatus=document.getElementById("groupInviteStatus");
+  function inviteStatus(message){groupInviteStatus.textContent=message;}
+  async function loadGroupInvites(){
+    if(!activeConversation||!activeConversationIsGroup)return;
+    groupInviteTools.hidden=false;groupInviteList.replaceChildren(node("p","feed-empty","Loading active invites…"));
+    try{
+      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/invites");
+      groupInviteList.replaceChildren();
+      (data.invites||[]).forEach(invite=>{
+        const row=node("div","conversation-option");
+        const expiry=invite.expires_at?new Date(invite.expires_at).toLocaleString():"Unknown";
+        row.append(node("strong","", "Invite · "+Number(invite.use_count||0)+"/"+Number(invite.max_uses||0)+" uses"),node("small","message-meta"," · Expires "+expiry));
+        const revoke=node("button","feed-action","Revoke");revoke.type="button";
+        revoke.addEventListener("click",async()=>{if(!window.confirm("Revoke this group invite?"))return;revoke.disabled=true;try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/invites/"+encodeURIComponent(invite.id),{method:"DELETE"});await loadGroupInvites();}catch(e){inviteStatus(e.message);}finally{revoke.disabled=false;}});
+        row.append(revoke);groupInviteList.append(row);
+      });
+      if(!(data.invites||[]).length)groupInviteList.append(node("p","feed-empty","No active invite links."));
+    }catch(e){groupInviteList.replaceChildren(node("p","feed-empty",e.message));}
+  }
+  document.getElementById("createGroupInvite").addEventListener("click",async()=>{
+    if(!activeConversation||!activeConversationIsGroup||!["owner","admin"].includes(activeConversationRole))return;
+    const ttlRaw=window.prompt("Invite expiry in hours (1–720)", "72");if(ttlRaw===null)return;
+    const usesRaw=window.prompt("Maximum number of uses (1–50)", "10");if(usesRaw===null)return;
+    const ttlHours=Number(ttlRaw),maxUses=Number(usesRaw);
+    if(!Number.isInteger(ttlHours)||ttlHours<1||ttlHours>720||!Number.isInteger(maxUses)||maxUses<1||maxUses>50){inviteStatus("Expiry must be 1–720 hours and uses must be 1–50.");groupInviteTools.hidden=false;return;}
+    const button=document.getElementById("createGroupInvite");button.disabled=true;
+    try{
+      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/invites",{method:"POST",body:JSON.stringify({ttlHours,maxUses})});
+      const raw=data.token||data.invite?.token;
+      if(!raw)throw new Error("The server did not return the one-time invite token.");
+      document.getElementById("groupInviteToken").value=raw;
+      groupInviteTools.hidden=false;
+      inviteStatus("Invite created. Copy the token now and share it privately; it will not be shown again.");
+      try{await navigator.clipboard.writeText(raw);inviteStatus("Invite created and token copied. Share it privately; it will not be shown again.");}catch(_){}
+      await loadGroupInvites();
+    }catch(e){groupInviteTools.hidden=false;inviteStatus(e.message);}
+    finally{button.disabled=false;}
+  });
+  document.getElementById("refreshGroupInvites").addEventListener("click",loadGroupInvites);
+  document.getElementById("joinGroupInvite").addEventListener("click",async()=>{
+    const field=document.getElementById("groupInviteToken");
+    let tokenValue=field.value.trim();
+    if(!tokenValue){inviteStatus("Paste a group invite token or link first.");return;}
+    try{if(/^https?:\\/\\//i.test(tokenValue)){const url=new URL(tokenValue);tokenValue=url.searchParams.get("groupInvite")||url.pathname.split("/").filter(Boolean).pop()||"";}}
+    catch(_){}
+    if(!tokenValue){inviteStatus("That invite link does not contain a token.");return;}
+    const button=document.getElementById("joinGroupInvite");button.disabled=true;
+    try{
+      const data=await request("/api/social/group-invites/"+encodeURIComponent(tokenValue)+"/join",{method:"POST"});
+      field.value="";inviteStatus("You joined the group successfully.");
+      await loadConversations();
+      inviteStatus("You joined group #"+String(data.conversationId||"")+" successfully. Select it from your conversation list.");
+    }catch(e){inviteStatus(e.message);}
+    finally{button.disabled=false;}
+  });
   document.getElementById("showGroupMembers").addEventListener("click",loadGroupMembers);
   document.getElementById("renameGroup").addEventListener("click",async()=>{
     if(!activeConversation||!["owner","admin"].includes(activeConversationRole))return;
