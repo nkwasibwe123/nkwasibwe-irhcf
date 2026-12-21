@@ -173,7 +173,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   const userId = req => Number(req.user?.id);
   const validId = value => /^\d+$/.test(String(value || "")) && Number(value) > 0;
   const fail = (res, status, error) => res.status(status).json({ success: false, error });
-  const allowedMediaTypes = new Set(["image/jpeg","image/png","image/gif","image/webp","video/mp4","video/webm","audio/mpeg","audio/wav","audio/ogg","application/pdf"]);
+  const allowedMediaTypes = new Set(["image/jpeg","image/png","image/gif","image/webp","video/mp4","video/webm","audio/mpeg","audio/wav","audio/ogg","audio/webm","application/pdf"]);
   function matchesMediaSignature(type, bytes) {
     if(type==="image/jpeg") return bytes.length>=3 && bytes[0]===255 && bytes[1]===216 && bytes[2]===255;
     if(type==="image/png") return bytes.length>=8 && bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
@@ -181,6 +181,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     if(type==="image/webp") return bytes.length>=12 && bytes.subarray(0,4).toString("ascii")==="RIFF" && bytes.subarray(8,12).toString("ascii")==="WEBP";
     if(type==="video/mp4") return bytes.length>=12 && bytes.subarray(4,8).toString("ascii")==="ftyp";
     if(type==="video/webm") return bytes.length>=4 && bytes.subarray(0,4).equals(Buffer.from([26,69,223,163]));
+    if(type==="audio/webm") return bytes.length>=4 && bytes.subarray(0,4).equals(Buffer.from([26,69,223,163]));
     if(type==="audio/mpeg") return bytes.length>=3 && (bytes.subarray(0,3).toString("ascii")==="ID3" || (bytes[0]===255 && (bytes[1]&224)===224));
     if(type==="audio/wav") return bytes.length>=12 && bytes.subarray(0,4).toString("ascii")==="RIFF" && bytes.subarray(8,12).toString("ascii")==="WAVE";
     if(type==="audio/ogg") return bytes.length>=4 && bytes.subarray(0,4).toString("ascii")==="OggS";
