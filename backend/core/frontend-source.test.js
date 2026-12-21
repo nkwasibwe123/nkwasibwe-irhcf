@@ -1134,3 +1134,16 @@ test("Channels support owner post editing and moderator pin controls",()=>{
   assert.match(routes,/router\.patch\("\/channels\/:channelId\/posts\/:postId"/);
   assert.match(routes,/router\.put\("\/channels\/:channelId\/posts\/:postId\/pin"/);
 });
+
+
+test("Channel invitations support privacy-respecting people search and members can leave",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  const routes=fs.readFileSync(path.join(__dirname,"..","routes","social-routes.js"),"utf8");
+  assert.match(html,/id="channelInviteSearch"/);
+  assert.match(html,/\/api\/social\/people\?q=/);
+  assert.match(html,/id="leaveChannelButton"/);
+  assert.match(html,/You left the channel/);
+  assert.match(html,/\/members\/"\+encodeURIComponent\(currentUserId\)/);
+  assert.match(routes,/router\.delete\("\/channels\/:channelId\/members\/:memberId"/);
+  assert.match(routes,/target\.user_id=\$2/);
+});
