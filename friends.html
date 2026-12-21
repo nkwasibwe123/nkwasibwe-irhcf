@@ -88,6 +88,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 /* Focused app shell: navigation stays at the top and each selected service owns the screen. */
 .top{position:sticky;top:0;z-index:140}
 .friends-dashboard-nav{position:sticky;top:68px;z-index:135;margin:0 0 16px;border-radius:0 0 14px 14px}
+.friends-dashboard-nav button[hidden]{display:none!important}
 .dashboard-back-button{background:var(--soft)!important;color:var(--accent)!important;border-color:#cbd8ff!important;font-weight:800!important}
 .dashboard-launchpad{margin:8px 0 18px;padding:clamp(14px,2.5vw,22px)}
 .dashboard-launch-grid button{min-height:104px;align-content:center}
@@ -116,7 +117,7 @@ body.dashboard-focused .wrap{padding-top:14px}
 <main class="wrap">
 <nav class="friends-dashboard-nav" id="friendsDashboardNav" aria-label="Main navigation">
   <button type="button" id="dashboardBackButton" class="dashboard-back-button" data-dashboard-target="overview" hidden>← Back</button>
-  <button type="button" data-dashboard-target="feed" aria-current="page"><span class="dash-icon">⌂</span><span class="dash-label">Home</span></button>
+  <button type="button" data-dashboard-target="overview" aria-current="page"><span class="dash-icon">⌂</span><span class="dash-label">Home</span></button>
   <button type="button" data-dashboard-target="friends"><span class="dash-icon">👥</span><span class="dash-label">Friends</span></button>
   <button type="button" data-dashboard-target="discover"><span class="dash-icon">▶</span><span class="dash-label">Watch</span></button>
   <button type="button" data-dashboard-target="messages"><span class="dash-icon">💬</span><span class="dash-label">Messages</span></button>
