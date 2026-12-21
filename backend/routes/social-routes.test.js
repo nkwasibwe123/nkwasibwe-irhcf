@@ -1308,3 +1308,51 @@ test("block list is private to the authenticated account and unblock is scoped",
     assert.deepEqual(params,[7,"9"]);
   });
 });
+
+
+test("community event creation validates dates and persists bounded event fields",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});return {rows:[{id:"41",creator_id:7,title:"Community meetup"}]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/community-events",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:"Meetup",startsAt:"2026-12-22T10:00:00Z",endsAt:"2026-12-22T09:00:00Z"})});
+    assert.equal(r.status,400);
+    assert.equal(calls.length,0);
+    r=await fetch(base+"/api/social/community-events",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:" Community meetup ",description:"Talk and connect",location:"Kigali",startsAt:"2026-12-22T10:00:00Z",endsAt:"2026-12-22T12:00:00Z",visibility:"friends"})});
+    assert.equal(r.status,201);
+    assert.equal((await r.json()).event.id,"41");
+    assert.match(calls[0].sql,/INSERT INTO social_events/);
+    assert.deepEqual(calls[0].params.slice(0,4),[7,"Community meetup","Talk and connect","Kigali"]);
+  });
+});
+
+test("community event listing applies audience, block and RSVP summary filters",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/community-events?limit=100");
+    assert.equal(r.status,200);
+    assert.match(sql,/social_event_rsvps/);
+    assert.match(sql,/social_blocks/);
+    assert.match(sql,/social_follows/);
+    assert.equal(params[0],7);
+    assert.equal(params[2],50);
+  });
+});
+
+test("event RSVP only accepts supported responses and verifies event visibility",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/SELECT e\.id FROM social_events/.test(sql))return {rows:[{id:"41"}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/community-events/41/rsvp",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({response:"maybe"})});
+    assert.equal(r.status,400);
+    assert.equal(calls.length,0);
+    r=await fetch(base+"/api/social/community-events/41/rsvp",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({response:"going"})});
+    assert.equal(r.status,200);
+    assert.match(calls[0].sql,/social_blocks/);
+    assert.match(calls[1].sql,/ON CONFLICT\(event_id,user_id\)/);
+  });
+});
