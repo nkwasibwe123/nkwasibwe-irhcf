@@ -1945,3 +1945,59 @@ test("call ICE configuration falls back to STUN when TURN credentials are absent
     if(previousSecret!==undefined)process.env.IRHCF_TURN_SHARED_SECRET=previousSecret;
   }
 });
+
+
+test("story views record only eligible non-owner viewers and remain unique per viewer",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{
+    statements.push({sql,params});
+    if(/SELECT s\.id,s\.author_id FROM social_stories/.test(sql))return {rows:[{id:"41",author_id:8}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/stories/41/view",{method:"POST"});
+    assert.equal(r.status,200);
+    assert.equal((await r.json()).viewed,true);
+    assert.match(statements[0].sql,/expires_at>NOW\(\)/);
+    assert.match(statements[0].sql,/social_follows/);
+    assert.match(statements[0].sql,/social_blocks/);
+    assert.match(statements[1].sql,/ON CONFLICT\(story_id,viewer_id\) DO UPDATE/);
+    assert.deepEqual(statements[1].params,["41",7]);
+  });
+});
+
+test("story owners cannot inflate their own story view count",async()=>{
+  let insertCalled=false;
+  const pool={query:async(sql)=>{if(/SELECT s\.id,s\.author_id FROM social_stories/.test(sql))return {rows:[{id:"41",author_id:7}]};if(/INSERT INTO social_story_views/.test(sql))insertCalled=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/stories/41/view",{method:"POST"});
+    assert.equal(r.status,200);
+    assert.equal((await r.json()).ownStory,true);
+    assert.equal(insertCalled,false);
+  });
+});
+
+test("only the story owner can retrieve story viewers",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{
+    statements.push({sql,params});
+    if(/SELECT id FROM social_stories/.test(sql))return {rows:[{id:"41"}]};
+    return {rows:[{viewer_id:9,viewer_name:"Viewer",viewed_at:"2026-12-21T10:00:00Z"}]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/stories/41/views");
+    assert.equal(r.status,200);
+    assert.equal((await r.json()).viewers.length,1);
+    assert.match(statements[0].sql,/author_id=\$2/);
+    assert.match(statements[1].sql,/social_story_views/);
+    assert.deepEqual(statements[0].params,["41",7]);
+  });
+});
+
+test("non-owners cannot retrieve private story viewer lists",async()=>{
+  const pool={query:async()=>({rows:[]})};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/stories/41/views");
+    assert.equal(r.status,404);
+  });
+});

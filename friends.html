@@ -966,6 +966,32 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
           reactions.append(react);
         }
         card.append(reactions);
+        if(story.is_mine===true){
+          const views=node("div","post-actions");
+          const viewCount=node("span","message-meta","Views · "+Number(story.view_count||0));
+          const viewersButton=node("button","feed-action","See viewers");
+          viewersButton.type="button";
+          viewersButton.addEventListener("click",async()=>{
+            viewersButton.disabled=true;
+            try{
+              const data=await request("/api/social/stories/"+encodeURIComponent(story.id)+"/views");
+              viewsList.replaceChildren();
+              const viewers=data.viewers||[];
+              if(!viewers.length)viewsList.append(node("small","message-meta","No views yet."));
+              viewers.forEach(viewer=>viewsList.append(node("small","message-meta",(viewer.viewer_name||"IRHCF member")+" · "+new Date(viewer.viewed_at).toLocaleString())));
+              viewsList.hidden=false;
+            }catch(error){storyStatus.textContent=error.message;}
+            finally{viewersButton.disabled=false;}
+          });
+          const viewsList=node("div","story-viewers-list");viewsList.hidden=true;
+          views.append(viewCount,viewersButton,viewsList);card.append(views);
+        }else if(!story.viewed_by_me){
+          const markViewed=()=>request("/api/social/stories/"+encodeURIComponent(story.id)+"/view",{method:"POST"}).then(()=>{story.viewed_by_me=true;}).catch(()=>{});
+          if("IntersectionObserver" in window){
+            const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting&&entry.intersectionRatio>=0.5)){observer.disconnect();markViewed();}},{threshold:0.5});
+            observer.observe(card);
+          }else{markViewed();}
+        }
         if(story.is_mine===true){const remove=node("button","feed-action","Delete story");remove.type="button";remove.addEventListener("click",async()=>{remove.disabled=true;try{await request("/api/social/stories/"+encodeURIComponent(story.id),{method:"DELETE"});await loadStories();}catch(e){storyStatus.textContent=e.message;}finally{remove.disabled=false;}});card.append(remove);}
         storiesList.append(card);
       });
