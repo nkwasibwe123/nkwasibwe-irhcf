@@ -405,11 +405,14 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     const body=String(req.body?.body||"").trim().slice(0,1000);
     const rawIds=Array.isArray(req.body?.mediaIds)?req.body.mediaIds:[];
     const mediaIds=rawIds.map(Number);
-    const visibility=String(req.body?.visibility||"friends");
+    const requestedVisibility=req.body?.visibility;
     if(!["public","friends","private"].includes(visibility)) return fail(res,400,"Unsupported story audience.");
     if(mediaIds.length>4||mediaIds.some(id=>!Number.isSafeInteger(id)||id<=0)||new Set(mediaIds).size!==mediaIds.length) return fail(res,400,"Choose up to four distinct valid uploaded media items.");
     if(!body&&!mediaIds.length) return fail(res,400,"A story needs text or media.");
     try {
+      const privacy=await pool.query("SELECT story_default_audience FROM social_privacy_settings WHERE user_id=$1",[userId(req)]);
+      const visibility=String(requestedVisibility||privacy.rows[0]?.story_default_audience||"friends");
+      if(!["public","friends","private"].includes(visibility))return fail(res,400,"Unsupported story audience.");
       let media=[];
       if(mediaIds.length){
         const assets=await pool.query(
@@ -943,8 +946,8 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
          ) recent ORDER BY recent.id ASC`,
         [req.params.conversationId,beforeId,limit,userId(req)]
       );
-      const read=await pool.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2 RETURNING last_read_at",[req.params.conversationId,userId(req)]);
-      publishConversationEvent(req.params.conversationId,"conversation.read",{userId:userId(req),lastReadAt:read.rows[0]?.last_read_at||null});
+      const read=await pool.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2 AND COALESCE((SELECT read_receipts_enabled FROM social_privacy_settings WHERE user_id=$2),TRUE)=TRUE RETURNING last_read_at",[req.params.conversationId,userId(req)]);
+      if(read.rows.length)publishConversationEvent(req.params.conversationId,"conversation.read",{userId:userId(req),lastReadAt:read.rows[0].last_read_at});
       return res.json({success:true,messages:result.rows});
     } catch(error){return next(error);}
   });
@@ -961,6 +964,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
              AND m.last_read_at IS NOT NULL AND msg.created_at<=m.last_read_at) AS last_read_message_id
          FROM social_conversation_members m
          WHERE m.conversation_id=$1 AND m.user_id<>$2
+           AND COALESCE((SELECT read_receipts_enabled FROM social_privacy_settings ps WHERE ps.user_id=m.user_id),TRUE)=TRUE
          ORDER BY m.user_id`,
         [req.params.conversationId,userId(req)]
       );
