@@ -175,3 +175,45 @@ test("media content is not returned to users without ownership or a visible post
   const pool={query:async()=>({rows:[]})};
   await withServer(appFor(pool),async base=>{const r=await fetch(base+"/api/social/media/17/content");assert.equal(r.status,404);});
 });
+
+
+test("message editing is restricted to the authenticated sender",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{
+    statements.push({sql,params});
+    if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
+    if(/UPDATE social_messages SET body/.test(sql))return {rows:[{id:"4",body:"edited"}]};
+    throw new Error("Unexpected query");
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages/4",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({body:"edited"})});
+    assert.equal(r.status,200);
+    assert.match(statements[1].sql,/sender_id=\$4/);
+    assert.deepEqual(statements[1].params,["4","12","edited",7]);
+  });
+});
+
+test("message reaction requires conversation membership and supports removal",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{
+    statements.push({sql,params});
+    if(/SELECT 1 FROM social_conversation_members mine/.test(sql))return {rows:[{ok:1}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/conversations/12/messages/4/reaction",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({reaction:"love"})});
+    assert.equal(r.status,200);
+    r=await fetch(base+"/api/social/conversations/12/messages/4/reaction",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({reaction:"none"})});
+    assert.equal(r.status,200);
+    assert.ok(statements.some(x=>/INSERT INTO social_message_reactions/.test(x.sql)));
+    assert.ok(statements.some(x=>/DELETE FROM social_message_reactions/.test(x.sql)));
+  });
+});
+
+test("message replies reject invalid targets before database access",async()=>{
+  let called=false;const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"reply",replyToMessageId:"bad"})});
+    assert.equal(r.status,400);assert.equal(called,false);
+  });
+});
