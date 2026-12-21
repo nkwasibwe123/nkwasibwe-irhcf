@@ -2206,3 +2206,15 @@ test("live session list explicitly reports that video transport is not configure
     assert.match(data.transport.reason,/video\/audio streaming transport is not configured/);
   });
 });
+
+test("live room presence heartbeat refreshes only active public session viewers",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{session_id:"81",user_id:7}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/presence",{method:"POST"});
+    assert.equal(response.status,200);
+    assert.match(sql,/live\.status='live'/);
+    assert.match(sql,/ON CONFLICT\(session_id,user_id\) DO UPDATE SET last_seen_at=NOW\(\)/);
+    assert.deepEqual(params,["81",7]);
+  });
+});
