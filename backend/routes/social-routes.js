@@ -1242,8 +1242,8 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   router.get("/channels", async (req,res,next) => {
     try {
       const result=await pool.query(
-        "SELECT c.id,c.owner_id,c.name,c.description,c.visibility,c.created_at,c.updated_at,mine.role AS my_role,(SELECT COUNT(*) FROM social_channel_members m WHERE m.channel_id=c.id)::int AS member_count FROM social_channels c LEFT JOIN social_channel_members mine ON mine.channel_id=c.id AND mine.user_id=$1 WHERE c.visibility='public' OR mine.user_id=$1 ORDER BY (mine.user_id IS NOT NULL) DESC,c.created_at DESC LIMIT 100",
-        [userId(req)]
+        "SELECT c.id,c.owner_id,c.name,c.description,c.visibility,c.created_at,c.updated_at,mine.role AS my_role,(SELECT COUNT(*) FROM social_channel_members m WHERE m.channel_id=c.id)::int AS member_count FROM social_channels c LEFT JOIN social_channel_members mine ON mine.channel_id=c.id AND mine.user_id=$1 WHERE (c.visibility='public' OR mine.user_id=$1) AND ($2='' OR c.name ILIKE '%'||$2||'%' OR c.description ILIKE '%'||$2||'%') ORDER BY (mine.user_id IS NOT NULL) DESC,c.created_at DESC LIMIT 100",
+        [userId(req),String(req.query.q||"").trim().slice(0,80)]
       );
       return res.json({success:true,channels:result.rows});
     } catch(error){return next(error);}
