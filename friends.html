@@ -483,6 +483,127 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     if(!activeConversation)return;
     try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/typing",{method:"PUT",body:JSON.stringify({isTyping})});}catch(e){}
   }
+  const audioCallButton=document.getElementById("audioCallButton"),videoCallButton=document.getElementById("videoCallButton");
+  const callStatus=document.getElementById("callStatus"),incomingCallPanel=document.getElementById("incomingCallPanel"),incomingCallText=document.getElementById("incomingCallText");
+  const activeCallPanel=document.getElementById("activeCallPanel"),activeCallLabel=document.getElementById("activeCallLabel");
+  const localCallVideo=document.getElementById("localCallVideo"),remoteCallVideo=document.getElementById("remoteCallVideo"),remoteCallAudio=document.getElementById("remoteCallAudio");
+  let activeCall=null,callPeer=null,localCallStream=null,callSignalCursor=0,callPollTimer=null,pendingRemoteIce=[];
+  async function postCallSignal(signalType,payload){
+    if(!activeCall)return;
+    await request("/api/social/calls/"+encodeURIComponent(activeCall.id)+"/signals",{method:"POST",body:JSON.stringify({signalType,payload})});
+  }
+  async function stopCallMedia(){
+    if(callPollTimer){clearInterval(callPollTimer);callPollTimer=null;}
+    if(callPeer){callPeer.onicecandidate=null;callPeer.ontrack=null;callPeer.close();callPeer=null;}
+    localCallStream?.getTracks().forEach(track=>track.stop());localCallStream=null;
+    localCallVideo.srcObject=null;remoteCallVideo.srcObject=null;remoteCallAudio.srcObject=null;
+    localCallVideo.hidden=true;remoteCallVideo.hidden=true;pendingRemoteIce=[];
+  }
+  async function finishCall(remoteEnded=false){
+    const old=activeCall;activeCall=null;
+    await stopCallMedia();activeCallPanel.hidden=true;
+    if(!remoteEnded&&old){try{await request("/api/social/calls/"+encodeURIComponent(old.id)+"/end",{method:"POST"});}catch(e){}}
+    callStatus.textContent=remoteEnded?"Call ended.":"";
+    audioCallButton.disabled=!activeConversation||activeConversationIsGroup;
+    videoCallButton.disabled=!activeConversation||activeConversationIsGroup;
+  }
+  async function setupCallPeer(call,isCaller){
+    if(!navigator.mediaDevices?.getUserMedia||typeof RTCPeerConnection==="undefined")throw new Error("This browser does not support WebRTC calls.");
+    const video=call.call_type==="video";
+    localCallStream=await navigator.mediaDevices.getUserMedia({audio:true,video});
+    localCallVideo.srcObject=localCallStream;localCallVideo.hidden=!video;
+    remoteCallVideo.hidden=!video;remoteCallAudio.hidden=video;
+    callPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+    localCallStream.getTracks().forEach(track=>callPeer.addTrack(track,localCallStream));
+    callPeer.ontrack=event=>{
+      const stream=event.streams&&event.streams[0];
+      if(stream){remoteCallVideo.srcObject=stream;remoteCallAudio.srcObject=stream;}
+      callStatus.textContent="Connected. Peer-to-peer media is active.";
+    };
+    callPeer.onicecandidate=event=>{
+      if(event.candidate)postCallSignal("ice",event.candidate.toJSON()).catch(error=>{callStatus.textContent=error.message;});
+    };
+    callPeer.onconnectionstatechange=()=>{
+      if(!callPeer)return;
+      if(callPeer.connectionState==="connected")callStatus.textContent="Connected.";
+      if(callPeer.connectionState==="failed")callStatus.textContent="Connection failed. Your network may require a TURN relay.";
+      if(callPeer.connectionState==="disconnected")callStatus.textContent="Connection interrupted…";
+    };
+    if(isCaller){
+      const offer=await callPeer.createOffer();await callPeer.setLocalDescription(offer);
+      await postCallSignal("offer",callPeer.localDescription.toJSON());
+      callStatus.textContent="Calling… waiting for the other person.";
+    }else{
+      callStatus.textContent="Joining call…";
+    }
+    activeCallPanel.hidden=false;
+    activeCallLabel.textContent=(video?"Video":"Audio")+" call";
+    callPollTimer=window.setInterval(pollCallSignals,1000);
+  }
+  async function pollCallSignals(){
+    if(!activeCall||!callPeer)return;
+    try{
+      const data=await request("/api/social/calls/"+encodeURIComponent(activeCall.id)+"/signals?afterId="+callSignalCursor);
+      if(["ended","rejected","expired"].includes(data.callStatus)){await finishCall(true);return;}
+      for(const signal of data.signals||[]){
+        callSignalCursor=Math.max(callSignalCursor,Number(signal.id));
+        if(signal.signal_type==="offer"&&Number(signal.sender_id)!==currentUserId){
+          await callPeer.setRemoteDescription(new RTCSessionDescription(signal.payload));
+          for(const candidate of pendingRemoteIce.splice(0))await callPeer.addIceCandidate(new RTCIceCandidate(candidate));
+          const answer=await callPeer.createAnswer();await callPeer.setLocalDescription(answer);
+          await postCallSignal("answer",callPeer.localDescription.toJSON());
+        }else if(signal.signal_type==="answer"&&Number(signal.sender_id)!==currentUserId){
+          if(!callPeer.remoteDescription){await callPeer.setRemoteDescription(new RTCSessionDescription(signal.payload));for(const candidate of pendingRemoteIce.splice(0))await callPeer.addIceCandidate(new RTCIceCandidate(candidate));}
+        }else if(signal.signal_type==="ice"&&Number(signal.sender_id)!==currentUserId){
+          if(callPeer.remoteDescription)await callPeer.addIceCandidate(new RTCIceCandidate(signal.payload));
+          else pendingRemoteIce.push(signal.payload);
+        }
+      }
+      if(data.callStatus==="ringing"&&activeCall.expires_at&&Date.now()>new Date(activeCall.expires_at).getTime()){await finishCall(true);}
+    }catch(error){callStatus.textContent=error.message;}
+  }
+  async function startOutgoingCall(callType){
+    if(!activeConversation||activeConversationIsGroup||activeCall)return;
+    audioCallButton.disabled=true;videoCallButton.disabled=true;callStatus.textContent="Starting call…";
+    try{
+      const members=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/members");
+      const other=(members.members||[]).find(member=>Number(member.user_id)!==currentUserId);
+      if(!other)throw new Error("The other conversation member could not be found.");
+      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/calls",{method:"POST",body:JSON.stringify({targetUserId:Number(other.user_id),callType})});
+      activeCall=data.call;callSignalCursor=0;pendingRemoteIce=[];await setupCallPeer(activeCall,true);
+    }catch(error){callStatus.textContent=error.message;activeCall=null;await stopCallMedia();audioCallButton.disabled=false;videoCallButton.disabled=false;}
+  }
+  async function acceptIncomingCall(){
+    if(!incomingCall||activeCall)return;
+    const call=incomingCall;incomingCall=null;incomingCallPanel.hidden=true;
+    try{
+      const conversations=await request("/api/social/conversations");
+      const conversation=(conversations.conversations||[]).find(item=>String(item.id)===String(call.conversation_id));
+      if(conversation)await openConversation(conversation);
+      const accepted=await request("/api/social/calls/"+encodeURIComponent(call.id)+"/accept",{method:"POST"});
+      activeCall={...call,...accepted.call};callSignalCursor=0;pendingRemoteIce=[];
+      audioCallButton.disabled=true;videoCallButton.disabled=true;await setupCallPeer(activeCall,false);
+    }catch(error){callStatus.textContent=error.message;activeCall=null;await stopCallMedia();}
+  }
+  async function rejectIncomingCall(){
+    if(!incomingCall)return;
+    const call=incomingCall;incomingCall=null;incomingCallPanel.hidden=true;
+    try{await request("/api/social/calls/"+encodeURIComponent(call.id)+"/reject",{method:"POST"});callStatus.textContent="Call declined.";}catch(error){callStatus.textContent=error.message;}
+  }
+  async function pollIncomingCalls(){
+    if(activeCall||incomingCall)return;
+    try{
+      const data=await request("/api/social/calls/incoming");
+      if(data.calls&&data.calls.length){incomingCall=data.calls[0];incomingCallText.textContent=(incomingCall.caller_name||"Someone")+" is calling ("+incomingCall.call_type+").";incomingCallPanel.hidden=false;}
+    }catch(e){}
+  }
+  audioCallButton.addEventListener("click",()=>startOutgoingCall("audio"));
+  videoCallButton.addEventListener("click",()=>startOutgoingCall("video"));
+  document.getElementById("acceptIncomingCall").addEventListener("click",acceptIncomingCall);
+  document.getElementById("rejectIncomingCall").addEventListener("click",rejectIncomingCall);
+  document.getElementById("endActiveCall").addEventListener("click",()=>finishCall(false));
+  window.setInterval(pollIncomingCalls,4000);
+  pollIncomingCalls();
   async function loadConversations(){
     try{
       const profile=await request("/api/social/profile");currentUserId=Number(profile.profile.id);
@@ -498,7 +619,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   }
   async function openConversation(c){
     activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);
-    activeConversationIsGroup=Boolean(c.is_group);activeConversationRole=c.my_role||"member";
+    activeConversationIsGroup=Boolean(c.is_group);activeConversationRole=c.my_role||"member";audioCallButton.disabled=Boolean(c.is_group);videoCallButton.disabled=Boolean(c.is_group);callStatus.textContent=c.is_group?"One-to-one calls are available in direct conversations.":"";
     groupPanel.hidden=!activeConversationIsGroup;groupRoleLabel.textContent=activeConversationIsGroup?"Your role: "+activeConversationRole:"";document.getElementById("renameGroup").hidden=!["owner","admin"].includes(activeConversationRole);document.getElementById("addGroupMembers").hidden=!["owner","admin"].includes(activeConversationRole);
     messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;voiceNoteButton.disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();if(activeConversationIsGroup)await loadGroupMembers();
   }
