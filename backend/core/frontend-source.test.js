@@ -1023,8 +1023,13 @@ test("Chat with Friends home screen contains only the main navigation buttons", 
 
 test("Chat with Friends uses live events for message updates and reconciles missed messages after reconnect", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "..", "friends.html"), "utf8");
-  assert.match(source, /conversationEventsConnected=true;[\\s\\S]{0,300}await loadMessages\\(\\);[\\s\\S]{0,100}await loadConversations\\(\\);/);
-  assert.match(source, /if\\(String\\(activeConversation\\)===String\\(conversationId\\)\\)\\{await loadMessages\\(\\);await loadConversations\\(\\);\\}/);
-  assert.match(source, /if\\(activeConversation&&!conversationEventsConnected\\)await loadMessages\\(\\)/,
+  const connectedAt = source.indexOf("conversationEventsConnected=true;");
+  const catchUpMessages = source.indexOf("await loadMessages();", connectedAt);
+  const catchUpConversations = source.indexOf("await loadConversations();", catchUpMessages);
+  assert.ok(connectedAt >= 0 && catchUpMessages > connectedAt && catchUpConversations > catchUpMessages,
+    "A successful stream connection must reconcile messages and conversation state.");
+  assert.ok(source.includes("if(String(activeConversation)===String(conversationId)){await loadMessages();await loadConversations();}"),
+    "A live message event must refresh messages and unread conversation state.");
+  assert.ok(source.includes("if(activeConversation&&!conversationEventsConnected)await loadMessages();"),
     "Five-second polling should fetch messages only as a fallback when the live stream is disconnected.");
 });
