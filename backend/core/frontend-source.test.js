@@ -1157,3 +1157,15 @@ test("Chat with Friends message history supports cursor pagination and preserves
   assert.match(html,/messageList\.scrollTop=previousTop\+\(messageList\.scrollHeight-previousHeight\)/);
   assert.match(html,/loadOlderMessagesButton\.addEventListener\("click",\(\)=>loadMessages\(\{older:true\}\)\)/);
 });
+
+test("Chat history pagination does not mark newer messages as read when loading an older page",()=>{
+  const routes=fs.readFileSync(path.join(__dirname,"..","routes","social-routes.js"),"utf8");
+  const start=routes.indexOf('router.get("/conversations/:conversationId/messages"');
+  const end=routes.indexOf('router.get("/conversations/:conversationId/messages/:messageId/thread"',start);
+  assert.ok(start>=0&&end>start,"Conversation message history route must exist.");
+  const handler=routes.slice(start,end);
+  assert.match(handler,/if\(!beforeId\)\{[\s\S]*?UPDATE social_conversation_members SET last_read_at=NOW\(\)/,
+    "Only the latest-page request may advance last_read_at.");
+  assert.match(handler,/if\(read\.rows\.length\)publishConversationEvent\(req\.params\.conversationId,"conversation\.read"/,
+    "A real read-cursor update must still publish the live read event.");
+});
