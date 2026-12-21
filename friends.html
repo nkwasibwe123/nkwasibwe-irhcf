@@ -113,6 +113,23 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 <div id="socialFeedStatus" class="feed-status" role="status" aria-live="polite">Checking sign-in…</div>
 </form>
 <div id="socialFeedList" class="feed-list"><p class="feed-empty">Loading posts…</p></div>
+<section class="composer" aria-labelledby="communityEventsHeading" style="margin-top:20px">
+  <h3 id="communityEventsHeading">Community events</h3>
+  <p class="feed-subtitle">Create meetups, share event details and let friends RSVP.</p>
+  <form id="communityEventForm" class="composer">
+    <label>Event title <input id="communityEventTitle" maxlength="160" required placeholder="e.g. Community meetup"></label>
+    <label>Description <textarea id="communityEventDescription" maxlength="5000" rows="3" placeholder="What will happen?"></textarea></label>
+    <label>Location <input id="communityEventLocation" maxlength="200" placeholder="Venue or online"></label>
+    <div class="composer-row">
+      <label>Starts <input id="communityEventStarts" type="datetime-local" required></label>
+      <label>Ends <input id="communityEventEnds" type="datetime-local" required></label>
+      <label>Audience <select id="communityEventVisibility"><option value="public">Public</option><option value="friends">Friends</option><option value="private">Only me</option></select></label>
+    </div>
+    <button id="communityEventSubmit" type="submit">Create event</button>
+    <div id="communityEventStatus" class="feed-status" role="status" aria-live="polite"></div>
+  </form>
+  <div id="communityEventsList" class="feed-list"><p class="feed-empty">Loading events…</p></div>
+</section>
 </section>
 <section class="chat-workspace" data-dashboard="friends" aria-labelledby="friendsTitle">
 <h2 id="friendsTitle">Friends & requests</h2>
@@ -1282,6 +1299,55 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       privacyStatus.textContent="Privacy settings saved.";
     }catch(e){privacyStatus.textContent=e.message;}finally{save.disabled=false;}
   });
+  const communityEventForm=document.getElementById("communityEventForm");
+  const communityEventsList=document.getElementById("communityEventsList");
+  const communityEventStatus=document.getElementById("communityEventStatus");
+  async function loadCommunityEvents(){
+    if(!communityEventsList)return;
+    try{
+      const data=await request("/api/social/community-events?limit=30");
+      communityEventsList.replaceChildren();
+      if(!Array.isArray(data.events)||!data.events.length){communityEventsList.append(node("p","feed-empty","No upcoming community events yet."));return;}
+      data.events.forEach(event=>{
+        const card=node("article","post"),head=node("div","post-head");
+        head.append(node("strong","",event.title),node("time","",new Date(event.starts_at).toLocaleString()));
+        card.append(head);
+        if(event.description)card.append(node("p","post-body",event.description));
+        if(event.location)card.append(node("p","feed-subtitle","Location: "+event.location));
+        card.append(node("p","feed-subtitle",Number(event.going_count||0)+" going · "+Number(event.interested_count||0)+" interested"));
+        const actions=node("div","post-actions");
+        [["going","Going"],["interested","Interested"],["not_going","Not going"]].forEach(([value,label])=>{
+          const button=node("button","feed-action",(event.my_response===value?"✓ ":"")+label);
+          button.type="button";button.setAttribute("aria-pressed",String(event.my_response===value));
+          button.addEventListener("click",async()=>{
+            button.disabled=true;
+            try{await request("/api/social/community-events/"+encodeURIComponent(event.id)+"/rsvp",{method:"PUT",body:JSON.stringify({response:value})});await loadCommunityEvents();}
+            catch(error){communityEventStatus.textContent=error.message;}
+            finally{button.disabled=false;}
+          });
+          actions.append(button);
+        });
+        card.append(actions);communityEventsList.append(card);
+      });
+    }catch(error){communityEventsList.replaceChildren(node("p","feed-empty",error.message));}
+  }
+  communityEventForm.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const submit=document.getElementById("communityEventSubmit");submit.disabled=true;communityEventStatus.textContent="Creating event…";
+    try{
+      const starts=document.getElementById("communityEventStarts").value,ends=document.getElementById("communityEventEnds").value;
+      await request("/api/social/community-events",{method:"POST",body:JSON.stringify({
+        title:document.getElementById("communityEventTitle").value,
+        description:document.getElementById("communityEventDescription").value,
+        location:document.getElementById("communityEventLocation").value,
+        startsAt:new Date(starts).toISOString(),endsAt:new Date(ends).toISOString(),
+        visibility:document.getElementById("communityEventVisibility").value
+      })});
+      communityEventForm.reset();communityEventStatus.textContent="Event created.";await loadCommunityEvents();
+    }catch(error){communityEventStatus.textContent=error.message;}
+    finally{submit.disabled=false;}
+  });
+  loadCommunityEvents();
   function activateDashboard(name, updateUrl=true) {
     const valid = new Set(["overview","messages","friends","feed","profile","communication","discover","downloads","work"]);
     const selected = valid.has(name) ? name : "overview";
