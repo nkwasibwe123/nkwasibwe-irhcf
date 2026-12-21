@@ -1217,6 +1217,21 @@ test("Audio and video calls expose working local microphone and camera toggles",
   assert.match(html,/localCallStream=await navigator\.mediaDevices\.getUserMedia\(\{audio:true,video\}\);\s*localCallVideo\.srcObject=localCallStream;localCallVideo\.hidden=!video;refreshCallMediaControls\(\)/);
 });
 
+test("WebRTC setup stops late media permissions and scopes peer callbacks to their call",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  const start=html.indexOf("async function setupCallPeer(call,isCaller)");
+  const end=html.indexOf("\n  async function pollCallSignals",start);
+  const setup=html.slice(start,end);
+  assert.match(setup,/const callId=String\(call\.id\),video=call\.call_type==="video"/);
+  assert.match(setup,/const isCurrentCall=\(\)=>String\(activeCall\?\.id\|\|""\)===callId/);
+  assert.match(setup,/const stream=await navigator\.mediaDevices\.getUserMedia\(\{audio:true,video\}\);\s*if\(!isCurrentCall\(\)\)\{stream\.getTracks\(\)\.forEach\(track=>track\.stop\(\)\);return;\}/);
+  assert.match(setup,/await request\("\/api\/social\/calls\/ice-servers"\)[\s\S]*?if\(!isCurrentCall\(\)\)\{stream\.getTracks\(\)\.forEach\(track=>track\.stop\(\)\);return;\}/);
+  assert.match(setup,/const peer=new RTCPeerConnection\(\{iceServers\}\);callPeer=peer/);
+  assert.match(setup,/if\(!isCurrentCall\(\)\|\|callPeer!==peer\)return;/);
+  assert.match(setup,/postCallSignal\("offer",peer\.localDescription\.toJSON\(\),callId\)/);
+  assert.match(setup,/postCallSignal\("ice",event\.candidate\.toJSON\(\),callId\)/);
+});
+
 test("Incoming call alerts clear after cancellation or expiry and cannot race accept or decline",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   assert.match(html,/let activeCall=null,incomingCall=null,incomingCallPollInFlight=false,incomingCallActionInFlight=false/);
