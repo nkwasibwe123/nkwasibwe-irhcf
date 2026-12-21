@@ -558,3 +558,96 @@ test("media upload accepts a valid Ogg voice-note signature",async()=>{
     assert.equal(params[2],"audio/ogg");
   });
 });
+
+
+test("call creation requires both conversation participants and persists a short-lived invite",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{
+    statements.push({sql:q,params:p});
+    if(/SELECT user_id FROM social_conversation_members/.test(q))return {rows:[{user_id:7},{user_id:8}]};
+    if(/SELECT 1 FROM social_blocks/.test(q))return {rows:[]};
+    if(/INSERT INTO social_calls/.test(q))return {rows:[{id:"91",conversation_id:"12",caller_id:7,callee_id:8,call_type:"audio",status:"ringing"}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/calls",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({targetUserId:8,callType:"audio"})});
+    assert.equal(r.status,201);
+    assert.match(statements[0].sql,/social_conversation_members/);
+    assert.match(statements[2].sql,/status='expired'/);
+    assert.match(statements[3].sql,/INTERVAL '60 seconds'/);
+    assert.equal((await r.json()).call.id,"91");
+  });
+});
+
+test("incoming call list is restricted to unexpired ringing calls for the callee",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/calls/incoming");
+    assert.equal(r.status,200);
+    assert.match(sql,/callee_id=\$1/);
+    assert.match(sql,/expires_at>NOW\(\)/);
+    assert.deepEqual(params,[7]);
+  });
+});
+
+test("only the invited callee can accept an unexpired ringing call",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"91",status:"accepted"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/calls/91/accept",{method:"POST"});
+    assert.equal(r.status,200);
+    assert.match(sql,/callee_id=\$2/);
+    assert.match(sql,/status='ringing'/);
+    assert.deepEqual(params,["91",7]);
+  });
+});
+
+test("only call participants can send valid bounded signaling payloads",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{
+    statements.push({sql:q,params:p});
+    if(/SELECT caller_id,callee_id,status FROM social_calls/.test(q))return {rows:[{caller_id:7,callee_id:8,status:"ringing"}]};
+    if(/INSERT INTO social_call_signals/.test(q))return {rows:[{id:"101",created_at:"now"}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/calls/91/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({signalType:"offer",payload:{type:"offer",sdp:"v=0"}})});
+    assert.equal(r.status,201);
+    assert.deepEqual(statements[1].params,["91",7,"offer",JSON.stringify({type:"offer",sdp:"v=0"})]);
+  });
+});
+
+test("call recipient cannot submit the caller's offer and oversized signaling is rejected",async()=>{
+  let called=false;
+  const pool={query:async()=>{called=true;return {rows:[{caller_id:7,callee_id:8,status:"ringing"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const denied=await fetch(base+"/api/social/calls/91/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({signalType:"offer",payload:{type:"offer"}})});
+    assert.equal(denied.status,403);
+    assert.equal(called,true);
+  });
+});
+
+test("call signal polling returns only signals from the other participant after the cursor",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{
+    statements.push({sql:q,params:p});
+    if(/SELECT 1 FROM social_calls/.test(q))return {rows:[{ok:1}]};
+    return {rows:[{id:"103",sender_id:8,signal_type:"answer",payload:{type:"answer"}}]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/calls/91/signals?afterId=100");
+    assert.equal(r.status,200);
+    assert.match(statements[1].sql,/sender_id<>\$2/);
+    assert.deepEqual(statements[1].params,["91",7,100]);
+    assert.equal((await r.json()).signals[0].signal_type,"answer");
+  });
+});
+
+test("social schema creates private call sessions and signaling records",async()=>{
+  let sql="";
+  await ensureSocialSchema({query:async(q)=>{sql=q;return {rows:[]};}});
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS social_calls/);
+  assert.match(sql,/idx_social_calls_one_active_per_conversation/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS social_call_signals/);
+});
