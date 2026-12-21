@@ -1033,3 +1033,24 @@ test("Chat with Friends uses live events for message updates and reconciles miss
   assert.ok(source.includes("if(activeConversation&&!conversationEventsConnected)await loadMessages();"),
     "Five-second polling should fetch messages only as a fallback when the live stream is disconnected.");
 });
+
+
+test("Chat with Friends navigation bootstraps independently and hides every non-selected dashboard panel", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "..", "friends.html"), "utf8");
+  assert.match(html, /<body class="dashboard-focused">/,
+    "The focused layout must be active before feature scripts run, preventing all panels flashing on screen.");
+  const bootstrapAt = html.indexOf("Navigation bootstrap is deliberately independent");
+  const mainScriptAt = html.indexOf("(function(){", html.indexOf("<script>", bootstrapAt + 1));
+  assert.ok(bootstrapAt > 0 && mainScriptAt > bootstrapAt,
+    "The navigation controller must be installed before the social feature script.");
+  const bootstrap = html.slice(bootstrapAt, mainScriptAt);
+  assert.match(bootstrap, /document\.addEventListener\("click"/,
+    "Main and menu buttons must respond through delegated click handling.");
+  assert.match(bootstrap, /button\.closest\("#friendsDashboardNav, \.friends-menu-panel"\)/,
+    "Only the primary navigation and Menu destinations should trigger dashboard navigation.");
+  assert.match(bootstrap, /panel\.dataset\.dashboard === selected/,
+    "Navigation must show only panels belonging to the selected dashboard.");
+  for (const target of ["overview","menu","messages","notifications","friends","feed","profile","communication","discover","downloads","work"]) {
+    assert.ok(bootstrap.includes('"' + target + '"'), "Missing dashboard route: " + target);
+  }
+});
