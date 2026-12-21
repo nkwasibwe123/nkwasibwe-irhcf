@@ -893,7 +893,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       conversationList.replaceChildren();
       if(!data.conversations.length){conversationList.append(node("p","feed-empty","No conversations yet. Search for someone above to start one."));return;}
       data.conversations.forEach(c=>{
-        const btn=node("button","conversation-option",(c.title||("Conversation #"+c.id))+(c.member_count>2?" · "+c.member_count+" members":"")+(c.is_muted?" · 🔕":""));
+        const btn=node("button","conversation-option",(c.title||("Conversation #"+c.id))+(c.member_count>2?" · "+c.member_count+" members":"")+(Number(c.unread_count)>0?" · "+c.unread_count+" unread":"")+(c.is_muted?" · 🔕":""));
         btn.type="button";if(String(c.id)===String(activeConversation))btn.classList.add("active");
         btn.addEventListener("click",()=>openConversation(c));conversationList.append(btn);
       });
