@@ -407,6 +407,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 <div id="activeCallPanel" class="feed-panel" hidden>
   <div class="composer-row"><strong id="activeCallLabel">Call in progress</strong><button id="endActiveCall" type="button" class="feed-action">End call</button></div>
   <div class="post-actions">
+    <button id="toggleCallMicrophone" type="button" class="feed-action" aria-pressed="false" disabled>Mute microphone</button>
+    <button id="toggleCallCamera" type="button" class="feed-action" aria-pressed="false" disabled hidden>Turn camera off</button>
     <video id="localCallVideo" autoplay muted playsinline style="max-width:120px;max-height:160px" hidden></video>
     <video id="remoteCallVideo" autoplay playsinline style="max-width:240px;max-height:220px" hidden></video>
     <audio id="remoteCallAudio" autoplay></audio>
@@ -1390,10 +1392,29 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const callStatus=document.getElementById("callStatus"),incomingCallPanel=document.getElementById("incomingCallPanel"),incomingCallText=document.getElementById("incomingCallText");
   const activeCallPanel=document.getElementById("activeCallPanel"),activeCallLabel=document.getElementById("activeCallLabel");
   const localCallVideo=document.getElementById("localCallVideo"),remoteCallVideo=document.getElementById("remoteCallVideo"),remoteCallAudio=document.getElementById("remoteCallAudio");
+  const toggleCallMicrophoneButton=document.getElementById("toggleCallMicrophone"),toggleCallCameraButton=document.getElementById("toggleCallCamera");
   let activeCall=null,incomingCall=null,incomingCallPollInFlight=false,incomingCallActionInFlight=false,callPeer=null,localCallStream=null,callSignalCursor=0,callPollTimer=null,callSignalPollInFlight=false,pendingRemoteIce=[];
   async function postCallSignal(signalType,payload,callId=activeCall?.id){
     if(!callId)return;
     await request("/api/social/calls/"+encodeURIComponent(callId)+"/signals",{method:"POST",body:JSON.stringify({signalType,payload})});
+  }
+  function refreshCallMediaControls(){
+    const audioTrack=localCallStream?.getAudioTracks()[0],videoTrack=localCallStream?.getVideoTracks()[0];
+    toggleCallMicrophoneButton.disabled=!audioTrack;
+    toggleCallMicrophoneButton.textContent=audioTrack?.enabled===false?"Unmute microphone":"Mute microphone";
+    toggleCallMicrophoneButton.setAttribute("aria-pressed",String(Boolean(audioTrack&&!audioTrack.enabled)));
+    toggleCallCameraButton.hidden=activeCall?.call_type!=="video";
+    toggleCallCameraButton.disabled=!videoTrack;
+    toggleCallCameraButton.textContent=videoTrack?.enabled===false?"Turn camera on":"Turn camera off";
+    toggleCallCameraButton.setAttribute("aria-pressed",String(Boolean(videoTrack&&!videoTrack.enabled)));
+  }
+  function toggleCallMicrophone(){
+    const track=localCallStream?.getAudioTracks()[0];if(!track)return;
+    track.enabled=!track.enabled;refreshCallMediaControls();
+  }
+  function toggleCallCamera(){
+    const track=localCallStream?.getVideoTracks()[0];if(!track)return;
+    track.enabled=!track.enabled;localCallVideo.hidden=!track.enabled;refreshCallMediaControls();
   }
   async function stopCallMedia(){
     if(callPollTimer){clearInterval(callPollTimer);callPollTimer=null;}
@@ -1401,6 +1422,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     localCallStream?.getTracks().forEach(track=>track.stop());localCallStream=null;
     localCallVideo.srcObject=null;remoteCallVideo.srcObject=null;remoteCallAudio.srcObject=null;
     localCallVideo.hidden=true;remoteCallVideo.hidden=true;pendingRemoteIce=[];
+    refreshCallMediaControls();
   }
   async function finishCall(remoteEnded=false){
     const old=activeCall;activeCall=null;
@@ -1414,7 +1436,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     if(!navigator.mediaDevices?.getUserMedia||typeof RTCPeerConnection==="undefined")throw new Error("This browser does not support WebRTC calls.");
     const video=call.call_type==="video";
     localCallStream=await navigator.mediaDevices.getUserMedia({audio:true,video});
-    localCallVideo.srcObject=localCallStream;localCallVideo.hidden=!video;
+    localCallVideo.srcObject=localCallStream;localCallVideo.hidden=!video;refreshCallMediaControls();
     remoteCallVideo.hidden=!video;remoteCallAudio.hidden=video;
     const iceConfig=await request("/api/social/calls/ice-servers").catch(()=>({iceServers:[{urls:"stun:stun.l.google.com:19302"}],turnConfigured:false}));
     const iceServers=Array.isArray(iceConfig.iceServers)&&iceConfig.iceServers.length?iceConfig.iceServers:[{urls:"stun:stun.l.google.com:19302"}];
@@ -1530,6 +1552,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     }catch(e){}
     finally{incomingCallPollInFlight=false;}
   }
+  toggleCallMicrophoneButton.addEventListener("click",toggleCallMicrophone);
+  toggleCallCameraButton.addEventListener("click",toggleCallCamera);
   audioCallButton.addEventListener("click",()=>startOutgoingCall("audio"));
   videoCallButton.addEventListener("click",()=>startOutgoingCall("video"));
   document.getElementById("acceptIncomingCall").addEventListener("click",acceptIncomingCall);
