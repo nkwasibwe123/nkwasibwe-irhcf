@@ -1086,11 +1086,11 @@ test("channel owner cannot be removed by member-removal endpoint",async()=>{
 test("live conversation event stream requires membership and authentication",async()=>{
   const pool={query:async()=>({rows:[]})};
   await withServer(appFor(pool),async base=>{
-    const denied=await fetch(base+"/api/social/events?conversationId=70");
+    const denied=await fetch(base+"/api/social/community-events?conversationId=70");
     assert.equal(denied.status,404);
   });
   await withServer(appFor(pool,false),async base=>{
-    const denied=await fetch(base+"/api/social/events?conversationId=70");
+    const denied=await fetch(base+"/api/social/community-events?conversationId=70");
     assert.equal(denied.status,401);
   });
 });
@@ -1105,7 +1105,7 @@ test("live conversation event stream emits newly created messages to members",as
   }};
   await withServer(appFor(pool),async base=>{
     const controller=new AbortController();
-    const stream=await fetch(base+"/api/social/events?conversationId=70",{signal:controller.signal});
+    const stream=await fetch(base+"/api/social/community-events?conversationId=70",{signal:controller.signal});
     assert.equal(stream.status,200);
     assert.match(stream.headers.get("content-type"),/text\/event-stream/);
     const reader=stream.body.getReader(),decoder=new TextDecoder();
@@ -1131,7 +1131,7 @@ test("live conversation stream broadcasts message reaction changes",async()=>{
   }};
   await withServer(appFor(pool),async base=>{
     const controller=new AbortController();
-    const stream=await fetch(base+"/api/social/events?conversationId=70",{signal:controller.signal});
+    const stream=await fetch(base+"/api/social/community-events?conversationId=70",{signal:controller.signal});
     const reader=stream.body.getReader(),decoder=new TextDecoder();
     let frame=decoder.decode((await reader.read()).value);
     assert.match(frame,/event: ready/);
@@ -1314,10 +1314,10 @@ test("community event creation validates dates and persists bounded event fields
   const calls=[];
   const pool={query:async(sql,params)=>{calls.push({sql,params});return {rows:[{id:"41",creator_id:7,title:"Community meetup"}]};}};
   await withServer(appFor(pool),async base=>{
-    let r=await fetch(base+"/api/social/events",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:"Meetup",startsAt:"2026-12-22T10:00:00Z",endsAt:"2026-12-22T09:00:00Z"})});
+    let r=await fetch(base+"/api/social/community-events",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:"Meetup",startsAt:"2026-12-22T10:00:00Z",endsAt:"2026-12-22T09:00:00Z"})});
     assert.equal(r.status,400);
     assert.equal(calls.length,0);
-    r=await fetch(base+"/api/social/events",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:" Community meetup ",description:"Talk and connect",location:"Kigali",startsAt:"2026-12-22T10:00:00Z",endsAt:"2026-12-22T12:00:00Z",visibility:"friends"})});
+    r=await fetch(base+"/api/social/community-events",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:" Community meetup ",description:"Talk and connect",location:"Kigali",startsAt:"2026-12-22T10:00:00Z",endsAt:"2026-12-22T12:00:00Z",visibility:"friends"})});
     assert.equal(r.status,201);
     assert.equal((await r.json()).event.id,"41");
     assert.match(calls[0].sql,/INSERT INTO social_events/);
@@ -1329,7 +1329,7 @@ test("community event listing applies audience, block and RSVP summary filters",
   let sql="",params;
   const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
   await withServer(appFor(pool),async base=>{
-    const r=await fetch(base+"/api/social/events?limit=100");
+    const r=await fetch(base+"/api/social/community-events?limit=100");
     assert.equal(r.status,200);
     assert.match(sql,/social_event_rsvps/);
     assert.match(sql,/social_blocks/);
@@ -1347,10 +1347,10 @@ test("event RSVP only accepts supported responses and verifies event visibility"
     return {rows:[]};
   }};
   await withServer(appFor(pool),async base=>{
-    let r=await fetch(base+"/api/social/events/41/rsvp",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({response:"maybe"})});
+    let r=await fetch(base+"/api/social/community-events/41/rsvp",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({response:"maybe"})});
     assert.equal(r.status,400);
     assert.equal(calls.length,0);
-    r=await fetch(base+"/api/social/events/41/rsvp",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({response:"going"})});
+    r=await fetch(base+"/api/social/community-events/41/rsvp",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({response:"going"})});
     assert.equal(r.status,200);
     assert.match(calls[0].sql,/social_blocks/);
     assert.match(calls[1].sql,/ON CONFLICT\(event_id,user_id\)/);
