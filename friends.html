@@ -161,6 +161,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 
 .video-comments{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:grid;gap:10px}.video-comments[hidden]{display:none}.video-comments-list{display:grid;gap:8px;max-height:300px;overflow:auto}.video-comment{padding:9px 10px;background:var(--wash);border-radius:9px;overflow-wrap:anywhere}.video-comment p{margin:4px 0}.video-comment .message-meta{display:block}.video-comment-form{display:flex;align-items:flex-end;gap:8px}.video-comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:9px;padding:9px;font:inherit}.video-comment-form button{white-space:nowrap}@media(max-width:420px){.video-comment-form{flex-direction:column;align-items:stretch}.video-comment-form button{width:100%}}
 
+.watch-live-video-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.watch-live-video-grid video{width:100%;max-height:360px;aspect-ratio:16/9;object-fit:contain;background:#111;border-radius:12px}.watch-live-video-grid video[hidden]{display:none}#watchLiveMediaPanel[hidden]{display:none}
 #watchLiveChatPanel[hidden]{display:none}.channels-panel #watchCreatorChannels,.channels-panel #watchLiveSessions{display:grid;gap:10px}.channels-panel #watchCreatorChannels .post,.channels-panel #watchLiveSessions .post{min-width:0}.channels-panel #watchLiveChannel{width:100%;min-width:0;border:1px solid var(--line);border-radius:9px;padding:10px;font:inherit;background:var(--surface);color:inherit}.channels-panel #watchLiveSchedule{display:block;width:100%;min-width:0;border:1px solid var(--line);border-radius:9px;padding:10px;font:inherit;background:var(--surface);color:inherit}
 </style>
 </head>
@@ -286,6 +287,18 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     </form>
     <p id="watchLiveStatus" class="feed-status" role="status" aria-live="polite">Live room coordination and chat are available; real-time video broadcasting is not yet available.</p>
     <div id="watchLiveSessions" class="feed-list" aria-live="polite"><p class="feed-empty">Loading live rooms…</p></div>
+    <section id="watchLiveMediaPanel" class="video-comments" hidden aria-label="Live video broadcast">
+      <div class="section-title"><h4>Live video</h4><span id="watchLiveMediaState" class="feed-subtitle" role="status">Not connected</span></div>
+      <div class="watch-live-video-grid">
+        <video id="watchLiveLocalVideo" autoplay muted playsinline hidden></video>
+        <video id="watchLiveRemoteVideo" autoplay playsinline controls hidden></video>
+      </div>
+      <div class="post-actions">
+        <button id="watchLiveStartBroadcast" class="feed-action" type="button">Start camera & microphone</button>
+        <button id="watchLiveStopBroadcast" class="feed-action" type="button" disabled>Stop broadcast</button>
+      </div>
+      <p class="feed-subtitle">Direct browser WebRTC preview/broadcast. Viewer capacity and connection quality depend on network and device; this prototype is not an SFU.</p>
+    </section>
     <section id="watchLiveChatPanel" class="video-comments" hidden aria-label="Live room chat">
       <div class="section-title"><h4 id="watchLiveChatTitle">Live chat</h4><button id="refreshWatchLiveChat" class="feed-action" type="button">Refresh chat</button></div>
       <div id="watchLiveMessages" class="video-comments-list" aria-live="polite"></div>
