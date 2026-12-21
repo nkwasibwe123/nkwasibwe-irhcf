@@ -272,6 +272,25 @@ function ensureSocialSchema(pool) {
     CREATE INDEX IF NOT EXISTS idx_social_channel_comments_post ON social_channel_post_comments(post_id,created_at ASC);
 
 
+    CREATE TABLE IF NOT EXISTS social_video_playlists (
+      id BIGSERIAL PRIMARY KEY,
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL CHECK(length(name) BETWEEN 2 AND 100),
+      description TEXT NOT NULL DEFAULT '' CHECK(length(description)<=500),
+      visibility TEXT NOT NULL DEFAULT 'private' CHECK(visibility IN ('public','private')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_video_playlists_owner ON social_video_playlists(owner_id,updated_at DESC);
+    CREATE TABLE IF NOT EXISTS social_video_playlist_items (
+      playlist_id BIGINT NOT NULL REFERENCES social_video_playlists(id) ON DELETE CASCADE,
+      post_id BIGINT NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,
+      added_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(playlist_id,post_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_video_playlist_items_order ON social_video_playlist_items(playlist_id,created_at DESC);
+
     CREATE TABLE IF NOT EXISTS social_messages (
       id BIGSERIAL PRIMARY KEY,
       conversation_id BIGINT NOT NULL REFERENCES social_conversations(id) ON DELETE CASCADE,
@@ -2333,6 +2352,86 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const result=await pool.query("DELETE FROM social_channel_posts p WHERE p.id=$1 AND p.channel_id=$2 AND (p.author_id=$3 OR EXISTS(SELECT 1 FROM social_channel_members m WHERE m.channel_id=p.channel_id AND m.user_id=$3 AND m.role IN ('owner','moderator'))) RETURNING p.id",[req.params.postId,req.params.channelId,userId(req)]);
       if(!result.rows.length)return fail(res,404,"Post not found or you do not have permission to delete it.");
       return res.json({success:true,deletedId:Number(result.rows[0].id)});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/video-playlists", async (req,res,next) => {
+    try {
+      const result=await pool.query(
+        "SELECT p.id,p.owner_id,p.name,p.description,p.visibility,p.created_at,p.updated_at,(SELECT COUNT(*)::int FROM social_video_playlist_items i WHERE i.playlist_id=p.id) AS video_count FROM social_video_playlists p WHERE p.owner_id=$1 OR p.visibility='public' ORDER BY (p.owner_id=$1) DESC,p.updated_at DESC LIMIT 100",
+        [userId(req)]
+      );
+      return res.json({success:true,playlists:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/video-playlists", async (req,res,next) => {
+    const name=String(req.body?.name||"").trim().slice(0,100);
+    const description=String(req.body?.description||"").trim().slice(0,500);
+    const visibility=String(req.body?.visibility||"private");
+    if(name.length<2)return fail(res,400,"Playlist name must contain at least two characters.");
+    if(!["public","private"].includes(visibility))return fail(res,400,"Playlist visibility must be public or private.");
+    try {
+      const result=await pool.query(
+        "INSERT INTO social_video_playlists(owner_id,name,description,visibility) VALUES($1,$2,$3,$4) RETURNING id,owner_id,name,description,visibility,created_at,updated_at",
+        [userId(req),name,description,visibility]
+      );
+      return res.status(201).json({success:true,playlist:{...result.rows[0],video_count:0}});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/video-playlists/:playlistId", async (req,res,next) => {
+    if(!validId(req.params.playlistId))return fail(res,400,"Invalid playlist ID.");
+    try {
+      const result=await pool.query(
+        "SELECT p.id,p.owner_id,p.name,p.description,p.visibility,p.created_at,p.updated_at FROM social_video_playlists p WHERE p.id=$1 AND (p.owner_id=$2 OR p.visibility='public')",
+        [req.params.playlistId,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Playlist not found.");
+      const videos=await pool.query(
+        `SELECT p.id,p.author_id,p.body,p.media,p.created_at,COALESCE(profile.display_name,u.name) AS author_name,i.created_at AS added_at
+           FROM social_video_playlist_items i JOIN social_posts p ON p.id=i.post_id
+           JOIN users u ON u.id=p.author_id LEFT JOIN social_profiles profile ON profile.user_id=u.id
+          WHERE i.playlist_id=$1
+            AND (p.visibility='public' OR p.author_id=$2 OR (p.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$2 AND f.followed_id=p.author_id)))
+            AND EXISTS(SELECT 1 FROM jsonb_array_elements(p.media) asset WHERE asset->>'mimeType' LIKE 'video/%')
+            AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$2))
+          ORDER BY i.created_at DESC LIMIT 200`,
+        [req.params.playlistId,userId(req)]
+      );
+      return res.json({success:true,playlist:result.rows[0],videos:videos.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/video-playlists/:playlistId/items", async (req,res,next) => {
+    if(!validId(req.params.playlistId)||!validId(req.body?.postId))return fail(res,400,"Valid playlist and video post IDs are required.");
+    try {
+      const result=await pool.query(
+        `INSERT INTO social_video_playlist_items(playlist_id,post_id,added_by)
+         SELECT pl.id,p.id,$3 FROM social_video_playlists pl JOIN social_posts p ON p.id=$2
+          WHERE pl.id=$1 AND pl.owner_id=$3
+            AND EXISTS(SELECT 1 FROM jsonb_array_elements(p.media) asset WHERE asset->>'mimeType' LIKE 'video/%')
+            AND (p.visibility='public' OR p.author_id=$3 OR (p.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$3 AND f.followed_id=p.author_id)))
+            AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$3 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$3))
+         ON CONFLICT(playlist_id,post_id) DO NOTHING RETURNING playlist_id,post_id,added_by,created_at`,
+        [req.params.playlistId,req.body.postId,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Playlist or accessible video not found, or video is already included.");
+      await pool.query("UPDATE social_video_playlists SET updated_at=NOW() WHERE id=$1",[req.params.playlistId]);
+      return res.status(201).json({success:true,item:result.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.delete("/video-playlists/:playlistId/items/:postId", async (req,res,next) => {
+    if(!validId(req.params.playlistId)||!validId(req.params.postId))return fail(res,400,"Invalid playlist or video ID.");
+    try {
+      const result=await pool.query(
+        "DELETE FROM social_video_playlist_items i USING social_video_playlists pl WHERE i.playlist_id=pl.id AND pl.id=$1 AND i.post_id=$2 AND pl.owner_id=$3 RETURNING i.post_id",
+        [req.params.playlistId,req.params.postId,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Playlist item not found or you do not own this playlist.");
+      await pool.query("UPDATE social_video_playlists SET updated_at=NOW() WHERE id=$1",[req.params.playlistId]);
+      return res.json({success:true,removedPostId:Number(result.rows[0].post_id)});
     } catch(error){return next(error);}
   });
 
