@@ -1764,9 +1764,12 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         }
         wrap.append(actions);messageList.append(wrap);
       });
-      if(!data.messages||!data.messages.length)messageList.append(node("p","feed-empty","No messages yet. Say hello."));
+      if(older)existingMessages.forEach(item=>messageList.append(item));
+      if(!older&&!pageMessages.length)messageList.append(node("p","feed-empty","No messages yet. Say hello."));
+      loadOlderMessagesButton.hidden=!messagesHaveOlder;
       await refreshReadReceipts();
-      messageList.scrollTop=messageList.scrollHeight;
+      if(older)messageList.scrollTop=previousTop+(messageList.scrollHeight-previousHeight);
+      else messageList.scrollTop=messageList.scrollHeight;
     }catch(e){
       if(String(activeConversation||"")===conversationId){
         if(older)say(e.message);
