@@ -1217,6 +1217,15 @@ test("Audio and video calls expose working local microphone and camera toggles",
   assert.match(html,/const stream=await navigator\.mediaDevices\.getUserMedia\(\{audio:true,video\}\);[\s\S]*?localCallStream=stream;\s*localCallVideo\.srcObject=stream;localCallVideo\.hidden=!video;refreshCallMediaControls\(\)/);
 });
 
+test("Visible recent call history refreshes automatically when a call ends",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  const start=html.indexOf("async function finishCall(remoteEnded=false)");
+  const end=html.indexOf("\n  async function setupCallPeer",start);
+  const finish=html.slice(start,end);
+  assert.match(finish,/if\(!document\.getElementById\("callHistoryPanel"\)\.hidden\)await loadCallHistory\(false\)/);
+  assert.ok(finish.indexOf('request("/api/social/calls/"+encodeURIComponent(old.id)+"/end"')<finish.indexOf("loadCallHistory(false)"));
+});
+
 test("An obsolete conversation SSE stream cannot clear or reconnect over a newer stream",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   const start=html.indexOf("async function connectConversationEvents(conversationId)");
