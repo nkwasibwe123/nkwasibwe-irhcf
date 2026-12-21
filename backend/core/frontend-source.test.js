@@ -957,14 +957,16 @@ test("every static Chat with Friends button is connected to a real action handle
       assert.ok(formId, "Submit form must have an id: " + label);
       const variable = bindings.get(formId);
       const wired = script.includes('document.getElementById("' + formId + '").addEventListener("submit"') ||
-        (variable && script.includes(variable + '.addEventListener("submit"'));
+        script.includes('document.getElementById("' + formId + '")?.addEventListener("submit"') ||
+        (variable && (script.includes(variable + '.addEventListener("submit"') || script.includes(variable + '?.addEventListener("submit"')));
       assert.ok(wired, "Submit button must reach a submit handler: " + label + " (" + formId + ")");
       continue;
     }
 
     const variable = bindings.get(id);
     const wired = script.includes('document.getElementById("' + id + '").addEventListener("click"') ||
-      (variable && script.includes(variable + '.addEventListener("click"'));
+      script.includes('document.getElementById("' + id + '")?.addEventListener("click"') ||
+      (variable && (script.includes(variable + '.addEventListener("click"') || script.includes(variable + '?.addEventListener("click"')));
     assert.ok(wired, "Button must reach a click handler: " + label + " (" + id + ")");
   }
 });
