@@ -91,6 +91,10 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     <div id="shortVideoStatus" class="feed-status" role="status" aria-live="polite">MP4/WebM · maximum 4 MiB per clip.</div>
   </form>
   <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
+  <div class="channels-panel" aria-labelledby="watchHistoryTitle">
+    <div class="section-title"><h3 id="watchHistoryTitle">Continue watching</h3><button id="refreshVideoHistory" class="feed-action" type="button">Refresh history</button></div>
+    <div id="shortVideoWatchHistory" class="feed-list"><p class="feed-empty">Your watched videos will appear here.</p></div>
+  </div>
   <div class="channels-panel" aria-labelledby="videoPlaylistsTitle">
     <h3 id="videoPlaylistsTitle">My video playlists</h3>
     <form id="videoPlaylistForm" class="composer">
@@ -682,6 +686,26 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     }catch(error){videoPlaylistStatus.textContent=error.message;}
     finally{submit.disabled=false;}
   });
+  async function loadShortVideoHistory(){
+    const list=document.getElementById("shortVideoWatchHistory");
+    if(!list||!token())return;
+    try{
+      const data=await request("/api/social/short-videos/watch-history?limit=30");
+      list.replaceChildren();
+      for(const item of data.history||[]){
+        const card=node("article","post");
+        card.append(node("strong","",item.author_name||"IRHCF creator"));
+        if(item.body)card.append(node("p","post-body",item.body));
+        const asset=(item.media||[]).find(media=>String(media.mimeType||"").startsWith("video/")&&String(media.url||"").startsWith("/api/social/media/"));
+        if(asset){const video=node("video","short-video-player");video.src=asset.url;video.controls=true;video.playsInline=true;video.preload="metadata";card.append(video);}
+        const percent=Number(item.duration_seconds)>0?Math.min(100,Math.round(Number(item.watched_seconds)/Number(item.duration_seconds)*100)):0;
+        card.append(node("small","message-meta",(item.completed?"Completed":"Watched "+percent+"%")+" · "+new Date(item.last_watched_at).toLocaleString()));
+        list.append(card);
+      }
+      if(!(data.history||[]).length)list.append(node("p","feed-empty","No watch history yet."));
+    }catch(error){list.replaceChildren(node("p","feed-empty",error.message));}
+  }
+  document.getElementById("refreshVideoHistory")?.addEventListener("click",loadShortVideoHistory);
   async function loadShortVideos(){
     if(!shortVideosList)return;
     try{
@@ -700,6 +724,13 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
           const video=node("video","short-video-player");
           video.src=asset.url;video.controls=true;video.playsInline=true;video.preload="metadata";
           video.setAttribute("aria-label","Short video by "+(post.author_name||"IRHCF creator"));
+          let watchProgressSent=0;
+          video.addEventListener("timeupdate",()=>{
+            const now=Math.floor(video.currentTime||0),duration=Math.floor(video.duration||0);
+            if(now<1||now-watchProgressSent<10&&!video.ended)return;
+            watchProgressSent=now;
+            request("/api/social/short-videos/"+encodeURIComponent(post.id)+"/watch",{method:"POST",body:JSON.stringify({watchedSeconds:now,durationSeconds:Number.isFinite(duration)?duration:0})}).catch(()=>{});
+          });
           card.append(video);
         }
         const actions=node("div","post-actions");
@@ -1771,6 +1802,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   const requestedDashboard = window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice("#dashboard-".length) : "overview";
   activateDashboard(requestedDashboard,false);
   loadShortVideos();
+  loadShortVideoHistory();
   loadVideoPlaylists();
   load();
   loadStories();
