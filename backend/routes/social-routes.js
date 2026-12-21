@@ -541,15 +541,19 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   router.get("/notifications",async(req,res,next)=>{
     const limit=Math.min(50,Math.max(1,Number.parseInt(req.query.limit,10)||20));
     const before=validId(req.query.before)?Number(req.query.before):null;
+    const unreadOnly=req.query.unreadOnly==="1"||req.query.unreadOnly==="true";
     try{
       const q=await pool.query(
         `SELECT id,actor_id,type,title,body,resource_type,resource_id,conversation_id,is_read,created_at
-         FROM social_notifications WHERE recipient_id=$1 AND ($2::bigint IS NULL OR id<$2)
-         ORDER BY id DESC LIMIT $3`,
-        [userId(req),before,limit]
+         FROM social_notifications
+         WHERE recipient_id=$1 AND ($2::bigint IS NULL OR id<$2) AND ($3::boolean=FALSE OR is_read=FALSE)
+         ORDER BY id DESC LIMIT $4`,
+        [userId(req),before,unreadOnly,limit+1]
       );
+      const hasMore=q.rows.length>limit;
+      const notifications=hasMore?q.rows.slice(0,limit):q.rows;
       const count=await pool.query("SELECT COUNT(*)::int AS unread_count FROM social_notifications WHERE recipient_id=$1 AND is_read=FALSE",[userId(req)]);
-      return res.json({success:true,notifications:q.rows,unread_count:count.rows[0]?.unread_count||0,limit});
+      return res.json({success:true,notifications,unread_count:count.rows[0]?.unread_count||0,limit,has_more:hasMore,next_before:notifications.length?notifications[notifications.length-1].id:null});
     }catch(error){return next(error);}
   });
   router.patch("/notifications/read",async(req,res,next)=>{
