@@ -545,3 +545,16 @@ test("story media is readable by eligible viewers through the authenticated medi
     assert.deepEqual(Buffer.from(await r.arrayBuffer()),bytes);
   });
 });
+
+
+test("media upload accepts a valid Ogg voice-note signature",async()=>{
+  let sql,params;
+  const ogg=Buffer.from("OggSvoice-note-data");
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"45",file_name:"voice-note.ogg",mime_type:"audio/ogg",byte_size:ogg.length,created_at:"now"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/media",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"voice-note.ogg",mimeType:"audio/ogg",dataBase64:ogg.toString("base64")})});
+    assert.equal(r.status,201);
+    assert.match(sql,/INSERT INTO social_media_assets/);
+    assert.equal(params[2],"audio/ogg");
+  });
+});
