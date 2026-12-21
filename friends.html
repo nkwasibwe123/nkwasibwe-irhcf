@@ -963,6 +963,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       if(!watchVideos.length){shortVideosList.append(node("p","feed-empty","No short videos yet. Publish the first clip."));if(watchVideoCount)watchVideoCount.textContent="0 videos";return;}
       watchVideos.forEach(post=>{
         const card=node("article","short-video-card");
+        card.id="watch-video-"+String(post.id);
         card.dataset.search=[post.author_name||"",post.body||""].join(" ").toLocaleLowerCase();
         card.dataset.likes=String(Number(post.reaction_count||0));
         card.dataset.created=String(new Date(post.created_at||0).getTime()||0);
@@ -1044,11 +1045,23 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
           }catch(error){commentsList.replaceChildren(node("p","feed-empty",error.message));}
           finally{commentSubmit.disabled=false;}
         });
-        actions.append(like,commentsToggle);
+        const shareVideo=node("button","feed-action","Share");shareVideo.type="button";
+        shareVideo.addEventListener("click",async()=>{
+          const shareUrl=new URL(window.location.href);shareUrl.searchParams.set("watchVideo",String(post.id));shareUrl.hash="dashboard-watch";
+          const shareData={title:"Video on Nkwasibwe IRHCF",text:String(post.body||"Watch this video on Nkwasibwe IRHCF").slice(0,240),url:shareUrl.toString()};
+          try{
+            if(typeof navigator.share==="function")await navigator.share(shareData);
+            else if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(shareUrl.toString());shortVideoStatus.textContent="Video link copied. Share it with your friends."}
+            else window.prompt("Copy this video link:",shareUrl.toString());
+          }catch(error){if(error.name!=="AbortError")shortVideoStatus.textContent="Could not share this video: "+error.message;}
+        });
+        actions.append(like,commentsToggle,shareVideo);
         card.append(actions,commentsPanel);shortVideosList.append(card);
       });
       if(watchVideoSort?.value==="popular")watchVideoSort.dispatchEvent(new Event("change"));
       applyWatchFilters();
+      const sharedVideoId=new URLSearchParams(window.location.search).get("watchVideo");
+      if(sharedVideoId){const sharedCard=document.getElementById("watch-video-"+sharedVideoId);if(sharedCard){sharedCard.setAttribute("tabindex","-1");sharedCard.scrollIntoView({behavior:"smooth",block:"center"});sharedCard.focus({preventScroll:true});}}
     }catch(error){shortVideosList.replaceChildren(node("p","feed-empty",error.message));if(watchVideoCount)watchVideoCount.textContent="Videos could not be loaded.";}
   }
   shortVideoForm.addEventListener("submit",async event=>{
