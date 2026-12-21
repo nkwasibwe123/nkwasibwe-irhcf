@@ -40,8 +40,8 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_rate_limits/);
   assert.ok(sql.includes("PRIMARY KEY(user_id,action)"));
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_message_attachments/);
-  assert.match(sql,/audio\\/webm/);
-  assert.match(sql,/DROP CONSTRAINT IF EXISTS marketplace_message_attachments_mime_type_check/);
+  assert.ok(sql.includes("audio/webm"));
+  assert.ok(sql.includes("DROP CONSTRAINT IF EXISTS marketplace_message_attachments_mime_type_check"));
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_notifications/);
   assert.ok(sql.includes("UNIQUE(user_id,message_id,type)"));
   assert.match(sql,/CREATE INDEX IF NOT EXISTS idx_marketplace_chat_notifications_unread/);
