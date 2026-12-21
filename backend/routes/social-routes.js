@@ -844,7 +844,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     if(typeof req.body?.pinned!=="boolean")return fail(res,400,"pinned must be a boolean.");
     try {
       const result=await pool.query(
-        "UPDATE social_messages msg SET pinned_at=CASE WHEN $4 THEN NOW() ELSE NULL END,pinned_by=CASE WHEN $4 THEN $2 ELSE NULL END WHERE msg.id=$3 AND msg.conversation_id=$1 AND EXISTS(SELECT 1 FROM social_conversation_members m JOIN social_conversations c ON c.id=m.conversation_id WHERE m.conversation_id=$1 AND m.user_id=$2 AND (c.is_group=FALSE OR m.role IN ('owner','admin'))) RETURNING msg.id,msg.pinned_at,msg.pinned_by",
+        "UPDATE social_messages msg SET pinned_at=CASE WHEN $4 THEN NOW() ELSE NULL END,pinned_by=CASE WHEN $4 THEN $2 ELSE NULL END WHERE msg.id=$3 AND msg.conversation_id=$1 AND (msg.expires_at IS NULL OR msg.expires_at>NOW()) AND EXISTS(SELECT 1 FROM social_conversation_members m JOIN social_conversations c ON c.id=m.conversation_id WHERE m.conversation_id=$1 AND m.user_id=$2 AND (c.is_group=FALSE OR m.role IN ('owner','admin'))) RETURNING msg.id,msg.pinned_at,msg.pinned_by",
         [req.params.conversationId,userId(req),req.params.messageId,req.body.pinned]
       );
       if(!result.rows.length)return fail(res,404,"Message not found or you do not have permission to pin it.");
@@ -1042,7 +1042,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         return res.json({success:true,scope:"for_me",messageId:String(req.params.messageId)});
       }
       const deleted=await pool.query(
-        "UPDATE social_messages SET body='This message was deleted',media='[]'::jsonb,edited_at=NOW() WHERE id=$1 AND conversation_id=$2 AND sender_id=$3 AND body<>'This message was deleted' RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media",
+        "UPDATE social_messages SET body='This message was deleted',media='[]'::jsonb,edited_at=NOW() WHERE id=$1 AND conversation_id=$2 AND sender_id=$3 AND body<>'This message was deleted' AND (expires_at IS NULL OR expires_at>NOW()) RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media",
         [req.params.messageId,req.params.conversationId,userId(req)]
       );
       if(!deleted.rows.length) return fail(res,404,"Your message was not found or was already deleted.");
@@ -1059,7 +1059,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
       if(!member.rows.length) return fail(res,404,"Conversation not found.");
       const updated=await pool.query(
-        "UPDATE social_messages SET body=$3,edited_at=NOW() WHERE id=$1 AND conversation_id=$2 AND sender_id=$4 RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id",
+        "UPDATE social_messages SET body=$3,edited_at=NOW() WHERE id=$1 AND conversation_id=$2 AND sender_id=$4 AND (expires_at IS NULL OR expires_at>NOW()) RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,expires_at",
         [req.params.messageId,req.params.conversationId,body,userId(req)]
       );
       if(!updated.rows.length) return fail(res,404,"Your message was not found.");
@@ -1074,7 +1074,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     if(!["like","love","laugh","wow","sad","angry","none"].includes(reaction)) return fail(res,400,"Unsupported reaction.");
     try {
       const member=await pool.query(
-        "SELECT 1 FROM social_conversation_members mine JOIN social_messages msg ON msg.conversation_id=mine.conversation_id WHERE mine.conversation_id=$1 AND mine.user_id=$2 AND msg.id=$3",
+        "SELECT 1 FROM social_conversation_members mine JOIN social_messages msg ON msg.conversation_id=mine.conversation_id WHERE mine.conversation_id=$1 AND mine.user_id=$2 AND msg.id=$3 AND (msg.expires_at IS NULL OR msg.expires_at>NOW())",
         [req.params.conversationId,userId(req),req.params.messageId]
       );
       if(!member.rows.length) return fail(res,404,"Message not found.");
@@ -1163,7 +1163,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
          WHERE a.id=$1 AND EXISTS(
            SELECT 1 FROM social_messages msg
            JOIN social_conversation_members member ON member.conversation_id=msg.conversation_id
-           WHERE member.user_id=$2
+           WHERE member.user_id=$2 AND (msg.expires_at IS NULL OR msg.expires_at>NOW())
              AND msg.media @> jsonb_build_array(jsonb_build_object('mediaId',a.id::text))
          )`,
         [req.params.mediaId,userId(req)]
