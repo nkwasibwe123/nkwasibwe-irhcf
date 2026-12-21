@@ -571,7 +571,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       if(!other)throw new Error("The other conversation member could not be found.");
       const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/calls",{method:"POST",body:JSON.stringify({targetUserId:Number(other.user_id),callType})});
       activeCall=data.call;callSignalCursor=0;pendingRemoteIce=[];await setupCallPeer(activeCall,true);
-    }catch(error){callStatus.textContent=error.message;activeCall=null;await stopCallMedia();audioCallButton.disabled=false;videoCallButton.disabled=false;}
+    }catch(error){const message=error.message;if(activeCall)await finishCall(false);else await stopCallMedia();callStatus.textContent=message;audioCallButton.disabled=false;videoCallButton.disabled=false;}
   }
   async function acceptIncomingCall(){
     if(!incomingCall||activeCall)return;
@@ -583,7 +583,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       const accepted=await request("/api/social/calls/"+encodeURIComponent(call.id)+"/accept",{method:"POST"});
       activeCall={...call,...accepted.call};callSignalCursor=0;pendingRemoteIce=[];
       audioCallButton.disabled=true;videoCallButton.disabled=true;await setupCallPeer(activeCall,false);
-    }catch(error){callStatus.textContent=error.message;activeCall=null;await stopCallMedia();}
+    }catch(error){const message=error.message;if(activeCall)await finishCall(false);else await stopCallMedia();callStatus.textContent=message;}
   }
   async function rejectIncomingCall(){
     if(!incomingCall)return;
