@@ -889,3 +889,16 @@ test("marketplace checkout sends a persistent idempotency key and trusts only se
   const server=fs.readFileSync(path.join(root,"backend","server.js"),"utf8");
   assert.match(server,/"Idempotency-Key"/);
 });
+
+
+test("Chat with Friends renders live message read receipts for sent messages",()=>{
+  const root=path.join(__dirname,"..","..");
+  const html=fs.readFileSync(path.join(root,"friends.html"),"utf8");
+  assert.ok(html.includes("async function refreshReadReceipts()"));
+  assert.ok(html.includes("/read-receipts"));
+  assert.ok(html.includes("message-read-receipt"));
+  assert.ok(html.includes("receipt.last_read_at"));
+  assert.ok(html.includes("conversation.read"));
+  assert.ok(html.includes("Seen by "));
+  assert.ok(html.includes("entry.dataset.messageCreatedAt"));
+});
