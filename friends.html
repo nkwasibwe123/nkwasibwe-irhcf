@@ -27,7 +27,7 @@ body.dashboard-focused .chat-messages{min-height:calc(100dvh - 380px)}
 body.dashboard-focused .message-list{max-height:none;min-height:250px}
 @keyframes dash-in{from{opacity:.65;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:700px){.friends-dashboard-nav{top:0;border-radius:0 0 12px 12px;margin-left:-8px;margin-right:-8px;padding:7px}.friends-dashboard-nav button{padding:10px 11px}.friends-dashboard-nav .dash-label{font-size:12px}body.dashboard-focused .chat-layout{grid-template-columns:1fr}body.dashboard-focused .chat-messages{min-height:55dvh}body.dashboard-focused .message-list{max-height:50dvh;min-height:180px}}
-.poll-composer{border:1px solid var(--line);border-radius:10px;padding:10px}.poll-composer summary{cursor:pointer;font-weight:600}.poll-composer label{display:grid;gap:6px;margin-top:10px}.poll-composer input,.poll-composer textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit}.social-poll{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:12px}.poll-option .feed-action{width:100%;text-align:left}
+.poll-composer{border:1px solid var(--line);border-radius:10px;padding:10px}.poll-composer summary{cursor:pointer;font-weight:600}.poll-composer label{display:grid;gap:6px;margin-top:10px}.poll-composer input,.poll-composer textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit}.social-poll{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:12px}.poll-option .feed-action{width:100%;text-align:left}.poll-result-track{height:6px;background:var(--wash);border-radius:9px;overflow:hidden;margin-top:5px}.poll-result-fill{height:100%;background:var(--accent);border-radius:9px}.social-poll input[type=radio],.social-poll input[type=checkbox]{width:auto;min-height:auto;display:inline-block;margin-right:6px}
 :root{color-scheme:light;--ink:#172033;--muted:#64748b;--line:#e5eaf1;--surface:#fff;--wash:#f5f7fb;--accent:#2457d6;--soft:#eaf0ff;--green:#16794b}
 *{box-sizing:border-box}body{margin:0;background:var(--wash);color:var(--ink);font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:inherit}.top{height:68px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 clamp(16px,4vw,52px);gap:18px}.brand{display:flex;align-items:center;gap:11px;font-weight:750}.mark{width:38px;height:38px;border-radius:12px;background:var(--accent);color:white;display:grid;place-items:center;font-weight:800}.top a{text-decoration:none;color:var(--accent);font-weight:650}.wrap{max-width:1200px;margin:auto;padding:32px clamp(16px,4vw,40px) 60px}.eyebrow{color:var(--accent);font-size:12px;letter-spacing:.13em;font-weight:800;text-transform:uppercase}.hero{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:26px}.hero h1{font-size:clamp(30px,4vw,44px);letter-spacing:-.04em;line-height:1.1;margin:8px 0 10px}.hero p{color:var(--muted);max-width:680px;margin:0}.status{white-space:nowrap;background:#fff5df;border:1px solid #f0d9a1;color:#79520a;border-radius:999px;padding:7px 12px;font-size:12px;font-weight:750}.notice{background:#fff;border:1px solid var(--line);border-left:4px solid var(--accent);padding:16px 18px;border-radius:12px;margin-bottom:25px;color:#39465b}.notice strong{color:var(--ink)}.section-title{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:26px 0 14px}.section-title h2{margin:0;font-size:20px}.section-title span{font-size:12px;color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:19px;min-height:190px;display:flex;flex-direction:column;box-shadow:0 3px 12px #1c2b4506}.icon{width:42px;height:42px;display:grid;place-items:center;border-radius:12px;background:var(--soft);font-size:21px}.card h3{font-size:16px;margin:13px 0 5px}.card p{margin:0;color:var(--muted);font-size:13px}.pill{margin-top:auto;align-self:flex-start;padding:5px 9px;border-radius:999px;background:#f1f5f9;color:#526176;font-size:11px;font-weight:750}.pill.ready{background:#e6f6ed;color:var(--green)}.pill.build{background:#fff4df;color:#8a5a08}.bottom{margin-top:26px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px}.bottom h2{margin:0 0 8px;font-size:18px}.bottom p{margin:0;color:var(--muted);font-size:13px}.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}.step{padding:13px;border-radius:12px;background:var(--wash);border:1px solid var(--line);font-size:12px}.step b{display:block;margin-bottom:4px;font-size:13px}.step small{color:var(--muted)}footer{color:var(--muted);font-size:12px;margin-top:24px}.chat-workspace{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;margin:20px 0}.chat-layout{display:grid;grid-template-columns:minmax(180px,.8fr) minmax(0,1.4fr);gap:16px}.people-results,.conversation-list,.message-list{display:grid;gap:8px;align-content:start}.person-option,.conversation-option{border:1px solid var(--line);background:#fff;border-radius:9px;padding:10px;text-align:left;cursor:pointer;color:var(--ink)}.conversation-option.active{border-color:var(--accent);background:var(--soft)}.chat-messages{border:1px solid var(--line);border-radius:12px;padding:12px;min-height:220px;display:flex;flex-direction:column;gap:8px}.message-list{flex:1;max-height:360px;overflow:auto}.message-bubble{max-width:90%;padding:9px 12px;border-radius:12px;background:var(--wash);align-self:flex-start;overflow-wrap:anywhere;white-space:pre-wrap}.message-bubble.mine{align-self:flex-end;background:var(--soft)}.message-entry{display:flex;flex-direction:column;align-items:flex-start;gap:3px;max-width:100%}.message-entry.mine{align-items:flex-end}.message-tools{display:flex;gap:4px;flex-wrap:wrap}.message-meta{font-size:10px;color:var(--muted)}.message-read-receipt{font-size:10px;color:var(--accent);font-weight:700}.chat-send{display:flex;gap:8px;margin-top:10px}.chat-send input{min-width:0;flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit}.chat-send button{padding:10px 13px;background:var(--accent);color:white;border:0;border-radius:9px;font-weight:700}@media(max-width:620px){.chat-layout{grid-template-columns:1fr}.chat-workspace{padding:14px}}.feed-panel{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;margin:20px 0}.feed-panel h2{margin:0 0 6px}.feed-subtitle{margin:0 0 15px;color:var(--muted);font-size:13px}.composer{display:grid;gap:10px}.composer textarea{width:100%;min-height:94px;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:10px;font:inherit;color:var(--ink)}.composer-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.composer select,.composer button,.feed-action{border:1px solid var(--line);border-radius:9px;padding:9px 12px;font:inherit;background:#fff;color:var(--ink)}.composer button{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}.composer button:disabled{opacity:.55}.feed-status{font-size:13px;color:var(--muted);min-height:20px}.feed-list{display:grid;gap:12px;margin-top:18px}.post{border:1px solid var(--line);border-radius:12px;padding:15px}.post-head{display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:12px}.post-body{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0}.post-actions{display:flex;gap:8px;flex-wrap:wrap}.feed-action{font-size:12px;cursor:pointer}.feed-empty{color:var(--muted);padding:14px 0}@media(max-width:520px){.feed-panel{padding:14px}}@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{align-items:flex-start;flex-direction:column}}@media(max-width:520px){.grid{grid-template-columns:1fr}.card{min-height:155px}.top{height:60px}.wrap{padding-top:24px}}
 
@@ -247,6 +247,22 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   </div>
   <div id="groupMemberList" class="conversation-list"><p class="feed-empty">Open a group to manage members.</p></div>
 </div>
+<section id="chatPollPanel" class="poll-composer" hidden>
+  <details id="chatPollDetails"><summary>Create a group poll</summary>
+    <form id="chatPollForm">
+      <label>Question<input id="chatPollQuestion" maxlength="300" minlength="3" required placeholder="Ask your group…"></label>
+      <div id="chatPollOptionFields">
+        <label>Option 1<input class="chat-poll-option" maxlength="80" required></label>
+        <label>Option 2<input class="chat-poll-option" maxlength="80" required></label>
+      </div>
+      <button id="addChatPollOption" type="button" class="feed-action">Add option</button>
+      <label><input id="chatPollMultiple" type="checkbox"> Allow multiple choices</label>
+      <button id="createChatPoll" type="submit" class="feed-action">Create poll</button>
+    </form>
+    <p id="chatPollStatus" class="feed-subtitle" aria-live="polite"></p>
+  </details>
+  <div id="chatPollList"></div>
+</section>
 <div class="chat-messages"><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><input id="messageAttachment" type="file" aria-label="Attach image, video, audio or PDF" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg,audio/webm,application/pdf" disabled><button id="recordVoiceNote" type="button" class="feed-action" disabled>Record voice note</button><button id="sendMessage" type="submit" disabled>Send</button></form><p id="messageAttachmentStatus" class="feed-subtitle" aria-live="polite">Attachments up to 4 MiB.</p><p id="voiceNoteStatus" class="feed-subtitle" aria-live="polite"></p><p id="messageRealtimeStatus" class="feed-subtitle" aria-live="polite">Live updates connect when a conversation is opened.</p></div></div></div>
 </section>
 <div class="section-title" data-dashboard="communication"><h2>Communication</h2><span>Private by default</span></div>
@@ -419,7 +435,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         const frames=buffer.split("\n\n");buffer=frames.pop()||"";
         for(const frame of frames){
           const event=(frame.match(/^event:\s*(.+)$/m)||[])[1]||"message";
-          if(event==="message.created"||event==="message.updated"||event==="message.reaction_updated"||event==="message.delivered"){
+          if(event==="poll.created"||event==="poll.updated"){if(String(activeConversation)===String(conversationId))await loadChatPolls();}else if(event==="message.created"||event==="message.updated"||event==="message.reaction_updated"||event==="message.delivered"){
             if(String(activeConversation)===String(conversationId))await loadMessages();
           }else if(event==="conversation.read"){
             if(String(activeConversation)===String(conversationId))await refreshReadReceipts();
@@ -1034,9 +1050,71 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   async function openConversation(c){
     activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);connectConversationEvents(activeConversation);
     activeConversationIsGroup=Boolean(c.is_group);activeConversationRole=c.my_role||"member";audioCallButton.disabled=Boolean(c.is_group);videoCallButton.disabled=Boolean(c.is_group);callStatus.textContent=c.is_group?"One-to-one calls are available in direct conversations.":"";
-    groupPanel.hidden=!activeConversationIsGroup;groupRoleLabel.textContent=activeConversationIsGroup?"Your role: "+activeConversationRole:"";document.getElementById("renameGroup").hidden=!["owner","admin"].includes(activeConversationRole);document.getElementById("addGroupMembers").hidden=!["owner","admin"].includes(activeConversationRole);
+    groupPanel.hidden=!activeConversationIsGroup;syncPollPanel();groupRoleLabel.textContent=activeConversationIsGroup?"Your role: "+activeConversationRole:"";document.getElementById("renameGroup").hidden=!["owner","admin"].includes(activeConversationRole);document.getElementById("addGroupMembers").hidden=!["owner","admin"].includes(activeConversationRole);
     messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;voiceNoteButton.disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();await loadPinnedMessages();await refreshMuteButton();if(activeConversationIsGroup)await loadGroupMembers();
   }
+
+  const chatPollPanel=document.getElementById("chatPollPanel");
+  const chatPollList=document.getElementById("chatPollList");
+  const chatPollForm=document.getElementById("chatPollForm");
+  const chatPollStatus=document.getElementById("chatPollStatus");
+  const chatPollOptionFields=document.getElementById("chatPollOptionFields");
+  function syncPollPanel(){
+    if(!chatPollPanel)return;
+    chatPollPanel.hidden=!(activeConversation&&activeConversationIsGroup);
+    if(chatPollPanel.hidden){chatPollList.replaceChildren();return;}
+    loadChatPolls();
+  }
+  async function loadChatPolls(){
+    if(!activeConversation||!activeConversationIsGroup)return;
+    try{
+      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/polls?limit=30");
+      chatPollList.replaceChildren();
+      for(const poll of data.polls||[]){
+        const card=node("article","social-poll"),heading=node("strong","",poll.question);
+        card.append(heading,node("small","message-meta",(poll.is_closed?"Closed":"Open")+" · "+Number(poll.voter_count||0)+" voter(s)"));
+        const total=Math.max(1,Number(poll.voter_count)||0);
+        (poll.options||[]).forEach(option=>{
+          const count=Number(option.votes)||0,percent=Number(poll.voter_count)>0?Math.round(count/total*100):0;
+          const label=node("label","poll-option"),choice=node("input");
+          choice.type=poll.multiple_choice?"checkbox":"radio";choice.name="chat-poll-"+poll.id;choice.value=String(option.id);choice.checked=option.my_vote===true;choice.disabled=poll.is_closed===true;
+          label.append(choice,document.createTextNode(" "+option.label+" · "+count+" ("+percent+"%)"));
+          const bar=node("div","poll-result-track"),fill=node("div","poll-result-fill");bar.setAttribute("aria-label",percent+" percent");fill.style.width=percent+"%";bar.append(fill);label.append(bar);card.append(label);
+        });
+        const actions=node("div","post-actions");
+        if(!poll.is_closed){
+          const vote=node("button","feed-action","Submit vote");vote.type="button";
+          vote.addEventListener("click",async()=>{
+            const selected=[...card.querySelectorAll('input[name="chat-poll-'+poll.id+'"]:checked')].map(input=>Number(input.value));
+            if(!selected.length){chatPollStatus.textContent="Choose at least one option.";return;}
+            vote.disabled=true;try{await request("/api/social/polls/"+encodeURIComponent(poll.id)+"/vote",{method:"PUT",body:JSON.stringify({optionIds:selected})});await loadChatPolls();chatPollStatus.textContent="Vote saved.";}catch(error){chatPollStatus.textContent=error.message;}finally{vote.disabled=false;}
+          });actions.append(vote);
+          if(Number(poll.created_by)===currentUserId||["owner","admin"].includes(activeConversationRole)){
+            const close=node("button","feed-action","Close poll");close.type="button";
+            close.addEventListener("click",async()=>{if(!window.confirm("Close this poll? Voting will stop."))return;close.disabled=true;try{await request("/api/social/polls/"+encodeURIComponent(poll.id)+"/close",{method:"POST"});await loadChatPolls();}catch(error){chatPollStatus.textContent=error.message;close.disabled=false;}});actions.append(close);
+          }
+        }
+        card.append(actions);chatPollList.append(card);
+      }
+      if(!(data.polls||[]).length)chatPollList.append(node("p","feed-empty","No group polls yet."));
+    }catch(error){chatPollList.replaceChildren(node("p","feed-empty",error.message));}
+  }
+  document.getElementById("addChatPollOption").addEventListener("click",()=>{
+    const count=chatPollOptionFields.querySelectorAll("input").length;if(count>=10)return;
+    const label=node("label","","Option "+(count+1)),input=node("input");input.className="chat-poll-option";input.maxLength=80;input.required=true;label.append(input);chatPollOptionFields.append(label);
+  });
+  chatPollForm.addEventListener("submit",async event=>{
+    event.preventDefault();if(!activeConversationIsGroup)return;
+    const options=[...chatPollOptionFields.querySelectorAll("input")].map(input=>input.value.trim());
+    const submit=document.getElementById("createChatPoll");submit.disabled=true;chatPollStatus.textContent="Creating poll…";
+    try{
+      await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/polls",{method:"POST",body:JSON.stringify({question:document.getElementById("chatPollQuestion").value,options,multipleChoice:document.getElementById("chatPollMultiple").checked})});
+      chatPollForm.reset();chatPollOptionFields.replaceChildren();
+      for(let i=1;i<=2;i++){const label=node("label","","Option "+i),input=node("input");input.className="chat-poll-option";input.maxLength=80;input.required=true;label.append(input);chatPollOptionFields.append(label);}
+      chatPollStatus.textContent="Poll created.";document.getElementById("chatPollDetails").open=false;await loadChatPolls();
+    }catch(error){chatPollStatus.textContent=error.message;}finally{submit.disabled=false;}
+  });
+
   async function loadMessages(){
     if(!activeConversation)return;
     try{
