@@ -1182,6 +1182,18 @@ test("Opening a conversation refreshes unread badges after marking the latest me
     "The conversation list must refresh after the latest-page request advances the unread cursor.");
 });
 
+test("Recorded voice notes can be previewed with authenticated media and cleaned up safely",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  assert.match(html,/id="voiceNotePreview" controls preload="metadata" hidden/);
+  assert.match(html,/loadInternalMediaBlob\(API_BASE\+uploaded\.media\.url\)/);
+  assert.match(html,/voiceNotePreviewObjectUrl=URL\.createObjectURL\(previewBlob\)/);
+  assert.match(html,/function clearVoiceNotePreview\(\)/);
+  assert.match(html,/URL\.revokeObjectURL\(voiceNotePreviewObjectUrl\)/);
+  assert.match(html,/removeVoiceNoteButton\.addEventListener\("click",[\s\S]*?clearVoiceNotePreview\(\)/);
+  assert.match(html,/if\(pendingVoiceMedia===voiceMedia\)[\s\S]*?clearVoiceNotePreview\(\)/);
+  assert.match(html,/catch\(previewError\)[\s\S]*?Voice note ready to send\. Preview could not be loaded\./);
+});
+
 test("Chat presence and typing responses cannot overwrite a newly selected conversation",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   const presenceStart=html.indexOf("async function loadConversationPresence()");
