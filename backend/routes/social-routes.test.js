@@ -1282,6 +1282,40 @@ test("privacy settings read safe defaults for accounts without saved preferences
     assert.equal(data.privacy.read_receipts_enabled,true);
   });
 });
+test("moderation report queue is fail-closed and review decisions are moderator-scoped",async()=>{
+  const previous=process.env.SOCIAL_MODERATOR_USER_IDS;
+  process.env.SOCIAL_MODERATOR_USER_IDS="7,99";
+  try{
+    const statements=[];
+    const pool={query:async(sql,params)=>{
+      statements.push({sql,params});
+      if(/SELECT r\.id,r\.reporter_id/.test(sql))return {rows:[{id:"12",status:"pending",reason:"spam"}]};
+      if(/UPDATE social_reports SET status/.test(sql))return {rows:[{id:"12",status:params[1],reviewed_by:params[2],moderator_note:params[3]}]};
+      return {rows:[]};
+    }};
+    await withServer(appFor(pool),async base=>{
+      let r=await fetch(base+"/api/social/moderation/reports");
+      assert.equal(r.status,200);
+      let data=await r.json();
+      assert.equal(data.reports[0].id,"12");
+      r=await fetch(base+"/api/social/moderation/reports/12",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({status:"actioned",moderatorNote:"Reviewed and handled"})});
+      assert.equal(r.status,200);
+      data=await r.json();
+      assert.equal(data.report.status,"actioned");
+      assert.deepEqual(statements[1].params,["12","actioned",7,"Reviewed and handled"]);
+      r=await fetch(base+"/api/social/moderation/reports?status=invalid");
+      assert.equal(r.status,400);
+    });
+    const app=express();app.use(express.json());
+    app.use("/api/social",createSocialRouter({pool:{query:async()=>({rows:[]})},authenticateToken:(req,res,next)=>{req.user={id:8};next();}}));
+    await withServer(app,async base=>{
+      const r=await fetch(base+"/api/social/moderation/reports");
+      assert.equal(r.status,403);
+    });
+  }finally{
+    if(previous===undefined)delete process.env.SOCIAL_MODERATOR_USER_IDS;else process.env.SOCIAL_MODERATOR_USER_IDS=previous;
+  }
+});
 test("reports validate reason and resource membership before storing",async()=>{
   const statements=[];
   const pool={query:async(sql,params)=>{statements.push({sql,params});if(/FROM social_messages msg JOIN social_conversation_members/.test(sql))return {rows:[{id:"42",sender_id:9}]};if(/INSERT INTO social_action_limits/.test(sql))return {rows:[{action_count:1}]};if(/INSERT INTO social_reports/.test(sql))return {rows:[{id:"5",reason:"harassment",status:"pending"}]};return {rows:[]};}};
