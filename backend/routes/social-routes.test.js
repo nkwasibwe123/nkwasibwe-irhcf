@@ -1742,3 +1742,41 @@ test("short video feed rejects invalid cursors by safely starting from newest",a
     assert.equal(params[1],null);
   });
 });
+
+test("video playlists are private by default and list only owned or public playlists",async()=>{
+  let sql="",params=[];
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/video-playlists");
+    assert.equal(r.status,200);assert.match(sql,/p\.owner_id=\$1 OR p\.visibility='public'/);assert.deepEqual(params,[7]);
+  });
+});
+
+test("video playlist creation validates input before inserting",async()=>{
+  let called=false,params=[];
+  const pool={query:async(_q,p)=>{called=true;params=p;return {rows:[{id:"5",name:"Study clips",visibility:"private"}]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/video-playlists",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"x"})});
+    assert.equal(r.status,400);assert.equal(called,false);
+    r=await fetch(base+"/api/social/video-playlists",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"Study clips"})});
+    assert.equal(r.status,201);assert.deepEqual(params,[7,"Study clips","","private"]);
+  });
+});
+
+test("video playlist items require playlist ownership and an accessible video post",async()=>{
+  let sqls=[],paramsByQuery=[];
+  const pool={query:async(q,p)=>{sqls.push(q);paramsByQuery.push(p);return {rows:[{playlist_id:"5",post_id:"17",added_by:7}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/video-playlists/5/items",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({postId:"17"})});
+    assert.equal(r.status,201);assert.match(sqls[0],/pl\.owner_id=\$3/);assert.match(sqls[0],/jsonb_array_elements\(p\.media\)/);assert.match(sqls[0],/social_blocks/);assert.deepEqual(paramsByQuery[0],["5","17",7]);
+  });
+});
+
+test("video playlist removal is restricted to its owner",async()=>{
+  let sqls=[],paramsByQuery=[];
+  const pool={query:async(q,p)=>{sqls.push(q);paramsByQuery.push(p);return {rows:[{post_id:"17"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/video-playlists/5/items/17",{method:"DELETE"});
+    assert.equal(r.status,200);assert.match(sqls[0],/pl\.owner_id=\$3/);assert.deepEqual(paramsByQuery[0],["5","17",7]);
+  });
+});

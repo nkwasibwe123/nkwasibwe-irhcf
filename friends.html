@@ -91,6 +91,18 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     <div id="shortVideoStatus" class="feed-status" role="status" aria-live="polite">MP4/WebM · maximum 4 MiB per clip.</div>
   </form>
   <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
+  <div class="channels-panel" aria-labelledby="videoPlaylistsTitle">
+    <h3 id="videoPlaylistsTitle">My video playlists</h3>
+    <form id="videoPlaylistForm" class="composer">
+      <input id="videoPlaylistName" maxlength="100" minlength="2" placeholder="Playlist name" aria-label="Playlist name" required>
+      <input id="videoPlaylistDescription" maxlength="500" placeholder="Description (optional)" aria-label="Playlist description">
+      <label>Visibility <select id="videoPlaylistVisibility"><option value="private">Private</option><option value="public">Public</option></select></label>
+      <button id="videoPlaylistSubmit" type="submit">Create playlist</button>
+    </form>
+    <p id="videoPlaylistStatus" class="feed-status" role="status" aria-live="polite">Playlists are private by default.</p>
+    <div id="videoPlaylistsList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading playlists…</p></div>
+    <div id="videoPlaylistDetail" class="short-video-feed" aria-live="polite"></div>
+  </div>
 </section>
 <div class="stories-panel" aria-labelledby="storiesTitle">
   <div class="stories-heading"><div><h3 id="storiesTitle">Stories · 24 hours</h3><p class="feed-subtitle">Share a short update with friends or everyone.</p></div><span class="pill ready">Auto-expire</span></div>
@@ -593,9 +605,61 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   const shortVideoForm=document.getElementById("shortVideoForm");
   const shortVideoStatus=document.getElementById("shortVideoStatus");
   const shortVideosList=document.getElementById("shortVideosList");
+  const videoPlaylistForm=document.getElementById("videoPlaylistForm");
+  const videoPlaylistStatus=document.getElementById("videoPlaylistStatus");
+  const videoPlaylistsList=document.getElementById("videoPlaylistsList");
+  const videoPlaylistDetail=document.getElementById("videoPlaylistDetail");
+  let cachedVideoPlaylists=[];
+  async function loadVideoPlaylists(){
+    if(!videoPlaylistsList)return;
+    try{
+      if(currentUserId===null){const profile=await request("/api/social/profile");currentUserId=Number(profile.profile.id);}
+      const data=await request("/api/social/video-playlists");
+      cachedVideoPlaylists=Array.isArray(data.playlists)?data.playlists:[];
+      videoPlaylistsList.replaceChildren();
+      if(!cachedVideoPlaylists.length){videoPlaylistsList.append(node("p","feed-empty","No playlists yet. Create one above."));return;}
+      cachedVideoPlaylists.forEach(playlist=>{
+        const card=node("article","short-video-card");
+        card.append(node("strong","",playlist.name),node("p","feed-subtitle",(playlist.visibility==="public"?"Public":"Private")+" · "+Number(playlist.video_count||0)+" videos"));
+        if(playlist.description)card.append(node("p","post-body",playlist.description));
+        const open=node("button","feed-action","Open playlist");open.type="button";open.addEventListener("click",()=>openVideoPlaylist(playlist.id));
+        card.append(open);videoPlaylistsList.append(card);
+      });
+    }catch(error){videoPlaylistsList.replaceChildren(node("p","feed-empty",error.message));}
+  }
+  async function openVideoPlaylist(id){
+    try{
+      const data=await request("/api/social/video-playlists/"+encodeURIComponent(id));
+      videoPlaylistDetail.replaceChildren();
+      videoPlaylistDetail.append(node("h4","",data.playlist?.name||"Playlist"));
+      if(!data.videos?.length){videoPlaylistDetail.append(node("p","feed-empty","This playlist has no videos visible to you."));return;}
+      data.videos.forEach(post=>{
+        const item=node("article","short-video-card");
+        item.append(node("p","post-body",post.body||post.author_name||"Video"));
+        const asset=(post.media||[]).find(a=>String(a.mimeType||"").startsWith("video/")&&String(a.url||"").startsWith("/api/social/media/"));
+        if(asset){const video=node("video","short-video-player");video.src=asset.url;video.controls=true;video.playsInline=true;video.preload="metadata";item.append(video);}
+        const playlist=cachedVideoPlaylists.find(p=>String(p.id)===String(id));
+        if(playlist&&Number(playlist.owner_id)===Number(currentUserId||-1)){
+          const remove=node("button","feed-action","Remove from playlist");remove.type="button";remove.addEventListener("click",async()=>{remove.disabled=true;try{await request("/api/social/video-playlists/"+encodeURIComponent(id)+"/items/"+encodeURIComponent(post.id),{method:"DELETE"});await openVideoPlaylist(id);await loadVideoPlaylists();}catch(e){videoPlaylistStatus.textContent=e.message;}finally{remove.disabled=false;}});item.append(remove);
+        }
+        videoPlaylistDetail.append(item);
+      });
+    }catch(error){videoPlaylistDetail.replaceChildren(node("p","feed-empty",error.message));}
+  }
+  videoPlaylistForm.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const submit=document.getElementById("videoPlaylistSubmit");submit.disabled=true;
+    try{
+      const result=await request("/api/social/video-playlists",{method:"POST",body:JSON.stringify({name:document.getElementById("videoPlaylistName").value.trim(),description:document.getElementById("videoPlaylistDescription").value.trim(),visibility:document.getElementById("videoPlaylistVisibility").value})});
+      videoPlaylistForm.reset();videoPlaylistStatus.textContent="Playlist created.";await loadVideoPlaylists();
+      if(result.playlist?.id)await openVideoPlaylist(result.playlist.id);
+    }catch(error){videoPlaylistStatus.textContent=error.message;}
+    finally{submit.disabled=false;}
+  });
   async function loadShortVideos(){
     if(!shortVideosList)return;
     try{
+      if(currentUserId===null){const profile=await request("/api/social/profile");currentUserId=Number(profile.profile.id);}
       const data=await request("/api/social/short-videos?limit=20");
       shortVideosList.replaceChildren();
       if(!data.videos?.length){shortVideosList.append(node("p","feed-empty","No short videos yet. Publish the first clip."));return;}
@@ -615,6 +679,13 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         const actions=node("div","post-actions");
         const like=node("button","feed-action",(post.reacted_by_me?"♥ Liked":"♡ Like")+" · "+Number(post.reaction_count||0));
         like.type="button";like.addEventListener("click",async()=>{like.disabled=true;try{await request("/api/social/posts/"+encodeURIComponent(post.id)+"/reaction",{method:"PUT",body:JSON.stringify({reaction:post.reacted_by_me?"none":"like"})});await loadShortVideos();}catch(e){shortVideoStatus.textContent=e.message;}finally{like.disabled=false;}});
+        if(cachedVideoPlaylists.some(p=>Number(p.owner_id)===Number(currentUserId||-1))){
+          const owned=cachedVideoPlaylists.filter(p=>Number(p.owner_id)===Number(currentUserId||-1));
+          const select=node("select","");select.setAttribute("aria-label","Choose playlist");
+          owned.forEach(p=>{const option=document.createElement("option");option.value=p.id;option.textContent=p.name;select.append(option);});
+          const add=node("button","feed-action","Add to playlist");add.type="button";add.addEventListener("click",async()=>{add.disabled=true;try{await request("/api/social/video-playlists/"+encodeURIComponent(select.value)+"/items",{method:"POST",body:JSON.stringify({postId:post.id})});shortVideoStatus.textContent="Video added to playlist.";await loadVideoPlaylists();}catch(e){shortVideoStatus.textContent=e.message;}finally{add.disabled=false;}});
+          actions.append(select,add);
+        }
         actions.append(like,node("span","feed-subtitle",Number(post.comment_count||0)+" comments"));
         card.append(actions);shortVideosList.append(card);
       });
@@ -1674,6 +1745,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   const requestedDashboard = window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice("#dashboard-".length) : "overview";
   activateDashboard(requestedDashboard,false);
   loadShortVideos();
+  loadVideoPlaylists();
   load();
   loadStories();
   loadChannels();
