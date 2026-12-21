@@ -1182,6 +1182,20 @@ test("Opening a conversation refreshes unread badges after marking the latest me
     "The conversation list must refresh after the latest-page request advances the unread cursor.");
 });
 
+test("Chat composer previews selected attachment details and lets users remove file or voice note",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  assert.match(html,/id="removeMessageAttachment"[^>]*hidden/);
+  assert.match(html,/messageAttachmentInput\.addEventListener\("change"/);
+  assert.match(html,/file\.size>4\*1024\*1024/);
+  assert.match(html,/allowed\.includes\(file\.type\.toLowerCase\(\)\)/);
+  assert.match(html,/removeMessageAttachmentButton\.addEventListener\("click"/);
+  assert.match(html,/removeVoiceNoteButton\.addEventListener\("click"/);
+  assert.match(html,/removeVoiceNoteButton\.hidden=false/);
+  assert.match(html,/removeMessageAttachmentButton\.hidden=true/);
+  assert.match(html,/messageAttachmentInput\.value=""/);
+  assert.match(html,/pendingVoiceMedia=null/);
+});
+
 test("Private chat attachments load through authenticated blob URLs",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   const start=html.indexOf("async function loadMessages");
