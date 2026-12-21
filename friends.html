@@ -1421,15 +1421,21 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     }catch(e){pinnedMessagesPanel.hidden=true;}
   }
   async function searchConversationMessages(){
-    if(!activeConversation)return;
-    const q=messageSearchQuery.value.trim();if(q.length<2){messageSearchResults.hidden=true;return;}
+    const conversationId=String(activeConversation||"");
+    const q=messageSearchQuery.value.trim();
+    if(!conversationId)return;
+    if(q.length<2){messageSearchResults.hidden=true;return;}
     try{
-      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/search?q="+encodeURIComponent(q));
+      const data=await request("/api/social/conversations/"+encodeURIComponent(conversationId)+"/messages/search?q="+encodeURIComponent(q));
+      if(String(activeConversation||"")!==conversationId||messageSearchQuery.value.trim()!==q)return;
       messageSearchResults.replaceChildren(node("strong","","Search results"));
       if(!data.messages?.length)messageSearchResults.append(node("p","feed-empty","No matching messages."));
       (data.messages||[]).forEach(item=>messageSearchResults.append(node("p","message-meta","#"+item.id+" · "+item.body)));
       messageSearchResults.hidden=false;
-    }catch(e){messageSearchResults.replaceChildren(node("p","feed-empty",e.message));messageSearchResults.hidden=false;}
+    }catch(e){
+      if(String(activeConversation||"")!==conversationId||messageSearchQuery.value.trim()!==q)return;
+      messageSearchResults.replaceChildren(node("p","feed-empty",e.message));messageSearchResults.hidden=false;
+    }
   }
   async function refreshMuteButton(){
     if(!activeConversation)return;
@@ -1537,9 +1543,12 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   });
 
   async function loadMessages(){
-    if(!activeConversation)return;
+    const conversationId=String(activeConversation||"");
+    if(!conversationId)return;
     try{
-      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages?limit=50");
+      const data=await request("/api/social/conversations/"+encodeURIComponent(conversationId)+"/messages?limit=50");
+      // Ignore a slow response after the user has switched to another conversation.
+      if(String(activeConversation||"")!==conversationId)return;
       messageList.replaceChildren();
       (data.messages||[]).forEach(m=>{
         const mine=Number(m.sender_id)===currentUserId;
@@ -1647,7 +1656,9 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       if(!data.messages||!data.messages.length)messageList.append(node("p","feed-empty","No messages yet. Say hello."));
       await refreshReadReceipts();
       messageList.scrollTop=messageList.scrollHeight;
-    }catch(e){messageList.replaceChildren(node("p","feed-empty",e.message));}
+    }catch(e){
+      if(String(activeConversation||"")===conversationId)messageList.replaceChildren(node("p","feed-empty",e.message));
+    }
   }
   async function refreshReadReceipts(){
     if(!activeConversation)return;
