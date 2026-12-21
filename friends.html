@@ -145,7 +145,24 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   <button id="createGroupChat" class="feed-action" type="submit">Create group chat</button>
 </form>
 <div class="chat-layout" style="margin-top:16px"><div><h3>Conversations</h3><div id="conversationList" class="conversation-list"><p class="feed-empty">Sign in to load conversations.</p></div></div>
-<div><h3 id="activeConversationTitle">Choose a conversation</h3><p id="conversationPresence" class="feed-subtitle" aria-live="polite">Select a conversation to see member presence.</p><p id="conversationTyping" class="feed-subtitle" aria-live="polite"></p>
+<div><h3 id="activeConversationTitle">Choose a conversation</h3>
+<div class="post-actions" id="callControls">
+  <button id="audioCallButton" type="button" class="feed-action" disabled>Audio call</button>
+  <button id="videoCallButton" type="button" class="feed-action" disabled>Video call</button>
+  <span id="callStatus" class="feed-subtitle" aria-live="polite"></span>
+</div>
+<div id="incomingCallPanel" class="feed-panel" hidden>
+  <strong id="incomingCallText">Incoming call</strong>
+  <div class="post-actions"><button id="acceptIncomingCall" type="button" class="feed-action">Accept</button><button id="rejectIncomingCall" type="button" class="feed-action">Decline</button></div>
+</div>
+<div id="activeCallPanel" class="feed-panel" hidden>
+  <div class="composer-row"><strong id="activeCallLabel">Call in progress</strong><button id="endActiveCall" type="button" class="feed-action">End call</button></div>
+  <div class="post-actions">
+    <video id="localCallVideo" autoplay muted playsinline style="max-width:120px;max-height:160px" hidden></video>
+    <video id="remoteCallVideo" autoplay playsinline style="max-width:240px;max-height:220px" hidden></video>
+    <audio id="remoteCallAudio" autoplay></audio>
+  </div>
+</div><p id="conversationPresence" class="feed-subtitle" aria-live="polite">Select a conversation to see member presence.</p><p id="conversationTyping" class="feed-subtitle" aria-live="polite"></p>
 <div id="groupManagement" class="feed-panel" hidden>
   <div class="composer-row"><strong>Group management</strong><span id="groupRoleLabel" class="feed-subtitle"></span></div>
   <div class="post-actions">
