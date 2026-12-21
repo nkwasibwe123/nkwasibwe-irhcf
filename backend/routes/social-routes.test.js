@@ -1920,7 +1920,7 @@ test("call ICE configuration returns a short-lived TURN REST credential only whe
       assert.equal(data.turnConfigured,true);
       assert.equal(data.iceServers.length,2);
       assert.deepEqual(data.iceServers[1].urls,["turn:turn.example.org:3478?transport=udp","turns:turn.example.org:5349"]);
-      assert.match(data.iceServers[1].username,/^\\d+:7$/);
+      assert.match(data.iceServers[1].username,/^\d+:7$/);
       assert.ok(data.iceServers[1].credential.length>20);
       assert.equal(JSON.stringify(data).includes("test-turn-shared-secret"),false);
     });
