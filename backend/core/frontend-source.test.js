@@ -1188,7 +1188,7 @@ test("Call history UI loads private paginated call records using safe text nodes
   assert.match(html,/id="callHistoryPanel"[^>]*hidden/);
   assert.match(html,/request\(url\)/);
   assert.match(html,/\/api\/social\/calls\/history\?limit=20/);
-  assert.match(html,/beforeId=\+encodeURIComponent\(callHistoryCursor\)/);
+  assert.match(html,/beforeId="\+encodeURIComponent\(callHistoryCursor\)/);
   assert.match(html,/title\.textContent=call\.peer_name/);
   assert.match(html,/details\.textContent=/);
   assert.match(html,/toggleCallHistoryButton\.setAttribute\("aria-expanded"/);
