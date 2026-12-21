@@ -877,7 +877,8 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
            AND (
              target.user_id=$2 OR EXISTS(
                SELECT 1 FROM social_conversation_members actor
-               WHERE actor.conversation_id=$1 AND actor.user_id=$2 AND actor.role IN ('owner','admin')
+               WHERE actor.conversation_id=$1 AND actor.user_id=$2
+                 AND (actor.role='owner' OR (actor.role='admin' AND target.role='member'))
              )
            )
          RETURNING target.user_id`,
