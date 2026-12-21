@@ -538,17 +538,20 @@ test("story creation verifies uploaded media ownership and persists 24-hour expi
   const statements=[];
   const pool={query:async(q,p)=>{
     statements.push({sql:q,params:p});
+    if(/SELECT story_default_audience FROM social_privacy_settings/.test(q))return {rows:[{story_default_audience:"private"}]};
     if(/SELECT id,file_name,mime_type,byte_size FROM social_media_assets/.test(q))return {rows:[{id:"31",file_name:"story.png",mime_type:"image/png",byte_size:1024}]};
-    return {rows:[{id:"42",author_id:7,body:"",media:JSON.parse(p[2]),visibility:"friends",expires_at:"tomorrow"}]};
+    return {rows:[{id:"42",author_id:7,body:"",media:JSON.parse(p[2]),visibility:p[3],expires_at:"tomorrow"}]};
   }};
   await withServer(appFor(pool),async base=>{
     const r=await fetch(base+"/api/social/stories",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mediaIds:[31]})});
     assert.equal(r.status,201);
-    assert.match(statements[0].sql,/owner_id=\$1/);
-    assert.match(statements[1].sql,/NOW\(\)\+INTERVAL '24 hours'/);
+    assert.match(statements[0].sql,/story_default_audience/);
+    assert.match(statements[1].sql,/owner_id=\$1/);
+    assert.match(statements[2].sql,/NOW\(\)\+INTERVAL '24 hours'/);
     const data=await r.json();
     assert.equal(data.story.media[0].url,"/api/social/media/31/content");
-    assert.equal(statements[0].params[0],7);
+    assert.equal(data.story.visibility,"private");
+    assert.equal(statements[1].params[0],7);
   });
 });
 
