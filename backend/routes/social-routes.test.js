@@ -133,6 +133,39 @@ test("feed response query exposes the current user's selected reaction",async()=
   });
 });
 
+test("repost requires a visible original, preserves its audience, and prevents duplicates",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/SELECT p\.id,p\.author_id,p\.visibility FROM social_posts/.test(sql))return {rows:[{id:"9",author_id:8,visibility:"friends"}]};
+    if(/SELECT id FROM social_posts WHERE author_id=\$1 AND shared_post_id=\$2/.test(sql))return {rows:[]};
+    if(/INSERT INTO social_posts\(author_id,body,media,visibility,shared_post_id\)/.test(sql))return {rows:[{id:"21",author_id:7,body:"My note",visibility:"friends",shared_post_id:"9"}]};
+    throw new Error("Unexpected query: "+sql);
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/posts/9/repost",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"My note"})});
+    assert.equal(r.status,201);
+    const data=await r.json();
+    assert.equal(data.post.shared_post_id,"9");
+    assert.equal(calls[2].params[2],"friends");
+    assert.match(calls[0].sql,/social_blocks/);
+  });
+});
+test("repost rejects an inaccessible original and an existing repost",async()=>{
+  let mode="hidden";
+  const pool={query:async(sql)=>{
+    if(/SELECT p\.id,p\.author_id,p\.visibility FROM social_posts/.test(sql))return {rows:mode==="hidden"?[]:[{id:"9",author_id:8,visibility:"public"}]};
+    if(/SELECT id FROM social_posts WHERE author_id=\$1 AND shared_post_id=\$2/.test(sql))return {rows:[{id:"21"}]};
+    throw new Error("Unexpected query");
+  }};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/posts/9/repost",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+    assert.equal(r.status,404);
+    mode="duplicate";
+    r=await fetch(base+"/api/social/posts/9/repost",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+    assert.equal(r.status,409);
+  });
+});
 test("reaction endpoint saves supported reactions and removes a reaction with none",async()=>{
   const statements=[];
   const pool={query:async(sql,params)=>{
