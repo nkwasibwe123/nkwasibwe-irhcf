@@ -246,6 +246,13 @@ function ensureSocialSchema(pool) {
     );
     CREATE INDEX IF NOT EXISTS idx_social_reports_review ON social_reports(status,created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_social_reports_reporter ON social_reports(reporter_id,created_at DESC);
+    CREATE TABLE IF NOT EXISTS social_action_limits (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      action TEXT NOT NULL,
+      window_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      action_count INTEGER NOT NULL DEFAULT 0 CHECK(action_count>=0),
+      PRIMARY KEY(user_id,action)
+    );
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS media JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
@@ -1280,6 +1287,16 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       else if(type==="post")target=await pool.query("SELECT id,author_id FROM social_posts WHERE id=$1",[id]);
       else target=await pool.query("SELECT msg.id,msg.sender_id FROM social_messages msg JOIN social_conversation_members m ON m.conversation_id=msg.conversation_id WHERE msg.id=$1 AND m.user_id=$2 AND (msg.expires_at IS NULL OR msg.expires_at>NOW())",[id,userId(req)]);
       if(!target.rows.length)return fail(res,404,"Report target not found.");
+      const limit=await pool.query(
+        `INSERT INTO social_action_limits(user_id,action,window_started_at,action_count)
+         VALUES($1,'report',NOW(),1)
+         ON CONFLICT(user_id,action) DO UPDATE SET
+           window_started_at=CASE WHEN social_action_limits.window_started_at<=NOW()-INTERVAL '1 hour' THEN NOW() ELSE social_action_limits.window_started_at END,
+           action_count=CASE WHEN social_action_limits.window_started_at<=NOW()-INTERVAL '1 hour' THEN 1 ELSE social_action_limits.action_count+1 END
+         RETURNING action_count`,
+        [userId(req)]
+      );
+      if(Number(limit.rows[0]?.action_count||0)>10)return fail(res,429,"Report limit reached. Try again later.");
       const column=type==="user"?"target_user_id":type==="post"?"post_id":"message_id";
       const q=await pool.query("INSERT INTO social_reports(reporter_id,"+column+",reason,details) VALUES($1,$2,$3,$4) RETURNING id,reason,status,created_at",[userId(req),id,reason,details]);
       return res.status(201).json({success:true,report:q.rows[0]});
