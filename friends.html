@@ -1661,7 +1661,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     }
     if (selected === "messages") { loadConversations(); if (activeConversation) loadMessages(); }
     if (selected === "friends") { loadFriendRequests(); loadFriends(); }
-    if (selected === "feed") { load(); loadStories(); loadChannels(); }
+    if (selected === "feed") { load(); loadStories(); loadChannels(); loadShortVideos(); }
     if (selected === "profile") { loadProfile(); loadProfileDocuments(); }
     if (selected === "work") { loadPrivacySettings(); loadPrivacyBlocks(); }
     window.scrollTo({top:0,behavior:"smooth"});
@@ -1673,6 +1673,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   window.addEventListener("hashchange", () => activateDashboard(window.location.hash.replace("#dashboard-",""),false));
   const requestedDashboard = window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice("#dashboard-".length) : "overview";
   activateDashboard(requestedDashboard,false);
+  loadShortVideos();
   load();
   loadStories();
   loadChannels();
