@@ -180,6 +180,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   <button id="searchMessages" type="button" class="feed-action">Search</button>
   <button id="showPinnedMessages" type="button" class="feed-action">Pinned</button>
   <button id="toggleConversationMute" type="button" class="feed-action">Mute 24h</button>
+  <button id="toggleDisappearingMessages" type="button" class="feed-action">Disappearing: Off</button>
 </div>
 <div id="messageSearchResults" class="feed-panel" hidden aria-live="polite"></div>
 <div id="pinnedMessagesPanel" class="feed-panel" hidden><strong>Pinned messages</strong><div id="pinnedMessagesList"></div></div>
@@ -853,6 +854,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   const messageSearchQuery=document.getElementById("messageSearchQuery"),messageSearchResults=document.getElementById("messageSearchResults");
   const pinnedMessagesPanel=document.getElementById("pinnedMessagesPanel"),pinnedMessagesList=document.getElementById("pinnedMessagesList");
   const muteConversationButton=document.getElementById("toggleConversationMute");
+  const disappearingMessagesButton=document.getElementById("toggleDisappearingMessages");
   async function loadPinnedMessages(){
     if(!activeConversation)return;
     try{
@@ -875,8 +877,8 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   }
   async function refreshMuteButton(){
     if(!activeConversation)return;
-    try{const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/preferences");muteConversationButton.textContent=data.isMuted?"Unmute conversation":"Mute 24h";}
-    catch(e){muteConversationButton.textContent="Mute 24h";}
+    try{const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/preferences");muteConversationButton.textContent=data.isMuted?"Unmute conversation":"Mute 24h";const labels={0:"Off",60:"1 min",300:"5 min",3600:"1 hour",86400:"24 hours",604800:"7 days"};disappearingMessagesButton.textContent="Disappearing: "+(labels[Number(data.disappearingSeconds)||0]||"Off");}
+    catch(e){muteConversationButton.textContent="Mute 24h";disappearingMessagesButton.textContent="Disappearing: Off";}
   }
   document.getElementById("searchMessages").addEventListener("click",searchConversationMessages);
   messageSearchQuery.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();searchConversationMessages();}});
@@ -885,6 +887,17 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     if(!activeConversation)return;muteConversationButton.disabled=true;
     try{const current=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/preferences");const mutedUntil=current.isMuted?null:new Date(Date.now()+24*60*60*1000).toISOString();await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/preferences",{method:"PUT",body:JSON.stringify({mutedUntil})});await refreshMuteButton();}
     catch(e){say(e.message);}finally{muteConversationButton.disabled=false;}
+  });
+  disappearingMessagesButton.addEventListener("click",async()=>{
+    if(!activeConversation)return;
+    const current=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/preferences");
+    const choice=window.prompt("Set the timer for messages you send in this conversation.\n0 = Off, 60 = 1 minute, 300 = 5 minutes, 3600 = 1 hour, 86400 = 24 hours, 604800 = 7 days.",String(current.disappearingSeconds||0));
+    if(choice===null)return;
+    const seconds=Number(choice.trim());
+    if(![0,60,300,3600,86400,604800].includes(seconds)){say("Choose one of the listed timer values.");return;}
+    disappearingMessagesButton.disabled=true;
+    try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/preferences",{method:"PUT",body:JSON.stringify({mutedUntil:current.mutedUntil,disappearingSeconds:seconds})});await refreshMuteButton();say(seconds?"Disappearing timer updated for your new messages.":"Disappearing messages turned off for your new messages.");}
+    catch(e){say(e.message);}finally{disappearingMessagesButton.disabled=false;}
   });
   async function loadConversations(){
     try{
@@ -922,6 +935,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         wrap.append(bubble);
         if(m.edited_at)wrap.append(node("small","message-meta","Edited"));
         if(m.pinned_at)wrap.append(node("small","message-meta","Pinned"));
+        if(m.expires_at)wrap.append(node("small","message-meta","Disappears at "+new Date(m.expires_at).toLocaleString()));
         if(mine&&Number(m.recipient_count)>0){
           const delivered=Number(m.delivered_count)||0,total=Number(m.recipient_count)||0;
           wrap.append(node("small","message-meta",delivered>=total?"Delivered to everyone":"Delivered to "+delivered+"/"+total));

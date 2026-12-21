@@ -366,10 +366,30 @@ test("message attachment bytes are delivered to a conversation member",async()=>
   });
 });
 
+test("new messages inherit the sender's disappearing timer and persist expiry",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{statements.push({sql,params});
+    if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
+    if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
+    if(/SELECT disappearing_seconds FROM social_conversation_preferences/.test(sql))return {rows:[{disappearing_seconds:300}]};
+    if(/INSERT INTO social_messages\(conversation_id,sender_id,body,reply_to_message_id,media,expires_at\)/.test(sql))return {rows:[{id:"31",expires_at:"2026-12-21T09:05:00Z"}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"This will disappear"})});
+    assert.equal(r.status,201);
+    const data=await r.json();assert.equal(data.message.expires_at,"2026-12-21T09:05:00Z");
+    const insert=statements.find(item=>/INSERT INTO social_messages\(conversation_id,sender_id,body,reply_to_message_id,media,expires_at\)/.test(item.sql));
+    assert.equal(insert.params[5],300);
+    assert.match(insert.sql,/INTERVAL '1 second'/);
+  });
+});
+
 test("message creation rejects an attachment owned by another account",async()=>{
   const pool={query:async(sql)=>{
     if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
     if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
+    if(/SELECT disappearing_seconds FROM social_conversation_preferences/.test(sql))return {rows:[]};
     if(/SELECT id,file_name,mime_type,byte_size FROM social_media_assets/.test(sql))return {rows:[]};
     throw new Error("Unexpected query");
   }};
@@ -876,7 +896,28 @@ test("conversation mute preferences require membership and upsert per-user state
     const r=await fetch(base+"/api/social/conversations/12/preferences",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({mutedUntil:"2026-12-22T07:00:00.000Z"})});
     assert.equal(r.status,200);
     assert.match(statements[1].sql,/ON CONFLICT\(conversation_id,user_id\) DO UPDATE/);
-    assert.deepEqual(statements[1].params,["12",7,"2026-12-22T07:00:00.000Z"]);
+    assert.match(statements[1].sql,/CASE WHEN \$5 THEN EXCLUDED\.muted_until/);
+    assert.deepEqual(statements[1].params,["12",7,"2026-12-22T07:00:00.000Z",null,true]);
+  });
+});
+
+test("disappearing message timer validates allowed durations and stores per-user preference",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{statements.push({sql,params});if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};return {rows:[{muted_until:null,is_muted:false,disappearing_seconds:300}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/preferences",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({mutedUntil:null,disappearingSeconds:300})});
+    assert.equal(r.status,200);
+    const data=await r.json();assert.equal(data.disappearingSeconds,300);
+    assert.match(statements[1].sql,/disappearing_seconds=COALESCE/);
+    assert.deepEqual(statements[1].params,["12",7,null,300,true]);
+  });
+});
+
+test("unsupported disappearing message duration is rejected before database access",async()=>{
+  let called=false;const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/preferences",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({disappearingSeconds:42})});
+    assert.equal(r.status,400);assert.equal(called,false);
   });
 });
 
@@ -892,6 +933,8 @@ test("social schema adds pinned-message fields and per-user conversation prefere
   let sql="";
   await ensureSocialSchema({query:async(q)=>{sql=q;return {rows:[]};}});
   assert.match(sql,/ADD COLUMN IF NOT EXISTS pinned_at/);
+  assert.match(sql,/ADD COLUMN IF NOT EXISTS expires_at/);
+  assert.match(sql,/disappearing_seconds INTEGER NOT NULL DEFAULT 0/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS social_conversation_preferences/);
 });
 
@@ -1179,7 +1222,7 @@ test("message forwarding requires membership in both conversations and creates a
     if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
     if(/SELECT 1 FROM social_blocks b JOIN/.test(sql))return {rows:[]};
     if(/SELECT id,body FROM social_messages/.test(sql))return {rows:[{id:"31",body:"Hello from source"}]};
-    if(/INSERT INTO social_messages\(conversation_id,sender_id,body,forwarded_from_message_id\)/.test(sql))return {rows:[{id:"41",conversation_id:"13",sender_id:7,body:"Hello from source",forwarded_from_message_id:"31",media:[]}]};
+    if(/INSERT INTO social_messages\(conversation_id,sender_id,body,forwarded_from_message_id,expires_at\)/.test(sql))return {rows:[{id:"41",conversation_id:"13",sender_id:7,body:"Hello from source",forwarded_from_message_id:"31",media:[]}]};
     return {rows:[]};
   }};
   await withServer(appFor(pool),async base=>{
@@ -1189,7 +1232,7 @@ test("message forwarding requires membership in both conversations and creates a
     assert.equal(data.message.forwarded_from_message_id,"31");
     assert.equal(data.message.body,"Hello from source");
     assert.deepEqual(data.message.media,[]);
-    const insert=calls.find(c=>/INSERT INTO social_messages\(conversation_id,sender_id,body,forwarded_from_message_id\)/.test(c.sql));
+    const insert=calls.find(c=>/INSERT INTO social_messages\(conversation_id,sender_id,body,forwarded_from_message_id,expires_at\)/.test(c.sql));
     assert.deepEqual(insert.params,["13",7,"Hello from source","31"]);
   });
 });
