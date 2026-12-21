@@ -2096,8 +2096,9 @@ test("video comments are readable only for posts visible to the authenticated vi
     assert.match(statements[0].sql,/social_blocks/);
     assert.match(statements[0].sql,/social_follows/);
     assert.match(statements[1].sql,/social_post_comments/);
+    assert.match(statements[1].sql,/social_blocks/);
     assert.deepEqual(statements[0].params,["17",7]);
-    assert.deepEqual(statements[1].params,["17",null,10]);
+    assert.deepEqual(statements[1].params,["17",null,10,7]);
   });
 });
 
