@@ -406,6 +406,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 </div>
 <div id="activeCallPanel" class="feed-panel" hidden>
   <div class="composer-row"><strong id="activeCallLabel">Call in progress</strong><button id="endActiveCall" type="button" class="feed-action">End call</button></div>
+  <p id="callNetworkStatus" class="feed-subtitle" aria-live="polite"></p>
   <div class="post-actions">
     <button id="toggleCallMicrophone" type="button" class="feed-action" aria-pressed="false" disabled>Mute microphone</button>
     <button id="toggleCallCamera" type="button" class="feed-action" aria-pressed="false" disabled hidden>Turn camera off</button>
@@ -1390,6 +1391,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   }
   const audioCallButton=document.getElementById("audioCallButton"),videoCallButton=document.getElementById("videoCallButton");
   const callStatus=document.getElementById("callStatus"),incomingCallPanel=document.getElementById("incomingCallPanel"),incomingCallText=document.getElementById("incomingCallText");
+  const callNetworkStatus=document.getElementById("callNetworkStatus");
   const activeCallPanel=document.getElementById("activeCallPanel"),activeCallLabel=document.getElementById("activeCallLabel");
   const localCallVideo=document.getElementById("localCallVideo"),remoteCallVideo=document.getElementById("remoteCallVideo"),remoteCallAudio=document.getElementById("remoteCallAudio");
   const toggleCallMicrophoneButton=document.getElementById("toggleCallMicrophone"),toggleCallCameraButton=document.getElementById("toggleCallCamera");
@@ -1426,7 +1428,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   }
   async function finishCall(remoteEnded=false){
     const old=activeCall;activeCall=null;
-    await stopCallMedia();activeCallPanel.hidden=true;
+    await stopCallMedia();activeCallPanel.hidden=true;callNetworkStatus.textContent="";
     if(!remoteEnded&&old){try{await request("/api/social/calls/"+encodeURIComponent(old.id)+"/end",{method:"POST"});}catch(e){}}
     callStatus.textContent=remoteEnded?"Call ended.":"";
     audioCallButton.disabled=!activeConversation||activeConversationIsGroup;
@@ -1439,6 +1441,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     localCallVideo.srcObject=localCallStream;localCallVideo.hidden=!video;refreshCallMediaControls();
     remoteCallVideo.hidden=!video;remoteCallAudio.hidden=video;
     const iceConfig=await request("/api/social/calls/ice-servers").catch(()=>({iceServers:[{urls:"stun:stun.l.google.com:19302"}],turnConfigured:false}));
+    callNetworkStatus.textContent=iceConfig.turnConfigured?"TURN relay is configured; calls have additional network traversal support.":"STUN-only mode: some mobile, office or restricted networks may block calls because a TURN relay is not configured.";
     const iceServers=Array.isArray(iceConfig.iceServers)&&iceConfig.iceServers.length?iceConfig.iceServers:[{urls:"stun:stun.l.google.com:19302"}];
     callPeer=new RTCPeerConnection({iceServers});
     localCallStream.getTracks().forEach(track=>callPeer.addTrack(track,localCallStream));
