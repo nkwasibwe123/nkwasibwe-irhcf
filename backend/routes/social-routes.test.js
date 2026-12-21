@@ -716,6 +716,36 @@ test("call creation requires both conversation participants and persists a short
   });
 });
 
+test("call history is private to participants and paginates newest calls",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[
+    {id:"99",peer_name:"Alex",direction:"incoming",call_type:"audio",status:"rejected",result:"missed",duration_seconds:0},
+    {id:"98",peer_name:"Sam",direction:"outgoing",call_type:"video",status:"ended",result:"ended",duration_seconds:42}
+  ]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/calls/history?limit=1&beforeId=100");
+    assert.equal(r.status,200);
+    assert.match(sql,/\(c\.caller_id=\$1 OR c\.callee_id=\$1\)/);
+    assert.match(sql,/c\.id<\$2::bigint/);
+    assert.match(sql,/JOIN users u ON u\.id=CASE WHEN c\.caller_id=\$1/);
+    assert.match(sql,/ORDER BY c\.created_at DESC,c\.id DESC LIMIT \$3/);
+    assert.deepEqual(params,[7,"100",2]);
+    const data=await r.json();
+    assert.equal(data.calls.length,1);
+    assert.equal(data.calls[0].peer_name,"Alex");
+    assert.equal(data.calls[0].result,"missed");
+    assert.equal(data.nextBeforeId,"99");
+  });
+});
+
+test("call history rejects malformed pagination cursors before querying",async()=>{
+  let called=false;
+  await withServer(appFor({query:async()=>{called=true;return {rows:[]};}}),async base=>{
+    const r=await fetch(base+"/api/social/calls/history?beforeId=not-an-id");
+    assert.equal(r.status,400);assert.equal(called,false);
+  });
+});
+
 test("incoming call list is restricted to unexpired ringing calls for the callee",async()=>{
   let sql="",params;
   const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};

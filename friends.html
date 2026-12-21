@@ -398,7 +398,13 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 <div class="post-actions" id="callControls">
   <button id="audioCallButton" type="button" class="feed-action" disabled>Audio call</button>
   <button id="videoCallButton" type="button" class="feed-action" disabled>Video call</button>
+  <button id="toggleCallHistory" type="button" class="feed-action" aria-expanded="false" aria-controls="callHistoryPanel">Recent calls</button>
   <span id="callStatus" class="feed-subtitle" aria-live="polite"></span>
+</div>
+<div id="callHistoryPanel" class="feed-panel" hidden>
+  <div class="composer-row"><strong>Recent calls</strong><button id="refreshCallHistory" type="button" class="feed-action">Refresh</button></div>
+  <div id="callHistoryList" class="conversation-list" aria-live="polite"><p class="feed-empty">Call history has not been loaded.</p></div>
+  <button id="loadOlderCallHistory" type="button" class="feed-action" hidden>Load older calls</button>
 </div>
 <div id="incomingCallPanel" class="feed-panel" hidden>
   <strong id="incomingCallText">Incoming call</strong>
@@ -1391,6 +1397,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   }
   const audioCallButton=document.getElementById("audioCallButton"),videoCallButton=document.getElementById("videoCallButton");
   const callStatus=document.getElementById("callStatus"),incomingCallPanel=document.getElementById("incomingCallPanel"),incomingCallText=document.getElementById("incomingCallText");
+  const callHistoryPanel=document.getElementById("callHistoryPanel"),callHistoryList=document.getElementById("callHistoryList"),toggleCallHistoryButton=document.getElementById("toggleCallHistory"),loadOlderCallHistoryButton=document.getElementById("loadOlderCallHistory");
   const callNetworkStatus=document.getElementById("callNetworkStatus");
   const activeCallPanel=document.getElementById("activeCallPanel"),activeCallLabel=document.getElementById("activeCallLabel");
   const localCallVideo=document.getElementById("localCallVideo"),remoteCallVideo=document.getElementById("remoteCallVideo"),remoteCallAudio=document.getElementById("remoteCallAudio");
@@ -1555,6 +1562,41 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     }catch(e){}
     finally{incomingCallPollInFlight=false;}
   }
+  let callHistoryCursor=null,callHistoryLoading=false;
+  function formatCallDuration(seconds){
+    const total=Math.max(0,Number(seconds)||0),minutes=Math.floor(total/60),remaining=total%60;
+    return minutes+"m "+String(remaining).padStart(2,"0")+"s";
+  }
+  async function loadCallHistory(append=false){
+    if(callHistoryLoading)return;
+    callHistoryLoading=true;loadOlderCallHistoryButton.disabled=true;
+    try{
+      let url="/api/social/calls/history?limit=20";
+      if(append&&callHistoryCursor)url+="&beforeId="+encodeURIComponent(callHistoryCursor);
+      const data=await request(url);
+      const calls=data.calls||[];
+      if(!append){callHistoryList.replaceChildren();callHistoryCursor=null;}
+      if(!calls.length&&!append){const empty=document.createElement("p");empty.className="feed-empty";empty.textContent="No calls yet.";callHistoryList.append(empty);}
+      calls.forEach(call=>{
+        const item=document.createElement("article");item.className="post";
+        const title=document.createElement("strong");title.textContent=call.peer_name||"IRHCF member";
+        const when=document.createElement("time");when.textContent=call.created_at?new Date(call.created_at).toLocaleString():"";
+        const details=document.createElement("p");details.className="feed-subtitle";
+        details.textContent=(call.direction==="outgoing"?"Outgoing":"Incoming")+" "+(call.call_type==="video"?"video":"audio")+" call · "+String(call.result||call.status||"unknown")+" · "+formatCallDuration(call.duration_seconds);
+        item.append(title,when,details);callHistoryList.append(item);
+      });
+      callHistoryCursor=data.nextBeforeId||null;loadOlderCallHistoryButton.hidden=!callHistoryCursor;
+    }catch(error){
+      if(!append){callHistoryList.replaceChildren();const message=document.createElement("p");message.className="feed-empty";message.textContent="Could not load call history: "+error.message;callHistoryList.append(message);}
+    }finally{callHistoryLoading=false;loadOlderCallHistoryButton.disabled=false;}
+  }
+  toggleCallHistoryButton.addEventListener("click",()=>{
+    callHistoryPanel.hidden=!callHistoryPanel.hidden;
+    toggleCallHistoryButton.setAttribute("aria-expanded",String(!callHistoryPanel.hidden));
+    if(!callHistoryPanel.hidden)loadCallHistory(false);
+  });
+  document.getElementById("refreshCallHistory").addEventListener("click",()=>loadCallHistory(false));
+  loadOlderCallHistoryButton.addEventListener("click",()=>loadCallHistory(true));
   toggleCallMicrophoneButton.addEventListener("click",toggleCallMicrophone);
   toggleCallCameraButton.addEventListener("click",toggleCallCamera);
   audioCallButton.addEventListener("click",()=>startOutgoingCall("audio"));
