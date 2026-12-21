@@ -1074,3 +1074,32 @@ test("live conversation stream broadcasts message reaction changes",async()=>{
     controller.abort();
   });
 });
+
+
+test("read receipts are visible only to conversation members and report each member's last-read message",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{
+    statements.push({sql,params});
+    if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
+    return {rows:[{user_id:8,last_read_at:"2026-12-21T09:00:00Z",last_read_message_id:"501"}]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/read-receipts");
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.receipts[0].last_read_message_id,"501");
+    assert.match(statements[1].sql,/msg\.created_at<=m\.last_read_at/);
+    assert.match(statements[1].sql,/m\.user_id<>\$2/);
+    assert.deepEqual(statements[1].params,["12",7]);
+  });
+});
+
+test("read receipts do not disclose participants to non-members",async()=>{
+  let calls=0;
+  const pool={query:async()=>{calls++;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/read-receipts");
+    assert.equal(r.status,404);
+    assert.equal(calls,1);
+  });
+});
