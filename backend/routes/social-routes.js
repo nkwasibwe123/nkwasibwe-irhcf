@@ -226,6 +226,13 @@ function ensureSocialSchema(pool) {
       PRIMARY KEY(message_id,user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_social_message_hidden_user ON social_message_hidden_for(user_id,message_id);
+    CREATE TABLE IF NOT EXISTS social_message_deliveries (
+      message_id BIGINT NOT NULL REFERENCES social_messages(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      delivered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(message_id,user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_message_deliveries_user ON social_message_deliveries(user_id,message_id);
 
     CREATE TABLE IF NOT EXISTS social_media_assets (
       id BIGSERIAL PRIMARY KEY,
@@ -870,9 +877,18 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     try {
       const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
       if(!member.rows.length) return fail(res,404,"Conversation not found.");
+      await pool.query(
+        `INSERT INTO social_message_deliveries(message_id,user_id)
+         SELECT id,$2 FROM social_messages WHERE conversation_id=$1 AND sender_id<>$2
+           AND NOT EXISTS (SELECT 1 FROM social_message_hidden_for h WHERE h.message_id=social_messages.id AND h.user_id=$2)
+         ON CONFLICT(message_id,user_id) DO NOTHING`,
+        [req.params.conversationId,userId(req)]
+      );
       const beforeId=validId(req.query.beforeId)?Number(req.query.beforeId):null;
       const result=await pool.query(
         `SELECT recent.id,recent.conversation_id,recent.sender_id,recent.body,recent.created_at,recent.edited_at,recent.reply_to_message_id,recent.forwarded_from_message_id,recent.media,recent.pinned_at,recent.pinned_by,
+                (SELECT COUNT(*)::int FROM social_message_deliveries d WHERE d.message_id=recent.id) AS delivered_count,
+                (SELECT GREATEST(COUNT(*)::int-1,0) FROM social_conversation_members cm WHERE cm.conversation_id=recent.conversation_id) AS recipient_count,
                 COALESCE((SELECT json_agg(json_build_object('reaction',r.reaction,'count',r.reaction_count) ORDER BY r.reaction) FROM
                   (SELECT reaction,COUNT(*)::int AS reaction_count FROM social_message_reactions WHERE message_id=recent.id GROUP BY reaction) r),'[]'::json) AS reactions,
                 (SELECT mr.reaction FROM social_message_reactions mr WHERE mr.message_id=recent.id AND mr.user_id=$4) AS my_reaction
