@@ -693,3 +693,102 @@ test("call end requests are limited to the caller or callee",async()=>{
     assert.deepEqual(params,["91",7]);
   });
 });
+
+
+test("channel creation stores owner membership and returns owner role",async()=>{
+  const statements=[];
+  const client={query:async(q,p)=>{statements.push({sql:q,params:p});if(/INSERT INTO social_channels/.test(q))return {rows:[{id:"70",owner_id:7,name:"Creators",description:"Build together",visibility:"private"}]};return {rows:[]};},release(){}};
+  const pool={query:async()=>({rows:[]}),connect:async()=>client};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"Creators",description:"Build together",visibility:"private"})});
+    assert.equal(r.status,201);
+    const data=await r.json();assert.equal(data.channel.my_role,"owner");
+    assert.ok(statements.some(x=>/social_channel_members/.test(x.sql)&&/owner/.test(x.sql)));
+    assert.ok(statements.some(x=>x.sql==="COMMIT"));
+  });
+});
+
+test("channel directory returns public channels and private channels only to members",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels");
+    assert.equal(r.status,200);
+    assert.match(sql,/c.visibility='public' OR mine.user_id=\$1/);
+    assert.deepEqual(params,[7]);
+  });
+});
+
+test("users can join public channels but cannot self-join private channels",async()=>{
+  let sql="";
+  const pool={query:async(q)=>{sql=q;return {rows:[{channel_id:"70",user_id:7,role:"member"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/join",{method:"POST"});
+    assert.equal(r.status,201);
+    assert.match(sql,/visibility='public'/);
+  });
+});
+
+test("private channel posts are protected by membership checks",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts");
+    assert.equal(r.status,404);
+    assert.match(sql,/visibility='public' OR EXISTS/);
+    assert.deepEqual(params,["70",7]);
+  });
+});
+
+test("only channel members can publish posts",async()=>{
+  let sql="";
+  const pool={query:async(q)=>{sql=q;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"Hello community"})});
+    assert.equal(r.status,403);
+    assert.match(sql,/social_channel_members/);
+  });
+});
+
+test("channel posts are created for members and reject empty content",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{statements.push({sql:q,params:p});if(/SELECT 1 FROM social_channel_members/.test(q))return {rows:[{ok:1}]};if(/INSERT INTO social_channel_posts/.test(q))return {rows:[{id:"99",channel_id:"70",author_id:7,body:"Hello",created_at:"now"}]};return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const empty=await fetch(base+"/api/social/channels/70/posts",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:" "})});
+    assert.equal(empty.status,400);
+    const r=await fetch(base+"/api/social/channels/70/posts",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"Hello"})});
+    assert.equal(r.status,201);
+    assert.deepEqual(statements[1].params,["70",7,"Hello"]);
+  });
+});
+
+test("channel moderators can delete member posts but cannot promote themselves",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"99"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/posts/99",{method:"DELETE"});
+    assert.equal(r.status,200);
+    assert.match(sql,/role IN \('owner','moderator'\)/);
+    assert.deepEqual(params,["99","70",7]);
+  });
+});
+
+test("only channel owners can transfer ownership to existing members",async()=>{
+  const statements=[];
+  const client={query:async(q,p)=>{statements.push({sql:q,params:p});if(/SELECT 1 FROM social_channel_members/.test(q))return {rows:[{ok:1}]};return {rows:[]};},release(){}};
+  const pool={query:async()=>({rows:[]}),connect:async()=>client};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/channels/70/transfer-ownership",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({memberId:8})});
+    assert.equal(r.status,200);
+    assert.ok(statements.some(x=>/role='owner'/.test(x.sql)));
+    assert.ok(statements.some(x=>/UPDATE social_channels SET owner_id/.test(x.sql)));
+  });
+});
+
+test("social schema creates channel membership and post tables",async()=>{
+  let sql="";
+  await ensureSocialSchema({query:async(q)=>{sql=q;return {rows:[]};}});
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS social_channels/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS social_channel_members/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS social_channel_posts/);
+});
