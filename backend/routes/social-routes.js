@@ -614,7 +614,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     }catch(error){return next(error);}
   });
 
-  router.get("/events", async (req,res,next) => {
+  router.get("/community-events", async (req,res,next) => {
     const limit=Math.min(50,Math.max(1,Number.parseInt(req.query.limit,10)||20));
     const before=req.query.before;
     try{
@@ -640,7 +640,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     }catch(error){return next(error);}
   });
 
-  router.post("/events", async (req,res,next) => {
+  router.post("/community-events", async (req,res,next) => {
     const title=String(req.body?.title||"").trim();
     const description=String(req.body?.description||"").trim();
     const location=String(req.body?.location||"").trim();
@@ -660,7 +660,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     }catch(error){return next(error);}
   });
 
-  router.put("/events/:eventId/rsvp", async (req,res,next) => {
+  router.put("/community-events/:eventId/rsvp", async (req,res,next) => {
     if(!validId(req.params.eventId))return fail(res,400,"Invalid event ID.");
     const response=req.body?.response;
     if(!["going","interested","not_going"].includes(response))return fail(res,400,"Choose going, interested, or not_going.");
