@@ -2403,7 +2403,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     const website=String(req.body?.website||"").trim().slice(0,500);
     const location=String(req.body?.location||"").trim().slice(0,200);
     if(name.length<2)return fail(res,400,"Company name must contain at least two characters.");
-    if(website&&!/^https?:\\/\\//i.test(website))return fail(res,400,"Company website must start with http:// or https://.");
+    if(website&&!/^https?:[/][/]/i.test(website))return fail(res,400,"Company website must start with http:// or https://.");
     try {
       const result=await pool.query("INSERT INTO social_companies(owner_id,name,description,website,location) VALUES($1,$2,$3,$4,$5) RETURNING id,owner_id,name,description,website,location,created_at",[userId(req),name,description,website,location]);
       return res.status(201).json({success:true,company:result.rows[0]});
