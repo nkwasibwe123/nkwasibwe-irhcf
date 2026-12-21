@@ -1559,8 +1559,12 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
          ) recent ORDER BY recent.id ASC`,
         [req.params.conversationId,beforeId,limit,userId(req)]
       );
-      const read=await pool.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2 AND COALESCE((SELECT read_receipts_enabled FROM social_privacy_settings WHERE user_id=$2),TRUE)=TRUE RETURNING last_read_at",[req.params.conversationId,userId(req)]);
-      if(read.rows.length)publishConversationEvent(req.params.conversationId,"conversation.read",{userId:userId(req),lastReadAt:read.rows[0].last_read_at});
+      // Loading an older history page is not evidence that the newest messages were read.
+      // Only the current/latest page advances the member read cursor.
+      if(!beforeId){
+        const read=await pool.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2 AND COALESCE((SELECT read_receipts_enabled FROM social_privacy_settings WHERE user_id=$2),TRUE)=TRUE RETURNING last_read_at",[req.params.conversationId,userId(req)]);
+        if(read.rows.length)publishConversationEvent(req.params.conversationId,"conversation.read",{userId:userId(req),lastReadAt:read.rows[0].last_read_at});
+      }
       return res.json({success:true,messages:result.rows});
     } catch(error){return next(error);}
   });
