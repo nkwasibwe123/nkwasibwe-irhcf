@@ -1394,7 +1394,7 @@ test("event RSVP only accepts supported responses and verifies event visibility"
   const calls=[];
   const pool={query:async(sql,params)=>{
     calls.push({sql,params});
-    if(/SELECT e\.id FROM social_events/.test(sql))return {rows:[{id:"41"}]};
+    if(/SELECT e\.id(?:,e\.creator_id)? FROM social_events/.test(sql))return {rows:[{id:"41",creator_id:9}]};
     return {rows:[]};
   }};
   await withServer(appFor(pool),async base=>{
