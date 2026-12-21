@@ -110,10 +110,23 @@ body.dashboard-focused .wrap{padding-top:14px}
   .dashboard-launch-grid button{min-height:92px;padding:12px}
   .dashboard-launch-grid button>span{font-size:25px}
 }
+
+/* Launcher is intentionally limited to navigation buttons; service names live on the buttons. */
+.top{display:flex;justify-content:flex-start;align-items:center;min-height:48px;padding:8px 14px}
+.top-back{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text);font-weight:700;text-decoration:none}
+.friends-dashboard-nav{top:56px}
+body.dashboard-focused [data-dashboard="overview"]{display:none!important}
+body.dashboard-focused [data-dashboard="menu"] .friends-menu-grid{margin-top:8px}
+body.dashboard-focused .friends-dashboard-nav button{min-height:48px}
+@media(max-width:700px){
+ body.dashboard-focused .friends-dashboard-nav{top:54px}
+ .top{min-height:48px;padding:6px 10px}
+ .top-back{min-height:38px}
+}
 </style>
 </head>
 <body>
-<header class="top"><div class="brand"><div class="mark">N</div><span>Nkwasibwe IRHCF</span></div><a href="index.html">← Back to IRHCF</a></header>
+<header class="top"><a class="top-back" href="index.html" aria-label="Back to IRHCF">← Back</a></header>
 <main class="wrap">
 <nav class="friends-dashboard-nav" id="friendsDashboardNav" aria-label="Main navigation">
   <button type="button" id="dashboardBackButton" class="dashboard-back-button" data-dashboard-target="overview" hidden>← Back</button>
@@ -124,7 +137,7 @@ body.dashboard-focused .wrap{padding-top:14px}
   <button type="button" data-dashboard-target="menu"><span class="dash-icon">☰</span><span class="dash-label">Menu</span></button>
 </nav>
 <section class="friends-menu-panel" data-dashboard="menu" aria-labelledby="friendsMenuTitle">
-  <div class="section-title"><h2 id="friendsMenuTitle">All services</h2></div>
+  
   <div class="friends-menu-grid">
     <button type="button" data-dashboard-target="notifications"><span>🔔</span><strong>Notifications</strong></button>
     <button type="button" data-dashboard-target="feed"><span>📰</span><strong>Community feed</strong></button>
@@ -136,19 +149,7 @@ body.dashboard-focused .wrap{padding-top:14px}
   </div>
 </section>
 <div class="hero" data-dashboard="overview"><div><div class="eyebrow">Nkwasibwe IRHCF</div><h1>Chat with Friends</h1></div></div>
-<section class="dashboard-launchpad" data-dashboard="overview" aria-labelledby="dashboardLaunchpadTitle">
-  <div class="section-title"><h2 id="dashboardLaunchpadTitle">Choose a service</h2></div>
-  <div class="dashboard-launch-grid">
-    <button type="button" data-dashboard-target="messages"><span>💬</span><strong>Messages</strong></button>
-    <button type="button" data-dashboard-target="friends"><span>👥</span><strong>Friends</strong></button>
-    <button type="button" data-dashboard-target="feed"><span>📰</span><strong>Community feed</strong></button>
-    <button type="button" data-dashboard-target="profile"><span>🧑‍💼</span><strong>Profile & files</strong></button>
-    <button type="button" data-dashboard-target="communication"><span>📞</span><strong>Communication</strong></button>
-    <button type="button" data-dashboard-target="discover"><span>▶️</span><strong>Discover</strong></button>
-    <button type="button" data-dashboard-target="downloads"><span>⬇️</span><strong>Telegram & downloads</strong></button>
-    <button type="button" data-dashboard-target="work"><span>💼</span><strong>Work & safety</strong></button>
-  </div>
-</section>
+
 <section class="feed-panel" data-dashboard="notifications" aria-labelledby="notificationInboxTitle">
 <h2 id="notificationInboxTitle">Notifications</h2>
 <p class="feed-subtitle">Friend requests, messages, comments and reactions from your community.</p>
