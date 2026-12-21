@@ -175,3 +175,49 @@ test("media content is not returned to users without ownership or a visible post
   const pool={query:async()=>({rows:[]})};
   await withServer(appFor(pool),async base=>{const r=await fetch(base+"/api/social/media/17/content");assert.equal(r.status,404);});
 });
+
+test("stories reject empty content and invalid audiences before database writes",async()=>{
+  let calls=0;const pool={query:async()=>{calls++;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/stories",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:" "})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/stories",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"hello",visibility:"everyone"})});
+    assert.equal(r.status,400);
+    assert.equal(calls,0);
+  });
+});
+
+test("story creation persists a 24-hour expiry and defaults to friends audience",async()=>{
+  let sql,params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"31",author_id:7,body:"Hello",media:[],visibility:"friends"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/stories",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"Hello"})});
+    assert.equal(r.status,201);
+    assert.match(sql,/NOW\(\)\+INTERVAL '24 hours'/);
+    assert.deepEqual(params,[7,"Hello","[]","friends"]);
+  });
+});
+
+test("story feed filters expired stories and blocks and applies audience visibility",async()=>{
+  let sql,params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/stories");
+    assert.equal(r.status,200);
+    assert.match(sql,/s\.expires_at>NOW\(\)/);
+    assert.match(sql,/social_blocks/);
+    assert.match(sql,/social_follows/);
+    assert.deepEqual(params,[7]);
+  });
+});
+
+test("users can delete only their own story",async()=>{
+  let sql,params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"31"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/stories/31",{method:"DELETE"});
+    assert.equal(r.status,200);
+    assert.match(sql,/author_id=\$2/);
+    assert.deepEqual(params,["31",7]);
+  });
+});
