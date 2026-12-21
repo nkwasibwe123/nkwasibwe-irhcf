@@ -96,7 +96,8 @@ test("opening a conversation records delivery for incoming messages and returns 
     assert.equal(data.messages[0].recipient_count,3);
     assert.match(statements[1].sql,/INSERT INTO social_message_deliveries/);
     assert.match(statements[2].sql,/AS delivered_count/);
-    assert.deepEqual(statements[1].params,["12",7]);
+    assert.match(statements[1].sql,/ORDER BY id DESC LIMIT \$3/);
+    assert.deepEqual(statements[1].params,["12",null,50,7]);
   });
 });
 
