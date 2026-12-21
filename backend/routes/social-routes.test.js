@@ -1661,7 +1661,7 @@ test("story reactions enforce story visibility and support setting and removing 
     assert.equal(r.status,200);assert.equal((await r.json()).reaction,null);
     assert.match(statements[0].sql,/expires_at>NOW\(\)/);assert.match(statements[0].sql,/social_blocks/);
     assert.match(statements[1].sql,/INSERT INTO social_story_reactions/);
-    assert.match(statements[2].sql,/DELETE FROM social_story_reactions/);
+    assert.match(statements[3].sql,/DELETE FROM social_story_reactions/);
   });
 });
 test("story reactions reject invalid values before database access",async()=>{
