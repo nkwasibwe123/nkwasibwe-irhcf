@@ -317,9 +317,19 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 </section>
 <section class="chat-workspace" data-dashboard="friends" aria-labelledby="friendsTitle">
 <h2 id="friendsTitle">Friends & requests</h2>
-<p class="feed-subtitle">Manage incoming friend requests, view accepted friends and update your profile.</p>
+<p class="feed-subtitle">Discover people, manage incoming and sent requests, and keep your accepted connections organized.</p>
+<section class="composer" aria-labelledby="peopleDiscoveryTitle">
+  <h3 id="peopleDiscoveryTitle">Find people</h3>
+  <form id="friendPeopleSearchForm" class="composer-row">
+    <input id="friendPeopleSearchInput" type="search" minlength="2" maxlength="80" placeholder="Search by display name or bio" aria-label="Search people" required>
+    <button type="submit" class="feed-action">Search</button>
+  </form>
+  <div id="friendPeopleSearchStatus" class="feed-status" role="status" aria-live="polite">Search for people to connect.</div>
+  <div id="friendPeopleResults" class="conversation-list" aria-live="polite"></div>
+</section>
 <div class="chat-layout">
   <div><h3>Incoming requests</h3><div id="friendRequestsList" class="conversation-list"><p class="feed-empty">Loading requests…</p></div></div>
+  <div><h3>Sent requests</h3><div id="sentFriendRequestsList" class="conversation-list"><p class="feed-empty">Loading sent requests…</p></div></div>
   <div><h3>Your friends</h3><div id="friendsList" class="conversation-list"><p class="feed-empty">Loading friends…</p></div></div>
 </div>
 </section>
@@ -1669,13 +1679,51 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         const row=node("div","conversation-option");
         row.append(node("strong","",item.sender_name||("Member #"+item.sender_id)));
         const accept=node("button","feed-action","Accept");accept.type="button";
-        accept.addEventListener("click",async()=>{accept.disabled=true;try{await request("/api/social/friend-requests/"+encodeURIComponent(item.id)+"/accept",{method:"POST"});say("Friend request accepted.");await loadFriendRequests();await loadFriends();}catch(e){say(e.message);}finally{accept.disabled=false;}});
+        accept.addEventListener("click",async()=>{accept.disabled=true;try{await request("/api/social/friend-requests/"+encodeURIComponent(item.id)+"/accept",{method:"POST"});say("Friend request accepted.");await loadFriendRequests();await loadSentFriendRequests();await loadFriends();}catch(e){say(e.message);}finally{accept.disabled=false;}});
         const decline=node("button","feed-action","Decline");decline.type="button";
         decline.addEventListener("click",async()=>{decline.disabled=true;try{await request("/api/social/friend-requests/"+encodeURIComponent(item.id)+"/decline",{method:"POST"});say("Friend request declined.");await loadFriendRequests();}catch(e){say(e.message);}finally{decline.disabled=false;}});
         row.append(accept,decline);friendRequestsList.append(row);
       });
     }catch(e){friendRequestsList.replaceChildren(node("p","feed-empty",e.message));}
   }
+  const sentFriendRequestsList=document.getElementById("sentFriendRequestsList");
+  async function loadSentFriendRequests(){
+    try{
+      const data=await request("/api/social/friend-requests/sent");
+      sentFriendRequestsList.replaceChildren();
+      if(!data.requests?.length){sentFriendRequestsList.append(node("p","feed-empty","No sent requests waiting for a response."));return;}
+      data.requests.forEach(item=>{
+        const row=node("div","conversation-option");
+        row.append(node("strong","",item.recipient_name||("Member #"+item.recipient_id)));
+        row.append(node("small","message-meta","Sent "+new Date(item.created_at).toLocaleString()));
+        const cancel=node("button","feed-action","Cancel request");cancel.type="button";
+        cancel.addEventListener("click",async()=>{cancel.disabled=true;try{await request("/api/social/friend-requests/"+encodeURIComponent(item.id),{method:"DELETE"});await loadSentFriendRequests();}catch(e){say(e.message);cancel.disabled=false;}});
+        row.append(cancel);sentFriendRequestsList.append(row);
+      });
+    }catch(e){sentFriendRequestsList.replaceChildren(node("p","feed-empty",e.message));}
+  }
+  const friendPeopleSearchForm=document.getElementById("friendPeopleSearchForm");
+  const friendPeopleSearchInput=document.getElementById("friendPeopleSearchInput");
+  const friendPeopleResults=document.getElementById("friendPeopleResults");
+  const friendPeopleSearchStatus=document.getElementById("friendPeopleSearchStatus");
+  friendPeopleSearchForm?.addEventListener("submit",async event=>{
+    event.preventDefault();const query=friendPeopleSearchInput.value.trim();
+    if(query.length<2){friendPeopleSearchStatus.textContent="Enter at least two characters.";return;}
+    friendPeopleSearchStatus.textContent="Searching people…";friendPeopleResults.replaceChildren();
+    try{
+      const data=await request("/api/social/people?q="+encodeURIComponent(query));
+      if(!data.people?.length){friendPeopleSearchStatus.textContent="No matching people found.";return;}
+      friendPeopleSearchStatus.textContent=data.people.length+" people found.";
+      data.people.forEach(person=>{
+        const row=node("div","conversation-option");
+        row.append(node("strong","",person.display_name||"IRHCF member"));
+        if(person.bio)row.append(node("p","feed-subtitle",person.bio));
+        const send=node("button","feed-action","Send friend request");send.type="button";
+        send.addEventListener("click",async()=>{send.disabled=true;try{await request("/api/social/friend-requests",{method:"POST",body:JSON.stringify({recipientId:person.id})});friendPeopleSearchStatus.textContent="Friend request sent.";await loadSentFriendRequests();}catch(e){friendPeopleSearchStatus.textContent=e.message;send.disabled=false;}});
+        row.append(send);friendPeopleResults.append(row);
+      });
+    }catch(e){friendPeopleSearchStatus.textContent=e.message;}
+  });
   async function loadFriends(){
     try{
       const data=await request("/api/social/friends");
@@ -1968,7 +2016,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     }
     if (selected === "messages") { loadConversations(); if (activeConversation) loadMessages(); }
     if (selected === "notifications") loadNotifications();
-    if (selected === "friends") { loadFriendRequests(); loadFriends(); }
+    if (selected === "friends") { loadFriendRequests(); loadSentFriendRequests(); loadFriends(); }
     if (selected === "feed") { load(); loadStories(); loadChannels(); loadShortVideos(); }
     if (selected === "profile") { loadProfile(); loadProfileDocuments(); }
     if (selected === "work") { loadPrivacySettings(); loadPrivacyBlocks(); }
@@ -1991,6 +2039,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   loadChannels();
   loadConversations();
   loadFriendRequests();
+  loadSentFriendRequests();
   loadFriends();
   loadProfile();
   const companyForm=document.getElementById("socialCompanyForm");
