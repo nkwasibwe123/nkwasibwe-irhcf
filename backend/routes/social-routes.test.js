@@ -2122,3 +2122,87 @@ test("video comment listing rejects malformed post IDs before database access",a
     assert.equal(called,false);
   });
 });
+
+
+test("creator channel subscription is persisted and public-channel scoped",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{channel_id:"70",user_id:7}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/channels/70/subscribe",{method:"POST"});
+    assert.equal(response.status,201);
+    assert.match(sql,/INSERT INTO social_channel_subscriptions/);
+    assert.match(sql,/visibility='public'/);
+    assert.deepEqual(params,["70",7]);
+    assert.equal((await response.json()).subscribed,true);
+  });
+});
+
+test("creator channel unsubscribe cannot remove the owner's subscription",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/channels/70/subscribe",{method:"DELETE"});
+    assert.equal(response.status,404);
+    assert.match(sql,/owner_id<>\$2/);
+    assert.deepEqual(params,["70",7]);
+  });
+});
+
+test("live session creation requires a channel owner or moderator",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{statements.push({sql:q,params:p});if(/SELECT 1 FROM social_channel_members/.test(q))return {rows:[{ok:1}]};return {rows:[{id:"81",channel_id:"70",host_id:7,title:"Creator live",status:"scheduled"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/channels/70/live-sessions",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:"Creator live"})});
+    assert.equal(response.status,201);
+    assert.match(statements[0].sql,/role IN \('owner','moderator'\)/);
+    assert.match(statements[1].sql,/INSERT INTO social_live_sessions/);
+    assert.equal((await response.json()).videoTransportReady,false);
+  });
+});
+
+test("live session start is restricted to its host and scheduled state",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"81",status:"live"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/start",{method:"POST"});
+    assert.equal(response.status,200);
+    assert.match(sql,/host_id=\$2 AND status='scheduled'/);
+    assert.deepEqual(params,["81",7]);
+    assert.equal((await response.json()).videoTransportReady,false);
+  });
+});
+
+test("live session join only records presence for an active public session",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{session_id:"81",user_id:7}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/join",{method:"POST"});
+    assert.equal(response.status,200);
+    assert.match(sql,/live\.status='live'/);
+    assert.match(sql,/ON CONFLICT\(session_id,user_id\) DO UPDATE SET last_seen_at=NOW\(\)/);
+    assert.deepEqual(params,["81",7]);
+  });
+});
+
+test("live chat requires fresh viewer presence and an active session",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"9",session_id:"81",body:"Hello"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"Hello"})});
+    assert.equal(response.status,201);
+    assert.match(sql,/live\.status='live'/);
+    assert.match(sql,/last_seen_at>NOW\(\)-INTERVAL '90 seconds'/);
+    assert.deepEqual(params,["81",7,"Hello"]);
+  });
+});
+
+test("live session list explicitly reports that video transport is not configured",async()=>{
+  const pool={query:async()=>({rows:[]})};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.transport.available,false);
+    assert.match(data.transport.reason,/video\/audio streaming transport is not configured/);
+  });
+});
