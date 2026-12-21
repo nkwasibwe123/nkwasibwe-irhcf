@@ -1906,3 +1906,42 @@ test("watch history is private to the authenticated viewer and filters inaccessi
     assert.equal(r.status,200);assert.match(sql,/h\.user_id=\$1/);assert.match(sql,/social_blocks/);assert.match(sql,/social_follows/);assert.deepEqual(params,[7,12]);
   });
 });
+
+
+test("call ICE configuration returns a short-lived TURN REST credential only when configured",async()=>{
+  const previousUrls=process.env.IRHCF_TURN_URLS,previousSecret=process.env.IRHCF_TURN_SHARED_SECRET;
+  process.env.IRHCF_TURN_URLS="turn:turn.example.org:3478?transport=udp,turns:turn.example.org:5349";
+  process.env.IRHCF_TURN_SHARED_SECRET="test-turn-shared-secret";
+  try{
+    await withServer(appFor({query:async()=>({rows:[]})}),async base=>{
+      const response=await fetch(base+"/api/social/calls/ice-servers");
+      assert.equal(response.status,200);
+      const data=await response.json();
+      assert.equal(data.turnConfigured,true);
+      assert.equal(data.iceServers.length,2);
+      assert.deepEqual(data.iceServers[1].urls,["turn:turn.example.org:3478?transport=udp","turns:turn.example.org:5349"]);
+      assert.match(data.iceServers[1].username,/^\\d+:7$/);
+      assert.ok(data.iceServers[1].credential.length>20);
+      assert.equal(JSON.stringify(data).includes("test-turn-shared-secret"),false);
+    });
+  }finally{
+    if(previousUrls===undefined)delete process.env.IRHCF_TURN_URLS;else process.env.IRHCF_TURN_URLS=previousUrls;
+    if(previousSecret===undefined)delete process.env.IRHCF_TURN_SHARED_SECRET;else process.env.IRHCF_TURN_SHARED_SECRET=previousSecret;
+  }
+});
+
+test("call ICE configuration falls back to STUN when TURN credentials are absent",async()=>{
+  const previousUrls=process.env.IRHCF_TURN_URLS,previousSecret=process.env.IRHCF_TURN_SHARED_SECRET;
+  delete process.env.IRHCF_TURN_URLS;delete process.env.IRHCF_TURN_SHARED_SECRET;
+  try{
+    await withServer(appFor({query:async()=>({rows:[]})}),async base=>{
+      const response=await fetch(base+"/api/social/calls/ice-servers");
+      const data=await response.json();
+      assert.equal(data.turnConfigured,false);
+      assert.deepEqual(data.iceServers,[{urls:"stun:stun.l.google.com:19302"}]);
+    });
+  }finally{
+    if(previousUrls!==undefined)process.env.IRHCF_TURN_URLS=previousUrls;
+    if(previousSecret!==undefined)process.env.IRHCF_TURN_SHARED_SECRET=previousSecret;
+  }
+});
