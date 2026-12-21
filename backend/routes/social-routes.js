@@ -578,7 +578,6 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       if (!visible.rows.length) return fail(res,404,"Post not found.");
       if (reaction==="none") await pool.query("DELETE FROM social_post_reactions WHERE post_id=$1 AND user_id=$2",[req.params.postId,userId(req)]);
       else await pool.query("INSERT INTO social_post_reactions(post_id,user_id,reaction) VALUES($1,$2,$3) ON CONFLICT(post_id,user_id) DO UPDATE SET reaction=EXCLUDED.reaction,created_at=NOW()",[req.params.postId,userId(req),reaction]);
-      publishConversationEvent(req.params.conversationId,"message.reaction_updated",{messageId:req.params.messageId,userId:userId(req),reaction:reaction==="none"?null:reaction});
       return res.json({success:true,reaction:reaction==="none"?null:reaction});
     } catch (error) { return next(error); }
   });
@@ -959,6 +958,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         "INSERT INTO social_message_reactions(message_id,user_id,reaction) VALUES($1,$2,$3) ON CONFLICT(message_id,user_id) DO UPDATE SET reaction=EXCLUDED.reaction,created_at=NOW()",
         [req.params.messageId,userId(req),reaction]
       );
+      publishConversationEvent(req.params.conversationId,"message.reaction_updated",{messageId:req.params.messageId,userId:userId(req),reaction:reaction==="none"?null:reaction});
       return res.json({success:true,reaction:reaction==="none"?null:reaction});
     } catch(error){return next(error);}
   });
