@@ -1086,11 +1086,11 @@ test("channel owner cannot be removed by member-removal endpoint",async()=>{
 test("live conversation event stream requires membership and authentication",async()=>{
   const pool={query:async()=>({rows:[]})};
   await withServer(appFor(pool),async base=>{
-    const denied=await fetch(base+"/api/social/community-events?conversationId=70");
+    const denied=await fetch(base+"/api/social/events?conversationId=70");
     assert.equal(denied.status,404);
   });
   await withServer(appFor(pool,false),async base=>{
-    const denied=await fetch(base+"/api/social/community-events?conversationId=70");
+    const denied=await fetch(base+"/api/social/events?conversationId=70");
     assert.equal(denied.status,401);
   });
 });
@@ -1105,7 +1105,7 @@ test("live conversation event stream emits newly created messages to members",as
   }};
   await withServer(appFor(pool),async base=>{
     const controller=new AbortController();
-    const stream=await fetch(base+"/api/social/community-events?conversationId=70",{signal:controller.signal});
+    const stream=await fetch(base+"/api/social/events?conversationId=70",{signal:controller.signal});
     assert.equal(stream.status,200);
     assert.match(stream.headers.get("content-type"),/text\/event-stream/);
     const reader=stream.body.getReader(),decoder=new TextDecoder();
@@ -1131,7 +1131,7 @@ test("live conversation stream broadcasts message reaction changes",async()=>{
   }};
   await withServer(appFor(pool),async base=>{
     const controller=new AbortController();
-    const stream=await fetch(base+"/api/social/community-events?conversationId=70",{signal:controller.signal});
+    const stream=await fetch(base+"/api/social/events?conversationId=70",{signal:controller.signal});
     const reader=stream.body.getReader(),decoder=new TextDecoder();
     let frame=decoder.decode((await reader.read()).value);
     assert.match(frame,/event: ready/);
