@@ -1096,6 +1096,30 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     } catch (error) { return next(error); }
   });
 
+  router.get("/friend-requests/sent",async(req,res,next)=>{
+    try{
+      const result=await pool.query(
+        `SELECT r.id,r.sender_id,r.recipient_id,r.status,r.created_at,COALESCE(p.display_name,u.name) AS recipient_name
+         FROM social_friend_requests r JOIN users u ON u.id=r.recipient_id
+         LEFT JOIN social_profiles p ON p.user_id=u.id
+         WHERE r.sender_id=$1 AND r.status='pending' ORDER BY r.created_at DESC LIMIT 100`,
+        [userId(req)]
+      );
+      return res.json({success:true,requests:result.rows});
+    }catch(error){return next(error);}
+  });
+  router.delete("/friend-requests/:requestId",async(req,res,next)=>{
+    if(!validId(req.params.requestId))return fail(res,400,"Invalid request ID.");
+    try{
+      const result=await pool.query(
+        "UPDATE social_friend_requests SET status='cancelled',updated_at=NOW() WHERE id=$1 AND sender_id=$2 AND status='pending' RETURNING id",
+        [req.params.requestId,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Pending sent request not found.");
+      return res.json({success:true,cancelled:true,requestId:req.params.requestId});
+    }catch(error){return next(error);}
+  });
+
   router.post("/friend-requests/:requestId/accept", async (req, res, next) => {
     if (!validId(req.params.requestId)) return fail(res,400,"Invalid request ID.");
     try {
