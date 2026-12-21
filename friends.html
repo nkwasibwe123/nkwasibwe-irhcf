@@ -1364,19 +1364,23 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const typingLabel=document.getElementById("conversationTyping");
   async function heartbeatPresence(){try{await request("/api/social/presence/heartbeat",{method:"POST"});}catch(e){}}
   async function loadConversationPresence(){
-    if(!activeConversation)return;
+    const conversationId=String(activeConversation||"");
+    if(!conversationId)return;
     try{
-      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/presence");
+      const data=await request("/api/social/conversations/"+encodeURIComponent(conversationId)+"/presence");
+      if(String(activeConversation||"")!==conversationId)return;
       const online=(data.members||[]).filter(member=>member.online).length;
       presenceLabel.textContent=online+" member(s) online · last seen updates automatically";
-    }catch(e){presenceLabel.textContent="Presence unavailable.";}
+    }catch(e){if(String(activeConversation||"")===conversationId)presenceLabel.textContent="Presence unavailable.";}
   }
   async function loadTypingStatus(){
-    if(!activeConversation)return;
+    const conversationId=String(activeConversation||"");
+    if(!conversationId)return;
     try{
-      const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/typing");
+      const data=await request("/api/social/conversations/"+encodeURIComponent(conversationId)+"/typing");
+      if(String(activeConversation||"")!==conversationId)return;
       typingLabel.textContent=(data.typingUsers||[]).length?"Someone is typing…":"";
-    }catch(e){typingLabel.textContent="";}
+    }catch(e){if(String(activeConversation||"")===conversationId)typingLabel.textContent="";}
   }
   async function setTyping(isTyping,conversationId=activeConversation){
     if(!conversationId)return;
