@@ -210,7 +210,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   </div>
   <div id="groupMemberList" class="conversation-list"><p class="feed-empty">Open a group to manage members.</p></div>
 </div>
-<div class="chat-messages"><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><input id="messageAttachment" type="file" aria-label="Attach image, video, audio or PDF" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg,audio/webm,application/pdf" disabled><button id="recordVoiceNote" type="button" class="feed-action" disabled>Record voice note</button><button id="sendMessage" type="submit" disabled>Send</button></form><p id="messageAttachmentStatus" class="feed-subtitle" aria-live="polite">Attachments up to 4 MiB.</p><p id="voiceNoteStatus" class="feed-subtitle" aria-live="polite"></p></div></div></div>
+<div class="chat-messages"><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><input id="messageAttachment" type="file" aria-label="Attach image, video, audio or PDF" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg,audio/webm,application/pdf" disabled><button id="recordVoiceNote" type="button" class="feed-action" disabled>Record voice note</button><button id="sendMessage" type="submit" disabled>Send</button></form><p id="messageAttachmentStatus" class="feed-subtitle" aria-live="polite">Attachments up to 4 MiB.</p><p id="voiceNoteStatus" class="feed-subtitle" aria-live="polite"></p><p id="messageRealtimeStatus" class="feed-subtitle" aria-live="polite">Live updates connect when a conversation is opened.</p></div></div></div>
 </section>
 <div class="section-title" data-dashboard="communication"><h2>Communication</h2><span>Private by default</span></div>
 <section class="grid" data-dashboard="communication">
@@ -330,6 +330,37 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       });
       card.append(comments,commentForm);list.append(card);
     });
+  }
+  let conversationEventController=null;
+  async function connectConversationEvents(conversationId){
+    if(conversationEventController)conversationEventController.abort();
+    const controller=new AbortController();conversationEventController=controller;
+    const status=document.getElementById("messageRealtimeStatus");
+    status.textContent="Connecting live updates…";
+    try{
+      const response=await fetch(API_BASE+"/api/social/events?conversationId="+encodeURIComponent(conversationId),{
+        headers:{"Authorization":"Bearer "+token()},
+        signal:controller.signal
+      });
+      if(!response.ok)throw new Error("Live updates unavailable (HTTP "+response.status+").");
+      if(!response.body)throw new Error("Streaming is not supported by this browser.");
+      status.textContent="Live updates connected.";
+      const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="";
+      while(true){
+        const part=await reader.read();if(part.done)break;
+        buffer+=decoder.decode(part.value,{stream:true}).replace(/\r\n/g,"\n");
+        const frames=buffer.split("\n\n");buffer=frames.pop()||"";
+        for(const frame of frames){
+          const event=(frame.match(/^event:\s*(.+)$/m)||[])[1]||"message";
+          if(event==="message.created"||event==="message.updated"||event==="message.reaction_updated"){
+            if(String(activeConversation)===String(conversationId))await loadMessages();
+          }
+        }
+      }
+      if(!controller.signal.aborted)status.textContent="Live connection closed; periodic refresh remains active.";
+    }catch(error){
+      if(error.name!=="AbortError")status.textContent="Live updates unavailable; periodic refresh remains active.";
+    }
   }
   async function request(path, options={}){
     const t=token(); if(!t) throw new Error("Sign in to Nkwasibwe IRHCF to use the community feed.");
@@ -855,7 +886,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     }catch(e){conversationList.replaceChildren(node("p","feed-empty",e.message));}
   }
   async function openConversation(c){
-    activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);
+    activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);connectConversationEvents(activeConversation);
     activeConversationIsGroup=Boolean(c.is_group);activeConversationRole=c.my_role||"member";audioCallButton.disabled=Boolean(c.is_group);videoCallButton.disabled=Boolean(c.is_group);callStatus.textContent=c.is_group?"One-to-one calls are available in direct conversations.":"";
     groupPanel.hidden=!activeConversationIsGroup;groupRoleLabel.textContent=activeConversationIsGroup?"Your role: "+activeConversationRole:"";document.getElementById("renameGroup").hidden=!["owner","admin"].includes(activeConversationRole);document.getElementById("addGroupMembers").hidden=!["owner","admin"].includes(activeConversationRole);
     messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;voiceNoteButton.disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();await loadPinnedMessages();await refreshMuteButton();if(activeConversationIsGroup)await loadGroupMembers();
@@ -1141,6 +1172,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   heartbeatPresence();
   window.setInterval(()=>{if(document.visibilityState==="visible"&&token())heartbeatPresence();},30000);
   window.setInterval(()=>{if(document.visibilityState==="visible"&&token()&&activeConversation){loadConversationPresence();loadTypingStatus();}},4000);
+  window.addEventListener("beforeunload",()=>conversationEventController?.abort());
   window.setInterval(async()=>{
     if(pollingBusy||document.visibilityState!=="visible"||!token())return;
     pollingBusy=true;
