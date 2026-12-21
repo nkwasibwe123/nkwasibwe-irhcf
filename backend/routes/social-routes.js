@@ -124,6 +124,7 @@ function ensureSocialSchema(pool) {
     );
     CREATE INDEX IF NOT EXISTS idx_social_messages_conversation ON social_messages(conversation_id,id DESC);
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
+    ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS media JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS reply_to_message_id BIGINT REFERENCES social_messages(id) ON DELETE SET NULL;
     CREATE TABLE IF NOT EXISTS social_message_reactions (
       message_id BIGINT NOT NULL REFERENCES social_messages(id) ON DELETE CASCADE,
@@ -172,7 +173,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   const userId = req => Number(req.user?.id);
   const validId = value => /^\d+$/.test(String(value || "")) && Number(value) > 0;
   const fail = (res, status, error) => res.status(status).json({ success: false, error });
-  const allowedMediaTypes = new Set(["image/jpeg","image/png","image/gif","image/webp","video/mp4","video/webm","audio/mpeg","audio/wav","audio/ogg","application/pdf"]);
+  const allowedMediaTypes = new Set(["image/jpeg","image/png","image/gif","image/webp","video/mp4","video/webm","audio/mpeg","audio/wav","audio/ogg","audio/webm","application/pdf"]);
   function matchesMediaSignature(type, bytes) {
     if(type==="image/jpeg") return bytes.length>=3 && bytes[0]===255 && bytes[1]===216 && bytes[2]===255;
     if(type==="image/png") return bytes.length>=8 && bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
@@ -180,6 +181,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     if(type==="image/webp") return bytes.length>=12 && bytes.subarray(0,4).toString("ascii")==="RIFF" && bytes.subarray(8,12).toString("ascii")==="WEBP";
     if(type==="video/mp4") return bytes.length>=12 && bytes.subarray(4,8).toString("ascii")==="ftyp";
     if(type==="video/webm") return bytes.length>=4 && bytes.subarray(0,4).equals(Buffer.from([26,69,223,163]));
+    if(type==="audio/webm") return bytes.length>=4 && bytes.subarray(0,4).equals(Buffer.from([26,69,223,163]));
     if(type==="audio/mpeg") return bytes.length>=3 && (bytes.subarray(0,3).toString("ascii")==="ID3" || (bytes[0]===255 && (bytes[1]&224)===224));
     if(type==="audio/wav") return bytes.length>=12 && bytes.subarray(0,4).toString("ascii")==="RIFF" && bytes.subarray(8,12).toString("ascii")==="WAVE";
     if(type==="audio/ogg") return bytes.length>=4 && bytes.subarray(0,4).toString("ascii")==="OggS";
@@ -596,12 +598,12 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       if(!member.rows.length) return fail(res,404,"Conversation not found.");
       const beforeId=validId(req.query.beforeId)?Number(req.query.beforeId):null;
       const result=await pool.query(
-        `SELECT recent.id,recent.conversation_id,recent.sender_id,recent.body,recent.created_at,recent.edited_at,recent.reply_to_message_id,
+        `SELECT recent.id,recent.conversation_id,recent.sender_id,recent.body,recent.created_at,recent.edited_at,recent.reply_to_message_id,recent.media,
                 COALESCE((SELECT json_agg(json_build_object('reaction',r.reaction,'count',r.reaction_count) ORDER BY r.reaction) FROM
                   (SELECT reaction,COUNT(*)::int AS reaction_count FROM social_message_reactions WHERE message_id=recent.id GROUP BY reaction) r),'[]'::json) AS reactions,
                 (SELECT mr.reaction FROM social_message_reactions mr WHERE mr.message_id=recent.id AND mr.user_id=$4) AS my_reaction
          FROM (
-           SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id FROM social_messages
+           SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media FROM social_messages
            WHERE conversation_id=$1 AND ($2::bigint IS NULL OR id<$2)
            ORDER BY id DESC LIMIT $3
          ) recent ORDER BY recent.id ASC`,
@@ -616,6 +618,10 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
     const body=String(req.body?.body||"").trim();
     const replyToMessageId=req.body?.replyToMessageId==null?null:req.body.replyToMessageId;
+    const rawMediaIds=req.body?.mediaAssetIds==null?[]:req.body.mediaAssetIds;
+    if(!Array.isArray(rawMediaIds)||rawMediaIds.length>5||rawMediaIds.some(id=>!validId(id))) return fail(res,400,"Attach up to five valid uploaded media assets.");
+    const mediaIds=[...new Set(rawMediaIds.map(Number))];
+    if(mediaIds.length!==rawMediaIds.length) return fail(res,400,"Duplicate media attachments are not allowed.");
     if(!body||body.length>5000) return fail(res,400,"Message must contain 1–5000 characters.");
     if(replyToMessageId!==null&&!validId(replyToMessageId)) return fail(res,400,"Invalid reply target.");
     try {
@@ -636,7 +642,16 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
           const target=await db.query("SELECT id FROM social_messages WHERE id=$1 AND conversation_id=$2",[replyToMessageId,req.params.conversationId]);
           if(!target.rows.length){if(client)await db.query("ROLLBACK");return fail(res,404,"Reply target not found in this conversation.");}
         }
-        const inserted=await db.query("INSERT INTO social_messages(conversation_id,sender_id,body,reply_to_message_id) VALUES($1,$2,$3,$4) RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id",[req.params.conversationId,userId(req),body,replyToMessageId]);
+        let media=[];
+        if(mediaIds.length){
+          const assets=await db.query(
+            "SELECT id,file_name,mime_type,byte_size FROM social_media_assets WHERE owner_id=$1 AND id=ANY($2::bigint[])",
+            [userId(req),mediaIds]
+          );
+          if(assets.rows.length!==mediaIds.length){if(client)await db.query("ROLLBACK");return fail(res,404,"One or more attachments were not found in your uploads.");}
+          media=assets.rows.map(asset=>({mediaId:String(asset.id),fileName:asset.file_name,mimeType:asset.mime_type,size:asset.byte_size,url:"/api/social/messages/media/"+asset.id+"/content"}));
+        }
+        const inserted=await db.query("INSERT INTO social_messages(conversation_id,sender_id,body,reply_to_message_id,media) VALUES($1,$2,$3,$4,$5::jsonb) RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media",[req.params.conversationId,userId(req),body,replyToMessageId,JSON.stringify(media)]);
         await db.query("UPDATE social_conversations SET updated_at=NOW() WHERE id=$1",[req.params.conversationId]);
         await db.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
         if(client) await db.query("COMMIT");
@@ -745,6 +760,25 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         [req.params.conversationId,userId(req)]
       );
       return res.json({success:true,typingUsers:result.rows.map(row=>Number(row.user_id))});
+    } catch(error){return next(error);}
+  });
+
+  router.get("/messages/media/:mediaId/content", async (req,res,next) => {
+    if(!validId(req.params.mediaId)) return fail(res,400,"Invalid media ID.");
+    try {
+      const result=await pool.query(
+        `SELECT a.file_name,a.mime_type,a.content FROM social_media_assets a
+         WHERE a.id=$1 AND EXISTS(
+           SELECT 1 FROM social_messages msg
+           JOIN social_conversation_members member ON member.conversation_id=msg.conversation_id
+           WHERE member.user_id=$2
+             AND msg.media @> jsonb_build_array(jsonb_build_object('mediaId',a.id::text))
+         )`,
+        [req.params.mediaId,userId(req)]
+      );
+      if(!result.rows.length) return fail(res,404,"Message attachment not found.");
+      const asset=result.rows[0], name=String(asset.file_name||"attachment").replace(/[^a-zA-Z0-9._ -]/g,"_").slice(0,120);
+      return res.status(200).set("Content-Type",asset.mime_type).set("Content-Disposition","inline; filename=\""+name+"\"").set("X-Content-Type-Options","nosniff").set("Cache-Control","private, max-age=300").send(asset.content);
     } catch(error){return next(error);}
   });
 

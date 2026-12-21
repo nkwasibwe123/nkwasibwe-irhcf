@@ -134,7 +134,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   <button id="createGroupChat" class="feed-action" type="submit">Create group chat</button>
 </form>
 <div class="chat-layout" style="margin-top:16px"><div><h3>Conversations</h3><div id="conversationList" class="conversation-list"><p class="feed-empty">Sign in to load conversations.</p></div></div>
-<div><h3 id="activeConversationTitle">Choose a conversation</h3><p id="conversationPresence" class="feed-subtitle" aria-live="polite">Select a conversation to see member presence.</p><p id="conversationTyping" class="feed-subtitle" aria-live="polite"></p><div class="chat-messages"><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><button id="sendMessage" type="submit" disabled>Send</button></form></div></div></div>
+<div><h3 id="activeConversationTitle">Choose a conversation</h3><p id="conversationPresence" class="feed-subtitle" aria-live="polite">Select a conversation to see member presence.</p><p id="conversationTyping" class="feed-subtitle" aria-live="polite"></p><div class="chat-messages"><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><input id="messageAttachment" type="file" aria-label="Attach image, video, audio or PDF" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg,audio/webm,application/pdf" disabled><button id="sendMessage" type="submit" disabled>Send</button></form><p id="messageAttachmentStatus" class="feed-subtitle" aria-live="polite">Attachments up to 4 MiB.</p></div></div></div>
 </section>
 <div class="section-title" data-dashboard="communication"><h2>Communication</h2><span>Private by default</span></div>
 <section class="grid" data-dashboard="communication">
@@ -352,7 +352,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   }
   async function openConversation(c){
     activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);
-    messageBody.disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();
+    messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();
   }
   async function loadMessages(){
     if(!activeConversation)return;
@@ -366,6 +366,19 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         bubble.title=m.created_at?new Date(m.created_at).toLocaleString():"";
         wrap.append(bubble);
         if(m.edited_at)wrap.append(node("small","message-meta","Edited"));
+        (m.media||[]).forEach(asset=>{
+          const url=String(asset.url||"");
+          if(!url.startsWith("/api/social/messages/media/"))return;
+          if(String(asset.mimeType||"").startsWith("image/")){
+            const preview=node("img","");preview.src=url;preview.alt=asset.fileName||"Message image";preview.loading="lazy";preview.style.maxWidth="220px";preview.style.maxHeight="220px";preview.style.borderRadius="10px";wrap.append(preview);
+          }else if(String(asset.mimeType||"").startsWith("audio/")){
+            const player=node("audio","");player.controls=true;player.preload="metadata";player.src=url;wrap.append(player);
+          }else if(String(asset.mimeType||"").startsWith("video/")){
+            const player=node("video","");player.controls=true;player.preload="metadata";player.src=url;player.style.maxWidth="240px";wrap.append(player);
+          }else{
+            const link=node("a","feed-action",asset.fileName||"Open attachment");link.href=url;link.target="_blank";link.rel="noopener noreferrer";wrap.append(link);
+          }
+        });
         if(m.reply_to_message_id)wrap.append(node("small","message-meta","Reply to message #"+m.reply_to_message_id));
         const actions=node("div","message-tools");
         const reply=node("button","feed-action","Reply");reply.type="button";
@@ -497,10 +510,21 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   });
   messageBody.addEventListener("blur",()=>{if(typingDebounce)clearTimeout(typingDebounce);setTyping(false);});
   document.getElementById("messageComposer").addEventListener("submit",async event=>{
-    event.preventDefault();const text=messageBody.value.trim();if(!text||!activeConversation)return;
-    sendMessage.disabled=true;
-    try{await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages",{method:"POST",body:JSON.stringify({body:text,replyToMessageId})});messageBody.value="";replyToMessageId=null;messageBody.placeholder="Write a message…";await setTyping(false);await loadMessages();await loadConversations();}
-    catch(e){say(e.message);}finally{sendMessage.disabled=false;}
+    event.preventDefault();
+    const text=messageBody.value.trim(),file=document.getElementById("messageAttachment").files[0],attachmentStatus=document.getElementById("messageAttachmentStatus");
+    if((!text&&!file)||!activeConversation)return;
+    if(file&&file.size>4*1024*1024){attachmentStatus.textContent="Attachment exceeds 4 MiB.";return;}
+    sendMessage.disabled=true;attachmentStatus.textContent=file?"Uploading attachment…":"Sending…";
+    try{
+      let mediaAssetIds=[];
+      if(file){
+        const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]||"");reader.onerror=()=>reject(new Error("Could not read attachment."));reader.readAsDataURL(file);});
+        const uploaded=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
+        mediaAssetIds=[Number(uploaded.media.id)];
+      }
+      await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages",{method:"POST",body:JSON.stringify({body:text||"Attachment",replyToMessageId,mediaAssetIds})});
+      messageBody.value="";document.getElementById("messageAttachment").value="";replyToMessageId=null;messageBody.placeholder="Write a message…";attachmentStatus.textContent="";await setTyping(false);await loadMessages();await loadConversations();
+    }catch(e){attachmentStatus.textContent=e.message;say(e.message);}finally{sendMessage.disabled=false;}
   });
   const profileDocumentForm=document.getElementById("profileDocumentForm"),profileDocumentList=document.getElementById("profileDocumentList"),profileDocumentStatus=document.getElementById("profileDocumentStatus");
   async function loadProfileDocuments(){
