@@ -1361,6 +1361,8 @@ test("Private chat attachments load through authenticated blob URLs",()=>{
 test("Watch provides accessible discovery filters and persists Watch Later through saved posts", () => {
   const root = path.join(__dirname, "..", "..");
   const html = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(html, /data-dashboard-target="watch"[\\s\\S]*?<span class="dash-label">Watch<\\/span>/, "The main Watch button must open its dedicated workspace.");
+  assert.match(html, /data-dashboard="watch"[\\s\\S]*?id="shortVideosList"/, "Watch must own a dedicated video workspace, separate from Community feed.");
   assert.match(html, /id="watchVideoSearch"/, "Watch must provide video and creator search.");
   assert.match(html, /id="watchVideoSort"/, "Watch must provide a sorting control.");
   for (const filter of ["all", "liked", "saved"]) {
