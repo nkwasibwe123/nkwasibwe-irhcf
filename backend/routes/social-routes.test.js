@@ -2250,3 +2250,41 @@ test("live room chat history is protected by channel visibility and block state"
     assert.deepEqual(calls[1].params,["81",null,10]);
   });
 });
+
+
+test("live WebRTC signaling is restricted to active unblocked room participants",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});if(/SELECT live\.host_id/.test(sql))return {rows:[{host_id:7}]};return {rows:[{id:"91",created_at:"now"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({recipientId:8,signalType:"offer",payload:{type:"offer",sdp:"v=0"}})});
+    assert.equal(response.status,201);
+    assert.match(calls[0].sql,/social_live_session_viewers/);
+    assert.match(calls[0].sql,/social_blocks/);
+    assert.deepEqual(calls[1].params,["81",7,8,"offer",JSON.stringify({type:"offer",sdp:"v=0"})]);
+  });
+});
+
+test("live WebRTC viewers cannot send host offers and signal payloads are size limited",async()=>{
+  let inserts=0;
+  const pool={query:async(sql)=>{if(/SELECT live\.host_id/.test(sql))return {rows:[{host_id:9}]};inserts++;return {rows:[{id:"1"}]};}};
+  await withServer(appFor(pool),async base=>{
+    let response=await fetch(base+"/api/social/live-sessions/81/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({recipientId:9,signalType:"offer",payload:{type:"offer"}})});
+    assert.equal(response.status,403);
+    response=await fetch(base+"/api/social/live-sessions/81/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({recipientId:9,signalType:"ice",payload:{candidate:"x".repeat(17000)}})});
+    assert.equal(response.status,413);
+    assert.equal(inserts,0);
+  });
+});
+
+test("live WebRTC signal polling returns only signals addressed to the authenticated participant",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});if(/SELECT live\.host_id/.test(sql))return {rows:[{host_id:7}]};return {rows:[{id:"92",sender_id:8,signal_type:"answer",payload:{type:"answer"}}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/signals?afterId=4");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.signals[0].signal_type,"answer");
+    assert.match(calls[1].sql,/recipient_id=\$2/);
+    assert.deepEqual(calls[1].params,["81",7,4]);
+  });
+});
