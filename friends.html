@@ -1073,8 +1073,10 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       applyWatchFilters();
       const sharedVideoId=append?null:new URLSearchParams(window.location.search).get("watchVideo");
       if(sharedVideoId){const sharedCard=document.getElementById("watch-video-"+sharedVideoId);if(sharedCard){sharedCard.setAttribute("tabindex","-1");sharedCard.scrollIntoView({behavior:"smooth",block:"center"});try{sharedCard.focus({preventScroll:true});}catch(_){sharedCard.focus();}}}
-    }catch(error){shortVideosList.replaceChildren(node("p","feed-empty",error.message));if(watchVideoCount)watchVideoCount.textContent="Videos could not be loaded.";}
+    }catch(error){if(!append)shortVideosList.replaceChildren();shortVideosList.append(node("p","feed-empty",error.message));if(watchVideoCount)watchVideoCount.textContent="Videos could not be loaded.";}
+    finally{watchVideoLoading=false;if(loadMoreButton)loadMoreButton.disabled=false;}
   }
+  document.getElementById("loadMoreWatchVideos")?.addEventListener("click",()=>loadShortVideos({append:true}));
   shortVideoForm.addEventListener("submit",async event=>{
     event.preventDefault();
     const file=document.getElementById("shortVideoFile").files[0];
