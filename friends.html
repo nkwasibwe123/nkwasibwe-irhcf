@@ -43,6 +43,14 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 .channel-posts .story-card{border:1px solid var(--line);border-radius:10px;padding:12px;overflow-wrap:anywhere}
 @media(max-width:700px){.channels-layout{grid-template-columns:1fr}.channel-posts{max-height:360px}}
 .message-extra-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.message-extra-tools input{flex:1 1 180px;min-width:0;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font:inherit}.message-extra-tools .feed-action{background:#fff}.feed-panel{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#fff}.channel-comments{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;display:grid;gap:8px}.comment-row{padding:8px;border-radius:8px;background:#f7f8fa}.comment-row p{margin:4px 0}.comment-form{display:flex;gap:8px;align-items:flex-end;margin-top:8px}.comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}.channel-comments[hidden]{display:none}.channel-members{border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}.channel-member-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}.channel-member-row:last-child{border-bottom:0}.channel-member-actions{display:flex;gap:6px;flex-wrap:wrap}.channel-member-actions button{font-size:12px;padding:6px 8px}.channel-discovery>label{display:block;font-size:13px;font-weight:650;margin:0 0 6px}.channel-discovery>input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font:inherit;margin-bottom:10px}
+/* Clean Facebook Lite-style information architecture: five primary destinations, everything else in Menu. */
+.friends-menu-panel{background:#fff;border:1px solid var(--line);border-radius:15px;padding:18px;margin:14px 0 22px}
+.friends-menu-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.friends-menu-grid button{display:grid;grid-template-columns:34px minmax(0,1fr);column-gap:10px;align-items:center;text-align:left;padding:12px;border:1px solid var(--line);border-radius:11px;background:#fff;color:var(--ink);cursor:pointer;min-width:0}
+.friends-menu-grid button>span{grid-row:span 2;font-size:22px;width:34px;height:34px;display:grid;place-items:center;background:var(--soft);border-radius:9px}
+.friends-menu-grid button strong{font-size:13px}.friends-menu-grid button small{font-size:11px;color:var(--muted);line-height:1.35}
+.friends-menu-grid button:hover{border-color:#b6c8ff;background:#f8faff}
+@media(max-width:700px){.friends-menu-panel{padding:13px}.friends-menu-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.friends-menu-grid button{padding:10px;grid-template-columns:28px minmax(0,1fr)}.friends-menu-grid button>span{width:28px;height:28px;font-size:18px}}
 /* Mobile-first Facebook Lite-inspired navigation and compact content rhythm. */
 @media (max-width: 700px) {
   body.dashboard-focused { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
@@ -81,18 +89,25 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 <body>
 <header class="top"><div class="brand"><div class="mark">N</div><span>Nkwasibwe IRHCF</span></div><a href="index.html">← Back to IRHCF</a></header>
 <main class="wrap">
-<nav class="friends-dashboard-nav" id="friendsDashboardNav" aria-label="Chat with Friends dashboards">
-  <button type="button" data-dashboard-target="overview" aria-current="page"><span class="dash-icon">⌂</span><span class="dash-label">Overview</span></button>
-  <button type="button" data-dashboard-target="messages"><span class="dash-icon">💬</span><span class="dash-label">Messages</span></button>
-  <button type="button" id="notificationInboxButton" data-dashboard-target="notifications"><span class="dash-icon">🔔</span><span class="dash-label">Notifications <span id="notificationUnreadBadge" aria-live="polite">0</span></span></button>
+<nav class="friends-dashboard-nav" id="friendsDashboardNav" aria-label="Main navigation">
+  <button type="button" data-dashboard-target="feed" aria-current="page"><span class="dash-icon">⌂</span><span class="dash-label">Home</span></button>
   <button type="button" data-dashboard-target="friends"><span class="dash-icon">👥</span><span class="dash-label">Friends</span></button>
-  <button type="button" data-dashboard-target="feed"><span class="dash-icon">📰</span><span class="dash-label">Feed</span></button>
-  <button type="button" data-dashboard-target="profile"><span class="dash-icon">🧑‍💼</span><span class="dash-label">Profile & files</span></button>
-  <button type="button" data-dashboard-target="communication"><span class="dash-icon">📞</span><span class="dash-label">Communication</span></button>
-  <button type="button" data-dashboard-target="discover"><span class="dash-icon">▶️</span><span class="dash-label">Discover</span></button>
-  <button type="button" data-dashboard-target="downloads"><span class="dash-icon">⬇️</span><span class="dash-label">Downloads</span></button>
-  <button type="button" data-dashboard-target="work"><span class="dash-icon">💼</span><span class="dash-label">Work & safety</span></button>
+  <button type="button" data-dashboard-target="discover"><span class="dash-icon">▶</span><span class="dash-label">Watch</span></button>
+  <button type="button" data-dashboard-target="messages"><span class="dash-icon">💬</span><span class="dash-label">Messages</span></button>
+  <button type="button" data-dashboard-target="menu"><span class="dash-icon">☰</span><span class="dash-label">Menu</span></button>
 </nav>
+<section class="friends-menu-panel" data-dashboard="menu" aria-labelledby="friendsMenuTitle">
+  <div class="section-title"><h2 id="friendsMenuTitle">Menu</h2><span>All your spaces, neatly organized</span></div>
+  <div class="friends-menu-grid">
+    <button type="button" data-dashboard-target="notifications"><span>🔔</span><strong>Notifications</strong><small>Updates and activity alerts</small></button>
+    <button type="button" data-dashboard-target="feed"><span>📰</span><strong>Community feed</strong><small>Posts, polls, reactions and comments</small></button>
+    <button type="button" data-dashboard-target="communication"><span>📞</span><strong>Communication</strong><small>Calls, communities and shared conversations</small></button>
+    <button type="button" data-dashboard-target="profile"><span>🧑‍💼</span><strong>Profile & documents</strong><small>Professional profile and private files</small></button>
+    <button type="button" data-dashboard-target="downloads"><span>⬇️</span><strong>Downloads & channels</strong><small>Telegram-style chats, channels and file tools</small></button>
+    <button type="button" data-dashboard-target="work"><span>🛡️</span><strong>Work & safety</strong><small>Jobs, companies, privacy and blocked accounts</small></button>
+    <button type="button" data-dashboard-target="overview"><span>⌘</span><strong>Workspace overview</strong><small>All Chat with Friends workspaces</small></button>
+  </div>
+</section>
 <div class="hero" data-dashboard="overview"><div><div class="eyebrow">Social · Communication · Creators</div><h1>Chat with Friends</h1><p>A dedicated home for conversations, communities, sharing, creators and professional connections—built into Nkwasibwe IRHCF.</p></div><div class="status">Foundation phase · In progress</div></div>
 <div class="notice" data-dashboard="overview"><strong>Honest progress status.</strong> This workspace entry and feature map are now defined. The cards below describe the target modules; they are not claims that messaging, uploads, calls or feeds are already connected. Those require authenticated backend APIs, durable storage, safety controls and end-to-end tests before being marked live.</div>
 <section class="dashboard-launchpad" data-dashboard="overview" aria-labelledby="dashboardLaunchpadTitle">
@@ -1804,7 +1819,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   });
   loadCommunityEvents();
   function activateDashboard(name, updateUrl=true) {
-    const valid = new Set(["overview","messages","notifications","friends","feed","profile","communication","discover","downloads","work"]);
+    const valid = new Set(["overview","menu","messages","notifications","friends","feed","profile","communication","discover","downloads","work"]);
     const selected = valid.has(name) ? name : "overview";
     document.body.classList.add("dashboard-focused");
     document.querySelectorAll("[data-dashboard]").forEach(panel => {
@@ -1829,9 +1844,11 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     if (selected === "work") { loadPrivacySettings(); loadPrivacyBlocks(); }
     window.scrollTo({top:0,behavior:"smooth"});
   }
-  document.getElementById("friendsDashboardNav").addEventListener("click", event => {
+  document.addEventListener("click", event => {
     const button = event.target.closest("[data-dashboard-target]");
-    if (button) activateDashboard(button.dataset.dashboardTarget);
+    if (button && button.closest("#friendsDashboardNav, .friends-menu-panel, .dashboard-launchpad")) {
+      activateDashboard(button.dataset.dashboardTarget);
+    }
   });
   window.addEventListener("hashchange", () => activateDashboard(window.location.hash.replace("#dashboard-",""),false));
   const requestedDashboard = window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice("#dashboard-".length) : "overview";
