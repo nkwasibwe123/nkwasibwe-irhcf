@@ -1092,3 +1092,11 @@ test("Friends dashboard exposes people discovery and sent-request management", (
   assert.match(routes, /router\.get\("\/friend-requests\/sent"/);
   assert.match(routes, /sender_id=\$2 AND status='pending'/);
 });
+
+test("Chat with Friends ignores stale message and search responses after switching conversations",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  assert.match(html,/const conversationId=String\(activeConversation\|\|\"\"\);[\s\S]*?messages\?limit=50[\s\S]*?if\(String\(activeConversation\|\|\"\"\)!==conversationId\)return;/,
+    "Message history must not let a slow response overwrite the newly selected conversation.");
+  assert.match(html,/messages\/search\?q=[\s\S]*?if\(String\(activeConversation\|\|\"\"\)!==conversationId\|\|messageSearchQuery\.value\.trim\(\)!==q\)return;/,
+    "Search results must match both the currently selected conversation and current query.");
+});
