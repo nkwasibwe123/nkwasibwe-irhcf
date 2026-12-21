@@ -112,6 +112,16 @@ function ensureSocialSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_social_messages_conversation ON social_messages(conversation_id,id DESC);
+    ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
+    ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS reply_to_message_id BIGINT REFERENCES social_messages(id) ON DELETE SET NULL;
+    CREATE TABLE IF NOT EXISTS social_message_reactions (
+      message_id BIGINT NOT NULL REFERENCES social_messages(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reaction TEXT NOT NULL CHECK (reaction IN ('like','love','laugh','wow','sad','angry')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(message_id,user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_message_reactions_message ON social_message_reactions(message_id);
     CREATE TABLE IF NOT EXISTS social_media_assets (
       id BIGSERIAL PRIMARY KEY,
       owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -575,12 +585,16 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       if(!member.rows.length) return fail(res,404,"Conversation not found.");
       const beforeId=validId(req.query.beforeId)?Number(req.query.beforeId):null;
       const result=await pool.query(
-        `SELECT id,conversation_id,sender_id,body,created_at FROM (
-           SELECT id,conversation_id,sender_id,body,created_at FROM social_messages
+        `SELECT recent.id,recent.conversation_id,recent.sender_id,recent.body,recent.created_at,recent.edited_at,recent.reply_to_message_id,
+                COALESCE((SELECT json_agg(json_build_object('reaction',r.reaction,'count',r.reaction_count) ORDER BY r.reaction) FROM
+                  (SELECT reaction,COUNT(*)::int AS reaction_count FROM social_message_reactions WHERE message_id=recent.id GROUP BY reaction) r),'[]'::json) AS reactions,
+                (SELECT mr.reaction FROM social_message_reactions mr WHERE mr.message_id=recent.id AND mr.user_id=$4) AS my_reaction
+         FROM (
+           SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id FROM social_messages
            WHERE conversation_id=$1 AND ($2::bigint IS NULL OR id<$2)
            ORDER BY id DESC LIMIT $3
-         ) recent ORDER BY id ASC`,
-        [req.params.conversationId,beforeId,limit]
+         ) recent ORDER BY recent.id ASC`,
+        [req.params.conversationId,beforeId,limit,userId(req)]
       );
       await pool.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
       return res.json({success:true,messages:result.rows});
@@ -590,7 +604,9 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   router.post("/conversations/:conversationId/messages", async (req,res,next) => {
     if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
     const body=String(req.body?.body||"").trim();
+    const replyToMessageId=req.body?.replyToMessageId==null?null:req.body.replyToMessageId;
     if(!body||body.length>5000) return fail(res,400,"Message must contain 1–5000 characters.");
+    if(replyToMessageId!==null&&!validId(replyToMessageId)) return fail(res,400,"Invalid reply target.");
     try {
       const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
       if(!member.rows.length) return fail(res,404,"Conversation not found.");
@@ -605,13 +621,52 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const db=client||pool;
       try {
         if(client) await db.query("BEGIN");
-        const inserted=await db.query("INSERT INTO social_messages(conversation_id,sender_id,body) VALUES($1,$2,$3) RETURNING id,conversation_id,sender_id,body,created_at",[req.params.conversationId,userId(req),body]);
+        if(replyToMessageId!==null){
+          const target=await db.query("SELECT id FROM social_messages WHERE id=$1 AND conversation_id=$2",[replyToMessageId,req.params.conversationId]);
+          if(!target.rows.length){if(client)await db.query("ROLLBACK");return fail(res,404,"Reply target not found in this conversation.");}
+        }
+        const inserted=await db.query("INSERT INTO social_messages(conversation_id,sender_id,body,reply_to_message_id) VALUES($1,$2,$3,$4) RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id",[req.params.conversationId,userId(req),body,replyToMessageId]);
         await db.query("UPDATE social_conversations SET updated_at=NOW() WHERE id=$1",[req.params.conversationId]);
         await db.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
         if(client) await db.query("COMMIT");
         return res.status(201).json({success:true,message:inserted.rows[0]});
       } catch(error){if(client) await db.query("ROLLBACK");throw error;}
       finally {if(client) client.release();}
+    } catch(error){return next(error);}
+  });
+
+  router.patch("/conversations/:conversationId/messages/:messageId", async (req,res,next) => {
+    if(!validId(req.params.conversationId)||!validId(req.params.messageId)) return fail(res,400,"Invalid conversation or message ID.");
+    const body=String(req.body?.body||"").trim();
+    if(!body||body.length>5000) return fail(res,400,"Message must contain 1–5000 characters.");
+    try {
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length) return fail(res,404,"Conversation not found.");
+      const updated=await pool.query(
+        "UPDATE social_messages SET body=$3,edited_at=NOW() WHERE id=$1 AND conversation_id=$2 AND sender_id=$4 RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id",
+        [req.params.messageId,req.params.conversationId,body,userId(req)]
+      );
+      if(!updated.rows.length) return fail(res,404,"Your message was not found.");
+      return res.json({success:true,message:updated.rows[0]});
+    } catch(error){return next(error);}
+  });
+
+  router.put("/conversations/:conversationId/messages/:messageId/reaction", async (req,res,next) => {
+    if(!validId(req.params.conversationId)||!validId(req.params.messageId)) return fail(res,400,"Invalid conversation or message ID.");
+    const reaction=String(req.body?.reaction||"");
+    if(!["like","love","laugh","wow","sad","angry","none"].includes(reaction)) return fail(res,400,"Unsupported reaction.");
+    try {
+      const member=await pool.query(
+        "SELECT 1 FROM social_conversation_members mine JOIN social_messages msg ON msg.conversation_id=mine.conversation_id WHERE mine.conversation_id=$1 AND mine.user_id=$2 AND msg.id=$3",
+        [req.params.conversationId,userId(req),req.params.messageId]
+      );
+      if(!member.rows.length) return fail(res,404,"Message not found.");
+      if(reaction==="none") await pool.query("DELETE FROM social_message_reactions WHERE message_id=$1 AND user_id=$2",[req.params.messageId,userId(req)]);
+      else await pool.query(
+        "INSERT INTO social_message_reactions(message_id,user_id,reaction) VALUES($1,$2,$3) ON CONFLICT(message_id,user_id) DO UPDATE SET reaction=EXCLUDED.reaction,created_at=NOW()",
+        [req.params.messageId,userId(req),reaction]
+      );
+      return res.json({success:true,reaction:reaction==="none"?null:reaction});
     } catch(error){return next(error);}
   });
 
