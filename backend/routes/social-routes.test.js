@@ -123,6 +123,18 @@ test("conversation listing is scoped to the authenticated member",async()=>{
 });
 
 
+test("feed supports privacy-scoped following, trending ranking and parameterized discovery search",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/feed?sort=trending&q=Kigali");
+    assert.equal(r.status,200);
+    assert.match(sql,/p\.author_id=\$1 OR EXISTS\(SELECT 1 FROM social_follows/);
+    assert.match(sql,/POSITION\(LOWER\(\$5\) IN LOWER\(p\.body\)\)/);
+    assert.match(sql,/score_r/);
+    assert.deepEqual(params,[7,null,20,"trending","Kigali"]);
+  });
+});
 test("feed response query exposes the current user's selected reaction",async()=>{
   let sql="";
   const pool={query:async(q)=>{sql=q;return {rows:[]};}};
