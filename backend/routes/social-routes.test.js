@@ -470,6 +470,7 @@ test("new groups assign owner role to creator and member role to invitees",async
   await withServer(appFor(pool),async base=>{
     const r=await fetch(base+"/api/social/conversations",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({participantIds:[8,9],title:"Team"})});
     assert.equal(r.status,201);
+    assert.equal((await r.json()).conversation.my_role,"owner");
     const memberInsert=statements.find(x=>/INSERT INTO social_conversation_members/.test(x.sql));
     assert.match(memberInsert.sql,/CASE WHEN member_id=\$3 THEN 'owner' ELSE 'member' END/);
     assert.deepEqual(memberInsert.params,["12",[7,8,9],7]);
