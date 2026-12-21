@@ -1390,7 +1390,7 @@ test("Watch provides accessible discovery filters and persists Watch Later throu
   assert.match(html,/\/signals\?afterId=/, "Live room clients must poll authenticated signaling messages.");
   assert.match(html,/\/participants/, "The host must discover active viewers before creating offers.");
   assert.match(html,/watchLiveRemoteVideo/, "Viewers must have a remote video playback surface.");
-  assert.match(html,/turnRelayConfigured:false/, "The API must disclose that TURN relay support is not configured.");
+  assert.match(html,/TURN relay is not configured/i, "The UI must disclose that TURN relay support is not configured.");
   assert.match(html,/direct browser WebRTC/i, "The UI must describe the actual direct WebRTC transport.");
 });
 
