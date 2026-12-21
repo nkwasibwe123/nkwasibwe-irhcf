@@ -277,7 +277,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   </section>
   <section class="channels-panel" aria-labelledby="watchLiveTitle">
     <div class="section-title"><h3 id="watchLiveTitle">Live Rooms</h3><button id="refreshWatchLive" class="feed-action" type="button">Refresh</button></div>
-    <p class="feed-subtitle">Schedule and manage live room sessions, viewer presence and live chat. Video/audio streaming transport is not connected yet.</p>
+    <p class="feed-subtitle">Schedule and manage live room sessions, viewer presence, live chat and direct browser WebRTC video/audio.</p>
     <form id="watchLiveForm" class="composer">
       <label>Creator channel <select id="watchLiveChannel" required><option value="">Choose a channel you manage</option></select></label>
       <input id="watchLiveTitleInput" maxlength="120" minlength="2" placeholder="Live session title" aria-label="Live session title" required>
@@ -285,7 +285,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       <label>Schedule (optional) <input id="watchLiveSchedule" type="datetime-local"></label>
       <button id="watchLiveSubmit" type="submit">Schedule live room</button>
     </form>
-    <p id="watchLiveStatus" class="feed-status" role="status" aria-live="polite">Live room coordination and chat are available; real-time video broadcasting is not yet available.</p>
+    <p id="watchLiveStatus" class="feed-status" role="status" aria-live="polite">Live rooms support direct browser WebRTC. Camera/microphone access requires HTTPS and browser permission.</p>
     <div id="watchLiveSessions" class="feed-list" aria-live="polite"><p class="feed-empty">Loading live rooms…</p></div>
     <section id="watchLiveMediaPanel" class="video-comments" hidden aria-label="Live video broadcast">
       <div class="section-title"><h4>Live video</h4><span id="watchLiveMediaState" class="feed-subtitle" role="status">Not connected</span></div>
@@ -1112,7 +1112,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
           actions.append(start);
         }else if(session.is_host&&session.status==="live"){
           const end=node("button","feed-action","End room");end.type="button";
-          end.addEventListener("click",async()=>{end.disabled=true;try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/end",{method:"POST"});await loadWatchLiveSessions();}catch(error){watchLiveStatus.textContent=error.message;}finally{end.disabled=false;}});
+          end.addEventListener("click",async()=>{end.disabled=true;try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/end",{method:"POST"});if(activeWatchLiveSession&&String(activeWatchLiveSession.id)===String(session.id)){stopWatchLiveTimers();await closeWatchLiveMedia();activeWatchLiveSession=null;watchLiveMediaPanel.hidden=true;watchLiveChatPanel.hidden=true;}await loadWatchLiveSessions();}catch(error){watchLiveStatus.textContent=error.message;}finally{end.disabled=false;}});
           actions.append(end);
         }else if(session.status==="live"){
           const join=node("button","feed-action",session.joined_by_me?"Joined · refresh presence":"Join room");join.type="button";join.disabled=Boolean(session.joined_by_me);
@@ -1132,7 +1132,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         if(actions.childElementCount)card.append(actions);
         watchLiveSessions.append(card);
       });
-      if(data.transport?.available===false)watchLiveStatus.textContent="Room lifecycle and chat are active. Video/audio transport is not configured yet.";
+      if(data.transport?.available===true)watchLiveStatus.textContent="Direct WebRTC is enabled. A TURN relay is not configured, so some restrictive networks may not connect.";
     }catch(error){watchLiveSessions.replaceChildren(node("p","feed-empty","Could not load live rooms: "+error.message));}
   }
   document.getElementById("watchLiveForm")?.addEventListener("submit",async event=>{
