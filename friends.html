@@ -801,7 +801,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       const data=await request("/api/social/group-invites/"+encodeURIComponent(tokenValue)+"/join",{method:"POST"});
       field.value="";inviteStatus("You joined the group successfully.");
       await loadConversations();
-      if(data.conversation?.id)await openConversation(data.conversation.id);
+      inviteStatus("You joined group #"+String(data.conversationId||"")+" successfully. Select it from your conversation list.");
     }catch(e){inviteStatus(e.message);}
     finally{button.disabled=false;}
   });
