@@ -792,3 +792,71 @@ test("social schema creates channel membership and post tables",async()=>{
   assert.match(sql,/CREATE TABLE IF NOT EXISTS social_channel_members/);
   assert.match(sql,/CREATE TABLE IF NOT EXISTS social_channel_posts/);
 });
+
+
+test("message search validates query length before database access",async()=>{
+  let called=false;const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages/search?q=x");
+    assert.equal(r.status,400);assert.equal(called,false);
+  });
+});
+
+test("message search is scoped to conversation members and uses literal substring matching",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{statements.push({sql:q,params:p});if(/SELECT 1 FROM social_conversation_members/.test(q))return {rows:[{ok:1}]};return {rows:[{id:"77",body:"hello world"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages/search?q=hello");
+    assert.equal(r.status,200);
+    assert.match(statements[1].sql,/strpos\(lower\(body\),lower\(\$2\)\)>0/);
+    assert.deepEqual(statements[1].params,["12","hello"]);
+  });
+});
+
+test("pinned message list is available only to conversation members",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/pinned");
+    assert.equal(r.status,404);
+    assert.match(sql,/social_conversation_members/);
+    assert.deepEqual(params,["12",7]);
+  });
+});
+
+test("message pinning is allowed for direct participants and group moderators only",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"77",pinned_at:"now",pinned_by:7}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages/77/pin",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({pinned:true})});
+    assert.equal(r.status,200);
+    assert.match(sql,/c\.is_group=FALSE OR m\.role IN \('owner','admin'\)/);
+    assert.deepEqual(params,["12",7,"77",true]);
+  });
+});
+
+test("conversation mute preferences require membership and upsert per-user state",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{statements.push({sql:q,params:p});if(/SELECT 1 FROM social_conversation_members/.test(q))return {rows:[{ok:1}]};return {rows:[{muted_until:"tomorrow",is_muted:true}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/preferences",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({mutedUntil:"2026-12-22T07:00:00.000Z"})});
+    assert.equal(r.status,200);
+    assert.match(statements[1].sql,/ON CONFLICT\(conversation_id,user_id\) DO UPDATE/);
+    assert.deepEqual(statements[1].params,["12",7,"2026-12-22T07:00:00.000Z"]);
+  });
+});
+
+test("invalid mute expiry is rejected before database access",async()=>{
+  let called=false;const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/preferences",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({mutedUntil:"not-a-date"})});
+    assert.equal(r.status,400);assert.equal(called,false);
+  });
+});
+
+test("social schema adds pinned-message fields and per-user conversation preferences",async()=>{
+  let sql="";
+  await ensureSocialSchema({query:async(q)=>{sql=q;return {rows:[]};}});
+  assert.match(sql,/ADD COLUMN IF NOT EXISTS pinned_at/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS social_conversation_preferences/);
+});
