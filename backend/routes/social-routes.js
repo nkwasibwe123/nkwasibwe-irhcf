@@ -274,7 +274,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   async function publishConversationEvent(conversationId,eventType,payload) {
     try {
       const members=await pool.query("SELECT user_id FROM social_conversation_members WHERE conversation_id=$1",[conversationId]);
-      const frame="event: "+eventType+"\\ndata: "+JSON.stringify(payload)+"\\n\\n";
+      const frame="event: "+eventType+"\ndata: "+JSON.stringify(payload)+"\n\n";
       for(const member of members.rows){
         const clients=conversationEventClients.get(Number(member.user_id));
         if(!clients)continue;
@@ -726,8 +726,8 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       res.flushHeaders?.();
       const client={conversationId:id,response:res};
       existing.add(client);conversationEventClients.set(uid,existing);
-      res.write("event: ready\\ndata: "+JSON.stringify({conversationId:id})+"\\n\\n");
-      const heartbeat=setInterval(()=>{if(!res.writableEnded)res.write(": keepalive\\n\\n");},20000);
+      res.write("event: ready\ndata: "+JSON.stringify({conversationId:id})+"\n\n");
+      const heartbeat=setInterval(()=>{if(!res.writableEnded)res.write(": keepalive\n\n");},20000);
       heartbeat.unref?.();
       const cleanup=()=>{
         clearInterval(heartbeat);
