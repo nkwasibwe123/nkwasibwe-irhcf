@@ -1020,4 +1020,11 @@ test("Chat with Friends home screen contains only the main navigation buttons", 
       "Main navigation button is missing: " + label);
   }
 });
-\ntest("Chat with Friends uses live events for message updates and reconciles missed messages after reconnect", () => {\n  const source = fs.readFileSync(path.join(__dirname, "..", "..", "friends.html"), "utf8");\n  assert.match(source, /conversationEventsConnected=true;\\s*status\\.textContent="Live updates connected\\.";\\s*\\/\\/ Reconcile anything sent while the stream was disconnected\\s*await loadMessages\\(\\);\\s*await loadConversations\\(\\);/);\n  assert.match(source, /if\\(String\\(activeConversation\\)===String\\(conversationId\\)\\)\\{await loadMessages\\(\\);await loadConversations\\(\\);\\}/);\n  assert.match(source, /if\\(activeConversation&&!conversationEventsConnected\\)await loadMessages\\(\\)/,\n    "Five-second polling should fetch messages only as a fallback when the live stream is disconnected.");\n});\n
+
+test("Chat with Friends uses live events for message updates and reconciles missed messages after reconnect", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "..", "friends.html"), "utf8");
+  assert.match(source, /conversationEventsConnected=true;\s*status\.textContent="Live updates connected\.";\s*\/\/ Reconcile anything sent while the stream was disconnected\s*await loadMessages\(\);\s*await loadConversations\(\);/);
+  assert.match(source, /if\(String\(activeConversation\)===String\(conversationId\)\)\{await loadMessages\(\);await loadConversations\(\);\}/);
+  assert.match(source, /if\(activeConversation&&!conversationEventsConnected\)await loadMessages\(\)/,
+    "Five-second polling should fetch messages only as a fallback when the live stream is disconnected.");
+});
