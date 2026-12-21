@@ -213,6 +213,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   
   <div class="friends-menu-grid">
     <button type="button" data-dashboard-target="notifications"><span>🔔</span><strong>Notifications</strong></button>
+    <button type="button" data-dashboard-target="discover"><span>🔎</span><strong>Discover</strong></button>
     <button type="button" data-dashboard-target="feed"><span>📰</span><strong>Community feed</strong></button>
     <button type="button" data-dashboard-target="communication"><span>📞</span><strong>Communication</strong></button>
     <button type="button" data-dashboard-target="profile"><span>🧑‍💼</span><strong>Profile & documents</strong></button>
@@ -247,9 +248,9 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     <select id="watchVideoSort" aria-label="Sort videos"><option value="recent">Newest first</option><option value="popular">Most liked</option></select>
   </div>
   <div class="watch-filter-row" role="group" aria-label="Video filters">
-    <button type="button" data-watch-filter="all" aria-pressed="true">All videos</button>
-    <button type="button" data-watch-filter="liked" aria-pressed="false">Popular</button>
-    <button type="button" data-watch-filter="saved" aria-pressed="false">Watch later</button>
+    <button type="button" id="watchFilterAll" data-watch-filter="all" aria-pressed="true">All videos</button>
+    <button type="button" id="watchFilterPopular" data-watch-filter="liked" aria-pressed="false">Popular</button>
+    <button type="button" id="watchFilterSaved" data-watch-filter="saved" aria-pressed="false">Watch later</button>
   </div>
   <p id="watchVideoCount" class="watch-result-count" aria-live="polite">Loading videos…</p>
   <form id="shortVideoForm" class="composer">
