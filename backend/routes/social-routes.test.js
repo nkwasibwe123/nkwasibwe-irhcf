@@ -1103,3 +1103,17 @@ test("read receipts do not disclose participants to non-members",async()=>{
     assert.equal(calls,1);
   });
 });
+
+
+test("conversation listing includes unread message counts scoped to the current member's last-read timestamp",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"12",unread_count:3}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations");
+    assert.equal(r.status,200);
+    assert.equal((await r.json()).conversations[0].unread_count,3);
+    assert.match(sql,/unread\.sender_id<>\$1/);
+    assert.match(sql,/unread\.created_at>mine\.last_read_at/);
+    assert.deepEqual(params,[7]);
+  });
+});

@@ -743,6 +743,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
         `SELECT c.id,c.title,c.is_group,c.created_by,c.created_at,c.updated_at,mine.role AS my_role,
           prefs.muted_until,(prefs.muted_until>NOW()) AS is_muted,
 (SELECT COUNT(*)::int FROM social_conversation_members m WHERE m.conversation_id=c.id) AS member_count,
+          (SELECT COUNT(*)::int FROM social_messages unread WHERE unread.conversation_id=c.id AND unread.sender_id<>$1 AND (mine.last_read_at IS NULL OR unread.created_at>mine.last_read_at)) AS unread_count,
           (SELECT json_build_object('id',msg.id,'body',msg.body,'sender_id',msg.sender_id,'created_at',msg.created_at)
            FROM social_messages msg WHERE msg.conversation_id=c.id ORDER BY msg.id DESC LIMIT 1) AS last_message
          FROM social_conversations c JOIN social_conversation_members mine ON mine.conversation_id=c.id AND mine.user_id=$1
