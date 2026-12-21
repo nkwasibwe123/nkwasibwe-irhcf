@@ -421,3 +421,32 @@ test("group members can leave but the owner must transfer ownership first",async
     assert.deepEqual(params,["12",7,"7"]);
   });
 });
+
+
+test("group ownership transfer is restricted to the current owner and updates both roles",async()=>{
+  const statements=[];
+  const client={
+    query:async(sql,params)=>{
+      statements.push({sql,params});
+      if(/SELECT 1 FROM social_conversation_members/.test(sql))return {rows:[{ok:1}]};
+      return {rows:[]};
+    },
+    release(){}
+  };
+  const pool={query:async()=>({rows:[]}),connect:async()=>client};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/transfer-ownership",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({memberId:8})});
+    assert.equal(r.status,200);
+    assert.equal((await r.json()).ownerId,8);
+    assert.ok(statements.some(x=>/SET role='admin'/.test(x.sql)));
+    assert.ok(statements.some(x=>/SET role='owner'/.test(x.sql)));
+    assert.ok(statements.some(x=>x.sql==="COMMIT"));
+  });
+});
+
+test("social schema migration adds group roles and promotes conversation creators",async()=>{
+  let sql="";
+  await ensureSocialSchema({query:async(q)=>{sql=q;return {rows:[]};}});
+  assert.match(sql,/ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member'/);
+  assert.match(sql,/conv\.created_by=m\.user_id/);
+});
