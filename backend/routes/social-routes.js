@@ -864,6 +864,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
 
   router.put("/conversations/:conversationId/preferences", async (req,res,next) => {
     if(!validId(req.params.conversationId))return fail(res,400,"Invalid conversation ID.");
+    const hasMutedUntil=Object.prototype.hasOwnProperty.call(req.body||{},"mutedUntil");
     const raw=req.body?.mutedUntil;
     let mutedUntil=null;
     if(raw!==null&&raw!==undefined){const parsed=Date.parse(raw);if(!Number.isFinite(parsed)||parsed<=Date.now()||parsed>Date.now()+365*24*60*60*1000)return fail(res,400,"mutedUntil must be a future date within one year or null.");mutedUntil=new Date(parsed).toISOString();}
@@ -873,7 +874,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     try {
       const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
       if(!member.rows.length)return fail(res,404,"Conversation not found.");
-      const result=await pool.query("INSERT INTO social_conversation_preferences(conversation_id,user_id,muted_until,disappearing_seconds) VALUES($1,$2,$3,COALESCE($4,0)) ON CONFLICT(conversation_id,user_id) DO UPDATE SET muted_until=EXCLUDED.muted_until,disappearing_seconds=COALESCE($4,social_conversation_preferences.disappearing_seconds),updated_at=NOW() RETURNING muted_until,(muted_until>NOW()) AS is_muted,disappearing_seconds",[req.params.conversationId,userId(req),mutedUntil,disappearingSeconds]);
+      const result=await pool.query("INSERT INTO social_conversation_preferences(conversation_id,user_id,muted_until,disappearing_seconds) VALUES($1,$2,$3,COALESCE($4,0)) ON CONFLICT(conversation_id,user_id) DO UPDATE SET muted_until=CASE WHEN $5 THEN EXCLUDED.muted_until ELSE social_conversation_preferences.muted_until END,disappearing_seconds=COALESCE($4,social_conversation_preferences.disappearing_seconds),updated_at=NOW() RETURNING muted_until,(muted_until>NOW()) AS is_muted,disappearing_seconds",[req.params.conversationId,userId(req),mutedUntil,disappearingSeconds,hasMutedUntil]);
       return res.json({success:true,mutedUntil:result.rows[0].muted_until,isMuted:result.rows[0].is_muted===true,disappearingSeconds:Number(result.rows[0].disappearing_seconds)||0});
     } catch(error){return next(error);}
   });
