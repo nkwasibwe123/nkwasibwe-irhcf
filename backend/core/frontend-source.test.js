@@ -1002,3 +1002,21 @@ test("Chat with Friends opens as a clean service launcher with top navigation an
   assert.doesNotMatch(html, /Honest progress status\./,
     "The launcher must not expose long implementation notes instead of service buttons.");
 });
+
+
+test("Chat with Friends home screen contains only the main navigation buttons", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.doesNotMatch(html, /class="dashboard-launchpad"/,
+    "The duplicate launcher cards must not appear below the main navigation.");
+  assert.doesNotMatch(html, /class="brand"/,
+    "The home screen must not show extra branding text outside its buttons.");
+  assert.match(html, /<header class="top"><a class="top-back" href="index\.html"/,
+    "The only separate header control should be Back.");
+  assert.doesNotMatch(html, /id="friendsMenuTitle"/,
+    "Menu must not show a separate explanatory heading above its service buttons.");
+  for (const label of ["Home", "Friends", "Watch", "Messages", "Menu"]) {
+    assert.match(html, new RegExp('<span class="dash-label">' + label + '<\\/span>'),
+      "Main navigation button is missing: " + label);
+  }
+});
