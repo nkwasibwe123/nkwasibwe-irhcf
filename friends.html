@@ -1074,6 +1074,30 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         });
         if(m.reply_to_message_id)wrap.append(node("small","message-meta","Reply to message #"+m.reply_to_message_id));
         const actions=node("div","message-tools");
+        const threadButton=node("button","feed-action","Thread");threadButton.type="button";
+        threadButton.addEventListener("click",async()=>{
+          threadButton.disabled=true;
+          let panel=wrap.querySelector(".message-thread-panel");
+          if(panel){panel.remove();threadButton.disabled=false;return;}
+          panel=node("div","message-thread-panel");
+          panel.append(node("small","message-meta","Loading replies…"));wrap.append(panel);
+          try{
+            const data=await request("/api/social/conversations/"+encodeURIComponent(activeConversation)+"/messages/"+encodeURIComponent(m.id)+"/thread");
+            panel.replaceChildren(node("strong","","Thread · "+Number(data.reply_count||0)+" replies"));
+            panel.append(node("p","message-text",data.root?.body||"Original message unavailable"));
+            (data.replies||[]).forEach(item=>{
+              const replyRow=node("div","thread-reply");
+              replyRow.append(node("small","message-meta","Member #"+item.sender_id+" · "+new Date(item.created_at).toLocaleString()));
+              replyRow.append(node("p","message-text",item.body||""));
+              const replyAction=node("button","feed-action","Reply in thread");replyAction.type="button";
+              replyAction.addEventListener("click",()=>{replyToMessageId=String(item.id);messageBody.placeholder="Replying to message #"+item.id+"…";messageBody.focus();});
+              replyRow.append(replyAction);panel.append(replyRow);
+            });
+            if(!data.replies?.length)panel.append(node("p","feed-empty","No replies yet. Use Reply to start the conversation."));
+          }catch(e){panel.replaceChildren(node("p","feed-empty",e.message));}
+          finally{threadButton.disabled=false;}
+        });
+        actions.append(threadButton);
         const reply=node("button","feed-action","Reply");reply.type="button";
         reply.addEventListener("click",()=>{replyToMessageId=String(m.id);messageBody.placeholder="Replying to message #"+m.id+"…";messageBody.focus();});
         actions.append(reply);
