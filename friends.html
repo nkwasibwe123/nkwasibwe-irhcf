@@ -679,6 +679,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         headers:{"Authorization":"Bearer "+token()},
         signal:controller.signal
       });
+      if(controller.signal.aborted||conversationEventController!==controller)return;
       if(!response.ok)throw new Error("Live updates unavailable (HTTP "+response.status+").");
       if(!response.body)throw new Error("Streaming is not supported by this browser.");
       conversationEventsConnected=true;
@@ -702,6 +703,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       }
       if(!controller.signal.aborted)throw new Error("Live event stream closed.");
     }catch(error){
+      // An older stream must not reset the state or schedule a retry for a newer conversation stream.
+      if(controller.signal.aborted||conversationEventController!==controller)return;
       conversationEventsConnected=false;
       if(error.name!=="AbortError"&&String(activeConversation)===String(conversationId)){
         if(Date.now()-connectedAt>30000)conversationReconnectAttempt=0;
