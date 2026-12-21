@@ -539,7 +539,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   router.get("/stories", async (req,res,next) => {
     try {
       const result=await pool.query(
-        "SELECT s.id,s.author_id,COALESCE(p.display_name,u.name) AS author_name,s.body,s.media,s.visibility,s.created_at,s.expires_at,(s.author_id=$1) AS is_mine FROM social_stories s JOIN users u ON u.id=s.author_id LEFT JOIN social_profiles p ON p.user_id=s.author_id WHERE s.expires_at>NOW() AND (s.author_id=$1 OR s.visibility='public' OR (s.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=s.author_id))) AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=s.author_id) OR (b.blocker_id=s.author_id AND b.blocked_id=$1)) ORDER BY s.created_at DESC,s.id DESC LIMIT 100",
+        "SELECT s.id,s.author_id,COALESCE(p.display_name,u.name) AS author_name,s.body,s.media,s.visibility,s.created_at,s.expires_at,(s.author_id=$1) AS is_mine,(SELECT r.reaction FROM social_story_reactions r WHERE r.story_id=s.id AND r.user_id=$1) AS my_reaction FROM social_stories s JOIN users u ON u.id=s.author_id LEFT JOIN social_profiles p ON p.user_id=s.author_id WHERE s.expires_at>NOW() AND (s.author_id=$1 OR s.visibility='public' OR (s.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$1 AND f.followed_id=s.author_id))) AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=s.author_id) OR (b.blocker_id=s.author_id AND b.blocked_id=$1)) ORDER BY s.created_at DESC,s.id DESC LIMIT 100",
         [userId(req)]
       );
       return res.json({success:true,stories:result.rows});
