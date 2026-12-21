@@ -1182,6 +1182,19 @@ test("Opening a conversation refreshes unread badges after marking the latest me
     "The conversation list must refresh after the latest-page request advances the unread cursor.");
 });
 
+test("Call history UI loads private paginated call records using safe text nodes",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  assert.match(html,/id="toggleCallHistory"[^>]*aria-controls="callHistoryPanel"/);
+  assert.match(html,/id="callHistoryPanel"[^>]*hidden/);
+  assert.match(html,/request\(url\)/);
+  assert.match(html,/\/api\/social\/calls\/history\?limit=20/);
+  assert.match(html,/beforeId=\+encodeURIComponent\(callHistoryCursor\)/);
+  assert.match(html,/title\.textContent=call\.peer_name/);
+  assert.match(html,/details\.textContent=/);
+  assert.match(html,/toggleCallHistoryButton\.setAttribute\("aria-expanded"/);
+  assert.match(html,/loadOlderCallHistoryButton\.addEventListener\("click",\(\)=>loadCallHistory\(true\)\)/);
+});
+
 test("Call UI explains whether TURN relay support is available",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   assert.match(html,/id="callNetworkStatus"[^>]*aria-live="polite"/);
