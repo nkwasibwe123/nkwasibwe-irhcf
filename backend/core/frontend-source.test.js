@@ -1171,3 +1171,13 @@ test("Chat history pagination does not mark newer messages as read when loading 
   assert.match(handler,/if\(read\.rows\.length&&read\.rows\[0\]\.read_receipts_enabled\)publishConversationEvent\(req\.params\.conversationId,"conversation\.read"/,
     "Only users who allow read receipts may broadcast a live Seen event.");
 });
+
+test("Opening a conversation refreshes unread badges after marking the latest messages read",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  const start=html.indexOf("async function openConversation(c){");
+  const end=html.indexOf("\n  }",start);
+  assert.ok(start>=0&&end>start,"Conversation opener must exist.");
+  const opener=html.slice(start,end);
+  assert.ok(opener.indexOf("await loadMessages();")>=0&&opener.indexOf("await loadConversations();")>opener.indexOf("await loadMessages();"),
+    "The conversation list must refresh after the latest-page request advances the unread cursor.");
+});
