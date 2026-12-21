@@ -1524,7 +1524,7 @@ test("notification inbox is scoped to the authenticated user and returns unread 
   const pool={query:async(sql,params)=>{
     calls.push({sql,params});
     if(/COUNT\(\*\)::int AS unread_count/.test(sql))return {rows:[{unread_count:3}]};
-    if(/FROM social_notifications WHERE recipient_id/.test(sql))return {rows:[{id:"12",recipient_id:7,type:"friend_request",title:"New friend request",is_read:false}]};
+    if(/FROM social_notifications/.test(sql))return {rows:[{id:"12",recipient_id:7,type:"friend_request",title:"New friend request",is_read:false}]};
     throw new Error("Unexpected query: "+sql);
   }};
   await withServer(appFor(pool),async base=>{
@@ -1534,8 +1534,31 @@ test("notification inbox is scoped to the authenticated user and returns unread 
     assert.equal(data.unread_count,3);
     assert.equal(data.notifications.length,1);
     assert.equal(data.limit,50);
-    assert.deepEqual(calls[0].params,[7,null,50]);
+    assert.deepEqual(calls[0].params,[7,null,false,51]);
     assert.deepEqual(calls[1].params,[7]);
+  });
+});
+
+
+
+test("notification inbox supports unread-only filtering and cursor pagination",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/COUNT\\(\\*\\)::int AS unread_count/.test(sql))return {rows:[{unread_count:2}]};
+    if(/FROM social_notifications/.test(sql))return {rows:[{id:"8",type:"comment",title:"Comment",is_read:false},{id:"7",type:"reaction",title:"Reaction",is_read:false}]};
+    throw new Error("Unexpected query: "+sql);
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/notifications?limit=1&before=9&unreadOnly=1");
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.unread_count,2);
+    assert.equal(data.notifications.length,1);
+    assert.equal(data.has_more,true);
+    assert.equal(String(data.next_before),"8");
+    assert.match(calls[0].sql,/is_read=FALSE/);
+    assert.deepEqual(calls[0].params,[7,9,true,2]);
   });
 });
 
