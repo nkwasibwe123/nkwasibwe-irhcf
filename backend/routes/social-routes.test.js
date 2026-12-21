@@ -2288,3 +2288,17 @@ test("live WebRTC signal polling returns only signals addressed to the authentic
     assert.deepEqual(calls[1].params,["81",7,4]);
   });
 });
+
+
+test("only the live host can list active unblocked viewers for WebRTC offers",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});if(/SELECT host_id FROM social_live_sessions/.test(sql))return {rows:[{host_id:7}]};return {rows:[{user_id:8,display_name:"Viewer"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/participants");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.participants[0].user_id,8);
+    assert.match(calls[1].sql,/social_blocks/);
+    assert.deepEqual(calls[1].params,["81",7]);
+  });
+});
