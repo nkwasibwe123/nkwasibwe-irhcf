@@ -160,6 +160,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 .watch-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,190px);gap:9px;margin:14px 0}.watch-toolbar input,.watch-toolbar select{width:100%;min-width:0;border:1px solid var(--line);border-radius:10px;padding:11px 12px;background:#fff;color:var(--ink);font:inherit}.watch-filter-row{display:flex;gap:7px;overflow-x:auto;padding:2px 0 9px}.watch-filter-row button{flex:0 0 auto;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);padding:8px 13px;font:600 12px system-ui;cursor:pointer}.watch-filter-row button[aria-pressed=true]{background:var(--soft);border-color:#b6c8ff;color:var(--accent)}.watch-result-count{font-size:12px;color:var(--muted);margin:0 0 8px}.watch-later-button[aria-pressed=true]{background:var(--soft);border-color:#b6c8ff;color:var(--accent)}.short-video-card[hidden]{display:none!important}.watch-empty{grid-column:1/-1;padding:18px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);text-align:center}@media(max-width:520px){.watch-toolbar{grid-template-columns:1fr}.watch-toolbar select{min-height:42px}}
 
 .video-comments{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:grid;gap:10px}.video-comments[hidden]{display:none}.video-comments-list{display:grid;gap:8px;max-height:300px;overflow:auto}.video-comment{padding:9px 10px;background:var(--wash);border-radius:9px;overflow-wrap:anywhere}.video-comment p{margin:4px 0}.video-comment .message-meta{display:block}.video-comment-form{display:flex;align-items:flex-end;gap:8px}.video-comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:9px;padding:9px;font:inherit}.video-comment-form button{white-space:nowrap}@media(max-width:420px){.video-comment-form{flex-direction:column;align-items:stretch}.video-comment-form button{width:100%}}
+
+#watchLiveChatPanel[hidden]{display:none}.channels-panel #watchCreatorChannels,.channels-panel #watchLiveSessions{display:grid;gap:10px}.channels-panel #watchCreatorChannels .post,.channels-panel #watchLiveSessions .post{min-width:0}.channels-panel #watchLiveChannel{width:100%;min-width:0;border:1px solid var(--line);border-radius:9px;padding:10px;font:inherit;background:var(--surface);color:inherit}.channels-panel #watchLiveSchedule{display:block;width:100%;min-width:0;border:1px solid var(--line);border-radius:9px;padding:10px;font:inherit;background:var(--surface);color:inherit}
 </style>
 </head>
 <body class="dashboard-focused">
@@ -261,6 +263,38 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   </form>
   <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
   <div class="post-actions"><button id="loadMoreWatchVideos" type="button" class="feed-action" hidden>Load more videos</button></div>
+  <section class="channels-panel" aria-labelledby="watchCreatorsTitle">
+    <div class="section-title"><h3 id="watchCreatorsTitle">Creator Channels</h3><button id="refreshWatchCreators" class="feed-action" type="button">Refresh</button></div>
+    <p class="feed-subtitle">Follow creators to keep their public channel updates close to your Watch experience.</p>
+    <form id="watchCreatorForm" class="composer">
+      <input id="watchCreatorName" maxlength="80" minlength="2" placeholder="Your channel name" aria-label="Creator channel name" required>
+      <textarea id="watchCreatorDescription" maxlength="500" rows="2" placeholder="What will you publish?" aria-label="Creator channel description"></textarea>
+      <button id="watchCreatorSubmit" type="submit">Create creator channel</button>
+    </form>
+    <p id="watchCreatorStatus" class="feed-status" role="status" aria-live="polite">Public channels can be followed; channel owners and moderators can host live sessions.</p>
+    <div id="watchCreatorChannels" class="feed-list" aria-live="polite"><p class="feed-empty">Loading creator channels…</p></div>
+  </section>
+  <section class="channels-panel" aria-labelledby="watchLiveTitle">
+    <div class="section-title"><h3 id="watchLiveTitle">Live Rooms</h3><button id="refreshWatchLive" class="feed-action" type="button">Refresh</button></div>
+    <p class="feed-subtitle">Schedule and manage live room sessions, viewer presence and live chat. Video/audio streaming transport is not connected yet.</p>
+    <form id="watchLiveForm" class="composer">
+      <label>Creator channel <select id="watchLiveChannel" required><option value="">Choose a channel you manage</option></select></label>
+      <input id="watchLiveTitleInput" maxlength="120" minlength="2" placeholder="Live session title" aria-label="Live session title" required>
+      <textarea id="watchLiveDescription" maxlength="1000" rows="2" placeholder="What is this session about?" aria-label="Live session description"></textarea>
+      <label>Schedule (optional) <input id="watchLiveSchedule" type="datetime-local"></label>
+      <button id="watchLiveSubmit" type="submit">Schedule live room</button>
+    </form>
+    <p id="watchLiveStatus" class="feed-status" role="status" aria-live="polite">Live room coordination and chat are available; real-time video broadcasting is not yet available.</p>
+    <div id="watchLiveSessions" class="feed-list" aria-live="polite"><p class="feed-empty">Loading live rooms…</p></div>
+    <section id="watchLiveChatPanel" class="video-comments" hidden aria-label="Live room chat">
+      <div class="section-title"><h4 id="watchLiveChatTitle">Live chat</h4><button id="refreshWatchLiveChat" class="feed-action" type="button">Refresh chat</button></div>
+      <div id="watchLiveMessages" class="video-comments-list" aria-live="polite"></div>
+      <form id="watchLiveChatForm" class="video-comment-form">
+        <textarea id="watchLiveChatInput" maxlength="1000" rows="2" placeholder="Write a message…" aria-label="Live chat message" required></textarea>
+        <button id="watchLiveChatSubmit" type="submit">Send</button>
+      </form>
+    </section>
+  </section>
   <div class="channels-panel" aria-labelledby="watchHistoryTitle">
     <div class="section-title"><h3 id="watchHistoryTitle">Continue watching</h3><button id="refreshVideoHistory" class="feed-action" type="button">Refresh history</button></div>
     <div id="shortVideoWatchHistory" class="feed-list"><p class="feed-empty">Your watched videos will appear here.</p></div>
@@ -890,6 +924,137 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   watchFilterAll?.addEventListener("click",()=>selectWatchFilter(watchFilterAll));
   watchFilterPopular?.addEventListener("click",()=>selectWatchFilter(watchFilterPopular));
   watchFilterSaved?.addEventListener("click",()=>selectWatchFilter(watchFilterSaved));
+  const watchCreatorChannels=document.getElementById("watchCreatorChannels");
+  const watchCreatorStatus=document.getElementById("watchCreatorStatus");
+  const watchCreatorForm=document.getElementById("watchCreatorForm");
+  const watchLiveChannel=document.getElementById("watchLiveChannel");
+  const watchLiveSessions=document.getElementById("watchLiveSessions");
+  const watchLiveStatus=document.getElementById("watchLiveStatus");
+  const watchLiveChatPanel=document.getElementById("watchLiveChatPanel");
+  const watchLiveMessages=document.getElementById("watchLiveMessages");
+  let watchManagedChannels=[];
+  let activeWatchLiveSession=null;
+  async function loadWatchCreators(){
+    if(!watchCreatorChannels)return;
+    try{
+      const data=await request("/api/social/channels");
+      const channels=data.channels||[];
+      watchManagedChannels=channels.filter(channel=>["owner","moderator"].includes(channel.my_role));
+      if(watchLiveChannel){
+        watchLiveChannel.replaceChildren(new Option("Choose a channel you manage",""));
+        watchManagedChannels.filter(channel=>channel.visibility==="public").forEach(channel=>watchLiveChannel.add(new Option(channel.name,String(channel.id))));
+      }
+      watchCreatorChannels.replaceChildren();
+      if(!channels.length)watchCreatorChannels.append(node("p","feed-empty","No creator channels yet. Create one to start building an audience."));
+      channels.forEach(channel=>{
+        const card=node("article","post");
+        const head=node("div","post-head");
+        head.append(node("strong","",channel.name),node("span","pill ready",channel.my_role||"Creator channel"));
+        card.append(head);
+        if(channel.description)card.append(node("p","post-body",channel.description));
+        card.append(node("p","feed-subtitle",Number(channel.subscriber_count||0)+" subscribers · "+Number(channel.member_count||0)+" members"));
+        if(channel.visibility==="public"&&channel.my_role!=="owner"){
+          const subscribe=node("button","feed-action",channel.subscribed_by_me?"Following":"＋ Follow channel");
+          subscribe.type="button";subscribe.setAttribute("aria-pressed",String(Boolean(channel.subscribed_by_me)));
+          subscribe.addEventListener("click",async()=>{
+            subscribe.disabled=true;
+            try{
+              if(channel.subscribed_by_me)await request("/api/social/channels/"+encodeURIComponent(channel.id)+"/subscribe",{method:"DELETE"});
+              else await request("/api/social/channels/"+encodeURIComponent(channel.id)+"/subscribe",{method:"POST"});
+              await loadWatchCreators();
+            }catch(error){watchCreatorStatus.textContent=error.message;}
+            finally{subscribe.disabled=false;}
+          });
+          card.append(subscribe);
+        }else if(channel.my_role==="owner")card.append(node("span","feed-subtitle","Your creator channel"));
+        watchCreatorChannels.append(card);
+      });
+    }catch(error){watchCreatorChannels.replaceChildren(node("p","feed-empty","Could not load creator channels: "+error.message));}
+  }
+  watchCreatorForm?.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const submit=document.getElementById("watchCreatorSubmit");submit.disabled=true;
+    try{
+      const data=await request("/api/social/channels",{method:"POST",body:JSON.stringify({name:document.getElementById("watchCreatorName").value.trim(),description:document.getElementById("watchCreatorDescription").value.trim(),visibility:"public"})});
+      watchCreatorForm.reset();watchCreatorStatus.textContent="Creator channel created.";
+      await loadWatchCreators();
+      if(data.channel?.id&&watchLiveChannel)watchLiveChannel.value=String(data.channel.id);
+    }catch(error){watchCreatorStatus.textContent=error.message;}
+    finally{submit.disabled=false;}
+  });
+  document.getElementById("refreshWatchCreators")?.addEventListener("click",loadWatchCreators);
+  async function loadWatchLiveSessions(){
+    if(!watchLiveSessions)return;
+    try{
+      const data=await request("/api/social/live-sessions");
+      watchLiveSessions.replaceChildren();
+      if(!data.sessions?.length)watchLiveSessions.append(node("p","feed-empty","No scheduled or active live rooms. Create one from a channel you manage."));
+      (data.sessions||[]).forEach(session=>{
+        const card=node("article","post");
+        card.append(node("strong","",session.title),node("p","feed-subtitle",session.channel_name+" · "+session.host_name+" · "+session.status));
+        card.append(node("p","feed-subtitle",Number(session.viewer_count||0)+" viewers"+(session.scheduled_at?" · "+new Date(session.scheduled_at).toLocaleString():"")));
+        const actions=node("div","post-actions");
+        if(session.is_host&&session.status==="scheduled"){
+          const start=node("button","feed-action","Start room");start.type="button";
+          start.addEventListener("click",async()=>{start.disabled=true;try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/start",{method:"POST"});await loadWatchLiveSessions();}catch(error){watchLiveStatus.textContent=error.message;}finally{start.disabled=false;}});
+          actions.append(start);
+        }else if(session.is_host&&session.status==="live"){
+          const end=node("button","feed-action","End room");end.type="button";
+          end.addEventListener("click",async()=>{end.disabled=true;try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/end",{method:"POST"});await loadWatchLiveSessions();}catch(error){watchLiveStatus.textContent=error.message;}finally{end.disabled=false;}});
+          actions.append(end);
+        }else if(session.status==="live"){
+          const join=node("button","feed-action",session.joined_by_me?"Joined · refresh presence":"Join room");join.type="button";join.disabled=Boolean(session.joined_by_me);
+          join.addEventListener("click",async()=>{join.disabled=true;try{await request("/api/social/live-sessions/"+encodeURIComponent(session.id)+"/join",{method:"POST"});activeWatchLiveSession=session;watchLiveChatPanel.hidden=false;watchLiveChatTitle.textContent="Live chat · "+session.title;await loadWatchLiveMessages();await loadWatchLiveSessions();}catch(error){watchLiveStatus.textContent=error.message;}finally{join.disabled=false;}});
+          actions.append(join);
+        }
+        if(session.status==="live"&&(session.is_host||session.joined_by_me)){
+          const chat=node("button","feed-action","Open chat");chat.type="button";
+          chat.addEventListener("click",async()=>{activeWatchLiveSession=session;watchLiveChatPanel.hidden=false;watchLiveChatTitle.textContent="Live chat · "+session.title;await loadWatchLiveMessages();});
+          actions.append(chat);
+        }
+        if(actions.childElementCount)card.append(actions);
+        watchLiveSessions.append(card);
+      });
+      if(data.transport?.available===false)watchLiveStatus.textContent="Room lifecycle and chat are active. Video/audio transport is not configured yet.";
+    }catch(error){watchLiveSessions.replaceChildren(node("p","feed-empty","Could not load live rooms: "+error.message));}
+  }
+  document.getElementById("watchLiveForm")?.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const channelId=watchLiveChannel?.value;if(!channelId){watchLiveStatus.textContent="Choose a creator channel you manage.";return;}
+    const submit=document.getElementById("watchLiveSubmit");submit.disabled=true;
+    try{
+      const rawSchedule=document.getElementById("watchLiveSchedule").value;
+      const scheduledAt=rawSchedule?new Date(rawSchedule).toISOString():null;
+      await request("/api/social/channels/"+encodeURIComponent(channelId)+"/live-sessions",{method:"POST",body:JSON.stringify({title:document.getElementById("watchLiveTitleInput").value.trim(),description:document.getElementById("watchLiveDescription").value.trim(),scheduledAt})});
+      event.target.reset();watchLiveStatus.textContent="Live room scheduled. Start it when you are ready.";
+      await loadWatchLiveSessions();
+    }catch(error){watchLiveStatus.textContent=error.message;}
+    finally{submit.disabled=false;}
+  });
+  async function loadWatchLiveMessages(){
+    if(!activeWatchLiveSession||!watchLiveMessages)return;
+    try{
+      const data=await request("/api/social/live-sessions/"+encodeURIComponent(activeWatchLiveSession.id)+"/messages?limit=50");
+      watchLiveMessages.replaceChildren();
+      if(!data.messages?.length)watchLiveMessages.append(node("p","feed-empty","No chat messages yet."));
+      (data.messages||[]).slice().reverse().forEach(message=>{
+        const item=node("article","video-comment");
+        item.append(node("strong","",message.author_name||"IRHCF member"),node("p","",message.body),node("small","message-meta",new Date(message.created_at).toLocaleString()));
+        watchLiveMessages.append(item);
+      });
+      watchLiveMessages.scrollTop=watchLiveMessages.scrollHeight;
+    }catch(error){watchLiveMessages.replaceChildren(node("p","feed-empty",error.message));}
+  }
+  document.getElementById("refreshWatchLive")?.addEventListener("click",loadWatchLiveSessions);
+  document.getElementById("refreshWatchLiveChat")?.addEventListener("click",loadWatchLiveMessages);
+  document.getElementById("watchLiveChatForm")?.addEventListener("submit",async event=>{
+    event.preventDefault();if(!activeWatchLiveSession)return;
+    const input=document.getElementById("watchLiveChatInput"),submit=document.getElementById("watchLiveChatSubmit");
+    const body=input.value.trim();if(!body)return;submit.disabled=true;
+    try{await request("/api/social/live-sessions/"+encodeURIComponent(activeWatchLiveSession.id)+"/messages",{method:"POST",body:JSON.stringify({body})});input.value="";await loadWatchLiveMessages();}
+    catch(error){watchLiveStatus.textContent=error.message;}
+    finally{submit.disabled=false;}
+  });
   let cachedVideoPlaylists=[];
   async function loadVideoPlaylists(){
     if(!videoPlaylistsList)return;
@@ -968,7 +1133,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       if(append&&watchVideoCursor)videoParams.set("beforeId",watchVideoCursor);
       const data=await request("/api/social/short-videos?"+videoParams.toString());
       watchVideoCursor=data.nextBeforeId||null;
-      if(loadMoreButton)loadMoreButton.hidden=!watchVideoHasMore;
+      if(loadMoreButton)loadMoreButton.hidden=!data.nextBeforeId;
       let savedVideoPosts=[];
       try{const saved=await request("/api/social/saved-posts?limit=50");savedVideoPosts=(saved.posts||[]).filter(item=>(item.media||[]).some(media=>String(media.mimeType||"").startsWith("video/")));}catch(_){/* Feed remains usable if saved-post retrieval is temporarily unavailable. */}
       const uniqueVideos=new Map();
@@ -2463,7 +2628,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     if (selected === "notifications") loadNotifications();
     if (selected === "friends") { loadFriendRequests(); loadSentFriendRequests(); loadFriends(); }
     if (selected === "feed") { load(); loadStories(); loadChannels(); }
-    if (selected === "watch") { loadShortVideos(); loadShortVideoHistory(); loadVideoPlaylists(); }
+    if (selected === "watch") { loadShortVideos(); loadShortVideoHistory(); loadVideoPlaylists(); loadWatchCreators(); loadWatchLiveSessions(); }
     if (selected === "profile") { loadProfile(); loadProfileDocuments(); }
     if (selected === "work") { loadPrivacySettings(); loadPrivacyBlocks(); }
     window.scrollTo({top:0,behavior:"smooth"});
