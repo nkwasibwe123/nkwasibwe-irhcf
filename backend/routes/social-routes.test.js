@@ -274,3 +274,45 @@ test("typing status is scoped to conversation members and expires stale typing r
     assert.deepEqual((await r.json()).typingUsers,[8]);
   });
 });
+
+
+test("message attachment IDs are validated before database access",async()=>{
+  let called=false;
+  const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"photo",mediaAssetIds:["bad"]})});
+    assert.equal(r.status,400);
+    assert.equal(called,false);
+  });
+});
+
+test("message attachments must belong to the authenticated sender and are persisted as metadata",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{
+    statements.push({sql,params});
+    if(/SELECT 1 FROM social_conversation_members WHERE conversation_id/.test(sql))return {rows:[{ok:1}]};
+    if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
+    if(/SELECT id,file_name,mime_type,byte_size FROM social_media_assets/.test(sql))return {rows:[{id:"31",file_name:"voice.webm",mime_type:"audio/webm",byte_size:1024}]};
+    if(/INSERT INTO social_messages/.test(sql))return {rows:[{id:"55",media:JSON.parse(params[4])}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/12/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"Voice note",mediaAssetIds:[31]})});
+    assert.equal(r.status,201);
+    assert.match(statements.find(x=>/SELECT id,file_name/.test(x.sql)).sql,/owner_id=\$1/);
+    assert.deepEqual(statements.find(x=>/SELECT id,file_name/.test(x.sql)).params,[7,[31]]);
+    const data=await r.json();
+    assert.equal(data.message.media[0].url,"/api/social/messages/media/31/content");
+  });
+});
+
+test("message attachment content is hidden from non-members",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/messages/media/31/content");
+    assert.equal(r.status,404);
+    assert.match(sql,/social_conversation_members/);
+    assert.deepEqual(params,["31",7]);
+  });
+});
