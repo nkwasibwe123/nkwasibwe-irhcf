@@ -84,43 +84,69 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   body.dashboard-focused [data-dashboard].dashboard-selected { animation: none; }
 }
 
+
+/* Focused app shell: navigation stays at the top and each selected service owns the screen. */
+.top{position:sticky;top:0;z-index:140}
+.friends-dashboard-nav{position:sticky;top:68px;z-index:135;margin:0 0 16px;border-radius:0 0 14px 14px}
+.friends-dashboard-nav button[hidden]{display:none!important}
+.dashboard-back-button{background:var(--soft)!important;color:var(--accent)!important;border-color:#cbd8ff!important;font-weight:800!important}
+.dashboard-launchpad{margin:8px 0 18px;padding:clamp(14px,2.5vw,22px)}
+.dashboard-launch-grid button{min-height:104px;align-content:center}
+.dashboard-launch-grid button>span{font-size:28px}
+.friends-menu-grid button{min-height:68px}
+body.dashboard-focused [data-dashboard]{display:none!important}
+body.dashboard-focused [data-dashboard].dashboard-selected{display:block!important}
+body.dashboard-focused .hero.dashboard-selected{display:flex!important;align-items:center;margin:8px 0 18px}
+body.dashboard-focused .hero h1{margin:0;font-size:clamp(25px,4vw,34px)}
+body.dashboard-focused .wrap{padding-top:14px}
+@media(max-width:700px){
+  body.dashboard-focused{padding-bottom:0}
+  body.dashboard-focused .friends-dashboard-nav{position:sticky;top:60px;inset:auto;display:flex;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;margin:0 -8px 14px;padding:6px 7px;border-radius:0 0 12px 12px;border-bottom:1px solid var(--line);box-shadow:0 5px 16px #1720330b}
+  body.dashboard-focused .friends-dashboard-nav button{flex:0 0 auto;min-width:58px;min-height:46px;padding:7px 9px;display:flex;flex-direction:row;gap:5px;white-space:nowrap;font-size:11px}
+  body.dashboard-focused .friends-dashboard-nav .dash-icon{font-size:17px}
+  body.dashboard-focused .friends-dashboard-nav .dash-label{font-size:11px}
+  body.dashboard-focused .friends-dashboard-nav #dashboardBackButton{flex:0 0 auto}
+  .dashboard-launch-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .dashboard-launch-grid button{min-height:92px;padding:12px}
+  .dashboard-launch-grid button>span{font-size:25px}
+}
 </style>
 </head>
 <body>
 <header class="top"><div class="brand"><div class="mark">N</div><span>Nkwasibwe IRHCF</span></div><a href="index.html">← Back to IRHCF</a></header>
 <main class="wrap">
 <nav class="friends-dashboard-nav" id="friendsDashboardNav" aria-label="Main navigation">
-  <button type="button" data-dashboard-target="feed" aria-current="page"><span class="dash-icon">⌂</span><span class="dash-label">Home</span></button>
+  <button type="button" id="dashboardBackButton" class="dashboard-back-button" data-dashboard-target="overview" hidden>← Back</button>
+  <button type="button" data-dashboard-target="overview" aria-current="page"><span class="dash-icon">⌂</span><span class="dash-label">Home</span></button>
   <button type="button" data-dashboard-target="friends"><span class="dash-icon">👥</span><span class="dash-label">Friends</span></button>
   <button type="button" data-dashboard-target="discover"><span class="dash-icon">▶</span><span class="dash-label">Watch</span></button>
   <button type="button" data-dashboard-target="messages"><span class="dash-icon">💬</span><span class="dash-label">Messages</span></button>
   <button type="button" data-dashboard-target="menu"><span class="dash-icon">☰</span><span class="dash-label">Menu</span></button>
 </nav>
 <section class="friends-menu-panel" data-dashboard="menu" aria-labelledby="friendsMenuTitle">
-  <div class="section-title"><h2 id="friendsMenuTitle">Menu</h2><span>All your spaces, neatly organized</span></div>
+  <div class="section-title"><h2 id="friendsMenuTitle">All services</h2></div>
   <div class="friends-menu-grid">
-    <button type="button" data-dashboard-target="notifications"><span>🔔</span><strong>Notifications</strong><small>Updates and activity alerts</small></button>
-    <button type="button" data-dashboard-target="feed"><span>📰</span><strong>Community feed</strong><small>Posts, polls, reactions and comments</small></button>
-    <button type="button" data-dashboard-target="communication"><span>📞</span><strong>Communication</strong><small>Calls, communities and shared conversations</small></button>
-    <button type="button" data-dashboard-target="profile"><span>🧑‍💼</span><strong>Profile & documents</strong><small>Professional profile and private files</small></button>
-    <button type="button" data-dashboard-target="downloads"><span>⬇️</span><strong>Downloads & channels</strong><small>Telegram-style chats, channels and file tools</small></button>
-    <button type="button" data-dashboard-target="work"><span>🛡️</span><strong>Work & safety</strong><small>Jobs, companies, privacy and blocked accounts</small></button>
-    <button type="button" data-dashboard-target="overview"><span>⌘</span><strong>Workspace overview</strong><small>All Chat with Friends workspaces</small></button>
+    <button type="button" data-dashboard-target="notifications"><span>🔔</span><strong>Notifications</strong></button>
+    <button type="button" data-dashboard-target="feed"><span>📰</span><strong>Community feed</strong></button>
+    <button type="button" data-dashboard-target="communication"><span>📞</span><strong>Communication</strong></button>
+    <button type="button" data-dashboard-target="profile"><span>🧑‍💼</span><strong>Profile & documents</strong></button>
+    <button type="button" data-dashboard-target="downloads"><span>⬇️</span><strong>Downloads & channels</strong></button>
+    <button type="button" data-dashboard-target="work"><span>🛡️</span><strong>Work & safety</strong></button>
+    <button type="button" data-dashboard-target="overview"><span>⌘</span><strong>Workspace overview</strong></button>
   </div>
 </section>
-<div class="hero" data-dashboard="overview"><div><div class="eyebrow">Social · Communication · Creators</div><h1>Chat with Friends</h1><p>A dedicated home for conversations, communities, sharing, creators and professional connections—built into Nkwasibwe IRHCF.</p></div><div class="status">Foundation phase · In progress</div></div>
-<div class="notice" data-dashboard="overview"><strong>Honest progress status.</strong> This workspace entry and feature map are now defined. The cards below describe the target modules; they are not claims that messaging, uploads, calls or feeds are already connected. Those require authenticated backend APIs, durable storage, safety controls and end-to-end tests before being marked live.</div>
+<div class="hero" data-dashboard="overview"><div><div class="eyebrow">Nkwasibwe IRHCF</div><h1>Chat with Friends</h1></div></div>
 <section class="dashboard-launchpad" data-dashboard="overview" aria-labelledby="dashboardLaunchpadTitle">
-  <div class="section-title"><h2 id="dashboardLaunchpadTitle">Your workspaces</h2><span>Choose one to make it the main page</span></div>
+  <div class="section-title"><h2 id="dashboardLaunchpadTitle">Choose a service</h2></div>
   <div class="dashboard-launch-grid">
-    <button type="button" data-dashboard-target="messages"><span>💬</span><strong>Messages</strong><small>Private and group conversations</small></button>
-    <button type="button" data-dashboard-target="friends"><span>👥</span><strong>Friends</strong><small>Requests and social connections</small></button>
-    <button type="button" data-dashboard-target="feed"><span>📰</span><strong>Community feed</strong><small>Posts, reactions and polls</small></button>
-    <button type="button" data-dashboard-target="profile"><span>🧑‍💼</span><strong>Profile & files</strong><small>Career profile and private documents</small></button>
-    <button type="button" data-dashboard-target="communication"><span>📞</span><strong>Communication</strong><small>Calls and community features</small></button>
-    <button type="button" data-dashboard-target="discover"><span>▶️</span><strong>Discover</strong><small>Videos and creator modules</small></button>
-    <button type="button" data-dashboard-target="downloads"><span>⬇️</span><strong>Telegram & downloads</strong><small>Messaging integrations and files</small></button>
-    <button type="button" data-dashboard-target="work"><span>💼</span><strong>Work & safety</strong><small>Professional tools and privacy</small></button>
+    <button type="button" data-dashboard-target="messages"><span>💬</span><strong>Messages</strong></button>
+    <button type="button" data-dashboard-target="friends"><span>👥</span><strong>Friends</strong></button>
+    <button type="button" data-dashboard-target="feed"><span>📰</span><strong>Community feed</strong></button>
+    <button type="button" data-dashboard-target="profile"><span>🧑‍💼</span><strong>Profile & files</strong></button>
+    <button type="button" data-dashboard-target="communication"><span>📞</span><strong>Communication</strong></button>
+    <button type="button" data-dashboard-target="discover"><span>▶️</span><strong>Discover</strong></button>
+    <button type="button" data-dashboard-target="downloads"><span>⬇️</span><strong>Telegram & downloads</strong></button>
+    <button type="button" data-dashboard-target="work"><span>💼</span><strong>Work & safety</strong></button>
   </div>
 </section>
 <section class="feed-panel" data-dashboard="notifications" aria-labelledby="notificationInboxTitle">
@@ -406,8 +432,8 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 <section class="grid" data-dashboard="work">
 <article class="card"><div class="icon">🔔</div><h3>Notifications & privacy</h3><p>In-app alerts, session controls, privacy settings, content reports, moderation and account data controls.</p><span class="pill">Safety APIs pending</span></article>
 </section>
-<section class="bottom" data-dashboard="overview"><h2>Build sequence and release gates</h2><p>We will deliver the system in verified layers: authenticated data model → profiles and social graph → posts/feed → persistent messages → realtime → safe media storage → video/creator tools → professional features → security and Android end-to-end tests. External platforms will only be connected through documented APIs and user-authorized account linking. This page is not a claim of full feature parity: calls, realtime delivery, media uploads, video and browser/download modules remain pending.</p><div class="steps"><div class="step"><b>1 · Foundation</b><small>Workspace + contracts</small></div><div class="step"><b>2 · Core social</b><small>Profiles, feed, chat</small></div><div class="step"><b>3 · Media + realtime</b><small>Uploads, calls, video</small></div><div class="step"><b>4 · Release</b><small>Safety, tests, rollout</small></div></div></section>
-<footer data-dashboard="overview">Original Nkwasibwe IRHCF product design. Feature parity depends on staged implementation, provider availability, storage, and testing.</footer>
+
+
 </main>
 <script>
 (function(){
@@ -1831,6 +1857,8 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
     const valid = new Set(["overview","menu","messages","notifications","friends","feed","profile","communication","discover","downloads","work"]);
     const selected = valid.has(name) ? name : "overview";
     document.body.classList.add("dashboard-focused");
+    const backButton=document.getElementById("dashboardBackButton");
+    if(backButton)backButton.hidden=selected==="overview";
     document.querySelectorAll("[data-dashboard]").forEach(panel => {
       const active = panel.dataset.dashboard === selected;
       panel.classList.toggle("dashboard-selected", active);

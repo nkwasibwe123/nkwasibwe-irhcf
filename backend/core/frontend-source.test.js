@@ -831,7 +831,7 @@ test("Chat with Friends has a sticky dashboard bar and focused full-page module 
   assert.match(html, /socialProfileForm/);
   assert.match(html, /profileDocumentForm/);
   assert.match(html, /messageComposer/);
-  assert.match(html, /<footer data-dashboard="overview">/);
+  assert.doesNotMatch(html, /<footer data-dashboard="overview">/, "The launcher should not show leftover long-form workspace notes.");
   assert.doesNotMatch(html, /\n  loadProfileDocuments\(\);\n  load\(\);/);
 });
 
@@ -981,4 +981,24 @@ test("every static Chat with Friends button is connected to a real action handle
       (variable && (script.includes(variable + '.addEventListener("click"') || script.includes(variable + '?.addEventListener("click"')));
     assert.ok(wired, "Button must reach a click handler: " + label + " (" + id + ")");
   }
+});
+
+
+test("Chat with Friends opens as a clean service launcher with top navigation and a working back route", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(html, /id="dashboardBackButton"[^>]*data-dashboard-target="overview"[^>]*hidden/,
+    "Every service screen must offer a back control to the Chat with Friends launcher.");
+  assert.match(html, /data-dashboard-target="overview" aria-current="page"[\s\S]*?<span class="dash-label">Home<\/span>/,
+    "Home must return to the launcher, not open the community feed.");
+  assert.match(html, /\.friends-dashboard-nav\{position:sticky;top:68px/,
+    "Main service navigation must stay at the top on desktop.");
+  assert.match(html, /body\.dashboard-focused \.friends-dashboard-nav\{position:sticky;top:60px/,
+    "Main service navigation must stay at the top on mobile.");
+  assert.match(html, /if\(backButton\)backButton\.hidden=selected==="overview"/,
+    "The back control must appear only inside a service and disappear on the launcher.");
+  assert.match(html, /body\.dashboard-focused \[data-dashboard\]\{display:none!important\}/,
+    "Only the selected service panel may be visible at a time.");
+  assert.doesNotMatch(html, /Honest progress status\./,
+    "The launcher must not expose long implementation notes instead of service buttons.");
 });
