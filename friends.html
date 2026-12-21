@@ -622,6 +622,9 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       if(!response.body)throw new Error("Streaming is not supported by this browser.");
       conversationEventsConnected=true;
       status.textContent="Live updates connected.";
+      // Reconcile anything sent while the stream was disconnected before relying on live events.
+      await loadMessages();
+      await loadConversations();
       const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="";
       while(true){
         const part=await reader.read();if(part.done)break;
@@ -630,7 +633,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         for(const frame of frames){
           const event=(frame.match(/^event:\s*(.+)$/m)||[])[1]||"message";
           if(event==="poll.created"||event==="poll.updated"){if(String(activeConversation)===String(conversationId))await loadChatPolls();}else if(event==="message.created"||event==="message.updated"||event==="message.reaction_updated"||event==="message.delivered"){
-            if(String(activeConversation)===String(conversationId))await loadMessages();
+            if(String(activeConversation)===String(conversationId)){await loadMessages();await loadConversations();}
           }else if(event==="conversation.read"){
             if(String(activeConversation)===String(conversationId))await refreshReadReceipts();
           }
@@ -2019,7 +2022,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   window.setInterval(async()=>{
     if(pollingBusy||document.visibilityState!=="visible"||!token())return;
     pollingBusy=true;
-    try{await loadConversations();if(activeConversation)await loadMessages();}
+    try{await loadConversations();if(activeConversation&&!conversationEventsConnected)await loadMessages();}
     finally{pollingBusy=false;}
   },5000);
 })();
