@@ -395,6 +395,7 @@ test("group member addition checks admin permission and creates ordinary members
     assert.equal(r.status,201);
     assert.match(statements[0].sql,/actor\.role IN \('owner','admin'\)/);
     assert.match(statements[2].sql,/SELECT \$1,\$2,'member'/);
+    assert.match(statements[1].sql,/social_conversation_members/);
     assert.deepEqual(statements[2].params,["12",8]);
   });
 });
