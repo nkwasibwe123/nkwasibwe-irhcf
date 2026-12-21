@@ -1286,9 +1286,9 @@ test("reports validate reason and resource membership before storing",async()=>{
     assert.equal(r.status,400);
     r=await fetch(base+"/api/social/reports",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({resourceType:"message",resourceId:"42",reason:"harassment",details:"Please review"})});
     assert.equal(r.status,201);
-    assert.match(statements[1].sql,/social_conversation_members/);
-    assert.match(statements[2].sql,/INSERT INTO social_reports/);
-    assert.deepEqual(statements[2].params,[7,"42","harassment","Please review"]);
+    assert.match(statements[0].sql,/social_conversation_members/);
+    assert.match(statements[1].sql,/INSERT INTO social_reports/);
+    assert.deepEqual(statements[1].params,[7,"42","harassment","Please review"]);
   });
 });
 test("block list is private to the authenticated account and unblock is scoped",async()=>{
