@@ -316,3 +316,16 @@ test("message attachment content is hidden from non-members",async()=>{
     assert.deepEqual(params,["31",7]);
   });
 });
+
+
+test("media upload accepts a valid WebM voice-note signature",async()=>{
+  let sql,params;
+  const webm=Buffer.from([26,69,223,163,1,2,3,4]);
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"44",file_name:"voice.webm",mime_type:"audio/webm",byte_size:webm.length,created_at:"now"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/media",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"voice.webm",mimeType:"audio/webm",dataBase64:webm.toString("base64")})});
+    assert.equal(r.status,201);
+    assert.match(sql,/INSERT INTO social_media_assets/);
+    assert.equal(params[2],"audio/webm");
+  });
+});
