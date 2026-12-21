@@ -639,7 +639,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const policy=recipient.rows[0].allow_friend_requests;
       if(policy==="nobody")return fail(res,403,"This account is not accepting friend requests.");
       if(policy==="friends_of_friends"){
-        const mutual=await pool.query("SELECT 1 FROM social_follows a JOIN social_follows b ON b.follower_id=$2 AND b.followed_id=a.follower_id WHERE a.follower_id=$1 AND a.followed_id=$2 LIMIT 1",[recipientId,userId(req)]);
+        const mutual=await pool.query("SELECT 1 FROM social_follows a JOIN social_follows b ON b.followed_id=a.followed_id WHERE a.follower_id=$1 AND b.follower_id=$2 AND a.followed_id NOT IN ($1,$2) LIMIT 1",[recipientId,userId(req)]);
         if(!mutual.rows.length)return fail(res,403,"Friend requests are limited to friends of friends.");
       }
       const blocked = await pool.query("SELECT 1 FROM social_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1) LIMIT 1",[userId(req),recipientId]);
