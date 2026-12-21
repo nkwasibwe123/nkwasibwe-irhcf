@@ -232,5 +232,20 @@ describe("Market chat PostgreSQL buyer/seller integration", { skip: !databaseUrl
     });
     assert.equal(resolved.status, 200);
     assert.equal((await json(resolved)).report.status, "resolved");
+
+    for (let index = 1; index <= 19; index += 1) {
+      const clientMessageId = "123e4567-e89b-42d3-a456-" + String(100000000000 + index);
+      const allowed = await call("/api/marketplace/chat/conversations/" + conversationId + "/messages", "buyer", {
+        method: "POST",
+        body: JSON.stringify({ body: "Rate limit test " + index, clientMessageId })
+      });
+      assert.equal(allowed.status, 201, "message " + index + " should remain within the 20/minute allowance");
+    }
+    const limited = await call("/api/marketplace/chat/conversations/" + conversationId + "/messages", "buyer", {
+      method: "POST",
+      body: JSON.stringify({ body: "This message should be throttled", clientMessageId: "123e4567-e89b-42d3-a456-100000000099" })
+    });
+    assert.equal(limited.status, 429);
+    assert.equal((await json(limited)).code, "CHAT_RATE_LIMITED");
   });
 });
