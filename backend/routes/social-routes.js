@@ -1372,7 +1372,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     try {
       const access=await pool.query("SELECT 1 FROM social_channels c WHERE c.id=$1 AND (c.visibility='public' OR EXISTS(SELECT 1 FROM social_channel_members m WHERE m.channel_id=c.id AND m.user_id=$2))",[req.params.channelId,userId(req)]);
       if(!access.rows.length)return fail(res,404,"Channel not found.");
-      const result=await pool.query("SELECT c.id,c.author_id,COALESCE(p.display_name,u.name) AS author_name,c.body,c.created_at FROM social_channel_post_comments c JOIN users u ON u.id=c.author_id LEFT JOIN social_profiles p ON p.user_id=u.id WHERE c.post_id=$1 AND c.deleted_at IS NULL ORDER BY c.created_at ASC LIMIT 200",[req.params.postId]);
+      const result=await pool.query("SELECT c.id,c.author_id,COALESCE(profile.display_name,u.name) AS author_name,c.body,c.created_at FROM social_channel_post_comments c JOIN social_channel_posts post ON post.id=c.post_id AND post.channel_id=$2 JOIN users u ON u.id=c.author_id LEFT JOIN social_profiles profile ON profile.user_id=u.id WHERE c.post_id=$1 AND c.deleted_at IS NULL ORDER BY c.created_at ASC LIMIT 200",[req.params.postId,req.params.channelId]);
       return res.json({success:true,comments:result.rows});
     } catch(error){return next(error);}
   });
@@ -1393,7 +1393,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   router.delete("/channels/:channelId/posts/:postId/comments/:commentId", async (req,res,next) => {
     if(!validId(req.params.channelId)||!validId(req.params.postId)||!validId(req.params.commentId))return fail(res,400,"Invalid channel, post or comment ID.");
     try {
-      const result=await pool.query("UPDATE social_channel_post_comments c SET deleted_at=NOW() WHERE c.id=$1 AND c.post_id=$2 AND c.deleted_at IS NULL AND (c.author_id=$3 OR EXISTS(SELECT 1 FROM social_channel_members m WHERE m.channel_id=$4 AND m.user_id=$3 AND m.role IN ('owner','moderator'))) RETURNING c.id",[req.params.commentId,req.params.postId,userId(req),req.params.channelId]);
+      const result=await pool.query("UPDATE social_channel_post_comments c SET deleted_at=NOW() WHERE c.id=$1 AND c.post_id=$2 AND c.deleted_at IS NULL AND EXISTS(SELECT 1 FROM social_channel_posts post WHERE post.id=c.post_id AND post.channel_id=$4) AND (c.author_id=$3 OR EXISTS(SELECT 1 FROM social_channel_members m WHERE m.channel_id=$4 AND m.user_id=$3 AND m.role IN ('owner','moderator'))) RETURNING c.id",[req.params.commentId,req.params.postId,userId(req),req.params.channelId]);
       if(!result.rows.length)return fail(res,404,"Comment not found or you do not have permission to remove it.");
       return res.json({success:true,deletedId:Number(result.rows[0].id)});
     } catch(error){return next(error);}
