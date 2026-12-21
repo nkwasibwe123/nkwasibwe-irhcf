@@ -1069,3 +1069,13 @@ test("Chat with Friends notifications inbox supports signed-out state, unread fi
   assert.match(routes, /const hasMore=q\.rows\.length>limit/);
   assert.match(routes, /next_before:notifications\.length\?notifications\[notifications\.length-1\]\.id:null/);
 });
+
+
+test("Community feed supports append rendering and cursor-based load more without mixing saved or trending cursors", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "..", "friends.html"), "utf8");
+  assert.match(html, /id="loadMoreSocialPosts"/);
+  assert.match(html, /function render\(posts,\{append=false\}=\{\}\)/);
+  assert.match(html, /query\.set\("beforeId",feedCursor\)/);
+  assert.match(html, /loadMoreFeedButton\.addEventListener\("click",\(\)=>load\(\{append:true\}\)\)/);
+  assert.match(html, /feedSort\.value==="trending"\?false:true/);
+});
