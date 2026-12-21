@@ -1182,6 +1182,15 @@ test("Opening a conversation refreshes unread badges after marking the latest me
     "The conversation list must refresh after the latest-page request advances the unread cursor.");
 });
 
+test("Call UI explains whether TURN relay support is available",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  assert.match(html,/id="callNetworkStatus"[^>]*aria-live="polite"/);
+  assert.match(html,/callNetworkStatus\.textContent=iceConfig\.turnConfigured\?/);
+  assert.match(html,/TURN relay is configured; calls have additional network traversal support\./);
+  assert.match(html,/STUN-only mode: some mobile, office or restricted networks may block calls because a TURN relay is not configured\./);
+  assert.match(html,/callNetworkStatus\.textContent=""/);
+});
+
 test("Audio and video calls expose working local microphone and camera toggles",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   assert.match(html,/id="toggleCallMicrophone"[^>]*disabled>Mute microphone/);
