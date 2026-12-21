@@ -1576,7 +1576,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);connectConversationEvents(activeConversation);
     activeConversationIsGroup=Boolean(c.is_group);activeConversationRole=c.my_role||"member";audioCallButton.disabled=Boolean(c.is_group);videoCallButton.disabled=Boolean(c.is_group);callStatus.textContent=c.is_group?"One-to-one calls are available in direct conversations.":"";
     groupPanel.hidden=!activeConversationIsGroup;syncPollPanel();groupRoleLabel.textContent=activeConversationIsGroup?"Your role: "+activeConversationRole:"";document.getElementById("renameGroup").hidden=!["owner","admin"].includes(activeConversationRole);document.getElementById("addGroupMembers").hidden=!["owner","admin"].includes(activeConversationRole);
-    messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;voiceNoteButton.disabled=false;sendMessage.disabled=false;await loadConversations();await loadMessages();await loadConversationPresence();await loadTypingStatus();await loadPinnedMessages();await refreshMuteButton();if(activeConversationIsGroup)await loadGroupMembers();
+    messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;voiceNoteButton.disabled=false;sendMessage.disabled=false;await loadMessages();await loadConversations();await loadConversationPresence();await loadTypingStatus();await loadPinnedMessages();await refreshMuteButton();if(activeConversationIsGroup)await loadGroupMembers();
   }
 
   const chatPollPanel=document.getElementById("chatPollPanel");
