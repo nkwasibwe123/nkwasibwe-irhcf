@@ -894,7 +894,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
       if(!data.conversations.length){conversationList.append(node("p","feed-empty","No conversations yet. Search for someone above to start one."));return;}
       data.conversations.forEach(c=>{
         const btn=node("button","conversation-option",(c.title||("Conversation #"+c.id))+(c.member_count>2?" · "+c.member_count+" members":"")+(Number(c.unread_count)>0?" · "+c.unread_count+" unread":"")+(c.is_muted?" · 🔕":""));
-        btn.type="button";if(String(c.id)===String(activeConversation))btn.classList.add("active");
+        btn.type="button";btn.dataset.conversationId=String(c.id);if(String(c.id)===String(activeConversation))btn.classList.add("active");
         btn.addEventListener("click",()=>openConversation(c));conversationList.append(btn);
       });
     }catch(e){conversationList.replaceChildren(node("p","feed-empty",e.message));}
@@ -942,7 +942,8 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         actions.append(reply);
         const forward=node("button","feed-action","Forward");forward.type="button";
         forward.addEventListener("click",async()=>{
-          const destination=window.prompt("Enter the destination conversation ID.");
+          const available=Array.from(conversationList.querySelectorAll("[data-conversation-id]")).map(item=>item.dataset.conversationId+" ("+item.textContent+")").join("\\n");
+          const destination=window.prompt("Enter destination conversation ID from your list:\\n"+available);
           if(destination===null)return;
           const destinationId=destination.trim();
           if(!/^\\d+$/.test(destinationId)||destinationId===String(activeConversation)){say("Enter a different valid conversation ID.");return;}
