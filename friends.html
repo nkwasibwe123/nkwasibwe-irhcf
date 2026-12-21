@@ -1051,8 +1051,31 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       if(!data.posts?.length){channelPostsList.append(node("p","feed-empty","No posts in this channel yet."));return;}
       data.posts.forEach(post=>{
         const card=node("article","story-card");
-        card.append(node("strong","",post.author_name||"Member"),node("p","",post.body),node("small","message-meta",new Date(post.created_at).toLocaleString()));
+        card.append(node("strong","",post.author_name||"Member"));
+        if(post.is_pinned===true)card.append(node("small","message-meta","📌 Pinned by a community moderator"));
+        card.append(node("p","",post.body),node("small","message-meta",new Date(post.created_at).toLocaleString()+(post.edited_at?" · edited":"")));
         const actions=node("div","post-actions");
+        if(Number(post.author_id)===currentUserId&&activeChannel.my_role){
+          const edit=node("button","feed-action","Edit post");edit.type="button";
+          edit.addEventListener("click",async()=>{
+            const updated=window.prompt("Edit your channel post:",post.body);
+            if(updated===null)return;
+            if(!updated.trim()){channelStatus.textContent="Post cannot be empty.";return;}
+            edit.disabled=true;
+            try{await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/posts/"+encodeURIComponent(post.id),{method:"PATCH",body:JSON.stringify({body:updated.trim()})});await loadChannelPosts();}
+            catch(error){channelStatus.textContent=error.message;}finally{edit.disabled=false;}
+          });
+          actions.append(edit);
+        }
+        if(["owner","moderator"].includes(activeChannel.my_role)){
+          const pin=node("button","feed-action",post.is_pinned===true?"Unpin post":"Pin post");pin.type="button";
+          pin.addEventListener("click",async()=>{
+            pin.disabled=true;
+            try{await request("/api/social/channels/"+encodeURIComponent(activeChannel.id)+"/posts/"+encodeURIComponent(post.id)+"/pin",{method:"PUT",body:JSON.stringify({pinned:post.is_pinned!==true})});await loadChannelPosts();}
+            catch(error){channelStatus.textContent=error.message;}finally{pin.disabled=false;}
+          });
+          actions.append(pin);
+        }
         if(activeChannel.my_role){
           const reacted=Boolean(post.my_reaction);
           const like=node("button","feed-action",(reacted?"Remove reaction":"Like")+" ("+Number(post.reaction_counts?.like||0)+")");like.type="button";
