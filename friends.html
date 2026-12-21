@@ -613,6 +613,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   async function loadVideoPlaylists(){
     if(!videoPlaylistsList)return;
     try{
+      if(currentUserId===null){const profile=await request("/api/social/profile");currentUserId=Number(profile.profile.id);}
       const data=await request("/api/social/video-playlists");
       cachedVideoPlaylists=Array.isArray(data.playlists)?data.playlists:[];
       videoPlaylistsList.replaceChildren();
@@ -638,7 +639,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         const asset=(post.media||[]).find(a=>String(a.mimeType||"").startsWith("video/")&&String(a.url||"").startsWith("/api/social/media/"));
         if(asset){const video=node("video","short-video-player");video.src=asset.url;video.controls=true;video.playsInline=true;video.preload="metadata";item.append(video);}
         const playlist=cachedVideoPlaylists.find(p=>String(p.id)===String(id));
-        if(playlist&&Number(playlist.owner_id)===Number(window.currentUser?.id||-1)){
+        if(playlist&&Number(playlist.owner_id)===Number(currentUserId||-1)){
           const remove=node("button","feed-action","Remove from playlist");remove.type="button";remove.addEventListener("click",async()=>{remove.disabled=true;try{await request("/api/social/video-playlists/"+encodeURIComponent(id)+"/items/"+encodeURIComponent(post.id),{method:"DELETE"});await openVideoPlaylist(id);await loadVideoPlaylists();}catch(e){videoPlaylistStatus.textContent=e.message;}finally{remove.disabled=false;}});item.append(remove);
         }
         videoPlaylistDetail.append(item);
@@ -658,6 +659,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
   async function loadShortVideos(){
     if(!shortVideosList)return;
     try{
+      if(currentUserId===null){const profile=await request("/api/social/profile");currentUserId=Number(profile.profile.id);}
       const data=await request("/api/social/short-videos?limit=20");
       shortVideosList.replaceChildren();
       if(!data.videos?.length){shortVideosList.append(node("p","feed-empty","No short videos yet. Publish the first clip."));return;}
@@ -677,8 +679,8 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         const actions=node("div","post-actions");
         const like=node("button","feed-action",(post.reacted_by_me?"♥ Liked":"♡ Like")+" · "+Number(post.reaction_count||0));
         like.type="button";like.addEventListener("click",async()=>{like.disabled=true;try{await request("/api/social/posts/"+encodeURIComponent(post.id)+"/reaction",{method:"PUT",body:JSON.stringify({reaction:post.reacted_by_me?"none":"like"})});await loadShortVideos();}catch(e){shortVideoStatus.textContent=e.message;}finally{like.disabled=false;}});
-        if(cachedVideoPlaylists.some(p=>Number(p.owner_id)===Number(window.currentUser?.id||-1))){
-          const owned=cachedVideoPlaylists.filter(p=>Number(p.owner_id)===Number(window.currentUser?.id||-1));
+        if(cachedVideoPlaylists.some(p=>Number(p.owner_id)===Number(currentUserId||-1))){
+          const owned=cachedVideoPlaylists.filter(p=>Number(p.owner_id)===Number(currentUserId||-1));
           const select=node("select","");select.setAttribute("aria-label","Choose playlist");
           owned.forEach(p=>{const option=document.createElement("option");option.value=p.id;option.textContent=p.name;select.append(option);});
           const add=node("button","feed-action","Add to playlist");add.type="button";add.addEventListener("click",async()=>{add.disabled=true;try{await request("/api/social/video-playlists/"+encodeURIComponent(select.value)+"/items",{method:"POST",body:JSON.stringify({postId:post.id})});shortVideoStatus.textContent="Video added to playlist.";await loadVideoPlaylists();}catch(e){shortVideoStatus.textContent=e.message;}finally{add.disabled=false;}});
