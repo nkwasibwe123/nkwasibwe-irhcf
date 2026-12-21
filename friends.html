@@ -290,7 +290,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
         card.append(node("strong","",story.author_name||"IRHCF member"));
         card.append(node("p","",story.body||"Media story"));
         card.append(node("small","",new Date(story.created_at).toLocaleString()+" · expires "+new Date(story.expires_at).toLocaleString()));
-        if(Number(story.author_id)===Number(window.IRHCF_USER_ID||0)){
+        if(story.is_mine===true){
           const remove=node("button","feed-action","Delete story");remove.type="button";
           remove.addEventListener("click",async()=>{remove.disabled=true;try{await request("/api/social/stories/"+encodeURIComponent(story.id),{method:"DELETE"});await loadStories();}catch(e){storyStatus.textContent=e.message;}finally{remove.disabled=false;}});
           card.append(remove);
