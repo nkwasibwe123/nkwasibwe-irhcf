@@ -895,7 +895,8 @@ test("conversation mute preferences require membership and upsert per-user state
     const r=await fetch(base+"/api/social/conversations/12/preferences",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({mutedUntil:"2026-12-22T07:00:00.000Z"})});
     assert.equal(r.status,200);
     assert.match(statements[1].sql,/ON CONFLICT\(conversation_id,user_id\) DO UPDATE/);
-    assert.deepEqual(statements[1].params,["12",7,"2026-12-22T07:00:00.000Z",null]);
+    assert.match(statements[1].sql,/CASE WHEN \$5 THEN EXCLUDED\.muted_until/);
+    assert.deepEqual(statements[1].params,["12",7,"2026-12-22T07:00:00.000Z",null,true]);
   });
 });
 
@@ -907,7 +908,7 @@ test("disappearing message timer validates allowed durations and stores per-user
     assert.equal(r.status,200);
     const data=await r.json();assert.equal(data.disappearingSeconds,300);
     assert.match(statements[1].sql,/disappearing_seconds=COALESCE/);
-    assert.deepEqual(statements[1].params,["12",7,null,300]);
+    assert.deepEqual(statements[1].params,["12",7,null,300,true]);
   });
 });
 
