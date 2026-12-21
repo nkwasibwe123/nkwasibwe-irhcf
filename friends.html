@@ -158,6 +158,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 
 /* Watch discovery controls: compact, keyboard-friendly and mobile-first. */
 .watch-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,190px);gap:9px;margin:14px 0}.watch-toolbar input,.watch-toolbar select{width:100%;min-width:0;border:1px solid var(--line);border-radius:10px;padding:11px 12px;background:#fff;color:var(--ink);font:inherit}.watch-filter-row{display:flex;gap:7px;overflow-x:auto;padding:2px 0 9px}.watch-filter-row button{flex:0 0 auto;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);padding:8px 13px;font:600 12px system-ui;cursor:pointer}.watch-filter-row button[aria-pressed=true]{background:var(--soft);border-color:#b6c8ff;color:var(--accent)}.watch-result-count{font-size:12px;color:var(--muted);margin:0 0 8px}.watch-later-button[aria-pressed=true]{background:var(--soft);border-color:#b6c8ff;color:var(--accent)}.short-video-card[hidden]{display:none!important}.watch-empty{grid-column:1/-1;padding:18px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);text-align:center}@media(max-width:520px){.watch-toolbar{grid-template-columns:1fr}.watch-toolbar select{min-height:42px}}
+
+.video-comments{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:grid;gap:10px}.video-comments[hidden]{display:none}.video-comments-list{display:grid;gap:8px;max-height:300px;overflow:auto}.video-comment{padding:9px 10px;background:var(--wash);border-radius:9px;overflow-wrap:anywhere}.video-comment p{margin:4px 0}.video-comment .message-meta{display:block}.video-comment-form{display:flex;align-items:flex-end;gap:8px}.video-comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:9px;padding:9px;font:inherit}.video-comment-form button{white-space:nowrap}@media(max-width:420px){.video-comment-form{flex-direction:column;align-items:stretch}.video-comment-form button{width:100%}}
 </style>
 </head>
 <body class="dashboard-focused">
@@ -1006,8 +1008,44 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
           const add=node("button","feed-action","Add to playlist");add.type="button";add.addEventListener("click",async()=>{add.disabled=true;try{await request("/api/social/video-playlists/"+encodeURIComponent(select.value)+"/items",{method:"POST",body:JSON.stringify({postId:post.id})});shortVideoStatus.textContent="Video added to playlist.";await loadVideoPlaylists();}catch(e){shortVideoStatus.textContent=e.message;}finally{add.disabled=false;}});
           actions.append(select,add);
         }
-        actions.append(like,node("span","feed-subtitle",Number(post.comment_count||0)+" comments"));
-        card.append(actions);shortVideosList.append(card);
+        const commentsToggle=node("button","feed-action", "Comments · "+Number(post.comment_count||0));
+        commentsToggle.type="button";commentsToggle.setAttribute("aria-expanded","false");
+        const commentsPanel=node("section","video-comments");commentsPanel.hidden=true;
+        commentsPanel.setAttribute("aria-label","Video comments");
+        const commentsList=node("div","video-comments-list");
+        const commentForm=node("form","video-comment-form");
+        const commentInput=node("textarea","");commentInput.maxLength=2000;commentInput.rows=2;commentInput.placeholder="Write a comment…";commentInput.setAttribute("aria-label","Write a comment");commentInput.required=true;
+        const commentSubmit=node("button","feed-action","Comment");commentSubmit.type="submit";
+        commentForm.append(commentInput,commentSubmit);commentsPanel.append(commentsList,commentForm);
+        async function loadVideoComments(){
+          commentsList.replaceChildren(node("p","feed-empty","Loading comments…"));
+          try{
+            const result=await request("/api/social/posts/"+encodeURIComponent(post.id)+"/comments?limit=20");
+            commentsList.replaceChildren();
+            if(!result.comments?.length)commentsList.append(node("p","feed-empty","Be the first to comment."));
+            (result.comments||[]).forEach(comment=>{
+              const row=node("article","video-comment");
+              row.append(node("strong","",comment.author_name||"IRHCF member"),node("p","",comment.body),node("small","message-meta",new Date(comment.created_at).toLocaleString()));
+              commentsList.append(row);
+            });
+          }catch(error){commentsList.replaceChildren(node("p","feed-empty",error.message));}
+        }
+        commentsToggle.addEventListener("click",async()=>{
+          const opening=commentsPanel.hidden;commentsPanel.hidden=!opening;commentsToggle.setAttribute("aria-expanded",String(opening));
+          if(opening)await loadVideoComments();
+        });
+        commentForm.addEventListener("submit",async event=>{
+          event.preventDefault();const body=commentInput.value.trim();if(!body)return;
+          commentSubmit.disabled=true;
+          try{
+            await request("/api/social/posts/"+encodeURIComponent(post.id)+"/comments",{method:"POST",body:JSON.stringify({body})});
+            commentInput.value="";commentsToggle.textContent="Comments · "+(Number(post.comment_count||0)+1);post.comment_count=Number(post.comment_count||0)+1;
+            await loadVideoComments();
+          }catch(error){commentsList.replaceChildren(node("p","feed-empty",error.message));}
+          finally{commentSubmit.disabled=false;}
+        });
+        actions.append(like,commentsToggle);
+        card.append(actions,commentsPanel);shortVideosList.append(card);
       });
       if(watchVideoSort?.value==="popular")watchVideoSort.dispatchEvent(new Event("change"));
       applyWatchFilters();
