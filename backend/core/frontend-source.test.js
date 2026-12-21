@@ -1357,3 +1357,17 @@ test("Private chat attachments load through authenticated blob URLs",()=>{
   assert.doesNotMatch(renderer,/preview\.src=url|player\.src=url|link\.href=url/,
     "Protected media URLs must never be assigned directly to browser media elements.");
 });
+
+test("Watch provides accessible discovery filters and persists Watch Later through saved posts", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(html, /id="watchVideoSearch"/, "Watch must provide video and creator search.");
+  assert.match(html, /id="watchVideoSort"/, "Watch must provide a sorting control.");
+  for (const filter of ["all", "liked", "saved"]) {
+    assert.match(html, new RegExp('data-watch-filter="' + filter + '"'), "Missing Watch filter: " + filter);
+  }
+  assert.match(html, /\/api\/social\/saved-posts\?limit=50/, "Saved video state must be restored for the signed-in user.");
+  assert.match(html, /\/api\/social\/posts\/"\+encodeURIComponent\(post\.id\)\+"\/save/, "Watch Later must persist through the authenticated saved-post API.");
+  assert.match(html, /applyWatchFilters\(\)/, "Search and filters must update the rendered video list.");
+});
+
