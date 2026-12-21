@@ -81,33 +81,6 @@ function ensureSocialSchema(pool) {
       PRIMARY KEY(post_id,user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_social_poll_votes_post ON social_poll_votes(post_id,option_index);
-    CREATE TABLE IF NOT EXISTS social_chat_polls (
-      id BIGSERIAL PRIMARY KEY,
-      conversation_id BIGINT NOT NULL REFERENCES social_conversations(id) ON DELETE CASCADE,
-      created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      question TEXT NOT NULL CHECK(length(question) BETWEEN 3 AND 300),
-      multiple_choice BOOLEAN NOT NULL DEFAULT FALSE,
-      is_closed BOOLEAN NOT NULL DEFAULT FALSE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      closed_at TIMESTAMPTZ
-    );
-    CREATE INDEX IF NOT EXISTS idx_social_chat_polls_conversation ON social_chat_polls(conversation_id,id DESC);
-    CREATE TABLE IF NOT EXISTS social_chat_poll_options (
-      id BIGSERIAL PRIMARY KEY,
-      poll_id BIGINT NOT NULL REFERENCES social_chat_polls(id) ON DELETE CASCADE,
-      label TEXT NOT NULL CHECK(length(label) BETWEEN 1 AND 80),
-      position INTEGER NOT NULL CHECK(position BETWEEN 0 AND 9),
-      UNIQUE(poll_id,position),
-      UNIQUE(poll_id,label)
-    );
-    CREATE TABLE IF NOT EXISTS social_chat_poll_votes (
-      poll_id BIGINT NOT NULL REFERENCES social_chat_polls(id) ON DELETE CASCADE,
-      option_id BIGINT NOT NULL REFERENCES social_chat_poll_options(id) ON DELETE CASCADE,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      PRIMARY KEY(poll_id,option_id,user_id)
-    );
-    CREATE INDEX IF NOT EXISTS idx_social_chat_poll_votes_user ON social_chat_poll_votes(poll_id,user_id);
     CREATE TABLE IF NOT EXISTS social_events (
       id BIGSERIAL PRIMARY KEY,
       creator_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -159,6 +132,33 @@ function ensureSocialSchema(pool) {
       FROM social_conversations conv
       WHERE conv.id=m.conversation_id AND conv.is_group=TRUE
         AND conv.created_by=m.user_id AND m.role='member';
+    CREATE TABLE IF NOT EXISTS social_chat_polls (
+      id BIGSERIAL PRIMARY KEY,
+      conversation_id BIGINT NOT NULL REFERENCES social_conversations(id) ON DELETE CASCADE,
+      created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      question TEXT NOT NULL CHECK(length(question) BETWEEN 3 AND 300),
+      multiple_choice BOOLEAN NOT NULL DEFAULT FALSE,
+      is_closed BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      closed_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_chat_polls_conversation ON social_chat_polls(conversation_id,id DESC);
+    CREATE TABLE IF NOT EXISTS social_chat_poll_options (
+      id BIGSERIAL PRIMARY KEY,
+      poll_id BIGINT NOT NULL REFERENCES social_chat_polls(id) ON DELETE CASCADE,
+      label TEXT NOT NULL CHECK(length(label) BETWEEN 1 AND 80),
+      position INTEGER NOT NULL CHECK(position BETWEEN 0 AND 9),
+      UNIQUE(poll_id,position),
+      UNIQUE(poll_id,label)
+    );
+    CREATE TABLE IF NOT EXISTS social_chat_poll_votes (
+      poll_id BIGINT NOT NULL REFERENCES social_chat_polls(id) ON DELETE CASCADE,
+      option_id BIGINT NOT NULL REFERENCES social_chat_poll_options(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(poll_id,option_id,user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_chat_poll_votes_user ON social_chat_poll_votes(poll_id,user_id);
     CREATE TABLE IF NOT EXISTS social_group_invites (
       id BIGSERIAL PRIMARY KEY,
       conversation_id BIGINT NOT NULL REFERENCES social_conversations(id) ON DELETE CASCADE,
