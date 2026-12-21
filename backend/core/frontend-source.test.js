@@ -1182,6 +1182,23 @@ test("Opening a conversation refreshes unread badges after marking the latest me
     "The conversation list must refresh after the latest-page request advances the unread cursor.");
 });
 
+test("Chat presence and typing responses cannot overwrite a newly selected conversation",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  const presenceStart=html.indexOf("async function loadConversationPresence()");
+  const typingStart=html.indexOf("async function loadTypingStatus()",presenceStart);
+  const setTypingStart=html.indexOf("async function setTyping(",typingStart);
+  assert.ok(presenceStart>=0&&typingStart>presenceStart&&setTypingStart>typingStart);
+  const presence=html.slice(presenceStart,typingStart);
+  const typing=html.slice(typingStart,setTypingStart);
+  for(const source of [presence,typing]){
+    assert.match(source,/const conversationId=String\(activeConversation\|\|""\)/);
+    assert.match(source,/encodeURIComponent\(conversationId\)/);
+    assert.match(source,/if\(String\(activeConversation\|\|""\)!==conversationId\)return;/);
+  }
+  assert.match(presence,/catch\(e\)\{if\(String\(activeConversation\|\|""\)===conversationId\)/);
+  assert.match(typing,/catch\(e\)\{if\(String\(activeConversation\|\|""\)===conversationId\)/);
+});
+
 test("Chat composer previews selected attachment details and lets users remove file or voice note",()=>{
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   assert.match(html,/id="removeMessageAttachment"[^>]*hidden/);
