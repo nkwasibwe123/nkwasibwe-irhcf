@@ -1365,6 +1365,8 @@ test("Watch provides accessible discovery filters and persists Watch Later throu
   assert.match(html, /data-dashboard="watch"[\s\S]*?id="shortVideosList"/, "Watch must own a dedicated video workspace, separate from Community feed.");
   assert.match(html, /id="watchVideoSearch"/, "Watch must provide video and creator search.");
   assert.match(html, /id="watchVideoSort"/, "Watch must provide a sorting control.");
+  assert.match(html, /id="loadMoreWatchVideos"/, "Watch must expose cursor-based feed pagination.");
+  assert.match(html, /videoParams\.set\("beforeId",watchVideoCursor\)/, "Load more must request the next page using the server cursor.");
   for (const filter of ["all", "liked", "saved"]) {
     assert.match(html, new RegExp('data-watch-filter="' + filter + '"'), "Missing Watch filter: " + filter);
   }
