@@ -1055,6 +1055,7 @@ test("live conversation event stream emits newly created messages to members",as
 test("live conversation stream broadcasts message reaction changes",async()=>{
   const pool={query:async(sql)=>{
     if(/SELECT user_id FROM social_conversation_members/.test(sql))return {rows:[{user_id:7}]};
+    if(/SELECT 1 FROM social_conversation_members WHERE conversation_id/.test(sql))return {rows:[{ok:1}]};
     if(/SELECT 1 FROM social_conversation_members mine JOIN social_messages/.test(sql))return {rows:[{ok:1}]};
     if(/INSERT INTO social_message_reactions/.test(sql))return {rows:[]};
     return {rows:[]};
