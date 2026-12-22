@@ -66,6 +66,7 @@ const { createCapabilityDiscoveryRepository } = require("./core/capability-disco
 
 const { AdapterRegistry } = require("./core/adapter-registry");
 const { ExecutionEngine } = require("./core/execution-engine");
+const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = require("./core/chat-provider-fallback");
 const { registerTextProviders } = require("./core/provider-adapters");
 const adapterRegistry = new AdapterRegistry();
 
@@ -13414,21 +13415,60 @@ async function executeAIProvider(
     throw error;
   }
 
-  const result = await executionEngine.execute({
-    action: "generate_text",
-    capabilities: ["response_generation"],
-    authorized: false,
-    userId: options.userId || null,
-    taskId: options.taskId || null,
-    taskRunId: options.taskRunId || null,
-    input: {
-      messages: Array.isArray(messages) ? messages : [],
-      options
-    },
-    metadata: {
-      providerOptions: options
+  const normalizedMessages = Array.isArray(messages) ? messages : [];
+
+  // Keep basic social conversation available even during provider outages.
+  // Substantive questions still require a real model and are never answered
+  // with fabricated offline content.
+  const offlineSmallTalk = buildOfflineSmallTalkResponse(normalizedMessages);
+  if (offlineSmallTalk) return offlineSmallTalk;
+
+  let result;
+  try {
+    result = await executionEngine.execute({
+      action: "generate_text",
+      capabilities: ["response_generation"],
+      authorized: false,
+      userId: options.userId || null,
+      taskId: options.taskId || null,
+      taskRunId: options.taskRunId || null,
+      input: {
+        messages: normalizedMessages,
+        options
+      },
+      metadata: {
+        providerOptions: options
+      }
+    });
+  } catch (providerError) {
+    // Use a configured local OpenAI-compatible model only after all cloud
+    // adapters fail. It must be explicitly configured by the administrator.
+    if (localModelGenerator?.configured === true) {
+      try {
+        const localResponse = await localModelGenerator.generateText(normalizedMessages, options);
+        Object.defineProperty(localResponse, "__agentProvider", {
+          value: "local",
+          enumerable: false,
+          configurable: true
+        });
+        Object.defineProperty(localResponse, "__agentModel", {
+          value: localModelGenerator.model || "configured-local-model",
+          enumerable: false,
+          configurable: true
+        });
+        return localResponse;
+      } catch (localError) {
+        const unavailable = createProviderUnavailableError(providerError);
+        unavailable.providerFailures.push({
+          provider: "local",
+          code: String(localError?.code || "LOCAL_MODEL_FAILED").slice(0, 80),
+          status: Number.isFinite(Number(localError?.status)) ? Number(localError.status) : null
+        });
+        throw unavailable;
+      }
     }
-  });
+    throw createProviderUnavailableError(providerError);
+  }
 
   const response = result?.result;
 
