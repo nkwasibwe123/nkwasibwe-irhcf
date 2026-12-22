@@ -119,6 +119,8 @@ def test_executes_only_in_fresh_deny_all_microvm_and_cleans_up(monkeypatch):
     assert result["exitCode"] == 0
     assert result["isolation"] == "microvm"
     assert result["runnerId"] == "sandbox-test-1"
+    exec_call = next(call for call in client.calls if call[0] == "exec")
+    assert exec_call[2] == "timeout -k 2 30s sh -lc 'cd /workspace && node --test'"
     create_call = next(call for call in client.calls if call[0] == "create")
     assert isinstance(create_call[1]["network_policy"], main.NetworkPolicy)
     assert create_call[1]["network_policy"].type == "deny-all"
