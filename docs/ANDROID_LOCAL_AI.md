@@ -26,7 +26,7 @@ This is an **optional, user-run, zero-service-fee** local inference path for Nkw
    ```sh
    pkg update
    pkg install -y git
-   git clone https://github.com/nkwasibwe123/nkwasibwe-irhcf.git
+   git clone --branch feat/android-local-llm-termux-bootstrap --single-branch https://github.com/nkwasibwe123/nkwasibwe-irhcf.git
    cd nkwasibwe-irhcf
    ```
 3. Run the setup script:
