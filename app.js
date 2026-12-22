@@ -8677,7 +8677,7 @@ if(workspaceChatForm)workspaceChatForm.addEventListener("submit",async event=>{
     "Conversation scope: keep this department conversation separate from the general conversation.",
     "USER REQUEST:",
     message
-  ].join("\\\\n\\\\n");
+  ].join("\\n\\n");
   const data=await apiRequest(API_ENDPOINTS.chat,{method:"POST",body:JSON.stringify({message:contextualMessage,sessionId,session_id:sessionId,responseLanguage:"auto",languagePreference:"auto"})});
   let answer=data?.response??data?.reply??data?.result??data?.answer??data?.output??data?.message?.content??data?.data?.response??data?.data?.reply??data?.data?.result??data?.data?.answer??data?.data?.output??data?.data?.message?.content??data?.message;
   if(answer&&typeof answer==="object")answer=answer.content??answer.text??JSON.stringify(answer,null,2);
