@@ -44,6 +44,7 @@ test("local generator calls OpenAI-compatible endpoint and extracts assistant co
   const result = await generator.generateText([{ role: "user", content: "hello" }], { maxTokens: 1000 });
   assert.equal(request.url, "http://127.0.0.1:11434/v1/chat/completions");
   assert.equal(request.body.model, "qwen2.5-coder:7b");
+  assert.equal(request.body.messages[0].content, "/no_think hello");
   assert.equal(result.choices[0].message.content, "local response");
   assert.equal(result.provider, "local");
 });
