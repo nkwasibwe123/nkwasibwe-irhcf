@@ -27,12 +27,29 @@ function configureCloudinary(env = process.env) {
   return cloudinary;
 }
 
+function getSignedDeliveryUrl(publicId, format, options = {}) {
+  if (!publicId || typeof publicId !== "string") throw Object.assign(new Error("A Cloudinary public ID is required."), { code: "MEDIA_PUBLIC_ID_INVALID" });
+  const resourceType = String(options.resourceType || "image");
+  const deliveryType = String(options.deliveryType || "authenticated");
+  if (!ALLOWED_RESOURCE_TYPES.has(resourceType) || !["private", "authenticated"].includes(deliveryType)) {
+    throw Object.assign(new Error("Unsupported Cloudinary delivery options."), { code: "MEDIA_OPTIONS_INVALID" });
+  }
+  const client = configureCloudinary();
+  const expiresAt = Math.floor(Date.now() / 1000) + Math.max(60, Math.min(3600, Number(options.expiresInSeconds) || 600));
+  return client.utils.private_download_url(publicId, String(format || "bin"), {
+    resource_type: resourceType,
+    type: deliveryType,
+    expires_at: expiresAt,
+    attachment: options.attachment === true
+  });
+}
+
 function uploadBuffer(buffer, options = {}) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     return Promise.reject(Object.assign(new Error("A non-empty media buffer is required."), { code: "MEDIA_BUFFER_INVALID" }));
   }
   const resourceType = String(options.resourceType || "image");
-  const deliveryType = String(options.deliveryType || "upload");
+  const deliveryType = String(options.deliveryType || "authenticated");
   if (!ALLOWED_RESOURCE_TYPES.has(resourceType) || !ALLOWED_DELIVERY_TYPES.has(deliveryType)) {
     return Promise.reject(Object.assign(new Error("Unsupported Cloudinary upload options."), { code: "MEDIA_OPTIONS_INVALID" }));
   }
@@ -90,4 +107,4 @@ async function deleteAsset(publicId, resourceType = "image", deliveryType = "upl
   return client.uploader.destroy(publicId, { resource_type: resourceType, type: deliveryType, invalidate: true });
 }
 
-module.exports = { getCloudinaryConfigStatus, configureCloudinary, uploadBuffer, deleteAsset };
+module.exports = { getCloudinaryConfigStatus, configureCloudinary, uploadBuffer, getSignedDeliveryUrl, deleteAsset };
