@@ -739,6 +739,7 @@ router.delete("/notifications/read",async(req,res,next)=>{
       if(!result.rows.length) return fail(res,404,"Media not found.");
       const a=result.rows[0], disposition=req.query.download==="1"?"attachment":"inline";
       const name=String(a.file_name||"media").replace(/[^a-zA-Z0-9._ -]/g,"_").slice(0,120);
+      if(a.secure_url) return res.redirect(302,a.secure_url);
       return res.status(200).set("Content-Type",a.mime_type).set("Content-Disposition",disposition+"; filename=\""+name+"\"").set("X-Content-Type-Options","nosniff").set("Cache-Control","private, max-age=300").send(a.content);
     } catch(error) { return next(error); }
   });
