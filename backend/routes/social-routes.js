@@ -2,7 +2,7 @@
 
 const express = require("express");
 const crypto = require("node:crypto");
-const { uploadBuffer, getSignedDeliveryUrl, deleteAsset } = require("../media/cloudinary-storage");
+const { getCloudinaryConfigStatus, uploadBuffer, getSignedDeliveryUrl, deleteAsset } = require("../media/cloudinary-storage");
 
 function ensureSocialSchema(pool) {
   if (!pool || typeof pool.query !== "function") throw new Error("Social routes require a database pool.");
@@ -713,12 +713,19 @@ router.delete("/notifications/read",async(req,res,next)=>{
     if(!matchesMediaSignature(mimeType,bytes)) return fail(res,415,"File content does not match the declared media type.");
     let stored=null;
     try {
-      const resourceType=mimeType.startsWith("image/")?"image":(mimeType.startsWith("video/")||mimeType.startsWith("audio/"))?"video":"raw";
-      stored=await uploadBuffer(bytes,{resourceType,deliveryType:"authenticated",folder:"nkwasibwe-irhcf/social"});
-      const result=await pool.query(
-        "INSERT INTO social_media_assets(owner_id,file_name,mime_type,byte_size,content,cloudinary_public_id,cloudinary_resource_type,cloudinary_format,cloudinary_delivery_type,secure_url) VALUES($1,$2,$3,$4,NULL,$5,$6,$7,$8,NULL) RETURNING id,file_name,mime_type,byte_size,created_at",
-        [userId(req),fileName,mimeType,bytes.length,stored.publicId,stored.resourceType,stored.format,stored.deliveryType]
-      );
+      if(getCloudinaryConfigStatus().configured) {
+        const resourceType=mimeType.startsWith("image/")?"image":(mimeType.startsWith("video/")||mimeType.startsWith("audio/"))?"video":"raw";
+        stored=await uploadBuffer(bytes,{resourceType,deliveryType:"authenticated",folder:"nkwasibwe-irhcf/social"});
+      }
+      const result=stored
+        ? await pool.query(
+          "INSERT INTO social_media_assets(owner_id,file_name,mime_type,byte_size,content,cloudinary_public_id,cloudinary_resource_type,cloudinary_format,cloudinary_delivery_type,secure_url) VALUES($1,$2,$3,$4,NULL,$5,$6,$7,$8,NULL) RETURNING id,file_name,mime_type,byte_size,created_at",
+          [userId(req),fileName,mimeType,bytes.length,stored.publicId,stored.resourceType,stored.format,stored.deliveryType]
+        )
+        : await pool.query(
+          "INSERT INTO social_media_assets(owner_id,file_name,mime_type,byte_size,content) VALUES($1,$2,$3,$4,$5) RETURNING id,file_name,mime_type,byte_size,created_at",
+          [userId(req),fileName,mimeType,bytes.length,bytes]
+        );
       const a=result.rows[0];
       return res.status(201).json({success:true,media:{id:a.id,fileName:a.file_name,mimeType:a.mime_type,size:a.byte_size,createdAt:a.created_at,url:"/api/social/media/"+a.id+"/content"}});
     } catch(error) {
