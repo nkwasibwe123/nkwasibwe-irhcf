@@ -8742,6 +8742,37 @@ function renderHandOfGodVentures(ventures){
   card.append(title,status,detail,platform);handOfGodVentureList.appendChild(card);
  });
 }
+async function loadHandOfGodOverview(){
+ const latest=document.getElementById("handOfGodLatestCheckin");
+ if(!latest||!authToken)return;
+ try{
+  const data=await apiRequest("/api/hand-of-god/overview");
+  const checkin=data.latestCheckIn;
+  latest.textContent=checkin?"Last check-in: "+String(checkin.mood||"").replaceAll("_"," ")+" · "+new Date(checkin.created_at).toLocaleString():"No check-in saved yet.";
+ }catch(error){latest.textContent="Could not load the latest check-in: "+String(error.message||error);}
+}
+const handOfGodCheckinForm=document.getElementById("handOfGodCheckinForm");
+if(handOfGodCheckinForm)handOfGodCheckinForm.addEventListener("submit",async event=>{
+ event.preventDefault();
+ if(!authToken){showAuthenticationDialog();return;}
+ const mood=document.getElementById("handOfGodMood")?.value||"";
+ const note=document.getElementById("handOfGodCheckinNote")?.value?.trim()||"";
+ const needs=[...handOfGodCheckinForm.querySelectorAll('input[name="handOfGodNeeds"]:checked')].map(input=>input.value);
+ const safetyFlag=document.getElementById("handOfGodSafetyFlag")?.checked===true||mood==="unsafe";
+ const status=document.getElementById("handOfGodCheckinStatus");
+ const submit=document.getElementById("handOfGodCheckinSubmit");
+ if(!mood)return;
+ if(submit){submit.disabled=true;submit.textContent="Saving…";}
+ if(status)status.textContent="Saving your check-in…";
+ try{
+  const data=await apiRequest("/api/hand-of-god/check-ins",{method:"POST",body:JSON.stringify({mood,note,needs,safetyFlag})});
+  if(!data?.success||!data.checkIn)throw new Error(data?.error||"Check-in could not be saved.");
+  if(status)status.textContent=data.safetyGuidance||"Check-in saved. Hand of God can use what you chose to share to help plan your next steps.";
+  handOfGodCheckinForm.reset();
+  await loadHandOfGodOverview();
+ }catch(error){if(status)status.textContent="Check-in ntiyabitswe: "+String(error.message||error);}
+ finally{if(submit){submit.disabled=false;submit.textContent="Save check-in and get support";}}
+});
 async function loadHandOfGodVentures(){
  if(!handOfGodVentureList||!authToken)return;
  handOfGodVentureList.textContent="Loading creator ventures…";
@@ -8942,7 +8973,7 @@ function showDashboardWorkspace(category) {
   if (!workspace) return;
   activeDashboardCategory = category;
   if (handOfGodVenturePanel) handOfGodVenturePanel.hidden = category !== "handOfGod";
-  if (category === "handOfGod") void loadHandOfGodVentures();
+  if (category === "handOfGod") { void loadHandOfGodVentures(); void loadHandOfGodOverview(); }
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
   if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings";
   if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings";
