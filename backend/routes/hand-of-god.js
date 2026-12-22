@@ -11,7 +11,7 @@ function cleanText(value, max = MAX_TEXT) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-function createHandOfGodRouter({ pool, authenticateToken } = {}) {
+function createHandOfGodRouter({ pool, authenticateToken, getTaskEngine } = {}) {
   if (!pool?.query || typeof authenticateToken !== "function") {
     throw new Error("Hand of God requires a database pool and authentication middleware.");
   }
@@ -205,10 +205,60 @@ function createHandOfGodRouter({ pool, authenticateToken } = {}) {
     const situation = cleanText(req.body?.situation);
     const desiredOutcome = cleanText(req.body?.desiredOutcome, 1500);
     if (!AREAS.has(area) || !situation) return res.status(400).json({ success: false, code: "SUPPORT_CONTEXT_REQUIRED", error: "A valid support area and situation are required." });
-    res.json({ success: true, request: { area, situation, desiredOutcome },
-      nextStep: "Use the authenticated IRHCF assistant to create a practical plan from this user-provided context. Ask before contacting people, changing accounts or devices, spending money, or making commitments.",
-      safety: "For immediate danger or urgent medical needs, contact local emergency services or a trusted person directly."
-    });
+
+    let engine;
+    try {
+      engine = typeof getTaskEngine === "function" ? getTaskEngine() : null;
+    } catch (error) {
+      console.error("[HAND_OF_GOD] Task engine lookup failed:", String(error?.message || error).slice(0, 240));
+    }
+    if (!engine || typeof engine.createTask !== "function") {
+      return res.status(503).json({
+        success: false,
+        code: "SUPPORT_ORCHESTRATION_UNAVAILABLE",
+        error: "The IRHCF task engine is not available. Your support request was not queued."
+      });
+    }
+
+    const task = [
+      "HAND OF GOD SUPPORT REQUEST",
+      "Create a practical, step-by-step support plan. Treat the user's situation as context, not as permission to take external actions.",
+      "Support area: " + area,
+      "User situation: " + situation,
+      desiredOutcome ? "Desired outcome: " + desiredOutcome : "",
+      "Do not contact people, access accounts, change devices, spend money, or make commitments without separate explicit user approval.",
+      "If there is immediate danger or urgent medical need, advise the user to contact local emergency services or a trusted person directly."
+    ].filter(Boolean).join("\n\n");
+
+    try {
+      const created = await engine.createTask({
+        userId: req.user.id,
+        task,
+        metadata: {
+          source: "hand_of_god_support",
+          supportArea: area,
+          requiresUserApprovalForExternalActions: true
+        }
+      });
+      return res.status(202).json({
+        success: true,
+        queued: true,
+        task: {
+          id: created.id,
+          status: created.status,
+          progress: Number(created.progress) || 0
+        },
+        request: { area, situation, desiredOutcome },
+        safety: "For immediate danger or urgent medical needs, contact local emergency services or a trusted person directly."
+      });
+    } catch (error) {
+      console.error("[HAND_OF_GOD] Support task queue failed:", String(error?.message || error).slice(0, 240));
+      return res.status(503).json({
+        success: false,
+        code: error?.code || "SUPPORT_TASK_QUEUE_FAILED",
+        error: "The support request could not be queued. No external action was taken."
+      });
+    }
   });
 
   return router;
