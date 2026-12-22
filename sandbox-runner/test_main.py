@@ -167,6 +167,27 @@ def test_output_limit_stops_execution_and_still_terminates(monkeypatch):
     assert client.calls[-1] == ("terminate", "sandbox-test-1")
 
 
+def test_rejects_unknown_request_fields():
+    body = request_body(unexpectedControl="must-not-be-ignored")
+    response = TestClient(main.app).post(
+        "/v1/execute", json=body,
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 422
+
+
+def test_timeout_rounds_up_to_preserve_requested_duration(monkeypatch):
+    client = FakeSandboxClient(exit_code=0)
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=request_body(timeoutMs=1500),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 200
+    exec_call = next(call for call in client.calls if call[0] == "exec")
+    assert exec_call[2] == "timeout -k 2 2s sh -lc 'cd /workspace && node --test'"
+
+
 def test_protocol_version_is_enforced():
     body = request_body(protocolVersion=99)
     response = TestClient(main.app).post(
