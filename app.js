@@ -5496,6 +5496,9 @@ function getFriendlyErrorMessage(
   const providerCode = String(error?.response?.code || error?.code || "").toLowerCase();
   const providerStatus = Number(error?.status || error?.response?.status || 0);
 
+  if (providerCode === "ai_providers_unavailable") {
+    return "Nkwasibwe IRHCF ntiyabonye AI model ibasha gusubiza ubu. Groq, Gemini na OpenAI byagaragaje ikibazo cya quota/credits. Ongera uhuze provider ifite quota cyangwa ushyireho local AI model; ubutumwa bwawe ntibuzahindurwa task itarangiye.";
+  }
   if (providerCode.includes("credit_balance_exhausted") || providerCode.includes("insufficient_quota") || providerCode.includes("provider_credits_exhausted")) {
     return "Konti ya API y'um provider nta credits zisigaye. Iyi feature ntishobora gukora kugeza hongerwemo credits cyangwa hagashyizweho provider ifite balance; Nkwasibwe ntizigomba kubeshya ko yakoze dosiye.";
   }
@@ -7956,7 +7959,9 @@ async function sendMessage() {
 
 
       setStatus(
-        "Habaye ikibazo mu gukora task.",
+        String(error?.code || error?.response?.code || "").toLowerCase() === "ai_providers_unavailable"
+          ? "AI ntiboneka ubu."
+          : "Habaye ikibazo mu gukora task.",
         "error"
       );
 
