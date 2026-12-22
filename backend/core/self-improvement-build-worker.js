@@ -58,6 +58,7 @@ class SelfImprovementBuildWorker {
     lifecycleRuntime,
     enabled = false,
     allowBillableProviderUsage = false,
+    allowBillableSandboxUsage = false,
     providerConfigured = false,
     localProviderConfigured = false,
     sandboxConfigured = false,
@@ -73,6 +74,7 @@ class SelfImprovementBuildWorker {
     this.lifecycleRuntime = lifecycleRuntime;
     this.enabled = enabled === true;
     this.allowBillableProviderUsage = allowBillableProviderUsage === true;
+    this.allowBillableSandboxUsage = allowBillableSandboxUsage === true;
     this.providerConfigured = providerConfigured === true;
     this.localProviderConfigured = localProviderConfigured === true;
     this.sandboxConfigured = sandboxConfigured === true;
@@ -93,7 +95,7 @@ class SelfImprovementBuildWorker {
   get isAuthorized() {
     return this.enabled && this.maxProposalsPerDay > 0 && this.providerConfigured &&
       (this.localProviderConfigured || this.allowBillableProviderUsage) &&
-      this.sandboxConfigured &&
+      this.sandboxConfigured && this.allowBillableSandboxUsage &&
       typeof this.lifecycleRuntime?.start === "function" &&
       typeof this.sandboxHealthCheck === "function";
   }
@@ -104,6 +106,7 @@ class SelfImprovementBuildWorker {
     if (!this.providerConfigured) return "No local or OpenAI model provider is configured";
     if (!this.localProviderConfigured && !this.allowBillableProviderUsage) return "Explicit billable-provider usage approval is not configured";
     if (!this.sandboxConfigured) return "Isolated sandbox runner is not configured";
+    if (!this.allowBillableSandboxUsage) return "Explicit billable sandbox usage approval is not configured";
     if (typeof this.lifecycleRuntime?.start !== "function") return "Capability lifecycle runtime is unavailable";
     if (typeof this.sandboxHealthCheck !== "function") return "Sandbox readiness probe is unavailable";
     return null;
@@ -120,6 +123,23 @@ class SelfImprovementBuildWorker {
     return outcome;
   }
 
+  watchCompletion(proposalId, completion, leaseClient, lockKey) {
+    Promise.resolve(completion)
+      .then(record => this.persistOutcome(proposalId, record))
+      .catch(error => {
+        this.pool.query(
+          `UPDATE self_improvement_proposals
+           SET build_status='FAILED', build_error=$2, updated_at=CURRENT_TIMESTAMP
+           WHERE id=$1 AND build_status='RUNNING'`,
+          [proposalId, String(error?.message || error).slice(0, 1000)]
+        ).catch(() => {});
+      })
+      .finally(async () => {
+        if (!leaseClient) return;
+        await leaseClient.query("SELECT pg_advisory_unlock(1414677318, hashtext($1))", [lockKey]).catch(() => {});
+        leaseClient.release();
+      });
+  }
   async reconcileActive() {
     const active = await this.pool.query(
       `SELECT id,build_lifecycle_id
@@ -131,13 +151,51 @@ class SelfImprovementBuildWorker {
     let reconciled = 0;
     for (const proposal of active.rows || []) {
       const record = await this.lifecycleRuntime.store.get(proposal.build_lifecycle_id);
-      if (!record || record.status === "running") continue;
+      if (!record) {
+        await this.pool.query(
+          `UPDATE self_improvement_proposals
+           SET build_status='FAILED',
+               build_error='Durable capability lifecycle record is missing; human review is required before retry.',
+               updated_at=CURRENT_TIMESTAMP
+           WHERE id=$1 AND build_status='RUNNING' AND build_lifecycle_id=$2`,
+          [proposal.id, proposal.build_lifecycle_id]
+        );
+        reconciled += 1;
+        continue;
+      }
+      if (record.status === "running") {
+        const leaseClient = await this.pool.connect();
+        const lockKey = "irhcf-capability-lifecycle:" + String(record.id);
+        let locked = false;
+        try {
+          const lockResult = await leaseClient.query(
+            "SELECT pg_try_advisory_lock(1414677318, hashtext($1)) AS locked",
+            [lockKey]
+          );
+          locked = lockResult.rows?.[0]?.locked === true;
+          if (!locked) { leaseClient.release(); continue; }
+          const started = typeof this.lifecycleRuntime.resume === "function"
+            ? this.lifecycleRuntime.resume(record)
+            : await this.lifecycleRuntime.start({
+                capability: record.capability, goal: record.goal, reason: record.reason,
+                constraints: Array.isArray(record.constraints) ? record.constraints : [],
+                ownerUserId: record.ownerUserId,
+                sourceProposalId: record.sourceProposalId || String(proposal.id)
+              });
+          this.watchCompletion(proposal.id, started.completion, leaseClient, lockKey);
+          reconciled += 1;
+        } catch (error) {
+          if (locked) await leaseClient.query("SELECT pg_advisory_unlock(1414677318, hashtext($1))", [lockKey]).catch(() => {});
+          leaseClient.release();
+          this.logger.error?.("[SELF_IMPROVEMENT_BUILD] Lifecycle resume failed:", String(error?.message || error).slice(0, 500));
+        }
+        continue;
+      }
       await this.persistOutcome(proposal.id, record);
       reconciled += 1;
     }
     return reconciled;
   }
-
   async tick() {
     if (!this.isAuthorized) {
       return { skipped: true, reason: this.disabledReason, started: 0 };
@@ -146,6 +204,8 @@ class SelfImprovementBuildWorker {
     this.active = true;
     let client = null;
     let proposal = null;
+    let startedLifecycle = null;
+    let lifecycleLockKey = null;
     try {
       const sandboxHealth = await this.sandboxHealthCheck();
       if (sandboxHealth?.ready !== true) {
@@ -213,8 +273,11 @@ class SelfImprovementBuildWorker {
         ownerUserId: Number(proposal.user_id),
         sourceProposalId: String(proposal.id)
       });
+      startedLifecycle = started;
       const lifecycleId = started.record?.id;
       if (!lifecycleId) throw new Error("Capability lifecycle did not return a durable lifecycle ID.");
+      lifecycleLockKey = "irhcf-capability-lifecycle:" + String(lifecycleId);
+      await client.query("SELECT pg_advisory_lock(1414677318, hashtext($1))", [lifecycleLockKey]);
 
       await client.query(
         `UPDATE self_improvement_proposals
@@ -226,23 +289,10 @@ class SelfImprovementBuildWorker {
       );
       await client.query("COMMIT");
 
-      // Completion is observed independently of the worker poll. If this process
-      // restarts, reconcileActive() resumes observation from the durable record.
-      // A reused in-progress lifecycle has no in-memory completion promise in
-      // this process. Leave it RUNNING and let reconcileActive() read its
-      // durable status on later ticks; never misclassify it as failed/blocked.
-      if (!(started.reused === true && started.record?.status === "running")) {
-        Promise.resolve(started.completion)
-          .then(record => this.persistOutcome(proposal.id, record))
-          .catch(error => {
-            this.pool.query(
-              `UPDATE self_improvement_proposals
-               SET build_status='FAILED', build_error=$2, updated_at=CURRENT_TIMESTAMP
-               WHERE id=$1 AND build_status='RUNNING'`,
-              [proposal.id, String(error?.message || error).slice(0, 1000)]
-            ).catch(() => {});
-          });
-      }
+      // Hold a PostgreSQL session advisory lock until this lifecycle finishes.
+      // If this process dies, the connection closes and another worker can resume.
+      this.watchCompletion(proposal.id, started.completion, client, lifecycleLockKey);
+      client = null;
 
       this.lastRunAt = new Date().toISOString();
       this.lastResult = {
@@ -254,12 +304,46 @@ class SelfImprovementBuildWorker {
     } catch (error) {
       if (client) await client.query("ROLLBACK").catch(() => {});
       if (proposal?.id) {
-        await this.pool.query(
-          `UPDATE self_improvement_proposals
-           SET build_status='BLOCKED', build_error=$2, updated_at=CURRENT_TIMESTAMP
-           WHERE id=$1 AND build_status='NOT_REQUESTED'`,
-          [proposal.id, String(error?.message || error).slice(0, 1000)]
-        ).catch(() => {});
+        // The lifecycle is persisted through a separate pool connection. If the
+        // queue transaction fails after lifecycle creation, recover its durable
+        // ID instead of stranding an orphaned build or marking it permanently
+        // BLOCKED. The sourceProposalId lookup is idempotent across restarts.
+        let recoverable = startedLifecycle?.record?.id ? startedLifecycle : null;
+        if (!recoverable && typeof this.lifecycleRuntime?.store?.findBySourceProposalId === "function") {
+          try {
+            const record = await this.lifecycleRuntime.store.findBySourceProposalId(String(proposal.id));
+            if (record?.id) recoverable = { record, reused: true };
+          } catch (recoveryError) {
+            this.logger.error?.("[SELF_IMPROVEMENT_BUILD] Lifecycle recovery lookup failed:", String(recoveryError?.message || recoveryError).slice(0, 500));
+          }
+        }
+
+        if (recoverable?.record?.id) {
+          await this.pool.query(
+            `UPDATE self_improvement_proposals
+             SET build_status='RUNNING', build_lifecycle_id=$2,
+                 build_requested_at=COALESCE(build_requested_at,CURRENT_TIMESTAMP),
+                 build_error=$3, updated_at=CURRENT_TIMESTAMP
+             WHERE id=$1 AND build_status IN ('NOT_REQUESTED','RUNNING')`,
+            [proposal.id, recoverable.record.id, String(error?.message || error).slice(0, 1000)]
+          ).catch(recoveryError => {
+            this.logger.error?.("[SELF_IMPROVEMENT_BUILD] Lifecycle link recovery failed:", String(recoveryError?.message || recoveryError).slice(0, 500));
+          });
+
+          // A terminal durable record can be reconciled immediately. An
+          // in-progress record is left RUNNING for reconcileActive() on the
+          // next tick, which is also the recovery path after process restart.
+          if (recoverable.record.status && recoverable.record.status !== "running") {
+            await this.persistOutcome(proposal.id, recoverable.record).catch(() => {});
+          }
+        } else {
+          await this.pool.query(
+            `UPDATE self_improvement_proposals
+             SET build_status='BLOCKED', build_error=$2, updated_at=CURRENT_TIMESTAMP
+             WHERE id=$1 AND build_status='NOT_REQUESTED'`,
+            [proposal.id, String(error?.message || error).slice(0, 1000)]
+          ).catch(() => {});
+        }
       }
       this.lastRunAt = new Date().toISOString();
       this.lastError = String(error?.message || error).slice(0, 500);
@@ -267,6 +351,7 @@ class SelfImprovementBuildWorker {
       throw error;
     } finally {
       this.active = false;
+      if (client && lifecycleLockKey) await client.query("SELECT pg_advisory_unlock(1414677318, hashtext($1))", [lifecycleLockKey]).catch(() => {});
       client?.release();
     }
   }
@@ -300,6 +385,7 @@ class SelfImprovementBuildWorker {
       providerConfigured: this.providerConfigured,
       localProviderConfigured: this.localProviderConfigured,
       sandboxConfigured: this.sandboxConfigured,
+      allowBillableSandboxUsage: this.allowBillableSandboxUsage,
       pollIntervalMs: this.pollIntervalMs,
       maxProposalsPerDay: this.maxProposalsPerDay,
       active: this.active,

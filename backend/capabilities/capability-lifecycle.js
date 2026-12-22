@@ -72,57 +72,85 @@ async function runCapabilityLifecycle({
   store,
   maxRepairs = MAX_REPAIRS,
   clock = () => new Date().toISOString(),
-  onCreated = null
+  onCreated = null,
+  resumeRecord = null
 } = {}) {
   const normalized = validateRequest(request);
   if (!store || typeof store.create !== "function" || typeof store.update !== "function") {
     throw new Error("A durable lifecycle store implementing create() and update() is required.");
   }
   const repairLimit = Math.max(0, Math.min(MAX_REPAIRS, Math.trunc(Number(maxRepairs) || 0)));
-  const id = require("node:crypto").randomUUID();
-  const record = {
-    id,
-    capability: normalized.capability,
-    goal: normalized.goal,
-    reason: normalized.reason,
-    ownerUserId: normalized.ownerUserId,
-    sourceProposalId: normalized.sourceProposalId || null,
-    status: "running",
-    stage: "research",
-    createdAt: clock(),
-    updatedAt: clock(),
-    repairAttempts: 0,
-    stages: [],
-    evidence: [],
-    artifacts: [],
-    blockers: [],
+  const resuming = Boolean(resumeRecord);
+  if (resuming && (resumeRecord.status !== "running" || resumeRecord.capability !== normalized.capability || resumeRecord.goal !== normalized.goal || String(resumeRecord.sourceProposalId || "") !== String(normalized.sourceProposalId || ""))) {
+    throw Object.assign(new Error("Lifecycle checkpoint does not match this resumable request."), { code: "LIFECYCLE_RESUME_MISMATCH" });
+  }
+  const id = resuming ? resumeRecord.id : require("node:crypto").randomUUID();
+  const record = resuming ? structuredClone(resumeRecord) : {
+    id, capability: normalized.capability, goal: normalized.goal, reason: normalized.reason,
+    ownerUserId: normalized.ownerUserId, sourceProposalId: normalized.sourceProposalId || null,
+    constraints: normalized.constraints,
+    status: "running", stage: "research", createdAt: clock(), updatedAt: clock(),
+    repairAttempts: 0, stages: [], evidence: [], artifacts: [], blockers: [],
     deployment: { attempted: false, verified: false }
   };
+  record.status = "running";
+  record.blockers = Array.isArray(record.blockers) ? record.blockers : [];
+  record.stages = Array.isArray(record.stages) ? record.stages : [];
+  record.evidence = Array.isArray(record.evidence) ? record.evidence : [];
+  record.artifacts = Array.isArray(record.artifacts) ? record.artifacts : [];
+  record.deployment = record.deployment || { attempted: false, verified: false };
+  let resumeIndex = 0;
 
   const persist = async patch => {
     Object.assign(record, patch, { updatedAt: clock() });
     await store.update(id, structuredClone(record));
   };
   const stage = async (name, handler, input) => {
-    await persist({ stage: name });
+    const prior = record.stages[resumeIndex];
+    if (resuming && prior && prior.name !== name) {
+      throw Object.assign(new Error("Lifecycle checkpoint stage order does not match the expected pipeline; refusing to skip or replay a stage."), {
+        code: "LIFECYCLE_CHECKPOINT_ORDER_MISMATCH"
+      });
+    }
+    if (resuming && prior?.name === name && prior.status === "completed") {
+      if (!Object.prototype.hasOwnProperty.call(prior, "result")) {
+        throw Object.assign(new Error("Completed lifecycle stage has no persisted result; refusing to repeat a potentially billable or side-effecting operation. Human review is required."), {
+          code: "LIFECYCLE_CHECKPOINT_RESULT_MISSING"
+        });
+      }
+      resumeIndex += 1;
+      record.stage = name;
+      return prior.result;
+    }
+    if (resuming && prior?.name === name) {
+      throw Object.assign(new Error("Interrupted stage outcome is unknown; refusing to repeat a potentially billable or side-effecting operation. Human review is required."), {
+        code: "LIFECYCLE_STAGE_OUTCOME_UNKNOWN"
+      });
+    }
     const startedAt = clock();
-    const entry = { name, status: "running", startedAt, finishedAt: null };
-    record.stages.push(entry);
+    let entry;
+    if (prior?.name === name) {
+      entry = prior; entry.status = "running"; entry.startedAt = startedAt; entry.finishedAt = null;
+      delete entry.error; delete entry.errorCode; delete entry.result;
+    } else {
+      record.stages.splice(resumeIndex);
+      entry = { name, status: "running", startedAt, finishedAt: null };
+      record.stages.push(entry);
+    }
+    resumeIndex += 1;
+    await persist({ stage: name });
     await store.update(id, structuredClone(record));
     try {
       const result = await handler({ ...input, lifecycleId: id, capability: normalized.capability, goal: normalized.goal });
       entry.status = result?.passed === false ? "failed" : "completed";
-      entry.finishedAt = clock();
-      entry.result = result ?? null;
+      entry.finishedAt = clock(); entry.result = result ?? null;
       if (Array.isArray(result?.evidence)) record.evidence.push(...result.evidence.slice(0, 20));
       if (Array.isArray(result?.artifacts)) record.artifacts.push(...result.artifacts.slice(0, 20));
       await store.update(id, structuredClone(record));
       return result;
     } catch (error) {
-      entry.status = "failed";
-      entry.finishedAt = clock();
-      entry.error = clean(error?.message || error, 1000);
-      entry.errorCode = clean(error?.code, 100);
+      entry.status = "failed"; entry.finishedAt = clock();
+      entry.error = clean(error?.message || error, 1000); entry.errorCode = clean(error?.code, 100);
       await store.update(id, structuredClone(record));
       throw error;
     }
@@ -134,7 +162,8 @@ async function runCapabilityLifecycle({
     return structuredClone(record);
   };
 
-  await store.create(structuredClone(record));
+  if (resuming) await store.update(id, structuredClone(record));
+  else await store.create(structuredClone(record));
   if (typeof onCreated === "function") await onCreated(structuredClone(record));
   try {
     const research = await stage("research", requireAdapter(adapters, "research"), { request: normalized });

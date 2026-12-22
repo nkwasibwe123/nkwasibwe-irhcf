@@ -32649,6 +32649,8 @@ const autonomousBuildEnabled =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ENABLED || "").toLowerCase() === "true";
 const autonomousBuildUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE || "").toLowerCase() === "true";
+const autonomousSandboxUsageApproved =
+  String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE || "").toLowerCase() === "true";
 let localModelGenerator = null;
 try {
   localModelGenerator = createLocalModelGenerator();
@@ -32681,6 +32683,7 @@ const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
   lifecycleRuntime: selfImprovementLifecycleRuntime,
   enabled: autonomousBuildEnabled,
   allowBillableProviderUsage: autonomousBuildUsageApproved,
+  allowBillableSandboxUsage: autonomousSandboxUsageApproved,
   providerConfigured: Boolean(localModelConfigured || OPENAI_API_KEY),
   localProviderConfigured: localModelConfigured,
   sandboxConfigured: autonomousSandboxConfigured,
