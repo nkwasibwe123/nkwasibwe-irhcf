@@ -357,7 +357,7 @@ test("stale in-progress lifecycle is resumed from its durable checkpoint instead
   };
   const record = { id: "life-stale", status: "running", capability: "improvement_test", goal: "Resume test", sourceProposalId: "proposal-stale", constraints: [], blockers: [] };
   const worker = new SelfImprovementBuildWorker({
-    pool, lifecycleRuntime: { store: { async get() { return record; } }, async start(request) { resumed = request; return { record, completion: Promise.resolve({ status: "blocked", artifacts: [] }) }; } },
+    pool, lifecycleRuntime: { store: { async get() { return record; } }, resume(checkpoint) { resumed = checkpoint; return { record, completion: Promise.resolve({ status: "blocked", artifacts: [] }) }; }, async start() { throw new Error("must resume the existing lifecycle, not create a new one"); } },
     enabled: true, providerConfigured: true, localProviderConfigured: true, sandboxConfigured: true,
     sandboxHealthCheck: async () => ({ ready: true }), logger: { error() {} }
   });
