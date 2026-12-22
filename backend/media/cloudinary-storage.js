@@ -38,7 +38,8 @@ function createDirectUploadSignature(options = {}) {
   const publicId = String(options.publicId || "");
   const folder = String(options.folder || "");
   const deliveryType = String(options.deliveryType || "authenticated");
-  if (!/^[a-f0-9-]{36}$/i.test(publicId) || !/^nkwasibwe-irhcf\/[a-z0-9-]{1,48}$/.test(folder) || !["authenticated", "private"].includes(deliveryType)) {
+  const resourceType = String(options.resourceType || "");
+  if (!/^[a-f0-9-]{36}$/i.test(publicId) || !/^nkwasibwe-irhcf\/[a-z0-9-]{1,48}$/.test(folder) || !["authenticated", "private"].includes(deliveryType) || !ALLOWED_RESOURCE_TYPES.has(resourceType)) {
     throw Object.assign(new Error("Invalid direct-upload signing parameters."), { code: "MEDIA_UPLOAD_OPTIONS_INVALID" });
   }
   const timestamp = Math.floor(Date.now() / 1000);
@@ -52,7 +53,7 @@ function createDirectUploadSignature(options = {}) {
     deliveryType,
     apiKey: config.api_key,
     cloudName: config.cloud_name,
-    uploadUrl: `https://api.cloudinary.com/v1_1/${config.cloud_name}/${options.resourceType}/upload`,
+    uploadUrl: `https://api.cloudinary.com/v1_1/${config.cloud_name}/${resourceType}/upload`,
     signedParams: params
   };
 }
