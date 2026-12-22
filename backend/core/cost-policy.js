@@ -20,6 +20,8 @@ function isPrivateOrLoopbackHost(hostname) {
 function isProviderAllowedByBudget(provider, env = process.env) {
   if (!isZeroCostMode(env)) return true;
   const name = String(typeof provider === "string" ? provider : provider?.name || "").trim().toLowerCase();
+  // Internal application-owned code does not invoke an external provider.
+  if (name === "internal") return true;
   if (name === "local") {
     const raw = String(env.IRHCF_LOCAL_LLM_BASE_URL || "").trim();
     const model = String(env.IRHCF_LOCAL_LLM_MODEL || "").trim();
