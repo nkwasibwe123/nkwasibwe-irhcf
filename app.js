@@ -8728,6 +8728,7 @@ if(workspaceChatForm)workspaceChatForm.addEventListener("submit",async event=>{
 });
 if(workspaceChatClear)workspaceChatClear.addEventListener("click",()=>{if(!activeDashboardCategory)return;localStorage.removeItem(workspaceChatStorageKey(activeDashboardCategory));localStorage.removeItem("irhcf_workspace_session_"+activeDashboardCategory);renderWorkspaceChat();});
 
+let handOfGodVenturesCache=[];
 function renderHandOfGodVentures(ventures){
  if(!handOfGodVentureList)return;
  handOfGodVentureList.replaceChildren();
@@ -8750,6 +8751,7 @@ async function loadHandOfGodVentures(){
    apiRequest("/api/hand-of-god/youtube/videos?limit=50")
   ]);
   const ventures=Array.isArray(results[0].ventures)?results[0].ventures:[];
+  handOfGodVenturesCache=ventures;
   const videos=Array.isArray(results[1].videos)?results[1].videos:[];
   renderHandOfGodVentures(ventures);
   const ventureSelect=document.getElementById("handOfGodUploadVenture");
@@ -8758,6 +8760,13 @@ async function loadHandOfGodVentures(){
    const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent=ventures.length?"Choose a creator venture":"Create a creator venture first";ventureSelect.appendChild(placeholder);
    ventures.forEach(venture=>{const option=document.createElement("option");option.value=String(venture.id);option.textContent=String(venture.venture_name||"Creator venture")+" · #"+venture.id;ventureSelect.appendChild(option);});
    if(ventures.some(venture=>String(venture.id)===previous))ventureSelect.value=previous;
+  }
+  const productionSelect=document.getElementById("handOfGodProductionVenture");
+  if(productionSelect){
+   const previous=productionSelect.value;productionSelect.replaceChildren();
+   const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent=ventures.length?"Choose a creator venture":"Create a creator venture first";productionSelect.appendChild(placeholder);
+   ventures.forEach(venture=>{const option=document.createElement("option");option.value=String(venture.id);option.textContent=String(venture.venture_name||"Creator venture")+" · #"+venture.id;productionSelect.appendChild(option);});
+   if(ventures.some(venture=>String(venture.id)===previous))productionSelect.value=previous;
   }
   const videoSelect=document.getElementById("handOfGodSourceVideo");
   if(videoSelect){
@@ -8796,6 +8805,67 @@ if(handOfGodVentureForm)handOfGodVentureForm.addEventListener("submit",async eve
  finally{if(submit){submit.disabled=false;submit.textContent="Create venture plan";}}
 });
 
+const handOfGodProductionForm=document.getElementById("handOfGodProductionForm");
+if(handOfGodProductionForm)handOfGodProductionForm.addEventListener("submit",async event=>{
+ event.preventDefault();
+ if(!authToken){showAuthenticationDialog();return;}
+ const value=id=>document.getElementById(id)?.value?.trim()||"";
+ const ventureId=Number(value("handOfGodProductionVenture"));
+ const topic=value("handOfGodProductionTopic");
+ const venture=handOfGodVenturesCache.find(item=>Number(item.id)===ventureId);
+ const status=document.getElementById("handOfGodProductionStatus");
+ const submit=document.getElementById("handOfGodProductionButton");
+ if(!venture||!Number.isSafeInteger(ventureId)||!topic)return;
+ const language=value("handOfGodProductionLanguage")||venture.plan?.language||"English";
+ const format=value("handOfGodProductionFormat")||"short";
+ const length=format==="short"?"up to 60 seconds":format==="medium"?"3–5 minutes":"8–12 minutes";
+ const executableTask=[
+  "NKWASIBWE IRHCF — HAND OF GOD CREATOR VIDEO PRODUCTION TASK",
+  "Execute the actual production workflow now. Do not return only a plan or generic advice.",
+  "Creator venture: "+String(venture.venture_name||"Creator venture"),
+  "Niche: "+String(venture.plan?.niche||""),
+  "Target audience: "+String(venture.plan?.audience||""),
+  "Video idea: "+topic,
+  "Language: "+language,
+  "Requested format: "+length,
+  "Work in stages using real available agents and connected capabilities: (1) research audience interest and current topic facts using dated reliable sources; (2) define an original angle and cite sources; (3) write an engaging original script; (4) create narration, visuals and licensed/original audio; (5) assemble/edit video, subtitles and thumbnail; (6) fact-check, rights-check, quality-check and accessibility-check; (7) save the completed media artifact and expose its real completed video job ID for the Hand of God publishing workspace.",
+  "Use only tools and providers actually available in this deployment. If a required provider or capability is unavailable, complete safe partial work, record the blocker and do not fabricate a finished video, job ID, research source or test result.",
+  "Do not copy another creator's video, script, voice, thumbnail or copyrighted assets. Do not create fake engagement or promise views/revenue.",
+  "IMPORTANT: This task authorizes research and production only. It does NOT authorize uploading to YouTube, changing channel settings, making payments or publishing publicly. The user must approve each upload separately in the Hand of God publishing panel."
+ ].join("\n\n");
+ if(submit){submit.disabled=true;submit.textContent="Queueing production…";}
+ if(status)status.textContent="Sending production brief to the persistent task engine…";
+ try{
+  const queued=await apiRequest(API_ENDPOINTS.tasks,{
+   method:"POST",
+   body:JSON.stringify({
+    task:executableTask,
+    sessionId:ensureSessionId(),
+    metadata:{
+     source:"hand_of_god_creator_production",
+     workspace:"handOfGod",
+     category:"handOfGod",
+     workflow:"creator_video_production",
+     creatorVentureId:ventureId,
+     creatorPlatform:"youtube",
+     requestedFormat:format,
+     language,
+     deliverableRequired:true,
+     publicPublishingApproved:false
+    }
+   }),
+   timeoutMs:30000
+  });
+  if(!queued?.success||!queued.task)throw new Error(queued?.error||"Production task could not be queued.");
+  if(status)status.textContent="Production task #"+queued.task.id+" queued. Follow its live progress in Recent Activities; YouTube publishing still requires separate approval.";
+  handOfGodProductionForm.reset();
+  void refreshWorkspaceActivities();
+ }catch(error){
+  if(status)status.textContent="Production task ntiyatangijwe: "+String(error.message||error);
+ }finally{
+  if(submit){submit.disabled=false;submit.textContent="Research and produce video";}
+ }
+});
 const handOfGodUploadForm=document.getElementById("handOfGodUploadForm");
 if(handOfGodUploadForm)handOfGodUploadForm.addEventListener("submit",async event=>{
  event.preventDefault();
