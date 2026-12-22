@@ -639,7 +639,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     const documentIssuedOn=req.body?.issuedOn?String(req.body.issuedOn):null;
     const documentExpiresOn=req.body?.expiresOn?String(req.body.expiresOn):null;
     const documentNotes=String(req.body?.notes||"").trim().slice(0,2000);
-    const validDate=value=>!value||/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+"T00:00:00Z"));
+    const validDate=value=>!value||/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+"T00:00:00Z"));
     if (!fileName || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > mediaUploadMaxBytes || !allowedUploadPurposes.has(purpose) || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mimeType) || forbiddenMimeTypes.has(mimeType) ||
       (purpose==="document"&&(!profileDocumentTypes.has(documentCategory)||!documentTitle)) || !validDate(documentIssuedOn) || !validDate(documentExpiresOn)) {
       return fail(res,400,"Invalid file metadata, document details, purpose, or file size limit.");
