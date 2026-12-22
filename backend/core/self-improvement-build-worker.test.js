@@ -240,3 +240,82 @@ test("zero daily proposal budget disables autonomous candidate building", async 
   assert.equal((await worker.tick()).skipped, true);
   assert.equal(healthChecks, 0);
 });
+
+
+test("durable lifecycle is relinked when proposal transaction fails after lifecycle creation", async () => {
+  const proposal = {
+    id: "proposal-recovery", user_id: 9, target: "recovery",
+    reason: "Recover a crash window", changes: [], evidence: []
+  };
+  const calls = [];
+  const client = {
+    async query(sql) {
+      calls.push({ scope: "transaction", sql });
+      if (sql.includes("SELECT id,user_id,target")) return { rows: [proposal] };
+      if (sql.includes("UPDATE self_improvement_proposals")) throw new Error("connection lost during queue update");
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const recoveredRecord = { id: "life-recovered", status: "running" };
+  const pool = {
+    async connect() { return client; },
+    async query(sql, params = []) {
+      calls.push({ scope: "pool", sql, params });
+      return { rows: [] };
+    }
+  };
+  const worker = new SelfImprovementBuildWorker({
+    pool,
+    lifecycleRuntime: {
+      store: { async get() { return recoveredRecord; }, async findBySourceProposalId(id) {
+        assert.equal(id, proposal.id);
+        return recoveredRecord;
+      } },
+      async start() { return { record: recoveredRecord, completion: new Promise(() => {}) }; }
+    },
+    enabled: true, providerConfigured: true, localProviderConfigured: true,
+    sandboxConfigured: true, sandboxHealthCheck: async () => ({ ready: true }),
+    logger: { error() {} }
+  });
+
+  await assert.rejects(worker.tick(), /connection lost during queue update/);
+  const relink = calls.find(call => call.scope === "pool" && call.sql.includes("SET build_status='RUNNING'"));
+  assert.ok(relink, "recovery must relink the durable lifecycle");
+  assert.deepEqual(relink.params.slice(0, 2), [proposal.id, recoveredRecord.id]);
+  assert.equal(calls.some(call => call.scope === "pool" && call.sql.includes("SET build_status='BLOCKED'")), false);
+});
+
+test("lifecycle created before an error is recovered from the durable proposal index", async () => {
+  const calls = [];
+  const client = {
+    async query(sql) {
+      if (sql.includes("SELECT id,user_id,target")) return { rows: [{
+        id: "proposal-created-before-error", user_id: 4, target: "retry",
+        reason: "test", changes: [], evidence: []
+      }] };
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const record = { id: "life-indexed", status: "running" };
+  const pool = {
+    async connect() { return client; },
+    async query(sql, params = []) { calls.push({ sql, params }); return { rows: [] }; }
+  };
+  const worker = new SelfImprovementBuildWorker({
+    pool,
+    lifecycleRuntime: {
+      store: { async get() { return record; }, async findBySourceProposalId() { return record; } },
+      async start() { throw new Error("start response interrupted"); }
+    },
+    enabled: true, providerConfigured: true, localProviderConfigured: true,
+    sandboxConfigured: true, sandboxHealthCheck: async () => ({ ready: true }),
+    logger: { error() {} }
+  });
+  await assert.rejects(worker.tick(), /start response interrupted/);
+  const relink = calls.find(call => call.sql.includes("SET build_status='RUNNING'"));
+  assert.ok(relink);
+  assert.equal(relink.params[1], record.id);
+  assert.equal(calls.some(call => call.sql.includes("SET build_status='BLOCKED'")), false);
+});
