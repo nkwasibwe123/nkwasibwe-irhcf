@@ -2338,6 +2338,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     }
     if (selected === "messages") { loadConversations(); if (activeConversation) loadMessages(); }
     if (selected === "notifications") loadNotifications();
+    if (selected === "discover") { loadShortVideos(); loadVideoPlaylists(); }
     if (selected === "friends") { loadFriendRequests(); loadSentFriendRequests(); loadFriends(); }
     if (selected === "feed") { load(); loadStories(); loadChannels(); loadShortVideos(); }
     if (selected === "profile") { loadProfile(); loadProfileDocuments(); }
@@ -2350,8 +2351,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       activateDashboard(button.dataset.dashboardTarget);
     }
   });
-  window.addEventListener("hashchange", () => activateDashboard(window.location.hash.replace("#dashboard-",""),false));
-  const requestedDashboard = window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice("#dashboard-".length) : "overview";
+  window.addEventListener("hashchange", () => { if(window.location.hash.startsWith("#watch/")) activateDashboard("discover",false); else activateDashboard(window.location.hash.startsWith("#dashboard-")?window.location.hash.slice("#dashboard-".length):"overview",false); });
+  const requestedDashboard = window.location.hash.startsWith("#watch/") ? "discover" : (window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice("#dashboard-".length) : "overview");
   activateDashboard(requestedDashboard,false);
   loadShortVideos();
   loadShortVideoHistory();
