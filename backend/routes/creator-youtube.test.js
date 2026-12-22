@@ -11,6 +11,7 @@ async function withServer({
   mediaOwned = true,
   accountScopes = [YOUTUBE_UPLOAD_SCOPE],
   existingUpload = null,
+  completedVideos = [],
   fetchImpl,
   uploadImpl
 } = {}, run) {
@@ -20,6 +21,9 @@ async function withServer({
       state.queries.push({ sql, params });
       if (sql.includes("SELECT id,platform FROM hand_of_god_ventures")) {
         return { rows: ventureOwned ? [{ id: 5, platform: "youtube" }] : [] };
+      }
+      if (sql.includes("SELECT provider_id,prompt,status,created_at,updated_at")) {
+        return { rows: completedVideos.filter(video => video.user_id === params[0]).slice(0, params[1]) };
       }
       if (sql.includes("SELECT provider_id,status FROM media_jobs")) {
         return { rows: mediaOwned ? [{ provider_id: "video_abc123", status: "completed" }] : [] };
@@ -170,5 +174,21 @@ test("YouTube upload blocks duplicate submissions for the same generated video",
     assert.equal(payload.code, "CREATOR_SOURCE_VIDEO_ALREADY_SUBMITTED");
     assert.equal(payload.upload.youtube_video_id, "yt_existing");
     assert.equal(uploadCalled, false);
+  });
+});
+
+test("completed video picker returns only videos belonging to the authenticated user", async () => {
+  await withServer({
+    completedVideos: [
+      { user_id: 42, provider_id: "video_mine123", prompt: "My video", status: "completed" },
+      { user_id: 99, provider_id: "video_other123", prompt: "Other video", status: "completed" }
+    ]
+  }, async ({ baseUrl, state }) => {
+    const response = await fetch(baseUrl + "/youtube/videos?limit=10");
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.deepEqual(payload.videos.map(video => video.provider_id), ["video_mine123"]);
+    const query = state.queries.find(item => item.sql.includes("SELECT provider_id,prompt,status,created_at,updated_at"));
+    assert.equal(query.params[0], 42);
   });
 });
