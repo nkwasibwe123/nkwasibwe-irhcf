@@ -511,11 +511,23 @@ function ensureSocialSchema(pool) {
       delivery_type TEXT NOT NULL DEFAULT 'authenticated' CHECK (delivery_type IN ('authenticated','private')),
       cloudinary_public_id TEXT NOT NULL UNIQUE,
       cloudinary_format TEXT,
+      document_category TEXT,
+      document_title TEXT,
+      document_issuer TEXT NOT NULL DEFAULT '',
+      document_issued_on DATE,
+      document_expires_on DATE,
+      document_notes TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed')),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       expires_at TIMESTAMPTZ NOT NULL,
       confirmed_at TIMESTAMPTZ
     );
+    ALTER TABLE social_media_uploads ADD COLUMN IF NOT EXISTS document_category TEXT;
+    ALTER TABLE social_media_uploads ADD COLUMN IF NOT EXISTS document_title TEXT;
+    ALTER TABLE social_media_uploads ADD COLUMN IF NOT EXISTS document_issuer TEXT NOT NULL DEFAULT '';
+    ALTER TABLE social_media_uploads ADD COLUMN IF NOT EXISTS document_issued_on DATE;
+    ALTER TABLE social_media_uploads ADD COLUMN IF NOT EXISTS document_expires_on DATE;
+    ALTER TABLE social_media_uploads ADD COLUMN IF NOT EXISTS document_notes TEXT NOT NULL DEFAULT '';
     CREATE INDEX IF NOT EXISTS idx_social_media_uploads_owner_status ON social_media_uploads(owner_id,status,created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_social_media_uploads_expiry ON social_media_uploads(expires_at) WHERE status='pending';
 
@@ -592,6 +604,7 @@ function ensureSocialSchema(pool) {
     ALTER TABLE social_profile_documents ADD COLUMN IF NOT EXISTS cloudinary_format TEXT;
     ALTER TABLE social_profile_documents ADD COLUMN IF NOT EXISTS cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated';
     CREATE INDEX IF NOT EXISTS idx_social_profile_documents_owner_created ON social_profile_documents(owner_id,created_at DESC);
+    ALTER TABLE social_media_uploads ADD COLUMN IF NOT EXISTS profile_document_id BIGINT REFERENCES social_profile_documents(id) ON DELETE SET NULL;
     ALTER TABLE social_profiles ADD COLUMN IF NOT EXISTS interests JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE social_profiles ADD COLUMN IF NOT EXISTS dislikes JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE social_profiles ADD COLUMN IF NOT EXISTS wishes JSONB NOT NULL DEFAULT '[]'::jsonb;
@@ -620,8 +633,16 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     const mimeType = String(req.body?.mimeType || "application/octet-stream").toLowerCase().slice(0,120);
     const sizeBytes = Number(req.body?.sizeBytes);
     const purpose = String(req.body?.purpose || "other");
-    if (!fileName || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > mediaUploadMaxBytes || !allowedUploadPurposes.has(purpose) || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mimeType) || forbiddenMimeTypes.has(mimeType)) {
-      return fail(res,400,"Invalid file metadata, purpose, or file size limit.");
+    const documentCategory=String(req.body?.category||"").trim();
+    const documentTitle=String(req.body?.title||"").trim().slice(0,160);
+    const documentIssuer=String(req.body?.issuer||"").trim().slice(0,160);
+    const documentIssuedOn=req.body?.issuedOn?String(req.body.issuedOn):null;
+    const documentExpiresOn=req.body?.expiresOn?String(req.body.expiresOn):null;
+    const documentNotes=String(req.body?.notes||"").trim().slice(0,2000);
+    const validDate=value=>!value||/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+"T00:00:00Z"));
+    if (!fileName || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > mediaUploadMaxBytes || !allowedUploadPurposes.has(purpose) || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mimeType) || forbiddenMimeTypes.has(mimeType) ||
+      (purpose==="document"&&(!profileDocumentTypes.has(documentCategory)||!documentTitle)) || !validDate(documentIssuedOn) || !validDate(documentExpiresOn)) {
+      return fail(res,400,"Invalid file metadata, document details, purpose, or file size limit.");
     }
     if (!getCloudinaryConfigStatus().configured) return fail(res,503,"Cloudinary storage is not configured.");
     const resourceType = mimeType.startsWith("image/") ? "image" : (mimeType.startsWith("video/") || mimeType.startsWith("audio/")) ? "video" : "raw";
@@ -632,8 +653,8 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     try {
       const signed = createDirectUploadSignature({publicId,folder,resourceType,deliveryType:"authenticated"});
       await pool.query(
-        "INSERT INTO social_media_uploads(id,owner_id,purpose,file_name,mime_type,expected_bytes,resource_type,delivery_type,cloudinary_public_id,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,'authenticated',$8,$9)",
-        [uploadId,userId(req),purpose,fileName,mimeType,sizeBytes,resourceType,publicId,expiresAt]
+        "INSERT INTO social_media_uploads(id,owner_id,purpose,file_name,mime_type,expected_bytes,resource_type,delivery_type,cloudinary_public_id,expires_at,document_category,document_title,document_issuer,document_issued_on,document_expires_on,document_notes) VALUES($1,$2,$3,$4,$5,$6,$7,'authenticated',$8,$9,$10,$11,$12,$13,$14,$15)",
+        [uploadId,userId(req),purpose,fileName,mimeType,sizeBytes,resourceType,publicId,expiresAt,purpose==="document"?documentCategory:null,purpose==="document"?documentTitle:null,documentIssuer,documentIssuedOn,documentExpiresOn,documentNotes]
       );
       return res.status(201).json({success:true,upload:{id:uploadId,signature:signed.signature,timestamp:signed.timestamp,apiKey:signed.apiKey,cloudName:signed.cloudName,uploadUrl:signed.uploadUrl,folder:signed.folder,publicId:signed.publicId,resourceType,deliveryType:signed.deliveryType,overwrite:false,expiresAt:expiresAt.toISOString(),chunkSize:6*1024*1024,chunked:sizeBytes>20*1024*1024}});
     } catch(error) {
@@ -651,6 +672,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const row=pending.rows[0];
       if(row.status==="confirmed"){
         if(row.media_asset_id)return res.json({success:true,upload:{id:row.id,fileName:row.file_name,mimeType:row.mime_type,sizeBytes:Number(row.actual_bytes),format:row.cloudinary_format,status:"confirmed"},media:{id:row.media_asset_id,fileName:row.file_name,mimeType:row.mime_type,size:Number(row.actual_bytes),url:"/api/social/media/"+row.media_asset_id+"/content"}});
+        if(row.profile_document_id)return res.json({success:true,upload:{id:row.id,fileName:row.file_name,mimeType:row.mime_type,sizeBytes:Number(row.actual_bytes),format:row.cloudinary_format,status:"confirmed"},document:{id:row.profile_document_id,title:row.document_title,fileName:row.file_name,mimeType:row.mime_type,sizeBytes:Number(row.actual_bytes)}});
         return fail(res,409,"Upload confirmation is still being finalized.");
       }
       if(new Date(row.expires_at).getTime()<Date.now())return fail(res,410,"Upload ticket expired. Request a new upload ticket.");
@@ -679,8 +701,22 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
           throw storageError;
         }
       }
+      let document=null;
+      if(saved.purpose==="document"){
+        try{
+          const docRow=await pool.query(
+            "INSERT INTO social_profile_documents(owner_id,category,title,file_name,mime_type,byte_size,content,cloudinary_public_id,cloudinary_resource_type,cloudinary_format,cloudinary_delivery_type,issuer,issued_on,expires_on,notes) VALUES($1,$2,$3,$4,$5,$6,NULL,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,category,title,file_name,mime_type,byte_size,created_at",
+            [userId(req),row.document_category,row.document_title,saved.file_name,saved.mime_type,actualBytes,saved.cloudinary_public_id,saved.resource_type,saved.cloudinary_format,saved.delivery_type,row.document_issuer,row.document_issued_on,row.document_expires_on,row.document_notes]
+          );
+          document=docRow.rows[0];
+          await pool.query("UPDATE social_media_uploads SET profile_document_id=$2 WHERE id=$1 AND owner_id=$3",[uploadId,document.id,userId(req)]);
+        }catch(storageError){
+          await pool.query("UPDATE social_media_uploads SET status='pending',actual_bytes=NULL,cloudinary_format=NULL,confirmed_at=NULL WHERE id=$1 AND owner_id=$2",[uploadId,userId(req)]).catch(()=>{});
+          throw storageError;
+        }
+      }
       const previewUrl=getSignedDeliveryUrl(saved.cloudinary_public_id,saved.cloudinary_format,{resourceType:saved.resource_type,deliveryType:saved.delivery_type,attachment:false});
-      return res.json({success:true,upload:{id:saved.id,purpose:saved.purpose,fileName:saved.file_name,mimeType:saved.mime_type,sizeBytes:Number(saved.actual_bytes),resourceType:saved.resource_type,deliveryType:saved.delivery_type,format:saved.cloudinary_format,status:"confirmed",previewUrl},...(media?{media:{id:media.id,fileName:media.file_name,mimeType:media.mime_type,size:Number(media.byte_size),createdAt:media.created_at,url:"/api/social/media/"+media.id+"/content"}}:{})});
+      return res.json({success:true,upload:{id:saved.id,purpose:saved.purpose,fileName:saved.file_name,mimeType:saved.mime_type,sizeBytes:Number(saved.actual_bytes),resourceType:saved.resource_type,deliveryType:saved.delivery_type,format:saved.cloudinary_format,status:"confirmed",previewUrl},...(media?{media:{id:media.id,fileName:media.file_name,mimeType:media.mime_type,size:Number(media.byte_size),createdAt:media.created_at,url:"/api/social/media/"+media.id+"/content"}}:{}),...(document?{document:{id:document.id,category:document.category,title:document.title,fileName:document.file_name,mimeType:document.mime_type,sizeBytes:Number(document.byte_size),createdAt:document.created_at}}:{})});
     } catch(error) {
       if(error?.http_code===404)return fail(res,422,"Cloudinary has not received this file yet.");
       return fail(res,502,"Could not verify the uploaded file with Cloudinary.");
