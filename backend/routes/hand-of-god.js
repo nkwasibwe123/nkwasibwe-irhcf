@@ -1,6 +1,7 @@
 "use strict";
 
 const express = require("express");
+const { buildCreatorVenturePlan } = require("../core/creator-business-autopilot");
 
 const MAX_TEXT = 4000;
 const STATES = new Set(["great", "good", "okay", "stressed", "sad", "anxious", "angry", "overwhelmed", "unsafe", "other"]);
@@ -44,6 +45,19 @@ function createHandOfGodRouter({ pool, authenticateToken } = {}) {
           )
         `);
         await pool.query("CREATE INDEX IF NOT EXISTS idx_hog_checkins_user_created ON hand_of_god_checkins(user_id, created_at DESC)");
+        await pool.query(`
+          CREATE TABLE IF NOT EXISTS hand_of_god_ventures (
+            id BIGSERIAL PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            platform TEXT NOT NULL,
+            venture_name TEXT NOT NULL,
+            status TEXT NOT NULL,
+            plan JSONB NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+          )
+        `);
+        await pool.query("CREATE INDEX IF NOT EXISTS idx_hog_ventures_user_created ON hand_of_god_ventures(user_id, created_at DESC)");
       })().catch(error => {
         schemaPromise = null;
         throw error;
@@ -62,6 +76,53 @@ function createHandOfGodRouter({ pool, authenticateToken } = {}) {
     }
   });
 
+  router.post("/ventures/creator", async (req, res) => {
+    try {
+      const plan = buildCreatorVenturePlan({
+        userId: req.user.id,
+        platform: req.body?.platform,
+        ventureName: req.body?.ventureName,
+        niche: req.body?.niche,
+        audience: req.body?.audience,
+        language: req.body?.language,
+        region: req.body?.region,
+        channelIntent: req.body?.channelIntent,
+        publishingCadence: req.body?.publishingCadence
+      });
+      const result = await pool.query(
+        `INSERT INTO hand_of_god_ventures (user_id,platform,venture_name,status,plan)
+         VALUES ($1,$2,$3,$4,$5::jsonb)
+         RETURNING id,platform,venture_name,status,plan,created_at,updated_at`,
+        [req.user.id, plan.platform, plan.ventureName, plan.status, JSON.stringify(plan)]
+      );
+      res.status(201).json({ success: true, venture: result.rows[0] });
+    } catch (error) {
+      const message = String(error?.message || error);
+      const invalid = /required|not enabled|must be/.test(message);
+      res.status(invalid ? 400 : 500).json({
+        success: false,
+        code: invalid ? "INVALID_CREATOR_VENTURE" : "CREATOR_VENTURE_CREATE_FAILED",
+        error: invalid ? message : "Could not create this creator venture."
+      });
+    }
+  });
+
+  router.get("/ventures", async (req, res) => {
+    const limit = Math.min(100, Math.max(1, Math.trunc(Number(req.query.limit) || 20)));
+    try {
+      const result = await pool.query(
+        `SELECT id,platform,venture_name,status,plan,created_at,updated_at
+         FROM hand_of_god_ventures WHERE user_id=$1
+         ORDER BY created_at DESC LIMIT $2`,
+        [req.user.id, limit]
+      );
+      res.json({ success: true, ventures: result.rows });
+    } catch (error) {
+      console.error("[HAND_OF_GOD] Creator ventures list failed:", String(error?.message || error).slice(0, 240));
+      res.status(500).json({ success: false, code: "CREATOR_VENTURES_LIST_FAILED", error: "Could not load creator ventures." });
+    }
+  });
+
   router.get("/overview", async (req, res) => {
     try {
       const [profile, latest] = await Promise.all([
@@ -69,7 +130,7 @@ function createHandOfGodRouter({ pool, authenticateToken } = {}) {
         pool.query("SELECT id,mood,note,needs,safety_flag,created_at FROM hand_of_god_checkins WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1", [req.user.id])
       ]);
       res.json({ success: true, profile: profile.rows[0] || null, latestCheckIn: latest.rows[0] || null,
-        capabilities: ["user-directed wellbeing check-ins", "goal and routine support", "work and study planning", "consent-based personal context", "safety guidance and escalation prompts", "user-approved device and account actions"],
+        capabilities: ["user-directed wellbeing check-ins", "goal and routine support", "work and study planning", "consent-based personal context", "safety guidance and escalation prompts", "user-approved device and account actions", "creator venture planning and multi-agent content workflows"],
         boundaries: { emotionInference: false, covertMonitoring: false, externalContactWithoutApproval: false, financialOrLegalCommitmentsWithoutApproval: false, emergencyDispatch: false }
       });
     } catch (error) {
