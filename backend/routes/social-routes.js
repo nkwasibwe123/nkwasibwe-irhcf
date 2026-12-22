@@ -2,6 +2,7 @@
 
 const express = require("express");
 const crypto = require("node:crypto");
+const { uploadBuffer } = require("../media/cloudinary-storage");
 
 function ensureSocialSchema(pool) {
   if (!pool || typeof pool.query !== "function") throw new Error("Social routes require a database pool.");
@@ -504,9 +505,16 @@ function ensureSocialSchema(pool) {
       file_name TEXT NOT NULL,
       mime_type TEXT NOT NULL,
       byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 1 AND 4194304),
-      content BYTEA NOT NULL,
+      content BYTEA,
+      cloudinary_public_id TEXT,
+      cloudinary_resource_type TEXT,
+      secure_url TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE social_media_assets ALTER COLUMN content DROP NOT NULL;
+    ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS cloudinary_public_id TEXT;
+    ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS cloudinary_resource_type TEXT;
+    ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS secure_url TEXT;
     CREATE INDEX IF NOT EXISTS idx_social_media_owner_created ON social_media_assets(owner_id,created_at DESC);
     CREATE TABLE IF NOT EXISTS social_stories (
       id BIGSERIAL PRIMARY KEY,
@@ -700,7 +708,12 @@ router.delete("/notifications/read",async(req,res,next)=>{
     if(bytes.toString("base64")!==encoded) return fail(res,400,"Media base64 encoding is not canonical.");
     if(!matchesMediaSignature(mimeType,bytes)) return fail(res,415,"File content does not match the declared media type.");
     try {
-      const result=await pool.query("INSERT INTO social_media_assets(owner_id,file_name,mime_type,byte_size,content) VALUES($1,$2,$3,$4,$5) RETURNING id,file_name,mime_type,byte_size,created_at",[userId(req),fileName,mimeType,bytes.length,bytes]);
+      const resourceType=mimeType.startsWith("image/")?"image":(mimeType.startsWith("video/")||mimeType.startsWith("audio/"))?"video":"raw";
+      const stored=await uploadBuffer(bytes,{resourceType,folder:"nkwasibwe-irhcf/social"});
+      const result=await pool.query(
+        "INSERT INTO social_media_assets(owner_id,file_name,mime_type,byte_size,content,cloudinary_public_id,cloudinary_resource_type,secure_url) VALUES($1,$2,$3,$4,NULL,$5,$6,$7) RETURNING id,file_name,mime_type,byte_size,created_at",
+        [userId(req),fileName,mimeType,bytes.length,stored.publicId,stored.resourceType,stored.secureUrl]
+      );
       const a=result.rows[0];
       return res.status(201).json({success:true,media:{id:a.id,fileName:a.file_name,mimeType:a.mime_type,size:a.byte_size,createdAt:a.created_at,url:"/api/social/media/"+a.id+"/content"}});
     } catch(error) { return next(error); }
@@ -708,7 +721,7 @@ router.delete("/notifications/read",async(req,res,next)=>{
   router.get("/media/:mediaId/content", async (req,res,next) => {
     if(!validId(req.params.mediaId)) return fail(res,400,"Invalid media ID.");
     try {
-      const result=await pool.query(`SELECT a.id,a.file_name,a.mime_type,a.content FROM social_media_assets a
+      const result=await pool.query(`SELECT a.id,a.file_name,a.mime_type,a.content,a.secure_url FROM social_media_assets a
        WHERE a.id=$1 AND (a.owner_id=$2 OR EXISTS(
         SELECT 1 FROM social_posts p
         WHERE p.media @> jsonb_build_array(jsonb_build_object('url','/api/social/media/'||a.id||'/content'))
