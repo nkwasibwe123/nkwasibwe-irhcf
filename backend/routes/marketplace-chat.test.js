@@ -46,6 +46,10 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.ok(sql.includes("UNIQUE(user_id,message_id,type)"));
   assert.match(sql,/CREATE INDEX IF NOT EXISTS idx_marketplace_chat_notifications_unread/);
   assert.match(sql,/size_bytes INTEGER NOT NULL CHECK\(size_bytes BETWEEN 1 AND 4194304\)/);
+  assert.match(sql,/ALTER TABLE marketplace_message_attachments ALTER COLUMN content DROP NOT NULL/);
+  assert.match(sql,/cloudinary_public_id TEXT/);
+  assert.match(sql,/cloudinary_resource_type TEXT/);
+  assert.match(sql,/cloudinary_format TEXT/);
   assert.match(sql,/typing_until TIMESTAMPTZ/);
   assert.match(sql,/edited_at TIMESTAMPTZ/);
   assert.match(sql,/deleted_at TIMESTAMPTZ/);
