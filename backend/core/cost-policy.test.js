@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isZeroCostMode, isProviderAllowedByBudget } = require("./cost-policy");
+const { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget } = require("./cost-policy");
 
 test("zero-cost mode is the safe default", () => {
   assert.equal(isZeroCostMode({}), true);
@@ -15,9 +15,13 @@ test("unknown and paid external providers are blocked in zero-cost mode", () => 
   assert.equal(isProviderAllowedByBudget({ name: "groq" }, {}), false);
 });
 
-test("local model is allowed only when a local endpoint and model are configured", () => {
+test("local model is allowed only on loopback or private network endpoints", () => {
   assert.equal(isProviderAllowedByBudget("local", {}), false);
   assert.equal(isProviderAllowedByBudget("local", { IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:1234/v1", IRHCF_LOCAL_LLM_MODEL: "small-model" }), true);
+  assert.equal(isProviderAllowedByBudget("local", { IRHCF_LOCAL_LLM_BASE_URL: "http://192.168.1.10:1234/v1", IRHCF_LOCAL_LLM_MODEL: "small-model" }), true);
+  assert.equal(isProviderAllowedByBudget("local", { IRHCF_LOCAL_LLM_BASE_URL: "https://api.vendor.example/v1", IRHCF_LOCAL_LLM_MODEL: "paid-model" }), false);
+  assert.equal(isPrivateOrLoopbackHost("10.0.0.4"), true);
+  assert.equal(isPrivateOrLoopbackHost("8.8.8.8"), false);
 });
 
 test("free-quota provider requires explicit quota and terms confirmation", () => {
