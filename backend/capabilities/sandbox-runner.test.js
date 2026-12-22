@@ -150,3 +150,16 @@ test("sandbox health probe distinguishes live-but-disabled runner from execution
   assert.equal(result.ready, false);
   assert.match(result.reason, /zero-spend/);
 });
+
+
+test("sandbox health probe treats HTTP 503 as not ready", async () => {
+  const result = await checkSandboxRunner({
+    env: configuredEnv,
+    fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({ detail: { ok: false, reason: "Render Sandboxes API is not ready." } }) })
+  });
+  assert.deepEqual(result, {
+    configured: true,
+    ready: false,
+    reason: "Sandbox health endpoint returned HTTP 503."
+  });
+});
