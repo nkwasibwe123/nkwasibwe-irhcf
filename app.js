@@ -8530,7 +8530,7 @@ function initializeGeneralSettings() {
         body:JSON.stringify({message:prompt,sessionId:"settings-agent-"+settingsAccountIdentity(),session_id:"settings-agent-"+settingsAccountIdentity(),responseLanguage:"auto",languagePreference:"auto"})
       });
       const answer = String(extractAIResponse(response) || response?.message || response?.response || "").trim();
-      const jsonText = answer.match(/\\{[\\s\\S]*\\}/)?.[0] || "";
+      const jsonText = answer.match(/\{[\s\S]*\}/)?.[0] || "";
       let decision = null;
       try { decision = JSON.parse(jsonText); } catch (_) {}
       const key = decision?.key;
