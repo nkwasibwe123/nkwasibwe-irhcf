@@ -141,9 +141,16 @@ function createHandOfGodRouter({ pool, authenticateToken } = {}) {
 
   router.put("/profile", async (req, res) => {
     const goals = Array.isArray(req.body?.goals) ? req.body.goals.slice(0, 30).map(x => cleanText(x, 300)).filter(Boolean) : [];
-    const preferences = req.body?.preferences && typeof req.body.preferences === "object" && !Array.isArray(req.body.preferences) ? req.body.preferences : {};
-    const consent = req.body?.consent && typeof req.body.consent === "object" && !Array.isArray(req.body.consent) ? req.body.consent : {};
-    const supportNotes = cleanText(req.body?.supportNotes, 5000);
+    const rawPreferences = req.body?.preferences && typeof req.body.preferences === "object" && !Array.isArray(req.body.preferences) ? req.body.preferences : {};
+    const preferences = {
+      language: cleanText(rawPreferences.language, 80) || "Auto",
+      communicationStyle: ["clear", "encouraging", "detailed", "brief"].includes(rawPreferences.communicationStyle) ? rawPreferences.communicationStyle : "clear",
+      routine: cleanText(rawPreferences.routine, 3000)
+    };
+    const consent = {
+      personalization: req.body?.consent?.personalization === true
+    };
+    const supportNotes = cleanText(req.body?.supportNotes, 4000);
     try {
       const result = await pool.query(`
         INSERT INTO hand_of_god_profiles (user_id,goals,preferences,consent,support_notes)
