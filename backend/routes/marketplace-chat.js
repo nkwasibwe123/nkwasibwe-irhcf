@@ -537,10 +537,13 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
           AND m.deleted_at IS NULL
         RETURNING m.id`,[messageId,id,req.user.id]);
       if(!removed.rows.length){await client.query("ROLLBACK");return res.status(404).json({success:false,code:"CHAT_MESSAGE_NOT_DELETABLE",error:"Message not found or you cannot delete it."});}
+      const storedAssets=await client.query("SELECT cloudinary_public_id,cloudinary_resource_type,cloudinary_delivery_type FROM marketplace_message_attachments WHERE message_id=$1 AND cloudinary_public_id IS NOT NULL",[messageId]);
       await client.query("DELETE FROM marketplace_message_reactions WHERE message_id=$1",[messageId]);
       await client.query("DELETE FROM marketplace_message_attachments WHERE message_id=$1",[messageId]);
       await client.query("COMMIT");
-      return res.json({success:true,deleted:true,messageId});
+      let storageCleanupPending=false;
+      for(const asset of storedAssets.rows){try{await deleteAsset(asset.cloudinary_public_id,asset.cloudinary_resource_type||"raw",asset.cloudinary_delivery_type||"authenticated");}catch{storageCleanupPending=true;}}
+      return res.json({success:true,deleted:true,messageId,storageCleanupPending});
     }catch{
       if(client){try{await client.query("ROLLBACK");}catch{}}
       return res.status(500).json({success:false,code:"CHAT_DELETE_FAILED",error:"Could not delete this message."});
