@@ -205,7 +205,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   background:var(--irhcf-user-panel-strong,color-mix(in srgb,var(--irhcf-user-background) 74%,white));
 }
 
-.share-discover-card{width:100%;font:inherit;text-align:left;color:inherit;cursor:pointer;appearance:none}.share-discover-card:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.share-discover-card .pill+.pill{margin-top:6px}.share-discover-card:hover{border-color:var(--accent);transform:translateY(-1px)}#shortVideoPanel,#watchCreatorChannelsPanel,#watchCreatorAnalyticsPanel{scroll-margin-top:90px}
+.discover-feature-page [id$="Mount"]{display:grid;gap:12px}.discover-feature-page [id$="Mount"]>.channels-panel,.discover-feature-page [id$="Mount"]>.short-video-panel{margin:12px 0}.watch-feature-shortcuts{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.share-discover-card{width:100%;font:inherit;text-align:left;color:inherit;cursor:pointer;appearance:none}.share-discover-card:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.share-discover-card .pill+.pill{margin-top:6px}.share-discover-card:hover{border-color:var(--accent);transform:translateY(-1px)}#shortVideoPanel,#watchCreatorChannelsPanel,#watchCreatorAnalyticsPanel{scroll-margin-top:90px}
 </style>
 </head>
 <body class="dashboard-focused">
@@ -223,7 +223,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 /* Navigation bootstrap is deliberately independent of the feature scripts below.
    It keeps the dashboard usable even if a social API/widget script fails to initialize. */
 (function(){
-  const valid = new Set(["overview","menu","messages","notifications","friends","feed","stories","channels","publishing","events","profile","communication","discover","watch","downloads","work"]);
+  const valid = new Set(["overview","menu","messages","notifications","friends","feed","stories","channels","publishing","events","profile","communication","discover","discover-short-videos","discover-video-channels","discover-creator-studio","watch","downloads","work"]);
   function activate(name, updateUrl){
     const selected = valid.has(name) ? name : "overview";
     document.body.classList.add("dashboard-focused");
@@ -389,6 +389,11 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 </section>
 <section class="feed-panel" data-dashboard="watch" aria-labelledby="watchSectionTitle">
 <h2 id="watchSectionTitle">Watch</h2>
+<div class="watch-feature-shortcuts">
+  <button type="button" class="feed-action" data-dashboard-target="discover-short-videos">Open short videos</button>
+  <button type="button" class="feed-action" data-dashboard-target="discover-video-channels">Open channels & live rooms</button>
+  <button type="button" class="feed-action" data-dashboard-target="discover-creator-studio">Open creator studio</button>
+</div>
 <section id="shortVideoPanel" class="short-video-panel" aria-labelledby="shortVideosTitle">
   <div class="stories-heading"><div><h3 id="shortVideosTitle">Short Videos</h3><p class="feed-subtitle">A vertical video feed from people you can see. Upload a clip or explore community videos.</p></div><span class="pill ready">Creator feed</span></div>
   <div class="watch-toolbar" role="search" aria-label="Search videos">
@@ -481,6 +486,24 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     <div id="videoPlaylistDetail" class="short-video-feed" aria-live="polite"></div>
   </div>
 </section>
+</section>
+<section class="feed-panel discover-feature-page" data-dashboard="discover-short-videos" aria-labelledby="discoverShortVideosHeading">
+  <button type="button" class="feed-action" data-dashboard-target="discover">← Back to Share & discover</button>
+  <h2 id="discoverShortVideosHeading">Short videos</h2>
+  <p class="feed-subtitle">Vertical clips, creator posts and viewer interactions.</p>
+  <div id="discoverShortVideosMount"></div>
+</section>
+<section class="feed-panel discover-feature-page" data-dashboard="discover-video-channels" aria-labelledby="discoverVideoChannelsHeading">
+  <button type="button" class="feed-action" data-dashboard-target="discover">← Back to Share & discover</button>
+  <h2 id="discoverVideoChannelsHeading">Video & channels</h2>
+  <p class="feed-subtitle">Creator channels, subscriptions and live rooms.</p>
+  <div id="discoverVideoChannelsMount"></div>
+</section>
+<section class="feed-panel discover-feature-page" data-dashboard="discover-creator-studio" aria-labelledby="discoverCreatorStudioHeading">
+  <button type="button" class="feed-action" data-dashboard-target="discover">← Back to Share & discover</button>
+  <h2 id="discoverCreatorStudioHeading">Creator studio</h2>
+  <p class="feed-subtitle">Manage creator performance, video playlists, viewing history and moderation.</p>
+  <div id="discoverCreatorStudioMount"></div>
 </section>
 <section class="feed-panel" data-dashboard="feed" aria-label="Community stories and channels">
 <h2>Stories & communities</h2>
@@ -696,9 +719,9 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 <div class="section-title" data-dashboard="discover"><h2>Share & discover</h2><span>Feed and creator tools</span></div>
 <section class="grid share-discover-launchpad" data-dashboard="discover" aria-label="Share and discover workspaces">
 <button type="button" class="card share-discover-card" data-dashboard-target="feed" aria-label="Open social feed"><span class="icon">📰</span><h3>Social feed</h3><p>Publish text, photos and polls; browse latest, following or trending posts; search, comment, react, repost and save posts.</p><span class="pill ready">Connected · Open social feed</span></button>
-<button type="button" class="card share-discover-card" data-dashboard-target="watch" data-scroll-to="watchCreatorChannelsPanel" aria-label="Open video and creator channels"><span class="icon">▶️</span><h3>Video & channels</h3><p>Create and follow creator channels, schedule live rooms, browse playlists and watch history, and review creator analytics.</p><span class="pill ready">Channels, live rooms and playlists connected</span><span class="pill build">Advanced video processing and captions pending</span></button>
-<button type="button" class="card share-discover-card" data-dashboard-target="watch" data-scroll-to="shortVideoPanel" aria-label="Open short videos"><span class="icon">🎬</span><h3>Short videos</h3><p>Upload MP4/WebM clips, explore a vertical feed, react, comment, save for later, share and report unsafe content.</p><span class="pill ready">Upload + feed + engagement connected</span><span class="pill">Upload limit: 4 MiB per clip</span></button>
-<button type="button" class="card share-discover-card" data-dashboard-target="watch" data-scroll-to="watchCreatorAnalyticsPanel" aria-label="Open creator studio and analytics"><span class="icon">📊</span><h3>Creator studio</h3><p>Manage your channels, live sessions, playlists, watch history, moderation queue and creator performance.</p><span class="pill ready">Existing creator tools · Open studio</span></button>
+<button type="button" class="card share-discover-card" data-dashboard-target="discover-video-channels" aria-label="Open video and creator channels"><span class="icon">▶️</span><h3>Video & channels</h3><p>Create and follow creator channels, schedule live rooms, browse playlists and watch history, and review creator analytics.</p><span class="pill ready">Channels, live rooms and playlists connected</span><span class="pill build">Advanced video processing and captions pending</span></button>
+<button type="button" class="card share-discover-card" data-dashboard-target="discover-short-videos" aria-label="Open short videos"><span class="icon">🎬</span><h3>Short videos</h3><p>Upload MP4/WebM clips, explore a vertical feed, react, comment, save for later, share and report unsafe content.</p><span class="pill ready">Upload + feed + engagement connected</span><span class="pill">Upload limit: 4 MiB per clip</span></button>
+<button type="button" class="card share-discover-card" data-dashboard-target="discover-creator-studio" aria-label="Open creator studio and analytics"><span class="icon">📊</span><h3>Creator studio</h3><p>Manage your channels, live sessions, playlists, watch history, moderation queue and creator performance.</p><span class="pill ready">Existing creator tools · Open studio</span></button>
 </section>
 <div class="section-title" data-dashboard="downloads"><h2>Telegram & downloads</h2><span>Messaging, browser and files</span></div>
 <section class="grid" data-dashboard="downloads">
@@ -2968,9 +2991,25 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     finally{submit.disabled=false;}
   });
   loadCommunityEvents();
+  function mountShareDiscoverPages(){
+    const shortVideos=document.getElementById("shortVideoPanel");
+    const creatorChannels=document.getElementById("watchCreatorChannelsPanel");
+    const liveTitle=document.getElementById("watchLiveTitle");
+    const liveRooms=liveTitle?.closest("section.channels-panel");
+    const analytics=document.getElementById("watchCreatorAnalyticsPanel");
+    const moderation=document.getElementById("watchModerationPanel");
+    const history=document.getElementById("shortVideoWatchHistory")?.closest(".channels-panel");
+    const playlistPanel=videoPlaylistForm?.closest(".channels-panel");
+    const move=(element,targetId)=>{const target=document.getElementById(targetId);if(element&&target)target.append(element);};
+    if(creatorChannels)move(creatorChannels,"discoverVideoChannelsMount");
+    if(liveRooms)move(liveRooms,"discoverVideoChannelsMount");
+    if(shortVideos)move(shortVideos,"discoverShortVideosMount");
+    [analytics,moderation,history,playlistPanel].forEach(element=>move(element,"discoverCreatorStudioMount"));
+  }
+  mountShareDiscoverPages();
   function activateDashboard(name, updateUrl=true) {
-    if(name!=="watch"&&activeWatchLiveSession){leaveWatchLiveSession(activeWatchLiveSession);}
-    const valid = new Set(["overview","menu","messages","notifications","friends","feed","profile","communication","discover","watch","downloads","work"]);
+    if(name!=="watch"&&name!=="discover-video-channels"&&activeWatchLiveSession){leaveWatchLiveSession(activeWatchLiveSession);}
+    const valid = new Set(["overview","menu","messages","notifications","friends","feed","profile","communication","discover","discover-short-videos","discover-video-channels","discover-creator-studio","watch","downloads","work"]);
     const selected = valid.has(name) ? name : "overview";
     document.body.classList.add("dashboard-focused");
     const backButton=document.getElementById("dashboardBackButton");
@@ -2993,14 +3032,16 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     if (selected === "notifications") loadNotifications();
     if (selected === "friends") { loadFriendRequests(); loadSentFriendRequests(); loadFriends(); }
     if (selected === "feed") { load(); loadStories(); loadChannels(); }
-    if (selected === "watch") { loadShortVideos(); loadShortVideoHistory(); loadVideoPlaylists(); loadWatchCreatorAnalytics(); loadWatchModeration(); loadWatchCreators(); loadWatchLiveSessions(); }
+    if (selected === "watch" || selected === "discover-short-videos") { loadShortVideos(); if(selected==="discover-short-videos")loadShortVideoHistory(); }
+    if (selected === "discover-video-channels") { loadWatchCreators(); loadWatchLiveSessions(); }
+    if (selected === "discover-creator-studio") { loadShortVideoHistory(); loadVideoPlaylists(); loadWatchCreatorAnalytics(); loadWatchModeration(); }
     if (selected === "profile") { loadProfile(); loadProfileDocuments(); }
     if (selected === "work") { loadPrivacySettings(); loadPrivacyBlocks(); }
     window.scrollTo({top:0,behavior:"smooth"});
   }
   document.addEventListener("click", event => {
     const button = event.target.closest("[data-dashboard-target]");
-    if (button && button.closest("#friendsDashboardNav, .friends-menu-panel, .dashboard-launchpad, .share-discover-launchpad")) {
+    if (button && button.closest("#friendsDashboardNav, .friends-menu-panel, .dashboard-launchpad, .share-discover-launchpad, .discover-feature-page, .watch-feature-shortcuts")) {
       activateDashboard(button.dataset.dashboardTarget);
       if(button.dataset.scrollTo)document.getElementById(button.dataset.scrollTo)?.scrollIntoView({behavior:"smooth",block:"start"});
     }
