@@ -948,7 +948,6 @@ test("every static Chat with Friends button is connected to a real action handle
     const label = match[2].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
     const id = (attrs.match(/\bid=["']([^"']+)["']/) || [])[1];
     const target = (attrs.match(/\bdata-dashboard-target=["']([^"']+)["']/) || [])[1];
-    const watchTarget = (attrs.match(/\bdata-watch-target=["']([^"']+)["']/) || [])[1];
     const type = (attrs.match(/\btype=["']([^"']+)["']/) || [])[1] || "button";
 
     if (target) {
@@ -956,13 +955,6 @@ test("every static Chat with Friends button is connected to a real action handle
         "Navigation must have a delegated click handler: " + label);
       assert.ok(html.includes('data-dashboard="' + target + '"'),
         "Navigation target must have a matching panel: " + label);
-      continue;
-    }
-    if (watchTarget) {
-      assert.ok(script.includes('root.addEventListener("click"'),
-        "Watch navigation must have a delegated click handler: " + label);
-      assert.ok(html.includes('data-watch-page="' + watchTarget + '"'),
-        "Watch navigation target must have a matching page: " + label);
       continue;
     }
 
@@ -1366,34 +1358,39 @@ test("Private chat attachments load through authenticated blob URLs",()=>{
     "Protected media URLs must never be assigned directly to browser media elements.");
 });
 
-
-test("Watch navigation opens the dedicated video workspace instead of hiding it inside Community feed", () => {
+test("Watch provides accessible discovery filters and persists Watch Later through saved posts", () => {
   const root = path.join(__dirname, "..", "..");
   const html = fs.readFileSync(path.join(root, "friends.html"), "utf8");
-  const watchStart = html.indexOf('<section class="feed-panel" data-dashboard="discover" aria-labelledby="watchWorkspaceTitle">');
-  const watchEnd = html.indexOf('<div class="section-title" data-dashboard="downloads">', watchStart);
-  assert.ok(watchStart >= 0 && watchEnd > watchStart, "Watch must have a dedicated Discover/Watch workspace.");
-  const watch = html.slice(watchStart, watchEnd);
-  for (const id of ["shortVideoForm", "shortVideosList", "refreshVideoHistory", "shortVideoWatchHistory", "videoPlaylistForm", "videoPlaylistsList", "videoPlaylistDetail"]) {
-    assert.ok(watch.includes('id="' + id + '"'), "Watch workspace must contain " + id + ".");
+  assert.match(html, /data-dashboard-target="watch"[\s\S]*?<span class="dash-label">Watch<\/span>/, "The main Watch button must open its dedicated workspace.");
+  assert.match(html, /data-dashboard="watch"[\s\S]*?id="shortVideosList"/, "Watch must own a dedicated video workspace, separate from Community feed.");
+  assert.match(html, /id="watchVideoSearch"/, "Watch must provide video and creator search.");
+  assert.match(html, /id="watchVideoSort"/, "Watch must provide a sorting control.");
+  for (const id of ["watchFilterAll", "watchFilterPopular", "watchFilterSaved"]) assert.match(html, new RegExp('id="' + id + '"'), "Watch action must have a stable ID: " + id);
+  assert.match(html, /id="loadMoreWatchVideos"/, "Watch must expose cursor-based feed pagination.");
+  assert.match(html, /videoParams\.set\("beforeId",watchVideoCursor\)/, "Load more must request the next page using the server cursor.");
+  assert.match(html, /loadShortVideos\(\{append:true\}\)/, "Load more must invoke the append-only pagination flow.");
+  for (const filter of ["all", "liked", "saved"]) {
+    assert.match(html, new RegExp('data-watch-filter="' + filter + '"'), "Missing Watch filter: " + filter);
   }
-  const feedStart = html.indexOf('<section class="feed-panel" data-dashboard="feed"');
-  assert.ok(feedStart >= 0 && watchStart > feedStart);
-  assert.doesNotMatch(html.slice(feedStart, watchStart), /id="shortVideoForm"/, "Video creator controls must not be buried in Community feed.");
+  assert.match(html, /\/api\/social\/saved-posts\?limit=50/, "Saved video state must be restored for the signed-in user.");
+  assert.match(html, /\/api\/social\/posts\/"\+encodeURIComponent\(post\.id\)\+"\/save/, "Watch Later must persist through the authenticated saved-post API.");
+  assert.match(html, /applyWatchFilters\(\)/, "Search and filters must update the rendered video list.");
+  assert.match(html, /\/api\/social\/posts\/"\+encodeURIComponent\(post\.id\)\+"\/comments\?limit=20/, "Watch must retrieve comments from the protected comments endpoint.");
+  assert.match(html, /\/api\/social\/posts\/"\+encodeURIComponent\(post\.id\)\+"\/comments/, "Watch must submit comments to the authenticated comments endpoint.");
+  assert.match(html, /navigator\.share/, "Watch must expose native sharing where supported.");
+  assert.match(html, /new URLSearchParams\(window\.location\.search\)\.get\("watchVideo"\)/, "Shared video links must focus the selected video on arrival.");
+  assert.match(html, /id="watchCreatorChannels"/, "Watch must render creator channels.");
+  assert.match(html, /id="watchCreatorForm"/, "Creators must be able to create channels from Watch.");
+  assert.ok(html.includes("/api/social/channels/") && html.includes("/subscribe"), "Creator follows must use the authenticated subscription API.");
+  assert.match(html, /id="watchLiveSessions"/, "Watch must list scheduled and active live rooms.");
+  assert.ok(html.includes("/api/social/live-sessions/"), "Live room controls must call the authenticated session API.");
+  assert.match(html, /id="watchLiveChatForm"/, "Live rooms must provide an interactive chat composer.");
+  assert.match(html,/navigator\.mediaDevices\.getUserMedia/, "The host must be able to request camera and microphone access.");
+  assert.match(html,/new RTCPeerConnection/, "Live rooms must establish browser WebRTC peer connections.");
+  assert.match(html,/\/signals\?afterId=/, "Live room clients must poll authenticated signaling messages.");
+  assert.match(html,/\/participants/, "The host must discover active viewers before creating offers.");
+  assert.match(html,/watchLiveRemoteVideo/, "Viewers must have a remote video playback surface.");
+  assert.match(html,/TURN relay is not configured/i, "The UI must disclose that TURN relay support is not configured.");
+  assert.match(html,/direct browser WebRTC/i, "The UI must describe the actual direct WebRTC transport.");
 });
 
-
-test("Watch tabs initialize after parsing and support deep links, history and playlist actions",()=>{
-  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
-  for(const page of ["feed","upload","history","playlists"]){
-    assert.ok(html.includes('data-watch-target="'+page+'"'));
-    assert.ok(html.includes('data-watch-page="'+page+'"'));
-  }
-  assert.ok(html.includes('url.hash="watch/"+selected'));
-  assert.ok(html.includes('addEventListener("DOMContentLoaded",init'));
-  assert.ok(html.includes('addEventListener("popstate"'));
-  assert.ok(html.includes('location.hash.slice(7)'));
-  assert.ok(html.includes('resumeAt'));
-  assert.ok(html.includes('location.hash.startsWith("#watch/") ? "discover"'));
-  assert.ok(html.includes('await loadShortVideos();'));
-});
