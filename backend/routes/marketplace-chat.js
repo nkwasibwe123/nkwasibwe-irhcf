@@ -509,7 +509,10 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       return res.status(201).json({success:true,message,attachment});
     }catch(error){
       if(client){try{await client.query("ROLLBACK");}catch{}}
-      try{await deleteAsset((await pool.query("SELECT cloudinary_public_id,resource_type,delivery_type FROM marketplace_chat_uploads WHERE id=$1 AND uploader_user_id=$2",[uploadId,req.user.id])).rows[0]?.cloudinary_public_id||"", "raw","authenticated");}catch{}
+      try{
+        const pendingAsset=(await pool.query("SELECT cloudinary_public_id,resource_type,delivery_type FROM marketplace_chat_uploads WHERE id=$1 AND uploader_user_id=$2",[uploadId,req.user.id])).rows[0];
+        if(pendingAsset)await deleteAsset(pendingAsset.cloudinary_public_id,pendingAsset.resource_type,pendingAsset.delivery_type);
+      }catch{}
       return res.status(500).json({success:false,code:"CHAT_ATTACHMENT_CONFIRM_FAILED",error:"Could not finish uploading this attachment."});
     }finally{if(client)client.release();}
   });
