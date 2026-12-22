@@ -111,16 +111,18 @@ async function runIsolatedCommand({
     });
   }
 
-  if (!isSandboxExecutionEnabled(env)) {
-    throw Object.assign(new Error("Sandbox execution is disabled by the zero-spend budget policy."), {
-      code: "SANDBOX_EXECUTION_DISABLED"
-    });
-  }
-
   const config = getRunnerConfig(env);
   if (!config.configured) {
     throw Object.assign(new Error("Isolated execution is disabled: configure IRHCF_SANDBOX_RUNNER_URL and IRHCF_SANDBOX_RUNNER_TOKEN."), {
       code: "SANDBOX_RUNNER_NOT_CONFIGURED"
+    });
+  }
+
+  // Configuration validation is local-only; check the zero-spend gate before
+  // any network request so missing configuration retains its precise error.
+  if (!isSandboxExecutionEnabled(env)) {
+    throw Object.assign(new Error("Sandbox execution is disabled by the zero-spend budget policy."), {
+      code: "SANDBOX_EXECUTION_DISABLED"
     });
   }
   if (typeof fetchImpl !== "function") {
