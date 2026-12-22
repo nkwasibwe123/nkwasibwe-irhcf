@@ -226,6 +226,36 @@
           <section id="workspaceChatPanel" class="workspace-chat-panel" hidden aria-labelledby="workspaceChatTitle">
             <div class="workspace-chat-heading"><div><p class="dashboard-eyebrow">SERVICE CONVERSATION</p><h3 id="workspaceChatTitle">Ganira na service</h3><p id="workspaceChatDescription">Baza ibibazo bijyanye n'iyi service hano.</p></div><button id="workspaceChatClear" class="task-secondary-button" type="button">New conversation</button></div>
             <section id="handOfGodVenturePanel" class="hand-of-god-venture-panel" hidden aria-labelledby="handOfGodVentureTitle">
+              <div class="hand-of-god-wellbeing-panel">
+                <div><p class="dashboard-eyebrow">PERSONAL WELLBEING</p><h3>Daily check-in</h3><p>Tell Hand of God how you feel and what kind of support you want. It does not secretly monitor or guess your emotions.</p></div>
+                <form id="handOfGodCheckinForm" class="hand-of-god-venture-form">
+                  <label>How are you feeling right now?
+                    <select id="handOfGodMood" required>
+                      <option value="">Choose how you feel</option><option value="great">Great</option><option value="good">Good</option><option value="okay">Okay / neutral</option><option value="stressed">Stressed</option><option value="sad">Sad</option><option value="anxious">Anxious</option><option value="angry">Angry</option><option value="overwhelmed">Overwhelmed</option><option value="unsafe">I feel unsafe</option><option value="other">Other</option>
+                    </select>
+                  </label>
+                  <label>What is happening or what would you like to share?
+                    <textarea id="handOfGodCheckinNote" rows="3" maxlength="4000" placeholder="Share only what you are comfortable sharing."></textarea>
+                  </label>
+                  <div class="hand-of-god-needs-wrap"><span>What support would help?</span>
+                    <div class="hand-of-god-needs-grid">
+                      <label><input type="checkbox" name="handOfGodNeeds" value="wellbeing"> Wellbeing</label>
+                      <label><input type="checkbox" name="handOfGodNeeds" value="work"> Work</label>
+                      <label><input type="checkbox" name="handOfGodNeeds" value="study"> Study</label>
+                      <label><input type="checkbox" name="handOfGodNeeds" value="relationships"> Relationships</label>
+                      <label><input type="checkbox" name="handOfGodNeeds" value="finances"> Finances</label>
+                      <label><input type="checkbox" name="handOfGodNeeds" value="safety"> Safety</label>
+                      <label><input type="checkbox" name="handOfGodNeeds" value="daily_life"> Daily life</label>
+                      <label><input type="checkbox" name="handOfGodNeeds" value="other"> Other</label>
+                    </div>
+                  </div>
+                  <label class="hand-of-god-consent"><input id="handOfGodSafetyFlag" type="checkbox"> I need help thinking through an immediate safety concern.</label>
+                  <button id="handOfGodCheckinSubmit" class="task-primary-button" type="submit">Save check-in and get support</button>
+                </form>
+                <p id="handOfGodCheckinStatus" class="workspace-chat-note" role="status">Your check-ins are private to your account.</p>
+                <p id="handOfGodLatestCheckin" class="workspace-chat-note"></p>
+              </div>
+
               <div class="hand-of-god-panel-heading">
                 <div><p class="dashboard-eyebrow">INCOME-GENERATING PROJECTS</p><h3 id="handOfGodVentureTitle">Creator Ventures</h3><p>Build an original content business with research, production, quality and growth agents.</p></div>
                 <button id="handOfGodConnectYoutube" class="task-secondary-button" type="button">Connect YouTube</button>
