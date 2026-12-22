@@ -2356,3 +2356,52 @@ test("creator analytics returns an empty summary when the creator has no videos"
     assert.deepEqual(data.videos,[]);
   });
 });
+
+
+test("Watch video moderation queue is denied to ordinary users",async()=>{
+  const previous=process.env.SOCIAL_MODERATOR_USER_IDS;
+  process.env.SOCIAL_MODERATOR_USER_IDS="99";
+  try{
+    let called=false;
+    await withServer(appFor({query:async()=>{called=true;return {rows:[]};}}),async base=>{
+      const response=await fetch(base+"/api/social/moderation/video-reports");
+      assert.equal(response.status,403);
+      assert.equal(called,false);
+    });
+  }finally{if(previous===undefined)delete process.env.SOCIAL_MODERATOR_USER_IDS;else process.env.SOCIAL_MODERATOR_USER_IDS=previous;}
+});
+
+test("Watch video moderation queue is filtered and bounded for moderators",async()=>{
+  const previous=process.env.SOCIAL_MODERATOR_USER_IDS;
+  process.env.SOCIAL_MODERATOR_USER_IDS="7";
+  try{
+    let sql="",params;
+    const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"55",post_id:"9",reason:"spam",status:"open",report_count:2}]};}};
+    await withServer(appFor(pool),async base=>{
+      const response=await fetch(base+"/api/social/moderation/video-reports?status=open&limit=500");
+      assert.equal(response.status,200);
+      const data=await response.json();
+      assert.equal(data.reports[0].report_count,2);
+      assert.match(sql,/social_video_reports/);
+      assert.match(sql,/creator_name/);
+      assert.deepEqual(params,["open",100]);
+    });
+  }finally{if(previous===undefined)delete process.env.SOCIAL_MODERATOR_USER_IDS;else process.env.SOCIAL_MODERATOR_USER_IDS=previous;}
+});
+
+test("Watch video moderation decisions require valid status and update only open reports",async()=>{
+  const previous=process.env.SOCIAL_MODERATOR_USER_IDS;
+  process.env.SOCIAL_MODERATOR_USER_IDS="7";
+  try{
+    let sql="",params;
+    const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"55",post_id:"9",status:"resolved",reviewed_by:7}]};}};
+    await withServer(appFor(pool),async base=>{
+      let response=await fetch(base+"/api/social/moderation/video-reports/55",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({status:"invalid"})});
+      assert.equal(response.status,400);
+      response=await fetch(base+"/api/social/moderation/video-reports/55",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({status:"resolved",moderatorNote:"Reviewed"})});
+      assert.equal(response.status,200);
+      assert.match(sql,/status IN \('open','reviewing'\)/);
+      assert.deepEqual(params,["55","resolved","Reviewed",7]);
+    });
+  }finally{if(previous===undefined)delete process.env.SOCIAL_MODERATOR_USER_IDS;else process.env.SOCIAL_MODERATOR_USER_IDS=previous;}
+});

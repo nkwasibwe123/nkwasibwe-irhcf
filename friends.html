@@ -314,6 +314,12 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     <p class="feed-subtitle">Private performance summary for videos you published: views, watch time and engagement.</p>
     <div id="watchCreatorAnalytics" class="feed-list" aria-live="polite"><p class="feed-empty">Sign in to view your creator analytics.</p></div>
   </section>
+  <section id="watchModerationPanel" class="channels-panel" aria-labelledby="watchModerationTitle" hidden>
+    <div class="section-title"><h3 id="watchModerationTitle">Video moderation</h3><button id="refreshWatchModeration" class="feed-action" type="button">Refresh queue</button></div>
+    <label for="watchModerationFilter">Report status</label>
+    <select id="watchModerationFilter"><option value="open">Open</option><option value="reviewing">Reviewing</option><option value="resolved">Resolved</option><option value="dismissed">Dismissed</option><option value="all">All</option></select>
+    <div id="watchModerationList" class="feed-list" aria-live="polite"></div>
+  </section>
   <div class="channels-panel" aria-labelledby="watchHistoryTitle">
     <div class="section-title"><h3 id="watchHistoryTitle">Continue watching</h3><button id="refreshVideoHistory" class="feed-action" type="button">Refresh history</button></div>
     <div id="shortVideoWatchHistory" class="feed-list"><p class="feed-empty">Your watched videos will appear here.</p></div>
@@ -1257,6 +1263,44 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       if(!(data.history||[]).length)list.append(node("p","feed-empty","No watch history yet."));
     }catch(error){list.replaceChildren(node("p","feed-empty",error.message));}
   }
+  const watchModerationPanel=document.getElementById("watchModerationPanel");
+  const watchModerationList=document.getElementById("watchModerationList");
+  async function loadWatchModeration(){
+    if(!watchModerationPanel||!watchModerationList||!token())return;
+    try{
+      const filter=document.getElementById("watchModerationFilter").value;
+      const data=await request("/api/social/moderation/video-reports?status="+encodeURIComponent(filter));
+      watchModerationPanel.hidden=false;
+      watchModerationList.replaceChildren();
+      if(!data.reports?.length){watchModerationList.append(node("p","feed-empty","No video reports in this queue."));return;}
+      data.reports.forEach(report=>{
+        const card=node("article","post");
+        card.append(node("strong","",report.video_caption||"Video without a caption"));
+        card.append(node("p","message-meta","Reason: "+report.reason.replaceAll("_"," ")+" · Status: "+report.status+" · Reports: "+Number(report.report_count||1)));
+        card.append(node("p","message-meta","Creator: "+(report.creator_name||("Member #"+report.creator_id))+" · Reporter: "+(report.reporter_name||("Member #"+report.reporter_id))));
+        if(report.details)card.append(node("p","post-body",report.details));
+        const actions=node("div","message-tools");
+        if(report.status==="open"){
+          const review=node("button","feed-action","Mark reviewing");review.type="button";
+          review.addEventListener("click",async()=>{review.disabled=true;try{await request("/api/social/moderation/video-reports/"+encodeURIComponent(report.id),{method:"PATCH",body:JSON.stringify({status:"reviewing"})});await loadWatchModeration();}catch(e){say(e.message);}finally{review.disabled=false;}});
+          actions.append(review);
+        }
+        if(["open","reviewing"].includes(report.status)){
+          const resolve=node("button","feed-action","Resolve");resolve.type="button";
+          resolve.addEventListener("click",async()=>{const note=window.prompt("Moderator note (optional, max 2000 characters)","");if(note===null)return;resolve.disabled=true;try{await request("/api/social/moderation/video-reports/"+encodeURIComponent(report.id),{method:"PATCH",body:JSON.stringify({status:"resolved",moderatorNote:note})});await loadWatchModeration();}catch(e){say(e.message);}finally{resolve.disabled=false;}});
+          const dismiss=node("button","feed-action","Dismiss");dismiss.type="button";
+          dismiss.addEventListener("click",async()=>{const note=window.prompt("Reason for dismissing (optional)","");if(note===null)return;dismiss.disabled=true;try{await request("/api/social/moderation/video-reports/"+encodeURIComponent(report.id),{method:"PATCH",body:JSON.stringify({status:"dismissed",moderatorNote:note})});await loadWatchModeration();}catch(e){say(e.message);}finally{dismiss.disabled=false;}});
+          actions.append(resolve,dismiss);
+        }
+        card.append(actions);watchModerationList.append(card);
+      });
+    }catch(error){
+      if(error.status===403||/moderator access/i.test(error.message))return;
+      watchModerationPanel.hidden=false;watchModerationList.replaceChildren(node("p","feed-empty",error.message));
+    }
+  }
+  document.getElementById("refreshWatchModeration")?.addEventListener("click",loadWatchModeration);
+  document.getElementById("watchModerationFilter")?.addEventListener("change",loadWatchModeration);
   async function loadWatchCreatorAnalytics(){
     const panel=document.getElementById("watchCreatorAnalytics");
     if(!panel||!token())return;
@@ -2804,7 +2848,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     if (selected === "notifications") loadNotifications();
     if (selected === "friends") { loadFriendRequests(); loadSentFriendRequests(); loadFriends(); }
     if (selected === "feed") { load(); loadStories(); loadChannels(); }
-    if (selected === "watch") { loadShortVideos(); loadShortVideoHistory(); loadVideoPlaylists(); loadWatchCreatorAnalytics(); loadWatchCreators(); loadWatchLiveSessions(); }
+    if (selected === "watch") { loadShortVideos(); loadShortVideoHistory(); loadVideoPlaylists(); loadWatchCreatorAnalytics(); loadWatchModeration(); loadWatchCreators(); loadWatchLiveSessions(); }
     if (selected === "profile") { loadProfile(); loadProfileDocuments(); }
     if (selected === "work") { loadPrivacySettings(); loadPrivacyBlocks(); }
     window.scrollTo({top:0,behavior:"smooth"});
