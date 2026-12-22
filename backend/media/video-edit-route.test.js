@@ -26,7 +26,7 @@ test("video edit API forwards optional subtitles to the FFmpeg renderer", () => 
   assert.match(html, /id="videoEditorSubtitles" rows="3" maxlength="20000" placeholder=/);
   assert.doesNotMatch(html, /id="videoEditorSubtitles"[^>]*disabled/);
   assert.match(app, /subtitles:\s*document\.getElementById\("videoEditorSubtitles"\)\?\.value \|\| null/);
-  assert.match(html, /app\.js\?v=2\.0\.48/);
+  assert.match(html, /app\.js\?v=2\.0\.49/);
 });
 
 test("video edit API does not accept arbitrary video MIME types or output formats", () => {
@@ -47,8 +47,8 @@ test("mobile video editor UI is connected to the authenticated endpoint", () => 
   assert.match(html, /id="videoEditorStart"/);
   assert.match(html, /id="videoEditorEnd"/);
   assert.match(html, /id="videoEditorDownload"/);
-  assert.match(html, /app\.js\?v=2\.0\.48/);
-  assert.match(html, /style\.css\?v=2\.0\.36/);
+  assert.match(html, /app\.js\?v=2\.0\.49/);
+  assert.match(html, /style\.css\?v=2\.0\.37/);
   assert.match(app, /videoEditing:\s*"\/api\/media\/video\/edit"/);
   assert.match(app, /apiRequest\(API_ENDPOINTS\.videoEditing/);
   assert.match(app, /function initializeVideoEditor\(/);
