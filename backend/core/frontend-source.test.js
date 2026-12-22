@@ -1465,3 +1465,12 @@ test("Marketplace chat upload reports live transfer progress and retries transie
   assert.match(source, /Uploading attachment:/);
   assert.match(source, /attempt>=2/);
 });
+
+test("every dashboard department agent retains general-purpose intelligence and specialist routing", () => {
+  const app = fs.readFileSync(path.join(__dirname, "..", "..", "app.js"), "utf8");
+  assert.match(app, /UNIVERSAL INTELLIGENCE REQUIREMENT/);
+  assert.match(app, /Answer every safe, reasonable user question directly and substantively/);
+  assert.match(app, /SPECIALIST REQUIREMENT/);
+  assert.match(app, /Main Auto N Control coordination path/);
+  assert.match(app, /Conversation\/task distinction: answer ordinary questions as conversation/);
+});
