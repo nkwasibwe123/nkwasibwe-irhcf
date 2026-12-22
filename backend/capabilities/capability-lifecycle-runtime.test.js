@@ -84,11 +84,8 @@ test("runtime resumes a persisted running lifecycle from its last durable stage"
   const started = await runtime.start({ capability: "new_feature", goal: "Build candidate", sourceProposalId: "proposal-77" });
   assert.equal(started.reused, true);
   assert.equal(started.record.id, existing.id);
-  const completed = await started.completion;
-  assert.equal(completed.status, "blocked");
-  assert.equal(completed.stage, "deploy");
-  assert.deepEqual(adapterCalls, ["implement", "test", "securityReview", "regression", "releaseCandidate"]);
-  assert.equal(completed.stages.filter(stage => stage.name === "research").length, 1);
-  assert.equal(completed.stages.filter(stage => stage.name === "design").length, 1);
-  assert.equal(rows.get(existing.id).status, "blocked");
+  await assert.rejects(started.completion, error => error.code === "LIFECYCLE_STAGE_OUTCOME_UNKNOWN");
+  assert.deepEqual(adapterCalls, []);
+  assert.equal(rows.get(existing.id).status, "failed");
+  assert.match(rows.get(existing.id).blockers.at(-1).reason, /refusing to repeat/);
 });
