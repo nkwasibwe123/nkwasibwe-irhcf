@@ -511,11 +511,19 @@ function ensureSocialSchema(pool) {
       delivery_type TEXT NOT NULL DEFAULT 'authenticated' CHECK (delivery_type IN ('authenticated','private')),
       cloudinary_public_id TEXT NOT NULL UNIQUE,
       cloudinary_format TEXT,
+      media_asset_id BIGINT REFERENCES social_media_assets(id) ON DELETE SET NULL,
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed')),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       expires_at TIMESTAMPTZ NOT NULL,
       confirmed_at TIMESTAMPTZ
     );
+    ALTER TABLE social_media_uploads ADD COLUMN IF NOT EXISTS media_asset_id BIGINT REFERENCES social_media_assets(id) ON DELETE SET NULL;
+    ALTER TABLE social_media_assets DROP CONSTRAINT IF EXISTS social_media_assets_byte_size_check;
+    ALTER TABLE social_media_assets ALTER COLUMN byte_size TYPE BIGINT;
+    ALTER TABLE social_media_assets ADD CONSTRAINT social_media_assets_byte_size_check CHECK (byte_size > 0);
+    ALTER TABLE social_profile_documents DROP CONSTRAINT IF EXISTS social_profile_documents_byte_size_check;
+    ALTER TABLE social_profile_documents ALTER COLUMN byte_size TYPE BIGINT;
+    ALTER TABLE social_profile_documents ADD CONSTRAINT social_profile_documents_byte_size_check CHECK (byte_size > 0);
     CREATE INDEX IF NOT EXISTS idx_social_media_uploads_owner_status ON social_media_uploads(owner_id,status,created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_social_media_uploads_expiry ON social_media_uploads(expires_at) WHERE status='pending';
 
@@ -524,7 +532,7 @@ function ensureSocialSchema(pool) {
       owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       file_name TEXT NOT NULL,
       mime_type TEXT NOT NULL,
-      byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 1 AND 4194304),
+      byte_size BIGINT NOT NULL CHECK(byte_size > 0),
       content BYTEA,
       cloudinary_public_id TEXT,
       cloudinary_resource_type TEXT,
@@ -573,7 +581,7 @@ function ensureSocialSchema(pool) {
       id BIGSERIAL PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       category TEXT NOT NULL CHECK(length(category) BETWEEN 1 AND 80),
       title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 160), file_name TEXT NOT NULL,
-      mime_type TEXT NOT NULL, byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 1 AND 4194304),
+      mime_type TEXT NOT NULL, byte_size BIGINT NOT NULL CHECK(byte_size > 0),
       content BYTEA, cloudinary_public_id TEXT, cloudinary_resource_type TEXT,
       cloudinary_format TEXT, cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated',
       issuer TEXT NOT NULL DEFAULT '', issued_on DATE, expires_on DATE,
@@ -642,7 +650,10 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const pending=await pool.query("SELECT * FROM social_media_uploads WHERE id=$1 AND owner_id=$2",[uploadId,userId(req)]);
       if(!pending.rows.length)return fail(res,404,"Upload not found.");
       const row=pending.rows[0];
-      if(row.status==="confirmed")return res.json({success:true,upload:{id:row.id,fileName:row.file_name,mimeType:row.mime_type,sizeBytes:Number(row.actual_bytes),format:row.cloudinary_format,status:"confirmed"}});
+      if(row.status==="confirmed"){
+        if(row.media_asset_id)return res.json({success:true,upload:{id:row.id,fileName:row.file_name,mimeType:row.mime_type,sizeBytes:Number(row.actual_bytes),format:row.cloudinary_format,status:"confirmed"},media:{id:row.media_asset_id,fileName:row.file_name,mimeType:row.mime_type,size:Number(row.actual_bytes),url:"/api/social/media/"+row.media_asset_id+"/content"}});
+        return fail(res,409,"Upload confirmation is still being finalized.");
+      }
       if(new Date(row.expires_at).getTime()<Date.now())return fail(res,410,"Upload ticket expired. Request a new upload ticket.");
       const asset=await getUploadedAsset(row.cloudinary_public_id,row.resource_type,row.delivery_type);
       const actualBytes=Number(asset.bytes||0);
@@ -655,8 +666,22 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       );
       if(!updated.rows.length)return fail(res,409,"Upload was already processed.");
       const saved=updated.rows[0];
+      let media=null;
+      if(!["marketplace","document"].includes(saved.purpose)){
+        try{
+          const mediaRow=await pool.query(
+            "INSERT INTO social_media_assets(owner_id,file_name,mime_type,byte_size,content,cloudinary_public_id,cloudinary_resource_type,cloudinary_format,cloudinary_delivery_type,secure_url) VALUES($1,$2,$3,$4,NULL,$5,$6,$7,$8,NULL) RETURNING id,file_name,mime_type,byte_size,created_at",
+            [userId(req),saved.file_name,saved.mime_type,actualBytes,saved.cloudinary_public_id,saved.resource_type,saved.cloudinary_format,saved.delivery_type]
+          );
+          media=mediaRow.rows[0];
+          await pool.query("UPDATE social_media_uploads SET media_asset_id=$2 WHERE id=$1 AND owner_id=$3",[uploadId,media.id,userId(req)]);
+        }catch(storageError){
+          await pool.query("UPDATE social_media_uploads SET status='pending',actual_bytes=NULL,cloudinary_format=NULL,confirmed_at=NULL WHERE id=$1 AND owner_id=$2",[uploadId,userId(req)]).catch(()=>{});
+          throw storageError;
+        }
+      }
       const previewUrl=getSignedDeliveryUrl(saved.cloudinary_public_id,saved.cloudinary_format,{resourceType:saved.resource_type,deliveryType:saved.delivery_type,attachment:false});
-      return res.json({success:true,upload:{id:saved.id,purpose:saved.purpose,fileName:saved.file_name,mimeType:saved.mime_type,sizeBytes:Number(saved.actual_bytes),resourceType:saved.resource_type,deliveryType:saved.delivery_type,format:saved.cloudinary_format,status:"confirmed",previewUrl}});
+      return res.json({success:true,upload:{id:saved.id,purpose:saved.purpose,fileName:saved.file_name,mimeType:saved.mime_type,sizeBytes:Number(saved.actual_bytes),resourceType:saved.resource_type,deliveryType:saved.delivery_type,format:saved.cloudinary_format,status:"confirmed",previewUrl},...(media?{media:{id:media.id,fileName:media.file_name,mimeType:media.mime_type,size:Number(media.byte_size),createdAt:media.created_at,url:"/api/social/media/"+media.id+"/content"}}:{})});
     } catch(error) {
       if(error?.http_code===404)return fail(res,422,"Cloudinary has not received this file yet.");
       return fail(res,502,"Could not verify the uploaded file with Cloudinary.");
