@@ -2481,7 +2481,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);connectConversationEvents(activeConversation);
     activeConversationIsGroup=Boolean(c.is_group);activeConversationRole=c.my_role||"member";audioCallButton.disabled=Boolean(c.is_group);videoCallButton.disabled=Boolean(c.is_group);callStatus.textContent=c.is_group?"One-to-one calls are available in direct conversations.":"";
     groupPanel.hidden=!activeConversationIsGroup;syncPollPanel();groupRoleLabel.textContent=activeConversationIsGroup?"Your role: "+activeConversationRole:"";document.getElementById("renameGroup").hidden=!["owner","admin"].includes(activeConversationRole);document.getElementById("addGroupMembers").hidden=!["owner","admin"].includes(activeConversationRole);
-    messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;voiceNoteButton.disabled=false;sendMessage.disabled=false;await loadMessages();await loadConversations();await loadConversationPresence();await loadTypingStatus();await loadPinnedMessages();await refreshMuteButton();if(activeConversationIsGroup)await loadGroupMembers();
+    messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;voiceNoteButton.disabled=false;videoNoteButton.disabled=false;sendMessage.disabled=false;await loadMessages();await loadConversations();await loadConversationPresence();await loadTypingStatus();await loadPinnedMessages();await refreshMuteButton();if(activeConversationIsGroup)await loadGroupMembers();
   }
 
   const chatPollPanel=document.getElementById("chatPollPanel");
@@ -2598,7 +2598,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
             preview=node("video","message-video-player");preview.controls=true;preview.preload="metadata";preview.playsInline=true;preview.style.width="min(100%,360px)";preview.style.maxHeight="480px";preview.style.borderRadius="10px";preview.setAttribute("aria-label",asset.fileName||"Video message");wrap.append(preview);
           }else if(mime==="application/pdf"){
             const pdfCard=node("section","message-pdf-preview");pdfCard.append(node("strong","",asset.fileName||"PDF document"),node("small","message-meta",((Number(asset.size)||0)/1024).toFixed(1)+" KB"));
-            preview=node("iframe","message-pdf-frame");preview.title=asset.fileName||"PDF message";preview.style.width="min(100%,520px)";preview.style.height="420px";preview.style.border="1px solid var(--line)";preview.style.borderRadius="8px";preview.setAttribute("sandbox","allow-same-origin");pdfCard.append(preview);wrap.append(pdfCard);
+            preview=node("iframe","message-pdf-frame");preview.title=asset.fileName||"PDF message";preview.style.width="min(100%,520px)";preview.style.height="420px";preview.style.border="1px solid var(--line)";preview.style.borderRadius="8px";pdfCard.append(preview);wrap.append(pdfCard);
           }else{
             const fileCard=node("div","message-file-card");fileCard.append(node("strong","",asset.fileName||"Attachment"),node("small","message-meta",mime+" · "+((Number(asset.size)||0)/1024).toFixed(1)+" KB"));
             preview=node("a","feed-action","Open / download file");preview.target="_blank";preview.rel="noopener noreferrer";preview.setAttribute("aria-disabled","true");fileCard.append(preview);wrap.append(fileCard);
