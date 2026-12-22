@@ -22,6 +22,12 @@ const ALLOWED_COMMANDS = Object.freeze([
   "python -m unittest"
 ]);
 
+function isSandboxExecutionEnabled(env = process.env) {
+  return ["1", "true", "yes", "on"].includes(
+    String(env.IRHCF_SANDBOX_EXECUTION_ENABLED || "false").trim().toLowerCase()
+  );
+}
+
 function cleanText(value, max = 2000) {
   return String(value ?? "").replace(/\u0000/g, "").trim().slice(0, max);
 }
@@ -64,6 +70,9 @@ async function checkSandboxRunner({
 } = {}) {
   const config = getRunnerConfig(env);
   if (!config.configured) return { configured: false, ready: false, reason: "Sandbox runner is not configured." };
+  if (!isSandboxExecutionEnabled(env)) {
+    return { configured: true, ready: false, reason: "Sandbox execution is disabled by the zero-spend budget policy." };
+  }
   if (typeof fetchImpl !== "function") return { configured: true, ready: false, reason: "Fetch is unavailable." };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(500, Math.min(10000, Number(timeoutMs) || 4000)));
@@ -99,6 +108,12 @@ async function runIsolatedCommand({
   if (!ALLOWED_COMMANDS.includes(normalizedCommand)) {
     throw Object.assign(new Error("Sandbox command is not in the approved command allowlist."), {
       code: "SANDBOX_COMMAND_NOT_ALLOWED"
+    });
+  }
+
+  if (!isSandboxExecutionEnabled(env)) {
+    throw Object.assign(new Error("Sandbox execution is disabled by the zero-spend budget policy."), {
+      code: "SANDBOX_EXECUTION_DISABLED"
     });
   }
 
@@ -202,6 +217,7 @@ module.exports = {
   MAX_TIMEOUT_MS,
   MAX_RESPONSE_BYTES,
   ALLOWED_COMMANDS,
+  isSandboxExecutionEnabled,
   getRunnerConfig,
   checkSandboxRunner,
   runIsolatedCommand
