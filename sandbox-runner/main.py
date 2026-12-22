@@ -84,7 +84,68 @@ class ExecuteRequest(BaseModel):
         return self
 
 
+
+MAX_REQUEST_BYTES = MAX_TOTAL_FILE_BYTES + 512_000
+
+
+class RequestBodyLimitMiddleware:
+    """Bound raw ASGI request bytes before JSON/Pydantic parsing."""
+
+    def __init__(self, application):
+        self.application = application
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or scope.get("path") != "/v1/execute":
+            await self.application(scope, receive, send)
+            return
+
+        headers = dict(scope.get("headers") or [])
+        raw_length = headers.get(b"content-length")
+        if raw_length:
+            try:
+                if int(raw_length) > MAX_REQUEST_BYTES:
+                    await self._too_large(send)
+                    return
+            except ValueError:
+                await self._too_large(send)
+                return
+
+        chunks = bytearray()
+        more_body = True
+        while more_body:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunks.extend(message.get("body", b""))
+            if len(chunks) > MAX_REQUEST_BYTES:
+                await self._too_large(send)
+                return
+            more_body = message.get("more_body", False)
+
+        delivered = False
+
+        async def replay_receive():
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {"type": "http.request", "body": bytes(chunks), "more_body": False}
+            return {"type": "http.disconnect"}
+
+        await self.application(scope, replay_receive, send)
+
+    @staticmethod
+    async def _too_large(send):
+        body = b'{"detail":"Request body exceeds the configured limit."}'
+        await send({
+            "type": "http.response.start",
+            "status": 413,
+            "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
+        })
+        await send({"type": "http.response.body", "body": body})
+
+
 app = FastAPI(title="Nkwasibwe IRHCF Isolated Sandbox Runner", version="1.0.0")
+app.add_middleware(RequestBodyLimitMiddleware)
 
 
 def _required_environment() -> tuple[str, str, str]:
