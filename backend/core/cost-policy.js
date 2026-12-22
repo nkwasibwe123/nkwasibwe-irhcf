@@ -17,6 +17,12 @@ function isPrivateOrLoopbackHost(hostname) {
     (parts[0] === 192 && parts[1] === 168);
 }
 
+function hasExplicitBillableUsageApproval(flagName, env = process.env) {
+  const flag = String(flagName || "").trim();
+  if (!flag || isZeroCostMode(env)) return false;
+  return String(env[flag] || "").trim().toLowerCase() === "true";
+}
+
 function isProviderAllowedByBudget(provider, env = process.env) {
   if (!isZeroCostMode(env)) return true;
   const name = String(typeof provider === "string" ? provider : provider?.name || "").trim().toLowerCase();
@@ -38,4 +44,4 @@ function isProviderAllowedByBudget(provider, env = process.env) {
   return false;
 }
 
-module.exports = { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget };
+module.exports = { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget, hasExplicitBillableUsageApproval };
