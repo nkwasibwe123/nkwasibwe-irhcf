@@ -193,6 +193,7 @@ async function createSchema() {
       bytes INTEGER NOT NULL DEFAULT 0,
       verified BOOLEAN NOT NULL DEFAULT FALSE,
       verification TEXT,
+      checksum_sha256 TEXT,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (task_id, name)
     );
