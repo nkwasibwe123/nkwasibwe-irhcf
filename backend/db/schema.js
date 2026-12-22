@@ -203,6 +203,13 @@ async function createSchema() {
     ON task_artifacts (user_id, task_id);
   `);
 
+  // Content hashes let the download path detect accidental or partial
+  // corruption after persistence. Nullable keeps legacy artifacts readable.
+  await pool.query(`
+    ALTER TABLE task_artifacts
+      ADD COLUMN IF NOT EXISTS checksum_sha256 TEXT;
+  `);
+
   // ============================================================
   // 8. TASK RUNS
   // ============================================================
