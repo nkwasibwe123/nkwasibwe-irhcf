@@ -50,7 +50,14 @@ after(() => {
 test("health endpoint reports runner identity without exposing secrets", async () => {
   const response = await fetch(baseUrl + "/health");
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, runner: "irhcf-sandbox-runner" });
+  const body = await response.json();
+  assert.deepEqual(body, {
+    ok: true,
+    runner: "irhcf-sandbox-runner",
+    ready: false,
+    executionEnabled: false,
+    reason: "Sandbox execution is disabled by the zero-spend budget policy."
+  });
 });
 
 test("execution endpoint rejects missing credentials", async () => {
@@ -61,6 +68,19 @@ test("execution endpoint rejects missing credentials", async () => {
   });
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { error: "unauthorized" });
+});
+
+test("execution endpoint enforces the zero-spend switch even with valid authentication", async () => {
+  const response = await fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify({ protocolVersion: 1, command: "node --test", files: [{ name: "test.js", content: "test" }] })
+  });
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.passed, false);
+  assert.match(body.stderr, /zero-spend budget policy/);
+  assert.equal(body.isolation, "unverified");
 });
 
 test("execution endpoint rejects commands outside the strict allowlist before Docker is invoked", async () => {
