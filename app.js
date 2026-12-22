@@ -8795,6 +8795,60 @@ if(handOfGodVentureForm)handOfGodVentureForm.addEventListener("submit",async eve
  }catch(error){if(handOfGodVentureStatus)handOfGodVentureStatus.textContent="Ntibyashobotse kubika umushinga: "+String(error.message||error);}
  finally{if(submit){submit.disabled=false;submit.textContent="Create venture plan";}}
 });
+
+const handOfGodUploadForm=document.getElementById("handOfGodUploadForm");
+if(handOfGodUploadForm)handOfGodUploadForm.addEventListener("submit",async event=>{
+ event.preventDefault();
+ if(!authToken){showAuthenticationDialog();return;}
+ const value=id=>document.getElementById(id)?.value?.trim()||"";
+ const ventureId=value("handOfGodUploadVenture");
+ const sourceVideoId=value("handOfGodSourceVideo");
+ const title=value("handOfGodUploadTitle");
+ const status=document.getElementById("handOfGodUploadStatus");
+ const submit=document.getElementById("handOfGodUploadButton");
+ const payload={
+  sourceVideoId:sourceVideoId,
+  title:title,
+  description:value("handOfGodUploadDescription"),
+  privacyStatus:value("handOfGodUploadPrivacy")||"private",
+  userApproved:document.getElementById("handOfGodUploadApproval")?.checked===true,
+  rightsConfirmed:document.getElementById("handOfGodRightsApproval")?.checked===true,
+  qualityConfirmed:document.getElementById("handOfGodQualityApproval")?.checked===true
+ };
+ if(!ventureId||!sourceVideoId||!title)return;
+ if(!payload.userApproved||!payload.rightsConfirmed||!payload.qualityConfirmed){
+  if(status)status.textContent="Emeza ko wemeye upload, ufite uburenganzira ku bikoresho byose kandi wasuzumye quality.";
+  return;
+ }
+ if(submit){submit.disabled=true;submit.textContent="Uploading…";}
+ if(status)status.textContent="Uploading video to your connected YouTube channel. Keep this page open.";
+ try{
+  const data=await apiRequest("/api/hand-of-god/youtube/ventures/"+encodeURIComponent(ventureId)+"/upload",{
+   method:"POST",body:JSON.stringify(payload),timeoutMs:300000
+  });
+  if(!data?.success||!data.upload?.url)throw new Error(data?.error||"YouTube upload could not be verified.");
+  if(status){
+   status.replaceChildren();
+   status.append(document.createTextNode("Video uploaded and verified: "));
+   const link=document.createElement("a");
+   link.href=data.upload.url;link.target="_blank";link.rel="noopener noreferrer";
+   link.textContent=data.upload.title||"Open YouTube video";
+   status.appendChild(link);
+  }
+  handOfGodUploadForm.reset();
+  await loadHandOfGodVentures();
+ }catch(error){
+  if(status)status.textContent="Upload ntiyagenze neza: "+String(error.message||error);
+ }finally{
+  if(submit){submit.disabled=false;submit.textContent="Upload approved video";}
+ }
+});
+const handOfGodSourceVideoSelect=document.getElementById("handOfGodSourceVideo");
+if(handOfGodSourceVideoSelect)handOfGodSourceVideoSelect.addEventListener("change",()=>{
+ const selected=handOfGodSourceVideoSelect.selectedOptions?.[0];
+ const title=document.getElementById("handOfGodUploadTitle");
+ if(title&&!title.value&&selected?.dataset?.prompt)title.value=selected.dataset.prompt.slice(0,100);
+});
 if(handOfGodConnectYoutube)handOfGodConnectYoutube.addEventListener("click",async()=>{
  if(!authToken){showAuthenticationDialog();return;}
  handOfGodConnectYoutube.disabled=true;handOfGodConnectYoutube.textContent="Preparing…";
