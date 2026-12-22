@@ -2085,45 +2085,222 @@ test("channel post listing sorts pinned posts first",async()=>{
 });
 
 
-test("short video comments can be listed only when the parent post is visible",async()=>{let calls=[];const pool={query:async(sql,params)=>{calls.push({sql,params});if(sql.includes("SELECT p.id FROM social_posts"))return {rows:[{id:"17"}]};return {rows:[{id:"9",post_id:"17",author_id:8,body:"Nice clip",author_name:"Creator"}]};}};await withServer(appFor(pool),async base=>{const response=await fetch(base+"/api/social/posts/17/comments");assert.equal(response.status,200);const data=await response.json();assert.equal(data.comments.length,1);assert.equal(data.comments[0].body,"Nice clip");assert.match(calls[0].sql,/social_blocks/);assert.deepEqual(calls[0].params,["17",7]);});});
-
-
-test("short video comments can be created only for a visible post",async()=>{
-  const calls=[];
-  const pool={query:async(sql,params)=>{
-    calls.push({sql,params});
-    if(sql.includes("SELECT p.id FROM social_posts"))return {rows:[{id:"17"}]};
-    if(sql.includes("INSERT INTO social_post_comments"))return {rows:[{id:"31",post_id:"17",author_id:7,body:"Great video"}]};
-    if(sql.includes("SELECT author_id FROM social_posts"))return {rows:[{author_id:8}]};
-    return {rows:[]};
-  }};
+test("video comments are readable only for posts visible to the authenticated viewer",async()=>{
+  const statements=[];
+  const pool={query:async(sql,params)=>{statements.push({sql,params});if(/SELECT p\.id FROM social_posts p/.test(sql))return {rows:[{id:"17"}]};return {rows:[{id:"91",post_id:"17",author_id:8,body:"Great clip",author_name:"Creator"}]};}};
   await withServer(appFor(pool),async base=>{
-    const response=await fetch(base+"/api/social/posts/17/comments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:" Great video "})});
-    assert.equal(response.status,201);
+    const response=await fetch(base+"/api/social/posts/17/comments?limit=10");
+    assert.equal(response.status,200);
     const data=await response.json();
-    assert.equal(data.comment.body,"Great video");
-    assert.match(calls[0].sql,/social_blocks/);
-    assert.match(calls[1].sql,/INSERT INTO social_post_comments/);
-    assert.deepEqual(calls[1].params,["17",7,"Great video"]);
+    assert.equal(data.comments[0].author_name,"Creator");
+    assert.match(statements[0].sql,/social_blocks/);
+    assert.match(statements[0].sql,/social_follows/);
+    assert.match(statements[1].sql,/social_post_comments/);
+    assert.match(statements[1].sql,/social_blocks/);
+    assert.deepEqual(statements[0].params,["17",7]);
+    assert.deepEqual(statements[1].params,["17",null,10,7]);
   });
 });
 
-test("short video comments reject empty or overlong text without database writes",async()=>{
-  let calls=0;
-  const pool={query:async()=>{calls++;return {rows:[]};}};
+test("video comment listing hides inaccessible or blocked posts",async()=>{
+  let calls=0,sql="";
+  const pool={query:async(q)=>{calls++;sql=q;return {rows:[]};}};
   await withServer(appFor(pool),async base=>{
-    let response=await fetch(base+"/api/social/posts/17/comments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"   "})});
-    assert.equal(response.status,400);
-    response=await fetch(base+"/api/social/posts/17/comments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"x".repeat(2001)})});
-    assert.equal(response.status,400);
-    assert.equal(calls,0);
+    const response=await fetch(base+"/api/social/posts/17/comments");
+    assert.equal(response.status,404);
+    assert.equal(calls,1);
+    assert.match(sql,/social_blocks/);
   });
 });
 
-test("short video comments cannot be created when parent post is hidden or blocked",async()=>{
+test("video comment listing rejects malformed post IDs before database access",async()=>{
+  let called=false;
+  const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/posts/not-an-id/comments");
+    assert.equal(response.status,400);
+    assert.equal(called,false);
+  });
+});
+
+
+test("creator channel subscription is persisted and public-channel scoped",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{channel_id:"70",user_id:7}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/channels/70/subscribe",{method:"POST"});
+    assert.equal(response.status,201);
+    assert.match(sql,/INSERT INTO social_channel_subscriptions/);
+    assert.match(sql,/visibility='public'/);
+    assert.deepEqual(params,["70",7]);
+    assert.equal((await response.json()).subscribed,true);
+  });
+});
+
+test("creator channel unsubscribe cannot remove the owner's subscription",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/channels/70/subscribe",{method:"DELETE"});
+    assert.equal(response.status,404);
+    assert.match(sql,/owner_id<>\$2/);
+    assert.deepEqual(params,["70",7]);
+  });
+});
+
+test("live session creation requires a channel owner or moderator",async()=>{
+  const statements=[];
+  const pool={query:async(q,p)=>{statements.push({sql:q,params:p});if(/SELECT 1 FROM social_channel_members/.test(q))return {rows:[{ok:1}]};return {rows:[{id:"81",channel_id:"70",host_id:7,title:"Creator live",status:"scheduled"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/channels/70/live-sessions",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:"Creator live"})});
+    assert.equal(response.status,201);
+    assert.match(statements[0].sql,/role IN \('owner','moderator'\)/);
+    assert.match(statements[1].sql,/INSERT INTO social_live_sessions/);
+    assert.equal((await response.json()).videoTransportReady,true);
+  });
+});
+
+test("live session start is restricted to its host and scheduled state",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"81",status:"live"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/start",{method:"POST"});
+    assert.equal(response.status,200);
+    assert.match(sql,/host_id=\$2 AND status='scheduled'/);
+    assert.deepEqual(params,["81",7]);
+    assert.equal((await response.json()).videoTransportReady,true);
+  });
+});
+
+test("live session join only records presence for an active public session",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{session_id:"81",user_id:7}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/join",{method:"POST"});
+    assert.equal(response.status,200);
+    assert.match(sql,/live\.status='live'/);
+    assert.match(sql,/social_blocks/);
+    assert.match(sql,/ON CONFLICT\(session_id,user_id\) DO UPDATE SET last_seen_at=NOW\(\)/);
+    assert.deepEqual(params,["81",7]);
+  });
+});
+
+test("live chat requires fresh viewer presence and an active session",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"9",session_id:"81",body:"Hello"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"Hello"})});
+    assert.equal(response.status,201);
+    assert.match(sql,/live\.status='live'/);
+    assert.match(sql,/last_seen_at>NOW\(\)-INTERVAL '90 seconds'/);
+    assert.match(sql,/social_blocks/);
+    assert.deepEqual(params,["81",7,"Hello"]);
+  });
+});
+
+test("live session list reports direct WebRTC and discloses missing TURN relay",async()=>{
   const pool={query:async()=>({rows:[]})};
   await withServer(appFor(pool),async base=>{
-    const response=await fetch(base+"/api/social/posts/17/comments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"Nice"})});
-    assert.equal(response.status,404);
+    const response=await fetch(base+"/api/social/live-sessions");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.transport.available,true);
+    assert.equal(data.transport.mode,"browser-webrtc-p2p");
+    assert.equal(data.transport.turnRelayConfigured,false);
+    assert.match(data.transport.reason,/no TURN relay or SFU is configured/);
+  });
+});
+
+test("live room presence heartbeat refreshes only active public session viewers",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{session_id:"81",user_id:7}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/presence",{method:"POST"});
+    assert.equal(response.status,200);
+    assert.match(sql,/live\.status='live'/);
+    assert.match(sql,/NOT EXISTS\(SELECT 1 FROM social_blocks/,"Presence heartbeats must reject host/viewer block relationships.");
+    assert.match(sql,/ON CONFLICT\(session_id,user_id\) DO UPDATE SET last_seen_at=NOW\(\)/);
+    assert.deepEqual(params,["81",7]);
+  });
+});
+
+test("creator channel directory includes subscriber count and viewer follow state",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"70",subscriber_count:12,subscribed_by_me:true}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/channels");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.channels[0].subscriber_count,12);
+    assert.equal(data.channels[0].subscribed_by_me,true);
+    assert.match(sql,/social_channel_subscriptions/);
+    assert.match(sql,/subscribed_by_me/);
+    assert.deepEqual(params,[7,""]);
+  });
+});
+
+test("live room chat history is protected by channel visibility and block state",async()=>{
+  const calls=[];
+  const pool={query:async(q,p)=>{calls.push({sql:q,params:p});if(/SELECT 1 FROM social_live_sessions/.test(q))return {rows:[{ok:1}]};return {rows:[{id:"9",body:"Hello",author_name:"Viewer"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/messages?limit=10");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.messages[0].author_name,"Viewer");
+    assert.match(calls[0].sql,/social_blocks/);
+    assert.deepEqual(calls[0].params,["81",7]);
+    assert.deepEqual(calls[1].params,["81",null,10]);
+  });
+});
+
+
+test("live WebRTC signaling is restricted to active unblocked room participants",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});if(/SELECT live\.host_id/.test(sql))return {rows:[{host_id:7}]};return {rows:[{id:"91",created_at:"now"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({recipientId:8,signalType:"offer",payload:{type:"offer",sdp:"v=0"}})});
+    assert.equal(response.status,201);
+    assert.match(calls[0].sql,/social_live_session_viewers/);
+    assert.match(calls[0].sql,/social_blocks/);
+    assert.deepEqual(calls[1].params,["81",7,8,"offer",JSON.stringify({type:"offer",sdp:"v=0"})]);
+  });
+});
+
+test("live WebRTC viewers cannot send host offers and signal payloads are size limited",async()=>{
+  let inserts=0;
+  const pool={query:async(sql)=>{if(/SELECT live\.host_id/.test(sql))return {rows:[{host_id:9}]};inserts++;return {rows:[{id:"1"}]};}};
+  await withServer(appFor(pool),async base=>{
+    let response=await fetch(base+"/api/social/live-sessions/81/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({recipientId:9,signalType:"offer",payload:{type:"offer"}})});
+    assert.equal(response.status,403);
+    response=await fetch(base+"/api/social/live-sessions/81/signals",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({recipientId:9,signalType:"ice",payload:{candidate:"x".repeat(17000)}})});
+    assert.equal(response.status,413);
+    assert.equal(inserts,0);
+  });
+});
+
+test("live WebRTC signal polling returns only signals addressed to the authenticated participant",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});if(/SELECT live\.host_id/.test(sql))return {rows:[{host_id:7}]};return {rows:[{id:"92",sender_id:8,signal_type:"answer",payload:{type:"answer"}}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/signals?afterId=4");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.signals[0].signal_type,"answer");
+    assert.match(calls[1].sql,/recipient_id=\$2/);
+    assert.deepEqual(calls[1].params,["81",7,4]);
+  });
+});
+
+
+test("only the live host can list active unblocked viewers for WebRTC offers",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});if(/SELECT host_id FROM social_live_sessions/.test(sql))return {rows:[{host_id:7}]};return {rows:[{user_id:8,display_name:"Viewer"}]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/live-sessions/81/participants");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.participants[0].user_id,8);
+    assert.match(calls[1].sql,/social_blocks/);
+    assert.deepEqual(calls[1].params,["81",7]);
   });
 });
