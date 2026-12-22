@@ -107,7 +107,7 @@ async function runCapabilityLifecycle({
   };
   const stage = async (name, handler, input) => {
     const prior = record.stages[resumeIndex];
-    if (resuming && prior?.name === name && prior.status === "running") {
+    if (resuming && prior?.name === name && prior.status !== "completed") {
       throw Object.assign(new Error("Interrupted stage outcome is unknown; refusing to repeat a potentially billable or side-effecting operation. Human review is required."), { code: "LIFECYCLE_STAGE_OUTCOME_UNKNOWN" });
     }
     if (prior?.name === name && prior.status === "completed" && Object.prototype.hasOwnProperty.call(prior, "result")) {
