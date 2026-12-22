@@ -41,7 +41,7 @@ test("revenue split deducts costs before 90/10 allocation", () => {
     productionCostsMinor: 10000,
     taxesMinor: 0,
     currency: "RWF",
-    settlementVerified: true
+    settlement: { status: "settled", provider: "flutterwave", providerReference: "txn_123", verifiedAt: "2026-12-22T12:00:00.000Z" }
   });
   assert.equal(result.distributableMinor, 80000);
   assert.equal(result.split.developerShareMinor, 72000);
@@ -53,8 +53,9 @@ test("revenue split deducts costs before 90/10 allocation", () => {
 test("revenue cannot be distributed before settlement verification", () => {
   assert.throws(() => calculateRevenueSplit({
     grossMinor: 1000,
-    currency: "RWF"
-  }), /verified as settled/);
+    currency: "RWF",
+    settlement: { status: "pending", provider: "flutterwave", providerReference: "txn_456", verifiedAt: "2026-12-22T12:00:00.000Z" }
+  }), /settlement record/);
 });
 
 test("publishing is blocked until OAuth, rights, quality and user approval pass", () => {
@@ -63,4 +64,14 @@ test("publishing is blocked until OAuth, rights, quality and user approval pass"
   assert.ok(blocked.blockers.includes("explicit_user_approval_required"));
   const allowed = canPublish({ oauthAuthorized: true, rightsReviewPassed: true, qualityReviewPassed: true, userApproved: true, privacyStatus: "unlisted" });
   assert.equal(allowed.allowed, true);
+});
+
+test("revenue allocation preserves exact integer totals for large safe amounts", () => {
+  const grossMinor = Number.MAX_SAFE_INTEGER;
+  const result = calculateRevenueSplit({
+    grossMinor,
+    currency: "RWF",
+    settlement: { status: "settled", provider: "provider", providerReference: "large_txn", verifiedAt: "2026-12-22T12:00:00.000Z" }
+  });
+  assert.equal(result.split.developerShareMinor + result.split.userShareMinor, grossMinor);
 });
