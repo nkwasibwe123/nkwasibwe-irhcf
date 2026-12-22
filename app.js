@@ -8378,7 +8378,7 @@ const settingsAiForm = document.getElementById("settingsAiForm");
 const settingsAiInput = document.getElementById("settingsAiInput");
 const settingsAiStatus = document.getElementById("settingsAiStatus");
 const SETTINGS_DEFAULTS = Object.freeze({
-  theme:"system", density:"comfortable", fontSize:"medium", autoLanguage:true,
+  theme:"system", density:"comfortable", fontSize:"medium", interfaceLanguage:"auto", autoLanguage:true,
   inAppNotifications:true, soundEffects:true, quietMode:false,
   personalization:true, diagnostics:false, sensitivePreviews:false,
   autoplayVideos:true, dataSaver:false, mobileDownloads:false,
@@ -8416,6 +8416,16 @@ function applyAccountSettings(settings) {
   root.dataset.irhcfFontSize = settings.fontSize;
   root.dataset.irhcfContrast = settings.highContrast ? "high" : "normal";
   root.dataset.irhcfReduceMotion = settings.reduceMotion ? "true" : "false";
+  // Language is part of this account's settings. Keep legacy selectors in sync.
+  const language = String(settings.interfaceLanguage || "auto");
+  try {
+    if (language === "auto") localStorage.removeItem(IRHCF_LANGUAGE_STORAGE_KEY);
+    else localStorage.setItem(IRHCF_LANGUAGE_STORAGE_KEY, language);
+  } catch (_) {}
+  document.querySelectorAll("#languageSelect, #languageSelectDashboard, #settingsInterfaceLanguage").forEach(select => {
+    if (select.value !== language) select.value = language;
+  });
+  if (typeof applyInterfaceLanguage === "function") applyInterfaceLanguage();
   const scope = document.getElementById("settingsAccountScope");
   const summary = document.getElementById("settingsAccountSummary");
   const user = currentUser || appState.currentUser || {};
@@ -8457,6 +8467,8 @@ function showSettingsCategory(category) {
 function applySettingsRequest(request) {
   const q = String(request || "").toLowerCase().trim();
   const rules = [
+    {key:"interfaceLanguage",value:"rw",terms:["kinyarwanda","ururimi rw ikinyarwanda","hindura mu kinyarwanda"]},
+    {key:"interfaceLanguage",value:"en",terms:["english language","change to english","hindura mu cyongereza"]},
     {key:"theme",value:"dark",terms:["dark mode","dark theme","umwijima","ijoro"]},
     {key:"theme",value:"light",terms:["light mode","light theme","urumuri"]},
     {key:"theme",value:"system",terms:["system theme","follow device","phone theme","theme ya telefoni"]},
@@ -8523,7 +8535,7 @@ function initializeGeneralSettings() {
     if (submit) submit.disabled = true;
     if (settingsAiStatus) settingsAiStatus.textContent = "AI is analyzing your request and checking the allowed settings...";
     try {
-      const allowed = Object.entries(SETTINGS_DEFAULTS).map(([key,value]) => ({key,type:typeof value,allowedValues:typeof value==="boolean"?[true,false]:(key==="theme"?["system","light","dark"]:key==="density"?["comfortable","compact"]:key==="fontSize"?["small","medium","large","extra-large"]:[])}));
+      const allowed = Object.entries(SETTINGS_DEFAULTS).map(([key,value]) => ({key,type:typeof value,allowedValues:typeof value==="boolean"?[true,false]:(key==="theme"?["system","light","dark"]:key==="density"?["comfortable","compact"]:key==="fontSize"?["small","medium","large","extra-large"]:key==="interfaceLanguage"?["auto",...Object.keys(IRHCF_LANGUAGE_NAMES)]:[])}));
       const prompt = 'You are the Nkwasibwe IRHCF account settings assistant. Interpret the user request and return ONLY a JSON object {"key":string,"value":boolean|string,"explanation":string}. Choose exactly one setting from this allowlist and only a listed value: ' + JSON.stringify(allowed) + '. If the request is unsupported, ambiguous, destructive, about password/security/payment/account deletion, or requires changing another person account, return {"key":null,"value":null,"explanation":"Explain why this needs a dedicated secure flow or clarification."}. Never claim an action was performed. User request: ' + request;
       const response = await apiRequest(API_ENDPOINTS.chat, {
         method:"POST",
@@ -8539,7 +8551,8 @@ function initializeGeneralSettings() {
         (typeof SETTINGS_DEFAULTS[key] === "boolean" ? typeof value === "boolean" :
           (key==="theme" ? ["system","light","dark"].includes(value) :
            key==="density" ? ["comfortable","compact"].includes(value) :
-           key==="fontSize" ? ["small","medium","large","extra-large"].includes(value) : false));
+           key==="fontSize" ? ["small","medium","large","extra-large"].includes(value) :
+           key==="interfaceLanguage" ? ["auto",...Object.keys(IRHCF_LANGUAGE_NAMES)].includes(value) : false));
       if (!valid) {
         const fallback = applySettingsRequest(request);
         if (settingsAiStatus) settingsAiStatus.textContent = fallback.ok
