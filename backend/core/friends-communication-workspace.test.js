@@ -24,7 +24,7 @@ test("Communication workspace exposes real destinations for its primary actions"
 });
 
 test("Communication launchpad navigation is handled by the dashboard router", () => {
-  assert.match(html, /#friendsDashboardNav, \.friends-menu-panel, \.communication-panel/);
+  assert.match(html, /\.communication-panel \\[data-dashboard-target\\]/);
   assert.match(html, /window\.requestAnimationFrame\(\(\)=>\{/);
   assert.match(html, /data-communication-share/);
   assert.match(html, /navigator\.share/);
