@@ -256,6 +256,11 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     window.scrollTo({top:0,behavior:"auto"});
   }
   document.addEventListener("click",event=>{
+    const button = event.target.closest("[data-dashboard-target]");
+    if(!button || !button.closest("#friendsDashboardNav, .friends-menu-panel")) return;
+    activate(button.dataset.dashboardTarget,true);
+  });
+  document.addEventListener("click",event=>{
     const shareButton=event.target.closest("[data-communication-share]");
     if(shareButton){
       const shareData={title:"Chat with Friends · Nkwasibwe IRHCF",text:"Connect with me on Nkwasibwe IRHCF",url:window.location.href.split("#")[0]};
@@ -264,8 +269,8 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       else {const s=document.getElementById("communicationActionStatus");if(s)s.textContent="This browser does not support link sharing or clipboard access.";}
       return;
     }
-    const button = event.target.closest("[data-dashboard-target]");
-    if(!button || !button.closest("#friendsDashboardNav, .friends-menu-panel, .communication-panel")) return;
+    const button=event.target.closest(".communication-panel [data-dashboard-target]");
+    if(!button)return;
     activate(button.dataset.dashboardTarget,true);
     const targetId=button.dataset.scrollTo;
     const triggerId=button.dataset.triggerClick;
@@ -715,7 +720,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 <section class="communication-panel" data-dashboard="communication" aria-labelledby="communicationWorkspaceTitle">
   <div class="communication-intro">
     <div><h3 id="communicationWorkspaceTitle">Your communication workspace</h3><p>Open a tool to start a conversation, manage your connections or join a community. Each action takes you to its working screen.</p></div>
-    <button type="button" class="feed-action" data-communication-share>↗ Share app</button>
+    <button type="button" id="shareCommunicationApp" class="feed-action" data-communication-share>↗ Share app</button>
   </div>
   <div class="communication-action-grid">
     <button type="button" class="card communication-action" data-dashboard-target="messages" data-scroll-to="conversationList">
