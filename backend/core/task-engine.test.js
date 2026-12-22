@@ -1215,3 +1215,32 @@ test("lease heartbeat fails closed when database ownership cannot be confirmed",
     global.clearInterval = originalClearInterval;
   }
 });
+
+
+test("pause and cancel abort active execution as intentional interruptions", async () => {
+  for (const status of [TASK_STATES.PAUSED, TASK_STATES.CANCELLED]) {
+    let abortReason = null;
+    const engine = new TaskEngine({
+      pool: {
+        async query() {
+          return { rows: [{ id: "task-transition", status }] };
+        }
+      },
+      workerId: "worker-transition-test"
+    });
+    engine.activeTaskControllers.set("task-transition", {
+      abort(reason) { abortReason = reason; }
+    });
+    const updated = await engine.transitionOwnedTask(
+      "task-transition",
+      "user-transition",
+      status,
+      "User requested transition.",
+      {},
+      [TASK_STATES.RUNNING]
+    );
+    assert.equal(updated.status, status);
+    assert.equal(abortReason?.code, "TASK_INTERRUPTED");
+    assert.match(abortReason?.message || "", /Task (paused|cancelled) by user/);
+  }
+});
