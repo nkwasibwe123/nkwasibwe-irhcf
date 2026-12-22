@@ -1,0 +1,31 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const html = fs.readFileSync(path.join(__dirname, "../../friends.html"), "utf8");
+
+test("Communication workspace exposes real destinations for its primary actions", () => {
+  const actions = [
+    ["Private messages", "messages", "conversationList"],
+    ["Group chats", "messages", "groupChatForm"],
+    ["Audio & video calls", "messages", "callControls"],
+    ["Recent calls", "messages", "callHistoryPanel"],
+    ["Friends & requests", "friends", "friendPeopleSearchForm"],
+    ["Communities & channels", "channels", "createChannelForm"],
+    ["Privacy & safety", "work", "privacySettingsForm"],
+    ["Message search & saved controls", "messages", "messageSearchQuery"]
+  ];
+  for (const [label, dashboard, target] of actions) {
+    assert.match(html, new RegExp('data-dashboard-target="' + dashboard + '"[^>]*data-(?:scroll-to|trigger-click)="[^"]*"|data-dashboard-target="' + dashboard + '"[^>]*data-scroll-to="' + target + '"'));
+    assert.ok(html.includes('id="' + target + '"'), label + " must point to an existing destination");
+  }
+});
+
+test("Communication launchpad navigation is handled by the dashboard router", () => {
+  assert.match(html, /#friendsDashboardNav, \.friends-menu-panel, \.communication-panel/);
+  assert.match(html, /window\.requestAnimationFrame\(\(\)=>\{/);
+  assert.match(html, /data-communication-share/);
+  assert.match(html, /navigator\.share/);
+});
