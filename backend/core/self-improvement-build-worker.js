@@ -63,6 +63,7 @@ class SelfImprovementBuildWorker {
     sandboxConfigured = false,
     sandboxHealthCheck,
     pollIntervalMs = 60000,
+    maxProposalsPerDay = 1,
     logger = console
   } = {}) {
     if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
@@ -77,6 +78,9 @@ class SelfImprovementBuildWorker {
     this.sandboxConfigured = sandboxConfigured === true;
     this.sandboxHealthCheck = sandboxHealthCheck;
     this.pollIntervalMs = Math.max(15000, Number(pollIntervalMs) || 60000);
+    this.maxProposalsPerDay = Number.isFinite(Number(maxProposalsPerDay))
+      ? Math.max(0, Math.min(100, Math.trunc(Number(maxProposalsPerDay))))
+      : 1;
     this.logger = logger;
     this.running = false;
     this.active = false;
@@ -87,7 +91,7 @@ class SelfImprovementBuildWorker {
   }
 
   get isAuthorized() {
-    return this.enabled && this.providerConfigured &&
+    return this.enabled && this.maxProposalsPerDay > 0 && this.providerConfigured &&
       (this.localProviderConfigured || this.allowBillableProviderUsage) &&
       this.sandboxConfigured &&
       typeof this.lifecycleRuntime?.start === "function" &&
@@ -96,6 +100,7 @@ class SelfImprovementBuildWorker {
 
   get disabledReason() {
     if (!this.enabled) return "IRHCF_AUTONOMOUS_BUILD_ENABLED is not true";
+    if (this.maxProposalsPerDay === 0) return "Autonomous build daily proposal budget is set to zero";
     if (!this.providerConfigured) return "No local or OpenAI model provider is configured";
     if (!this.localProviderConfigured && !this.allowBillableProviderUsage) return "Explicit billable-provider usage approval is not configured";
     if (!this.sandboxConfigured) return "Isolated sandbox runner is not configured";
@@ -150,6 +155,25 @@ class SelfImprovementBuildWorker {
         return { ...this.lastResult, details: this.lastError };
       }
       const reconciled = await this.reconcileActive();
+      const budget = await this.pool.query(
+        `SELECT COUNT(*)::int AS count
+         FROM self_improvement_proposals
+         WHERE build_requested_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
+           AND build_status IN ('RUNNING','CANDIDATE_READY_FOR_REVIEW','BLOCKED','FAILED')`
+      );
+      const proposalsStarted = Number(budget.rows?.[0]?.count || 0);
+      if (proposalsStarted >= this.maxProposalsPerDay) {
+        this.lastRunAt = new Date().toISOString();
+        this.lastResult = {
+          started: 0,
+          reconciled,
+          reason: "daily_build_budget_exhausted",
+          proposalsStarted,
+          maxProposalsPerDay: this.maxProposalsPerDay
+        };
+        this.lastError = null;
+        return this.lastResult;
+      }
       client = await this.pool.connect();
       await client.query("BEGIN");
       const selected = await client.query(
@@ -271,6 +295,7 @@ class SelfImprovementBuildWorker {
       localProviderConfigured: this.localProviderConfigured,
       sandboxConfigured: this.sandboxConfigured,
       pollIntervalMs: this.pollIntervalMs,
+      maxProposalsPerDay: this.maxProposalsPerDay,
       active: this.active,
       lastRunAt: this.lastRunAt,
       lastResult: this.lastResult,

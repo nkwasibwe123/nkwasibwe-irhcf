@@ -11,3 +11,20 @@ services:
         generateValue: true
       - key: IRHCF_REMBG_MODEL
         value: u2netp
+
+  - type: web
+    name: nkwasibwe-irhcf-sandbox-runner
+    runtime: python
+    plan: free
+    rootDir: ./sandbox-runner
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: IRHCF_SANDBOX_RUNNER_TOKEN
+        generateValue: true
+      - key: RENDER_API_KEY
+        sync: false
+      - key: RENDER_WORKSPACE_ID
+        value: tea-da05gdtbedkc739v3frg
