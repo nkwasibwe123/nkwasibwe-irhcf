@@ -17,6 +17,20 @@ test("Chat with Friends sends delayed uploads to the conversation selected when 
     "A delayed send must not clear a draft typed in a different conversation.");
 });
 
+test("Chat with Friends records voice and video notes and renders received media by MIME type", () => {
+  const root = path.join(__dirname, "..", "..");
+  const source = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(source, /id="recordVoiceNote"/, "Voice-note recording control must remain available.");
+  assert.match(source, /id="recordVideoNote"/, "Video-note recording control must be available.");
+  assert.match(source, /getUserMedia\(\{audio:true,video:/, "Video notes must capture camera and microphone.");
+  assert.match(source, /mimeType:"video\/webm"/, "Video notes must upload using a supported WebM MIME type.");
+  assert.match(source, /if\(videoMedia\)mediaAssetIds\.push\(Number\(videoMedia\.id\)\)/, "Video notes must be included in the outgoing message media IDs.");
+  assert.match(source, /preview\.playsInline=true/, "Received video messages must play inline on mobile browsers.");
+  assert.match(source, /mime==="application\/pdf"/, "PDF messages must use a dedicated inline preview.");
+  assert.match(source, /preview=node\("iframe","message-pdf-frame"\)/, "PDF messages must render in an embedded document viewer.");
+  assert.match(source, /asset\.fileName\|\|"Attachment"/, "Other attachments must retain their original filename.");
+});
+
 test("frontend source has no standalone async tokens before section comments", () => {
   const appPath = path.join(__dirname, "..", "..", "app.js");
   const source = fs.readFileSync(appPath, "utf8");
