@@ -2,7 +2,7 @@
 
 const express = require("express");
 const crypto = require("node:crypto");
-const { getCloudinaryConfigStatus, uploadBuffer, getSignedDeliveryUrl, deleteAsset } = require("../media/cloudinary-storage");
+const { getCloudinaryConfigStatus, createDirectUploadSignature, getUploadedAsset, uploadBuffer, getSignedDeliveryUrl, deleteAsset } = require("../media/cloudinary-storage");
 
 function ensureSocialSchema(pool) {
   if (!pool || typeof pool.query !== "function") throw new Error("Social routes require a database pool.");
@@ -499,6 +499,26 @@ function ensureSocialSchema(pool) {
     );
     CREATE INDEX IF NOT EXISTS idx_social_message_deliveries_user ON social_message_deliveries(user_id,message_id);
 
+    CREATE TABLE IF NOT EXISTS social_media_uploads (
+      id UUID PRIMARY KEY,
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      purpose TEXT NOT NULL CHECK (purpose IN ('chat','voice-note','video-note','watch','story','community','profile','marketplace','document','other')),
+      file_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      expected_bytes BIGINT NOT NULL CHECK (expected_bytes > 0),
+      actual_bytes BIGINT,
+      resource_type TEXT NOT NULL CHECK (resource_type IN ('image','video','raw')),
+      delivery_type TEXT NOT NULL DEFAULT 'authenticated' CHECK (delivery_type IN ('authenticated','private')),
+      cloudinary_public_id TEXT NOT NULL UNIQUE,
+      cloudinary_format TEXT,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      confirmed_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_media_uploads_owner_status ON social_media_uploads(owner_id,status,created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_social_media_uploads_expiry ON social_media_uploads(expires_at) WHERE status='pending';
+
     CREATE TABLE IF NOT EXISTS social_media_assets (
       id BIGSERIAL PRIMARY KEY,
       owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -585,6 +605,78 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   const userId = req => Number(req.user?.id);
   const validId = value => /^\d+$/.test(String(value || "")) && Number(value) > 0;
   const fail = (res, status, error) => res.status(status).json({ success: false, error });
+  const mediaUploadMaxBytes = Math.max(1024 * 1024, Math.min(2 * 1024 * 1024 * 1024, Number(process.env.MEDIA_MAX_UPLOAD_BYTES) || 100 * 1024 * 1024));
+  const allowedUploadPurposes = new Set(["chat","voice-note","video-note","watch","story","community","profile","marketplace","document","other"]);
+  const forbiddenMimeTypes = new Set(["text/html","application/javascript","text/javascript","image/svg+xml","application/x-msdownload"]);
+  router.post("/uploads/sign", async (req,res) => {
+    const fileName = String(req.body?.fileName || "").split(/[\\/]/).pop().trim().slice(0,240);
+    const mimeType = String(req.body?.mimeType || "application/octet-stream").toLowerCase().slice(0,120);
+    const sizeBytes = Number(req.body?.sizeBytes);
+    const purpose = String(req.body?.purpose || "other");
+    if (!fileName || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > mediaUploadMaxBytes || !allowedUploadPurposes.has(purpose) || !/^[a-z0-9.+-]+\\/[a-z0-9.+-]+$/.test(mimeType) || forbiddenMimeTypes.has(mimeType)) {
+      return fail(res,400,"Invalid file metadata, purpose, or file size limit.");
+    }
+    if (!getCloudinaryConfigStatus().configured) return fail(res,503,"Cloudinary storage is not configured.");
+    const resourceType = mimeType.startsWith("image/") ? "image" : (mimeType.startsWith("video/") || mimeType.startsWith("audio/")) ? "video" : "raw";
+    const uploadId = crypto.randomUUID();
+    const folder = `nkwasibwe-irhcf/${purpose}`;
+    const publicId = uploadId;
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    try {
+      const signed = createDirectUploadSignature({publicId,folder,resourceType,deliveryType:"authenticated"});
+      await pool.query(
+        "INSERT INTO social_media_uploads(id,owner_id,purpose,file_name,mime_type,expected_bytes,resource_type,delivery_type,cloudinary_public_id,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,'authenticated',$8,$9)",
+        [uploadId,userId(req),purpose,fileName,mimeType,sizeBytes,resourceType,publicId,expiresAt]
+      );
+      return res.status(201).json({success:true,upload:{id:uploadId,signature:signed.signature,timestamp:signed.timestamp,apiKey:signed.apiKey,cloudName:signed.cloudName,uploadUrl:signed.uploadUrl,folder:signed.folder,publicId:signed.publicId,resourceType,deliveryType:signed.deliveryType,overwrite:false,expiresAt:expiresAt.toISOString(),chunkSize:6*1024*1024,chunked:sizeBytes>20*1024*1024}});
+    } catch(error) {
+      await pool.query("DELETE FROM social_media_uploads WHERE id=$1 AND owner_id=$2",[uploadId,userId(req)]).catch(()=>{});
+      return fail(res,500,"Could not create a secure upload ticket.");
+    }
+  });
+
+  router.post("/uploads/:uploadId/confirm", async (req,res) => {
+    const uploadId=String(req.params.uploadId||"");
+    if(!/^[a-f0-9-]{36}$/i.test(uploadId))return fail(res,400,"Invalid upload ID.");
+    try {
+      const pending=await pool.query("SELECT * FROM social_media_uploads WHERE id=$1 AND owner_id=$2",[uploadId,userId(req)]);
+      if(!pending.rows.length)return fail(res,404,"Upload not found.");
+      const row=pending.rows[0];
+      if(row.status==="confirmed")return res.json({success:true,upload:{id:row.id,fileName:row.file_name,mimeType:row.mime_type,sizeBytes:Number(row.actual_bytes),format:row.cloudinary_format,status:"confirmed"}});
+      if(new Date(row.expires_at).getTime()<Date.now())return fail(res,410,"Upload ticket expired. Request a new upload ticket.");
+      const asset=await getUploadedAsset(row.cloudinary_public_id,row.resource_type,row.delivery_type);
+      const actualBytes=Number(asset.bytes||0);
+      if(asset.public_id!==row.cloudinary_public_id||asset.resource_type!==row.resource_type||asset.type!==row.delivery_type||!Number.isSafeInteger(actualBytes)||actualBytes<1||actualBytes>mediaUploadMaxBytes||actualBytes!==Number(row.expected_bytes)) {
+        return fail(res,422,"Uploaded file did not match the approved upload metadata.");
+      }
+      const updated=await pool.query(
+        "UPDATE social_media_uploads SET status='confirmed',actual_bytes=$3,cloudinary_format=$4,confirmed_at=NOW() WHERE id=$1 AND owner_id=$2 AND status='pending' RETURNING id,purpose,file_name,mime_type,actual_bytes,resource_type,delivery_type,cloudinary_public_id,cloudinary_format,confirmed_at",
+        [uploadId,userId(req),actualBytes,String(asset.format||"").slice(0,12)]
+      );
+      if(!updated.rows.length)return fail(res,409,"Upload was already processed.");
+      const saved=updated.rows[0];
+      const previewUrl=getSignedDeliveryUrl(saved.cloudinary_public_id,saved.cloudinary_format,{resourceType:saved.resource_type,deliveryType:saved.delivery_type,attachment:false});
+      return res.json({success:true,upload:{id:saved.id,purpose:saved.purpose,fileName:saved.file_name,mimeType:saved.mime_type,sizeBytes:Number(saved.actual_bytes),resourceType:saved.resource_type,deliveryType:saved.delivery_type,format:saved.cloudinary_format,status:"confirmed",previewUrl}});
+    } catch(error) {
+      if(error?.http_code===404)return fail(res,422,"Cloudinary has not received this file yet.");
+      return fail(res,502,"Could not verify the uploaded file with Cloudinary.");
+    }
+  });
+
+  router.post("/uploads/:uploadId/cancel", async (req,res) => {
+    const uploadId=String(req.params.uploadId||"");
+    if(!/^[a-f0-9-]{36}$/i.test(uploadId))return fail(res,400,"Invalid upload ID.");
+    try {
+      const result=await pool.query("SELECT cloudinary_public_id,resource_type,delivery_type FROM social_media_uploads WHERE id=$1 AND owner_id=$2",[uploadId,userId(req)]);
+      if(!result.rows.length)return fail(res,404,"Upload not found.");
+      const asset=result.rows[0];
+      await pool.query("DELETE FROM social_media_uploads WHERE id=$1 AND owner_id=$2",[uploadId,userId(req)]);
+      let cleanupPending=false;
+      try{await deleteAsset(asset.cloudinary_public_id,asset.resource_type,asset.delivery_type);}catch{cleanupPending=true;}
+      return res.json({success:true,cancelled:true,storageCleanupPending:cleanupPending});
+    }catch(error){return fail(res,500,"Could not cancel this upload.");}
+  });
+
   // Moderator access is deliberately fail-closed and controlled by deployment
   // configuration, never by a client-supplied role or profile field.
   const moderatorIds = new Set(String(process.env.SOCIAL_MODERATOR_USER_IDS || "")
