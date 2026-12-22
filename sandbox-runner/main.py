@@ -146,6 +146,7 @@ class RequestBodyLimitMiddleware:
 
 app = FastAPI(title="Nkwasibwe IRHCF Isolated Sandbox Runner", version="1.0.0")
 app.add_middleware(RequestBodyLimitMiddleware)
+_EXECUTION_SEMAPHORE = asyncio.Semaphore(1)
 
 
 def _required_environment() -> tuple[str, str, str]:
@@ -281,6 +282,14 @@ async def health():
 async def execute(payload: ExecuteRequest, authorization: str | None = Header(default=None)):
     _authorize(authorization)
     try:
+        await asyncio.wait_for(_EXECUTION_SEMAPHORE.acquire(), timeout=2)
+    except asyncio.TimeoutError as error:
+        raise HTTPException(
+            status_code=429,
+            detail="Sandbox runner is at its bounded concurrency limit.",
+            headers={"Retry-After": "2"},
+        ) from error
+    try:
         return await _run_request(payload, _get_sandboxes())
     except HTTPException:
         raise
@@ -289,3 +298,5 @@ async def execute(payload: ExecuteRequest, authorization: str | None = Header(de
     except Exception as error:
         LOGGER.exception("Isolated execution failed.")
         raise HTTPException(status_code=503, detail="Isolated sandbox execution failed.") from error
+    finally:
+        _EXECUTION_SEMAPHORE.release()
