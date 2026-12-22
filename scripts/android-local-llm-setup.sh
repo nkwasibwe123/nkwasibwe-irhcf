@@ -37,7 +37,7 @@ cmake -S "$LLAMA_DIR" -B "$LLAMA_DIR/build" \
   -DLLAMA_BUILD_SERVER=ON \
   -DLLAMA_BUILD_TESTS=OFF \
   -DLLAMA_BUILD_EXAMPLES=ON
-cmake --build "$LLAMA_DIR/build" --config Release -j 2 --target llama-server
+cmake --build "$LLAMA_DIR/build" --config Release -j 1 --target llama-server
 
 if [ ! -s "$MODEL_FILE" ]; then
   curl --fail --location --retry 3 --output "$MODEL_FILE.part" "$MODEL_URL"
