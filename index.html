@@ -206,6 +206,7 @@
             </div>
           </div>
           <div id="dashboardCategories" class="dashboard-categories" aria-label="Workspaces">
+            <button class="dashboard-category-card hand-of-god-dashboard-card" type="button" data-dashboard-category="handOfGod"><span class="dashboard-card-icon">🌍</span><strong>Hand of God</strong><span>Personal life support, wellbeing, work, protection and income-generating ventures.</span><span class="category-open">Open personal command →</span></button>
             <button class="dashboard-category-card main-auto-control-card" type="button" data-dashboard-category="mainControl"><span class="dashboard-card-icon">🧠</span><strong>Main Auto N Control</strong><span>Central intelligence that coordinates every department, researches capability gaps and supervises safe system improvement.</span><span class="category-open">Open central control →</span></button>
             <button class="dashboard-category-card" type="button" data-dashboard-category="files"><span class="dashboard-card-icon">📎</span><strong>Files & Chat Attachments</strong><span>Upload documents, photos, audio or video into your conversation.</span><span class="category-open">Open workspace →</span></button>
             <button class="dashboard-category-card" type="button" data-dashboard-category="create"><span class="dashboard-card-icon">✨</span><strong>Create Media</strong><span>Create images, videos, music and voice-over.</span><span class="category-open">Open workspace →</span></button>
@@ -224,6 +225,27 @@
           </div>
           <section id="workspaceChatPanel" class="workspace-chat-panel" hidden aria-labelledby="workspaceChatTitle">
             <div class="workspace-chat-heading"><div><p class="dashboard-eyebrow">SERVICE CONVERSATION</p><h3 id="workspaceChatTitle">Ganira na service</h3><p id="workspaceChatDescription">Baza ibibazo bijyanye n'iyi service hano.</p></div><button id="workspaceChatClear" class="task-secondary-button" type="button">New conversation</button></div>
+            <section id="handOfGodVenturePanel" class="hand-of-god-venture-panel" hidden aria-labelledby="handOfGodVentureTitle">
+              <div class="hand-of-god-panel-heading">
+                <div><p class="dashboard-eyebrow">INCOME-GENERATING PROJECTS</p><h3 id="handOfGodVentureTitle">Creator Ventures</h3><p>Build an original content business with research, production, quality and growth agents.</p></div>
+                <button id="handOfGodConnectYoutube" class="task-secondary-button" type="button">Connect YouTube</button>
+              </div>
+              <p id="handOfGodVentureStatus" class="workspace-chat-note" role="status">Create a project plan. Connecting a channel and publishing videos require your authorization.</p>
+              <a id="handOfGodYoutubeAuthLink" class="hand-of-god-auth-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Continue YouTube authorization</a>
+              <form id="handOfGodVentureForm" class="hand-of-god-venture-form">
+                <label>Project / channel name<input id="handOfGodVentureName" name="ventureName" maxlength="160" required placeholder="e.g. Science Stories"></label>
+                <label>Content niche<input id="handOfGodNiche" name="niche" maxlength="500" required placeholder="e.g. science explained through stories"></label>
+                <label>Target audience<input id="handOfGodAudience" name="audience" maxlength="500" required placeholder="Who should benefit from the videos?"></label>
+                <div class="hand-of-god-form-row">
+                  <label>Language<select id="handOfGodLanguage" name="language"><option value="Kinyarwanda">Kinyarwanda</option><option value="English">English</option><option value="French">French</option><option value="Kiswahili">Kiswahili</option></select></label>
+                  <label>Channel<select id="handOfGodChannelIntent" name="channelIntent"><option value="new_channel">New channel</option><option value="existing_channel">Existing channel</option></select></label>
+                </div>
+                <label>Publishing target<input id="handOfGodCadence" name="publishingCadence" maxlength="160" value="1 quality video per week"></label>
+                <button id="handOfGodCreateVenture" class="task-primary-button" type="submit">Create venture plan</button>
+              </form>
+              <div class="hand-of-god-venture-list-wrap"><h4>Your creator ventures</h4><div id="handOfGodVentureList" class="hand-of-god-venture-list"><p class="task-list-empty">No creator ventures loaded yet.</p></div></div>
+              <p class="workspace-chat-note">No video is uploaded publicly without explicit approval. Income is not guaranteed; revenue sharing applies only to verified settled funds.</p>
+            </section>
             <div id="workspaceChatMessages" class="workspace-chat-messages" aria-live="polite"><p class="task-list-empty">Ubutumwa bw'iyi service buzagaragara hano.</p></div>
             <form id="workspaceChatForm" class="workspace-chat-form"><label class="sr-only" for="workspaceChatInput">Ubutumwa bwa service</label><textarea id="workspaceChatInput" rows="2" maxlength="12000" placeholder="Baza cyangwa saba ikintu kijyanye n'iyi service…"></textarea><button id="workspaceChatSend" class="task-primary-button" type="submit">Send</button></form>
             <p class="workspace-chat-note">Uru ni uruganiriro rwihariye rwa service. Ntiruvanga ubutumwa n'uruganiriro rusange.</p>
