@@ -373,6 +373,18 @@ function ensureSocialSchema(pool) {
       PRIMARY KEY(user_id,post_id)
     );
     CREATE INDEX IF NOT EXISTS idx_social_video_watch_history_recent ON social_video_watch_history(user_id,last_watched_at DESC);
+    CREATE TABLE IF NOT EXISTS social_video_reports (
+      id BIGSERIAL PRIMARY KEY,
+      post_id BIGINT NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,
+      reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL CHECK(reason IN ('spam','harassment','hate','violence','sexual_content','misinformation','copyright','other')),
+      details TEXT NOT NULL DEFAULT '' CHECK(length(details)<=1000),
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewing','resolved','dismissed')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(post_id,reporter_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_video_reports_queue ON social_video_reports(status,created_at DESC);
     CREATE TABLE IF NOT EXISTS social_video_playlists (
       id BIGSERIAL PRIMARY KEY,
       owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2903,6 +2915,28 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       const ownsJob=await pool.query("SELECT 1 FROM social_jobs WHERE id=$1 AND created_by=$2",[req.params.jobId,userId(req)]);
       if(!ownsJob.rows.length)return fail(res,404,"Job not found or you do not own it.");
       return res.json({success:true,applications:result.rows});
+    } catch(error){return next(error);}
+  });
+
+  router.post("/short-videos/:postId/report", async (req,res,next) => {
+    if(!validId(req.params.postId))return fail(res,400,"Invalid video post ID.");
+    const reason=String(req.body?.reason||"");
+    const details=String(req.body?.details||"").trim().slice(0,1000);
+    const allowed=new Set(["spam","harassment","hate","violence","sexual_content","misinformation","copyright","other"]);
+    if(!allowed.has(reason))return fail(res,400,"Choose a supported report reason.");
+    try {
+      const result=await pool.query(
+        `INSERT INTO social_video_reports(post_id,reporter_id,reason,details)
+         SELECT p.id,$2,$3,$4 FROM social_posts p
+          WHERE p.id=$1 AND EXISTS(SELECT 1 FROM jsonb_array_elements(p.media) asset WHERE asset->>'mimeType' LIKE 'video/%')
+            AND (p.visibility='public' OR p.author_id=$2 OR (p.visibility='friends' AND EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=$2 AND f.followed_id=p.author_id)))
+            AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$2))
+         ON CONFLICT(post_id,reporter_id) DO UPDATE SET reason=EXCLUDED.reason,details=EXCLUDED.details,status='open',updated_at=NOW()
+         RETURNING id,post_id,reason,status,created_at`,
+        [req.params.postId,userId(req),reason,details]
+      );
+      if(!result.rows.length)return fail(res,404,"Accessible video not found.");
+      return res.status(201).json({success:true,report:result.rows[0]});
     } catch(error){return next(error);}
   });
 
