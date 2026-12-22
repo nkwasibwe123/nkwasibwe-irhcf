@@ -288,6 +288,13 @@ async def health():
 @app.post("/v1/execute")
 async def execute(payload: ExecuteRequest, authorization: str | None = Header(default=None)):
     _authorize(authorization)
+    # Zero-RWF policy: execution is opt-in and disabled unless an owner
+    # explicitly enables paid microVM usage after approving a budget.
+    if os.getenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false").strip().lower() not in {"1", "true", "yes", "on"}:
+        raise HTTPException(
+            status_code=503,
+            detail="Sandbox execution is disabled by the zero-spend budget policy.",
+        )
     try:
         await asyncio.wait_for(_EXECUTION_SEMAPHORE.acquire(), timeout=2)
     except asyncio.TimeoutError as error:

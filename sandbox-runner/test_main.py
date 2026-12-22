@@ -47,6 +47,7 @@ def configured_environment(monkeypatch):
     monkeypatch.setenv("IRHCF_SANDBOX_RUNNER_TOKEN", "test-runner-token")
     monkeypatch.setenv("RENDER_API_KEY", "test-render-api-key")
     monkeypatch.setenv("RENDER_WORKSPACE_ID", "test-workspace")
+    monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "true")
 
 
 def request_body(**overrides):
@@ -80,6 +81,19 @@ def test_health_fails_closed_when_render_credentials_missing(monkeypatch):
 def test_execute_requires_bearer_token():
     response = TestClient(main.app).post("/v1/execute", json=request_body())
     assert response.status_code == 401
+
+
+def test_zero_spend_policy_blocks_execution_before_creating_microvm(monkeypatch):
+    monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false")
+    client = FakeSandboxClient()
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=request_body(),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 503
+    assert "zero-spend budget policy" in response.json()["detail"]
+    assert client.calls == []
 
 
 def test_rejects_unsafe_filename_before_creating_sandbox(monkeypatch):
