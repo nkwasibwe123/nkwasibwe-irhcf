@@ -55,3 +55,48 @@ test("plan validation rejects duplicate phases and unknown resume points", async
   const run = createProjectLifecycleRunner({ handlers: { DISCOVER: async () => "ok" } });
   await assert.rejects(() => run({ plan: plan(["DISCOVER"]), startAtPhase: "BUILD" }), /not present/);
 });
+
+test("running checkpoint failure prevents phase handler execution", async () => {
+  let invoked = false;
+  const run = createProjectLifecycleRunner({
+    handlers: { BUILD: async () => { invoked = true; } },
+    checkpoint: async (item) => {
+      if (item.status === "running") throw new Error("database unavailable");
+    }
+  });
+  const result = await run({ plan: plan(["BUILD"]) });
+  assert.equal(result.status, "checkpoint_failed");
+  assert.equal(invoked, false);
+  assert.match(result.results[0].reason, /handler was not started/);
+});
+
+test("completion checkpoint failure returns reconciliation_required without replaying later phases", async () => {
+  const calls = [];
+  const run = createProjectLifecycleRunner({
+    handlers: {
+      BUILD: async () => { calls.push("BUILD"); return { artifact: "candidate-1" }; },
+      TEST: async () => { calls.push("TEST"); }
+    },
+    checkpoint: async (item) => {
+      if (item.phase === "BUILD" && item.status === "complete") throw new Error("write lost");
+    }
+  });
+  const result = await run({ plan: plan(["BUILD", "TEST"]) });
+  assert.equal(result.status, "reconciliation_required");
+  assert.deepEqual(calls, ["BUILD"]);
+  assert.equal(result.results[0].status, "outcome_unknown");
+});
+
+test("failed phase remains failed even when its failure checkpoint cannot be written", async () => {
+  const run = createProjectLifecycleRunner({
+    handlers: { BUILD: async () => { throw new Error("compiler failed"); } },
+    checkpoint: async (item) => {
+      if (item.status === "failed") throw new Error("database unavailable");
+    }
+  });
+  const result = await run({ plan: plan(["BUILD"]) });
+  assert.equal(result.status, "failed");
+  assert.equal(result.results[0].error, "compiler failed");
+  assert.equal(result.results[0].checkpointPersisted, false);
+});
+
