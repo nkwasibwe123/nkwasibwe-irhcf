@@ -1470,3 +1470,13 @@ test("Friends offline vault resolves writes and supports searchable rename actio
   assert.match(source, /textContent="Rename"/);
   assert.match(source, /s\.put\(\{\.\.\.item,name:name\.trim\(\)\.slice\(0,180\)\}\)/);
 });
+
+test("Friends bookmarks and offline vault use the active account scope", () => {
+  const root = path.join(__dirname, "..", "..");
+  const source = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(source, /async function initAccountScope\(\)/);
+  assert.match(source, /localStorage\.getItem\("nkwasibwe_auth_token"\)/);
+  assert.match(source, /fetch\(\(window\.IRHCF_API_BASE_URL\|\|"https:\/\/nkwasibwe-irhcf\.onrender\.com"\)\+"\/api\/me"/);
+  assert.match(source, /irhcf_friends_local_vault_v1_\+scope/);
+  assert.match(source, /irhcf_friends_browser_meta_v1_\+scope/);
+});
