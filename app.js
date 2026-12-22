@@ -53,6 +53,8 @@ const APP_CONFIG = Object.freeze({
 
 // Language preference: follow the device locale by default, unless the user chooses a language.
 const IRHCF_LANGUAGE_STORAGE_KEY = "nkwasibwe_language_preference";
+// Runtime language is hydrated from the active account settings after authentication.
+// This prevents the legacy global preference key from overriding another account.\nlet IRHCF_ACTIVE_INTERFACE_LANGUAGE = null;
 const IRHCF_LANGUAGE_NAMES = Object.freeze({
   rw: "Kinyarwanda", en: "English", fr: "French", sw: "Kiswahili",
   ar: "Arabic", es: "Spanish", pt: "Portuguese", de: "German",
@@ -73,7 +75,7 @@ function getPreferredResponseLanguage() {
   return getDeviceLanguage();
 }
 function getInterfaceLanguage() {
-  const saved = (() => { try { return localStorage.getItem(IRHCF_LANGUAGE_STORAGE_KEY) || "auto"; } catch (_) { return "auto"; } })();
+  const saved = IRHCF_ACTIVE_INTERFACE_LANGUAGE ?? (() => { try { return localStorage.getItem(IRHCF_LANGUAGE_STORAGE_KEY) || "auto"; } catch (_) { return "auto"; } })();
   if (saved !== "auto") return String(saved).split("-")[0].toLowerCase();
   const device = String(getDeviceLanguage()).split("-")[0].toLowerCase();
   return IRHCF_UI_TEXT[device] ? device : "rw";
@@ -141,10 +143,12 @@ function initializeLanguageControl() {
     select.value = initialValue;
     select.addEventListener("change", () => {
       const value = select.value || "auto";
+      IRHCF_ACTIVE_INTERFACE_LANGUAGE = value;
       try {
         if (value === "auto") localStorage.removeItem(IRHCF_LANGUAGE_STORAGE_KEY);
         else localStorage.setItem(IRHCF_LANGUAGE_STORAGE_KEY, value);
       } catch (_) {}
+      if (typeof updateAccountSetting === "function") updateAccountSetting("interfaceLanguage", value);
       selects.forEach((other) => { other.value = value; });
       const title = value === "auto"
         ? "Automatically follow phone language"
@@ -8418,6 +8422,7 @@ function applyAccountSettings(settings) {
   root.dataset.irhcfReduceMotion = settings.reduceMotion ? "true" : "false";
   // Language is part of this account's settings. Keep legacy selectors in sync.
   const language = String(settings.interfaceLanguage || "auto");
+  IRHCF_ACTIVE_INTERFACE_LANGUAGE = language;
   try {
     if (language === "auto") localStorage.removeItem(IRHCF_LANGUAGE_STORAGE_KEY);
     else localStorage.setItem(IRHCF_LANGUAGE_STORAGE_KEY, language);
