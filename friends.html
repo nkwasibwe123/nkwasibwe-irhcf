@@ -1043,6 +1043,64 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     if(!response.ok){let message="Media request failed (HTTP "+response.status+").";try{const data=await response.json();message=data.error||message;}catch(_){}throw new Error(message);}
     return response.blob();
   }
+
+  async function uploadSocialFile(file,purpose,onProgress=()=>{}){
+    if(!file||!Number.isFinite(file.size)||file.size<1)throw new Error("Choose a non-empty file.");
+    const ticketResult=await request("/api/social/uploads/sign",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type||"application/octet-stream",sizeBytes:file.size,purpose})});
+    const ticket=ticketResult.upload;
+    const chunkSize=Number(ticket.chunkSize)||6*1024*1024;
+    const useChunks=ticket.chunked===true;
+    const uniqueUploadId=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():"irhcf-"+Date.now()+"-"+Math.random().toString(16).slice(2);
+    const sendPart=(start,end,attempt=0)=>new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest(),form=new FormData();
+      form.append("file",file.slice(start,end),file.name);
+      form.append("api_key",ticket.apiKey);
+      form.append("timestamp",String(ticket.timestamp));
+      form.append("signature",ticket.signature);
+      form.append("folder",ticket.folder);
+      form.append("public_id",ticket.publicId);
+      form.append("type",ticket.deliveryType);
+      form.append("overwrite","false");
+      xhr.open("POST",ticket.uploadUrl,true);
+      if(useChunks){
+        xhr.setRequestHeader("X-Unique-Upload-Id",uniqueUploadId);
+        xhr.setRequestHeader("Content-Range","bytes "+start+"-"+(end-1)+"/"+file.size);
+      }
+      xhr.upload.onprogress=event=>{if(event.lengthComputable)onProgress(Math.min(99,Math.round(((start+Math.min(event.loaded,end-start))/file.size)*100)));};
+      xhr.onload=()=>{
+        let payload={};try{payload=JSON.parse(xhr.responseText||"{}");}catch(_){}
+        if(xhr.status>=200&&xhr.status<300){resolve(payload);return;}
+        const error=new Error(payload.error?.message||payload.error||"Cloudinary upload failed (HTTP "+xhr.status+").");
+        error.status=xhr.status;reject(error);
+      };
+      xhr.onerror=()=>reject(new Error("Network interrupted during upload."));
+      xhr.onabort=()=>reject(new Error("Upload cancelled."));
+      xhr.send(form);
+    }).catch(async error=>{
+      if(attempt>=2||([400,401,403,404,413,415,422].includes(error.status)))throw error;
+      await new Promise(resolve=>setTimeout(resolve,500*Math.pow(2,attempt)));
+      return sendPart(start,end,attempt+1);
+    });
+    try{
+      let result=null;
+      if(useChunks){
+        for(let start=0;start<file.size;start+=chunkSize){
+          const end=Math.min(file.size,start+chunkSize);
+          result=await sendPart(start,end);
+        }
+      }else{
+        result=await sendPart(0,file.size);
+      }
+      if(!result||result.public_id!==ticket.publicId||Number(result.bytes)!==file.size)throw new Error("Cloudinary upload result did not match the selected file.");
+      onProgress(99);
+      const confirmed=await request("/api/social/uploads/"+encodeURIComponent(ticket.id)+"/confirm",{method:"POST"});
+      onProgress(100);
+      return confirmed;
+    }catch(error){
+      await request("/api/social/uploads/"+encodeURIComponent(ticket.id)+"/cancel",{method:"POST"}).catch(()=>{});
+      throw error;
+    }
+  }
   let showingSavedPosts=false,feedCursor=null,feedHasMore=false,feedLoading=false;
   const feedSearchInput=document.getElementById("socialFeedSearchInput");
   const feedSort=document.getElementById("socialFeedSort");
