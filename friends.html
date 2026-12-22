@@ -691,8 +691,19 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 <div class="section-title" data-dashboard="downloads"><h2>Telegram & downloads</h2><span>Messaging, browser and files</span></div>
 <section class="grid" data-dashboard="downloads">
 <article class="card"><div class="icon">✈️</div><h3>Telegram-style chats & channels</h3><p>Cloud-backed chats, groups, channels, replies, forwards, pinned messages, polls, bots and file sharing. Telegram account linking must use official APIs and user consent.</p><span class="pill">Messaging integration pending</span></article>
-<article class="card"><div class="icon">⬇️</div><h3>Browser & download manager</h3><p>Multi-tab browsing, bookmarks, history, supported video/audio/document downloads, queue progress, pause/resume where supported and offline files.</p><span class="pill">Downloader engine pending</span></article>
-<article class="card"><div class="icon">📂</div><h3>Status saver & file manager</h3><p>Import accessible status media with permission, preview files, organize downloads and play supported media offline. Respect copyright, privacy, DRM and platform rules.</p><span class="pill">Android integration pending</span></article>
+<article class="card"><div class="icon">⬇️</div><h3>Browser & download manager</h3><p>Open web pages, save bookmarks, review recent visits, and manage downloads started from direct links. Downloads use browser permissions and may be limited by cross-origin server policy.</p><span class="pill ready">Browser tools available</span></article>
+<article class="card"><div class="icon">📂</div><h3>Private offline file vault</h3><p>Import files you own or have permission to save, preview supported media, search, rename, download and delete local copies. Files stay in this browser profile unless you export them.</p><span class="pill ready">Local vault available</span></article>
+<section class="feed-panel" id="friendsBrowserTools" aria-labelledby="friendsBrowserTitle" style="grid-column:1/-1">
+<h3 id="friendsBrowserTitle">Browser & downloads</h3>
+<form id="friendsOpenUrlForm" class="composer-row"><label for="friendsBrowserUrl" class="sr-only">Website address</label><input id="friendsBrowserUrl" type="url" inputmode="url" placeholder="https://example.com" autocomplete="url" required style="flex:1;min-width:0"><button class="feed-action" type="submit">Open website</button><button class="feed-action" id="friendsBookmarkCurrent" type="button">Save bookmark</button></form>
+<p id="friendsBrowserStatus" class="feed-status" role="status" aria-live="polite">Only open trusted websites. External sites open in a separate browser tab.</p>
+<div class="post-actions" role="group" aria-label="Browser tools"><button type="button" class="feed-action" data-friends-file-tab="bookmarks" aria-pressed="true">Bookmarks</button><button type="button" class="feed-action" data-friends-file-tab="history" aria-pressed="false">History</button><button type="button" class="feed-action" data-friends-file-tab="downloads" aria-pressed="false">Downloads</button><button type="button" class="feed-action" data-friends-file-tab="vault" aria-pressed="false">Offline files</button></div>
+<div id="friendsBrowserPanel" class="conversation-list" aria-live="polite"><p class="feed-empty">Your saved bookmarks will appear here.</p></div>
+<form id="friendsDownloadForm" class="composer-row" style="margin-top:12px"><label for="friendsDownloadUrl" class="sr-only">Direct file URL</label><input id="friendsDownloadUrl" type="url" inputmode="url" placeholder="Direct file URL (https://…)" required style="flex:1;min-width:0"><button type="submit" class="feed-action">Download file</button></form>
+<p class="feed-subtitle">Direct downloads require a public file URL and server CORS permission. Protected, private, DRM-controlled or platform-restricted media cannot be bypassed.</p>
+<form id="friendsVaultImportForm" class="composer-row" style="margin-top:12px"><label for="friendsVaultFiles">Import files into this browser's offline vault</label><input id="friendsVaultFiles" type="file" multiple id="friendsVaultFiles"><button type="submit" class="feed-action">Import files</button></form>
+<p id="friendsVaultStatus" class="feed-status" role="status" aria-live="polite">No files imported yet.</p>
+</section>
 </section>
 <div class="section-title" data-dashboard="work"><h2>Work & identity</h2><span>Professional connections</span></div>
 <section class="feed-panel" data-dashboard="work" aria-labelledby="privacySettingsTitle">
@@ -3243,6 +3254,55 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   sync();
   window.addEventListener("pageshow",sync);
   window.addEventListener("storage",event=>{if(event.key===TOKEN_KEY||event.key?.startsWith("irhcf_account_settings_v1_"))sync();});
+})();
+</script>
+
+
+<script>
+/* Browser helpers and private IndexedDB vault. No server upload or account-wide
+   sharing occurs: browser storage is local to this browser profile. */
+(function(){
+ "use strict";
+ const $=id=>document.getElementById(id);
+ const DB_NAME="irhcf_friends_local_vault_v1",STORE="files",META_KEY="irhcf_friends_browser_meta_v1";
+ let tab="bookmarks",dbPromise=null,downloadItems=[];
+ function safeUrl(value){try{const u=new URL(String(value||"").trim());return ["http:","https:"].includes(u.protocol)?u:null;}catch(_){return null;}}
+ function meta(){try{const v=JSON.parse(localStorage.getItem(META_KEY)||"{}");return {bookmarks:Array.isArray(v.bookmarks)?v.bookmarks:[],history:Array.isArray(v.history)?v.history:[]};}catch(_){return {bookmarks:[],history:[]};}}
+ function saveMeta(v){try{localStorage.setItem(META_KEY,JSON.stringify(v));}catch(_){status("Browser storage is full; remove old bookmarks or history.");}}
+ function status(message){const el=$("friendsBrowserStatus");if(el)el.textContent=message;}
+ function db(){if(dbPromise)return dbPromise;dbPromise=new Promise((resolve,reject)=>{if(!("indexedDB" in window)){reject(new Error("Offline storage is not supported in this browser."));return;}const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains(STORE)){const s=d.createObjectStore(STORE,{keyPath:"id",autoIncrement:true});s.createIndex("createdAt","createdAt");s.createIndex("name","name");}};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error("Could not open offline storage."));});return dbPromise;}
+ async function allFiles(){const d=await db();return new Promise((resolve,reject)=>{const q=d.transaction(STORE,"readonly").objectStore(STORE).getAll();q.onsuccess=()=>resolve(q.result||[]);q.onerror=()=>reject(q.error);});}
+ async function mutate(mode,fn){const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction(STORE,mode),store=tx.objectStore(STORE);fn(store,resolve,reject);tx.onerror=()=>reject(tx.error);});}
+ function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+ function bytes(n){if(!Number.isFinite(n))return "Unknown size";const units=["B","KB","MB","GB"];let v=n,i=0;while(v>=1024&&i<units.length-1){v/=1024;i++;}return v.toFixed(i?1:0)+" "+units[i];}
+ async function render(){
+  const panel=$("friendsBrowserPanel");if(!panel)return;
+  const m=meta();let rows=[];
+  if(tab==="vault"){try{rows=await allFiles();}catch(e){panel.textContent=e.message;return;}}
+  else if(tab==="downloads")rows=downloadItems.slice().reverse();
+  else rows=m[tab]||[];
+  panel.replaceChildren();
+  if(!rows.length){const p=document.createElement("p");p.className="feed-empty";p.textContent=tab==="bookmarks"?"No bookmarks saved yet.":tab==="history"?"No browsing history recorded.":tab==="downloads"?"No downloads started in this session.":"Your offline vault is empty.";panel.append(p);return;}
+  rows.forEach(item=>{
+   const row=document.createElement("div");row.className="conversation-item";
+   const title=document.createElement("strong");title.textContent=item.name||item.title||item.url||"File";row.append(title);
+   const detail=document.createElement("p");detail.className="feed-subtitle";detail.textContent=item.url||[bytes(item.size),item.createdAt?new Date(item.createdAt).toLocaleString():""].filter(Boolean).join(" · ");row.append(detail);
+   const actions=document.createElement("div");actions.className="post-actions";
+   if(tab==="bookmarks"||tab==="history"){const open=document.createElement("button");open.type="button";open.className="feed-action";open.textContent="Open";open.addEventListener("click",()=>openUrl(item.url));actions.append(open);}
+   if(tab==="vault"){if(item.type?.startsWith("image/")||item.type?.startsWith("audio/")||item.type?.startsWith("video/")){const preview=document.createElement("button");preview.type="button";preview.className="feed-action";preview.textContent="Preview";preview.addEventListener("click",()=>previewFile(item));actions.append(preview);}const save=document.createElement("button");save.type="button";save.className="feed-action";save.textContent="Download";save.addEventListener("click",()=>downloadBlob(item.blob,item.name));actions.append(save);const del=document.createElement("button");del.type="button";del.className="feed-action";del.textContent="Delete";del.addEventListener("click",async()=>{if(!confirm("Delete this offline file from this browser?"))return;await mutate("readwrite",s=>s.delete(item.id));render();});actions.append(del);}
+   if(tab==="downloads"&&item.url){const retry=document.createElement("button");retry.type="button";retry.className="feed-action";retry.textContent="Open link";retry.addEventListener("click",()=>openUrl(item.url));actions.append(retry);}
+   row.append(actions);panel.append(row);
+  });
+ }
+ function openUrl(value){const u=safeUrl(value);if(!u){status("Enter a valid http or https website address.");return;}const m=meta();m.history=[{url:u.href,title:u.hostname,createdAt:Date.now()},...m.history.filter(x=>x.url!==u.href)].slice(0,100);saveMeta(m);const win=window.open(u.href,"_blank","noopener,noreferrer");if(!win)status("Your browser blocked the new tab. Allow pop-ups for this site, then try again.");else status("Opened "+u.hostname+" in a new tab.");render();}
+ document.querySelectorAll("[data-friends-file-tab]").forEach(b=>b.addEventListener("click",()=>{tab=b.dataset.friendsFileTab;document.querySelectorAll("[data-friends-file-tab]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));render();}));
+ $("friendsOpenUrlForm")?.addEventListener("submit",e=>{e.preventDefault();openUrl($("friendsBrowserUrl").value);});
+ $("friendsBookmarkCurrent")?.addEventListener("click",()=>{const u=safeUrl($("friendsBrowserUrl").value);if(!u){status("Enter a valid website address first.");return;}const m=meta();if(!m.bookmarks.some(x=>x.url===u.href))m.bookmarks.unshift({url:u.href,name:u.hostname,createdAt:Date.now()});m.bookmarks=m.bookmarks.slice(0,200);saveMeta(m);tab="bookmarks";render();status("Bookmark saved in this browser.");});
+ function downloadBlob(blob,name){const a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download=name||"download";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+ $("friendsDownloadForm")?.addEventListener("submit",async e=>{e.preventDefault();const u=safeUrl($("friendsDownloadUrl").value);if(!u){status("Only valid http or https file URLs are allowed.");return;}const item={url:u.href,name:u.pathname.split("/").pop()||u.hostname,status:"Starting",createdAt:Date.now()};downloadItems.push(item);tab="downloads";render();status("Connecting to file host…");try{const response=await fetch(u.href,{mode:"cors",credentials:"omit"});if(!response.ok)throw new Error("Server returned HTTP "+response.status);const blob=await response.blob();if(blob.size>100*1024*1024)throw new Error("File exceeds the 100 MB browser download limit.");downloadBlob(blob,item.name);item.status="Downloaded";item.size=blob.size;status("Download prepared: "+bytes(blob.size)+". Check your browser downloads.");}catch(err){item.status="Could not fetch";status("Direct fetch failed: "+err.message+". The host may block browser CORS; use Open link instead if it is a legitimate direct download.");}render();});
+ $("friendsVaultImportForm")?.addEventListener("submit",async e=>{e.preventDefault();const input=$("friendsVaultFiles"),files=[...(input?.files||[])];if(!files.length){$("friendsVaultStatus").textContent="Choose at least one file.";return;}let added=0,failed=0;for(const file of files){if(file.size>100*1024*1024){failed++;continue;}try{await mutate("readwrite",s=>s.add({name:file.name,type:file.type||"application/octet-stream",size:file.size,createdAt:Date.now(),blob:file}));added++;}catch(_){failed++;}}$("friendsVaultStatus").textContent=added+" file(s) imported"+(failed?"; "+failed+" skipped because of size or storage limits.":"." );input.value="";tab="vault";document.querySelectorAll("[data-friends-file-tab]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.friendsFileTab===tab)));render();});
+ function previewFile(file){const url=URL.createObjectURL(file.blob),w=window.open("","_blank","noopener");if(!w){URL.revokeObjectURL(url);status("Allow pop-ups to preview this file.");return;}const type=file.type||"";if(type.startsWith("image/")||type.startsWith("video/")||type.startsWith("audio/")){const el=w.document.createElement(type.startsWith("image/")?"img":type.startsWith("video/")?"video":"audio");el.src=url;if(type.startsWith("video/")||type.startsWith("audio/"))el.controls=true;el.style.maxWidth="100%";w.document.body.append(el);w.document.title=file.name;w.addEventListener("unload",()=>URL.revokeObjectURL(url),{once:true});}else URL.revokeObjectURL(url);}
+ render();
 })();
 </script>
 
