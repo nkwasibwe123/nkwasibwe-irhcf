@@ -1373,3 +1373,6 @@ test("Watch navigation opens the dedicated video workspace instead of hiding it 
   assert.ok(feedStart >= 0 && watchStart > feedStart);
   assert.doesNotMatch(html.slice(feedStart, watchStart), /id="shortVideoForm"/, "Video creator controls must not be buried in Community feed.");
 });
+
+
+test("Watch tabs navigate to addressable feed, upload, history and playlist destinations",()=>{const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");for(const page of ["feed","upload","history","playlists"]){assert.match(html,new RegExp('data-watch-target="'+page+'"'));assert.match(html,new RegExp('data-watch-page="'+page+'"'));}assert.match(html,/url\.hash="watch\/"+selected/);assert.match(html,/addEventListener\("popstate"/);});
