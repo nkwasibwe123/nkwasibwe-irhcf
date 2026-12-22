@@ -67,3 +67,45 @@ test("local generator handles authorization, bad responses and unreachable endpo
   const down = createLocalModelGenerator({ env, fetchImpl: async () => { throw new Error("offline"); } });
   await assert.rejects(down.generateText([{ role: "user", content: "x" }]), /offline/);
 });
+
+
+test("local model response streaming is bounded before the full body is buffered", async () => {
+  const { readBoundedResponseText, MAX_RESPONSE_BYTES } = require("./local-llm-provider");
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("a".repeat(MAX_RESPONSE_BYTES)));
+      controller.enqueue(new TextEncoder().encode("b"));
+    },
+    cancel() { cancelled = true; }
+  });
+  await assert.rejects(
+    readBoundedResponseText({ body, headers: { get: () => null } }),
+    error => error.code === "LOCAL_LLM_RESPONSE_TOO_LARGE"
+  );
+  assert.equal(cancelled, true);
+});
+
+test("local model response rejects an oversized declared content length without reading", async () => {
+  const { readBoundedResponseText, MAX_RESPONSE_BYTES } = require("./local-llm-provider");
+  let cancelled = false;
+  const body = { cancel: async () => { cancelled = true; } };
+  await assert.rejects(
+    readBoundedResponseText({ body, headers: { get: name => name === "content-length" ? String(MAX_RESPONSE_BYTES + 1) : null } }),
+    error => error.code === "LOCAL_LLM_RESPONSE_TOO_LARGE"
+  );
+  assert.equal(cancelled, true);
+});
+
+test("local model response stream decodes split UTF-8 safely", async () => {
+  const { readBoundedResponseText } = require("./local-llm-provider");
+  const bytes = new TextEncoder().encode("Rwanda 🇷🇼");
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(bytes.slice(0, 8));
+      controller.enqueue(bytes.slice(8));
+      controller.close();
+    }
+  });
+  assert.equal(await readBoundedResponseText({ body, headers: { get: () => null } }), "Rwanda 🇷🇼");
+});
