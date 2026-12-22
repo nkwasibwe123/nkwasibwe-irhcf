@@ -3,25 +3,39 @@
 /**
  * Provider adapter registration for the central execution engine.
  *
- * Adapters wrap the existing provider functions. They do not create
- * another AI client or duplicate provider business logic.
+ * In zero-cost mode, local execution is the default. External providers
+ * must explicitly declare a verified free quota; paid and unknown-cost
+ * providers are not registered.
  */
+
+const { isProviderAllowedByBudget, normalizeCostClass } = require("./provider-router");
 
 function normalizeProviderName(value) {
   return String(value || "").trim().toLowerCase();
 }
 
-function registerTextProviders(registry, providers = {}) {
+function registerTextProviders(registry, providers = {}, options = {}) {
   if (!registry) throw new Error("Adapter registry is required.");
 
+  const env = options.env || process.env;
   const definitions = [
+    ["local", providers.local],
     ["openai", providers.openai],
     ["gemini", providers.gemini],
     ["groq", providers.groq]
   ];
 
+  const registered = [];
   for (const [name, definition] of definitions) {
     if (!definition || typeof definition.execute !== "function") continue;
+
+    const provider = {
+      name,
+      costClass: definition.costClass || (name === "local" ? "free_local" : "unknown"),
+      freeQuotaAvailable: definition.freeQuotaAvailable === true,
+      termsVerified: definition.termsVerified === true
+    };
+    if (!isProviderAllowedByBudget(provider, env)) continue;
 
     registry.register({
       name: `${name}-text`,
@@ -32,22 +46,22 @@ function registerTextProviders(registry, providers = {}) {
       version: definition.version || "1.0.0",
       metadata: {
         type: "text_generation",
-        provider: normalizeProviderName(name)
+        provider: normalizeProviderName(name),
+        costClass: normalizeCostClass(provider)
       },
       execute: async ({ input, metadata }) =>
         definition.execute({
-          messages: Array.isArray(input?.messages)
-            ? input.messages
-            : [],
+          messages: Array.isArray(input?.messages) ? input.messages : [],
           options: {
             ...(input?.options || {}),
             ...(metadata?.providerOptions || {})
           }
         })
     });
+    registered.push(`${name}-text`);
   }
 
-  return registry.list();
+  return registered;
 }
 
 module.exports = {
