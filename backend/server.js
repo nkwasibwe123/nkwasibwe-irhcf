@@ -53,6 +53,8 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
+const { createHandOfGodRouter } = require("./routes/hand-of-god");
+const { createCreatorYoutubeRouter } = require("./routes/creator-youtube");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
 const { verifyRequirementCoverage } = require("./core/requirement-completion-verifier");
 const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
@@ -366,6 +368,10 @@ app.use("/api/capabilities/lifecycle", createCapabilityLifecycleRouter({
   }),
   authenticateToken
 }));
+
+// Hand of God: user-controlled personal support, wellbeing check-ins and daily-life planning.
+app.use("/api/hand-of-god", createHandOfGodRouter({ pool, authenticateToken, getTaskEngine: () => persistentTaskEngine }));
+app.use("/api/hand-of-god", createCreatorYoutubeRouter({ pool, authenticateToken, videoProviderApiKey: OPENAI_API_KEY }));
 
 // Request context is initialized by the canonical
 // security/request-context middleware in Part 2.
