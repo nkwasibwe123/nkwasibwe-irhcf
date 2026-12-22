@@ -854,7 +854,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       const data=await request("/api/social/video-playlists");
       cachedVideoPlaylists=Array.isArray(data.playlists)?data.playlists:[];
       videoPlaylistsList.replaceChildren();
-      if(!cachedVideoPlaylists.length){videoPlaylistsList.append(node("p","feed-empty","No playlists yet. Create one above."));return;}
+      if(!cachedVideoPlaylists.length){videoPlaylistsList.append(node("p","feed-empty","No playlists yet. Create one above."));await loadShortVideos();return;}
       cachedVideoPlaylists.forEach(playlist=>{
         const card=node("article","short-video-card");
         card.append(node("strong","",playlist.name),node("p","feed-subtitle",(playlist.visibility==="public"?"Public":"Private")+" · "+Number(playlist.video_count||0)+" videos"));
@@ -862,6 +862,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         const open=node("button","feed-action","Open playlist");open.type="button";open.addEventListener("click",()=>openVideoPlaylist(playlist.id));
         card.append(open);videoPlaylistsList.append(card);
       });
+      await loadShortVideos();
     }catch(error){videoPlaylistsList.replaceChildren(node("p","feed-empty",error.message));}
   }
   async function openVideoPlaylist(id){
