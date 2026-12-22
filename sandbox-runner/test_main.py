@@ -260,3 +260,16 @@ def test_raw_request_body_limit_runs_before_json_parsing():
         },
     )
     assert response.status_code == 413
+
+
+
+def test_execution_enabled_flag_defaults_to_false(monkeypatch):
+    monkeypatch.delenv("IRHCF_SANDBOX_EXECUTION_ENABLED", raising=False)
+    assert main._execution_enabled() is False
+
+
+def test_execution_enabled_flag_accepts_explicit_opt_in(monkeypatch):
+    monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "true")
+    assert main._execution_enabled() is True
+    monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false")
+    assert main._execution_enabled() is False
