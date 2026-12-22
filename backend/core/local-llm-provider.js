@@ -1,6 +1,8 @@
 "use strict";
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_REQUEST_BYTES = 1024 * 1024;
+const MAX_MESSAGE_COUNT = 128;
 const MAX_TIMEOUT_MS = 120000;
 
 function isPrivateOrLoopbackHost(hostname) {
@@ -88,9 +90,21 @@ function createLocalModelGenerator({
       if (!config.configured) throw Object.assign(new Error("Local LLM is not configured."), { code: "LOCAL_LLM_NOT_CONFIGURED" });
       if (typeof fetchImpl !== "function") throw Object.assign(new Error("Fetch is unavailable."), { code: "LOCAL_LLM_FETCH_UNAVAILABLE" });
       if (!Array.isArray(messages) || messages.length === 0) throw new Error("At least one chat message is required.");
+      if (messages.length > MAX_MESSAGE_COUNT) {
+        throw Object.assign(new Error("Local LLM request contains too many messages."), { code: "LOCAL_LLM_REQUEST_TOO_LARGE" });
+      }
       const endpoint = config.endpoint.endsWith("/v1")
         ? config.endpoint + "/chat/completions"
         : config.endpoint + "/v1/chat/completions";
+      const requestBody = JSON.stringify({
+        model: config.model,
+        messages,
+        temperature: Number.isFinite(Number(options.temperature)) ? Number(options.temperature) : 0.1,
+        max_tokens: Math.max(256, Math.min(12000, Math.trunc(Number(options.maxTokens) || 3500)))
+      });
+      if (Buffer.byteLength(requestBody, "utf8") > MAX_REQUEST_BYTES) {
+        throw Object.assign(new Error("Local LLM request exceeded the size limit."), { code: "LOCAL_LLM_REQUEST_TOO_LARGE" });
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(timeoutMs) || 120000)));
       if (typeof timer.unref === "function") timer.unref();
@@ -102,12 +116,7 @@ function createLocalModelGenerator({
           headers,
           redirect: "error",
           signal: controller.signal,
-          body: JSON.stringify({
-            model: config.model,
-            messages,
-            temperature: Number.isFinite(Number(options.temperature)) ? Number(options.temperature) : 0.1,
-            max_tokens: Math.max(256, Math.min(12000, Math.trunc(Number(options.maxTokens) || 3500)))
-          })
+          body: requestBody
         });
         if (!response.ok) {
           try { await response.body?.cancel?.(); } catch {}
@@ -134,4 +143,4 @@ function createLocalModelGenerator({
   };
 }
 
-module.exports = { MAX_RESPONSE_BYTES, MAX_TIMEOUT_MS, isPrivateOrLoopbackHost, readBoundedResponseText, getLocalModelConfig, createLocalModelGenerator };
+module.exports = { MAX_RESPONSE_BYTES, MAX_REQUEST_BYTES, MAX_MESSAGE_COUNT, MAX_TIMEOUT_MS, isPrivateOrLoopbackHost, readBoundedResponseText, getLocalModelConfig, createLocalModelGenerator };
