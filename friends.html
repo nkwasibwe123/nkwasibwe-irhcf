@@ -216,6 +216,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 }
 
 .discover-feature-page [id$="Mount"]{display:grid;gap:12px}.discover-feature-page [id$="Mount"]>.channels-panel,.discover-feature-page [id$="Mount"]>.short-video-panel{margin:12px 0}.watch-feature-shortcuts{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.share-discover-card{width:100%;font:inherit;text-align:left;color:inherit;cursor:pointer;appearance:none}.share-discover-card:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.share-discover-card .pill+.pill{margin-top:6px}.share-discover-card:hover{border-color:var(--accent);transform:translateY(-1px)}#shortVideoPanel,#watchCreatorChannelsPanel,#watchCreatorAnalyticsPanel{scroll-margin-top:90px}
+.community-group-actions{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0 16px}.community-group-actions button{font-weight:700}.social-video-frame{margin:12px 0 16px;border:1px solid var(--line);border-radius:13px;overflow:hidden;background:#0b1020}.social-video-caption{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 13px;background:#fff;color:var(--ink)}.social-video-caption strong{overflow-wrap:anywhere}.social-video-caption small{color:var(--muted)}.social-video-player{display:block;width:100%;max-height: min(76vh,720px);aspect-ratio:16/9;object-fit:contain;background:#080b12}.short-video-card .post-head strong{font-size:14px;color:var(--ink)}.short-video-card .post-body{font-weight:600}.communication-person-actions{display:flex;gap:7px;flex-wrap:wrap}@media(max-width:520px){.community-group-actions button{flex:1 1 130px}.social-video-caption{align-items:flex-start;flex-direction:column}.social-video-player{max-height:68vh;aspect-ratio:9/16}}
 </style>
 </head>
 <body class="dashboard-focused">
@@ -562,8 +563,13 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     <div class="composer-row"><label>Visibility <select id="newChannelVisibility"><option value="public">Public</option><option value="private">Private · invite only</option></select></label><button type="submit" id="createChannelButton">Create channel</button></div>
     <div id="channelStatus" class="feed-status" aria-live="polite"></div>
   </form>
+  <div class="community-group-actions" role="group" aria-label="Group discovery actions">
+    <button type="button" class="feed-action" id="focusGroupSearch">🔎 Search groups</button>
+    <button type="button" class="feed-action" id="seeAllGroups">👥 See groups</button>
+    <button type="button" class="feed-action" id="focusCreateGroup">＋ Make group</button>
+  </div>
   <div class="channels-layout">
-    <div class="channel-discovery"><label for="channelSearchInput">Find a community</label><input id="channelSearchInput" type="search" maxlength="80" placeholder="Search channel name or description"><div id="socialChannelsList" class="conversation-list"><p class="feed-empty">Loading channels…</p></div></div>
+    <div class="channel-discovery"><label for="channelSearchInput">Search groups and communities</label><input id="channelSearchInput" type="search" maxlength="80" placeholder="Search groups by name or description"><div id="socialChannelsList" class="conversation-list"><p class="feed-empty">Loading groups…</p></div></div>
     <section id="channelDetail" class="channel-detail" hidden>
       <h4 id="activeChannelName">Choose a channel</h4><p id="activeChannelDescription" class="feed-subtitle"></p>
       <div class="post-actions"><button id="showChannelMembers" type="button" class="feed-action">Members</button><button id="inviteChannelMember" type="button" class="feed-action" hidden>Invite member</button><button id="transferChannelOwner" type="button" class="feed-action" hidden>Transfer ownership</button><button id="leaveChannelButton" type="button" class="feed-action" hidden>Leave channel</button></div><section id="channelInvitePanel" class="channel-members" hidden aria-label="Invite a member"><label for="channelInviteSearch">Find a person to invite</label><input id="channelInviteSearch" type="search" maxlength="80" placeholder="Search by display name"><div id="channelInviteResults"></div></section><section id="channelMembersPanel" class="channel-members" hidden aria-label="Channel members"><h5>Community members</h5><div id="channelMembersList"></div></section>
@@ -908,7 +914,14 @@ html[data-irhcf-custom-background="true"] .short-video-card{
           if(internal) loadInternalMediaBlob(url).then(blob=>{const objectUrl=URL.createObjectURL(blob);img.src=objectUrl;img.addEventListener("error",()=>URL.revokeObjectURL(objectUrl),{once:true});}).catch(()=>{img.alt+=" (could not load)";});
           else img.src=url;
         }else if(mime.startsWith("video/")||mime.startsWith("audio/")){
-          const media=node(mime.startsWith("video/")?"video":"audio","post-media");media.controls=true;media.preload="metadata";card.append(media);
+          const isVideo=mime.startsWith("video/");
+          const media=node(isVideo?"video":"audio",isVideo?"post-media social-video-player":"post-media");media.controls=true;media.preload="metadata";media.playsInline=isVideo;
+          if(isVideo){
+            const frame=node("figure","social-video-frame");
+            const caption=node("figcaption","social-video-caption");
+            caption.append(node("strong","",post.body||item.fileName||"Video"),node("small","", "By "+(post.author_name||"IRHCF member")));
+            frame.append(caption,media);card.append(frame);
+          }else card.append(media);
           if(internal) loadInternalMediaBlob(url).then(blob=>{media.src=URL.createObjectURL(blob);}).catch(()=>{media.replaceWith(node("p","feed-subtitle","Could not load attached media."));});
           else media.src=url;
         }else{
@@ -1892,6 +1905,10 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     document.getElementById("channelInvitePanel").hidden=true;
     await loadChannelPosts();
   }
+  const groupSearchInput=document.getElementById("channelSearchInput");
+  document.getElementById("focusGroupSearch")?.addEventListener("click",()=>{groupSearchInput?.focus();groupSearchInput?.scrollIntoView({behavior:"smooth",block:"center"});});
+  document.getElementById("seeAllGroups")?.addEventListener("click",()=>{if(groupSearchInput)groupSearchInput.value="";loadChannels();document.getElementById("socialChannelsList")?.scrollIntoView({behavior:"smooth",block:"center"});});
+  document.getElementById("focusCreateGroup")?.addEventListener("click",()=>{const form=document.getElementById("createChannelForm");if(form){form.scrollIntoView({behavior:"smooth",block:"center"});document.getElementById("newChannelName")?.focus();}});
   let channelSearchTimer=null;
   document.getElementById("channelSearchInput").addEventListener("input",()=>{
     if(channelSearchTimer)clearTimeout(channelSearchTimer);
@@ -2751,9 +2768,16 @@ html[data-irhcf-custom-background="true"] .short-video-card{
         const row=node("div","conversation-option");
         row.append(node("strong","",person.display_name||"IRHCF member"));
         if(person.bio)row.append(node("p","feed-subtitle",person.bio));
-        const send=node("button","feed-action","Send friend request");send.type="button";
-        send.addEventListener("click",async()=>{send.disabled=true;try{await request("/api/social/friend-requests",{method:"POST",body:JSON.stringify({recipientId:person.id})});friendPeopleSearchStatus.textContent="Friend request sent.";await loadSentFriendRequests();}catch(e){friendPeopleSearchStatus.textContent=e.message;send.disabled=false;}});
-        row.append(send);friendPeopleResults.append(row);
+        const actions=node("div","post-actions");
+        const message=node("button","feed-action","💬 Message");message.type="button";
+        message.addEventListener("click",async()=>{message.disabled=true;try{const result=await request("/api/social/conversations",{method:"POST",body:JSON.stringify({participantIds:[person.id]})});await openConversation(result.conversation);document.getElementById("activeConversationTitle").scrollIntoView({behavior:"smooth",block:"start"});}catch(e){friendPeopleSearchStatus.textContent=e.message;}finally{message.disabled=false;}});
+        const audio=node("button","feed-action","📞 Audio call");audio.type="button";
+        audio.addEventListener("click",async()=>{audio.disabled=true;try{const result=await request("/api/social/conversations",{method:"POST",body:JSON.stringify({participantIds:[person.id]})});await openConversation(result.conversation);const call=document.getElementById("audioCallButton");if(call&&!call.disabled)call.click();else friendPeopleSearchStatus.textContent="Conversation opened. Audio calling is not available for this account or device right now.";}catch(e){friendPeopleSearchStatus.textContent=e.message;}finally{audio.disabled=false;}});
+        const video=node("button","feed-action","🎥 Video call");video.type="button";
+        video.addEventListener("click",async()=>{video.disabled=true;try{const result=await request("/api/social/conversations",{method:"POST",body:JSON.stringify({participantIds:[person.id]})});await openConversation(result.conversation);const call=document.getElementById("videoCallButton");if(call&&!call.disabled)call.click();else friendPeopleSearchStatus.textContent="Conversation opened. Video calling is not available for this account or device right now.";}catch(e){friendPeopleSearchStatus.textContent=e.message;}finally{video.disabled=false;}});
+        const send=node("button","feed-action","＋ Add friend");send.type="button";
+        send.addEventListener("click",async()=>{send.disabled=true;try{await request("/api/social/friend-requests",{method:"POST",body:JSON.stringify({recipientId:person.id})});friendPeopleSearchStatus.textContent="Friend request sent.";await loadSentFriendRequests();}catch(e){friendPeopleSearchStatus.textContent=e.message;}finally{send.disabled=false;}});
+        actions.append(message,audio,video,send);row.append(actions);friendPeopleResults.append(row);
       });
     }catch(e){friendPeopleSearchStatus.textContent=e.message;}
   });
