@@ -36,6 +36,8 @@ const { getLocalImageServiceStatus } = require("./core/media-provider-status");
 // ============================================================
 
 const config = require("./config");
+const { isZeroCostMode, isProviderAllowedByBudget } = require("./core/cost-policy");
+const ZERO_COST_MODE = isZeroCostMode();
 const pool = require("./db/pool");
 const createSchema = require("./db/schema");
 
@@ -175,20 +177,22 @@ const JWT_EXPIRES_IN =
 // AI CONFIGURATION
 // ============================================================
 
-const OPENAI_API_KEY =
+const OPENAI_API_KEY = ZERO_COST_MODE ? "" : (
   config.openaiApiKey ||
   process.env.OPENAI_API_KEY ||
-  "";
+  ""
+);
 
 const OPENAI_MODEL =
   config.openaiModel ||
   process.env.OPENAI_MODEL ||
   "gpt-4o-mini";
 
-const ELEVENLABS_API_KEY =
+const ELEVENLABS_API_KEY = ZERO_COST_MODE ? "" : (
   config.elevenLabsApiKey ||
   process.env.ELEVENLABS_API_KEY ||
-  "";
+  ""
+);
 
 // ============================================================
 // DATABASE CONFIGURATION
@@ -385,13 +389,9 @@ const openai =
           OPENAI_API_KEY
       })
     : null;
-const GEMINI_API_KEY =
-  process.env.GEMINI_API_KEY ||
-  "";
+const GEMINI_API_KEY = ZERO_COST_MODE ? "" : (process.env.GEMINI_API_KEY || "");
 
-const GROQ_API_KEY =
-  process.env.GROQ_API_KEY ||
-  "";
+const GROQ_API_KEY = ZERO_COST_MODE ? "" : (process.env.GROQ_API_KEY || "");
 
 const GEMINI_MODEL =
   process.env.GEMINI_MODEL ||
@@ -503,9 +503,9 @@ providerState.groq =
 providerState.local =
   createProviderState({
     name: "local",
-    configured: true,
-    available: true,
-    model: null,
+    configured: Boolean(process.env.IRHCF_LOCAL_LLM_BASE_URL && process.env.IRHCF_LOCAL_LLM_MODEL),
+    available: Boolean(process.env.IRHCF_LOCAL_LLM_BASE_URL && process.env.IRHCF_LOCAL_LLM_MODEL),
+    model: process.env.IRHCF_LOCAL_LLM_MODEL || null,
     priority: 1000
   });
 
@@ -549,6 +549,7 @@ function getAvailableProviders() {
       provider =>
         provider.configured &&
         provider.available &&
+        isProviderAllowedByBudget(provider) &&
         (
           !provider.cooldownUntil ||
           new Date(
@@ -31187,8 +31188,8 @@ app.get(
         aiProviderConfigured:
           Boolean(
             OPENAI_API_KEY ||
-            process.env.GEMINI_API_KEY ||
-            process.env.GROQ_API_KEY
+            GEMINI_API_KEY ||
+            GROQ_API_KEY
           ),
         googleOAuthConfigured:
           Boolean(
@@ -32289,6 +32290,18 @@ async function runFinalStartupDiagnostics() {
 // ============================================================
 
 registerTextProviders(adapterRegistry, {
+  local: {
+    enabled: isProviderAllowedByBudget("local"),
+    costClass: "free_local",
+    execute: async ({ messages, options }) => {
+      if (!localModelGenerator?.configured) {
+        const error = new Error("A verified private-network local model is not configured.");
+        error.code = "LOCAL_LLM_NOT_CONFIGURED";
+        throw error;
+      }
+      return localModelGenerator.generateText(messages, options);
+    }
+  },
   openai: {
     enabled: Boolean(openai),
     execute: async ({ messages, options }) => {
