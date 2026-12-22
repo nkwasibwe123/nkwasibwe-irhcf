@@ -286,7 +286,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         <button type="button" data-dashboard-target="profile" data-menu-keywords="documents vault personal files"><span>📁</span><strong>Documents & personal vault</strong><small>Your profile documents</small></button>
         <button type="button" data-dashboard-target="work" data-menu-keywords="privacy safety blocked accounts controls"><span>🛡️</span><strong>Privacy & safety</strong><small>Safety controls and blocked accounts</small></button>
         <button type="button" data-dashboard-target="work" data-menu-keywords="jobs applications companies career"><span>💼</span><strong>Jobs & applications</strong><small>Professional opportunities</small></button>
-        <button type="button" data-dashboard-target="work" data-menu-keywords="notifications privacy settings preferences"><span>⚙️</span><strong>Settings & preferences</strong><small>Account and privacy settings</small></button>
+        <button type="button" data-menu-open-settings data-menu-keywords="settings preferences account language appearance notifications privacy theme accessibility"><span>⚙️</span><strong>Settings</strong><small>Open the full account settings dashboard</small></button>
 
         <button type="button" data-dashboard-target="friends" data-menu-keywords="find people search users suggestions"><span>🧭</span><strong>Find people</strong><small>Discover people and connections</small></button>
         <button type="button" data-dashboard-target="friends" data-menu-keywords="incoming sent friend requests accept decline"><span>📨</span><strong>Friend requests</strong><small>Review incoming and sent requests</small></button>
@@ -307,6 +307,11 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 </section>
 <script>
 (function(){
+  document.addEventListener("click",event=>{
+    const settingsButton=event.target.closest("[data-menu-open-settings]");
+    if(!settingsButton||!settingsButton.closest(".friends-menu-panel"))return;
+    window.location.href="index.html#open-settings";
+  });
   const input=document.getElementById("friendsMenuSearch");
   const status=document.getElementById("friendsMenuSearchStatus");
   const empty=document.getElementById("friendsMenuEmpty");
