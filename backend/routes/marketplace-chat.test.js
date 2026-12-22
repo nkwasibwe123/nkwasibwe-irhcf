@@ -45,7 +45,9 @@ test("marketplace chat schema creates account-scoped conversations and idempoten
   assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_notifications/);
   assert.ok(sql.includes("UNIQUE(user_id,message_id,type)"));
   assert.match(sql,/CREATE INDEX IF NOT EXISTS idx_marketplace_chat_notifications_unread/);
-  assert.match(sql,/size_bytes INTEGER NOT NULL CHECK\(size_bytes BETWEEN 1 AND 4194304\)/);
+  assert.match(sql,/size_bytes BIGINT NOT NULL CHECK\(size_bytes > 0\)/);
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS marketplace_chat_uploads/);
+  assert.match(sql,/ALTER TABLE marketplace_message_attachments ALTER COLUMN sha256 DROP NOT NULL/);
   assert.match(sql,/ALTER TABLE marketplace_message_attachments ALTER COLUMN content DROP NOT NULL/);
   assert.match(sql,/cloudinary_public_id TEXT/);
   assert.match(sql,/cloudinary_resource_type TEXT/);
@@ -76,6 +78,9 @@ test("chat router requires PostgreSQL and authentication and exposes only market
     "/chat/conversations/:id/messages",
     "/chat/conversations/:id/presence",
     "/chat/conversations/:id/presence",
+    "/chat/conversations/:id/attachments/sign",
+    "/chat/conversations/:id/attachments/:uploadId/confirm",
+    "/chat/conversations/:id/attachments/:uploadId/cancel",
     "/chat/conversations/:id/attachments",
     "/chat/conversations/:id/attachments/:attachmentId",
     "/chat/conversations/:id/messages/:messageId",
@@ -85,6 +90,17 @@ test("chat router requires PostgreSQL and authentication and exposes only market
     "/chat/notifications/:id/read",
     "/chat/notifications/read-all"
   ]);
+});
+
+test("marketplace direct upload rejects unsupported files before database access",async()=>{
+  let called=false;
+  const router=createMarketplaceChatRouter({pool:{query:async()=>{called=true;return {rows:[]};}},authenticateToken:noopAuth});
+  const handler=routeHandler(router,"post","/chat/conversations/:id/attachments/sign");
+  const res=response();
+  await handler({params:{id:validId},user:{id:7},body:{fileName:"malware.exe",mimeType:"application/x-msdownload",sizeBytes:100}},res);
+  assert.equal(res.statusCode,400);
+  assert.equal(res.body.code,"CHAT_ATTACHMENT_INVALID");
+  assert.equal(called,false);
 });
 
 test("message history denies non-participants before reading private messages", async () => {
