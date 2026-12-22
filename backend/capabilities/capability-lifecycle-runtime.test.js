@@ -57,22 +57,38 @@ test("start returns the persisted lifecycle ID while long-running research conti
   assert.equal(finalRecord.stage, "research");
 });
 
-test("runtime reuses a persisted lifecycle for the same self-improvement proposal", async () => {
-  const existing = { id: "00000000-0000-4000-8000-000000000001", sourceProposalId: "proposal-77", status: "running", stage: "implement" };
+test("runtime resumes a persisted running lifecycle from its last durable stage", async () => {
+  const existing = { id: "00000000-0000-4000-8000-000000000001", capability: "new_feature", goal: "Build candidate", sourceProposalId: "proposal-77", status: "running", stage: "implement", createdAt: "2026-12-22T10:00:00.000Z", updatedAt: "2026-12-22T10:00:00.000Z", repairAttempts: 0, evidence: [], artifacts: [], blockers: [], deployment: { attempted: false, verified: false }, stages: [
+    { name: "research", status: "completed", result: { passed: true, sources: [{ title: "Docs", url: "https://example.org" }] } },
+    { name: "design", status: "completed", result: { passed: true, plan: { files: [], acceptanceCriteria: [] } } },
+    { name: "implement", status: "running", startedAt: "2026-12-22T10:00:00.000Z" }
+  ] };
+  const rows = new Map([[existing.id, structuredClone(existing)]]);
   const calls = [];
   const pool = { async query(sql, params = []) {
     calls.push({ sql, params });
-    if (sql.includes("SELECT record FROM capability_lifecycle_runs WHERE record->>'sourceProposalId'")) {
-      return { rows: [{ record: existing }] };
-    }
+    if (sql.includes("SELECT record FROM capability_lifecycle_runs")) return { rows: [{ record: rows.get(existing.id) }] };
+    if (sql.includes("UPDATE capability_lifecycle_runs")) { rows.set(params[0], JSON.parse(params[5])); return { rows: [{ id: params[0] }] }; }
     return { rows: [] };
   }};
-  const runtime = createCapabilityLifecycleRuntime({ pool, adapters: {} });
-  const started = await runtime.start({
-    capability: "new_feature", goal: "Build candidate", sourceProposalId: "proposal-77"
-  });
+  const adapterCalls = [];
+  const runtime = createCapabilityLifecycleRuntime({ pool, adapters: {
+    research: async () => { throw new Error("completed research must not repeat"); },
+    design: async () => { throw new Error("completed design must not repeat"); },
+    implement: async () => { adapterCalls.push("implement"); return { passed: true, files: [{ name: "index.js", content: "module.exports = true;" }] }; },
+    test: async () => { adapterCalls.push("test"); return { passed: true }; },
+    securityReview: async () => { adapterCalls.push("securityReview"); return { passed: true }; },
+    regression: async () => { adapterCalls.push("regression"); return { passed: true }; },
+    releaseCandidate: async () => { adapterCalls.push("releaseCandidate"); return { passed: true, artifact: { kind: "unpublished_candidate" } }; }
+  }});
+  const started = await runtime.start({ capability: "new_feature", goal: "Build candidate", sourceProposalId: "proposal-77" });
   assert.equal(started.reused, true);
   assert.equal(started.record.id, existing.id);
-  assert.equal(await started.completion, existing);
-  assert.equal(calls.some(call => call.sql.includes("INSERT INTO capability_lifecycle_runs")), false);
+  const completed = await started.completion;
+  assert.equal(completed.status, "blocked");
+  assert.equal(completed.stage, "deploy");
+  assert.deepEqual(adapterCalls, ["implement", "test", "securityReview", "regression", "releaseCandidate"]);
+  assert.equal(completed.stages.filter(stage => stage.name === "research").length, 1);
+  assert.equal(completed.stages.filter(stage => stage.name === "design").length, 1);
+  assert.equal(rows.get(existing.id).status, "blocked");
 });
