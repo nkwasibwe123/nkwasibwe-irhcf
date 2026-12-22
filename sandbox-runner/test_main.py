@@ -120,7 +120,8 @@ def test_executes_only_in_fresh_deny_all_microvm_and_cleans_up(monkeypatch):
     assert result["isolation"] == "microvm"
     assert result["runnerId"] == "sandbox-test-1"
     create_call = next(call for call in client.calls if call[0] == "create")
-    assert create_call[1]["network_policy"] == "deny-all"
+    assert isinstance(create_call[1]["network_policy"], main.NetworkPolicy)
+    assert create_call[1]["network_policy"].type == "deny-all"
     assert not any("test-render-api-key" in str(call) for call in client.calls)
     assert client.calls[-1] == ("terminate", "sandbox-test-1")
 
