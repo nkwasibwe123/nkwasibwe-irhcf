@@ -1016,13 +1016,14 @@ test("message pinning is allowed for direct participants and group moderators on
 
 test("conversation mute preferences require membership and upsert per-user state",async()=>{
   const statements=[];
-  const pool={query:async(q,p)=>{statements.push({sql:q,params:p});if(/SELECT 1 FROM social_conversation_members/.test(q))return {rows:[{ok:1}]};return {rows:[{muted_until:"tomorrow",is_muted:true}]};}};
+  const mutedUntil=new Date(Date.now()+60*60*1000).toISOString();
+  const pool={query:async(q,p)=>{statements.push({sql:q,params:p});if(/SELECT 1 FROM social_conversation_members/.test(q))return {rows:[{ok:1}]};return {rows:[{muted_until:mutedUntil,is_muted:true}]};}};
   await withServer(appFor(pool),async base=>{
-    const r=await fetch(base+"/api/social/conversations/12/preferences",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({mutedUntil:"2026-12-22T07:00:00.000Z"})});
+    const r=await fetch(base+"/api/social/conversations/12/preferences",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({mutedUntil})});
     assert.equal(r.status,200);
     assert.match(statements[1].sql,/ON CONFLICT\(conversation_id,user_id\) DO UPDATE/);
     assert.match(statements[1].sql,/CASE WHEN \$5 THEN EXCLUDED\.muted_until/);
-    assert.deepEqual(statements[1].params,["12",7,"2026-12-22T07:00:00.000Z",null,true]);
+    assert.deepEqual(statements[1].params,["12",7,mutedUntil,null,true]);
   });
 });
 
