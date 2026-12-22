@@ -130,6 +130,7 @@ async function ensureMarketplaceChatSchema(pool) {
       cloudinary_resource_type TEXT,
       cloudinary_format TEXT,
       cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(message_id,conversation_id) REFERENCES marketplace_messages(id,conversation_id) ON DELETE CASCADE
     );
     ALTER TABLE marketplace_message_attachments ALTER COLUMN content DROP NOT NULL;
