@@ -243,7 +243,23 @@
                 <label>Publishing target<input id="handOfGodCadence" name="publishingCadence" maxlength="160" value="1 quality video per week"></label>
                 <button id="handOfGodCreateVenture" class="task-primary-button" type="submit">Create venture plan</button>
               </form>
-              <div class="hand-of-god-venture-list-wrap"><h4>Your creator ventures</h4><div id="handOfGodVentureList" class="hand-of-god-venture-list"><p class="task-list-empty">No creator ventures loaded yet.</p></div></div>
+              <div class="hand-of-god-venture-list-wrap"><h4>Your creator ventures</h4><div id="handOfGodVentureList" class="hand-of-god-venture-list"><p class="task-list-empty">No creator ventures loaded yet.</p></div>
+              <div class="hand-of-god-publish-section">
+                <h4>Publish a completed video</h4>
+                <p class="workspace-chat-note">Choose one of your completed video jobs. Every upload requires your approval and rights/quality confirmation.</p>
+                <form id="handOfGodUploadForm" class="hand-of-god-venture-form">
+                  <label>Creator venture<select id="handOfGodUploadVenture" required><option value="">Load or create a venture first</option></select></label>
+                  <label>Completed generated video<select id="handOfGodSourceVideo" required><option value="">Loading completed videos…</option></select></label>
+                  <label>Video title<input id="handOfGodUploadTitle" maxlength="100" required placeholder="Video title"></label>
+                  <label>Description<textarea id="handOfGodUploadDescription" rows="3" maxlength="5000" placeholder="Video description"></textarea></label>
+                  <label>Visibility<select id="handOfGodUploadPrivacy"><option value="private">Private — only you</option><option value="unlisted">Unlisted — people with link</option><option value="public">Public — everyone</option></select></label>
+                  <label class="hand-of-god-consent"><input id="handOfGodUploadApproval" type="checkbox" required> I approve uploading this exact video to my connected YouTube channel.</label>
+                  <label class="hand-of-god-consent"><input id="handOfGodRightsApproval" type="checkbox" required> I own or have permission to use every image, clip, voice, font and music asset in this video.</label>
+                  <label class="hand-of-god-consent"><input id="handOfGodQualityApproval" type="checkbox" required> I have reviewed the video, title and description for accuracy and quality.</label>
+                  <button id="handOfGodUploadButton" class="task-primary-button" type="submit">Upload approved video</button>
+                </form>
+                <p id="handOfGodUploadStatus" class="workspace-chat-note" role="status">YouTube publishing is available after the channel is connected.</p>
+              </div></div>
               <p class="workspace-chat-note">No video is uploaded publicly without explicit approval. Income is not guaranteed; revenue sharing applies only to verified settled funds.</p>
             </section>
             <div id="workspaceChatMessages" class="workspace-chat-messages" aria-live="polite"><p class="task-list-empty">Ubutumwa bw'iyi service buzagaragara hano.</p></div>
