@@ -3059,3 +3059,46 @@ html[data-irhcf-custom-background="true"] .settings-ai-form textarea{background:
   border-top: 1px solid var(--border);
 }
 .hand-of-god-publish-section h4 { margin-bottom: 7px; font-size: 14px; }
+
+
+.hand-of-god-wellbeing-panel {
+  margin: 0 0 22px;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(30, 43, 72, 0.32);
+}
+.hand-of-god-wellbeing-panel h3 { margin: 3px 0 6px; font-size: 18px; }
+.hand-of-god-wellbeing-panel > div > p:not(.dashboard-eyebrow) {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.hand-of-god-needs-wrap > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.hand-of-god-needs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.hand-of-god-needs-grid label {
+  display: flex !important;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(8, 14, 28, 0.5);
+}
+.hand-of-god-needs-grid input {
+  width: 17px !important;
+  min-height: 17px !important;
+  height: 17px !important;
+  padding: 0 !important;
+  accent-color: var(--primary);
+}
