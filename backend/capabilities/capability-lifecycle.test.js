@@ -110,3 +110,34 @@ test("records the source proposal identity for restart-safe reconciliation", asy
   });
   assert.equal(result.sourceProposalId, "proposal-source-42");
 });
+
+
+test("resume fails closed when a completed checkpoint has no persisted result", async () => {
+  const env = setup();
+  const resumeRecord = {
+    id: "lifecycle-missing-result", ...request, status: "running", stage: "design",
+    sourceProposalId: "", repairAttempts: 0, stages: [
+      { name: "research", status: "completed", finishedAt: "2026-12-22T10:00:00.000Z" }
+    ], evidence: [], artifacts: [], blockers: [], deployment: { attempted: false, verified: false }
+  };
+  await assert.rejects(
+    runCapabilityLifecycle({ request, ...env, resumeRecord }),
+    error => error.code === "LIFECYCLE_CHECKPOINT_RESULT_MISSING"
+  );
+  assert.deepEqual(env.calls, [], "no adapter may run when a completed stage result is missing");
+});
+
+test("resume fails closed when persisted checkpoint stage order is inconsistent", async () => {
+  const env = setup();
+  const resumeRecord = {
+    id: "lifecycle-wrong-order", ...request, status: "running", stage: "design",
+    sourceProposalId: "", repairAttempts: 0, stages: [
+      { name: "design", status: "completed", result: { passed: true, plan: {} } }
+    ], evidence: [], artifacts: [], blockers: [], deployment: { attempted: false, verified: false }
+  };
+  await assert.rejects(
+    runCapabilityLifecycle({ request, ...env, resumeRecord }),
+    error => error.code === "LIFECYCLE_CHECKPOINT_ORDER_MISMATCH"
+  );
+  assert.deepEqual(env.calls, [], "no adapter may run when checkpoint ordering is inconsistent");
+});
