@@ -957,7 +957,7 @@ router.delete("/notifications/read",async(req,res,next)=>{
         res.set("Cache-Control","private, no-store");
         return res.redirect(302,signedUrl);
       }
-      return res.status(200).set("Content-Type",d.mime_type).set("Content-Disposition","attachment; filename=\\""+name+"\\"").set("X-Content-Type-Options","nosniff").set("Cache-Control","private, no-store").send(d.content);
+      return res.status(200).set("Content-Type",d.mime_type).set("Content-Disposition",'attachment; filename="'+name+'"').set("X-Content-Type-Options","nosniff").set("Cache-Control","private, no-store").send(d.content);
     }catch(e){return next(e);}
   });
   router.delete("/profile/documents/:documentId",async(req,res,next)=>{
