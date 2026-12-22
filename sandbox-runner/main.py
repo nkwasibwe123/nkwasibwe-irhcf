@@ -61,7 +61,7 @@ class CandidateFile(BaseModel):
 
 
 class ExecuteRequest(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
     protocolVersion: int
     command: str = Field(min_length=1, max_length=100)
     entry: str | None = Field(default=None, max_length=100)
@@ -215,9 +215,12 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
                     handle.write(candidate.content)
             await sandboxes.copy_to(sandbox_id, str(root), "/workspace")
 
+        # Run the allowlisted command through a shell so the workspace change
+        # applies to the test/build process, while keeping the command itself
+        # constrained by ExecuteRequest validation.
         guest_command = (
-            f"timeout -k 2 {max(1, payload.timeoutMs // 1000)} "
-            f"cd /workspace && {payload.command}"
+            f"timeout -k 2 {max(1, (payload.timeoutMs + 999) // 1000)}s "
+            f"sh -lc 'cd /workspace && {payload.command}'"
         )
 
         async def consume_events():
@@ -276,12 +279,22 @@ async def health():
         return {"ok": True, "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION}
     except Exception as error:
         LOGGER.warning("Sandbox runner not ready: %s", str(error)[:300])
-        return {"ok": False, "runner": RUNNER_ID, "reason": "Render Sandboxes API is not ready."}
+        raise HTTPException(
+            status_code=503,
+            detail={"ok": False, "runner": RUNNER_ID, "reason": "Render Sandboxes API is not ready."},
+        ) from error
 
 
 @app.post("/v1/execute")
 async def execute(payload: ExecuteRequest, authorization: str | None = Header(default=None)):
     _authorize(authorization)
+    # Zero-RWF policy: execution is opt-in and disabled unless an owner
+    # explicitly enables paid microVM usage after approving a budget.
+    if os.getenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false").strip().lower() not in {"1", "true", "yes", "on"}:
+        raise HTTPException(
+            status_code=503,
+            detail="Sandbox execution is disabled by the zero-spend budget policy.",
+        )
     try:
         await asyncio.wait_for(_EXECUTION_SEMAPHORE.acquire(), timeout=2)
     except asyncio.TimeoutError as error:

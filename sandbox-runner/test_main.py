@@ -47,6 +47,7 @@ def configured_environment(monkeypatch):
     monkeypatch.setenv("IRHCF_SANDBOX_RUNNER_TOKEN", "test-runner-token")
     monkeypatch.setenv("RENDER_API_KEY", "test-render-api-key")
     monkeypatch.setenv("RENDER_WORKSPACE_ID", "test-workspace")
+    monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "true")
 
 
 def request_body(**overrides):
@@ -73,13 +74,26 @@ def test_health_checks_render_sandbox_api(monkeypatch):
 def test_health_fails_closed_when_render_credentials_missing(monkeypatch):
     monkeypatch.delenv("RENDER_API_KEY")
     response = TestClient(main.app).get("/health")
-    assert response.status_code == 200
-    assert response.json()["ok"] is False
+    assert response.status_code == 503
+    assert response.json()["detail"]["ok"] is False
 
 
 def test_execute_requires_bearer_token():
     response = TestClient(main.app).post("/v1/execute", json=request_body())
     assert response.status_code == 401
+
+
+def test_zero_spend_policy_blocks_execution_before_creating_microvm(monkeypatch):
+    monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false")
+    client = FakeSandboxClient()
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=request_body(),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 503
+    assert "zero-spend budget policy" in response.json()["detail"]
+    assert client.calls == []
 
 
 def test_rejects_unsafe_filename_before_creating_sandbox(monkeypatch):
@@ -119,6 +133,8 @@ def test_executes_only_in_fresh_deny_all_microvm_and_cleans_up(monkeypatch):
     assert result["exitCode"] == 0
     assert result["isolation"] == "microvm"
     assert result["runnerId"] == "sandbox-test-1"
+    exec_call = next(call for call in client.calls if call[0] == "exec")
+    assert exec_call[2] == "timeout -k 2 30s sh -lc 'cd /workspace && node --test'"
     create_call = next(call for call in client.calls if call[0] == "create")
     assert isinstance(create_call[1]["network_policy"], main.NetworkPolicy)
     assert create_call[1]["network_policy"].type == "deny-all"
@@ -163,6 +179,27 @@ def test_output_limit_stops_execution_and_still_terminates(monkeypatch):
     )
     assert response.status_code == 503
     assert client.calls[-1] == ("terminate", "sandbox-test-1")
+
+
+def test_rejects_unknown_request_fields():
+    body = request_body(unexpectedControl="must-not-be-ignored")
+    response = TestClient(main.app).post(
+        "/v1/execute", json=body,
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 422
+
+
+def test_timeout_rounds_up_to_preserve_requested_duration(monkeypatch):
+    client = FakeSandboxClient(exit_code=0)
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=request_body(timeoutMs=1500),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 200
+    exec_call = next(call for call in client.calls if call[0] == "exec")
+    assert exec_call[2] == "timeout -k 2 2s sh -lc 'cd /workspace && node --test'"
 
 
 def test_protocol_version_is_enforced():
