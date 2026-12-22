@@ -1445,3 +1445,38 @@ test("Friends dashboard applies only the active account background preference", 
   assert.match(friends, /window\.addEventListener\("pageshow",sync\)/,
     "Returning from General Settings must refresh the Friends background.");
 });
+
+test("Friends browser tools validate URLs and provide a private IndexedDB offline vault", () => {
+  const root = path.join(__dirname, "..", "..");
+  const source = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(source, /id="friendsOpenUrlForm"/);
+  assert.match(source, /function safeUrl\(value\)/);
+  assert.match(source, /\["http:","https:"\]\.includes\(u\.protocol\)/);
+  assert.match(source, /indexedDB\.open\(DB_NAME,1\)/);
+  assert.match(source, /createObjectStore\(STORE,\{keyPath:"id",autoIncrement:true\}\)/);
+  assert.match(source, /100\*1024\*1024/);
+  assert.match(source, /credentials:"omit"/);
+  assert.match(source, /noopener noreferrer/);
+  assert.match(source, /Your offline vault is empty/);
+  assert.match(source, /Delete this offline file from this browser/);
+  assert.match(source, /Protected, private, DRM-controlled or platform-restricted media cannot be bypassed/);
+});
+
+test("Friends offline vault resolves writes and supports searchable rename actions", () => {
+  const root = path.join(__dirname, "..", "..");
+  const source = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(source, /tx\.oncomplete=\(\)=>resolve\(\)/);
+  assert.match(source, /id="friendsVaultSearch"/);
+  assert.match(source, /textContent="Rename"/);
+  assert.match(source, /s\.put\(\{\.\.\.item,name:name\.trim\(\)\.slice\(0,180\)\}\)/);
+});
+
+test("Friends bookmarks and offline vault use the active account scope", () => {
+  const root = path.join(__dirname, "..", "..");
+  const source = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(source, /async function initAccountScope\(\)/);
+  assert.match(source, /localStorage\.getItem\("nkwasibwe_auth_token"\)/);
+  assert.match(source, /fetch\(\(window\.IRHCF_API_BASE_URL\|\|"https:\/\/nkwasibwe-irhcf\.onrender\.com"\)\+"\/api\/me"/);
+  assert.match(source, /irhcf_friends_local_vault_v1_"\+scope/);
+  assert.match(source, /irhcf_friends_browser_meta_v1_"\+scope/);
+});
