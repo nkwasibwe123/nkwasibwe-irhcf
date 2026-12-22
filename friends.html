@@ -1367,7 +1367,21 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
             else window.prompt("Copy this video link:",shareUrl.toString());
           }catch(error){if(error.name!=="AbortError")shortVideoStatus.textContent="Could not share this video: "+error.message;}
         });
-        actions.append(like,commentsToggle,shareVideo);
+        const reportVideo=node("button","feed-action","Report video");reportVideo.type="button";
+        reportVideo.addEventListener("click",async()=>{
+          const reason=window.prompt("Report reason: spam, harassment, hate, violence, sexual_content, misinformation, copyright, other","other");
+          if(reason===null)return;
+          const normalized=reason.trim().toLowerCase();
+          const allowed=["spam","harassment","hate","violence","sexual_content","misinformation","copyright","other"];
+          if(!allowed.includes(normalized)){shortVideoStatus.textContent="Use one of: "+allowed.join(", ");return;}
+          const details=window.prompt("Optional details (maximum 1000 characters):","");
+          if(details===null)return;
+          reportVideo.disabled=true;
+          try{await request("/api/social/short-videos/"+encodeURIComponent(post.id)+"/report",{method:"POST",body:JSON.stringify({reason:normalized,details:details.slice(0,1000)})});shortVideoStatus.textContent="Your report was submitted for review."}
+          catch(error){shortVideoStatus.textContent=error.message}
+          finally{reportVideo.disabled=false;}
+        });
+        actions.append(like,commentsToggle,shareVideo,reportVideo);
         card.append(actions,commentsPanel);shortVideosList.append(card);
       });
       watchVideoSort?.dispatchEvent(new Event("change"));
