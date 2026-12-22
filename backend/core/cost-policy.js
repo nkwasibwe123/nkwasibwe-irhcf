@@ -6,11 +6,30 @@ function isZeroCostMode(env = process.env) {
   return ["1", "true", "yes", "on"].includes(String(raw).trim().toLowerCase());
 }
 
+function isPrivateOrLoopbackHost(hostname) {
+  const host = String(hostname || "").toLowerCase().replace(/^\\[|\\]$/g, "");
+  if (host === "localhost" || host === "::1" || host.endsWith(".localhost")) return true;
+  if (host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")) return true;
+  const parts = host.split(".").map(Number);
+  if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  return parts[0] === 10 || parts[0] === 127 ||
+    (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+    (parts[0] === 192 && parts[1] === 168);
+}
+
 function isProviderAllowedByBudget(provider, env = process.env) {
   if (!isZeroCostMode(env)) return true;
   const name = String(typeof provider === "string" ? provider : provider?.name || "").trim().toLowerCase();
   if (name === "local") {
-    return Boolean(String(env.IRHCF_LOCAL_LLM_BASE_URL || "").trim() && String(env.IRHCF_LOCAL_LLM_MODEL || "").trim());
+    const raw = String(env.IRHCF_LOCAL_LLM_BASE_URL || "").trim();
+    const model = String(env.IRHCF_LOCAL_LLM_MODEL || "").trim();
+    if (!raw || !model) return false;
+    try {
+      const endpoint = new URL(raw);
+      return isPrivateOrLoopbackHost(endpoint.hostname);
+    } catch {
+      return false;
+    }
   }
   const costClass = String(provider?.costClass || provider?.cost_class || "").trim().toLowerCase();
   if (costClass === "free_quota") {
@@ -19,4 +38,4 @@ function isProviderAllowedByBudget(provider, env = process.env) {
   return false;
 }
 
-module.exports = { isZeroCostMode, isProviderAllowedByBudget };
+module.exports = { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget };
