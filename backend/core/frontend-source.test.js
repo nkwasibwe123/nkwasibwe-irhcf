@@ -1429,3 +1429,19 @@ test("General Settings applies and persists the selected app background color", 
   assert.match(app, /--irhcf-user-background/);
   assert.match(css, /data-irhcf-custom-background/);
 });
+
+
+test("Friends dashboard applies only the active account background preference", () => {
+  const root = path.join(__dirname, "..", "..");
+  const friends = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(friends, /irhcf_account_settings_v1_/,
+    "Friends must read the same account-scoped settings namespace as the main app.");
+  assert.match(friends, /fetch\(API_BASE\+"\/api\/me"/,
+    "Friends must resolve the active account before reading its settings.");
+  assert.match(friends, /encodeURIComponent\(String\(identity\)\.trim\(\)\.toLowerCase\(\)\)/,
+    "Friends must derive the settings key from the authenticated account identity.");
+  assert.match(friends, /--irhcf-user-background/,
+    "The selected background must be applied to the Friends document.");
+  assert.match(friends, /window\.addEventListener\("pageshow",sync\)/,
+    "Returning from General Settings must refresh the Friends background.");
+});
