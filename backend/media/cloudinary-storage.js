@@ -1,0 +1,93 @@
+"use strict";
+
+const { Readable } = require("node:stream");
+const cloudinary = require("cloudinary").v2;
+
+const ALLOWED_RESOURCE_TYPES = new Set(["image", "video", "raw"]);
+const ALLOWED_DELIVERY_TYPES = new Set(["upload", "authenticated", "private"]);
+
+function getCloudinaryConfigStatus(env = process.env) {
+  const configured = Boolean(String(env.CLOUDINARY_URL || "").trim());
+  return { configured, provider: "cloudinary" };
+}
+
+function configureCloudinary(env = process.env) {
+  const url = String(env.CLOUDINARY_URL || "").trim();
+  if (!url) {
+    const error = new Error("Cloudinary storage is not configured. Set CLOUDINARY_URL.");
+    error.code = "CLOUDINARY_NOT_CONFIGURED";
+    throw error;
+  }
+  if (!/^cloudinary:\/\/[A-Za-z0-9_-]+:[^@]+@[A-Za-z0-9_-]+$/.test(url)) {
+    const error = new Error("CLOUDINARY_URL has an invalid format.");
+    error.code = "CLOUDINARY_CONFIG_INVALID";
+    throw error;
+  }
+  cloudinary.config({ url, secure: true });
+  return cloudinary;
+}
+
+function uploadBuffer(buffer, options = {}) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    return Promise.reject(Object.assign(new Error("A non-empty media buffer is required."), { code: "MEDIA_BUFFER_INVALID" }));
+  }
+  const resourceType = String(options.resourceType || "image");
+  const deliveryType = String(options.deliveryType || "upload");
+  if (!ALLOWED_RESOURCE_TYPES.has(resourceType) || !ALLOWED_DELIVERY_TYPES.has(deliveryType)) {
+    return Promise.reject(Object.assign(new Error("Unsupported Cloudinary upload options."), { code: "MEDIA_OPTIONS_INVALID" }));
+  }
+
+  let client;
+  try {
+    client = configureCloudinary();
+  } catch (error) {
+    return Promise.reject(error);
+  }
+
+  const uploadOptions = {
+    resource_type: resourceType,
+    type: deliveryType,
+    folder: String(options.folder || "nkwasibwe-irhcf").replace(/^\/+|\/+$/g, "").slice(0, 180),
+    use_filename: false,
+    unique_filename: true,
+    overwrite: false,
+    ...(options.format ? { format: String(options.format).slice(0, 12) } : {}),
+    ...(options.publicId ? { public_id: String(options.publicId).slice(0, 180) } : {}),
+    ...(options.tags ? { tags: options.tags.map(String).slice(0, 20) } : {})
+  };
+
+  return new Promise((resolve, reject) => {
+    const stream = client.uploader.upload_stream(uploadOptions, (error, result) => {
+      if (error) return reject(error);
+      if (!result || !result.public_id || !result.secure_url) {
+        return reject(Object.assign(new Error("Cloudinary returned an incomplete upload result."), { code: "CLOUDINARY_UPLOAD_INCOMPLETE" }));
+      }
+      resolve({
+        provider: "cloudinary",
+        publicId: result.public_id,
+        resourceType: result.resource_type,
+        deliveryType: result.type,
+        format: result.format || null,
+        bytes: Number(result.bytes || buffer.length),
+        width: result.width || null,
+        height: result.height || null,
+        duration: result.duration || null,
+        secureUrl: result.secure_url
+      });
+    });
+    Readable.from(buffer).pipe(stream);
+  });
+}
+
+async function deleteAsset(publicId, resourceType = "image", deliveryType = "upload") {
+  if (!publicId || typeof publicId !== "string") {
+    throw Object.assign(new Error("A Cloudinary public ID is required."), { code: "MEDIA_PUBLIC_ID_INVALID" });
+  }
+  if (!ALLOWED_RESOURCE_TYPES.has(resourceType) || !ALLOWED_DELIVERY_TYPES.has(deliveryType)) {
+    throw Object.assign(new Error("Unsupported Cloudinary deletion options."), { code: "MEDIA_OPTIONS_INVALID" });
+  }
+  const client = configureCloudinary();
+  return client.uploader.destroy(publicId, { resource_type: resourceType, type: deliveryType, invalidate: true });
+}
+
+module.exports = { getCloudinaryConfigStatus, configureCloudinary, uploadBuffer, deleteAsset };
