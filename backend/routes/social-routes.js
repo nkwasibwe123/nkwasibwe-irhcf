@@ -613,7 +613,7 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     const mimeType = String(req.body?.mimeType || "application/octet-stream").toLowerCase().slice(0,120);
     const sizeBytes = Number(req.body?.sizeBytes);
     const purpose = String(req.body?.purpose || "other");
-    if (!fileName || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > mediaUploadMaxBytes || !allowedUploadPurposes.has(purpose) || !/^[a-z0-9.+-]+\\/[a-z0-9.+-]+$/.test(mimeType) || forbiddenMimeTypes.has(mimeType)) {
+    if (!fileName || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > mediaUploadMaxBytes || !allowedUploadPurposes.has(purpose) || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mimeType) || forbiddenMimeTypes.has(mimeType)) {
       return fail(res,400,"Invalid file metadata, purpose, or file size limit.");
     }
     if (!getCloudinaryConfigStatus().configured) return fail(res,503,"Cloudinary storage is not configured.");
