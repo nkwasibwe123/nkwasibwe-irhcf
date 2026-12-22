@@ -12,6 +12,7 @@ const SAFE_NAME = /^[A-Za-z0-9._-]+$/;
 const SANDBOX_PREFIX = "irhcf-sandbox-";
 const MAX_FILES = 100;
 const MAX_FILE_BYTES = 500000;
+const MAX_TOTAL_FILE_BYTES = 5_000_000;
 
 function validateFiles(files, entry = null) {
   if (!Array.isArray(files) || files.length === 0) {
@@ -23,6 +24,7 @@ function validateFiles(files, entry = null) {
   }
 
   const names = new Set();
+  let totalFileBytes = 0;
 
   for (const file of files) {
     const name = String(file?.name || "");
@@ -47,8 +49,13 @@ function validateFiles(files, entry = null) {
     }
     names.add(name);
 
-    if (Buffer.byteLength(String(file?.content || ""), "utf8") > MAX_FILE_BYTES) {
+    const fileBytes = Buffer.byteLength(String(file?.content || ""), "utf8");
+    if (fileBytes > MAX_FILE_BYTES) {
       throw new Error("Sandbox file is too large.");
+    }
+    totalFileBytes += fileBytes;
+    if (totalFileBytes > MAX_TOTAL_FILE_BYTES) {
+      throw new Error("Sandbox total file size limit exceeded.");
     }
   }
 
