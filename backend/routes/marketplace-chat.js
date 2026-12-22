@@ -496,6 +496,14 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       const blocked=await client.query("SELECT 1 FROM marketplace_chat_blocks b JOIN marketplace_conversations c ON c.id=$1 WHERE (b.blocker_user_id=c.buyer_user_id AND b.blocked_user_id=c.seller_user_id) OR (b.blocker_user_id=c.seller_user_id AND b.blocked_user_id=c.buyer_user_id) LIMIT 1",[id]);
       if(blocked.rows.length){await client.query("ROLLBACK");return res.status(403).json({success:false,code:"CHAT_BLOCKED",error:"Messaging is unavailable between these accounts."});}
       await client.query("SELECT pg_advisory_xact_lock($1::bigint)",[req.user.id]);
+      const lockedUpload=await client.query("SELECT status,attachment_id,message_id FROM marketplace_chat_uploads WHERE id=$1 AND uploader_user_id=$2 FOR UPDATE",[uploadId,req.user.id]);
+      if(!lockedUpload.rows.length){await client.query("ROLLBACK");return res.status(404).json({success:false,code:"CHAT_UPLOAD_NOT_FOUND",error:"Upload not found."});}
+      if(lockedUpload.rows[0].status==="confirmed"){
+        const existingAttachment=await client.query("SELECT id,file_name,mime_type,size_bytes FROM marketplace_message_attachments WHERE id=$1 AND conversation_id=$2",[lockedUpload.rows[0].attachment_id,id]);
+        await client.query("COMMIT");
+        if(existingAttachment.rows[0])return res.json({success:true,messageId:lockedUpload.rows[0].message_id,attachment:existingAttachment.rows[0]});
+        return res.status(409).json({success:false,code:"CHAT_UPLOAD_FINALIZING",error:"Attachment confirmation is still being finalized."});
+      }
       const usage=await client.query("SELECT COUNT(*)::int AS file_count,COALESCE(SUM(size_bytes),0)::bigint AS total_bytes FROM marketplace_message_attachments WHERE uploader_user_id=$1 AND created_at>=date_trunc('day',CURRENT_TIMESTAMP)",[req.user.id]);
       if(Number(usage.rows[0]?.file_count||0)>=20||Number(usage.rows[0]?.total_bytes||0)+actualBytes>50*1024*1024){await client.query("ROLLBACK");return res.status(429).set("Retry-After","3600").json({success:false,code:"CHAT_ATTACHMENT_DAILY_LIMIT",error:"Daily attachment allowance reached (20 files or 50 MB). Try again tomorrow."});}
       const body=row.caption||("Shared a file: "+row.file_name);
