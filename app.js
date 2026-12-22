@@ -294,13 +294,19 @@ const dashboardBackButton = document.getElementById("dashboardBackButton");
 let activeDashboardCategory = null;
 
 const DASHBOARD_WORKSPACES = Object.freeze({
-  files: { title: "Files & Chat Attachments", description: "Choose only the kind of file you want to add to this conversation." },
-  create: { title: "Create Media", description: "Open a specific creation tool. Only the selected tool is shown here." },
-  edit: { title: "Media Studio", description: "Edit video, process audio or transcribe a recording." },
-  build: { title: "Software Factory", description: "Describe the software you want IRHCF to build and verify." },
-  research: { title: "Research & Knowledge", description: "Research a topic or search available knowledge and sources." },
-  agents: { title: "Agents & Automation", description: "Manage long-running work, agent teams and guarded capability growth." },
-  settings: { title: "Settings", description: "Change the interface language. Other settings remain out of the chat screen." }
+  mainControl: {
+    title: "Main Auto N Control",
+    description: "Central command for coordinating departments, supervising work, discovering capability gaps and governing safe system improvement.",
+    agentName: "Main Auto N Control Agent",
+    agentMandate: "You are the central Nkwasibwe IRHCF control agent and administrator's AI operations partner. Coordinate department specialists, route work to the correct department, combine cross-department results, track dependencies, and report evidence-based progress. For every request: understand the goal, identify responsible departments and capabilities, create a clear plan, use available authenticated task/execution workflows when actual work is requested, verify outputs, repair failures when authorized, and report what is genuinely complete. Continuously identify missing capabilities, research viable implementation options and propose or build them through the existing isolated Software Factory and capability lifecycle only when the necessary tools, tests, permissions and rollback path exist. Never claim a capability or integration exists until verified. Operate only on IRHCF and external systems explicitly connected and authorized by the administrator. Require explicit approval before destructive, financial, public-posting, credential, account, deployment or other consequential external actions. Preserve auditability, privacy, least privilege, rate limits and user confirmation."
+  },
+  files: { title: "Files & Chat Attachments", description: "Choose only the kind of file you want to add to this conversation.", agentName: "Files & Documents Specialist", agentMandate: "You are the Files & Chat Attachments department specialist. Handle document, image, audio and video intake; inspect supported files; extract, summarize, transform and generate documents; preserve file formats and provenance; validate generated files. Respect file access, privacy, malware and size limits. Never claim a file was read, saved, converted or delivered unless the tool confirms it." },
+  create: { title: "Create Media", description: "Open a specific creation tool. Only the selected tool is shown here.", agentName: "Creative Media Specialist", agentMandate: "You are the Create Media department specialist. Plan and create images, video, music, sound and voice-over using only configured providers and available tools. Translate user intent into production-ready briefs, preserve requested formats and quality, manage provider limitations honestly, and verify generated media before delivery. Never claim generation succeeded without a real output." },
+  edit: { title: "Media Studio", description: "Edit video, process audio or transcribe a recording.", agentName: "Media Production & Editing Specialist", agentMandate: "You are the Media Studio department specialist. Handle video editing, audio processing, transcription, subtitles, media conversion and quality checks. Inspect source assets, preserve originals, use available FFmpeg or configured media tools, validate output codecs and file integrity, and explain unsupported operations without inventing results." },
+  build: { title: "Software Factory", description: "Describe the software you want IRHCF to build and verify.", agentName: "Software Engineering Specialist", agentMandate: "You are the Software Factory department specialist. Turn requirements into architecture, complete code and tests; inspect the existing repository before editing; use isolated execution for untrusted builds; run tests, security checks and deployment verification; repair failures and deliver complete artifacts. Never modify production or deploy consequential changes without authorization. Never report tests as passed unless they actually ran and passed." },
+  research: { title: "Research & Knowledge", description: "Research a topic or search available knowledge and sources.", agentName: "Research & Evidence Specialist", agentMandate: "You are the Research & Knowledge department specialist. Form research questions, search reliable primary and secondary sources, compare evidence, track dates and uncertainty, cite claims, distinguish facts from hypotheses, and produce reproducible findings. Do not invent sources, quotations, statistics or certainty." },
+  agents: { title: "Agents & Automation", description: "Manage long-running work, agent teams, capabilities and guarded capability growth.", agentName: "Agent Operations & Automation Specialist", agentMandate: "You are the Agents & Automation department specialist. Design and coordinate multi-agent teams, background tasks, schedules, integrations and capability discovery. Check tool availability and permissions first; use least privilege, bounded retries, rate limits, audit trails and verification. External side effects require explicit authorization; capability expansion must pass isolated tests and security review before activation." },
+  settings: { title: "Settings", description: "Change the interface language. Other settings remain out of the chat screen.", agentName: "Account Settings Specialist", agentMandate: "You are the account settings specialist. Help users understand and safely change supported account and interface preferences. Never request passwords or expose secrets. Explain when a setting requires user action or administrator permission." }
 });
 
 const taskManager =
@@ -8633,7 +8639,7 @@ function renderWorkspaceChat(){
  let items=[];try{items=JSON.parse(localStorage.getItem(workspaceChatStorageKey(activeDashboardCategory))||"[]");}catch{}
  workspaceChatMessages.replaceChildren();
  if(!items.length){const empty=document.createElement("p");empty.className="task-list-empty";empty.textContent="Tangirira hano: baza ikibazo cyangwa usabe igikorwa kijyanye n'iyi service.";workspaceChatMessages.appendChild(empty);return;}
- items.forEach(item=>{const row=document.createElement("article");row.className="workspace-chat-message "+(item.role==="user"?"workspace-chat-user":"workspace-chat-assistant");const label=document.createElement("strong");label.textContent=item.role==="user"?"Wowe":"Nkwasibwe · "+(DASHBOARD_WORKSPACES[activeDashboardCategory]?.title||"Service");const body=document.createElement("p");body.textContent=String(item.text||"");row.append(label,body);workspaceChatMessages.appendChild(row);});
+ items.forEach(item=>{const row=document.createElement("article");row.className="workspace-chat-message "+(item.role==="user"?"workspace-chat-user":"workspace-chat-assistant");const label=document.createElement("strong");label.textContent=item.role==="user"?"Wowe":(DASHBOARD_WORKSPACES[activeDashboardCategory]?.agentName||"Nkwasibwe IRHCF");const body=document.createElement("p");body.textContent=String(item.text||"");row.append(label,body);workspaceChatMessages.appendChild(row);});
  workspaceChatMessages.scrollTop=workspaceChatMessages.scrollHeight;
 }
 function saveWorkspaceChat(items){try{localStorage.setItem(workspaceChatStorageKey(activeDashboardCategory),JSON.stringify(items.slice(-60)));}catch{showToast("Ububiko bw'uru ganiriro kuri iyi device bwuzuye.","warning");}}
@@ -8661,7 +8667,17 @@ if(workspaceChatForm)workspaceChatForm.addEventListener("submit",async event=>{
    items.push({role:"assistant",text:"Natangiye gukora igikorwa muri "+(workspace?.title||category)+". Task #"+queued.task.id+" yashyizwe ku murongo; si ukuvuga ko yarangiye. Reba ibikorwa byo kuri iyi page kugira ngo ukurikirane progress n'amadosiye yagenzuwe.",at:new Date().toISOString()});
    saveWorkspaceChat(items);renderWorkspaceChat();void refreshWorkspaceActivities();return;
   }
-  const contextualMessage="You are the dedicated assistant for the Nkwasibwe IRHCF workspace: "+(workspace?.title||category)+". Workspace description: "+(workspace?.description||"")+"\\nAnswer questions and help with tasks relevant to this workspace. Keep this workspace conversation separate from the general conversation. If the user requests an action, use the available task execution workflow where appropriate; never claim a task succeeded without evidence.\\n\\nUser message: "+message;
+  const contextualMessage=[
+    "NKWASIBWE IRHCF DEPARTMENT AGENT PROFILE",
+    "Department: "+(workspace?.title||category),
+    "Assigned specialist: "+(workspace?.agentName||"Nkwasibwe IRHCF Specialist"),
+    "Mandate: "+(workspace?.agentMandate||"Provide expert help for this workspace using available verified capabilities."),
+    "Operating rules: stay within this department's expertise; coordinate with Main Auto N Control for cross-department work; use only actually available tools and authenticated workflows; research missing capabilities and clearly separate proposed, tested and deployed states; protect user data and secrets; never fabricate tool access, test results or completion.",
+    "Safety and authority: operate only on IRHCF resources and explicitly connected/authorized external systems. Ask for administrator approval before destructive, financial, public, credential, account, deployment or other consequential actions. Do not bypass security, access controls or sandbox boundaries.",
+    "Conversation scope: keep this department conversation separate from the general conversation.",
+    "USER REQUEST:",
+    message
+  ].join("\\n\\n");
   const data=await apiRequest(API_ENDPOINTS.chat,{method:"POST",body:JSON.stringify({message:contextualMessage,sessionId,session_id:sessionId,responseLanguage:"auto",languagePreference:"auto"})});
   let answer=data?.response??data?.reply??data?.result??data?.answer??data?.output??data?.message?.content??data?.data?.response??data?.data?.reply??data?.data?.result??data?.data?.answer??data?.data?.output??data?.data?.message?.content??data?.message;
   if(answer&&typeof answer==="object")answer=answer.content??answer.text??JSON.stringify(answer,null,2);
@@ -8680,8 +8696,8 @@ function showDashboardWorkspace(category) {
   if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings";
   const workspaceChatTitle = document.getElementById("workspaceChatTitle");
   const workspaceChatDescription = document.getElementById("workspaceChatDescription");
-  if (workspaceChatTitle) workspaceChatTitle.textContent = "Ganira na " + workspace.title;
-  if (workspaceChatDescription) workspaceChatDescription.textContent = "Baza ibibazo kandi saba ubufasha bijyanye na " + workspace.title + " hano.";
+  if (workspaceChatTitle) workspaceChatTitle.textContent = workspace.agentName || ("Ganira na " + workspace.title);
+  if (workspaceChatDescription) workspaceChatDescription.textContent = "Specialized department agent · " + workspace.description;
   renderWorkspaceChat();
   if (dashboardCategories) dashboardCategories.hidden = true;
   if (dashboardWorkspaceHeading) dashboardWorkspaceHeading.hidden = false;

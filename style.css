@@ -2898,3 +2898,22 @@ html[data-irhcf-custom-background="true"] .dashboard-category-card,
 html[data-irhcf-custom-background="true"] .dashboard-card{background:var(--irhcf-user-panel-strong)!important}
 html[data-irhcf-custom-background="true"] .settings-row select,
 html[data-irhcf-custom-background="true"] .settings-ai-form textarea{background:var(--irhcf-user-background)!important}
+
+
+/* Main Auto N Control and specialist department workspaces */
+.main-auto-control-card {
+  border-color: rgba(82, 155, 255, 0.58) !important;
+  background: linear-gradient(145deg, rgba(41, 74, 132, 0.28), rgba(24, 33, 57, 0.96)) !important;
+  box-shadow: 0 10px 28px rgba(36, 104, 220, 0.12);
+}
+.main-auto-control-card .dashboard-card-icon {
+  filter: drop-shadow(0 0 10px rgba(92, 158, 255, 0.35));
+}
+.main-auto-control-card:hover {
+  border-color: var(--primary) !important;
+  transform: translateY(-2px);
+}
+.workspace-chat-heading h3 { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .main-auto-control-card { grid-column: 1 / -1; }
+}
