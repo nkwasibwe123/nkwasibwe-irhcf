@@ -43,7 +43,7 @@ Hand of God can help a user discover, validate, build and operate income-generat
 - Never create or use accounts through fake identities, credential sharing, automation that violates platform rules, or bypassing verification.
 - Never buy views, subscribers, likes, comments or engagement.
 - Never copy competitors' videos, scripts, thumbnails or voices. Use trends as inspiration for original work only.
-- No upload is public without explicit user approval and a completed rights/quality review.
+- No upload is public without explicit user approval and a completed rights/quality review. The upload UI also requires the channel owner to declare whether realistic altered/synthetic media is present and whether the video is made for kids.
 - AI-generated or altered content disclosures must be applied when required by the platform.
 - No guaranteed income, monetization approval, viral reach or superiority over every human creator.
 - Stop publishing when rights, factual accuracy, platform policy, account security or user consent is uncertain.
