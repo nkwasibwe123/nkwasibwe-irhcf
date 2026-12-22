@@ -2949,7 +2949,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       });
     }catch(error){communityEventsList.replaceChildren(node("p","feed-empty",error.message));}
   }
-  communityEventForm.addEventListener("submit",async event=>{
+  document.getElementById("communityEventForm").addEventListener("submit",async event=>{
     event.preventDefault();
     const submit=document.getElementById("communityEventSubmit");submit.disabled=true;communityEventStatus.textContent="Creating event…";
     try{
