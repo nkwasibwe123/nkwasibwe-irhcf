@@ -6,7 +6,7 @@ const express = require("express");
 const { createHandOfGodRouter } = require("./hand-of-god");
 
 async function withServer(run) {
-  const state = { queries: [], ventures: [], nextId: 1 };
+  const state = { queries: [], ventures: [], createdTasks: [], nextId: 1 };
   const pool = {
     async query(sql, params = []) {
       state.queries.push({ sql, params });
@@ -56,7 +56,13 @@ async function withServer(run) {
     authenticateToken(req, _res, next) {
       req.user = { id: 42 };
       next();
-    }
+    },
+    getTaskEngine: () => ({
+      async createTask(input) {
+        state.createdTasks.push(input);
+        return { id: 77, status: "planned", progress: 0 };
+      }
+    })
   }));
   const server = app.listen(0);
   await new Promise(resolve => server.once("listening", resolve));
@@ -163,5 +169,30 @@ test("personal profile goals and personalization consent are stored per user", a
     assert.equal(payload.profile.user_id, 42);
     const query = state.queries.find(item => item.sql.includes("INSERT INTO hand_of_god_profiles"));
     assert.equal(query.params[0], 42);
+  });
+});
+
+
+test("Hand of God support plan queues an authenticated task for Main Auto N Control", async () => {
+  await withServer(async ({ baseUrl, state }) => {
+    const response = await fetch(baseUrl + "/api/hand-of-god/support/plan", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        area: "study",
+        situation: "I need a realistic plan to learn software development.",
+        desiredOutcome: "Build and test a small app."
+      })
+    });
+    const payload = await response.json();
+    assert.equal(response.status, 202);
+    assert.equal(payload.success, true);
+    assert.equal(payload.queued, true);
+    assert.equal(payload.task.id, 77);
+    assert.equal(state.createdTasks.length, 1);
+    assert.equal(state.createdTasks[0].userId, 42);
+    assert.equal(state.createdTasks[0].metadata.source, "hand_of_god_support");
+    assert.match(state.createdTasks[0].task, /Build and test a small app/);
+    assert.equal(state.createdTasks[0].metadata.requiresUserApprovalForExternalActions, true);
   });
 });
