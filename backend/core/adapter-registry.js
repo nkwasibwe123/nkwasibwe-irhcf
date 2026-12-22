@@ -3,16 +3,17 @@
 /**
  * IRHCF ADAPTER REGISTRY
  *
- * Providers/tools are registered here as execution adapters.
- * The registry contains no API keys and never invents provider
- * capabilities. An adapter must explicitly declare what it does.
+ * Every adapter execution is checked against the shared cost policy before
+ * its execute function is invoked. Unknown external providers fail closed.
  */
 
 const { validateExecutionRequest, createExecutionContext } = require("./execution-gate");
+const { isProviderAllowedByBudget } = require("./cost-policy");
 
 class AdapterRegistry {
-  constructor() {
+  constructor({ env = process.env } = {}) {
     this.adapters = new Map();
+    this.env = env;
   }
 
   register({
@@ -21,6 +22,9 @@ class AdapterRegistry {
     capabilities = [],
     execute,
     provider = "internal",
+    costClass = null,
+    freeQuotaAvailable = false,
+    termsVerified = false,
     version = "1.0.0",
     enabled = true,
     metadata = {}
@@ -30,15 +34,24 @@ class AdapterRegistry {
     if (!id) throw new Error("Adapter name is required.");
     if (typeof execute !== "function") throw new Error("Adapter execute function is required.");
 
+    const providerName = String(provider || "internal").trim().toLowerCase();
+    const declaredCostClass = String(
+      costClass || metadata.costClass || metadata.cost_class ||
+      (providerName === "internal" ? "free_local" : "unknown")
+    ).trim().toLowerCase();
+
     this.adapters.set(id, {
       name: id,
-      provider: String(provider || "internal"),
+      provider: providerName,
+      costClass: declaredCostClass,
+      freeQuotaAvailable: freeQuotaAvailable === true || metadata.freeQuotaAvailable === true,
+      termsVerified: termsVerified === true || metadata.termsVerified === true,
       version: String(version || "1.0.0"),
       actions: [...new Set(actions.map(String))],
       capabilities: [...new Set(capabilities.map(String))],
       enabled: Boolean(enabled),
       execute,
-      metadata: { ...metadata }
+      metadata: { ...metadata, costClass: declaredCostClass }
     });
 
     return this.get(id);
@@ -94,6 +107,26 @@ class AdapterRegistry {
       throw error;
     }
 
+    // This check occurs immediately before any adapter code can make a network
+    // request. The internal provider is application-owned code; local and
+    // free-quota providers are subject to their stricter shared policy.
+    const budgetProvider = {
+      name: selected.provider,
+      costClass: selected.costClass,
+      freeQuotaAvailable: selected.freeQuotaAvailable,
+      termsVerified: selected.termsVerified
+    };
+    if (!isProviderAllowedByBudget(budgetProvider, this.env)) {
+      const error = new Error("Adapter blocked by zero-cost provider policy.");
+      error.code = "PROVIDER_BLOCKED_BY_BUDGET";
+      error.details = {
+        provider: selected.provider,
+        costClass: selected.costClass,
+        zeroCostMode: true
+      };
+      throw error;
+    }
+
     const gate = validateExecutionRequest({
       action,
       capabilities,
@@ -118,6 +151,7 @@ class AdapterRegistry {
         ...metadata,
         adapter: selected.name,
         provider: selected.provider,
+        providerCostClass: selected.costClass,
         adapterVersion: selected.version
       }
     });
