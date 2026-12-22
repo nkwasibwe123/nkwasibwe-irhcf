@@ -652,7 +652,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     <label for="profileDocumentIssuer">Issued by (optional)</label><input id="profileDocumentIssuer" maxlength="160" placeholder="Institution / authority">
     <div class="composer-row"><label>Issue date (optional) <input id="profileDocumentIssued" type="date"></label><label>Expiry date (optional) <input id="profileDocumentExpires" type="date"></label></div>
     <label for="profileDocumentNotes">Notes (optional)</label><textarea id="profileDocumentNotes" maxlength="1000" rows="2" placeholder="Reminder or note"></textarea>
-    <label for="profileDocumentFile">Choose file (PDF/JPEG/PNG/WebP, max 4 MiB)</label><input id="profileDocumentFile" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required>
+    <label for="profileDocumentFile">Choose file (PDF/JPEG/PNG/WebP; subject to the configured upload limit)</label><input id="profileDocumentFile" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required>
     <button id="profileDocumentSubmit" type="submit">Save private document</button><div id="profileDocumentStatus" class="feed-status" role="status" aria-live="polite"></div>
   </form>
   <h3>My saved documents</h3><div id="profileDocumentList" class="feed-list"><p class="feed-empty">Loading documents…</p></div>
@@ -1043,6 +1043,64 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     if(!response.ok){let message="Media request failed (HTTP "+response.status+").";try{const data=await response.json();message=data.error||message;}catch(_){}throw new Error(message);}
     return response.blob();
   }
+
+  async function uploadSocialFile(file,purpose,onProgress=()=>{},metadata={}){
+    if(!file||!Number.isFinite(file.size)||file.size<1)throw new Error("Choose a non-empty file.");
+    const ticketResult=await request("/api/social/uploads/sign",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type||"application/octet-stream",sizeBytes:file.size,purpose,...metadata})});
+    const ticket=ticketResult.upload;
+    const chunkSize=Number(ticket.chunkSize)||6*1024*1024;
+    const useChunks=ticket.chunked===true;
+    const uniqueUploadId=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():"irhcf-"+Date.now()+"-"+Math.random().toString(16).slice(2);
+    const sendPart=(start,end,attempt=0)=>new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest(),form=new FormData();
+      form.append("file",file.slice(start,end),file.name);
+      form.append("api_key",ticket.apiKey);
+      form.append("timestamp",String(ticket.timestamp));
+      form.append("signature",ticket.signature);
+      form.append("folder",ticket.folder);
+      form.append("public_id",ticket.publicId);
+      form.append("type",ticket.deliveryType);
+      form.append("overwrite","false");
+      xhr.open("POST",ticket.uploadUrl,true);
+      if(useChunks){
+        xhr.setRequestHeader("X-Unique-Upload-Id",uniqueUploadId);
+        xhr.setRequestHeader("Content-Range","bytes "+start+"-"+(end-1)+"/"+file.size);
+      }
+      xhr.upload.onprogress=event=>{if(event.lengthComputable)onProgress(Math.min(99,Math.round(((start+Math.min(event.loaded,end-start))/file.size)*100)));};
+      xhr.onload=()=>{
+        let payload={};try{payload=JSON.parse(xhr.responseText||"{}");}catch(_){}
+        if(xhr.status>=200&&xhr.status<300){resolve(payload);return;}
+        const error=new Error(payload.error?.message||payload.error||"Cloudinary upload failed (HTTP "+xhr.status+").");
+        error.status=xhr.status;reject(error);
+      };
+      xhr.onerror=()=>reject(new Error("Network interrupted during upload."));
+      xhr.onabort=()=>reject(new Error("Upload cancelled."));
+      xhr.send(form);
+    }).catch(async error=>{
+      if(attempt>=2||([400,401,403,404,413,415,422].includes(error.status)))throw error;
+      await new Promise(resolve=>setTimeout(resolve,500*Math.pow(2,attempt)));
+      return sendPart(start,end,attempt+1);
+    });
+    try{
+      let result=null;
+      if(useChunks){
+        for(let start=0;start<file.size;start+=chunkSize){
+          const end=Math.min(file.size,start+chunkSize);
+          result=await sendPart(start,end);
+        }
+      }else{
+        result=await sendPart(0,file.size);
+      }
+      if(!result||result.public_id!==ticket.publicId||Number(result.bytes)!==file.size)throw new Error("Cloudinary upload result did not match the selected file.");
+      onProgress(99);
+      const confirmed=await request("/api/social/uploads/"+encodeURIComponent(ticket.id)+"/confirm",{method:"POST"});
+      onProgress(100);
+      return confirmed;
+    }catch(error){
+      await request("/api/social/uploads/"+encodeURIComponent(ticket.id)+"/cancel",{method:"POST"}).catch(()=>{});
+      throw error;
+    }
+  }
   let showingSavedPosts=false,feedCursor=null,feedHasMore=false,feedLoading=false;
   const feedSearchInput=document.getElementById("socialFeedSearchInput");
   const feedSort=document.getElementById("socialFeedSort");
@@ -1094,11 +1152,9 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   mediaInput.addEventListener("change",async()=>{
     uploadedMedia=null;mediaPreview.textContent="";
     const file=mediaInput.files&&mediaInput.files[0];if(!file)return;
-    if(file.size<1||file.size>4194304){mediaPreview.textContent="Choose a file no larger than 4 MiB.";mediaInput.value="";return;}
-    mediaPreview.textContent="Uploading "+file.name+"…";
+    mediaPreview.textContent="Uploading "+file.name+"… 0%";
     try{
-      const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("Could not read selected file."));reader.onload=()=>resolve(String(reader.result||"").split(",")[1]||"");reader.readAsDataURL(file);});
-      const result=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
+      const result=await uploadSocialFile(file,"community",progress=>{mediaPreview.textContent="Uploading "+file.name+"… "+progress+"%";});
       uploadedMedia=result.media;mediaPreview.textContent="Attached: "+uploadedMedia.fileName+" ("+Math.ceil(uploadedMedia.size/1024)+" KiB)";
     }catch(e){mediaPreview.textContent=e.message;mediaInput.value="";}
   });
@@ -1127,11 +1183,10 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const files=Array.from(storyMediaInput.files||[]);
     if(files.length>4){storyMediaPreview.textContent="Choose up to four files.";storyMediaInput.value="";return;}
     for(const file of files){
-      if(file.size<1||file.size>4194304){storyMediaPreview.textContent=file.name+" exceeds 4 MiB.";uploadedStoryMedia=[];storyMediaInput.value="";return;}
-      storyMediaPreview.textContent="Uploading "+file.name+"…";
+      storyMediaPreview.textContent="Uploading "+file.name+"… 0%";
       try{
-        const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("Could not read "+file.name));reader.onload=()=>resolve(String(reader.result||"").split(",")[1]||"");reader.readAsDataURL(file);});
-        const result=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
+        const result=await uploadSocialFile(file,"story",progress=>{storyMediaPreview.textContent="Uploading "+file.name+"… "+progress+"%";});
+        if(!result.media)throw new Error("The uploaded file was not registered as story media.");
         uploadedStoryMedia.push(result.media);
       }catch(e){storyMediaPreview.textContent=e.message;uploadedStoryMedia=[];storyMediaInput.value="";return;}
     }
@@ -1706,11 +1761,10 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const caption=document.getElementById("shortVideoCaption").value.trim();
     if(!file){shortVideoStatus.textContent="Choose an MP4 or WebM video.";return;}
     if(!["video/mp4","video/webm"].includes(file.type)){shortVideoStatus.textContent="Only MP4 and WebM videos are supported.";return;}
-    if(file.size<1||file.size>4194304){shortVideoStatus.textContent="Video must be between 1 byte and 4 MiB.";return;}
-    const submit=document.getElementById("shortVideoSubmit");submit.disabled=true;shortVideoStatus.textContent="Uploading video…";
+    const submit=document.getElementById("shortVideoSubmit");submit.disabled=true;shortVideoStatus.textContent="Uploading video… 0%";
     try{
-      const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("Could not read the video."));reader.onload=()=>resolve(String(reader.result||"").split(",")[1]||"");reader.readAsDataURL(file);});
-      const uploaded=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
+      const uploaded=await uploadSocialFile(file,"watch",progress=>{shortVideoStatus.textContent="Uploading video… "+progress+"%";});
+      if(!uploaded.media)throw new Error("The uploaded video was not registered.");
       await request("/api/social/posts",{method:"POST",body:JSON.stringify({body:caption,media:[uploaded.media],visibility:document.getElementById("shortVideoVisibility").value})});
       shortVideoForm.reset();shortVideoStatus.textContent="Video published.";await loadShortVideos();
     }catch(error){shortVideoStatus.textContent=error.message;}
@@ -2869,7 +2923,6 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const file=messageAttachmentInput.files?.[0];
     if(!file){removeMessageAttachmentButton.hidden=true;return;}
     const allowed=["image/jpeg","image/png","image/gif","image/webp","video/mp4","video/webm","audio/mpeg","audio/wav","audio/x-wav","audio/ogg","audio/webm","application/pdf"];
-    if(file.size>4*1024*1024){messageAttachmentInput.value="";removeMessageAttachmentButton.hidden=true;document.getElementById("messageAttachmentStatus").textContent="Attachment exceeds 4 MiB. Choose a smaller file.";return;}
     if(file.type&&!allowed.includes(file.type.toLowerCase())){messageAttachmentInput.value="";removeMessageAttachmentButton.hidden=true;document.getElementById("messageAttachmentStatus").textContent="This file type is not supported. Choose an image, video, audio file or PDF.";return;}
     removeMessageAttachmentButton.hidden=false;
     document.getElementById("messageAttachmentStatus").textContent=file.name+" · "+(file.size<1024*1024?(file.size/1024).toFixed(1)+" KB":(file.size/1024/1024).toFixed(2)+" MB");
@@ -2893,12 +2946,13 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       voiceRecorder.onstop=async()=>{
         voiceStream?.getTracks().forEach(track=>track.stop());voiceStream=null;
         const blob=new Blob(voiceChunks,{type:voiceRecorder?.mimeType||"audio/webm"});voiceChunks=[];voiceRecorder=null;
-        if(!blob.size||blob.size>4*1024*1024){voiceNoteStatus.textContent="Voice note is empty or exceeds 4 MiB.";voiceNoteButton.disabled=false;voiceNoteButton.textContent="Record voice note";return;}
+        if(!blob.size){voiceNoteStatus.textContent="Voice note is empty.";voiceNoteButton.disabled=false;voiceNoteButton.textContent="Record voice note";return;}
         try{
-          const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||"").split(",")[1]||"");reader.onerror=()=>reject(new Error("Could not read voice note."));reader.readAsDataURL(blob);});
           const mimeType=(blob.type||"audio/webm").split(";")[0].toLowerCase();
           const extension=mimeType==="audio/ogg"?"ogg":"webm";
-          const uploaded=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:"voice-note."+extension,mimeType,dataBase64})});
+          const voiceFile=new File([blob],"voice-note."+extension,{type:mimeType});
+          const uploaded=await uploadSocialFile(voiceFile,"voice-note",progress=>{voiceNoteStatus.textContent="Uploading voice note… "+progress+"%";});
+          if(!uploaded.media)throw new Error("Voice note was not registered.");
           pendingVoiceMedia=uploaded.media;removeVoiceNoteButton.hidden=false;
           try{
             const previewBlob=await loadInternalMediaBlob(API_BASE+uploaded.media.url);
@@ -2919,13 +2973,12 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const replyTarget=replyToMessageId;
     const voiceMedia=pendingVoiceMedia;
     if((!text&&!file&&!voiceMedia)||!conversationId)return;
-    if(file&&file.size>4*1024*1024){attachmentStatus.textContent="Attachment exceeds 4 MiB.";return;}
-    sendMessage.disabled=true;attachmentStatus.textContent=file?"Uploading attachment…":"Sending…";
+    sendMessage.disabled=true;attachmentStatus.textContent=file?"Uploading attachment… 0%":"Sending…";
     try{
       let mediaAssetIds=[];
       if(file){
-        const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]||"");reader.onerror=()=>reject(new Error("Could not read attachment."));reader.readAsDataURL(file);});
-        const uploaded=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
+        const uploaded=await uploadSocialFile(file,"chat",progress=>{attachmentStatus.textContent="Uploading attachment… "+progress+"%";});
+        if(!uploaded.media)throw new Error("Attachment was not registered.");
         mediaAssetIds.push(Number(uploaded.media.id));
       }
       if(voiceMedia)mediaAssetIds.push(Number(voiceMedia.id));
@@ -2962,11 +3015,18 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     }catch(e){profileDocumentList.replaceChildren(node("p","feed-empty",e.message));}
   }
   profileDocumentForm.addEventListener("submit",async event=>{
-    event.preventDefault();const file=document.getElementById("profileDocumentFile").files[0];if(!file){profileDocumentStatus.textContent="Choose a file first.";return;}if(file.size>4*1024*1024){profileDocumentStatus.textContent="File exceeds 4 MiB.";return;}
-    const submit=document.getElementById("profileDocumentSubmit");submit.disabled=true;profileDocumentStatus.textContent="Saving private document…";
+    event.preventDefault();const file=document.getElementById("profileDocumentFile").files[0];if(!file){profileDocumentStatus.textContent="Choose a file first.";return;}
+    const submit=document.getElementById("profileDocumentSubmit");submit.disabled=true;profileDocumentStatus.textContent="Saving private document… 0%";
     try{
-      const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]||"");reader.onerror=()=>reject(new Error("Could not read the selected file."));reader.readAsDataURL(file);});
-      await request("/api/social/profile/documents",{method:"POST",body:JSON.stringify({category:document.getElementById("profileDocumentCategory").value,title:document.getElementById("profileDocumentTitle").value,issuer:document.getElementById("profileDocumentIssuer").value,issuedOn:document.getElementById("profileDocumentIssued").value,expiresOn:document.getElementById("profileDocumentExpires").value,notes:document.getElementById("profileDocumentNotes").value,fileName:file.name,mimeType:file.type,dataBase64})});
+      const uploaded=await uploadSocialFile(file,"document",progress=>{profileDocumentStatus.textContent="Saving private document… "+progress+"%";},{
+        category:document.getElementById("profileDocumentCategory").value,
+        title:document.getElementById("profileDocumentTitle").value,
+        issuer:document.getElementById("profileDocumentIssuer").value,
+        issuedOn:document.getElementById("profileDocumentIssued").value,
+        expiresOn:document.getElementById("profileDocumentExpires").value,
+        notes:document.getElementById("profileDocumentNotes").value
+      });
+      if(!uploaded.document)throw new Error("Private document was uploaded but not registered.");
       profileDocumentForm.reset();profileDocumentStatus.textContent="Document saved privately.";await loadProfileDocuments();
     }catch(e){profileDocumentStatus.textContent=e.message;}finally{submit.disabled=false;}
   });

@@ -14,7 +14,8 @@
     "jsonwebtoken": "^9.0.2",
     "openai": "^5.12.2",
     "pg": "^8.16.3",
-    "ffmpeg-static": "^5.2.0"
+    "ffmpeg-static": "^5.2.0",
+    "cloudinary": "^2.7.0"
   },
   "engines": {
     "node": ">=20 <23"

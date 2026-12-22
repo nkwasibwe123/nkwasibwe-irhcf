@@ -67,6 +67,20 @@ test("schema helper requires a database pool",()=>{
   assert.throws(()=>ensureSocialSchema(),/database pool/);
 });
 
+test("social schema creates owner-bound resumable media upload tickets",async()=>{
+  let sql="";
+  await ensureSocialSchema({query:async value=>{sql=value;return {rows:[]};}});
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS social_media_uploads/);
+  assert.match(sql,/owner_id INTEGER NOT NULL REFERENCES users\(id\) ON DELETE CASCADE/);
+  assert.match(sql,/expected_bytes BIGINT NOT NULL/);
+  assert.match(sql,/cloudinary_public_id TEXT NOT NULL UNIQUE/);
+  assert.match(sql,/document_category TEXT/);
+  assert.match(sql,/profile_document_id BIGINT REFERENCES social_profile_documents/);
+  assert.match(sql,/actual_bytes BIGINT/);
+  assert.match(sql,/status TEXT NOT NULL DEFAULT 'pending'/);
+  assert.match(sql,/expires_at TIMESTAMPTZ NOT NULL/);
+});
+
 test("conversation messages are hidden from non-members",async()=>{
   const pool={query:async(sql,params)=>{
     if(/FROM social_conversation_members WHERE conversation_id=\$1 AND user_id=\$2/.test(sql)) return {rows:[]};
@@ -221,6 +235,27 @@ test("declining a friend request only changes the recipient's pending request",a
   });
 });
 
+test("direct media upload signing validates metadata before contacting storage",async()=>{
+  let called=false; const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/uploads/sign",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"page.html",mimeType:"text/html",sizeBytes:20,purpose:"chat"})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/uploads/sign",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"huge.mp4",mimeType:"video/mp4",sizeBytes:1024*1024*1024*3,purpose:"watch"})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/uploads/sign",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"x.mp4",mimeType:"video/mp4",sizeBytes:100,purpose:"not-a-purpose"})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/uploads/sign",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"certificate.pdf",mimeType:"application/pdf",sizeBytes:100,purpose:"document",category:"unknown",title:"Certificate"})});
+    assert.equal(r.status,400);
+    assert.equal(called,false);
+  });
+});
+test("direct media upload tickets require an authenticated user",async()=>{
+  const app=appFor({query:async()=>({rows:[]})},false);
+  await withServer(app,async base=>{
+    const r=await fetch(base+"/api/social/uploads/sign",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"x.png",mimeType:"image/png",sizeBytes:100,purpose:"chat"})});
+    assert.equal(r.status,401);
+  });
+});
 test("media upload rejects unsupported types and mismatched file signatures",async()=>{
   let called=false; const pool={query:async()=>{called=true;return {rows:[]};}};
   await withServer(appFor(pool),async base=>{
@@ -237,6 +272,38 @@ test("media upload persists a validated small PNG and returns a first-party URL"
     const r=await fetch(base+"/api/social/media",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"photo.png",mimeType:"image/png",dataBase64:png.toString("base64")})});
     assert.equal(r.status,201); const data=await r.json(); assert.equal(data.media.url,"/api/social/media/17/content");
     assert.match(sql,/INSERT INTO social_media_assets/); assert.equal(params[0],7); assert.deepEqual(params[4],png);
+  });
+});
+test("profile document upload stores validated PDF bytes when Cloudinary is not configured",async()=>{
+  let sql,params;
+  const pdf=Buffer.from("%PDF-1.7\nminimal test pdf");
+  const pool={query:async(q,p)=>{
+    sql=q;params=p;
+    return {rows:[{id:"29",category:"certificate",title:"Course certificate",file_name:"certificate.pdf",mime_type:"application/pdf",byte_size:pdf.length,created_at:"now"}]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/profile/documents",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({category:"certificate",title:"Course certificate",fileName:"certificate.pdf",mimeType:"application/pdf",dataBase64:pdf.toString("base64")})});
+    assert.equal(r.status,201);
+    const data=await r.json();
+    assert.equal(data.document.id,"29");
+    assert.match(sql,/INSERT INTO social_profile_documents/);
+    assert.equal(params[0],7);
+    assert.deepEqual(params[6],pdf);
+  });
+});
+test("profile document content is private and returned from legacy database storage",async()=>{
+  const pdf=Buffer.from("%PDF-1.7\nprivate");
+  const pool={query:async(sql,params)=>{
+    assert.match(sql,/FROM social_profile_documents/);
+    assert.deepEqual(params,["29",7]);
+    return {rows:[{file_name:"private.pdf",mime_type:"application/pdf",content:pdf,cloudinary_public_id:null}]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/profile/documents/29/content");
+    assert.equal(r.status,200);
+    assert.equal(r.headers.get("content-type"),"application/pdf");
+    assert.match(r.headers.get("content-disposition"),/attachment/);
+    assert.deepEqual(Buffer.from(await r.arrayBuffer()),pdf);
   });
 });
 test("media content is not returned to users without ownership or a visible post",async()=>{

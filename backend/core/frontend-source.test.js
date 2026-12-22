@@ -1330,7 +1330,8 @@ test("Chat composer previews selected attachment details and lets users remove f
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   assert.match(html,/id="removeMessageAttachment"[^>]*hidden/);
   assert.match(html,/messageAttachmentInput\.addEventListener\("change"/);
-  assert.match(html,/file\.size>4\*1024\*1024/);
+  assert.match(html,/uploadSocialFile\(file,"chat"/);
+  assert.doesNotMatch(html,/file\.size>4\*1024\*1024/);
   assert.match(html,/allowed\.includes\(file\.type\.toLowerCase\(\)\)/);
   assert.match(html,/removeMessageAttachmentButton\.addEventListener\("click"/);
   assert.match(html,/removeVoiceNoteButton\.addEventListener\("click"/);
@@ -1444,4 +1445,23 @@ test("Friends dashboard applies only the active account background preference", 
     "The selected background must be applied to the Friends document.");
   assert.match(friends, /window\.addEventListener\("pageshow",sync\)/,
     "Returning from General Settings must refresh the Friends background.");
+});
+
+test("Marketplace chat renders authenticated image, video, audio and PDF previews", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "..", "market-chat.js"), "utf8");
+  assert.match(source, /previewAttachment\(conversationId,attachment,preview\)/);
+  assert.match(source, /mime\.startsWith\("image\/"\)/);
+  assert.match(source, /mime\.startsWith\("video\/"\)/);
+  assert.match(source, /mime\.startsWith\("audio\/"\)/);
+  assert.match(source, /mime==="application\/pdf"/);
+  assert.match(source, /media\.controls=true/);
+  assert.match(source, /URL\.createObjectURL\(blob\)/);
+  assert.match(source, /downloadAttachment\(conversationId,attachment\)/);
+});
+
+test("Marketplace chat upload reports live transfer progress and retries transient failures", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "..", "market-chat.js"), "utf8");
+  assert.match(source, /xhr\.upload\.onprogress/);
+  assert.match(source, /Uploading attachment:/);
+  assert.match(source, /attempt>=2/);
 });
