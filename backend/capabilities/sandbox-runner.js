@@ -86,8 +86,15 @@ async function checkSandboxRunner({
     });
     if (!response?.ok) return { configured: true, ready: false, reason: "Sandbox health endpoint returned HTTP " + (response?.status || "unknown") + "." };
     const payload = await response.json();
-    const ready = payload?.ok === true && payload?.runner === "irhcf-sandbox-runner";
-    return { configured: true, ready, reason: ready ? null : "Sandbox health response did not match the expected runner identity." };
+    const ready = payload?.ok === true &&
+      payload?.ready === true &&
+      payload?.executionEnabled === true &&
+      payload?.runner === "irhcf-sandbox-runner";
+    return {
+      configured: true,
+      ready,
+      reason: ready ? null : cleanText(payload?.reason, 300) || "Sandbox runner is live but not execution-ready."
+    };
   } catch (error) {
     return { configured: true, ready: false, reason: String(error?.message || error).slice(0, 300) };
   } finally {
