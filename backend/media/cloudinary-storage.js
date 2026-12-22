@@ -38,7 +38,7 @@ function createDirectUploadSignature(options = {}) {
   const publicId = String(options.publicId || "");
   const folder = String(options.folder || "");
   const deliveryType = String(options.deliveryType || "authenticated");
-  if (!/^[a-f0-9-]{36}$/i.test(publicId) || !/^nkwasibwe-irhcf\\/[a-z0-9-]{1,48}$/.test(folder) || !["authenticated", "private"].includes(deliveryType)) {
+  if (!/^[a-f0-9-]{36}$/i.test(publicId) || !/^nkwasibwe-irhcf\/[a-z0-9-]{1,48}$/.test(folder) || !["authenticated", "private"].includes(deliveryType)) {
     throw Object.assign(new Error("Invalid direct-upload signing parameters."), { code: "MEDIA_UPLOAD_OPTIONS_INVALID" });
   }
   const timestamp = Math.floor(Date.now() / 1000);
