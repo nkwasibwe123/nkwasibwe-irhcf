@@ -1135,6 +1135,18 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
   });
 
   router.post("/checkout", authenticateToken, async (req, res) => {
+    // Merchant onboarding must be explicitly approved before any checkout can
+    // create an order, reserve stock, or contact Flutterwave. Missing status
+    // always fails closed; credentials alone never activate collections.
+    const merchantApproved = String(env.FLW_ACCOUNT_STATUS || "unregistered").trim().toLowerCase() === "approved";
+    const paymentsEnabled = String(env.FLW_PAYMENTS_ENABLED || "false").trim().toLowerCase() === "true";
+    if (!merchantApproved || !paymentsEnabled) {
+      return res.status(503).json({
+        success: false,
+        code: "PAYMENTS_DISABLED_UNTIL_MERCHANT_APPROVED",
+        error: "Checkout is disabled until the merchant account is approved and payments are explicitly enabled."
+      });
+    }
     if (!env.FLW_SECRET_KEY || !env.FLW_SECRET_HASH) {
       return res.status(503).json({
         success: false,

@@ -104,13 +104,43 @@ test("public product endpoint returns active product data from the database", as
   });
 });
 
+test("checkout remains disabled for an unregistered merchant even when secrets exist", async () => {
+  const app = express();
+  app.use(express.json());
+  let databaseCalled = false;
+  let providerCalled = false;
+  app.use("/api/commerce", createCommerceRouter({
+    pool: { async query() { databaseCalled = true; throw new Error("database must not be called"); } },
+    authenticateToken: (req, res, next) => { req.user = { id: 7, email: "buyer@example.com" }; next(); },
+    fetchImpl: async () => { providerCalled = true; throw new Error("provider must not be called"); },
+    env: {
+      FLW_ACCOUNT_STATUS: "unregistered",
+      FLW_PAYMENTS_ENABLED: "true",
+      FLW_SECRET_KEY: "test-secret",
+      FLW_SECRET_HASH: "test-hash",
+      FLW_REDIRECT_URL: "https://market.example.test/return"
+    }
+  }));
+  await withServer(app, async base => {
+    const response = await fetch(base + "/api/commerce/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: [{ productId: 1, quantity: 1 }] })
+    });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, "PAYMENTS_DISABLED_UNTIL_MERCHANT_APPROVED");
+    assert.equal(databaseCalled, false);
+    assert.equal(providerCalled, false);
+  });
+});
+
 test("checkout fails closed when payment secrets are not configured", async () => {
   const app = express();
   app.use(express.json());
   app.use("/api/commerce", createCommerceRouter({
     pool: { async query() { throw new Error("database must not be called before provider configuration"); } },
     authenticateToken: (req, res, next) => { req.user = { id: 7, email: "buyer@example.com" }; next(); },
-    env: {}
+    env: { FLW_ACCOUNT_STATUS: "approved", FLW_PAYMENTS_ENABLED: "true" }
   }));
   await withServer(app, async base => {
     const response = await fetch(base + "/api/commerce/checkout", {
@@ -268,7 +298,7 @@ test("hosted checkout uses the authenticated account email, never a browser-supp
     pool:{async connect(){return client;},async query(){return{rows:[]};}},
     authenticateToken:(req,res,next)=>{req.user={id:8,email:"account@example.com"};next();},
     fetchImpl:async(_url,options)=>{providerOptions=options;providerPayload=JSON.parse(options.body);return{ok:true,json:async()=>({status:"success",data:{link:"https://checkout.example.test/pay"}})};},
-    env:{FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash",FLW_REDIRECT_URL:"https://market.example.test/return"}
+    env:{FLW_ACCOUNT_STATUS:"approved",FLW_PAYMENTS_ENABLED:"true",FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash",FLW_REDIRECT_URL:"https://market.example.test/return"}
   }));
   await withServer(app,async base=>{
     const response=await fetch(base+"/api/commerce/checkout",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":"test-checkout-key-0001"},body:JSON.stringify({email:"attacker@example.com",items:[{productId:5,quantity:1}]})});
@@ -298,7 +328,7 @@ test("checkout rejects a shipping address that does not belong to the signed-in 
     pool:{async connect(){return client;},async query(){return{rows:[]};}},
     authenticateToken:(req,res,next)=>{req.user={id:8,email:"account@example.com"};next();},
     fetchImpl:async()=>{providerCalled=true;throw new Error("provider should not be called");},
-    env:{FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash",FLW_REDIRECT_URL:"https://market.example.test/return"}
+    env:{FLW_ACCOUNT_STATUS:"approved",FLW_PAYMENTS_ENABLED:"true",FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash",FLW_REDIRECT_URL:"https://market.example.test/return"}
   }));
   await withServer(app,async base=>{
     const response=await fetch(base+"/api/commerce/checkout",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":"test-checkout-key-0002"},body:JSON.stringify({addressId:999,items:[{productId:5,quantity:1}]})});
@@ -450,7 +480,7 @@ test("checkout charges the exact quoted coupon, shipping and tax total", async (
     pool:{async connect(){return client;},async query(){return{rows:[]};}},
     authenticateToken:(req,res,next)=>{req.user={id:8,email:"account@example.com"};next();},
     fetchImpl:async(_url,options)=>{providerPayload=JSON.parse(options.body);return{ok:true,json:async()=>({status:"success",data:{link:"https://checkout.example.test/pay"}})};},
-    env:{FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash",FLW_REDIRECT_URL:"https://market.example.test/return",COMMERCE_SHIPPING_RATES_JSON:'{"Rwanda":{"RWF":1000}}',COMMERCE_TAX_BPS:"1000"}
+    env:{FLW_ACCOUNT_STATUS:"approved",FLW_PAYMENTS_ENABLED:"true",FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash",FLW_REDIRECT_URL:"https://market.example.test/return",COMMERCE_SHIPPING_RATES_JSON:'{"Rwanda":{"RWF":1000}}',COMMERCE_TAX_BPS:"1000"}
   }));
   await withServer(app,async base=>{
     const response=await fetch(base+"/api/commerce/checkout",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":"test-checkout-key-0003"},body:JSON.stringify({addressId:21,couponCode:"SAVE20",items:[{productId:4,quantity:1}]})});
@@ -960,7 +990,7 @@ test("checkout requires an idempotency key before opening a database transaction
   app.use("/api/commerce", createCommerceRouter({
     pool: { async query() { throw new Error("Database must not be queried without an idempotency key."); } },
     authenticateToken: (req,res,next) => { req.user={id:7,email:"buyer@example.com"}; next(); },
-    env: { FLW_SECRET_KEY:"test-secret", FLW_SECRET_HASH:"test-hash", FLW_REDIRECT_URL:"https://market.example.test/return" },
+    env: {FLW_ACCOUNT_STATUS:"approved",FLW_PAYMENTS_ENABLED:"true", FLW_SECRET_KEY:"test-secret", FLW_SECRET_HASH:"test-hash", FLW_REDIRECT_URL:"https://market.example.test/return" },
     fetchImpl: async () => { throw new Error("Provider must not be called."); }
   }));
   await withServer(app, async base => {
@@ -1008,7 +1038,7 @@ test("checkout idempotency returns the existing hosted checkout instead of creat
   app.use("/api/commerce", createCommerceRouter({
     pool:appPool,
     authenticateToken:(req,res,next)=>{req.user={id:7,email:"buyer@example.com"};next();},
-    env:{FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash",FLW_REDIRECT_URL:"https://market.example.test/return"},
+    env:{FLW_ACCOUNT_STATUS:"approved",FLW_PAYMENTS_ENABLED:"true",FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash",FLW_REDIRECT_URL:"https://market.example.test/return"},
     fetchImpl:async()=>{providerCalls++;throw new Error("Existing checkout must be reused.");}
   }));
   await withServer(app,async base=>{
@@ -1052,7 +1082,7 @@ test("checkout idempotency rejects reusing a key for different cart details", as
   app.use(express.json());
   app.use("/api/commerce",createCommerceRouter({
     pool:appPool,authenticateToken:(req,res,next)=>{req.user={id:7,email:"buyer@example.com"};next();},
-    env:{FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash",FLW_REDIRECT_URL:"https://market.example.test/return"},
+    env:{FLW_ACCOUNT_STATUS:"approved",FLW_PAYMENTS_ENABLED:"true",FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash",FLW_REDIRECT_URL:"https://market.example.test/return"},
     fetchImpl:async()=>{throw new Error("Provider must not be called.");}
   }));
   await withServer(app,async base=>{
@@ -1105,7 +1135,7 @@ test("hosted checkout rejects non-HTTPS redirect URLs before opening an order tr
     pool:{async query(){databaseCalls++;throw new Error("Invalid redirect must fail before database access.");}},
     authenticateToken:(req,res,next)=>{req.user={id:8,email:"account@example.com"};next();},
     fetchImpl:async()=>{providerCalls++;throw new Error("Provider must not be called.");},
-    env:{FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash",FLW_REDIRECT_URL:"http://market.example.test/return"}
+    env:{FLW_ACCOUNT_STATUS:"approved",FLW_PAYMENTS_ENABLED:"true",FLW_SECRET_KEY:"test-secret",FLW_SECRET_HASH:"test-hash",FLW_REDIRECT_URL:"http://market.example.test/return"}
   }));
   await withServer(app,async base=>{
     const response=await fetch(base+"/api/commerce/checkout",{

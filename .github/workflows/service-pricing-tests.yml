@@ -1,0 +1,34 @@
+name: Service pricing tests
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/service-pricing.js"
+      - "backend/core/service-pricing.test.js"
+      - "backend/routes/usage-billing.js"
+      - "backend/routes/usage-billing.test.js"
+      - "backend/package.json"
+      - ".github/workflows/service-pricing-tests.yml"
+  push:
+    branches:
+      - "feat/irhcf-fivefold-pricing-revenue-split"
+
+permissions:
+  contents: read
+
+jobs:
+  service-pricing:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install backend dependencies without setup downloads
+        working-directory: backend
+        run: npm ci --ignore-scripts
+      - name: Run billing and checkout safety tests
+        working-directory: backend
+        run: npm run test:billing-safety

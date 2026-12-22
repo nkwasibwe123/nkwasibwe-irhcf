@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { consumeCredits, creditWallet, refundUsage, calculateBatteryPercent, getEffectiveBatteryCapacity } = require("./usage-billing");
+const { consumeCredits, consumePricedService, creditWallet, refundUsage, calculateBatteryPercent, getEffectiveBatteryCapacity } = require("./usage-billing");
 
 function fakePool(initial = 0, initialCurrency = "RWF") {
   const wallets = new Map([[7, initial]]);
@@ -40,6 +40,10 @@ function fakePool(initial = 0, initialCurrency = "RWF") {
           if (q.startsWith("SELECT entry_type,delta_units FROM irhcf_credit_ledger")) {
             const row = ledger.get(Number(params[0]) + ":" + params[1]);
             return { rows: row ? [{ entry_type: row.entryType, delta_units: row.delta }] : [] };
+          }
+          if (q.startsWith("SELECT id,delta_units,metadata FROM irhcf_credit_ledger")) {
+            const row = ledger.get(Number(params[0]) + ":" + params[1]);
+            return { rows: row ? [{ id: row.id, delta_units: row.delta, metadata: row.metadata }] : [] };
           }
           if (q.startsWith("SELECT id FROM irhcf_credit_ledger")) {
             const row = ledger.get(Number(params[0]) + ":" + params[1]);
@@ -79,7 +83,7 @@ function fakePool(initial = 0, initialCurrency = "RWF") {
             const key = id + ":" + reference;
             if (ledger.has(key)) throw new Error("duplicate ledger reference");
             const entryType = q.includes("'topup'") ? "topup" : q.includes("'usage'") ? "usage" : "refund";
-            ledger.set(key, { id: ledger.size + 1, userId: id, balance: String(params[2]), delta: Number(params[1]), entryType, reversalOfReference: params[6] || null });
+            ledger.set(key, { id: ledger.size + 1, userId: id, balance: String(params[2]), delta: Number(params[1]), entryType, metadata: params[5] ? JSON.parse(params[5]) : {}, reversalOfReference: params[6] || null });
             return { rows: [] };
           }
           throw new Error("Unexpected SQL: " + q);
@@ -103,6 +107,51 @@ test("usage debit is atomic and cannot make a wallet negative", async () => {
   assert.equal(pool.wallets.get(7), 65);
 });
 
+test("priced service debits exactly 5x and records the 20/80 allocation in the same ledger entry", async () => {
+  const pool = fakePool(10000, "RWF");
+  const result = await consumePricedService({ pool, userId: 7, providerCostMinor: 1000, currency: "RWF", reference: "service:image:attempt:1", serviceCode: "image.generate" });
+  assert.equal(result.charged, true);
+  assert.equal(result.quote.userPriceMinor, 5000);
+  assert.equal(result.quote.allocation.serviceMinor, 1000);
+  assert.equal(result.quote.allocation.developerMinor, 4000);
+  assert.equal(pool.wallets.get(7), 5000);
+  const entry = pool.ledger.get("7:service:image:attempt:1");
+  assert.equal(entry.delta, -5000);
+  assert.equal(entry.metadata.pricing.providerCostMinor, 1000);
+  assert.equal(entry.metadata.pricing.userPriceMinor, 5000);
+  assert.equal(entry.metadata.pricing.allocation.serviceMinor, 1000);
+  assert.equal(entry.metadata.pricing.allocation.developerMinor, 4000);
+  const replay = await consumePricedService({ pool, userId: 7, providerCostMinor: 1000, currency: "RWF", reference: "service:image:attempt:1", serviceCode: "image.generate" });
+  assert.equal(replay.duplicate, true);
+  assert.equal(pool.wallets.get(7), 5000, "retries must never debit the same reference twice");
+});
+
+test("priced service refuses insufficient balance and wallet currency mismatch", async () => {
+  const low = fakePool(4999, "RWF");
+  const insufficient = await consumePricedService({ pool: low, userId: 7, providerCostMinor: 1000, currency: "RWF", reference: "service:video:attempt:1", serviceCode: "video.render" });
+  assert.equal(insufficient.insufficient, true);
+  assert.equal(low.wallets.get(7), 4999);
+  assert.equal(low.ledger.size, 0);
+  const wrongCurrency = await consumePricedService({ pool: fakePool(10000, "RWF"), userId: 7, providerCostMinor: 1000, currency: "USD", reference: "service:usd:attempt:1", serviceCode: "audio.generate" });
+  assert.equal(wrongCurrency.currencyMismatch, true);
+});
+
+test("reusing a priced-service reference with a changed quote is rejected", async () => {
+  const pool = fakePool(20000, "RWF");
+  const first = await consumePricedService({ pool, userId: 7, providerCostMinor: 1000, reference: "service:conflict:attempt:1", serviceCode: "image.generate" });
+  assert.equal(first.charged, true);
+  const changed = await consumePricedService({ pool, userId: 7, providerCostMinor: 1200, reference: "service:conflict:attempt:1", serviceCode: "image.generate" });
+  assert.equal(changed.referenceConflict, true);
+  assert.equal(changed.duplicate, false);
+  assert.equal(pool.wallets.get(7), 15000, "a conflicting retry must not debit a second time");
+});
+test("priced service rejects free, missing-cost and unsafe quotes", async () => {
+  const pool = fakePool(10000, "RWF");
+  await assert.rejects(() => consumePricedService({ pool, userId: 7, providerCostMinor: 0, reference: "service:free:attempt:1", serviceCode: "local.free" }), { code: "IRHCF_ZERO_PROVIDER_COST" });
+  await assert.rejects(() => consumePricedService({ pool, userId: 7, providerCostMinor: Number.MAX_SAFE_INTEGER, reference: "service:unsafe:attempt:1", serviceCode: "unsafe.cost" }), { code: "IRHCF_INVALID_MONEY_AMOUNT" });
+  assert.equal(pool.wallets.get(7), 10000);
+  assert.equal(pool.ledger.size, 0);
+});
 test("only a trusted top-up call can add credits and it is idempotent", async () => {
   const pool = fakePool(0);
   const a = await creditWallet({ pool, userId: 7, units: 500, reference: "flw:transaction:123456" });
