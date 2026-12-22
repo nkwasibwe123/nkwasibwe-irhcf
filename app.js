@@ -10573,6 +10573,12 @@ async function dashboardAction(action) {
 initializeVideoEditor();
 initializeAudioStudio();
 
+if (window.location.hash === "#open-settings") {
+  setDashboardOpen(true);
+  showDashboardWorkspace("settings");
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+}
+
 if (dashboardButton) {
   dashboardButton.addEventListener(
     "click",
