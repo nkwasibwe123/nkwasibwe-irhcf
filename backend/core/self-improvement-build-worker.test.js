@@ -375,7 +375,7 @@ test("local model still requires explicit approval before billable sandbox execu
     enabled: true, providerConfigured: true, localProviderConfigured: true, sandboxConfigured: true,
     sandboxHealthCheck: async () => { healthChecks += 1; return { ready: true }; }
   });
-  assert.match(worker.getRuntimeState().disabledReason, /billable sandbox usage approval/);
+  assert.match(worker.getRuntimeState().disabledReason, /Zero-cost mode blocks billable sandbox usage/);
   assert.equal((await worker.tick()).skipped, true);
   assert.equal(healthChecks, 0);
 });
@@ -402,7 +402,7 @@ test("zero-cost mode overrides direct billable provider and sandbox approvals", 
 
   assert.equal(worker.getRuntimeState().zeroCostMode, true);
   assert.equal(worker.getRuntimeState().authorized, false);
-  assert.match(worker.getRuntimeState().disabledReason, /Zero-cost mode blocks billable sandbox usage/);
+  assert.match(worker.getRuntimeState().disabledReason, /Explicit billable-provider usage approval is not configured/);
   assert.equal((await worker.tick()).skipped, true);
   assert.equal(healthChecks, 0);
   assert.equal(lifecycleStarted, false);
