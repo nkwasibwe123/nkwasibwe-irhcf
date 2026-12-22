@@ -346,7 +346,8 @@ test("stale tasks at the attempt limit are failed rather than requeued", async (
   assert.match(calls[0].sql, /attempts >= max_attempts/);
   assert.match(calls[0].sql, /completed_at = CASE/);
   assert.equal(calls[0].params[5], TASK_STATES.FAILED);
-  assert.match(calls[1].params[1], /maximum attempts reached/i);
+  assert.match(calls[0].sql, /Worker lease expired; maximum attempts reached\. Task failed\./);
+  assert.match(calls[0].sql, /next_run_at = CASE/);
 });
 
 test("stale recovery skips orphan cleanup when no tasks expired", async () => {
