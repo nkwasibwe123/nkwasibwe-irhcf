@@ -180,6 +180,30 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 .friends-menu-grid button strong{align-self:end}
 @media(max-width:700px){.friends-menu-sections{gap:17px}.friends-menu-category h3{font-size:13px}.friends-menu-grid button{min-height:78px}}
 
+
+/* Account-selected background shared with the main IRHCF app. */
+html[data-irhcf-custom-background="true"] body{background:var(--irhcf-user-background,var(--wash))}
+html[data-irhcf-custom-background="true"] .top,
+html[data-irhcf-custom-background="true"] .friends-dashboard-nav,
+html[data-irhcf-custom-background="true"] .friends-menu-panel,
+html[data-irhcf-custom-background="true"] .dashboard-launchpad,
+html[data-irhcf-custom-background="true"] .card,
+html[data-irhcf-custom-background="true"] .feed-panel,
+html[data-irhcf-custom-background="true"] .chat-workspace,
+html[data-irhcf-custom-background="true"] .short-video-panel,
+html[data-irhcf-custom-background="true"] .channels-panel,
+html[data-irhcf-custom-background="true"] .stories-panel,
+html[data-irhcf-custom-background="true"] .bottom{
+  background:var(--irhcf-user-panel,color-mix(in srgb,var(--irhcf-user-background) 86%,white));
+}
+html[data-irhcf-custom-background="true"] .friends-menu-grid button,
+html[data-irhcf-custom-background="true"] .dashboard-launch-grid button,
+html[data-irhcf-custom-background="true"] .person-option,
+html[data-irhcf-custom-background="true"] .conversation-option,
+html[data-irhcf-custom-background="true"] .short-video-card{
+  background:var(--irhcf-user-panel-strong,color-mix(in srgb,var(--irhcf-user-background) 74%,white));
+}
+
 </style>
 </head>
 <body class="dashboard-focused">
@@ -3183,5 +3207,44 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   window.addEventListener("storage",event=>{if(event.key===KEY)apply();});
 })();
 </script>
+
+<script>
+/* Load the active account's appearance preference on the Friends surface.
+   Never scan another account's settings key or fall back to a different user's theme. */
+(function(){
+  const API_BASE=window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com";
+  const TOKEN_KEY="nkwasibwe_auth_token";
+  function apply(settings){
+    if(!settings||typeof settings!=="object")return;
+    const color=String(settings.backgroundColor||"");
+    if(!/^#[0-9a-f]{6}$/i.test(color))return;
+    const root=document.documentElement;
+    root.dataset.irhcfCustomBackground="true";
+    root.style.setProperty("--irhcf-user-background",color);
+    root.style.setProperty("--irhcf-user-panel","color-mix(in srgb, "+color+" 86%, white)");
+    root.style.setProperty("--irhcf-user-panel-strong","color-mix(in srgb, "+color+" 74%, white)");
+  }
+  async function sync(){
+    let token="";
+    try{token=localStorage.getItem(TOKEN_KEY)||"";}catch(_){return;}
+    if(!token)return;
+    try{
+      const response=await fetch(API_BASE+"/api/me",{headers:{Authorization:"Bearer "+token}});
+      if(!response.ok)return;
+      const payload=await response.json();
+      const user=payload.user||payload.data?.user||payload;
+      const identity=user.id??user.userId??user.user_id??user.email??user.username;
+      if(identity===undefined||identity===null||String(identity).trim()==="")return;
+      const key="irhcf_account_settings_v1_"+encodeURIComponent(String(identity).trim().toLowerCase());
+      const saved=JSON.parse(localStorage.getItem(key)||"{}");
+      apply(saved);
+    }catch(_){}
+  }
+  sync();
+  window.addEventListener("pageshow",sync);
+  window.addEventListener("storage",event=>{if(event.key===TOKEN_KEY||event.key?.startsWith("irhcf_account_settings_v1_"))sync();});
+})();
+</script>
+
 </body>
 </html>
