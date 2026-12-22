@@ -194,6 +194,8 @@ class TaskEngine {
     this.shutdownGracePeriodMs = Number.isFinite(Number(options.shutdownGracePeriodMs))
       ? Math.max(0, Math.min(120000, Number(options.shutdownGracePeriodMs)))
       : 10000;
+    this.heartbeatSetInterval = options.heartbeatSetInterval || setInterval;
+    this.heartbeatClearInterval = options.heartbeatClearInterval || clearInterval;
   }
 
   async createTask({
@@ -793,27 +795,37 @@ class TaskEngine {
   startTaskLeaseHeartbeat(taskId, controller = null) {
     let stopped = false;
     let inFlight = false;
-    const timer = setInterval(async () => {
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      this.heartbeatClearInterval(timer);
+    };
+    const interrupt = message => {
+      stop();
+      if (!controller || controller.signal.aborted) return;
+      const error = new Error(message);
+      error.code = "TASK_INTERRUPTED";
+      controller.abort(error);
+    };
+    const timer = this.heartbeatSetInterval(async () => {
       if (stopped || inFlight) return;
       inFlight = true;
       try {
         const refreshed = await this.refreshTaskLease(taskId);
         if (!refreshed) {
-          stopped = true;
-          clearInterval(timer);
-          controller?.abort(new Error("Task worker lease was lost."));
+          interrupt("Task worker lease was lost; execution was stopped.");
         }
       } catch (error) {
-        console.error("[TASK ENGINE] Lease heartbeat failed:", error?.message || error);
+        // A failed heartbeat means ownership cannot be proven. Fail closed:
+        // continuing could let a stale worker duplicate external side effects.
+        console.error("[TASK ENGINE] Lease heartbeat failed; stopping task execution:", error?.message || error);
+        interrupt("Task worker lease could not be verified; execution was stopped.");
       } finally {
         inFlight = false;
       }
     }, this.leaseHeartbeatIntervalMs);
     if (typeof timer.unref === "function") timer.unref();
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
+    return stop;
   }
 
   async assertTaskStillOwned(taskId) {
