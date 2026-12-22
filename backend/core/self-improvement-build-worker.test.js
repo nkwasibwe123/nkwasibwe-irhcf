@@ -140,29 +140,21 @@ test("unhealthy sandbox prevents all lifecycle model work and proposal claiming"
   assert.equal(lifecycleStarted, false);
 });
 
-test("reused in-progress lifecycle stays RUNNING until durable reconciliation sees a terminal record", async () => {
-  const calls = [];
-  const client = proposalClient(calls);
+test("reused lifecycle completion is observed and persisted for human review", async () => {
+  const calls = []; const client = proposalClient(calls);
   const existing = { id: "life-existing", status: "running" };
-  const pool = {
-    async connect() { return client; },
-    async query(sql, params = []) { calls.push({ sql, params }); return { rows: [] }; }
-  };
+  const pool = { async connect() { return client; }, async query(sql, params = []) { calls.push({ sql, params }); return { rows: [] }; } };
   const worker = new SelfImprovementBuildWorker({
-    pool,
-    lifecycleRuntime: {
-      store: { async get() { return existing; } },
-      async start() { return { record: existing, completion: Promise.resolve(existing), reused: true }; }
-    },
-    enabled: true, allowBillableProviderUsage: true,
-    providerConfigured: true, sandboxConfigured: true,
+    pool, lifecycleRuntime: { store: { async get() { return existing; } }, async start() { return { record: existing, completion: Promise.resolve({ status: "blocked", artifacts: [{ kind: "unpublished_candidate" }] }), reused: true }; } },
+    enabled: true, allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true,
     sandboxHealthCheck: async () => ({ ready: true })
   });
   const result = await worker.tick();
-  await Promise.resolve();
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(result.reused, true);
-  assert.equal(calls.some(call => call.sql.includes("SET build_status=$2")), false);
-  assert.ok(calls.some(call => call.sql.includes("SET build_status='RUNNING'")));
+  const outcome = calls.find(call => call.sql.includes("SET build_status=$2"));
+  assert.equal(outcome.params[1], "CANDIDATE_READY_FOR_REVIEW");
+  assert.ok(calls.some(call => call.sql.includes("SET build_status=")));
 });
 
 test("configured local model permits candidate builds without billable-provider approval", async () => {
