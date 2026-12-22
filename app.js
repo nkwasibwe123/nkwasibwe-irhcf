@@ -8813,11 +8813,17 @@ if(handOfGodUploadForm)handOfGodUploadForm.addEventListener("submit",async event
   privacyStatus:value("handOfGodUploadPrivacy")||"private",
   userApproved:document.getElementById("handOfGodUploadApproval")?.checked===true,
   rightsConfirmed:document.getElementById("handOfGodRightsApproval")?.checked===true,
-  qualityConfirmed:document.getElementById("handOfGodQualityApproval")?.checked===true
+  qualityConfirmed:document.getElementById("handOfGodQualityApproval")?.checked===true,
+  containsSyntheticMedia:value("handOfGodSyntheticDisclosure")==="true",
+  selfDeclaredMadeForKids:value("handOfGodAudienceDeclaration")==="true"
  };
  if(!ventureId||!sourceVideoId||!title)return;
  if(!payload.userApproved||!payload.rightsConfirmed||!payload.qualityConfirmed){
   if(status)status.textContent="Emeza ko wemeye upload, ufite uburenganzira ku bikoresho byose kandi wasuzumye quality.";
+  return;
+ }
+ if(!["true","false"].includes(value("handOfGodSyntheticDisclosure"))||!["true","false"].includes(value("handOfGodAudienceDeclaration"))){
+  if(status)status.textContent="Hitamo AI/synthetic disclosure n'icyiciro cy'abareba mbere yo kohereza video.";
   return;
  }
  if(submit){submit.disabled=true;submit.textContent="Uploading…";}
