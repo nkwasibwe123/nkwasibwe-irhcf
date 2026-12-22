@@ -8510,13 +8510,53 @@ function initializeGeneralSettings() {
   generalSettingsPanel.querySelectorAll("[data-settings-category]").forEach(button => {
     button.addEventListener("click", () => showSettingsCategory(button.dataset.settingsCategory));
   });
-  settingsAiForm?.addEventListener("submit", event => {
+  settingsAiForm?.addEventListener("submit", async event => {
     event.preventDefault();
     const request = String(settingsAiInput?.value || "").trim();
     if (!request) return;
-    const result = applySettingsRequest(request);
-    if (settingsAiStatus) settingsAiStatus.textContent = result.message;
-    if (result.ok && settingsAiInput) settingsAiInput.value = "";
+    if (!authToken) {
+      if (settingsAiStatus) settingsAiStatus.textContent = "Sign in first. The AI settings agent is available only to an authenticated account.";
+      showAuthenticationDialog();
+      return;
+    }
+    const submit = document.getElementById("settingsAiSubmit");
+    if (submit) submit.disabled = true;
+    if (settingsAiStatus) settingsAiStatus.textContent = "AI is analyzing your request and checking the allowed settings...";
+    try {
+      const allowed = Object.entries(SETTINGS_DEFAULTS).map(([key,value]) => ({key,type:typeof value,allowedValues:typeof value==="boolean"?[true,false]:(key==="theme"?["system","light","dark"]:key==="density"?["comfortable","compact"]:key==="fontSize"?["small","medium","large","extra-large"]:[])}));
+      const prompt = "You are the Nkwasibwe IRHCF account settings assistant. Interpret the user's request and return ONLY a JSON object {\\"key\\":string,\\"value\\":boolean|string,\\"explanation\\":string}. Choose exactly one setting from this allowlist and only a listed value: " + JSON.stringify(allowed) + ". If the request is unsupported, ambiguous, destructive, about password/security/payment/account deletion, or requires changing another person's account, return {\\"key\\":null,\\"value\\":null,\\"explanation\\":\\"Explain why this needs a dedicated secure flow or clarification.\\"}. Never claim an action was performed. User request: " + request;
+      const response = await apiRequest(API_ENDPOINTS.chat, {
+        method:"POST",
+        body:JSON.stringify({message:prompt,sessionId:"settings-agent-"+settingsAccountIdentity(),session_id:"settings-agent-"+settingsAccountIdentity(),responseLanguage:"auto",languagePreference:"auto"})
+      });
+      const answer = String(extractAIResponse(response) || response?.message || response?.response || "").trim();
+      const jsonText = answer.match(/\\{[\\s\\S]*\\}/)?.[0] || "";
+      let decision = null;
+      try { decision = JSON.parse(jsonText); } catch (_) {}
+      const key = decision?.key;
+      const value = decision?.value;
+      const valid = key && Object.prototype.hasOwnProperty.call(SETTINGS_DEFAULTS,key) &&
+        (typeof SETTINGS_DEFAULTS[key] === "boolean" ? typeof value === "boolean" :
+          (key==="theme" ? ["system","light","dark"].includes(value) :
+           key==="density" ? ["comfortable","compact"].includes(value) :
+           key==="fontSize" ? ["small","medium","large","extra-large"].includes(value) : false));
+      if (!valid) {
+        const fallback = applySettingsRequest(request);
+        if (settingsAiStatus) settingsAiStatus.textContent = fallback.ok
+          ? "AI response was not in the required safe format; applied the matching supported preference instead. " + fallback.message
+          : (decision?.explanation || fallback.message || "No safe setting change was identified.");
+      } else if (updateAccountSetting(key,value)) {
+        if (settingsAiStatus) settingsAiStatus.textContent = "AI applied and saved " + key + " = " + String(value) + ". " + String(decision.explanation || "");
+        if (settingsAiInput) settingsAiInput.value = "";
+      }
+    } catch (error) {
+      const fallback = applySettingsRequest(request);
+      if (settingsAiStatus) settingsAiStatus.textContent = fallback.ok
+        ? "AI service unavailable; applied a matching local supported preference. " + fallback.message
+        : "AI service could not be reached. " + fallback.message;
+    } finally {
+      if (submit) submit.disabled = false;
+    }
   });
   document.getElementById("settingsResetButton")?.addEventListener("click", () => {
     if (!window.confirm("Reset preferences for this account on this browser?")) return;
@@ -8612,8 +8652,8 @@ function showDashboardWorkspace(category) {
   if (!workspace) return;
   activeDashboardCategory = category;
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
-  if (workspaceActivityCenter) workspaceActivityCenter.hidden = false;
-  if (workspaceChatPanel) workspaceChatPanel.hidden = false;
+  if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings";
+  if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings";
   const workspaceChatTitle = document.getElementById("workspaceChatTitle");
   const workspaceChatDescription = document.getElementById("workspaceChatDescription");
   if (workspaceChatTitle) workspaceChatTitle.textContent = "Ganira na " + workspace.title;
