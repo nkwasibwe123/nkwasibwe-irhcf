@@ -124,6 +124,23 @@ class SelfImprovementBuildWorker {
     return outcome;
   }
 
+  watchCompletion(proposalId, completion, leaseClient, lockKey) {
+    Promise.resolve(completion)
+      .then(record => this.persistOutcome(proposalId, record))
+      .catch(error => {
+        this.pool.query(
+          `UPDATE self_improvement_proposals
+           SET build_status='FAILED', build_error=$2, updated_at=CURRENT_TIMESTAMP
+           WHERE id=$1 AND build_status='RUNNING'`,
+          [proposalId, String(error?.message || error).slice(0, 1000)]
+        ).catch(() => {});
+      })
+      .finally(async () => {
+        if (!leaseClient) return;
+        await leaseClient.query("SELECT pg_advisory_unlock(1414677318, hashtext($1))", [lockKey]).catch(() => {});
+        leaseClient.release();
+      });
+  }
   async reconcileActive() {
     const active = await this.pool.query(
       `SELECT id,build_lifecycle_id
@@ -136,9 +153,6 @@ class SelfImprovementBuildWorker {
     for (const proposal of active.rows || []) {
       const record = await this.lifecycleRuntime.store.get(proposal.build_lifecycle_id);
       if (!record) {
-        // A proposal must not remain RUNNING forever when its durable
-        // checkpoint has disappeared. Fail closed and expose a repairable
-        // diagnostic instead of silently starting a second lifecycle.
         await this.pool.query(
           `UPDATE self_improvement_proposals
            SET build_status='FAILED',
@@ -151,25 +165,29 @@ class SelfImprovementBuildWorker {
         continue;
       }
       if (record.status === "running") {
-        const checkpointTime = Date.parse(record.updatedAt || record.createdAt || proposal.build_requested_at || "");
-        const stale = Number.isFinite(checkpointTime) && this.now() - checkpointTime > this.staleLifecycleMs;
-        if (!stale) continue;
-
-        const reason = "Lifecycle checkpoint exceeded the recovery window; automatic continuation is unavailable and human review is required.";
-        const failedRecord = {
-          ...record,
-          status: "failed",
-          stage: record.stage || "recovery",
-          updatedAt: new Date(this.now()).toISOString(),
-          error: reason,
-          blockers: [
-            ...(Array.isArray(record.blockers) ? record.blockers : []),
-            { stage: record.stage || "recovery", reason, at: new Date(this.now()).toISOString() }
-          ]
-        };
-        await this.lifecycleRuntime.store.update(record.id, failedRecord);
-        await this.persistOutcome(proposal.id, failedRecord);
-        reconciled += 1;
+        const leaseClient = await this.pool.connect();
+        const lockKey = "irhcf-capability-lifecycle:" + String(record.id);
+        let locked = false;
+        try {
+          const lockResult = await leaseClient.query(
+            "SELECT pg_try_advisory_lock(1414677318, hashtext($1)) AS locked",
+            [lockKey]
+          );
+          locked = lockResult.rows?.[0]?.locked === true;
+          if (!locked) { leaseClient.release(); continue; }
+          const started = await this.lifecycleRuntime.start({
+            capability: record.capability, goal: record.goal, reason: record.reason,
+            constraints: Array.isArray(record.constraints) ? record.constraints : [],
+            ownerUserId: record.ownerUserId,
+            sourceProposalId: record.sourceProposalId || String(proposal.id)
+          });
+          this.watchCompletion(proposal.id, started.completion, leaseClient, lockKey);
+          reconciled += 1;
+        } catch (error) {
+          if (locked) await leaseClient.query("SELECT pg_advisory_unlock(1414677318, hashtext($1))", [lockKey]).catch(() => {});
+          leaseClient.release();
+          this.logger.error?.("[SELF_IMPROVEMENT_BUILD] Lifecycle resume failed:", String(error?.message || error).slice(0, 500));
+        }
         continue;
       }
       await this.persistOutcome(proposal.id, record);
@@ -177,7 +195,6 @@ class SelfImprovementBuildWorker {
     }
     return reconciled;
   }
-
   async tick() {
     if (!this.isAuthorized) {
       return { skipped: true, reason: this.disabledReason, started: 0 };
@@ -187,6 +204,7 @@ class SelfImprovementBuildWorker {
     let client = null;
     let proposal = null;
     let startedLifecycle = null;
+    let lifecycleLockKey = null;
     try {
       const sandboxHealth = await this.sandboxHealthCheck();
       if (sandboxHealth?.ready !== true) {
@@ -241,6 +259,8 @@ class SelfImprovementBuildWorker {
       }
 
       proposal = selected.rows[0];
+      lifecycleLockKey = "irhcf-capability-lifecycle:" + String(proposal.id);
+      await client.query("SELECT pg_advisory_lock(1414677318, hashtext($1))", [lifecycleLockKey]);
       const started = await this.lifecycleRuntime.start({
         capability: capabilityName(proposal.target),
         goal: buildLifecycleGoal(proposal),
@@ -268,19 +288,10 @@ class SelfImprovementBuildWorker {
       );
       await client.query("COMMIT");
 
-      // Observe both new and resumed durable lifecycles. The completion promise
-      // is process-local, but its result is persisted; after another restart,
-      // reconcileActive() reads the same durable checkpoint.
-      Promise.resolve(started.completion)
-        .then(record => this.persistOutcome(proposal.id, record))
-        .catch(error => {
-          this.pool.query(
-            `UPDATE self_improvement_proposals
-             SET build_status='FAILED', build_error=$2, updated_at=CURRENT_TIMESTAMP
-             WHERE id=$1 AND build_status='RUNNING'`,
-            [proposal.id, String(error?.message || error).slice(0, 1000)]
-          ).catch(() => {});
-        });
+      // Hold a PostgreSQL session advisory lock until this lifecycle finishes.
+      // If this process dies, the connection closes and another worker can resume.
+      this.watchCompletion(proposal.id, started.completion, client, lifecycleLockKey);
+      client = null;
 
       this.lastRunAt = new Date().toISOString();
       this.lastResult = {
@@ -339,6 +350,7 @@ class SelfImprovementBuildWorker {
       throw error;
     } finally {
       this.active = false;
+      if (client && lifecycleLockKey) await client.query("SELECT pg_advisory_unlock(1414677318, hashtext($1))", [lifecycleLockKey]).catch(() => {});
       client?.release();
     }
   }
