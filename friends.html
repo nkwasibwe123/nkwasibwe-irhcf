@@ -1152,11 +1152,9 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   mediaInput.addEventListener("change",async()=>{
     uploadedMedia=null;mediaPreview.textContent="";
     const file=mediaInput.files&&mediaInput.files[0];if(!file)return;
-    if(file.size<1||file.size>4194304){mediaPreview.textContent="Choose a file no larger than 4 MiB.";mediaInput.value="";return;}
-    mediaPreview.textContent="Uploading "+file.name+"…";
+    mediaPreview.textContent="Uploading "+file.name+"… 0%";
     try{
-      const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("Could not read selected file."));reader.onload=()=>resolve(String(reader.result||"").split(",")[1]||"");reader.readAsDataURL(file);});
-      const result=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
+      const result=await uploadSocialFile(file,"community",progress=>{mediaPreview.textContent="Uploading "+file.name+"… "+progress+"%";});
       uploadedMedia=result.media;mediaPreview.textContent="Attached: "+uploadedMedia.fileName+" ("+Math.ceil(uploadedMedia.size/1024)+" KiB)";
     }catch(e){mediaPreview.textContent=e.message;mediaInput.value="";}
   });
@@ -1185,11 +1183,10 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const files=Array.from(storyMediaInput.files||[]);
     if(files.length>4){storyMediaPreview.textContent="Choose up to four files.";storyMediaInput.value="";return;}
     for(const file of files){
-      if(file.size<1||file.size>4194304){storyMediaPreview.textContent=file.name+" exceeds 4 MiB.";uploadedStoryMedia=[];storyMediaInput.value="";return;}
-      storyMediaPreview.textContent="Uploading "+file.name+"…";
+      storyMediaPreview.textContent="Uploading "+file.name+"… 0%";
       try{
-        const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("Could not read "+file.name));reader.onload=()=>resolve(String(reader.result||"").split(",")[1]||"");reader.readAsDataURL(file);});
-        const result=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
+        const result=await uploadSocialFile(file,"story",progress=>{storyMediaPreview.textContent="Uploading "+file.name+"… "+progress+"%";});
+        if(!result.media)throw new Error("The uploaded file was not registered as story media.");
         uploadedStoryMedia.push(result.media);
       }catch(e){storyMediaPreview.textContent=e.message;uploadedStoryMedia=[];storyMediaInput.value="";return;}
     }
@@ -1764,11 +1761,10 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const caption=document.getElementById("shortVideoCaption").value.trim();
     if(!file){shortVideoStatus.textContent="Choose an MP4 or WebM video.";return;}
     if(!["video/mp4","video/webm"].includes(file.type)){shortVideoStatus.textContent="Only MP4 and WebM videos are supported.";return;}
-    if(file.size<1||file.size>4194304){shortVideoStatus.textContent="Video must be between 1 byte and 4 MiB.";return;}
-    const submit=document.getElementById("shortVideoSubmit");submit.disabled=true;shortVideoStatus.textContent="Uploading video…";
+    const submit=document.getElementById("shortVideoSubmit");submit.disabled=true;shortVideoStatus.textContent="Uploading video… 0%";
     try{
-      const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("Could not read the video."));reader.onload=()=>resolve(String(reader.result||"").split(",")[1]||"");reader.readAsDataURL(file);});
-      const uploaded=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
+      const uploaded=await uploadSocialFile(file,"watch",progress=>{shortVideoStatus.textContent="Uploading video… "+progress+"%";});
+      if(!uploaded.media)throw new Error("The uploaded video was not registered.");
       await request("/api/social/posts",{method:"POST",body:JSON.stringify({body:caption,media:[uploaded.media],visibility:document.getElementById("shortVideoVisibility").value})});
       shortVideoForm.reset();shortVideoStatus.textContent="Video published.";await loadShortVideos();
     }catch(error){shortVideoStatus.textContent=error.message;}
