@@ -50,6 +50,11 @@ function createLocalModelGenerator({
       if (!config.configured) throw Object.assign(new Error("Local LLM is not configured."), { code: "LOCAL_LLM_NOT_CONFIGURED" });
       if (typeof fetchImpl !== "function") throw Object.assign(new Error("Fetch is unavailable."), { code: "LOCAL_LLM_FETCH_UNAVAILABLE" });
       if (!Array.isArray(messages) || messages.length === 0) throw new Error("At least one chat message is required.");
+      const requestMessages = messages.map(message => ({ ...message }));
+      const firstUserMessage = requestMessages.find(message => message?.role === "user");
+      if (firstUserMessage && typeof firstUserMessage.content === "string" && !/^\s*\/no_think\b/.test(firstUserMessage.content)) {
+        firstUserMessage.content = "/no_think " + firstUserMessage.content;
+      }
       const endpoint = config.endpoint.endsWith("/v1")
         ? config.endpoint + "/chat/completions"
         : config.endpoint + "/v1/chat/completions";
@@ -66,7 +71,7 @@ function createLocalModelGenerator({
           signal: controller.signal,
           body: JSON.stringify({
             model: config.model,
-            messages,
+            messages: requestMessages,
             temperature: Number.isFinite(Number(options.temperature)) ? Number(options.temperature) : 0.1,
             max_tokens: Math.max(256, Math.min(12000, Math.trunc(Number(options.maxTokens) || 3500)))
           })
