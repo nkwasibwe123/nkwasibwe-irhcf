@@ -1544,6 +1544,10 @@ test("Hand of God is the top dashboard workspace and creator venture actions use
   assert.match(html, /id="handOfGodUploadApproval"/);
   assert.match(html, /id="handOfGodRightsApproval"/);
   assert.match(html, /id="handOfGodQualityApproval"/);
+  assert.match(html, /id="handOfGodSyntheticDisclosure"/);
+  assert.match(html, /id="handOfGodAudienceDeclaration"/);
+  assert.match(app, /containsSyntheticMedia:value\("handOfGodSyntheticDisclosure"\)==="true"/);
+  assert.match(app, /selfDeclaredMadeForKids:value\("handOfGodAudienceDeclaration"\)==="true"/);
   assert.match(app, /\/api\/hand-of-god\/youtube\/videos/);
   assert.match(app, /\/api\/hand-of-god\/youtube\/ventures\//);
   assert.match(creatorYoutubeRoute, /CREATOR_UPLOAD_APPROVAL_REQUIRED/);
