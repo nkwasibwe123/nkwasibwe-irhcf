@@ -112,7 +112,7 @@ test("sandbox health probe validates the dedicated runner identity", async () =>
       assert.equal(url, "https://sandbox.example.test/health");
       assert.equal(options.method, "GET");
       assert.equal(options.redirect, "error");
-      return { ok: true, status: 200, json: async () => ({ ok: true, runner: "irhcf-sandbox-runner" }) };
+      return { ok: true, status: 200, json: async () => ({ ok: true, ready: true, executionEnabled: true, runner: "irhcf-sandbox-runner" }) };
     }
   });
   assert.deepEqual(result, { configured: true, ready: true, reason: null });
@@ -130,4 +130,23 @@ test("sandbox health probe fails closed on wrong identity or unreachable runner"
   });
   assert.equal(unreachable.ready, false);
   assert.match(unreachable.reason, /connection refused/);
+});
+
+
+test("sandbox health probe distinguishes live-but-disabled runner from execution readiness", async () => {
+  const result = await checkSandboxRunner({
+    env: configuredEnv,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true, ready: false, executionEnabled: false,
+        runner: "irhcf-sandbox-runner",
+        reason: "Sandbox execution is disabled by the zero-spend budget policy."
+      })
+    })
+  });
+  assert.equal(result.configured, true);
+  assert.equal(result.ready, false);
+  assert.match(result.reason, /zero-spend/);
 });
