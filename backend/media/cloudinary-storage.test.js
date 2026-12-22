@@ -49,6 +49,25 @@ test("direct upload signing rejects client-controlled public IDs and folders", (
   }
 });
 
+test("direct upload signing rejects unsupported resource types", () => {
+  const previous = process.env.CLOUDINARY_URL;
+  process.env.CLOUDINARY_URL = "cloudinary://test_key:test_secret@test-cloud";
+  try {
+    assert.throws(
+      () => createDirectUploadSignature({
+        publicId: "123e4567-e89b-12d3-a456-426614174000",
+        folder: "nkwasibwe-irhcf/story",
+        resourceType: "auto",
+        deliveryType: "authenticated"
+      }),
+      error => error.code === "MEDIA_UPLOAD_OPTIONS_INVALID"
+    );
+  } finally {
+    if (previous === undefined) delete process.env.CLOUDINARY_URL;
+    else process.env.CLOUDINARY_URL = previous;
+  }
+});
+
 test("Cloudinary status does not expose credentials", () => {
   const status = getCloudinaryConfigStatus({ CLOUDINARY_URL: "cloudinary://private:secret@fgk86ydf" });
   assert.deepEqual(status, { configured: true, provider: "cloudinary" });
