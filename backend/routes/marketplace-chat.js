@@ -439,6 +439,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
     const sha256=crypto.createHash("sha256").update(content).digest("hex");
     const body=caption||("Shared a file: "+fileName);
     let client;
+    let stored=null;
     try{
       client=await pool.connect();
       await client.query("BEGIN");
@@ -464,12 +465,19 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       await client.query("SELECT pg_advisory_xact_lock($1::bigint)",[req.user.id]);
       const dailyUsage=await client.query("SELECT COUNT(*)::int AS file_count,COALESCE(SUM(size_bytes),0)::bigint AS total_bytes FROM marketplace_message_attachments WHERE uploader_user_id=$1 AND created_at>=date_trunc('day',CURRENT_TIMESTAMP)",[req.user.id]);
       if(Number(dailyUsage.rows[0]?.file_count||0)>=20||Number(dailyUsage.rows[0]?.total_bytes||0)+content.length>50*1024*1024){await client.query("ROLLBACK");return res.status(429).set("Retry-After","3600").json({success:false,code:"CHAT_ATTACHMENT_DAILY_LIMIT",error:"Daily attachment allowance reached (20 files or 50 MB). Try again tomorrow."});}
-      const attachment=(await client.query("INSERT INTO marketplace_message_attachments(id,conversation_id,message_id,uploader_user_id,file_name,mime_type,size_bytes,sha256,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,file_name,mime_type,size_bytes",[crypto.randomUUID(),id,message.id,req.user.id,fileName,mimeType,content.length,sha256,content])).rows[0];
+      if(getCloudinaryConfigStatus().configured){
+        const resourceType=mimeType.startsWith("image/")?"image":mimeType.startsWith("audio/")?"video":"raw";
+        stored=await uploadBuffer(content,{resourceType,deliveryType:"authenticated",folder:"nkwasibwe-irhcf/marketplace-chat"});
+      }
+      const attachment=(stored
+        ? await client.query("INSERT INTO marketplace_message_attachments(id,conversation_id,message_id,uploader_user_id,file_name,mime_type,size_bytes,sha256,content,cloudinary_public_id,cloudinary_resource_type,cloudinary_format,cloudinary_delivery_type) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL,$9,$10,$11,$12) RETURNING id,file_name,mime_type,size_bytes",[crypto.randomUUID(),id,message.id,req.user.id,fileName,mimeType,content.length,sha256,stored.publicId,stored.resourceType,stored.format,stored.deliveryType])
+        : await client.query("INSERT INTO marketplace_message_attachments(id,conversation_id,message_id,uploader_user_id,file_name,mime_type,size_bytes,sha256,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,file_name,mime_type,size_bytes",[crypto.randomUUID(),id,message.id,req.user.id,fileName,mimeType,content.length,sha256,content])).rows[0];
       await client.query("UPDATE marketplace_conversations SET last_message_at=GREATEST(COALESCE(last_message_at,'epoch'::timestamptz),$2::timestamptz) WHERE id=$1",[id,message.created_at]);
       await client.query("INSERT INTO marketplace_chat_notifications(user_id,conversation_id,message_id,type) SELECT CASE WHEN c.buyer_user_id=$2 THEN c.seller_user_id ELSE c.buyer_user_id END,c.id,$3,'new_message' FROM marketplace_conversations c WHERE c.id=$1 ON CONFLICT(user_id,message_id,type) DO NOTHING",[id,req.user.id,message.id]);
       await client.query("COMMIT");
       return res.status(201).json({success:true,message,attachment});
     }catch(error){
+      if(stored?.publicId){try{await deleteAsset(stored.publicId,stored.resourceType,stored.deliveryType);}catch(cleanupError){error.cleanupErrorCode=cleanupError.code||"CLOUDINARY_CLEANUP_FAILED";}}
       if(client){try{await client.query("ROLLBACK");}catch{}}
       console.error("[MARKET_CHAT] Attachment upload failed:",error);
       return res.status(500).json({success:false,code:"CHAT_ATTACHMENT_UPLOAD_FAILED",error:"Could not upload this attachment."});
@@ -480,15 +488,21 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
     const id=String(req.params.id||""),attachmentId=String(req.params.attachmentId||"");
     if(!isUuid(id)||!isUuid(attachmentId))return res.status(400).json({success:false,code:"CHAT_ATTACHMENT_INVALID",error:"Invalid attachment."});
     try{
-      const result=await pool.query(`SELECT a.file_name,a.content FROM marketplace_message_attachments a
+      const result=await pool.query(`SELECT a.file_name,a.mime_type,a.content,a.cloudinary_public_id,a.cloudinary_resource_type,a.cloudinary_format,a.cloudinary_delivery_type FROM marketplace_message_attachments a
         JOIN marketplace_conversations c ON c.id=a.conversation_id
         WHERE a.id=$1 AND a.conversation_id=$2 AND (c.buyer_user_id=$3 OR c.seller_user_id=$3)`,[attachmentId,id,req.user.id]);
-      if(!result.rows.length)return res.status(404).json({success:false,code:"CHAT_ATTACHMENT_NOT_FOUND",error:"Attachment not found."});
-      const fileName=result.rows[0].file_name;
-      res.set("Content-Type","application/octet-stream");
+      const asset=result.rows[0];
       res.set("X-Content-Type-Options","nosniff");
-      res.set("Cache-Control","no-store");
-      res.set("Content-Disposition","attachment; filename=\"attachment\"; filename*=UTF-8''"+encodeURIComponent(fileName));
+      res.set("Cache-Control","private, no-store");
+      if(asset.cloudinary_public_id){
+        const format=String(asset.cloudinary_format||"").toLowerCase();
+        if(!/^[a-z0-9]{1,12}$/.test(format))return res.status(502).json({success:false,code:"CHAT_ATTACHMENT_STORAGE_INVALID",error:"Attachment format is unavailable."});
+        const signedUrl=getSignedDeliveryUrl(asset.cloudinary_public_id,format,{resourceType:asset.cloudinary_resource_type||"raw",deliveryType:asset.cloudinary_delivery_type||"authenticated",attachment:true});
+        return res.redirect(302,signedUrl);
+      }
+      res.set("Content-Type",asset.mime_type||"application/octet-stream");
+      res.set("Content-Disposition","attachment");
+      return res.status(200).send(asset.content);
       return res.status(200).send(result.rows[0].content);
     }catch{return res.status(500).json({success:false,code:"CHAT_ATTACHMENT_DOWNLOAD_FAILED",error:"Could not download this attachment."});}
   });
