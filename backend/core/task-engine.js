@@ -1570,8 +1570,14 @@ class TaskEngine {
       this.timer = null;
     }
 
+    // Snapshot ownership before aborting. A controller disappearing from the
+    // map means executeClaimedTask has completed its finally block and can no
+    // longer perform task side effects.
+    const stoppingTaskIds = [...this.activeTaskControllers.keys()];
     for (const controller of this.activeTaskControllers.values()) {
-      controller.abort(new Error("Task engine is shutting down."));
+      const interruption = new Error("Task engine is shutting down.");
+      interruption.code = "TASK_INTERRUPTED";
+      controller.abort(interruption);
     }
 
     const deadline = Date.now() + Math.max(0, Math.min(120000, Number(gracePeriodMs) || 0));
@@ -1579,9 +1585,15 @@ class TaskEngine {
       await new Promise(resolve => setTimeout(resolve, Math.min(50, Math.max(1, deadline - Date.now()))));
     }
 
-    const remainingTaskIds = [...this.activeTaskControllers.keys()];
-    if (remainingTaskIds.length) {
-      await Promise.all(remainingTaskIds.map(async taskId => {
+    const stillExecuting = new Set(this.activeTaskControllers.keys());
+    const safelyStoppedTaskIds = stoppingTaskIds.filter(id => !stillExecuting.has(id));
+    const deferredRecoveryTaskIds = stoppingTaskIds.filter(id => stillExecuting.has(id));
+
+    // Never release a lease while its executor may still cause external side
+    // effects. Such work retains ownership until it unwinds or the process exits
+    // and stale-lease recovery safely reclaims it after the timeout.
+    if (safelyStoppedTaskIds.length) {
+      await Promise.all(safelyStoppedTaskIds.map(async taskId => {
         try {
           await this.pool.query(
             `UPDATE tasks
@@ -1591,16 +1603,21 @@ class TaskEngine {
              WHERE id = $3 AND worker_id = $4
                AND status IN ('RUNNING', 'VERIFYING')
              RETURNING id`,
-            [TASK_STATES.PLANNED, "Worker shutting down; task safely returned to the queue.", taskId, this.workerId]
+            [TASK_STATES.PLANNED, "Worker stopped; interrupted task safely returned to the queue.", taskId, this.workerId]
           );
         } catch (error) {
-          console.error("[TASK ENGINE] Could not release task lease during shutdown:", error?.message || error);
+          console.error("[TASK ENGINE] Could not release completed task lease during shutdown:", error?.message || error);
         }
       }));
     }
 
-    console.log(`[TASK ENGINE] Worker stopped: ${this.workerId}; drained=${this.activeRuns === 0}; released=${remainingTaskIds.length}`);
-    return { drained: this.activeRuns === 0, releasedTaskIds: remainingTaskIds };
+    const drained = this.activeRuns === 0 && deferredRecoveryTaskIds.length === 0;
+    console.log(`[TASK ENGINE] Worker stopped: ${this.workerId}; drained=${drained}; released=${safelyStoppedTaskIds.length}; deferred=${deferredRecoveryTaskIds.length}`);
+    return {
+      drained,
+      releasedTaskIds: safelyStoppedTaskIds,
+      deferredRecoveryTaskIds
+    };
   }
 
   getRuntimeState() {
