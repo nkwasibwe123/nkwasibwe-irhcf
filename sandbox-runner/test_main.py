@@ -73,8 +73,8 @@ def test_health_checks_render_sandbox_api(monkeypatch):
 def test_health_fails_closed_when_render_credentials_missing(monkeypatch):
     monkeypatch.delenv("RENDER_API_KEY")
     response = TestClient(main.app).get("/health")
-    assert response.status_code == 200
-    assert response.json()["ok"] is False
+    assert response.status_code == 503
+    assert response.json()["detail"]["ok"] is False
 
 
 def test_execute_requires_bearer_token():
