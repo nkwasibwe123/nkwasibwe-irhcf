@@ -74,6 +74,9 @@ test("social schema creates owner-bound resumable media upload tickets",async()=
   assert.match(sql,/owner_id INTEGER NOT NULL REFERENCES users\(id\) ON DELETE CASCADE/);
   assert.match(sql,/expected_bytes BIGINT NOT NULL/);
   assert.match(sql,/cloudinary_public_id TEXT NOT NULL UNIQUE/);
+  assert.match(sql,/document_category TEXT/);
+  assert.match(sql,/profile_document_id BIGINT REFERENCES social_profile_documents/);
+  assert.match(sql,/byte_size BIGINT NOT NULL CHECK \(byte_size > 0\)/);
   assert.match(sql,/status TEXT NOT NULL DEFAULT 'pending'/);
   assert.match(sql,/expires_at TIMESTAMPTZ NOT NULL/);
 });
@@ -240,6 +243,8 @@ test("direct media upload signing validates metadata before contacting storage",
     r=await fetch(base+"/api/social/uploads/sign",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"huge.mp4",mimeType:"video/mp4",sizeBytes:1024*1024*1024*3,purpose:"watch"})});
     assert.equal(r.status,400);
     r=await fetch(base+"/api/social/uploads/sign",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"x.mp4",mimeType:"video/mp4",sizeBytes:100,purpose:"not-a-purpose"})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/uploads/sign",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"certificate.pdf",mimeType:"application/pdf",sizeBytes:100,purpose:"document",category:"unknown",title:"Certificate"})});
     assert.equal(r.status,400);
     assert.equal(called,false);
   });
