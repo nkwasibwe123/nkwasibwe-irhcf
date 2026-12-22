@@ -10,6 +10,17 @@ async function withServer(run) {
   const pool = {
     async query(sql, params = []) {
       state.queries.push({ sql, params });
+      if (sql.includes("INSERT INTO hand_of_god_profiles")) {
+        const [userId, goalsJson, preferencesJson, consentJson, supportNotes] = params;
+        return { rows: [{
+          user_id: userId,
+          goals: JSON.parse(goalsJson),
+          preferences: JSON.parse(preferencesJson),
+          consent: JSON.parse(consentJson),
+          support_notes: supportNotes,
+          updated_at: new Date().toISOString()
+        }] };
+      }
       if (sql.includes("INSERT INTO hand_of_god_checkins")) {
         const [userId, mood, note, needsJson, safetyFlag] = params;
         const row = { id: 10, user_id: userId, mood, note, needs: JSON.parse(needsJson), safety_flag: safetyFlag, created_at: new Date().toISOString() };
@@ -128,6 +139,28 @@ test("wellbeing check-in is saved to the authenticated user and returns safety g
     assert.equal(payload.checkIn.safety_flag, true);
     assert.match(payload.safetyGuidance, /contact local emergency services or a trusted person/);
     const query = state.queries.find(item => item.sql.includes("INSERT INTO hand_of_god_checkins"));
+    assert.equal(query.params[0], 42);
+  });
+});
+
+test("personal profile goals and personalization consent are stored per user", async () => {
+  await withServer(async ({ baseUrl, state }) => {
+    const response = await fetch(baseUrl + "/api/hand-of-god/profile", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        goals: ["Learn AI", "Build a business"],
+        preferences: { language: "Kinyarwanda", communicationStyle: "clear", routine: "Study in the morning" },
+        consent: { personalization: true },
+        supportNotes: "Keep explanations practical."
+      })
+    });
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.deepEqual(payload.profile.goals, ["Learn AI", "Build a business"]);
+    assert.equal(payload.profile.consent.personalization, true);
+    assert.equal(payload.profile.user_id, 42);
+    const query = state.queries.find(item => item.sql.includes("INSERT INTO hand_of_god_profiles"));
     assert.equal(query.params[0], 42);
   });
 });
