@@ -278,6 +278,70 @@
               </select>
             </label>
           </section>
+
+          <section id="generalSettingsPanel" class="general-settings-panel" hidden aria-labelledby="generalSettingsTitle">
+            <header class="general-settings-intro">
+              <div><p class="dashboard-eyebrow">ACCOUNT CONTROL CENTER</p><h3 id="generalSettingsTitle">General Settings</h3><p>Manage the app experience and preferences for the signed-in account. Changes here do not control other users' accounts.</p></div>
+              <span class="settings-account-scope" id="settingsAccountScope">Account settings</span>
+            </header>
+            <section class="settings-ai-card" aria-labelledby="settingsAiTitle">
+              <div><p class="dashboard-eyebrow">AI SETTINGS AGENT</p><h4 id="settingsAiTitle">Tell IRHCF what you want changed</h4><p>AI can apply supported preferences, explain settings and check the result. Sensitive account, payment, security and destructive actions require a separate confirmation or secure account flow.</p></div>
+              <form id="settingsAiForm" class="settings-ai-form"><label class="sr-only" for="settingsAiInput">Describe a setting change</label><textarea id="settingsAiInput" rows="2" maxlength="1200" placeholder="Urugero: Fungura dark mode, gabanya animations, cyangwa fungura data saver…"></textarea><button class="task-primary-button" id="settingsAiSubmit" type="submit">Ask AI to apply</button></form>
+              <p id="settingsAiStatus" class="settings-ai-status" role="status" aria-live="polite">Ready. AI will only apply settings supported in this panel.</p>
+            </section>
+            <div class="general-settings-layout">
+              <nav class="settings-category-nav" aria-label="Settings categories">
+                <button type="button" class="settings-category-button active" data-settings-category="appearance">🎨 Appearance</button>
+                <button type="button" class="settings-category-button" data-settings-category="language">🌐 Language & region</button>
+                <button type="button" class="settings-category-button" data-settings-category="notifications">🔔 Notifications</button>
+                <button type="button" class="settings-category-button" data-settings-category="privacy">🛡️ Privacy & safety</button>
+                <button type="button" class="settings-category-button" data-settings-category="media">🎬 Media & data</button>
+                <button type="button" class="settings-category-button" data-settings-category="accessibility">♿ Accessibility</button>
+                <button type="button" class="settings-category-button" data-settings-category="account">👤 Account & session</button>
+                <button type="button" class="settings-category-button" data-settings-category="advanced">⚙️ Advanced</button>
+              </nav>
+              <div class="settings-category-content">
+                <section class="settings-group" data-settings-group="appearance"><h4>Appearance</h4>
+                  <label class="settings-row"><span><strong>Theme</strong><small>Choose the app color mode.</small></span><select data-account-setting="theme"><option value="system">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+                  <label class="settings-row"><span><strong>Display density</strong><small>Adjust spacing for phone or desktop.</small></span><select data-account-setting="density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label>
+                  <label class="settings-row"><span><strong>Font size</strong><small>Change text size across supported app views.</small></span><select data-account-setting="fontSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="extra-large">Extra large</option></select></label>
+                </section>
+                <section class="settings-group" data-settings-group="language" hidden><h4>Language & region</h4>
+                  <label class="settings-row"><span><strong>Change language</strong><small>Apply the selected language across supported app screens for this account.</small></span><select id="settingsInterfaceLanguage" data-account-setting="interfaceLanguage"><option value="auto">Automatic (phone language)</option><option value="rw">Kinyarwanda</option><option value="en">English</option><option value="fr">Français</option><option value="sw">Kiswahili</option><option value="ar">العربية</option><option value="es">Español</option><option value="pt">Português</option><option value="de">Deutsch</option><option value="zh">中文</option><option value="hi">हिन्दी</option><option value="ja">日本語</option><option value="ko">한국어</option><option value="it">Italiano</option><option value="ru">Русский</option><option value="tr">Türkçe</option><option value="nl">Nederlands</option><option value="pl">Polski</option></select></label>
+                  <p>The selected language updates the app interface wherever translations are available. AI replies use the selected language too. Unsupported text or screens may remain in their original language until translated.</p>
+                </section>
+                <section class="settings-group" data-settings-group="notifications" hidden><h4>Notifications</h4>
+                  <label class="settings-row"><span><strong>In-app notifications</strong><small>Show supported activity alerts in this app.</small></span><input type="checkbox" data-account-setting="inAppNotifications" checked></label>
+                  <label class="settings-row"><span><strong>Sound effects</strong><small>Play interface sounds where supported.</small></span><input type="checkbox" data-account-setting="soundEffects" checked></label>
+                  <label class="settings-row"><span><strong>Quiet mode</strong><small>Suppress optional in-app alerts.</small></span><input type="checkbox" data-account-setting="quietMode"></label>
+                </section>
+                <section class="settings-group" data-settings-group="privacy" hidden><h4>Privacy & safety</h4>
+                  <label class="settings-row"><span><strong>Personalization</strong><small>Allow local preference-based personalization.</small></span><input type="checkbox" data-account-setting="personalization" checked></label>
+                  <label class="settings-row"><span><strong>Usage diagnostics</strong><small>Allow optional diagnostics where supported.</small></span><input type="checkbox" data-account-setting="diagnostics"></label>
+                  <label class="settings-row"><span><strong>Show sensitive previews</strong><small>Display message previews on this device where supported.</small></span><input type="checkbox" data-account-setting="sensitivePreviews"></label>
+                  <p class="settings-security-note">Password, two-factor authentication, account deletion and access to other users' information are not changed by this local settings panel.</p>
+                </section>
+                <section class="settings-group" data-settings-group="media" hidden><h4>Media & data</h4>
+                  <label class="settings-row"><span><strong>Autoplay videos</strong><small>Automatically play supported video previews.</small></span><input type="checkbox" data-account-setting="autoplayVideos" checked></label>
+                  <label class="settings-row"><span><strong>Data saver</strong><small>Prefer lower-data media behavior where supported.</small></span><input type="checkbox" data-account-setting="dataSaver"></label>
+                  <label class="settings-row"><span><strong>Download over mobile data</strong><small>Permit downloads using mobile data where supported.</small></span><input type="checkbox" data-account-setting="mobileDownloads"></label>
+                </section>
+                <section class="settings-group" data-settings-group="accessibility" hidden><h4>Accessibility</h4>
+                  <label class="settings-row"><span><strong>Reduce motion</strong><small>Reduce optional interface animations.</small></span><input type="checkbox" data-account-setting="reduceMotion"></label>
+                  <label class="settings-row"><span><strong>High contrast</strong><small>Increase contrast in supported app surfaces.</small></span><input type="checkbox" data-account-setting="highContrast"></label>
+                </section>
+                <section class="settings-group" data-settings-group="account" hidden><h4>Account & session</h4>
+                  <div class="settings-account-summary" id="settingsAccountSummary">Sign in to manage account-scoped preferences.</div>
+                  <p>These preferences are stored separately for the currently signed-in account on this browser. Cross-device sync requires a secure server-side account settings service.</p>
+                </section>
+                <section class="settings-group" data-settings-group="advanced" hidden><h4>Advanced</h4>
+                  <label class="settings-row"><span><strong>Confirm before risky actions</strong><small>Keep confirmation prompts enabled for sensitive operations.</small></span><input type="checkbox" data-account-setting="confirmRiskyActions" checked></label>
+                  <label class="settings-row"><span><strong>Experimental features</strong><small>Show only experiments explicitly enabled by the service.</small></span><input type="checkbox" data-account-setting="experimentalFeatures"></label>
+                  <div class="settings-actions"><button type="button" class="task-secondary-button" id="settingsResetButton">Reset preferences</button><button type="button" class="task-primary-button" id="settingsExportButton">Export settings</button></div>
+                </section>
+              </div>
+            </div>
+          </section>
           <div class="dashboard-grid" id="dashboardServices" hidden>
             <button class="dashboard-card" type="button" data-dashboard-action="file" data-dashboard-category="files"><span class="dashboard-card-icon">📎</span><strong>Add File</strong><span>Documents, PDF, spreadsheets and text.</span></button>
             <button class="dashboard-card" type="button" data-dashboard-action="photo" data-dashboard-category="files"><span class="dashboard-card-icon">🖼️</span><strong>Add Photo</strong><span>Images for analysis or creation workflows.</span></button>

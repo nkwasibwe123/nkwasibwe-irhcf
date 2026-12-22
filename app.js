@@ -8372,6 +8372,223 @@ document.addEventListener(
 // CAPABILITY DASHBOARD
 // ============================================================
 
+
+const generalSettingsPanel = document.getElementById("generalSettingsPanel");
+const settingsAiForm = document.getElementById("settingsAiForm");
+const settingsAiInput = document.getElementById("settingsAiInput");
+const settingsAiStatus = document.getElementById("settingsAiStatus");
+const SETTINGS_DEFAULTS = Object.freeze({
+  theme:"system", density:"comfortable", fontSize:"medium", interfaceLanguage:"auto", autoLanguage:true,
+  inAppNotifications:true, soundEffects:true, quietMode:false,
+  personalization:true, diagnostics:false, sensitivePreviews:false,
+  autoplayVideos:true, dataSaver:false, mobileDownloads:false,
+  reduceMotion:false, highContrast:false, confirmRiskyActions:true,
+  experimentalFeatures:false
+});
+function settingsAccountIdentity() {
+  const user = currentUser || appState.currentUser || {};
+  const raw = user.id ?? user.userId ?? user.user_id ?? user.email ?? user.username ?? null;
+  return raw === null || raw === undefined || String(raw).trim() === "" ? "guest" : String(raw).trim().toLowerCase();
+}
+function settingsStorageKey() {
+  // Preferences are isolated by the authenticated account identity; never use a global shared key.
+  return "irhcf_account_settings_v1_" + encodeURIComponent(settingsAccountIdentity());
+}
+function readAccountSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(settingsStorageKey()) || "{}");
+    return { ...SETTINGS_DEFAULTS, ...(saved && typeof saved === "object" ? saved : {}) };
+  } catch (_) { return { ...SETTINGS_DEFAULTS }; }
+}
+function saveAccountSettings(next) {
+  try {
+    localStorage.setItem(settingsStorageKey(), JSON.stringify(next));
+    return true;
+  } catch (_) {
+    if (settingsAiStatus) settingsAiStatus.textContent = "Could not save settings on this device. Check available storage and browser permissions.";
+    return false;
+  }
+}
+function applyAccountSettings(settings) {
+  const root = document.documentElement;
+  root.dataset.irhcfTheme = settings.theme;
+  root.dataset.irhcfDensity = settings.density;
+  root.dataset.irhcfFontSize = settings.fontSize;
+  root.dataset.irhcfContrast = settings.highContrast ? "high" : "normal";
+  root.dataset.irhcfReduceMotion = settings.reduceMotion ? "true" : "false";
+  // Language is part of this account's settings. Keep legacy selectors in sync.
+  const language = String(settings.interfaceLanguage || "auto");
+  try {
+    if (language === "auto") localStorage.removeItem(IRHCF_LANGUAGE_STORAGE_KEY);
+    else localStorage.setItem(IRHCF_LANGUAGE_STORAGE_KEY, language);
+  } catch (_) {}
+  document.querySelectorAll("#languageSelect, #languageSelectDashboard, #settingsInterfaceLanguage").forEach(select => {
+    if (select.value !== language) select.value = language;
+  });
+  if (typeof applyInterfaceLanguage === "function") applyInterfaceLanguage();
+  const scope = document.getElementById("settingsAccountScope");
+  const summary = document.getElementById("settingsAccountSummary");
+  const user = currentUser || appState.currentUser || {};
+  const signedIn = Boolean(authToken && (user.id ?? user.userId ?? user.user_id ?? user.email ?? user.username));
+  if (scope) scope.textContent = signedIn ? "Signed-in account · this browser" : "Guest preferences · this browser";
+  if (summary) summary.textContent = signedIn
+    ? "Signed in as " + String(user.name || user.username || user.email || "your account") + ". Preferences are isolated from other accounts on this browser."
+    : "You are not signed in. Preferences are stored in a separate guest profile and will not be attached to an account.";
+}
+function renderAccountSettings() {
+  if (!generalSettingsPanel) return;
+  const settings = readAccountSettings();
+  generalSettingsPanel.querySelectorAll("[data-account-setting]").forEach(control => {
+    const key = control.dataset.accountSetting;
+    if (!(key in settings)) return;
+    if (control.type === "checkbox") control.checked = Boolean(settings[key]);
+    else control.value = String(settings[key]);
+  });
+  applyAccountSettings(settings);
+}
+function updateAccountSetting(key, value) {
+  if (!(key in SETTINGS_DEFAULTS)) return false;
+  const next = { ...readAccountSettings(), [key]: value };
+  if (!saveAccountSettings(next)) return false;
+  applyAccountSettings(next);
+  return true;
+}
+function showSettingsCategory(category) {
+  if (!generalSettingsPanel) return;
+  generalSettingsPanel.querySelectorAll("[data-settings-category]").forEach(button => {
+    const active = button.dataset.settingsCategory === category;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-current", active ? "page" : "false");
+  });
+  generalSettingsPanel.querySelectorAll("[data-settings-group]").forEach(group => {
+    group.hidden = group.dataset.settingsGroup !== category;
+  });
+}
+function applySettingsRequest(request) {
+  const q = String(request || "").toLowerCase().trim();
+  const rules = [
+    {key:"interfaceLanguage",value:"rw",terms:["kinyarwanda","ururimi rw ikinyarwanda","hindura mu kinyarwanda"]},
+    {key:"interfaceLanguage",value:"en",terms:["english language","change to english","hindura mu cyongereza"]},
+    {key:"theme",value:"dark",terms:["dark mode","dark theme","umwijima","ijoro"]},
+    {key:"theme",value:"light",terms:["light mode","light theme","urumuri"]},
+    {key:"theme",value:"system",terms:["system theme","follow device","phone theme","theme ya telefoni"]},
+    {key:"density",value:"compact",terms:["compact","tight layout","bigabanye spacing","compact view"]},
+    {key:"density",value:"comfortable",terms:["comfortable","normal spacing","ongera spacing"]},
+    {key:"fontSize",value:"large",terms:["large text","bigger text","inyuguti nini","font nini"]},
+    {key:"fontSize",value:"small",terms:["small text","inyuguti nto"]},
+    {key:"fontSize",value:"medium",terms:["medium text","normal text","font isanzwe"]},
+    {key:"reduceMotion",value:true,terms:["reduce motion","less animation","gabanya animation","hagarika animations"]},
+    {key:"reduceMotion",value:false,terms:["enable motion","normal animation","fungura animations"]},
+    {key:"highContrast",value:true,terms:["high contrast","contrast nini"]},
+    {key:"highContrast",value:false,terms:["normal contrast","disable high contrast"]},
+    {key:"dataSaver",value:true,terms:["data saver on","save data","gabanya internet","zigama data"]},
+    {key:"dataSaver",value:false,terms:["data saver off","disable data saver"]},
+    {key:"autoplayVideos",value:false,terms:["disable autoplay","stop autoplay","ntizikine automatically"]},
+    {key:"autoplayVideos",value:true,terms:["enable autoplay","turn on autoplay"]},
+    {key:"inAppNotifications",value:false,terms:["turn off notifications","disable notifications","zimya notifications"]},
+    {key:"inAppNotifications",value:true,terms:["turn on notifications","enable notifications","fungura notifications"]},
+    {key:"soundEffects",value:false,terms:["mute sounds","turn off sounds","zimya sounds"]},
+    {key:"soundEffects",value:true,terms:["enable sounds","turn on sounds","fungura sounds"]},
+    {key:"quietMode",value:true,terms:["quiet mode on","do not disturb","ntimbuze"]},
+    {key:"quietMode",value:false,terms:["quiet mode off","disable do not disturb"]},
+    {key:"personalization",value:false,terms:["disable personalization","turn off personalization"]},
+    {key:"personalization",value:true,terms:["enable personalization","turn on personalization"]},
+    {key:"diagnostics",value:false,terms:["disable diagnostics","turn off diagnostics"]},
+    {key:"diagnostics",value:true,terms:["enable diagnostics","turn on diagnostics"]},
+    {key:"mobileDownloads",value:false,terms:["block mobile downloads","disable downloads on mobile data"]},
+    {key:"mobileDownloads",value:true,terms:["allow mobile downloads","enable downloads on mobile data"]}
+  ];
+  const match = rules.find(rule => rule.terms.some(term => q.includes(term)));
+  if (!match) {
+    return {ok:false,message:"I couldn't safely map that request to a supported setting. Try: 'turn on dark mode', 'reduce motion', 'enable data saver', or 'turn off notifications'. Account security, payments and destructive actions need their dedicated secure flows."};
+  }
+  if (!updateAccountSetting(match.key, match.value)) return {ok:false,message:"The preference could not be saved on this device."};
+  const label = match.key.replace(/([A-Z])/g," $1").toLowerCase();
+  return {ok:true,message:"Applied and saved: " + label + " = " + String(match.value) + ". I updated this account's settings profile on this browser."};
+}
+function initializeGeneralSettings() {
+  if (!generalSettingsPanel) return;
+  renderAccountSettings();
+  showSettingsCategory("appearance");
+  generalSettingsPanel.querySelectorAll("[data-account-setting]").forEach(control => {
+    control.addEventListener("change", () => {
+      const key = control.dataset.accountSetting;
+      const value = control.type === "checkbox" ? control.checked : control.value;
+      if (updateAccountSetting(key, value)) {
+        if (settingsAiStatus) settingsAiStatus.textContent = "Saved " + key + ".";
+      }
+    });
+  });
+  generalSettingsPanel.querySelectorAll("[data-settings-category]").forEach(button => {
+    button.addEventListener("click", () => showSettingsCategory(button.dataset.settingsCategory));
+  });
+  settingsAiForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const request = String(settingsAiInput?.value || "").trim();
+    if (!request) return;
+    if (!authToken) {
+      if (settingsAiStatus) settingsAiStatus.textContent = "Sign in first. The AI settings agent is available only to an authenticated account.";
+      showAuthenticationDialog();
+      return;
+    }
+    const submit = document.getElementById("settingsAiSubmit");
+    if (submit) submit.disabled = true;
+    if (settingsAiStatus) settingsAiStatus.textContent = "AI is analyzing your request and checking the allowed settings...";
+    try {
+      const allowed = Object.entries(SETTINGS_DEFAULTS).map(([key,value]) => ({key,type:typeof value,allowedValues:typeof value==="boolean"?[true,false]:(key==="theme"?["system","light","dark"]:key==="density"?["comfortable","compact"]:key==="fontSize"?["small","medium","large","extra-large"]:key==="interfaceLanguage"?["auto",...Object.keys(IRHCF_LANGUAGE_NAMES)]:[])}));
+      const prompt = 'You are the Nkwasibwe IRHCF account settings assistant. Interpret the user request and return ONLY a JSON object {"key":string,"value":boolean|string,"explanation":string}. Choose exactly one setting from this allowlist and only a listed value: ' + JSON.stringify(allowed) + '. If the request is unsupported, ambiguous, destructive, about password/security/payment/account deletion, or requires changing another person account, return {"key":null,"value":null,"explanation":"Explain why this needs a dedicated secure flow or clarification."}. Never claim an action was performed. User request: ' + request;
+      const response = await apiRequest(API_ENDPOINTS.chat, {
+        method:"POST",
+        body:JSON.stringify({message:prompt,sessionId:"settings-agent-"+settingsAccountIdentity(),session_id:"settings-agent-"+settingsAccountIdentity(),responseLanguage:"auto",languagePreference:"auto"})
+      });
+      const answer = String(extractAIResponse(response) || response?.message || response?.response || "").trim();
+      const jsonText = answer.match(/\{[\s\S]*\}/)?.[0] || "";
+      let decision = null;
+      try { decision = JSON.parse(jsonText); } catch (_) {}
+      const key = decision?.key;
+      const value = decision?.value;
+      const valid = key && Object.prototype.hasOwnProperty.call(SETTINGS_DEFAULTS,key) &&
+        (typeof SETTINGS_DEFAULTS[key] === "boolean" ? typeof value === "boolean" :
+          (key==="theme" ? ["system","light","dark"].includes(value) :
+           key==="density" ? ["comfortable","compact"].includes(value) :
+           key==="fontSize" ? ["small","medium","large","extra-large"].includes(value) :
+           key==="interfaceLanguage" ? ["auto",...Object.keys(IRHCF_LANGUAGE_NAMES)].includes(value) : false));
+      if (!valid) {
+        const fallback = applySettingsRequest(request);
+        if (settingsAiStatus) settingsAiStatus.textContent = fallback.ok
+          ? "AI response was not in the required safe format; applied the matching supported preference instead. " + fallback.message
+          : (decision?.explanation || fallback.message || "No safe setting change was identified.");
+      } else if (updateAccountSetting(key,value)) {
+        if (settingsAiStatus) settingsAiStatus.textContent = "AI applied and saved " + key + " = " + String(value) + ". " + String(decision.explanation || "");
+        if (settingsAiInput) settingsAiInput.value = "";
+      }
+    } catch (error) {
+      const fallback = applySettingsRequest(request);
+      if (settingsAiStatus) settingsAiStatus.textContent = fallback.ok
+        ? "AI service unavailable; applied a matching local supported preference. " + fallback.message
+        : "AI service could not be reached. " + fallback.message;
+    } finally {
+      if (submit) submit.disabled = false;
+    }
+  });
+  document.getElementById("settingsResetButton")?.addEventListener("click", () => {
+    if (!window.confirm("Reset preferences for this account on this browser?")) return;
+    if (saveAccountSettings({ ...SETTINGS_DEFAULTS })) {
+      renderAccountSettings();
+      if (settingsAiStatus) settingsAiStatus.textContent = "Preferences reset to defaults.";
+    }
+  });
+  document.getElementById("settingsExportButton")?.addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(readAccountSettings(), null, 2)], {type:"application/json"});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url; link.download = "nkwasibwe-account-settings.json";
+    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+    if (settingsAiStatus) settingsAiStatus.textContent = "Settings export prepared.";
+  });
+}
+initializeGeneralSettings();
+
 function showDashboardHome() {
   activeDashboardCategory = null;
   if (taskManager) taskManager.hidden = true;
@@ -8383,6 +8600,7 @@ function showDashboardHome() {
   if (dashboardGrid) dashboardGrid.hidden = true;
   if (dashboardWorkspaceHeading) dashboardWorkspaceHeading.hidden = true;
   if (dashboardLanguageSettings) dashboardLanguageSettings.hidden = true;
+  if (generalSettingsPanel) generalSettingsPanel.hidden = true;
   if (dashboardBackButton) dashboardBackButton.hidden = true;
   if (dashboardSubtitle) dashboardSubtitle.textContent = "Choose a workspace. Its services appear only after you enter it.";
   if (dashboardGrid) {
@@ -8447,8 +8665,8 @@ function showDashboardWorkspace(category) {
   if (!workspace) return;
   activeDashboardCategory = category;
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
-  if (workspaceActivityCenter) workspaceActivityCenter.hidden = false;
-  if (workspaceChatPanel) workspaceChatPanel.hidden = false;
+  if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings";
+  if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings";
   const workspaceChatTitle = document.getElementById("workspaceChatTitle");
   const workspaceChatDescription = document.getElementById("workspaceChatDescription");
   if (workspaceChatTitle) workspaceChatTitle.textContent = "Ganira na " + workspace.title;
@@ -8461,6 +8679,8 @@ function showDashboardWorkspace(category) {
   if (dashboardSubtitle) dashboardSubtitle.textContent = workspace.title;
   if (dashboardBackButton) dashboardBackButton.hidden = false;
   if (dashboardLanguageSettings) dashboardLanguageSettings.hidden = category !== "settings";
+  if (generalSettingsPanel) generalSettingsPanel.hidden = category !== "settings";
+  if (category === "settings") renderAccountSettings();
   if (dashboardGrid) {
     dashboardGrid.hidden = category === "settings";
     dashboardGrid.querySelectorAll("[data-dashboard-action]").forEach((card) => {
