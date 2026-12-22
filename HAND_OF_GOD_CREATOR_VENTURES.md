@@ -51,7 +51,7 @@ Hand of God can help a user discover, validate, build and operate income-generat
 
 ## Current implementation boundary
 
-The backend already contains a YouTube upload adapter and Google OAuth utilities. This new module adds a creator venture plan, multi-agent production stages, a strict publish gate and a verified-settlement-only 90/10 calculator. It does **not** yet connect a channel, obtain OAuth consent, generate/render media, publish a video, read YouTube Analytics, receive YouTube earnings, or make payouts. Those require secure token persistence, provider wiring, UI approval flows, job orchestration, webhook/reconciliation work and end-to-end tests.
+The backend contains a consent-gated upload route for a user's own completed video-generation job. The route checks venture/video ownership, requires an active connected YouTube account with the upload OAuth scope, requires per-video user/rights/quality confirmations, downloads the completed video through the configured provider, enforces a 512 MB transfer cap, prevents duplicate source-video submissions and records the returned YouTube video ID. The Hand of God dashboard now includes venture creation, completed-video selection, YouTube authorization and per-upload approval controls. The real YouTube OAuth and upload flow has **not** yet been exercised against a live channel; the current route tests use injected provider mocks. Autonomous multi-agent research-to-render orchestration, YouTube Analytics, settled-earnings reconciliation and payouts remain incomplete.
 
 ## Revenue calculation
 
@@ -60,3 +60,11 @@ All money calculations use integer minor units to avoid floating-point currency 
 `gross - refunds - platform fees - production costs - taxes`
 
 The calculation requires a settlement evidence object containing a settled status, provider name, provider transaction reference and verification timestamp. The calculation helper validates that evidence shape, but it does not independently call the payment provider; only a trusted server-side reconciliation service may construct this object after verifying the provider's signed webhook or API response. The developer receives 90%; the user receives the remainder representing 10%, with integer arithmetic so the two shares sum exactly to the distributable amount. This helper is not a payout authorization.
+
+
+## Implemented upload API
+
+- `GET /api/hand-of-god/youtube/videos` lists completed video-generation jobs owned by the signed-in user, excluding source videos already uploaded or in progress.
+- `POST /api/hand-of-god/youtube/ventures/:ventureId/upload` uploads a selected completed video after explicit per-video approval, rights confirmation, quality confirmation, a connected YouTube OAuth account and the `youtube.upload` scope.
+- Upload attempts are recorded in `hand_of_god_venture_uploads`; a duplicate source video is rejected rather than silently uploaded twice.
+- The route is tested with mocked provider and OAuth dependencies. A real channel upload, Google app verification and production deployment are still pending.
