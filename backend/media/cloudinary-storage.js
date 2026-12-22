@@ -33,6 +33,38 @@ function configureCloudinary(env = process.env) {
   return cloudinary;
 }
 
+function createDirectUploadSignature(options = {}) {
+  const client = configureCloudinary();
+  const publicId = String(options.publicId || "");
+  const folder = String(options.folder || "");
+  const deliveryType = String(options.deliveryType || "authenticated");
+  if (!/^[a-f0-9-]{36}$/i.test(publicId) || !/^nkwasibwe-irhcf\\/[a-z0-9-]{1,48}$/.test(folder) || !["authenticated", "private"].includes(deliveryType)) {
+    throw Object.assign(new Error("Invalid direct-upload signing parameters."), { code: "MEDIA_UPLOAD_OPTIONS_INVALID" });
+  }
+  const timestamp = Math.floor(Date.now() / 1000);
+  const params = { folder, overwrite: false, public_id: publicId, timestamp, type: deliveryType };
+  const config = client.config();
+  return {
+    signature: client.utils.api_sign_request(params, config.api_secret),
+    timestamp,
+    folder,
+    publicId,
+    deliveryType,
+    apiKey: config.api_key,
+    cloudName: config.cloud_name,
+    uploadUrl: `https://api.cloudinary.com/v1_1/${config.cloud_name}/${options.resourceType}/upload`,
+    signedParams: params
+  };
+}
+
+async function getUploadedAsset(publicId, resourceType, deliveryType = "authenticated") {
+  if (!publicId || !ALLOWED_RESOURCE_TYPES.has(resourceType) || !["private", "authenticated"].includes(deliveryType)) {
+    throw Object.assign(new Error("Invalid uploaded asset lookup."), { code: "MEDIA_OPTIONS_INVALID" });
+  }
+  const client = configureCloudinary();
+  return client.api.resource(publicId, { resource_type: resourceType, type: deliveryType });
+}
+
 function getSignedDeliveryUrl(publicId, format, options = {}) {
   if (!publicId || typeof publicId !== "string") throw Object.assign(new Error("A Cloudinary public ID is required."), { code: "MEDIA_PUBLIC_ID_INVALID" });
   const resourceType = String(options.resourceType || "image");
@@ -113,4 +145,4 @@ async function deleteAsset(publicId, resourceType = "image", deliveryType = "upl
   return client.uploader.destroy(publicId, { resource_type: resourceType, type: deliveryType, invalidate: true });
 }
 
-module.exports = { getCloudinaryConfigStatus, configureCloudinary, uploadBuffer, getSignedDeliveryUrl, deleteAsset };
+module.exports = { getCloudinaryConfigStatus, configureCloudinary, createDirectUploadSignature, getUploadedAsset, uploadBuffer, getSignedDeliveryUrl, deleteAsset };
