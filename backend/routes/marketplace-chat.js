@@ -491,6 +491,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       const result=await pool.query(`SELECT a.file_name,a.mime_type,a.content,a.cloudinary_public_id,a.cloudinary_resource_type,a.cloudinary_format,a.cloudinary_delivery_type FROM marketplace_message_attachments a
         JOIN marketplace_conversations c ON c.id=a.conversation_id
         WHERE a.id=$1 AND a.conversation_id=$2 AND (c.buyer_user_id=$3 OR c.seller_user_id=$3)`,[attachmentId,id,req.user.id]);
+      if(!result.rows.length)return res.status(404).json({success:false,code:"CHAT_ATTACHMENT_NOT_FOUND",error:"Attachment not found."});
       const asset=result.rows[0];
       res.set("X-Content-Type-Options","nosniff");
       res.set("Cache-Control","private, no-store");
@@ -503,7 +504,6 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       res.set("Content-Type",asset.mime_type||"application/octet-stream");
       res.set("Content-Disposition","attachment");
       return res.status(200).send(asset.content);
-      return res.status(200).send(result.rows[0].content);
     }catch{return res.status(500).json({success:false,code:"CHAT_ATTACHMENT_DOWNLOAD_FAILED",error:"Could not download this attachment."});}
   });
 
