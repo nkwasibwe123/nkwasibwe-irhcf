@@ -171,12 +171,14 @@ class SelfImprovementBuildWorker {
           );
           locked = lockResult.rows?.[0]?.locked === true;
           if (!locked) { leaseClient.release(); continue; }
-          const started = await this.lifecycleRuntime.start({
-            capability: record.capability, goal: record.goal, reason: record.reason,
-            constraints: Array.isArray(record.constraints) ? record.constraints : [],
-            ownerUserId: record.ownerUserId,
-            sourceProposalId: record.sourceProposalId || String(proposal.id)
-          });
+          const started = typeof this.lifecycleRuntime.resume === "function"
+            ? this.lifecycleRuntime.resume(record)
+            : await this.lifecycleRuntime.start({
+                capability: record.capability, goal: record.goal, reason: record.reason,
+                constraints: Array.isArray(record.constraints) ? record.constraints : [],
+                ownerUserId: record.ownerUserId,
+                sourceProposalId: record.sourceProposalId || String(proposal.id)
+              });
           this.watchCompletion(proposal.id, started.completion, leaseClient, lockKey);
           reconciled += 1;
         } catch (error) {
