@@ -1375,4 +1375,17 @@ test("Watch navigation opens the dedicated video workspace instead of hiding it 
 });
 
 
-test("Watch tabs initialize after the document is parsed and support addressable back-forward navigation",()=>{const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");for(const page of ["feed","upload","history","playlists"]){assert.match(html,new RegExp('data-watch-target="'+page+'"'));assert.match(html,new RegExp('data-watch-page="'+page+'"'));}assert.match(html,/url\.hash/);assert.match(html,/watch\\//);assert.match(html,/addEventListener\("DOMContentLoaded",init/);assert.match(html,/addEventListener\("popstate"/);assert.match(html,/location\.hash\.slice\(7\)/);assert.match(html,/resumeAt/);assert.match(html,/location\.hash\.startsWith\("#watch\/"\)\s*\?\s*"discover"/);assert.match(html,/await loadShortVideos\(\);/);});
+test("Watch tabs initialize after parsing and support deep links, history and playlist actions",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  for(const page of ["feed","upload","history","playlists"]){
+    assert.ok(html.includes('data-watch-target="'+page+'"'));
+    assert.ok(html.includes('data-watch-page="'+page+'"'));
+  }
+  assert.ok(html.includes('url.hash="watch/"+selected'));
+  assert.ok(html.includes('addEventListener("DOMContentLoaded",init'));
+  assert.ok(html.includes('addEventListener("popstate"'));
+  assert.ok(html.includes('location.hash.slice(7)'));
+  assert.ok(html.includes('resumeAt'));
+  assert.ok(html.includes('location.hash.startsWith("#watch/") ? "discover"'));
+  assert.ok(html.includes('await loadShortVideos();'));
+});
