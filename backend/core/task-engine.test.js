@@ -802,6 +802,35 @@ test("worker lease heartbeat reports lost ownership without extending another wo
 });
 
 
+test("lease heartbeat aborts execution when database ownership cannot be verified", async () => {
+  let heartbeat = null;
+  let cleared = false;
+  const engine = new TaskEngine({
+    pool: {
+      async query() {
+        throw new Error("database connection lost");
+      }
+    },
+    workerId: "worker-heartbeat",
+    heartbeatSetInterval(callback) {
+      heartbeat = callback;
+      return { unref() {} };
+    },
+    heartbeatClearInterval() {
+      cleared = true;
+    }
+  });
+  const controller = new AbortController();
+  const stop = engine.startTaskLeaseHeartbeat(95, controller);
+  await heartbeat();
+  assert.equal(controller.signal.aborted, true);
+  assert.equal(controller.signal.reason.code, "TASK_INTERRUPTED");
+  assert.match(controller.signal.reason.message, /could not be verified/);
+  assert.equal(cleared, true);
+  stop();
+});
+
+
 test("failure handling requires the current worker lease before entering repair", async () => {
   const calls = [];
   const engine = new TaskEngine({
