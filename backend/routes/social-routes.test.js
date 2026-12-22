@@ -2304,3 +2304,20 @@ test("only the live host can list active unblocked viewers for WebRTC offers",as
     assert.deepEqual(calls[1].params,["81",7]);
   });
 });
+
+
+test("video reports validate reasons and create one privacy-scoped report per user",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});return {rows:[{id:"55",post_id:"9",reason:"spam",status:"open"}]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/short-videos/9/report",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({reason:"invalid"})});
+    assert.equal(r.status,400); assert.equal(calls.length,0);
+    r=await fetch(base+"/api/social/short-videos/9/report",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({reason:"spam",details:"Repeated deceptive links"})});
+    assert.equal(r.status,201); assert.equal((await r.json()).report.id,"55");
+    assert.match(calls[0].sql,/INSERT INTO social_video_reports/);
+    assert.match(calls[0].sql,/jsonb_array_elements\(p\.media\)/);
+    assert.match(calls[0].sql,/social_blocks/);
+    assert.match(calls[0].sql,/ON CONFLICT\(post_id,reporter_id\)/);
+    assert.deepEqual(calls[0].params,["9",7,"spam","Repeated deceptive links"]);
+  });
+});
