@@ -370,7 +370,7 @@ app.use("/api/capabilities/lifecycle", createCapabilityLifecycleRouter({
 }));
 
 // Hand of God: user-controlled personal support, wellbeing check-ins and daily-life planning.
-app.use("/api/hand-of-god", createHandOfGodRouter({ pool, authenticateToken }));
+app.use("/api/hand-of-god", createHandOfGodRouter({ pool, authenticateToken, getTaskEngine: () => persistentTaskEngine }));
 app.use("/api/hand-of-god", createCreatorYoutubeRouter({ pool, authenticateToken, videoProviderApiKey: OPENAI_API_KEY }));
 
 // Request context is initialized by the canonical
