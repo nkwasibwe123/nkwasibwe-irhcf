@@ -427,8 +427,8 @@ test("dashboard opens as a full-screen app workspace instead of a floating overl
   assert.match(css, /\.capability-dashboard\.open\s*\{\s*display:\s*flex/);
   assert.match(css, /\.capability-dashboard \.dashboard-backdrop\s*\{\s*display:\s*none !important/);
   assert.match(css, /\.capability-dashboard \.dashboard-panel\s*\{[\s\S]*?width:\s*100%/);
-  assert.ok(html.includes("style.css?v=2.0.35"));
-  assert.ok(html.includes("app.js?v=2.0.47"));
+  assert.ok(html.includes("style.css?v=2.0.36"));
+  assert.ok(html.includes("app.js?v=2.0.48"));
 });
 
 
@@ -1516,4 +1516,26 @@ test("Main Auto N Control routes explicit operations to persistent specialist-te
   assert.equal(isMainControlExecutionRequest("Yego"), false);
   assert.match(source, /category==="mainControl"&&isMainControlExecutionRequest\(message\)/);
   assert.match(source, /source:category==="mainControl"\?"irhcf_main_control_orchestration"/);
+});
+
+
+test("Hand of God is the top dashboard workspace and creator venture actions use authenticated APIs", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  const handOfGodRoute = fs.readFileSync(path.join(root, "backend", "routes", "hand-of-god.js"), "utf8");
+
+  const handIndex = html.indexOf('data-dashboard-category="handOfGod"');
+  const controlIndex = html.indexOf('data-dashboard-category="mainControl"');
+  assert.ok(handIndex >= 0 && controlIndex > handIndex, "Hand of God must appear above Main Auto N Control.");
+  assert.match(html, /id="handOfGodVentureForm"/);
+  assert.match(html, /id="handOfGodConnectYoutube"/);
+  assert.match(app, /handOfGod: \{/);
+  assert.match(app, /async function loadHandOfGodVentures\(/);
+  assert.match(app, /\/api\/hand-of-god\/ventures\/creator/);
+  assert.match(app, /\/api\/integrations\/google\/authorize\?platform=youtube/);
+  assert.match(server, /app\.get\("\/api\/integrations\/google\/authorize", authenticateToken/);
+  assert.match(handOfGodRoute, /router\.post\("\/ventures\/creator"/);
+  assert.match(handOfGodRoute, /router\.get\("\/ventures"/);
 });
