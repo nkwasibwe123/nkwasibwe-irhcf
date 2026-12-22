@@ -1458,3 +1458,10 @@ test("Marketplace chat renders authenticated image, video, audio and PDF preview
   assert.match(source, /URL\.createObjectURL\(blob\)/);
   assert.match(source, /downloadAttachment\(conversationId,attachment\)/);
 });
+
+test("Marketplace chat upload reports live transfer progress and retries transient failures", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "..", "market-chat.js"), "utf8");
+  assert.match(source, /xhr\.upload\.onprogress/);
+  assert.match(source, /Uploading attachment:/);
+  assert.match(source, /attempt>=2/);
+});
