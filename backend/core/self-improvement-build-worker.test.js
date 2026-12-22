@@ -319,3 +319,36 @@ test("lifecycle created before an error is recovered from the durable proposal i
   assert.equal(relink.params[1], record.id);
   assert.equal(calls.some(call => call.sql.includes("SET build_status='BLOCKED'")), false);
 });
+
+
+test("missing durable lifecycle checkpoint fails closed instead of remaining RUNNING forever", async () => {
+  const calls = [];
+  const pool = {
+    async query(sql, params = []) {
+      calls.push({ sql, params });
+      if (sql.includes("SELECT id,build_lifecycle_id")) {
+        return { rows: [{ id: "proposal-orphan", build_lifecycle_id: "life-missing" }] };
+      }
+      return { rows: [] };
+    },
+    async connect() {
+      return { async query() { return { rows: [] }; }, release() {} };
+    }
+  };
+  const worker = new SelfImprovementBuildWorker({
+    pool,
+    lifecycleRuntime: {
+      store: { async get(id) { assert.equal(id, "life-missing"); return null; } },
+      async start() { throw new Error("must not start a replacement lifecycle"); }
+    },
+    enabled: true, providerConfigured: true, localProviderConfigured: true,
+    sandboxConfigured: true, sandboxHealthCheck: async () => ({ ready: true }),
+    logger: { error() {} }
+  });
+  const result = await worker.tick();
+  assert.equal(result.reconciled, 1);
+  const failed = calls.find(call => call.sql.includes("SET build_status='FAILED'"));
+  assert.ok(failed);
+  assert.deepEqual(failed.params, ["proposal-orphan", "life-missing"]);
+  assert.equal(calls.some(call => call.sql.includes("SELECT id,user_id,target")), true);
+});
