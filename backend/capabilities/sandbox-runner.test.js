@@ -115,3 +115,14 @@ test("sandbox health probe fails closed on wrong identity or unreachable runner"
   assert.equal(unreachable.ready, false);
   assert.match(unreachable.reason, /connection refused/);
 });
+test("sandbox health probe treats HTTP 503 as not ready", async () => {
+  const result = await checkSandboxRunner({
+    env: configuredEnv,
+    fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({ ok: false }) })
+  });
+  assert.deepEqual(result, {
+    configured: true,
+    ready: false,
+    reason: "Sandbox health endpoint returned HTTP 503."
+  });
+});
