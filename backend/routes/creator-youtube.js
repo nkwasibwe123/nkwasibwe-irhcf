@@ -73,6 +73,23 @@ function createCreatorYoutubeRouter({
     }
   });
 
+  router.get("/youtube/videos", async (req, res) => {
+    const limit = Math.min(50, Math.max(1, Math.trunc(Number(req.query.limit) || 20)));
+    try {
+      const result = await pool.query(
+        `SELECT provider_id,prompt,status,created_at,updated_at
+         FROM media_jobs
+         WHERE user_id=$1 AND media_type='video' AND status='completed'
+         ORDER BY updated_at DESC LIMIT $2`,
+        [req.user.id, limit]
+      );
+      return res.json({ success: true, videos: result.rows });
+    } catch (error) {
+      console.error("[HAND_OF_GOD_YOUTUBE] Completed videos lookup failed:", String(error?.message || error).slice(0, 200));
+      return res.status(500).json({ success: false, code: "CREATOR_VIDEO_LIST_FAILED", error: "Could not load completed videos." });
+    }
+  });
+
   router.post("/youtube/ventures/:ventureId/upload", async (req, res) => {
     const userId = req.user?.id;
     const ventureId = Number(req.params.ventureId);
@@ -105,6 +122,8 @@ function createCreatorYoutubeRouter({
 
     let uploadRecordId = null;
     let tempDir = null;
+    req.setTimeout?.(300000);
+    res.setTimeout?.(300000);
     try {
       const venture = await pool.query(
         "SELECT id,platform FROM hand_of_god_ventures WHERE id=$1 AND user_id=$2",
@@ -167,7 +186,7 @@ function createCreatorYoutubeRouter({
       }
       const upstream = await fetchImpl(
         "https://api.openai.com/v1/videos/" + encodeURIComponent(sourceVideoId) + "/content",
-        { headers: { Authorization: "Bearer " + videoProviderApiKey }, signal: AbortSignal.timeout(120000) }
+        { headers: { Authorization: "Bearer " + videoProviderApiKey }, signal: AbortSignal.timeout(300000) }
       );
       if (!upstream.ok || !upstream.body) {
         const error = new Error("The completed source video could not be downloaded from its provider.");
