@@ -2864,9 +2864,13 @@ html[data-irhcf-custom-background="true"] .short-video-card{
         row.append(selectLabel);
         const add=node("button","feed-action","Add friend");add.type="button";
         add.addEventListener("click",async()=>{add.disabled=true;try{await request("/api/social/friend-requests",{method:"POST",body:JSON.stringify({recipientId:person.id})});say("Friend request sent.");}catch(e){say(e.message);}finally{add.disabled=false;}});
-        const chat=node("button","feed-action","Message");chat.type="button";
+        const chat=node("button","feed-action","💬 Message");chat.type="button";
         chat.addEventListener("click",async()=>{chat.disabled=true;try{const data=await request("/api/social/conversations",{method:"POST",body:JSON.stringify({participantIds:[person.id]})});await openConversation(data.conversation);say("Conversation ready.");}catch(e){say(e.message);}finally{chat.disabled=false;}});
-        row.append(add,chat);peopleResults.append(row);
+        const audio=node("button","feed-action","📞 Audio call");audio.type="button";
+        audio.addEventListener("click",async()=>{audio.disabled=true;try{const data=await request("/api/social/conversations",{method:"POST",body:JSON.stringify({participantIds:[person.id]})});await openConversation(data.conversation);const call=document.getElementById("audioCallButton");if(call&&!call.disabled)call.click();else say("Conversation opened. Audio calling is unavailable right now.");}catch(e){say(e.message);}finally{audio.disabled=false;}});
+        const video=node("button","feed-action","🎥 Video call");video.type="button";
+        video.addEventListener("click",async()=>{video.disabled=true;try{const data=await request("/api/social/conversations",{method:"POST",body:JSON.stringify({participantIds:[person.id]})});await openConversation(data.conversation);const call=document.getElementById("videoCallButton");if(call&&!call.disabled)call.click();else say("Conversation opened. Video calling is unavailable right now.");}catch(e){say(e.message);}finally{video.disabled=false;}});
+        row.append(add,chat,audio,video);peopleResults.append(row);
       });
     }catch(e){say(e.message);}
   }
