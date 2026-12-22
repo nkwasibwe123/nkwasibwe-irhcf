@@ -7,9 +7,11 @@ import main
 
 
 class FakeSandboxClient:
-    def __init__(self, *, exit_code=0, output=()):
+    def __init__(self, *, exit_code=0, output=(), emit_exit=True, cleanup_fails=False):
         self.exit_code = exit_code
         self.output = output
+        self.emit_exit = emit_exit
+        self.cleanup_fails = cleanup_fails
         self.calls = []
         self.sandbox = SimpleNamespace(id="sandbox-test-1")
 
@@ -31,10 +33,13 @@ class FakeSandboxClient:
         self.calls.append(("exec", sandbox_id, command))
         for stream, data in self.output:
             yield SimpleNamespace(stream=stream, data=data)
-        yield SimpleNamespace(exit_code=self.exit_code)
+        if self.emit_exit:
+            yield SimpleNamespace(exit_code=self.exit_code)
 
     async def terminate(self, sandbox_id):
         self.calls.append(("terminate", sandbox_id))
+        if self.cleanup_fails:
+            raise RuntimeError("termination unconfirmed")
 
 
 @pytest.fixture(autouse=True)
@@ -166,3 +171,39 @@ def test_protocol_version_is_enforced():
         headers={"Authorization": "Bearer test-runner-token"},
     )
     assert response.status_code == 422
+
+
+def test_missing_exit_event_is_not_reported_as_success(monkeypatch):
+    client = FakeSandboxClient(emit_exit=False)
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=request_body(),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 200
+    assert response.json()["passed"] is False
+    assert response.json()["exitCode"] is None
+    assert client.calls[-1] == ("terminate", "sandbox-test-1")
+
+
+def test_cleanup_failure_never_returns_a_passing_result(monkeypatch):
+    client = FakeSandboxClient(cleanup_fails=True)
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=request_body(),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 503
+    assert client.calls[-1] == ("terminate", "sandbox-test-1")
+
+
+def test_raw_request_body_limit_runs_before_json_parsing():
+    response = TestClient(main.app).post(
+        "/v1/execute",
+        content=b"x" * (main.MAX_REQUEST_BYTES + 1),
+        headers={
+            "Authorization": "Bearer test-runner-token",
+            "Content-Type": "application/json",
+        },
+    )
+    assert response.status_code == 413
