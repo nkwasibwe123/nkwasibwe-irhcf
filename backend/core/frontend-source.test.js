@@ -1357,3 +1357,19 @@ test("Private chat attachments load through authenticated blob URLs",()=>{
   assert.doesNotMatch(renderer,/preview\.src=url|player\.src=url|link\.href=url/,
     "Protected media URLs must never be assigned directly to browser media elements.");
 });
+
+
+test("Watch navigation opens the dedicated video workspace instead of hiding it inside Community feed", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  const watchStart = html.indexOf('<section class="feed-panel" data-dashboard="discover" aria-labelledby="watchWorkspaceTitle">');
+  const watchEnd = html.indexOf('<div class="section-title" data-dashboard="downloads">', watchStart);
+  assert.ok(watchStart >= 0 && watchEnd > watchStart, "Watch must have a dedicated Discover/Watch workspace.");
+  const watch = html.slice(watchStart, watchEnd);
+  for (const id of ["shortVideoForm", "shortVideosList", "refreshVideoHistory", "shortVideoWatchHistory", "videoPlaylistForm", "videoPlaylistsList", "videoPlaylistDetail"]) {
+    assert.ok(watch.includes('id="' + id + '"'), "Watch workspace must contain " + id + ".");
+  }
+  const feedStart = html.indexOf('<section class="feed-panel" data-dashboard="feed"');
+  assert.ok(feedStart >= 0 && watchStart > feedStart);
+  assert.doesNotMatch(html.slice(feedStart, watchStart), /id="shortVideoForm"/, "Video creator controls must not be buried in Community feed.");
+});
