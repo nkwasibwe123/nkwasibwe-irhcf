@@ -66,6 +66,7 @@ try {
 } catch (error) {
   console.warn("[LOCAL_AI] Local model configuration is invalid:", String(error?.message || error).slice(0, 300));
 }
+const localModelConfigured = localModelGenerator?.configured === true;
 
 const { WorkerSupervisor } = require("./core/worker-supervisor");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
@@ -32673,7 +32674,6 @@ const autonomousBuildUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE || "").toLowerCase() === "true";
 const autonomousSandboxUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE || "").toLowerCase() === "true";
-const localModelConfigured = localModelGenerator?.configured === true;
 const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
   search: searchIRHCF,
   generateText: (messages, options = {}) => {
