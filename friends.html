@@ -271,7 +271,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 
         <button type="button" data-dashboard-target="notifications" data-menu-keywords="unread read all mark read refresh activity inbox"><span>📥</span><strong>Activity inbox</strong><small>Review and manage unread activity</small></button>
         <button type="button" data-dashboard-target="publishing" data-menu-keywords="create publish edit delete post text image media"><span>✍️</span><strong>Posts & publishing</strong><small>Create and browse community posts</small></button>
-        <button type="button" data-dashboard-target="feed" data-menu-keywords="likes reactions comments discussion replies"><span>💬</span><strong>Reactions & discussions</strong><small>Engage with community content</small></button>
+        <button type="button" data-dashboard-target="publishing" data-menu-keywords="likes reactions comments discussion replies"><span>💬</span><strong>Reactions & discussions</strong><small>Engage with community content</small></button>
         <button type="button" data-dashboard-target="events" data-menu-keywords="events calendar community meetups"><span>📅</span><strong>Community events</strong><small>Explore community event spaces</small></button>
       </div>
     </section>
@@ -3333,16 +3333,6 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       button.append(glyph,strong,small);homeGrid.append(button);
     });
     home.append(homeGrid);
-    const nav=document.getElementById("friendsDashboardNav");
-    if(nav){
-      const back=document.getElementById("dashboardBackButton");
-      [ ["stories","◉","Stories"],["channels","👥","Communities"],["publishing","✍️","Posts"],["events","📅","Events"] ].forEach(([target,icon,label])=>{
-        const button=document.createElement("button");button.type="button";button.dataset.dashboardTarget=target;
-        const glyph=document.createElement("span");glyph.className="dash-icon";glyph.textContent=icon;
-        const text=document.createElement("span");text.className="dash-label";text.textContent=label;
-        button.append(glyph,text);(back||nav.firstChild)?.before(button);
-      });
-    }
     const hash=location.hash.replace(/^#dashboard-/,"");
     if(["stories","channels","publishing","events"].includes(hash)){
       document.querySelectorAll("[data-dashboard]").forEach(panel=>{
