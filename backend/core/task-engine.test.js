@@ -1179,3 +1179,39 @@ test("task submission stores and returns a fast missing-capability expansion pla
   assert.deepEqual(createdInput.metadata.requestCapabilityPlan, response.body.capabilityPlan);
   assert.equal(createdInput.metadata.source, "chat");
 });
+
+
+test("lease heartbeat fails closed when database ownership cannot be confirmed", async () => {
+  const originalSetInterval = global.setInterval;
+  const originalClearInterval = global.clearInterval;
+  let heartbeat;
+  let cleared = false;
+  let abortReason = null;
+  global.setInterval = callback => {
+    heartbeat = callback;
+    return { unref() {} };
+  };
+  global.clearInterval = () => { cleared = true; };
+  try {
+    const engine = new TaskEngine({
+      pool: { async query() { throw new Error("database connection lost"); } },
+      workerId: "worker-heartbeat-test",
+      leaseHeartbeatIntervalMs: 1000
+    });
+    const controller = {
+      abort(reason) { abortReason = reason; }
+    };
+    engine.refreshTaskLease = async () => {
+      throw new Error("database connection lost");
+    };
+    engine.startTaskLeaseHeartbeat("task-lease-test", controller);
+    assert.equal(typeof heartbeat, "function");
+    await heartbeat();
+    assert.equal(cleared, true);
+    assert.equal(abortReason?.code, "TASK_INTERRUPTED");
+    assert.match(abortReason?.message || "", /lease could not be confirmed/i);
+  } finally {
+    global.setInterval = originalSetInterval;
+    global.clearInterval = originalClearInterval;
+  }
+});
