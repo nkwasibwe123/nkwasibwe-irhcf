@@ -2999,12 +2999,12 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const analytics=document.getElementById("watchCreatorAnalyticsPanel");
     const moderation=document.getElementById("watchModerationPanel");
     const history=document.getElementById("shortVideoWatchHistory")?.closest(".channels-panel");
-    const playlists=document.getElementById("videoPlaylistForm")?.closest(".channels-panel");
+    const playlistPanel=videoPlaylistForm?.closest(".channels-panel");
     const move=(element,targetId)=>{const target=document.getElementById(targetId);if(element&&target)target.append(element);};
     if(creatorChannels)move(creatorChannels,"discoverVideoChannelsMount");
     if(liveRooms)move(liveRooms,"discoverVideoChannelsMount");
     if(shortVideos)move(shortVideos,"discoverShortVideosMount");
-    [analytics,moderation,history,playlists].forEach(element=>move(element,"discoverCreatorStudioMount"));
+    [analytics,moderation,history,playlistPanel].forEach(element=>move(element,"discoverCreatorStudioMount"));
   }
   mountShareDiscoverPages();
   function activateDashboard(name, updateUrl=true) {
