@@ -521,7 +521,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 <div class="composer-row"><label>Audience <select id="socialVisibility"><option value="public">Public</option><option value="friends">Friends</option><option value="private">Only me</option></select></label><button id="socialPostSubmit" type="submit">Publish post</button></div>
 <div id="socialFeedStatus" class="feed-status" role="status" aria-live="polite">Checking sign-in…</div>
 </form>
-<div class="feed-discovery" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0"><label style="flex:1 1 220px">Search posts <input id="socialFeedSearchInput" type="search" maxlength="80" placeholder="Search words, hashtags or people" style="width:100%;padding:9px;border:1px solid var(--line);border-radius:9px;font:inherit"></label><label>Sort <select id="socialFeedSort" class="feed-action"><option value="latest">Latest</option><option value="following">Following</option><option value="trending">Trending</option></select></label><button type="button" id="socialFeedSearchButton" class="feed-action">Search</button><button type="button" id="savedPostsToggle" class="feed-action">View saved posts</button></div><div id="socialFeedList" class="feed-list"><p class="feed-empty">Loading posts…</p></div><div class="post-actions"><button type="button" id="loadMoreSocialPosts" class="feed-action" hidden>Load more posts</button></div>
+<div class="feed-discovery" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0"><label style="flex:1 1 220px">Search posts <input id="socialFeedSearchInput" type="search" maxlength="80" placeholder="Search words, hashtags or people" style="width:100%;padding:9px;border:1px solid var(--line);border-radius:9px;font:inherit"></label><label>Sort <select id="socialFeedSort" class="feed-action"><option value="latest">Latest</option><option value="following">Following</option><option value="trending">Trending</option></select></label><button type="button" id="socialFeedSearchButton" class="feed-action">Search</button><button type="button" id="savedPostsToggle" class="feed-action">View saved posts</button></div><div id="socialFeedList" class="feed-list"><p class="feed-empty">Loading posts…</p></div><div class="post-actions"><button type="button" id="loadMoreFeedButton" class="feed-action" hidden>Load more posts</button></div>
 <section class="composer" aria-labelledby="communityEventsHeading" style="margin-top:20px">
   <h3 id="communityEventsHeading">Community events</h3>
   <p class="feed-subtitle">Create meetups, share event details and let friends RSVP.</p>
@@ -956,15 +956,14 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   let showingSavedPosts=false,feedCursor=null,feedHasMore=false,feedLoading=false;
   const feedSearchInput=document.getElementById("socialFeedSearchInput");
   const feedSort=document.getElementById("socialFeedSort");
-  const loadMoreFeedButton=document.getElementById("loadMoreSocialPosts");
-  const loadMoreSocialPosts=document.getElementById("loadMoreSocialPosts");
-  async function load(options={}){
+  const loadMoreFeedButton=document.getElementById("loadMoreFeedButton");
+    async function load(options={}){
     if(feedLoading)return;
     const append=options.append===true;
     feedLoading=true;
     if(!append){feedCursor=null;feedHasMore=false;}
-    loadMoreSocialPosts.disabled=true;
-    loadMoreSocialPosts.textContent=append?"Loading…":"Load more posts";
+    loadMoreFeedButton.disabled=true;
+    loadMoreFeedButton.textContent=append?"Loading…":"Load more posts";
     try {
       const query=new URLSearchParams({limit:"20",sort:feedSort.value,q:feedSearchInput.value.trim()});
       if(append&&feedCursor)query.set("beforeId",feedCursor);
@@ -973,15 +972,15 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       render(data.posts||[],{append});
       feedCursor=data.nextBeforeId?String(data.nextBeforeId):null;
       feedHasMore=Boolean(feedCursor)&&(!showingSavedPosts&&feedSort.value==="trending"?false:true);
-      loadMoreSocialPosts.hidden=!feedHasMore;
+      loadMoreFeedButton.hidden=!feedHasMore;
       say(showingSavedPosts?"Saved posts loaded.":(feedSearchInput.value.trim()?"Search results loaded.":feedSort.value==="trending"?"Trending posts loaded.":feedSort.value==="following"?"Posts from people you follow loaded.":"Latest posts loaded."));
       document.getElementById("savedPostsToggle").textContent=showingSavedPosts?"Back to feed":"View saved posts";
       if(append&&!data.posts?.length)say("You have reached the end of this feed.");
     } catch(e){if(!append)render([]);say(e.message+" If you just signed in, reload this page.");}
-    finally{feedLoading=false;loadMoreSocialPosts.disabled=false;loadMoreSocialPosts.textContent="Load more posts";}
+    finally{feedLoading=false;loadMoreFeedButton.disabled=false;loadMoreFeedButton.textContent="Load more posts";}
   }
   loadMoreFeedButton.addEventListener("click",()=>load({append:true}));
-  loadMoreSocialPosts.addEventListener("click",()=>load({append:true}));
+  loadMoreFeedButton.addEventListener("click",()=>load({append:true}));
   document.getElementById("savedPostsToggle").addEventListener("click",()=>{showingSavedPosts=!showingSavedPosts;load();});
   document.getElementById("socialFeedSearchButton").addEventListener("click",()=>{showingSavedPosts=false;load();});
   feedSearchInput.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();showingSavedPosts=false;load();}});
@@ -3320,7 +3319,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     if(composer)move(composer,publishPage);
     if(discovery)move(discovery,publishPage);
     if(feedList)move(feedList,publishPage);
-    const loadMore=document.getElementById("loadMoreSocialPosts");
+    const loadMore=document.getElementById("loadMoreFeedButton");
     if(loadMore)move(loadMore.parentElement,publishPage);
     const eventForm=document.getElementById("communityEventForm");
     const eventSection=eventForm?.closest("section.composer");
