@@ -448,6 +448,9 @@ function ensureSocialSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_social_notifications_inbox ON social_notifications(recipient_id,is_read,id DESC);
+    ALTER TABLE social_notifications ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+    ALTER TABLE social_notifications ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+    CREATE INDEX IF NOT EXISTS idx_social_notifications_active_inbox ON social_notifications(recipient_id,id DESC) WHERE deleted_at IS NULL;
     CREATE TABLE IF NOT EXISTS social_action_limits (
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       action TEXT NOT NULL,
@@ -618,32 +621,71 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
   }
 
 
+  const notificationTypes = new Set(["friend_request","friend_accepted","message","comment","reaction","event_rsvp"]);
   router.get("/notifications",async(req,res,next)=>{
     const limit=Math.min(50,Math.max(1,Number.parseInt(req.query.limit,10)||20));
     const before=validId(req.query.before)?Number(req.query.before):null;
     const unreadOnly=req.query.unreadOnly==="1"||req.query.unreadOnly==="true";
+    const archived=req.query.archived==="1"||req.query.archived==="true";
+    const type=String(req.query.type||"").trim();
+    const search=String(req.query.q||"").trim().slice(0,120);
+    if(type && !notificationTypes.has(type)) return fail(res,400,"Unsupported notification type.");
     try{
       const q=await pool.query(
-        `SELECT id,actor_id,type,title,body,resource_type,resource_id,conversation_id,is_read,created_at
+        `SELECT id,actor_id,type,title,body,resource_type,resource_id,conversation_id,is_read,archived_at,created_at
          FROM social_notifications
-         WHERE recipient_id=$1 AND ($2::bigint IS NULL OR id<$2) AND ($3::boolean=FALSE OR is_read=FALSE)
-         ORDER BY id DESC LIMIT $4`,
-        [userId(req),before,unreadOnly,limit+1]
+         WHERE recipient_id=$1 AND deleted_at IS NULL
+           AND (($2::boolean=TRUE AND archived_at IS NOT NULL) OR ($2::boolean=FALSE AND archived_at IS NULL))
+           AND ($3::bigint IS NULL OR id<$3)
+           AND ($4::boolean=FALSE OR is_read=FALSE)
+           AND ($5::text='' OR type=$5)
+           AND ($6::text='' OR POSITION(LOWER($6) IN LOWER(title||' '||body))>0)
+         ORDER BY id DESC LIMIT $7`,
+        [userId(req),archived,before,unreadOnly,type,search,limit+1]
       );
       const hasMore=q.rows.length>limit;
       const notifications=hasMore?q.rows.slice(0,limit):q.rows;
-      const count=await pool.query("SELECT COUNT(*)::int AS unread_count FROM social_notifications WHERE recipient_id=$1 AND is_read=FALSE",[userId(req)]);
-      return res.json({success:true,notifications,unread_count:count.rows[0]?.unread_count||0,limit,has_more:hasMore,next_before:notifications.length?notifications[notifications.length-1].id:null});
+      const count=await pool.query("SELECT COUNT(*)::int AS unread_count FROM social_notifications WHERE recipient_id=$1 AND is_read=FALSE AND archived_at IS NULL AND deleted_at IS NULL",[userId(req)]);
+      const total=await pool.query("SELECT COUNT(*)::int AS total_count FROM social_notifications WHERE recipient_id=$1 AND archived_at IS NULL AND deleted_at IS NULL",[userId(req)]);
+      return res.json({success:true,notifications,unread_count:count.rows[0]?.unread_count||0,total_count:total.rows[0]?.total_count||0,limit,has_more:hasMore,next_before:notifications.length?notifications[notifications.length-1].id:null});
     }catch(error){return next(error);}
   });
   router.patch("/notifications/read",async(req,res,next)=>{
     const id=req.body?.notificationId;
+    const isRead=req.body?.isRead===undefined?true:req.body.isRead;
     if(id!==undefined&&!validId(id))return fail(res,400,"Invalid notification ID.");
+    if(typeof isRead!=="boolean")return fail(res,400,"isRead must be a boolean.");
     try{
       const q=id===undefined
-        ? await pool.query("UPDATE social_notifications SET is_read=TRUE WHERE recipient_id=$1 AND is_read=FALSE RETURNING id",[userId(req)])
-        : await pool.query("UPDATE social_notifications SET is_read=TRUE WHERE recipient_id=$1 AND id=$2 AND is_read=FALSE RETURNING id",[userId(req),id]);
-      return res.json({success:true,updated_count:q.rowCount||q.rows.length});
+        ? await pool.query("UPDATE social_notifications SET is_read=$2 WHERE recipient_id=$1 AND is_read<>$2 AND archived_at IS NULL AND deleted_at IS NULL RETURNING id",[userId(req),isRead])
+        : await pool.query("UPDATE social_notifications SET is_read=$3 WHERE recipient_id=$1 AND id=$2 AND deleted_at IS NULL RETURNING id",[userId(req),id,isRead]);
+      return res.json({success:true,updated_count:q.rowCount??q.rows.length,is_read:isRead});
+    }catch(error){return next(error);}
+  });
+  router.patch("/notifications/:notificationId/archive",async(req,res,next)=>{
+    if(!validId(req.params.notificationId))return fail(res,400,"Invalid notification ID.");
+    const archived=req.body?.archived!==false;
+    try{
+      const q=await pool.query(
+        "UPDATE social_notifications SET archived_at=CASE WHEN $3::boolean THEN NOW() ELSE NULL END WHERE recipient_id=$1 AND id=$2 AND deleted_at IS NULL RETURNING id,archived_at",
+        [userId(req),req.params.notificationId,archived]
+      );
+      if(!q.rows.length)return fail(res,404,"Notification not found.");
+      return res.json({success:true,notification:q.rows[0]});
+    }catch(error){return next(error);}
+  });
+router.delete("/notifications/read",async(req,res,next)=>{
+    try{
+      const q=await pool.query("UPDATE social_notifications SET deleted_at=NOW() WHERE recipient_id=$1 AND is_read=TRUE AND deleted_at IS NULL RETURNING id",[userId(req)]);
+      return res.json({success:true,deleted_count:q.rowCount??q.rows.length});
+    }catch(error){return next(error);}
+  });
+  router.delete("/notifications/:notificationId",async(req,res,next)=>{
+    if(!validId(req.params.notificationId))return fail(res,400,"Invalid notification ID.");
+    try{
+      const q=await pool.query("UPDATE social_notifications SET deleted_at=NOW() WHERE recipient_id=$1 AND id=$2 AND deleted_at IS NULL RETURNING id",[userId(req),req.params.notificationId]);
+      if(!q.rows.length)return fail(res,404,"Notification not found.");
+      return res.json({success:true,deleted_count:q.rowCount??q.rows.length});
     }catch(error){return next(error);}
   });
 

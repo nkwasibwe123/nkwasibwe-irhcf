@@ -43,6 +43,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 .channel-posts .story-card{border:1px solid var(--line);border-radius:10px;padding:12px;overflow-wrap:anywhere}
 @media(max-width:700px){.channels-layout{grid-template-columns:1fr}.channel-posts{max-height:360px}}
 .message-extra-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.message-extra-tools input{flex:1 1 180px;min-width:0;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font:inherit}.message-extra-tools .feed-action{background:#fff}.feed-panel{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#fff}.channel-comments{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;display:grid;gap:8px}.comment-row{padding:8px;border-radius:8px;background:#f7f8fa}.comment-row p{margin:4px 0}.comment-form{display:flex;gap:8px;align-items:flex-end;margin-top:8px}.comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}.channel-comments[hidden]{display:none}.channel-members{border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}.channel-member-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}.channel-member-row:last-child{border-bottom:0}.channel-member-actions{display:flex;gap:6px;flex-wrap:wrap}.channel-member-actions button{font-size:12px;padding:6px 8px}.channel-discovery>label{display:block;font-size:13px;font-weight:650;margin:0 0 6px}.channel-discovery>input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font:inherit;margin-bottom:10px}
+.notification-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px;border:1px solid var(--line);border-radius:11px;background:var(--wash);margin:12px 0}.notification-summary strong{font-size:19px;color:var(--accent)}.notification-summary span{font-size:12px;color:var(--muted);margin-right:12px}.notification-controls{display:grid;grid-template-columns:minmax(160px,1.5fr) auto auto minmax(140px,1fr) auto;align-items:end;gap:9px;margin:12px 0}.notification-controls input[type=search],.notification-controls select{width:100%;min-width:0;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font:inherit}.notification-search-label{grid-column:1/-1;font-size:12px;font-weight:700}.notification-filter{display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}.notification-filter input{width:auto}.notification-unread{border-left:4px solid var(--accent);background:#f8faff}.notification-row-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.notification-row-actions button{font-size:12px}.notification-kind{display:inline-block;font-size:10px;font-weight:750;text-transform:uppercase;letter-spacing:.04em;color:var(--accent);margin:0 0 5px}.notification-open{border:0;background:none;color:var(--accent);font:inherit;font-weight:700;padding:0;cursor:pointer}.notification-open:focus-visible,.notification-row-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media(max-width:680px){.notification-controls{grid-template-columns:1fr 1fr}.notification-search-label{grid-column:1/-1}.notification-controls input[type=search]{grid-column:1/-1}.notification-controls #refreshNotifications{grid-column:1/-1}.notification-summary{gap:5px}.notification-summary span{margin-right:6px}}
 /* Clean Facebook Lite-style information architecture: five primary destinations, everything else in Menu. */
 .friends-menu-panel{background:#fff;border:1px solid var(--line);border-radius:15px;padding:18px;margin:14px 0 22px}
 .friends-menu-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
@@ -361,13 +362,22 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 </script>
 <div class="hero" data-dashboard="overview"><div><div class="eyebrow">Nkwasibwe IRHCF</div><h1>Chat with Friends</h1></div></div>
 
-<section class="feed-panel" data-dashboard="notifications" aria-labelledby="notificationInboxTitle">
+<section class="feed-panel notification-center" data-dashboard="notifications" aria-labelledby="notificationInboxTitle">
 <h2 id="notificationInboxTitle">Notifications</h2>
-<p class="feed-subtitle">Your private activity inbox. Review new activity, mark individual alerts or clear your unread queue.</p>
-<div class="post-actions notification-toolbar">
-  <label class="notification-filter"><input type="checkbox" id="notificationUnreadOnly"> Show unread only</label>
+<p class="feed-subtitle">A private activity center for friend requests, messages, community activity and important updates.</p>
+<div class="notification-summary" aria-live="polite"><strong id="notificationTotalCount">0</strong><span>active notifications</span><strong id="notificationUnreadCount">0</strong><span>unread</span></div>
+<div class="notification-controls">
+  <label class="notification-search-label" for="notificationSearch">Search notifications</label>
+  <input id="notificationSearch" type="search" maxlength="120" placeholder="Search titles and messages…">
+  <label class="notification-filter"><input type="checkbox" id="notificationUnreadOnly"> Unread only</label>
+  <label class="notification-filter"><input type="checkbox" id="notificationArchived"> Archived</label>
+  <label class="notification-filter" for="notificationTypeFilter">Category</label>
+  <select id="notificationTypeFilter"><option value="">All activity</option><option value="friend_request">Friend requests</option><option value="friend_accepted">Friend connections</option><option value="message">Messages</option><option value="comment">Comments</option><option value="reaction">Reactions</option><option value="event_rsvp">Events</option></select>
   <button type="button" class="feed-action" id="refreshNotifications">Refresh</button>
-  <button type="button" class="feed-action" id="markAllNotificationsRead">Mark all as read</button>
+</div>
+<div class="post-actions notification-toolbar">
+  <button type="button" class="feed-action" id="markAllNotificationsRead">Mark all read</button>
+  <button type="button" class="feed-action" id="clearReadNotifications">Clear read</button>
 </div>
 <div id="notificationInboxStatus" class="feed-status" role="status" aria-live="polite">Sign in to view your notifications.</div>
 <div id="socialNotificationsList" class="feed-list" aria-live="polite"></div>
@@ -3060,67 +3070,88 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   const notificationBadge=document.getElementById("notificationUnreadBadge");
   const notificationStatus=document.getElementById("notificationInboxStatus");
   const notificationUnreadOnly=document.getElementById("notificationUnreadOnly");
+  const notificationArchived=document.getElementById("notificationArchived");
+  const notificationTypeFilter=document.getElementById("notificationTypeFilter");
+  const notificationSearch=document.getElementById("notificationSearch");
   const notificationLoadOlder=document.getElementById("loadOlderNotifications");
-  let notificationCursor=null,notificationHasMore=false,notificationBusy=false;
+  const notificationTotalCount=document.getElementById("notificationTotalCount");
+  const notificationUnreadCount=document.getElementById("notificationUnreadCount");
+  let notificationCursor=null,notificationHasMore=false,notificationBusy=false,notificationSearchTimer=null;
+  const notificationLabels={friend_request:"Friend request",friend_accepted:"Friend connection",message:"Message",comment:"Comment",reaction:"Reaction",event_rsvp:"Event"};
+  function notificationDestination(item){
+    if(item.type==="friend_request"||item.type==="friend_accepted")return "friends";
+    if(item.type==="message"&&item.conversation_id)return "messages";
+    if(item.resource_type==="post")return "feed";
+    if(item.resource_type==="event")return "discover";
+    return "";
+  }
+  async function notificationAction(url,options,button){
+    if(button)button.disabled=true;
+    try{await request(url,options);await loadNotifications();}
+    catch(e){notificationStatus.textContent=e.message||"Notification action failed.";if(button)button.disabled=false;}
+  }
   async function loadNotifications(options={}){
     if(!notificationList)return;
     if(!token()){
-      notificationList.replaceChildren(node("p","feed-empty","Sign in to IRHCF to see friend requests, messages, comments and reactions."));
-      notificationStatus.textContent="You are signed out.";
-      notificationBadge.hidden=true;
-      notificationLoadOlder.hidden=true;
-      return;
+      notificationList.replaceChildren(node("p","feed-empty","Sign in to IRHCF to see your notifications."));
+      notificationStatus.textContent="You are signed out.";notificationBadge.hidden=true;notificationLoadOlder.hidden=true;
+      notificationTotalCount.textContent="0";notificationUnreadCount.textContent="0";return;
     }
     if(notificationBusy)return;
-    notificationBusy=true;
-    const append=options.append===true;
+    notificationBusy=true;const append=options.append===true;
     if(!append){notificationCursor=null;notificationHasMore=false;notificationList.replaceChildren();}
     notificationStatus.textContent=append?"Loading older notifications…":"Loading your activity…";
     try{
       const params=new URLSearchParams({limit:"30"});
       if(append&&notificationCursor)params.set("before",notificationCursor);
       if(notificationUnreadOnly?.checked)params.set("unreadOnly","1");
+      if(notificationArchived?.checked)params.set("archived","1");
+      if(notificationTypeFilter?.value)params.set("type",notificationTypeFilter.value);
+      if(notificationSearch?.value.trim())params.set("q",notificationSearch.value.trim());
       const data=await request("/api/social/notifications?"+params.toString());
-      notificationBadge.textContent=String(data.unread_count||0);
-      notificationBadge.hidden=!(Number(data.unread_count)>0);
+      const unread=Number(data.unread_count)||0;
+      notificationBadge.textContent=String(unread);notificationBadge.hidden=unread===0;
+      notificationTotalCount.textContent=String(data.total_count||0);notificationUnreadCount.textContent=String(unread);
       const items=data.notifications||[];
       for(const item of items){
-        const row=node("article","post");
-        row.classList.toggle("notification-unread",!item.is_read);
+        const row=node("article","post");row.classList.toggle("notification-unread",!item.is_read);
+        const kind=node("small","notification-kind",notificationLabels[item.type]||"Activity");
         const heading=node("strong","",item.title||"Notification");
         const body=node("p","post-body",item.body||"");
         const created=new Date(item.created_at);
         const meta=node("small","message-meta",(Number.isNaN(created.getTime())?"":created.toLocaleString())+(item.is_read?" · Read":" · Unread"));
-        row.append(heading,body,meta);
-        if(!item.is_read){
-          const mark=node("button","feed-action","Mark as read");mark.type="button";
-          mark.addEventListener("click",async()=>{
-            mark.disabled=true;
-            try{await request("/api/social/notifications/read",{method:"PATCH",body:JSON.stringify({notificationId:item.id})});await loadNotifications();}
-            catch(e){notificationStatus.textContent=e.message;mark.disabled=false;}
-          });
-          row.append(mark);
-        }
-        notificationList.append(row);
+        row.append(kind,heading,body,meta);
+        const actions=node("div","notification-row-actions");
+        const mark=node("button","feed-action",item.is_read?"Mark unread":"Mark read");mark.type="button";
+        mark.addEventListener("click",()=>notificationAction("/api/social/notifications/read",{method:"PATCH",body:JSON.stringify({notificationId:item.id,isRead:!item.is_read})},mark));
+        actions.append(mark);
+        const destination=notificationDestination(item);
+        if(destination){const open=node("button","notification-open","Open related activity");open.type="button";open.addEventListener("click",()=>{window.location.hash="dashboard-"+destination;});actions.append(open);}
+        const archive=node("button","feed-action",item.archived_at?"Restore":"Archive");archive.type="button";
+        archive.addEventListener("click",()=>notificationAction("/api/social/notifications/"+encodeURIComponent(item.id)+"/archive",{method:"PATCH",body:JSON.stringify({archived:!item.archived_at})},archive));
+        const remove=node("button","feed-action","Delete");remove.type="button";
+        remove.addEventListener("click",()=>{if(window.confirm("Delete this notification?"))notificationAction("/api/social/notifications/"+encodeURIComponent(item.id),{method:"DELETE"},remove);});
+        actions.append(archive,remove);row.append(actions);notificationList.append(row);
       }
-      if(!append&&!items.length)notificationList.append(node("p","feed-empty",notificationUnreadOnly?.checked?"No unread notifications.":"You are all caught up."));
-      if(append&&!items.length)notificationStatus.textContent="There are no older notifications.";
+      if(!append&&!items.length)notificationList.append(node("p","feed-empty",notificationArchived.checked?"Your archive is empty.":notificationUnreadOnly.checked?"No unread notifications.":"You are all caught up."));
       notificationCursor=items.length?String(items[items.length-1].id):notificationCursor;
-      notificationHasMore=Boolean(data.has_more);
-      notificationLoadOlder.hidden=!notificationHasMore;
-      notificationStatus.textContent=items.length?("Showing "+notificationList.querySelectorAll("article").length+" notifications · "+(data.unread_count||0)+" unread"):"No more notifications to show.";
-    }catch(e){if(!append)notificationList.replaceChildren();notificationStatus.textContent=e.message;}
+      notificationHasMore=Boolean(data.has_more);notificationLoadOlder.hidden=!notificationHasMore;
+      notificationStatus.textContent=items.length?("Showing "+notificationList.querySelectorAll("article").length+" notifications · "+unread+" unread"):"No notifications to show.";
+    }catch(e){if(!append)notificationList.replaceChildren();notificationStatus.textContent=e.message||"Could not load notifications.";}
     finally{notificationBusy=false;}
   }
-  document.getElementById("markAllNotificationsRead")?.addEventListener("click",async event=>{
-    const button=event.currentTarget;button.disabled=true;
-    try{await request("/api/social/notifications/read",{method:"PATCH",body:JSON.stringify({})});await loadNotifications();}
-    catch(e){notificationStatus.textContent=e.message;}
-    finally{button.disabled=false;}
+  document.getElementById("markAllNotificationsRead")?.addEventListener("click",event=>notificationAction("/api/social/notifications/read",{method:"PATCH",body:JSON.stringify({isRead:true})},event.currentTarget));
+  document.getElementById("clearReadNotifications")?.addEventListener("click",event=>{
+    if(window.confirm("Delete all read notifications? This cannot be undone."))notificationAction("/api/social/notifications/read",{method:"DELETE"},event.currentTarget);
   });
   document.getElementById("refreshNotifications")?.addEventListener("click",()=>loadNotifications());
   notificationUnreadOnly?.addEventListener("change",()=>loadNotifications());
+  notificationArchived?.addEventListener("change",()=>loadNotifications());
+  notificationTypeFilter?.addEventListener("change",()=>loadNotifications());
+  notificationSearch?.addEventListener("input",()=>{window.clearTimeout(notificationSearchTimer);notificationSearchTimer=window.setTimeout(()=>loadNotifications(),250);});
   notificationLoadOlder?.addEventListener("click",()=>loadNotifications({append:true}));
+  loadNotifications();
+  window.setInterval(()=>{if(document.visibilityState==="visible"&&token()&&!notificationArchived?.checked)loadNotifications();},30000);
     let pollingBusy=false;
   heartbeatPresence();
   loadNotifications();

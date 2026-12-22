@@ -1598,7 +1598,7 @@ test("notification inbox is scoped to the authenticated user and returns unread 
     assert.equal(data.unread_count,3);
     assert.equal(data.notifications.length,1);
     assert.equal(data.limit,50);
-    assert.deepEqual(calls[0].params,[7,null,false,51]);
+    assert.deepEqual(calls[0].params,[7,false,null,false,"","",51]);
     assert.deepEqual(calls[1].params,[7]);
   });
 });
@@ -1622,7 +1622,7 @@ test("notification inbox supports unread-only filtering and cursor pagination",a
     assert.equal(data.has_more,true);
     assert.equal(String(data.next_before),"8");
     assert.match(calls[0].sql,/is_read=FALSE/);
-    assert.deepEqual(calls[0].params,[7,9,true,2]);
+    assert.deepEqual(calls[0].params,[7,false,9,true,"","",2]);
   });
 });
 
@@ -1635,7 +1635,7 @@ test("notification read endpoint only updates the current user's notifications",
     const data=await r.json();
     assert.equal(data.updated_count,1);
     assert.match(sql,/recipient_id=\$1 AND id=\$2/);
-    assert.deepEqual(params,[7,"12"]);
+    assert.deepEqual(params,[7,"12",true]);
   });
 });
 
@@ -2405,4 +2405,30 @@ test("Watch video moderation decisions require valid status and update only open
       assert.deepEqual(params,["55","resolved","Reviewed",7]);
     });
   }finally{if(previous===undefined)delete process.env.SOCIAL_MODERATOR_USER_IDS;else process.env.SOCIAL_MODERATOR_USER_IDS=previous;}
+});
+
+test("notifications support private filtered inbox, archive, restore and soft delete",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});if(/COUNT\(\*\)::int AS unread_count/.test(sql))return {rows:[{unread_count:3}]};if(/COUNT\(\*\)::int AS total_count/.test(sql))return {rows:[{total_count:9}]};if(/UPDATE social_notifications SET archived_at/.test(sql))return {rows:[{id:"12",archived_at:"now"}]};if(/UPDATE social_notifications SET deleted_at/.test(sql))return {rows:[{id:"12"}],rowCount:1};return {rows:[{id:"12",type:"message",title:"Hello",body:"World",is_read:false}]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/notifications?type=message&q=hello&limit=10");
+    assert.equal(r.status,200);const data=await r.json();assert.equal(data.unread_count,3);assert.equal(data.total_count,9);
+    assert.match(calls[0].sql,/recipient_id=\$1/);assert.match(calls[0].sql,/deleted_at IS NULL/);assert.deepEqual(calls[0].params,[7,false,null,false,"message","hello",11]);
+    r=await fetch(base+"/api/social/notifications/12/archive",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({archived:true})});assert.equal(r.status,200);
+    r=await fetch(base+"/api/social/notifications/12",{method:"DELETE"});assert.equal(r.status,200);
+  });
+});
+test("notification read state can be toggled only for the authenticated recipient",async()=>{
+  let sql,params;const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[{id:"5"}],rowCount:1};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/notifications/read",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({notificationId:"5",isRead:false})});
+    assert.equal(r.status,200);assert.match(sql,/recipient_id=\$1 AND id=\$2/);assert.deepEqual(params,[7,"5",false]);
+  });
+});
+test("notification filters reject unknown types and invalid read states",async()=>{
+  const pool={query:async()=>({rows:[]})};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/notifications?type=unknown");assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/notifications/read",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({isRead:"false"})});assert.equal(r.status,400);
+  });
 });
