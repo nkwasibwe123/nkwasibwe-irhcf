@@ -18,6 +18,7 @@ from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from render.sandbox import NetworkPolicy
 
 logging.basicConfig(level=logging.INFO)
 LOGGER = logging.getLogger("irhcf-sandbox-runner")
@@ -188,7 +189,7 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
     timeout_seconds = min(300, max(60, (payload.timeoutMs + 999) // 1000 + 45))
     sandbox = await sandboxes.create(
         timeout_seconds=timeout_seconds,
-        network_policy="deny-all",
+        network_policy=NetworkPolicy(type="deny-all"),
     )
     sandbox_id = str(getattr(sandbox, "id", "") or "")
     if not sandbox_id:
@@ -216,7 +217,7 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
 
         guest_command = (
             f"timeout -k 2 {max(1, payload.timeoutMs // 1000)} "
-            f"bash -lc 'cd /workspace && {payload.command}'"
+            f"cd /workspace && {payload.command}"
         )
 
         async def consume_events():
