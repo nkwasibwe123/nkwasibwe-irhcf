@@ -2083,3 +2083,6 @@ test("channel post listing sorts pinned posts first",async()=>{
     assert.match(statements[1].sql,/p\.is_pinned/);
   });
 });
+
+
+test("short video comments can be listed only when the parent post is visible",async()=>{let calls=[];const pool={query:async(sql,params)=>{calls.push({sql,params});if(sql.includes("SELECT p.id FROM social_posts"))return {rows:[{id:"17"}]};return {rows:[{id:"9",post_id:"17",author_id:8,body:"Nice clip",author_name:"Creator"}]};}};await withServer(appFor(pool),async base=>{const response=await fetch(base+"/api/social/posts/17/comments");assert.equal(response.status,200);const data=await response.json();assert.equal(data.comments.length,1);assert.equal(data.comments[0].body,"Nice clip");assert.match(calls[0].sql,/social_blocks/);assert.deepEqual(calls[0].params,["17",7]);});});
