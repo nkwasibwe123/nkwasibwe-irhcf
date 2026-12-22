@@ -80,6 +80,11 @@ function createCreatorYoutubeRouter({
         `SELECT provider_id,prompt,status,created_at,updated_at
          FROM media_jobs
          WHERE user_id=$1 AND media_type='video' AND status='completed'
+           AND NOT EXISTS (
+             SELECT 1 FROM hand_of_god_venture_uploads u
+             WHERE u.user_id=$1 AND u.source_video_id=media_jobs.provider_id
+               AND u.status IN ('uploading','completed')
+           )
          ORDER BY updated_at DESC LIMIT $2`,
         [req.user.id, limit]
       );
