@@ -268,23 +268,19 @@ class SelfImprovementBuildWorker {
       );
       await client.query("COMMIT");
 
-      // Completion is observed independently of the worker poll. If this process
-      // restarts, reconcileActive() resumes observation from the durable record.
-      // A reused in-progress lifecycle has no in-memory completion promise in
-      // this process. Leave it RUNNING and let reconcileActive() read its
-      // durable status on later ticks; never misclassify it as failed/blocked.
-      if (!(started.reused === true && started.record?.status === "running")) {
-        Promise.resolve(started.completion)
-          .then(record => this.persistOutcome(proposal.id, record))
-          .catch(error => {
-            this.pool.query(
-              `UPDATE self_improvement_proposals
-               SET build_status='FAILED', build_error=$2, updated_at=CURRENT_TIMESTAMP
-               WHERE id=$1 AND build_status='RUNNING'`,
-              [proposal.id, String(error?.message || error).slice(0, 1000)]
-            ).catch(() => {});
-          });
-      }
+      // Observe both new and resumed durable lifecycles. The completion promise
+      // is process-local, but its result is persisted; after another restart,
+      // reconcileActive() reads the same durable checkpoint.
+      Promise.resolve(started.completion)
+        .then(record => this.persistOutcome(proposal.id, record))
+        .catch(error => {
+          this.pool.query(
+            `UPDATE self_improvement_proposals
+             SET build_status='FAILED', build_error=$2, updated_at=CURRENT_TIMESTAMP
+             WHERE id=$1 AND build_status='RUNNING'`,
+            [proposal.id, String(error?.message || error).slice(0, 1000)]
+          ).catch(() => {});
+        });
 
       this.lastRunAt = new Date().toISOString();
       this.lastResult = {
