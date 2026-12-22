@@ -243,6 +243,20 @@
                 <label>Publishing target<input id="handOfGodCadence" name="publishingCadence" maxlength="160" value="1 quality video per week"></label>
                 <button id="handOfGodCreateVenture" class="task-primary-button" type="submit">Create venture plan</button>
               </form>
+              <div class="hand-of-god-production-section">
+                <h4>Research and produce the next video</h4>
+                <p class="workspace-chat-note">Send a production brief to IRHCF's persistent task engine. Research, script, media production and quality checks are delegated through the available agents. Publishing remains a separate approved action.</p>
+                <form id="handOfGodProductionForm" class="hand-of-god-venture-form">
+                  <label>Creator venture<select id="handOfGodProductionVenture" required><option value="">Create or load a venture first</option></select></label>
+                  <label>Video idea / question<input id="handOfGodProductionTopic" maxlength="1200" required placeholder="What should the next original video explain or tell?"></label>
+                  <div class="hand-of-god-form-row">
+                    <label>Format<select id="handOfGodProductionFormat"><option value="short">Short video · up to 60 seconds</option><option value="medium">Explainer · 3–5 minutes</option><option value="long">Deep video · 8–12 minutes</option></select></label>
+                    <label>Language<select id="handOfGodProductionLanguage"><option value="Kinyarwanda">Kinyarwanda</option><option value="English">English</option><option value="French">French</option><option value="Kiswahili">Kiswahili</option></select></label>
+                  </div>
+                  <button id="handOfGodProductionButton" class="task-primary-button" type="submit">Research and produce video</button>
+                </form>
+                <p id="handOfGodProductionStatus" class="workspace-chat-note" role="status">No production task started yet.</p>
+              </div>
               <div class="hand-of-god-venture-list-wrap"><h4>Your creator ventures</h4><div id="handOfGodVentureList" class="hand-of-god-venture-list"><p class="task-list-empty">No creator ventures loaded yet.</p></div>
               <div class="hand-of-god-publish-section">
                 <h4>Publish a completed video</h4>
