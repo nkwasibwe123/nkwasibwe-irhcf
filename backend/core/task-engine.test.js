@@ -305,7 +305,9 @@ test("stale recovery requeues verifying tasks and closes orphaned run records", 
         calls.push({ sql, params });
         if (calls.length === 1) {
           assert.match(sql, /status IN \(\$2, \$4, \$5\)/);
-          assert.match(sql, /RETURNING id/);
+          assert.match(sql, /attempts >= max_attempts THEN \$6 ELSE \$1/);
+          assert.match(sql, /RETURNING id, status/);
+          assert.equal(params[5], TASK_STATES.FAILED);
           assert.equal(params[1], TASK_STATES.RUNNING);
           assert.equal(params[3], TASK_STATES.VERIFYING);
           return { rows: [{ id: 41 }], rowCount: 1 };
@@ -326,6 +328,26 @@ test("stale recovery requeues verifying tasks and closes orphaned run records", 
     assert.deepEqual(call.params[0], [41]);
     assert.match(call.params[1], /Worker lease expired/);
   }
+});
+
+test("stale tasks at the attempt limit are failed rather than requeued", async () => {
+  const calls = [];
+  const engine = new TaskEngine({
+    pool: {
+      async query(sql, params) {
+        calls.push({ sql, params });
+        if (calls.length === 1) return { rows: [{ id: 42, status: TASK_STATES.FAILED }], rowCount: 1 };
+        return { rows: [], rowCount: 1 };
+      }
+    },
+    lockTimeoutMs: 1000
+  });
+  assert.equal(await engine.recoverStaleTasks(), 1);
+  assert.match(calls[0].sql, /attempts >= max_attempts/);
+  assert.match(calls[0].sql, /completed_at = CASE/);
+  assert.equal(calls[0].params[5], TASK_STATES.FAILED);
+  assert.match(calls[0].sql, /Worker lease expired; maximum attempts reached\. Task failed\./);
+  assert.match(calls[0].sql, /next_run_at = CASE/);
 });
 
 test("stale recovery skips orphan cleanup when no tasks expired", async () => {

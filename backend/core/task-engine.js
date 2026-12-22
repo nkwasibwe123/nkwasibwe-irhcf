@@ -563,6 +563,7 @@ class TaskEngine {
         `SELECT *
          FROM tasks
          WHERE status = $1
+           AND attempts < max_attempts
            AND (next_run_at IS NULL OR next_run_at <= CURRENT_TIMESTAMP)
          ORDER BY priority DESC, created_at ASC
          FOR UPDATE SKIP LOCKED
@@ -1400,22 +1401,34 @@ class TaskEngine {
     const result = await this.pool.query(
       `UPDATE tasks
        SET
-         status = $1,
+         status = CASE WHEN attempts >= max_attempts THEN $6 ELSE $1 END,
          worker_id = NULL,
          locked_at = NULL,
-         progress_message = 'Recovered stale worker lease; queued for retry.',
-         next_run_at = CURRENT_TIMESTAMP,
+         progress_message = CASE
+           WHEN attempts >= max_attempts
+             THEN 'Worker lease expired; maximum attempts reached. Task failed.'
+           ELSE 'Recovered stale worker lease; queued for retry.'
+         END,
+         next_run_at = CASE
+           WHEN attempts >= max_attempts THEN NULL
+           ELSE CURRENT_TIMESTAMP
+         END,
+         completed_at = CASE
+           WHEN attempts >= max_attempts THEN CURRENT_TIMESTAMP
+           ELSE completed_at
+         END,
          updated_at = CURRENT_TIMESTAMP
        WHERE status IN ($2, $4, $5)
          AND locked_at IS NOT NULL
          AND locked_at < CURRENT_TIMESTAMP - ($3 * INTERVAL '1 millisecond')
-       RETURNING id`,
+       RETURNING id, status`,
       [
         TASK_STATES.PLANNED,
         TASK_STATES.RUNNING,
         this.lockTimeoutMs,
         TASK_STATES.VERIFYING,
-        TASK_STATES.REPAIRING
+        TASK_STATES.REPAIRING,
+        TASK_STATES.FAILED
       ]
     );
 
