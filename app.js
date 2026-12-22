@@ -9517,7 +9517,7 @@ function getTaskWorkspaceLabel(task) {
   const labels = {
     files: "Files & Projects", create: "Create Media", edit: "Media Studio",
     build: "Software Factory", research: "Research & Knowledge",
-    agents: "Agents & Automation", settings: "Settings"
+    agents: "Agents & Automation", settings: "Settings", handOfGod: "Hand of God"
   };
   if (labels[category]) return labels[category];
   const source = String(metadata.source || "").toLowerCase();
