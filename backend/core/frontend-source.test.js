@@ -1461,4 +1461,12 @@ test("Friends browser tools validate URLs and provide a private IndexedDB offlin
   assert.match(source, /Delete this offline file from this browser/);
   assert.match(source, /Protected, private, DRM-controlled or platform-restricted media cannot be bypassed/);
 });
-\n// Vault writes must settle after the IndexedDB transaction completes.\ntest("Friends offline vault resolves writes and supports searchable rename actions", () => {\n  const root = path.join(__dirname, "..", "..");\n  const source = fs.readFileSync(path.join(root, "friends.html"), "utf8");\n  assert.match(source, /tx\.oncomplete=\(\)=>resolve\(\)/);\n  assert.match(source, /id="friendsVaultSearch"/);\n  assert.match(source, /textContent="Rename"/);\n  assert.match(source, /s\.put\(\{\.\.\.item,name:name\.trim\(\)\.slice\(0,180\)\}\)/);\n});\n
+
+test("Friends offline vault resolves writes and supports searchable rename actions", () => {
+  const root = path.join(__dirname, "..", "..");
+  const source = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(source, /tx\.oncomplete=\(\)=>resolve\(\)/);
+  assert.match(source, /id="friendsVaultSearch"/);
+  assert.match(source, /textContent="Rename"/);
+  assert.match(source, /s\.put\(\{\.\.\.item,name:name\.trim\(\)\.slice\(0,180\)\}\)/);
+});
