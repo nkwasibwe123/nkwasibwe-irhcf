@@ -222,7 +222,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 /* Navigation bootstrap is deliberately independent of the feature scripts below.
    It keeps the dashboard usable even if a social API/widget script fails to initialize. */
 (function(){
-  const valid = new Set(["overview","menu","messages","notifications","friends","feed","profile","communication","discover","watch","downloads","work"]);
+  const valid = new Set(["overview","menu","messages","notifications","friends","feed","stories","channels","publishing","events","profile","communication","discover","watch","downloads","work"]);
   function activate(name, updateUrl){
     const selected = valid.has(name) ? name : "overview";
     document.body.classList.add("dashboard-focused");
@@ -265,14 +265,14 @@ html[data-irhcf-custom-background="true"] .short-video-card{
         <button type="button" data-dashboard-target="notifications" data-menu-keywords="alerts activity unread updates"><span>🔔</span><strong>Notifications</strong><small>Activity, alerts and updates</small></button>
         <button type="button" data-dashboard-target="discover" data-menu-keywords="discover explore people content recommendations"><span>🔎</span><strong>Discover</strong><small>Explore people and content</small></button>
         <button type="button" data-dashboard-target="feed" data-menu-keywords="community feed posts reactions comments"><span>📰</span><strong>Community feed</strong><small>Posts and conversations</small></button>
-        <button type="button" data-dashboard-target="feed" data-menu-keywords="stories status 24 hours"><span>◉</span><strong>Stories & status</strong><small>Temporary updates and stories</small></button>
-        <button type="button" data-dashboard-target="feed" data-menu-keywords="groups communities members events"><span>👥</span><strong>Groups & communities</strong><small>Community spaces and events</small></button>
+        <button type="button" data-dashboard-target="stories" data-menu-keywords="stories status 24 hours"><span>◉</span><strong>Stories & status</strong><small>Temporary updates and stories</small></button>
+        <button type="button" data-dashboard-target="channels" data-menu-keywords="groups communities members events"><span>👥</span><strong>Groups & communities</strong><small>Community spaces and events</small></button>
         <button type="button" data-dashboard-target="friends" data-menu-keywords="friends requests people connections"><span>🤝</span><strong>Friends & requests</strong><small>Find and manage connections</small></button>
 
         <button type="button" data-dashboard-target="notifications" data-menu-keywords="unread read all mark read refresh activity inbox"><span>📥</span><strong>Activity inbox</strong><small>Review and manage unread activity</small></button>
-        <button type="button" data-dashboard-target="feed" data-menu-keywords="create publish edit delete post text image media"><span>✍️</span><strong>Posts & publishing</strong><small>Create and browse community posts</small></button>
+        <button type="button" data-dashboard-target="publishing" data-menu-keywords="create publish edit delete post text image media"><span>✍️</span><strong>Posts & publishing</strong><small>Create and browse community posts</small></button>
         <button type="button" data-dashboard-target="feed" data-menu-keywords="likes reactions comments discussion replies"><span>💬</span><strong>Reactions & discussions</strong><small>Engage with community content</small></button>
-        <button type="button" data-dashboard-target="feed" data-menu-keywords="events calendar community meetups"><span>📅</span><strong>Community events</strong><small>Explore community event spaces</small></button>
+        <button type="button" data-dashboard-target="events" data-menu-keywords="events calendar community meetups"><span>📅</span><strong>Community events</strong><small>Explore community event spaces</small></button>
       </div>
     </section>
     <section class="friends-menu-category" aria-labelledby="menu-communication-title">
@@ -3276,6 +3276,96 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   window.addEventListener("storage",event=>{if(event.key===TOKEN_KEY||event.key?.startsWith("irhcf_account_settings_v1_"))sync();});
 })();
 </script>
+
+
+<script>
+/* Community workspace pages: preserve the existing connected feature elements and
+   their event handlers, but give each feature its own focused dashboard destination. */
+(function(){
+  function page(id,title,description){
+    const section=document.createElement("section");
+    section.className="feed-panel community-subpage";
+    section.dataset.dashboard=id;
+    section.setAttribute("aria-labelledby",id+"PageTitle");
+    const heading=document.createElement("div");heading.className="community-page-heading";
+    const back=document.createElement("button");back.type="button";back.className="feed-action";back.textContent="← Community home";
+    back.addEventListener("click",()=>{window.location.hash="dashboard-feed";});
+    const titleEl=document.createElement("h2");titleEl.id=id+"PageTitle";titleEl.textContent=title;
+    const desc=document.createElement("p");desc.className="feed-subtitle";desc.textContent=description;
+    heading.append(back,titleEl);section.append(heading,desc);return section;
+  }
+  function move(node,target){if(node&&target)target.append(node);}
+  function mount(){
+    const home=document.querySelector('[data-dashboard="feed"]');
+    if(!home||home.dataset.communityPagesReady==="true")return;
+    home.dataset.communityPagesReady="true";
+    const storyPage=page("stories","Stories","Share temporary updates, view friends’ stories and manage your audience.");
+    const channelPage=page("channels","Channels & communities","Discover communities, join conversations and manage channels and members.");
+    const publishPage=page("publishing","Posts & publishing","Create posts, polls and media updates, then search, sort and manage community discussions.");
+    const eventPage=page("events","Community events","Create meetups, discover events and manage attendance.");
+    const pages=[storyPage,channelPage,publishPage,eventPage];
+    pages.forEach(p=>home.after(p));
+    move(home.querySelector(".stories-panel"),storyPage);
+    move(home.querySelector(".channels-panel"),channelPage);
+    const composer=document.getElementById("socialComposer");
+    const discovery=document.querySelector(".feed-discovery");
+    const feedList=document.getElementById("socialFeedList");
+    if(composer)move(composer,publishPage);
+    if(discovery)move(discovery,publishPage);
+    if(feedList)move(feedList,publishPage);
+    const loadMore=document.getElementById("loadMoreSocialPosts");
+    if(loadMore)move(loadMore.parentElement,publishPage);
+    const eventForm=document.getElementById("communityEventForm");
+    const eventSection=eventForm?.closest("section.composer");
+    if(eventSection)move(eventSection,eventPage);
+    const homeGrid=document.createElement("div");homeGrid.className="community-dashboard-grid";
+    const entries=[
+      ["stories","◉","Stories","Post and view 24-hour updates."],
+      ["channels","👥","Channels & communities","Discover spaces, members and discussions."],
+      ["publishing","✍️","Posts & publishing","Share posts, media and community polls."],
+      ["events","📅","Community events","Create meetups and manage RSVPs."]
+    ];
+    entries.forEach(([target,icon,label,detail])=>{
+      const button=document.createElement("button");button.type="button";button.dataset.dashboardTarget=target;
+      const glyph=document.createElement("span");glyph.textContent=icon;
+      const strong=document.createElement("strong");strong.textContent=label;
+      const small=document.createElement("small");small.textContent=detail;
+      button.append(glyph,strong,small);homeGrid.append(button);
+    });
+    home.append(homeGrid);
+    const nav=document.getElementById("friendsDashboardNav");
+    if(nav){
+      const back=document.getElementById("dashboardBackButton");
+      [ ["stories","◉","Stories"],["channels","👥","Communities"],["publishing","✍️","Posts"],["events","📅","Events"] ].forEach(([target,icon,label])=>{
+        const button=document.createElement("button");button.type="button";button.dataset.dashboardTarget=target;
+        const glyph=document.createElement("span");glyph.className="dash-icon";glyph.textContent=icon;
+        const text=document.createElement("span");text.className="dash-label";text.textContent=label;
+        button.append(glyph,text);(back||nav.firstChild)?.before(button);
+      });
+    }
+    const hash=location.hash.replace(/^#dashboard-/,"");
+    if(["stories","channels","publishing","events"].includes(hash)){
+      document.querySelectorAll("[data-dashboard]").forEach(panel=>{
+        const active=panel.dataset.dashboard===hash;
+        panel.classList.toggle("dashboard-selected",active);panel.setAttribute("aria-hidden",active?"false":"true");
+      });
+      const back=document.getElementById("dashboardBackButton");if(back)back.hidden=false;
+      document.querySelectorAll("[data-dashboard-target]").forEach(button=>button.toggleAttribute("aria-current",button.dataset.dashboardTarget===hash));
+    }
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mount,{once:true});else mount();
+})();
+</script>
+<style>
+.community-subpage{min-height:calc(100dvh - 150px);padding:clamp(14px,2.4vw,24px)}
+.community-page-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.community-page-heading h2{margin:0;font-size:clamp(22px,3vw,30px)}
+.community-dashboard-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.community-dashboard-grid button{display:grid;grid-template-columns:38px minmax(0,1fr);gap:5px 10px;align-items:center;text-align:left;padding:16px;border:1px solid var(--line);border-radius:13px;background:#fff;color:var(--ink);cursor:pointer}
+.community-dashboard-grid button>span{grid-row:span 2;font-size:25px}.community-dashboard-grid button strong{font-size:14px}.community-dashboard-grid button small{font-size:12px;color:var(--muted)}
+.community-dashboard-grid button:hover{border-color:#b6c8ff;background:#f8faff}
+@media(max-width:520px){.community-dashboard-grid{grid-template-columns:1fr}.community-dashboard-grid button{padding:13px}}
+</style>
 
 </body>
 </html>
