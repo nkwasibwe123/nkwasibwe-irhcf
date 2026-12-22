@@ -8383,7 +8383,7 @@ const settingsAiForm = document.getElementById("settingsAiForm");
 const settingsAiInput = document.getElementById("settingsAiInput");
 const settingsAiStatus = document.getElementById("settingsAiStatus");
 const SETTINGS_DEFAULTS = Object.freeze({
-  theme:"system", density:"comfortable", fontSize:"medium", interfaceLanguage:"auto", autoLanguage:true,
+  theme:"system", density:"comfortable", fontSize:"medium", backgroundColor:"#0b1020", interfaceLanguage:"auto", autoLanguage:true,
   inAppNotifications:true, soundEffects:true, quietMode:false,
   personalization:true, diagnostics:false, sensitivePreviews:false,
   autoplayVideos:true, dataSaver:false, mobileDownloads:false,
@@ -8417,6 +8417,11 @@ function saveAccountSettings(next) {
 function applyAccountSettings(settings) {
   const root = document.documentElement;
   root.dataset.irhcfTheme = settings.theme;
+  const backgroundColor = /^#[0-9a-f]{6}$/i.test(String(settings.backgroundColor || "")) ? String(settings.backgroundColor) : "#0b1020";
+  root.dataset.irhcfCustomBackground = "true";
+  root.style.setProperty("--irhcf-user-background", backgroundColor);
+  root.style.setProperty("--irhcf-user-panel", "color-mix(in srgb, " + backgroundColor + " 86%, white)");
+  root.style.setProperty("--irhcf-user-panel-strong", "color-mix(in srgb, " + backgroundColor + " 74%, white)");
   root.dataset.irhcfDensity = settings.density;
   root.dataset.irhcfFontSize = settings.fontSize;
   root.dataset.irhcfContrast = settings.highContrast ? "high" : "normal";
