@@ -1044,9 +1044,9 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     return response.blob();
   }
 
-  async function uploadSocialFile(file,purpose,onProgress=()=>{}){
+  async function uploadSocialFile(file,purpose,onProgress=()=>{},metadata={}){
     if(!file||!Number.isFinite(file.size)||file.size<1)throw new Error("Choose a non-empty file.");
-    const ticketResult=await request("/api/social/uploads/sign",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type||"application/octet-stream",sizeBytes:file.size,purpose})});
+    const ticketResult=await request("/api/social/uploads/sign",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type||"application/octet-stream",sizeBytes:file.size,purpose,...metadata})});
     const ticket=ticketResult.upload;
     const chunkSize=Number(ticket.chunkSize)||6*1024*1024;
     const useChunks=ticket.chunked===true;
@@ -3015,11 +3015,18 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     }catch(e){profileDocumentList.replaceChildren(node("p","feed-empty",e.message));}
   }
   profileDocumentForm.addEventListener("submit",async event=>{
-    event.preventDefault();const file=document.getElementById("profileDocumentFile").files[0];if(!file){profileDocumentStatus.textContent="Choose a file first.";return;}if(file.size>4*1024*1024){profileDocumentStatus.textContent="File exceeds 4 MiB.";return;}
-    const submit=document.getElementById("profileDocumentSubmit");submit.disabled=true;profileDocumentStatus.textContent="Saving private document…";
+    event.preventDefault();const file=document.getElementById("profileDocumentFile").files[0];if(!file){profileDocumentStatus.textContent="Choose a file first.";return;}
+    const submit=document.getElementById("profileDocumentSubmit");submit.disabled=true;profileDocumentStatus.textContent="Saving private document… 0%";
     try{
-      const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]||"");reader.onerror=()=>reject(new Error("Could not read the selected file."));reader.readAsDataURL(file);});
-      await request("/api/social/profile/documents",{method:"POST",body:JSON.stringify({category:document.getElementById("profileDocumentCategory").value,title:document.getElementById("profileDocumentTitle").value,issuer:document.getElementById("profileDocumentIssuer").value,issuedOn:document.getElementById("profileDocumentIssued").value,expiresOn:document.getElementById("profileDocumentExpires").value,notes:document.getElementById("profileDocumentNotes").value,fileName:file.name,mimeType:file.type,dataBase64})});
+      const uploaded=await uploadSocialFile(file,"document",progress=>{profileDocumentStatus.textContent="Saving private document… "+progress+"%";},{
+        category:document.getElementById("profileDocumentCategory").value,
+        title:document.getElementById("profileDocumentTitle").value,
+        issuer:document.getElementById("profileDocumentIssuer").value,
+        issuedOn:document.getElementById("profileDocumentIssued").value,
+        expiresOn:document.getElementById("profileDocumentExpires").value,
+        notes:document.getElementById("profileDocumentNotes").value
+      });
+      if(!uploaded.document)throw new Error("Private document was uploaded but not registered.");
       profileDocumentForm.reset();profileDocumentStatus.textContent="Document saved privately.";await loadProfileDocuments();
     }catch(e){profileDocumentStatus.textContent=e.message;}finally{submit.disabled=false;}
   });
