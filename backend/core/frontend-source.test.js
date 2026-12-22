@@ -933,8 +933,13 @@ test("Chat with Friends reconnects SSE and catches up messages when live streami
 test("every static Chat with Friends button is connected to a real action handler", () => {
   const root = path.join(__dirname, "..", "..");
   const html = fs.readFileSync(path.join(root, "friends.html"), "utf8");
-  const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
-    .map((match) => match[1]).join("\n");
+  const inlineScripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+    .map((match) => match[2]);
+  const externalScripts = [...html.matchAll(/<script\b[^>]*src=["']([^"']+)["'][^>]*>\s*<\/script>/gi)]
+    .map((match) => match[1])
+    .filter((src) => !/^(?:https?:)?\/\//i.test(src) && !src.startsWith("data:"))
+    .map((src) => fs.readFileSync(path.join(root, src.split(/[?#]/)[0]), "utf8"));
+  const script = [...inlineScripts, ...externalScripts].join("\n");
   const buttons = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/gi)];
   const bindings = new Map();
   for (const match of script.matchAll(/([A-Za-z_$][\w$]*)\s*=\s*document\.getElementById\(["']([^"']+)["']\)/g)) {
@@ -1455,8 +1460,8 @@ test("Friends browser workspace validates web URLs and delegates native download
   assert.match(html, /id="irhcfLocalFiles"/);
   assert.match(html, /friends-browser-download\.js/);
   assert.match(browser, /\["http:","https:"\]/);
-  assert.match(browser, /link\\.target="_blank"/);
-  assert.match(browser, /link\\.rel="noopener noreferrer"/);
+  assert.match(browser, /link\.target="_blank"/);
+  assert.match(browser, /link\.rel="noopener noreferrer"/);
   assert.equal(browser.includes("window.open(url.href"), false,
     "Opening an external page must not misreport a successful noopener tab as a blocked popup.");
   assert.match(browser, /Download request handed to your browser/);
