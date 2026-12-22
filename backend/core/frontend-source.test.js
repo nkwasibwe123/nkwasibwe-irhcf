@@ -1394,3 +1394,14 @@ test("Watch provides accessible discovery filters and persists Watch Later throu
   assert.match(html,/direct browser WebRTC/i, "The UI must describe the actual direct WebRTC transport.");
 });
 
+
+
+test("Friends Menu opens the full General Settings dashboard", () => {
+  const root = path.join(__dirname, "..", "..");
+  const friends = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  assert.match(friends, /data-menu-open-settings/);
+  assert.match(friends, /window\.location\.href\s*=\s*["']index\.html#open-settings["']/);
+  assert.match(app, /window\.location\.hash\s*===\s*["']#open-settings["']/);
+  assert.match(app, /showDashboardWorkspace\(["']settings["']\)/);
+});
