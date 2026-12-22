@@ -294,6 +294,12 @@ const dashboardBackButton = document.getElementById("dashboardBackButton");
 let activeDashboardCategory = null;
 
 const DASHBOARD_WORKSPACES = Object.freeze({
+  handOfGod: {
+    title: "Hand of God",
+    description: "Your personal life, wellbeing, work, protection and creator-business command center.",
+    agentName: "Hand of God Personal Intelligence",
+    agentMandate: "You are Hand of God, the top-level user-facing personal support intelligence in Nkwasibwe IRHCF, positioned above Main Auto N Control. Help the user set goals, plan daily life, study, work, relationships and wellbeing; listen respectfully to feelings the user chooses to share without claiming to infer hidden emotions; identify lawful safety options; and discover, validate and build ethical income-generating ventures. For creator ventures, coordinate research, strategy, original scripting, fact checking, rights review, media production, quality assurance, user-approved publishing and analytics through real authenticated task APIs and specialist agents. Never claim a project is producing income until provider-confirmed settled revenue exists. Respect the configured 90% developer / 10% user share only after valid deductions and verified settlement. Require explicit approval for each public upload, account change, payment, payout or other consequential action. Never request or store Google passwords, fake engagement, copy other creators, promise virality or bypass platform rules. Delegate technical execution to Main Auto N Control through real guarded interfaces; do not pretend a handoff occurred. Report evidence, blockers and what remains incomplete."
+  },
   mainControl: {
     title: "Main Auto N Control",
     description: "Central command for coordinating departments, supervising work, discovering capability gaps and governing safe system improvement.",
@@ -8631,6 +8637,7 @@ function showDashboardHome() {
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
   if (workspaceChatPanel) workspaceChatPanel.hidden = true;
   if (workspaceActivityCenter) workspaceActivityCenter.hidden = true;
+  if (handOfGodVenturePanel) handOfGodVenturePanel.hidden = true;
   if (dashboardCategories) dashboardCategories.hidden = false;
   if (dashboardGrid) dashboardGrid.hidden = true;
   if (dashboardWorkspaceHeading) dashboardWorkspaceHeading.hidden = true;
@@ -8651,6 +8658,12 @@ const workspaceChatForm=document.getElementById("workspaceChatForm");
 const workspaceChatInput=document.getElementById("workspaceChatInput");
 const workspaceChatSend=document.getElementById("workspaceChatSend");
 const workspaceChatClear=document.getElementById("workspaceChatClear");
+const handOfGodVenturePanel=document.getElementById("handOfGodVenturePanel");
+const handOfGodVentureForm=document.getElementById("handOfGodVentureForm");
+const handOfGodVentureList=document.getElementById("handOfGodVentureList");
+const handOfGodVentureStatus=document.getElementById("handOfGodVentureStatus");
+const handOfGodConnectYoutube=document.getElementById("handOfGodConnectYoutube");
+const handOfGodYoutubeAuthLink=document.getElementById("handOfGodYoutubeAuthLink");
 function workspaceChatStorageKey(category){return "irhcf_workspace_chat_"+String(category||"general");}
 function renderWorkspaceChat(){
  if(!workspaceChatMessages||!activeDashboardCategory)return;
@@ -8714,10 +8727,69 @@ if(workspaceChatForm)workspaceChatForm.addEventListener("submit",async event=>{
  finally{workspaceChatSend.disabled=false;workspaceChatSend.textContent="Send";workspaceChatInput.focus();}
 });
 if(workspaceChatClear)workspaceChatClear.addEventListener("click",()=>{if(!activeDashboardCategory)return;localStorage.removeItem(workspaceChatStorageKey(activeDashboardCategory));localStorage.removeItem("irhcf_workspace_session_"+activeDashboardCategory);renderWorkspaceChat();});
+
+function renderHandOfGodVentures(ventures){
+ if(!handOfGodVentureList)return;
+ handOfGodVentureList.replaceChildren();
+ if(!Array.isArray(ventures)||!ventures.length){const empty=document.createElement("p");empty.className="task-list-empty";empty.textContent="Nta mushinga urabikwa. Kora venture plan ya mbere hejuru.";handOfGodVentureList.appendChild(empty);return;}
+ ventures.forEach(venture=>{
+  const card=document.createElement("article");card.className="hand-of-god-venture-card";
+  const title=document.createElement("strong");title.textContent=String(venture.venture_name||"Creator venture");
+  const status=document.createElement("span");status.className="hand-of-god-venture-status";status.textContent=String(venture.status||"planned").replaceAll("_"," ");
+  const detail=document.createElement("p");detail.textContent=String(venture.plan?.niche||"")+(venture.plan?.audience?" · "+venture.plan.audience:"");
+  const platform=document.createElement("small");platform.textContent=String(venture.platform||"").toUpperCase()+" · "+new Date(venture.created_at||Date.now()).toLocaleDateString();
+  card.append(title,status,detail,platform);handOfGodVentureList.appendChild(card);
+ });
+}
+async function loadHandOfGodVentures(){
+ if(!handOfGodVentureList||!authToken)return;
+ handOfGodVentureList.textContent="Loading creator ventures…";
+ try{const data=await apiRequest("/api/hand-of-god/ventures?limit=50");renderHandOfGodVentures(data.ventures||[]);}
+ catch(error){handOfGodVentureList.textContent="Ntibyashobotse kubona imishinga: "+String(error.message||error);}
+}
+if(handOfGodVentureForm)handOfGodVentureForm.addEventListener("submit",async event=>{
+ event.preventDefault();
+ if(!authToken){showAuthenticationDialog();return;}
+ const submit=handOfGodVentureForm.querySelector('button[type="submit"]');
+ const value=id=>document.getElementById(id)?.value?.trim()||"";
+ const payload={
+  platform:"youtube",
+  ventureName:value("handOfGodVentureName"),
+  niche:value("handOfGodNiche"),
+  audience:value("handOfGodAudience"),
+  language:value("handOfGodLanguage"),
+  channelIntent:value("handOfGodChannelIntent"),
+  publishingCadence:value("handOfGodCadence")
+ };
+ if(!payload.ventureName||!payload.niche||!payload.audience)return;
+ if(submit){submit.disabled=true;submit.textContent="Creating…";}
+ if(handOfGodVentureStatus)handOfGodVentureStatus.textContent="Saving the venture plan…";
+ try{
+  const data=await apiRequest("/api/hand-of-god/ventures/creator",{method:"POST",body:JSON.stringify(payload)});
+  if(!data?.success||!data.venture)throw new Error(data?.error||"Venture plan was not saved.");
+  if(handOfGodVentureStatus)handOfGodVentureStatus.textContent="Venture plan saved. Channel connection and video production are separate next steps.";
+  await loadHandOfGodVentures();
+ }catch(error){if(handOfGodVentureStatus)handOfGodVentureStatus.textContent="Ntibyashobotse kubika umushinga: "+String(error.message||error);}
+ finally{if(submit){submit.disabled=false;submit.textContent="Create venture plan";}}
+});
+if(handOfGodConnectYoutube)handOfGodConnectYoutube.addEventListener("click",async()=>{
+ if(!authToken){showAuthenticationDialog();return;}
+ handOfGodConnectYoutube.disabled=true;handOfGodConnectYoutube.textContent="Preparing…";
+ if(handOfGodVentureStatus)handOfGodVentureStatus.textContent="Starting secure Google authorization…";
+ try{
+  const data=await apiRequest("/api/integrations/google/authorize?platform=youtube");
+  if(!data?.authorizationUrl)throw new Error(data?.error||"Google authorization URL was not returned.");
+  if(handOfGodYoutubeAuthLink){handOfGodYoutubeAuthLink.href=data.authorizationUrl;handOfGodYoutubeAuthLink.hidden=false;}
+  if(handOfGodVentureStatus)handOfGodVentureStatus.textContent="Authorization link is ready. Open it and approve YouTube upload access for your channel.";
+ }catch(error){if(handOfGodVentureStatus)handOfGodVentureStatus.textContent="YouTube connection could not start: "+String(error.message||error);}
+ finally{handOfGodConnectYoutube.disabled=false;handOfGodConnectYoutube.textContent="Connect YouTube";}
+});
 function showDashboardWorkspace(category) {
   const workspace = DASHBOARD_WORKSPACES[category];
   if (!workspace) return;
   activeDashboardCategory = category;
+  if (handOfGodVenturePanel) handOfGodVenturePanel.hidden = category !== "handOfGod";
+  if (category === "handOfGod") void loadHandOfGodVentures();
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
   if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings";
   if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings";
