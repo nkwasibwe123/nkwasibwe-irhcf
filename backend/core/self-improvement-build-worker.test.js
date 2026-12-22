@@ -332,7 +332,10 @@ test("missing durable lifecycle checkpoint fails closed instead of remaining RUN
       return { rows: [] };
     },
     async connect() {
-      return { async query() { return { rows: [] }; }, release() {} };
+      return {
+        async query(sql, params = []) { calls.push({ sql, params }); return { rows: [] }; },
+        release() {}
+      };
     }
   };
   const worker = new SelfImprovementBuildWorker({
