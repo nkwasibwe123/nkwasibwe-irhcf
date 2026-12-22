@@ -3264,7 +3264,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 (function(){
  "use strict";
  const $=id=>document.getElementById(id);
- const DB_NAME="irhcf_friends_local_vault_v1",STORE="files",META_KEY="irhcf_friends_browser_meta_v1";
+ let DB_NAME="irhcf_friends_local_vault_v1_guest",META_KEY="irhcf_friends_browser_meta_v1_guest";const STORE="files";
  let tab="bookmarks",dbPromise=null,downloadItems=[];
  function safeUrl(value){try{const u=new URL(String(value||"").trim());return ["http:","https:"].includes(u.protocol)?u:null;}catch(_){return null;}}
  function meta(){try{const v=JSON.parse(localStorage.getItem(META_KEY)||"{}");return {bookmarks:Array.isArray(v.bookmarks)?v.bookmarks:[],history:Array.isArray(v.history)?v.history:[]};}catch(_){return {bookmarks:[],history:[]};}}
@@ -3302,7 +3302,17 @@ html[data-irhcf-custom-background="true"] .short-video-card{
  $("friendsDownloadForm")?.addEventListener("submit",async e=>{e.preventDefault();const u=safeUrl($("friendsDownloadUrl").value);if(!u){status("Only valid http or https file URLs are allowed.");return;}const item={url:u.href,name:u.pathname.split("/").pop()||u.hostname,status:"Starting",createdAt:Date.now()};downloadItems.push(item);tab="downloads";render();status("Connecting to file host…");try{const response=await fetch(u.href,{mode:"cors",credentials:"omit"});if(!response.ok)throw new Error("Server returned HTTP "+response.status);const blob=await response.blob();if(blob.size>100*1024*1024)throw new Error("File exceeds the 100 MB browser download limit.");downloadBlob(blob,item.name);item.status="Downloaded";item.size=blob.size;status("Download prepared: "+bytes(blob.size)+". Check your browser downloads.");}catch(err){item.status="Could not fetch";status("Direct fetch failed: "+err.message+". The host may block browser CORS; use Open link instead if it is a legitimate direct download.");}render();});
  $("friendsVaultImportForm")?.addEventListener("submit",async e=>{e.preventDefault();const input=$("friendsVaultFiles"),files=[...(input?.files||[])];if(!files.length){$("friendsVaultStatus").textContent="Choose at least one file.";return;}let added=0,failed=0;for(const file of files){if(file.size>100*1024*1024){failed++;continue;}try{await mutate("readwrite",s=>s.add({name:file.name,type:file.type||"application/octet-stream",size:file.size,createdAt:Date.now(),blob:file}));added++;}catch(_){failed++;}}$("friendsVaultStatus").textContent=added+" file(s) imported"+(failed?"; "+failed+" skipped because of size or storage limits.":"." );input.value="";tab="vault";document.querySelectorAll("[data-friends-file-tab]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.friendsFileTab===tab)));render();});
  function previewFile(file){const url=URL.createObjectURL(file.blob),w=window.open("","_blank");if(!w){URL.revokeObjectURL(url);status("Allow pop-ups to preview this file.");return;}try{w.opener=null;}catch(_){}const type=file.type||"";if(type.startsWith("image/")||type.startsWith("video/")||type.startsWith("audio/")){const el=w.document.createElement(type.startsWith("image/")?"img":type.startsWith("video/")?"video":"audio");el.src=url;if(type.startsWith("video/")||type.startsWith("audio/"))el.controls=true;el.style.maxWidth="100%";w.document.body.append(el);w.document.title=file.name;w.addEventListener("unload",()=>URL.revokeObjectURL(url),{once:true});}else URL.revokeObjectURL(url);}
- render();
+ async function initAccountScope(){
+  try{
+   const token=localStorage.getItem("nkwasibwe_auth_token")||"";
+   if(token){
+    const response=await fetch((window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com")+"/api/me",{headers:{Authorization:"Bearer "+token}});
+    if(response.ok){const payload=await response.json(),user=payload.user||payload.data?.user||payload,identity=user.id??user.userId??user.user_id??user.email??user.username;if(identity!==undefined&&identity!==null&&String(identity).trim()){const scope=encodeURIComponent(String(identity).trim().toLowerCase());DB_NAME="irhcf_friends_local_vault_v1_"+scope;META_KEY="irhcf_friends_browser_meta_v1_"+scope;}}
+   }
+  }catch(_){}
+  render();
+ }
+ initAccountScope();
 })();
 </script>
 
