@@ -8744,8 +8744,31 @@ function renderHandOfGodVentures(ventures){
 async function loadHandOfGodVentures(){
  if(!handOfGodVentureList||!authToken)return;
  handOfGodVentureList.textContent="Loading creator ventures…";
- try{const data=await apiRequest("/api/hand-of-god/ventures?limit=50");renderHandOfGodVentures(data.ventures||[]);}
- catch(error){handOfGodVentureList.textContent="Ntibyashobotse kubona imishinga: "+String(error.message||error);}
+ try{
+  const results=await Promise.all([
+   apiRequest("/api/hand-of-god/ventures?limit=50"),
+   apiRequest("/api/hand-of-god/youtube/videos?limit=50")
+  ]);
+  const ventures=Array.isArray(results[0].ventures)?results[0].ventures:[];
+  const videos=Array.isArray(results[1].videos)?results[1].videos:[];
+  renderHandOfGodVentures(ventures);
+  const ventureSelect=document.getElementById("handOfGodUploadVenture");
+  if(ventureSelect){
+   const previous=ventureSelect.value;ventureSelect.replaceChildren();
+   const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent=ventures.length?"Choose a creator venture":"Create a creator venture first";ventureSelect.appendChild(placeholder);
+   ventures.forEach(venture=>{const option=document.createElement("option");option.value=String(venture.id);option.textContent=String(venture.venture_name||"Creator venture")+" · #"+venture.id;ventureSelect.appendChild(option);});
+   if(ventures.some(venture=>String(venture.id)===previous))ventureSelect.value=previous;
+  }
+  const videoSelect=document.getElementById("handOfGodSourceVideo");
+  if(videoSelect){
+   const previous=videoSelect.value;videoSelect.replaceChildren();
+   const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent=videos.length?"Choose a completed video":"No completed videos available yet";videoSelect.appendChild(placeholder);
+   videos.forEach(video=>{const option=document.createElement("option");option.value=String(video.provider_id);option.textContent=String(video.prompt||video.provider_id).slice(0,90)+" · "+video.provider_id;option.dataset.prompt=String(video.prompt||"");videoSelect.appendChild(option);});
+   if(videos.some(video=>String(video.provider_id)===previous))videoSelect.value=previous;
+  }
+ }catch(error){
+  handOfGodVentureList.textContent="Ntibyashobotse kubona imishinga: "+String(error.message||error);
+ }
 }
 if(handOfGodVentureForm)handOfGodVentureForm.addEventListener("submit",async event=>{
  event.preventDefault();
