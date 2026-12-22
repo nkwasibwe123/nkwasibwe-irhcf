@@ -307,8 +307,10 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 </section>
 <script>
 (function(){
-  document.getElementById("menuOpenSettingsButton")?.addEventListener("click",()=>{
-    window.location.href="index.html#open-settings";
+  document.addEventListener("DOMContentLoaded",()=>{
+    document.getElementById("menuOpenSettingsButton")?.addEventListener("click",()=>{
+      window.location.href="index.html#open-settings";
+    });
   });
   const input=document.getElementById("friendsMenuSearch");
   const status=document.getElementById("friendsMenuSearchStatus");
