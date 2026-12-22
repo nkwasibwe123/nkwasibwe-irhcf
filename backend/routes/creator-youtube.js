@@ -110,10 +110,15 @@ function createCreatorYoutubeRouter({
     if (!PRIVACY_STATUSES.has(privacyStatus)) {
       return res.status(400).json({ success: false, code: "CREATOR_UPLOAD_PRIVACY_INVALID", error: "Choose private, unlisted or public visibility." });
     }
+    if (typeof req.body?.containsSyntheticMedia !== "boolean" || typeof req.body?.selfDeclaredMadeForKids !== "boolean") {
+      return res.status(400).json({ success: false, code: "CREATOR_UPLOAD_DISCLOSURE_REQUIRED", error: "Choose the altered/synthetic media disclosure and audience declaration for this video." });
+    }
     const approval = {
       userApproved: req.body?.userApproved === true,
       rightsConfirmed: req.body?.rightsConfirmed === true,
       qualityConfirmed: req.body?.qualityConfirmed === true,
+      containsSyntheticMedia: req.body.containsSyntheticMedia,
+      selfDeclaredMadeForKids: req.body.selfDeclaredMadeForKids,
       approvedAt: new Date().toISOString(),
       privacyStatus
     };
@@ -229,7 +234,9 @@ function createCreatorYoutubeRouter({
         title,
         description,
         tags,
-        privacyStatus
+        privacyStatus,
+        containsSyntheticMedia: approval.containsSyntheticMedia,
+        selfDeclaredMadeForKids: approval.selfDeclaredMadeForKids
       });
       const youtubeVideoId = boundedText(published?.video?.id, 160);
       if (!youtubeVideoId) {
