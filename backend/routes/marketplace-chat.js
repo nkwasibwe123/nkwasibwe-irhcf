@@ -10,6 +10,8 @@ function detectAttachmentMime(buffer) {
   if (buffer.length >= 8 && buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return "image/png";
   if (buffer.length >= 3 && buffer[0]===0xff && buffer[1]===0xd8 && buffer[2]===0xff) return "image/jpeg";
   if (buffer.length >= 12 && buffer.subarray(0,4).toString()==="RIFF" && buffer.subarray(8,12).toString()==="WEBP") return "image/webp";
+  if (buffer.length >= 12 && buffer.subarray(0,4).toString()==="RIFF" && buffer.subarray(8,12).toString()==="WAVE") return "audio/wav";
+  if (buffer.length >= 12 && buffer.subarray(4,8).toString()==="ftyp") return "video/mp4";
   if (buffer.length >= 5 && buffer.subarray(0,5).toString()==="%PDF-") return "application/pdf";
   if (buffer.length >= 3 && buffer.subarray(0,3).toString()==="ID3") return "audio/mpeg";
   if (buffer.length >= 2 && buffer[0]===0xff && (buffer[1]&0xe0)===0xe0) return "audio/mpeg";
@@ -617,7 +619,7 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
       if(asset.cloudinary_public_id){
         const format=String(asset.cloudinary_format||"").toLowerCase();
         if(!/^[a-z0-9]{1,12}$/.test(format))return res.status(502).json({success:false,code:"CHAT_ATTACHMENT_STORAGE_INVALID",error:"Attachment format is unavailable."});
-        const signedUrl=getSignedDeliveryUrl(asset.cloudinary_public_id,format,{resourceType:asset.cloudinary_resource_type||"raw",deliveryType:asset.cloudinary_delivery_type||"authenticated",attachment:true});
+        const signedUrl=getSignedDeliveryUrl(asset.cloudinary_public_id,format,{resourceType:asset.cloudinary_resource_type||"raw",deliveryType:asset.cloudinary_delivery_type||"authenticated",attachment:false});
         return res.redirect(302,signedUrl);
       }
       res.set("Content-Type",asset.mime_type||"application/octet-stream");
