@@ -70,6 +70,24 @@ test("sandbox enforces file count and per-file size limits", () => {
   );
 });
 
+test("sandbox enforces aggregate source byte limit", () => {
+  assert.throws(
+    () => validateFiles([
+      { name: "first.txt", content: "a".repeat(500000) },
+      { name: "second.txt", content: "b".repeat(500000) },
+      { name: "third.txt", content: "c".repeat(500000) },
+      { name: "fourth.txt", content: "d".repeat(500000) },
+      { name: "fifth.txt", content: "e".repeat(500000) },
+      { name: "sixth.txt", content: "f".repeat(500000) },
+      { name: "seventh.txt", content: "g".repeat(500000) },
+      { name: "eighth.txt", content: "h".repeat(500000) },
+      { name: "ninth.txt", content: "i".repeat(500000) },
+      { name: "tenth.txt", content: "j".repeat(500001) }
+    ]),
+    /total file size limit exceeded/
+  );
+});
+
 test("syntax failure removes the temporary sandbox before rejecting", async () => {
   const before = new Set(
     (await fs.readdir(os.tmpdir())).filter((name) => name.startsWith("irhcf-sandbox-"))
