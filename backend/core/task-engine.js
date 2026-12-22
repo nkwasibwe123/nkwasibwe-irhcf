@@ -546,9 +546,14 @@ class TaskEngine {
     );
     const updated = result.rows[0] || null;
     if (updated && [TASK_STATES.PAUSED, TASK_STATES.CANCELLED].includes(status)) {
-      this.activeTaskControllers.get(String(taskId))?.abort(
-        new Error(status === TASK_STATES.PAUSED ? "Task paused by user." : "Task cancelled by user.")
+      const interruption = new Error(
+        status === TASK_STATES.PAUSED ? "Task paused by user." : "Task cancelled by user."
       );
+      // These are intentional user-directed state transitions, not execution
+      // failures. The executor catch path must close run records as interrupted
+      // and must never route them through automatic repair/retry.
+      interruption.code = "TASK_INTERRUPTED";
+      this.activeTaskControllers.get(String(taskId))?.abort(interruption);
     }
     return updated;
   }
