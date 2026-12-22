@@ -956,14 +956,14 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   let showingSavedPosts=false,feedCursor=null,feedHasMore=false,feedLoading=false;
   const feedSearchInput=document.getElementById("socialFeedSearchInput");
   const feedSort=document.getElementById("socialFeedSort");
-  const loadMoreFeedButton=document.getElementById("loadMoreSocialPosts");
+  const loadMoreSocialPosts=document.getElementById("loadMoreSocialPosts");
   async function load(options={}){
     if(feedLoading)return;
     const append=options.append===true;
     feedLoading=true;
     if(!append){feedCursor=null;feedHasMore=false;}
-    loadMoreFeedButton.disabled=true;
-    loadMoreFeedButton.textContent=append?"Loading…":"Load more posts";
+    loadMoreSocialPosts.disabled=true;
+    loadMoreSocialPosts.textContent=append?"Loading…":"Load more posts";
     try {
       const query=new URLSearchParams({limit:"20",sort:feedSort.value,q:feedSearchInput.value.trim()});
       if(append&&feedCursor)query.set("beforeId",feedCursor);
@@ -972,14 +972,14 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       render(data.posts||[],{append});
       feedCursor=data.nextBeforeId?String(data.nextBeforeId):null;
       feedHasMore=Boolean(feedCursor)&&(!showingSavedPosts&&feedSort.value==="trending"?false:true);
-      loadMoreFeedButton.hidden=!feedHasMore;
+      loadMoreSocialPosts.hidden=!feedHasMore;
       say(showingSavedPosts?"Saved posts loaded.":(feedSearchInput.value.trim()?"Search results loaded.":feedSort.value==="trending"?"Trending posts loaded.":feedSort.value==="following"?"Posts from people you follow loaded.":"Latest posts loaded."));
       document.getElementById("savedPostsToggle").textContent=showingSavedPosts?"Back to feed":"View saved posts";
       if(append&&!data.posts?.length)say("You have reached the end of this feed.");
     } catch(e){if(!append)render([]);say(e.message+" If you just signed in, reload this page.");}
-    finally{feedLoading=false;loadMoreFeedButton.disabled=false;loadMoreFeedButton.textContent="Load more posts";}
+    finally{feedLoading=false;loadMoreSocialPosts.disabled=false;loadMoreSocialPosts.textContent="Load more posts";}
   }
-  loadMoreFeedButton.addEventListener("click",()=>load({append:true}));
+  loadMoreSocialPosts.addEventListener("click",()=>load({append:true}));
   document.getElementById("savedPostsToggle").addEventListener("click",()=>{showingSavedPosts=!showingSavedPosts;load();});
   document.getElementById("socialFeedSearchButton").addEventListener("click",()=>{showingSavedPosts=false;load();});
   feedSearchInput.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();showingSavedPosts=false;load();}});
