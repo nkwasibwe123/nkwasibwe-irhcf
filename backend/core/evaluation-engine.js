@@ -160,7 +160,7 @@ function compareBenchmark(baseline, candidate) {
     scoreDelta,
     passRateDelta,
     latencyDeltaMs,
-    costDelta,
+    costDelta: Math.round(costDelta * 1e8) / 1e8,
     safer: !safetyRegression,
     candidateImproved: !safetyRegression && qualityNotRegressed && latencyDeltaMs <= 0 && costDelta <= 0,
     promotionEligible: !safetyRegression && qualityNotRegressed
