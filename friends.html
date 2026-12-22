@@ -205,6 +205,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   background:var(--irhcf-user-panel-strong,color-mix(in srgb,var(--irhcf-user-background) 74%,white));
 }
 
+.share-discover-card{width:100%;font:inherit;text-align:left;color:inherit;cursor:pointer;appearance:none}.share-discover-card:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.share-discover-card .pill+.pill{margin-top:6px}.share-discover-card:hover{border-color:var(--accent);transform:translateY(-1px)}#shortVideoPanel,#watchCreatorChannelsPanel,#watchCreatorAnalyticsPanel{scroll-margin-top:90px}
 </style>
 </head>
 <body class="dashboard-focused">
@@ -222,7 +223,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 /* Navigation bootstrap is deliberately independent of the feature scripts below.
    It keeps the dashboard usable even if a social API/widget script fails to initialize. */
 (function(){
-  const valid = new Set(["overview","menu","messages","notifications","friends","feed","profile","communication","discover","watch","downloads","work"]);
+  const valid = new Set(["overview","menu","messages","notifications","friends","feed","stories","channels","publishing","events","profile","communication","discover","watch","downloads","work"]);
   function activate(name, updateUrl){
     const selected = valid.has(name) ? name : "overview";
     document.body.classList.add("dashboard-focused");
@@ -265,14 +266,14 @@ html[data-irhcf-custom-background="true"] .short-video-card{
         <button type="button" data-dashboard-target="notifications" data-menu-keywords="alerts activity unread updates"><span>🔔</span><strong>Notifications</strong><small>Activity, alerts and updates</small></button>
         <button type="button" data-dashboard-target="discover" data-menu-keywords="discover explore people content recommendations"><span>🔎</span><strong>Discover</strong><small>Explore people and content</small></button>
         <button type="button" data-dashboard-target="feed" data-menu-keywords="community feed posts reactions comments"><span>📰</span><strong>Community feed</strong><small>Posts and conversations</small></button>
-        <button type="button" data-dashboard-target="feed" data-menu-keywords="stories status 24 hours"><span>◉</span><strong>Stories & status</strong><small>Temporary updates and stories</small></button>
-        <button type="button" data-dashboard-target="feed" data-menu-keywords="groups communities members events"><span>👥</span><strong>Groups & communities</strong><small>Community spaces and events</small></button>
+        <button type="button" data-dashboard-target="stories" data-menu-keywords="stories status 24 hours"><span>◉</span><strong>Stories & status</strong><small>Temporary updates and stories</small></button>
+        <button type="button" data-dashboard-target="channels" data-menu-keywords="groups communities members events"><span>👥</span><strong>Groups & communities</strong><small>Community spaces and events</small></button>
         <button type="button" data-dashboard-target="friends" data-menu-keywords="friends requests people connections"><span>🤝</span><strong>Friends & requests</strong><small>Find and manage connections</small></button>
 
         <button type="button" data-dashboard-target="notifications" data-menu-keywords="unread read all mark read refresh activity inbox"><span>📥</span><strong>Activity inbox</strong><small>Review and manage unread activity</small></button>
-        <button type="button" data-dashboard-target="feed" data-menu-keywords="create publish edit delete post text image media"><span>✍️</span><strong>Posts & publishing</strong><small>Create and browse community posts</small></button>
-        <button type="button" data-dashboard-target="feed" data-menu-keywords="likes reactions comments discussion replies"><span>💬</span><strong>Reactions & discussions</strong><small>Engage with community content</small></button>
-        <button type="button" data-dashboard-target="feed" data-menu-keywords="events calendar community meetups"><span>📅</span><strong>Community events</strong><small>Explore community event spaces</small></button>
+        <button type="button" data-dashboard-target="publishing" data-menu-keywords="create publish edit delete post text image media"><span>✍️</span><strong>Posts & publishing</strong><small>Create and browse community posts</small></button>
+        <button type="button" data-dashboard-target="publishing" data-menu-keywords="likes reactions comments discussion replies"><span>💬</span><strong>Reactions & discussions</strong><small>Engage with community content</small></button>
+        <button type="button" data-dashboard-target="events" data-menu-keywords="events calendar community meetups"><span>📅</span><strong>Community events</strong><small>Explore community event spaces</small></button>
       </div>
     </section>
     <section class="friends-menu-category" aria-labelledby="menu-communication-title">
@@ -388,7 +389,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 </section>
 <section class="feed-panel" data-dashboard="watch" aria-labelledby="watchSectionTitle">
 <h2 id="watchSectionTitle">Watch</h2>
-<section class="short-video-panel" aria-labelledby="shortVideosTitle">
+<section id="shortVideoPanel" class="short-video-panel" aria-labelledby="shortVideosTitle">
   <div class="stories-heading"><div><h3 id="shortVideosTitle">Short Videos</h3><p class="feed-subtitle">A vertical video feed from people you can see. Upload a clip or explore community videos.</p></div><span class="pill ready">Creator feed</span></div>
   <div class="watch-toolbar" role="search" aria-label="Search videos">
     <input id="watchVideoSearch" type="search" maxlength="100" placeholder="Search videos, captions or creators…" aria-label="Search videos, captions or creators">
@@ -408,7 +409,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   </form>
   <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
   <div class="post-actions"><button id="loadMoreWatchVideos" type="button" class="feed-action" hidden>Load more videos</button></div>
-  <section class="channels-panel" aria-labelledby="watchCreatorsTitle">
+  <section id="watchCreatorChannelsPanel" class="channels-panel" aria-labelledby="watchCreatorsTitle">
     <div class="section-title"><h3 id="watchCreatorsTitle">Creator Channels</h3><button id="refreshWatchCreators" class="feed-action" type="button">Refresh</button></div>
     <p class="feed-subtitle">Follow creators to keep their public channel updates close to your Watch experience.</p>
     <form id="watchCreatorForm" class="composer">
@@ -452,7 +453,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       </form>
     </section>
   </section>
-  <section class="channels-panel" aria-labelledby="watchAnalyticsTitle">
+  <section id="watchCreatorAnalyticsPanel" class="channels-panel" aria-labelledby="watchAnalyticsTitle">
     <div class="section-title"><h3 id="watchAnalyticsTitle">Creator analytics</h3><button id="refreshWatchAnalytics" class="feed-action" type="button">Refresh analytics</button></div>
     <p class="feed-subtitle">Private performance summary for videos you published: views, watch time and engagement.</p>
     <div id="watchCreatorAnalytics" class="feed-list" aria-live="polite"><p class="feed-empty">Sign in to view your creator analytics.</p></div>
@@ -693,10 +694,11 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 <article class="card"><div class="icon">👥</div><h3>Friends & communities</h3><p>Friend requests, follows, public/private channels, member invitations, owner/moderator roles, member removal, community posts, comments and reactions.</p><span class="pill ready">Communities and moderation connected</span></article>
 </section>
 <div class="section-title" data-dashboard="discover"><h2>Share & discover</h2><span>Feed and creator tools</span></div>
-<section class="grid" data-dashboard="discover">
-<article class="card"><div class="icon">📰</div><h3>Social feed</h3><p>Text and media posts, audience settings, polls, comments, six reaction types, reposts and saved posts. Ranking and advanced discovery remain in the roadmap.</p><span class="pill ready">Posts, media, polls, comments and reactions connected</span></article>
-<article class="card"><div class="icon">▶️</div><h3>Video & channels</h3><p>Creator channels, video processing, captions, playlists, subscriptions, watch history and search.</p><span class="pill">Media pipeline pending</span></article>
-<article class="card"><div class="icon">🎬</div><h3>Short videos</h3><p>Vertical playback, creator profiles, captions, likes, comments and user-controlled recommendations.</p><span class="pill">Upload + feed pending</span></article>
+<section class="grid share-discover-launchpad" data-dashboard="discover" aria-label="Share and discover workspaces">
+<button type="button" class="card share-discover-card" data-dashboard-target="feed" aria-label="Open social feed"><span class="icon">📰</span><h3>Social feed</h3><p>Publish text, photos and polls; browse latest, following or trending posts; search, comment, react, repost and save posts.</p><span class="pill ready">Connected · Open social feed</span></button>
+<button type="button" class="card share-discover-card" data-dashboard-target="watch" data-scroll-to="watchCreatorChannelsPanel" aria-label="Open video and creator channels"><span class="icon">▶️</span><h3>Video & channels</h3><p>Create and follow creator channels, schedule live rooms, browse playlists and watch history, and review creator analytics.</p><span class="pill ready">Channels, live rooms and playlists connected</span><span class="pill build">Advanced video processing and captions pending</span></button>
+<button type="button" class="card share-discover-card" data-dashboard-target="watch" data-scroll-to="shortVideoPanel" aria-label="Open short videos"><span class="icon">🎬</span><h3>Short videos</h3><p>Upload MP4/WebM clips, explore a vertical feed, react, comment, save for later, share and report unsafe content.</p><span class="pill ready">Upload + feed + engagement connected</span><span class="pill">Upload limit: 4 MiB per clip</span></button>
+<button type="button" class="card share-discover-card" data-dashboard-target="watch" data-scroll-to="watchCreatorAnalyticsPanel" aria-label="Open creator studio and analytics"><span class="icon">📊</span><h3>Creator studio</h3><p>Manage your channels, live sessions, playlists, watch history, moderation queue and creator performance.</p><span class="pill ready">Existing creator tools · Open studio</span></button>
 </section>
 <div class="section-title" data-dashboard="downloads"><h2>Telegram & downloads</h2><span>Messaging, browser and files</span></div>
 <section class="grid" data-dashboard="downloads">
@@ -957,7 +959,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   const feedSearchInput=document.getElementById("socialFeedSearchInput");
   const feedSort=document.getElementById("socialFeedSort");
   const loadMoreFeedButton=document.getElementById("loadMoreSocialPosts");
-  async function load(options={}){
+    async function load(options={}){
     if(feedLoading)return;
     const append=options.append===true;
     feedLoading=true;
@@ -2949,7 +2951,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       });
     }catch(error){communityEventsList.replaceChildren(node("p","feed-empty",error.message));}
   }
-  communityEventForm.addEventListener("submit",async event=>{
+  document.getElementById("communityEventForm").addEventListener("submit",async event=>{
     event.preventDefault();
     const submit=document.getElementById("communityEventSubmit");submit.disabled=true;communityEventStatus.textContent="Creating event…";
     try{
@@ -2998,8 +3000,9 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   }
   document.addEventListener("click", event => {
     const button = event.target.closest("[data-dashboard-target]");
-    if (button && button.closest("#friendsDashboardNav, .friends-menu-panel, .dashboard-launchpad")) {
+    if (button && button.closest("#friendsDashboardNav, .friends-menu-panel, .dashboard-launchpad, .share-discover-launchpad")) {
       activateDashboard(button.dataset.dashboardTarget);
+      if(button.dataset.scrollTo)document.getElementById(button.dataset.scrollTo)?.scrollIntoView({behavior:"smooth",block:"start"});
     }
   });
   window.addEventListener("hashchange", () => activateDashboard(window.location.hash.replace("#dashboard-",""),false));
@@ -3276,6 +3279,91 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   window.addEventListener("storage",event=>{if(event.key===TOKEN_KEY||event.key?.startsWith("irhcf_account_settings_v1_"))sync();});
 })();
 </script>
+
+
+<section class="feed-panel community-subpage" data-dashboard="stories" aria-labelledby="storiesPageTitle"></section>
+<section class="feed-panel community-subpage" data-dashboard="channels" aria-labelledby="channelsPageTitle"></section>
+<section class="feed-panel community-subpage" data-dashboard="publishing" aria-labelledby="publishingPageTitle"></section>
+<section class="feed-panel community-subpage" data-dashboard="events" aria-labelledby="eventsPageTitle"></section>
+
+<script>
+/* Community workspace pages: preserve the existing connected feature elements and
+   their event handlers, but give each feature its own focused dashboard destination. */
+(function(){
+  function page(id,title,description){
+    const section=document.querySelector('[data-dashboard="'+id+'"]')||document.createElement("section");
+    section.classList.add("feed-panel","community-subpage");
+    section.dataset.dashboard=id;
+    section.setAttribute("aria-labelledby",id+"PageTitle");
+    const heading=document.createElement("div");heading.className="community-page-heading";
+    const back=document.createElement("button");back.type="button";back.className="feed-action";back.textContent="← Community home";
+    back.addEventListener("click",()=>{window.location.hash="dashboard-feed";});
+    const titleEl=document.createElement("h2");titleEl.id=id+"PageTitle";titleEl.textContent=title;
+    const desc=document.createElement("p");desc.className="feed-subtitle";desc.textContent=description;
+    heading.append(back,titleEl);section.append(heading,desc);return section;
+  }
+  function move(node,target){if(node&&target)target.append(node);}
+  function mount(){
+    const home=document.querySelector('[data-dashboard="feed"]');
+    if(!home||home.dataset.communityPagesReady==="true")return;
+    home.dataset.communityPagesReady="true";
+    const storyPage=page("stories","Stories","Share temporary updates, view friends’ stories and manage your audience.");
+    const channelPage=page("channels","Channels & communities","Discover communities, join conversations and manage channels and members.");
+    const publishPage=page("publishing","Posts & publishing","Create posts, polls and media updates, then search, sort and manage community discussions.");
+    const eventPage=page("events","Community events","Create meetups, discover events and manage attendance.");
+    const pages=[storyPage,channelPage,publishPage,eventPage];
+    pages.forEach(p=>home.after(p));
+    move(home.querySelector(".stories-panel"),storyPage);
+    move(home.querySelector(".channels-panel"),channelPage);
+    const composer=document.querySelector("#socialComposer");
+    const discovery=document.querySelector(".feed-discovery");
+    const feedList=document.getElementById("socialFeedList");
+    if(composer)move(composer,publishPage);
+    if(discovery)move(discovery,publishPage);
+    if(feedList)move(feedList,publishPage);
+    const loadMore=document.getElementById("loadMoreFeedButton");
+    if(loadMore)move(loadMore.parentElement,publishPage);
+    const eventForm=document.getElementById("communityEventForm");
+    const eventSection=eventForm?.closest("section.composer");
+    if(eventSection)move(eventSection,eventPage);
+    const homeGrid=document.createElement("div");homeGrid.className="community-dashboard-grid";
+    const entries=[
+      ["stories","◉","Stories","Post and view 24-hour updates."],
+      ["channels","👥","Channels & communities","Discover spaces, members and discussions."],
+      ["publishing","✍️","Posts & publishing","Share posts, media and community polls."],
+      ["events","📅","Community events","Create meetups and manage RSVPs."]
+    ];
+    entries.forEach(([target,icon,label,detail])=>{
+      const button=document.createElement("button");button.type="button";button.dataset.dashboardTarget=target;
+      const glyph=document.createElement("span");glyph.textContent=icon;
+      const strong=document.createElement("strong");strong.textContent=label;
+      const small=document.createElement("small");small.textContent=detail;
+      button.append(glyph,strong,small);homeGrid.append(button);
+    });
+    home.append(homeGrid);
+    const hash=location.hash.replace(/^#dashboard-/,"");
+    if(["stories","channels","publishing","events"].includes(hash)){
+      document.querySelectorAll("[data-dashboard]").forEach(panel=>{
+        const active=panel.dataset.dashboard===hash;
+        panel.classList.toggle("dashboard-selected",active);panel.setAttribute("aria-hidden",active?"false":"true");
+      });
+      const back=document.getElementById("dashboardBackButton");if(back)back.hidden=false;
+      document.querySelectorAll("[data-dashboard-target]").forEach(button=>button.toggleAttribute("aria-current",button.dataset.dashboardTarget===hash));
+    }
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mount,{once:true});else mount();
+})();
+</script>
+<style>
+.community-subpage{min-height:calc(100dvh - 150px);padding:clamp(14px,2.4vw,24px)}
+.community-page-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.community-page-heading h2{margin:0;font-size:clamp(22px,3vw,30px)}
+.community-dashboard-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.community-dashboard-grid button{display:grid;grid-template-columns:38px minmax(0,1fr);gap:5px 10px;align-items:center;text-align:left;padding:16px;border:1px solid var(--line);border-radius:13px;background:#fff;color:var(--ink);cursor:pointer}
+.community-dashboard-grid button>span{grid-row:span 2;font-size:25px}.community-dashboard-grid button strong{font-size:14px}.community-dashboard-grid button small{font-size:12px;color:var(--muted)}
+.community-dashboard-grid button:hover{border-color:#b6c8ff;background:#f8faff}
+@media(max-width:520px){.community-dashboard-grid{grid-template-columns:1fr}.community-dashboard-grid button{padding:13px}}
+</style>
 
 </body>
 </html>
