@@ -1474,3 +1474,24 @@ test("every dashboard department agent retains general-purpose intelligence and 
   assert.match(app, /Main Auto N Control coordination path/);
   assert.match(app, /Conversation\/task distinction: answer ordinary questions as conversation/);
 });
+
+ 
+test("Main Auto N Control defines a verifiable central orchestration contract", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "..", "app.js"), "utf8");
+  const start = source.indexOf('mainControl: {');
+  const end = source.indexOf('files: {', start);
+  assert.ok(start >= 0 && end > start, "Main Auto N Control workspace must exist.");
+  const control = source.slice(start, end);
+  for (const requirement of [
+    "single intake, planning, routing, coordination and verification authority",
+    "classify intent",
+    "smallest effective team",
+    "dependency-aware execution plan",
+    "real authenticated task or agent API",
+    "never simulate delegation",
+    "reconcile disagreements against evidence",
+    "task IDs, status, blockers, artifact references and verification evidence",
+    "planned, queued, running, failed, verified and deployed states",
+    "bounded concurrency, rate limits, budget limits and reversible changes"
+  ]) assert.ok(control.includes(requirement), "Missing central orchestration requirement: " + requirement);
+});
