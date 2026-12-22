@@ -2923,7 +2923,6 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const file=messageAttachmentInput.files?.[0];
     if(!file){removeMessageAttachmentButton.hidden=true;return;}
     const allowed=["image/jpeg","image/png","image/gif","image/webp","video/mp4","video/webm","audio/mpeg","audio/wav","audio/x-wav","audio/ogg","audio/webm","application/pdf"];
-    if(file.size>4*1024*1024){messageAttachmentInput.value="";removeMessageAttachmentButton.hidden=true;document.getElementById("messageAttachmentStatus").textContent="Attachment exceeds 4 MiB. Choose a smaller file.";return;}
     if(file.type&&!allowed.includes(file.type.toLowerCase())){messageAttachmentInput.value="";removeMessageAttachmentButton.hidden=true;document.getElementById("messageAttachmentStatus").textContent="This file type is not supported. Choose an image, video, audio file or PDF.";return;}
     removeMessageAttachmentButton.hidden=false;
     document.getElementById("messageAttachmentStatus").textContent=file.name+" · "+(file.size<1024*1024?(file.size/1024).toFixed(1)+" KB":(file.size/1024/1024).toFixed(2)+" MB");
@@ -2947,12 +2946,13 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       voiceRecorder.onstop=async()=>{
         voiceStream?.getTracks().forEach(track=>track.stop());voiceStream=null;
         const blob=new Blob(voiceChunks,{type:voiceRecorder?.mimeType||"audio/webm"});voiceChunks=[];voiceRecorder=null;
-        if(!blob.size||blob.size>4*1024*1024){voiceNoteStatus.textContent="Voice note is empty or exceeds 4 MiB.";voiceNoteButton.disabled=false;voiceNoteButton.textContent="Record voice note";return;}
+        if(!blob.size){voiceNoteStatus.textContent="Voice note is empty.";voiceNoteButton.disabled=false;voiceNoteButton.textContent="Record voice note";return;}
         try{
-          const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||"").split(",")[1]||"");reader.onerror=()=>reject(new Error("Could not read voice note."));reader.readAsDataURL(blob);});
           const mimeType=(blob.type||"audio/webm").split(";")[0].toLowerCase();
           const extension=mimeType==="audio/ogg"?"ogg":"webm";
-          const uploaded=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:"voice-note."+extension,mimeType,dataBase64})});
+          const voiceFile=new File([blob],"voice-note."+extension,{type:mimeType});
+          const uploaded=await uploadSocialFile(voiceFile,"voice-note",progress=>{voiceNoteStatus.textContent="Uploading voice note… "+progress+"%";});
+          if(!uploaded.media)throw new Error("Voice note was not registered.");
           pendingVoiceMedia=uploaded.media;removeVoiceNoteButton.hidden=false;
           try{
             const previewBlob=await loadInternalMediaBlob(API_BASE+uploaded.media.url);
@@ -2973,13 +2973,12 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const replyTarget=replyToMessageId;
     const voiceMedia=pendingVoiceMedia;
     if((!text&&!file&&!voiceMedia)||!conversationId)return;
-    if(file&&file.size>4*1024*1024){attachmentStatus.textContent="Attachment exceeds 4 MiB.";return;}
-    sendMessage.disabled=true;attachmentStatus.textContent=file?"Uploading attachment…":"Sending…";
+    sendMessage.disabled=true;attachmentStatus.textContent=file?"Uploading attachment… 0%":"Sending…";
     try{
       let mediaAssetIds=[];
       if(file){
-        const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]||"");reader.onerror=()=>reject(new Error("Could not read attachment."));reader.readAsDataURL(file);});
-        const uploaded=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
+        const uploaded=await uploadSocialFile(file,"chat",progress=>{attachmentStatus.textContent="Uploading attachment… "+progress+"%";});
+        if(!uploaded.media)throw new Error("Attachment was not registered.");
         mediaAssetIds.push(Number(uploaded.media.id));
       }
       if(voiceMedia)mediaAssetIds.push(Number(voiceMedia.id));
