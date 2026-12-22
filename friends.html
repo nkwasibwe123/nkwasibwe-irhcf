@@ -232,32 +232,6 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 </section>
 <section class="feed-panel" data-dashboard="feed" aria-labelledby="feedTitle">
 <h2 id="feedTitle">Community feed</h2>
-<section class="short-video-panel" aria-labelledby="shortVideosTitle">
-  <div class="stories-heading"><div><h3 id="shortVideosTitle">Short Videos</h3><p class="feed-subtitle">A vertical video feed from people you can see. Upload a clip or explore community videos.</p></div><span class="pill ready">Creator feed</span></div>
-  <form id="shortVideoForm" class="composer">
-    <input id="shortVideoFile" type="file" accept="video/mp4,video/webm" aria-label="Choose a short video" required>
-    <textarea id="shortVideoCaption" maxlength="1000" rows="2" placeholder="Write a caption…" aria-label="Video caption"></textarea>
-    <div class="composer-row"><label>Audience <select id="shortVideoVisibility"><option value="public">Public</option><option value="friends">Friends</option><option value="private">Only me</option></select></label><button id="shortVideoSubmit" type="submit">Publish video</button></div>
-    <div id="shortVideoStatus" class="feed-status" role="status" aria-live="polite">MP4/WebM · maximum 4 MiB per clip.</div>
-  </form>
-  <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
-  <div class="channels-panel" aria-labelledby="watchHistoryTitle">
-    <div class="section-title"><h3 id="watchHistoryTitle">Continue watching</h3><button id="refreshVideoHistory" class="feed-action" type="button">Refresh history</button></div>
-    <div id="shortVideoWatchHistory" class="feed-list"><p class="feed-empty">Your watched videos will appear here.</p></div>
-  </div>
-  <div class="channels-panel" aria-labelledby="videoPlaylistsTitle">
-    <h3 id="videoPlaylistsTitle">My video playlists</h3>
-    <form id="videoPlaylistForm" class="composer">
-      <input id="videoPlaylistName" maxlength="100" minlength="2" placeholder="Playlist name" aria-label="Playlist name" required>
-      <input id="videoPlaylistDescription" maxlength="500" placeholder="Description (optional)" aria-label="Playlist description">
-      <label>Visibility <select id="videoPlaylistVisibility"><option value="private">Private</option><option value="public">Public</option></select></label>
-      <button id="videoPlaylistSubmit" type="submit">Create playlist</button>
-    </form>
-    <p id="videoPlaylistStatus" class="feed-status" role="status" aria-live="polite">Playlists are private by default.</p>
-    <div id="videoPlaylistsList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading playlists…</p></div>
-    <div id="videoPlaylistDetail" class="short-video-feed" aria-live="polite"></div>
-  </div>
-</section>
 <div class="stories-panel" aria-labelledby="storiesTitle">
   <div class="stories-heading"><div><h3 id="storiesTitle">Stories · 24 hours</h3><p class="feed-subtitle">Share a short update with friends or everyone.</p></div><span class="pill ready">Auto-expire</span></div>
   <form id="socialStoryForm" class="composer">
@@ -473,6 +447,36 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 <article class="card"><div class="icon">▶️</div><h3>Video & channels</h3><p>Creator channels, video processing, captions, playlists, subscriptions, watch history and search.</p><span class="pill">Media pipeline pending</span></article>
 <article class="card"><div class="icon">🎬</div><h3>Short videos</h3><p>Vertical playback, creator profiles, captions, likes, comments and user-controlled recommendations.</p><span class="pill">Upload + feed pending</span></article>
 </section>
+<section class="feed-panel" data-dashboard="discover" aria-labelledby="watchWorkspaceTitle">
+<h2 id="watchWorkspaceTitle">Watch</h2>
+<section class="short-video-panel" aria-labelledby="shortVideosTitle">
+  <div class="stories-heading"><div><h3 id="shortVideosTitle">Short Videos</h3><p class="feed-subtitle">A vertical video feed from people you can see. Upload a clip or explore community videos.</p></div><span class="pill ready">Creator feed</span></div>
+  <form id="shortVideoForm" class="composer">
+    <input id="shortVideoFile" type="file" accept="video/mp4,video/webm" aria-label="Choose a short video" required>
+    <textarea id="shortVideoCaption" maxlength="1000" rows="2" placeholder="Write a caption…" aria-label="Video caption"></textarea>
+    <div class="composer-row"><label>Audience <select id="shortVideoVisibility"><option value="public">Public</option><option value="friends">Friends</option><option value="private">Only me</option></select></label><button id="shortVideoSubmit" type="submit">Publish video</button></div>
+    <div id="shortVideoStatus" class="feed-status" role="status" aria-live="polite">MP4/WebM · maximum 4 MiB per clip.</div>
+  </form>
+  <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
+  <div class="channels-panel" aria-labelledby="watchHistoryTitle">
+    <div class="section-title"><h3 id="watchHistoryTitle">Continue watching</h3><button id="refreshVideoHistory" class="feed-action" type="button">Refresh history</button></div>
+    <div id="shortVideoWatchHistory" class="feed-list"><p class="feed-empty">Your watched videos will appear here.</p></div>
+  </div>
+  <div class="channels-panel" aria-labelledby="videoPlaylistsTitle">
+    <h3 id="videoPlaylistsTitle">My video playlists</h3>
+    <form id="videoPlaylistForm" class="composer">
+      <input id="videoPlaylistName" maxlength="100" minlength="2" placeholder="Playlist name" aria-label="Playlist name" required>
+      <input id="videoPlaylistDescription" maxlength="500" placeholder="Description (optional)" aria-label="Playlist description">
+      <label>Visibility <select id="videoPlaylistVisibility"><option value="private">Private</option><option value="public">Public</option></select></label>
+      <button id="videoPlaylistSubmit" type="submit">Create playlist</button>
+    </form>
+    <p id="videoPlaylistStatus" class="feed-status" role="status" aria-live="polite">Playlists are private by default.</p>
+    <div id="videoPlaylistsList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading playlists…</p></div>
+    <div id="videoPlaylistDetail" class="short-video-feed" aria-live="polite"></div>
+  </div>
+</section>
+</section>
+
 <div class="section-title" data-dashboard="downloads"><h2>Telegram & downloads</h2><span>Messaging, browser and files</span></div>
 <section class="grid" data-dashboard="downloads">
 <article class="card"><div class="icon">✈️</div><h3>Telegram-style chats & channels</h3><p>Cloud-backed chats, groups, channels, replies, forwards, pinned messages, polls, bots and file sharing. Telegram account linking must use official APIs and user consent.</p><span class="pill">Messaging integration pending</span></article>
