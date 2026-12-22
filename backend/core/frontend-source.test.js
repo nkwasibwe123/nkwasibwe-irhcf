@@ -1495,3 +1495,24 @@ test("Main Auto N Control defines a verifiable central orchestration contract", 
     "bounded concurrency, rate limits, budget limits and reversible changes"
   ]) assert.ok(control.includes(requirement), "Missing central orchestration requirement: " + requirement);
 });
+
+
+test("Main Auto N Control routes explicit operations to persistent specialist-team tasks without queuing questions", () => {
+  const vm = require("node:vm");
+  const source = fs.readFileSync(path.join(__dirname, "..", "..", "app.js"), "utf8");
+  const start = source.indexOf("function isMainControlExecutionRequest(text) {");
+  const end = source.indexOf("\n}", start) + 2;
+  assert.ok(start >= 0 && end > start, "Main Control execution router must exist.");
+  const routerSource = source.slice(start, end);
+  const isMainControlExecutionRequest = vm.runInNewContext("(" + routerSource + ")");
+  assert.equal(isMainControlExecutionRequest("Research the current deployment blockers"), true);
+  assert.equal(isMainControlExecutionRequest("Please audit the authentication flow"), true);
+  assert.equal(isMainControlExecutionRequest("Can you investigate the failed workflow?"), true);
+  assert.equal(isMainControlExecutionRequest("Kora ubushakashatsi ku buryo bwo kongeramo agents"), true);
+  assert.equal(isMainControlExecutionRequest("Fix the dashboard routing bug"), true);
+  assert.equal(isMainControlExecutionRequest("What is an AI agent?"), false);
+  assert.equal(isMainControlExecutionRequest("Explain how task queues work"), false);
+  assert.equal(isMainControlExecutionRequest("Yego"), false);
+  assert.match(source, /category==="mainControl"&&isMainControlExecutionRequest\(message\)/);
+  assert.match(source, /source:category==="mainControl"\?"irhcf_main_control_orchestration"/);
+});
