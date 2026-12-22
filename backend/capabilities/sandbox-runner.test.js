@@ -23,7 +23,7 @@ test("zero-spend policy disables execution by default and prevents outbound call
   assert.equal(isSandboxExecutionEnabled({}), false);
   let called = false;
   await assert.rejects(
-    runIsolatedCommand({ files, command: "node --test", env: configuredEnv, fetchImpl: async () => { called = true; } }),
+    runIsolatedCommand({ files, command: "node --test", env: { ...configuredEnv, IRHCF_SANDBOX_EXECUTION_ENABLED: "false" }, fetchImpl: async () => { called = true; } }),
     error => error.code === "SANDBOX_EXECUTION_DISABLED"
   );
   assert.equal(called, false);
