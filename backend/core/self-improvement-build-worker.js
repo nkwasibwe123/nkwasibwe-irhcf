@@ -106,6 +106,7 @@ class SelfImprovementBuildWorker {
     if (!this.providerConfigured) return "No local or OpenAI model provider is configured";
     if (!this.localProviderConfigured && !this.allowBillableProviderUsage) return "Explicit billable-provider usage approval is not configured";
     if (!this.sandboxConfigured) return "Isolated sandbox runner is not configured";
+    if (!this.allowBillableSandboxUsage) return "Explicit billable sandbox usage approval is not configured";
     if (typeof this.lifecycleRuntime?.start !== "function") return "Capability lifecycle runtime is unavailable";
     if (typeof this.sandboxHealthCheck !== "function") return "Sandbox readiness probe is unavailable";
     return null;
