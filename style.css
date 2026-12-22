@@ -3102,3 +3102,18 @@ html[data-irhcf-custom-background="true"] .settings-ai-form textarea{background:
   padding: 0 !important;
   accent-color: var(--primary);
 }
+
+
+.hand-of-god-profile-panel {
+  margin: 0 0 18px;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(22, 35, 61, 0.34);
+}
+.hand-of-god-profile-panel h3 { margin: 3px 0 6px; font-size: 18px; }
+.hand-of-god-profile-panel > p:not(.dashboard-eyebrow) {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
