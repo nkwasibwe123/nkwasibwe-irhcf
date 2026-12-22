@@ -189,11 +189,13 @@ test("configured local model permits candidate builds without billable-provider 
 });
 
 
-test("daily proposal budget prevents additional candidate builds without blocking reconciliation", async () => {
+test("daily proposal budget is database-serialized and prevents extra candidate builds", async () => {
   let connectCalls = 0;
   let lifecycleStarted = false;
+  const transactionQueries = [];
   const client = {
     async query(sql) {
+      transactionQueries.push(sql);
       if (sql.includes("COUNT(*)::int AS count")) return { rows: [{ count: 1 }] };
       return { rows: [] };
     },
@@ -218,7 +220,11 @@ test("daily proposal budget prevents additional candidate builds without blockin
   assert.equal(result.proposalsStarted, 1);
   assert.equal(connectCalls, 1);
   assert.equal(lifecycleStarted, false);
-  assert.ok(client);
+  const lockIndex = transactionQueries.findIndex(sql => sql.includes("pg_advisory_xact_lock"));
+  const budgetIndex = transactionQueries.findIndex(sql => sql.includes("COUNT(*)::int AS count"));
+  assert.ok(lockIndex >= 0, "worker must acquire the database-wide budget lock");
+  assert.ok(budgetIndex > lockIndex, "budget must be counted only after acquiring the lock");
+  assert.ok(transactionQueries.includes("COMMIT"));
 });
 
 test("zero daily proposal budget disables autonomous candidate building", async () => {
