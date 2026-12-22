@@ -983,6 +983,7 @@ test("every static Chat with Friends button is connected to a real action handle
     const variable = bindings.get(id);
     const wired = script.includes('document.getElementById("' + id + '").addEventListener("click"') ||
       script.includes('document.getElementById("' + id + '")?.addEventListener("click"') ||
+      script.includes('$("' + id + '").addEventListener("click"') ||
       (variable && (script.includes(variable + '.addEventListener("click"') || script.includes(variable + '?.addEventListener("click"')));
     assert.ok(wired, "Button must reach a click handler: " + label + " (" + id + ")");
   }
