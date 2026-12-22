@@ -67,15 +67,30 @@ def test_health_checks_render_sandbox_api(monkeypatch):
     response = TestClient(main.app).get("/health")
     assert response.status_code == 200
     assert response.json()["ok"] is True
+    assert response.json()["ready"] is True
+    assert response.json()["executionEnabled"] is True
     assert response.json()["runner"] == "irhcf-sandbox-runner"
     assert client.calls == [("list_groups",)]
 
 
-def test_health_fails_closed_when_render_credentials_missing(monkeypatch):
+def test_health_is_live_but_not_ready_when_execution_is_disabled(monkeypatch):
+    monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false")
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: (_ for _ in ()).throw(AssertionError("must not contact Render")))
+    response = TestClient(main.app).get("/health")
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
+    assert response.json()["ready"] is False
+    assert response.json()["executionEnabled"] is False
+    assert "zero-spend" in response.json()["reason"]
+
+
+def test_health_is_live_but_not_ready_when_render_credentials_missing(monkeypatch):
     monkeypatch.delenv("RENDER_API_KEY")
     response = TestClient(main.app).get("/health")
-    assert response.status_code == 503
-    assert response.json()["detail"]["ok"] is False
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
+    assert response.json()["ready"] is False
+    assert response.json()["executionEnabled"] is True
 
 
 def test_execute_requires_bearer_token():
