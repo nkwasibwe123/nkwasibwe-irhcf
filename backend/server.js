@@ -32290,6 +32290,18 @@ async function runFinalStartupDiagnostics() {
 // ============================================================
 
 registerTextProviders(adapterRegistry, {
+  local: {
+    enabled: isProviderAllowedByBudget("local"),
+    costClass: "free_local",
+    execute: async ({ messages, options }) => {
+      if (!localModelGenerator?.configured) {
+        const error = new Error("A verified private-network local model is not configured.");
+        error.code = "LOCAL_LLM_NOT_CONFIGURED";
+        throw error;
+      }
+      return localModelGenerator.generateText(messages, options);
+    }
+  },
   openai: {
     enabled: Boolean(openai),
     execute: async ({ messages, options }) => {
