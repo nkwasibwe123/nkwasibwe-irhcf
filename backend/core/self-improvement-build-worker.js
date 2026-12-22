@@ -64,6 +64,8 @@ class SelfImprovementBuildWorker {
     sandboxHealthCheck,
     pollIntervalMs = 60000,
     maxProposalsPerDay = 1,
+    staleLifecycleMs = 2 * 60 * 60 * 1000,
+    now = () => Date.now(),
     logger = console
   } = {}) {
     if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
@@ -81,6 +83,8 @@ class SelfImprovementBuildWorker {
     this.maxProposalsPerDay = Number.isFinite(Number(maxProposalsPerDay))
       ? Math.max(0, Math.min(100, Math.trunc(Number(maxProposalsPerDay))))
       : 1;
+    this.staleLifecycleMs = Math.max(5 * 60 * 1000, Math.min(24 * 60 * 60 * 1000, Number(staleLifecycleMs) || 2 * 60 * 60 * 1000));
+    this.now = now;
     this.logger = logger;
     this.running = false;
     this.active = false;
@@ -146,7 +150,28 @@ class SelfImprovementBuildWorker {
         reconciled += 1;
         continue;
       }
-      if (record.status === "running") continue;
+      if (record.status === "running") {
+        const checkpointTime = Date.parse(record.updatedAt || record.createdAt || proposal.build_requested_at || "");
+        const stale = Number.isFinite(checkpointTime) && this.now() - checkpointTime > this.staleLifecycleMs;
+        if (!stale) continue;
+
+        const reason = "Lifecycle checkpoint exceeded the recovery window; automatic continuation is unavailable and human review is required.";
+        const failedRecord = {
+          ...record,
+          status: "failed",
+          stage: record.stage || "recovery",
+          updatedAt: new Date(this.now()).toISOString(),
+          error: reason,
+          blockers: [
+            ...(Array.isArray(record.blockers) ? record.blockers : []),
+            { stage: record.stage || "recovery", reason, at: new Date(this.now()).toISOString() }
+          ]
+        };
+        await this.lifecycleRuntime.store.update(record.id, failedRecord);
+        await this.persistOutcome(proposal.id, failedRecord);
+        reconciled += 1;
+        continue;
+      }
       await this.persistOutcome(proposal.id, record);
       reconciled += 1;
     }
