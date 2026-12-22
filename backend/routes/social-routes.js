@@ -674,17 +674,17 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
       return res.json({success:true,notification:q.rows[0]});
     }catch(error){return next(error);}
   });
+router.delete("/notifications/read",async(req,res,next)=>{
+    try{
+      const q=await pool.query("UPDATE social_notifications SET deleted_at=NOW() WHERE recipient_id=$1 AND is_read=TRUE AND deleted_at IS NULL RETURNING id",[userId(req)]);
+      return res.json({success:true,deleted_count:q.rowCount??q.rows.length});
+    }catch(error){return next(error);}
+  });
   router.delete("/notifications/:notificationId",async(req,res,next)=>{
     if(!validId(req.params.notificationId))return fail(res,400,"Invalid notification ID.");
     try{
       const q=await pool.query("UPDATE social_notifications SET deleted_at=NOW() WHERE recipient_id=$1 AND id=$2 AND deleted_at IS NULL RETURNING id",[userId(req),req.params.notificationId]);
       if(!q.rows.length)return fail(res,404,"Notification not found.");
-      return res.json({success:true,deleted_count:q.rowCount??q.rows.length});
-    }catch(error){return next(error);}
-  });
-  router.delete("/notifications/read",async(req,res,next)=>{
-    try{
-      const q=await pool.query("UPDATE social_notifications SET deleted_at=NOW() WHERE recipient_id=$1 AND is_read=TRUE AND deleted_at IS NULL RETURNING id",[userId(req)]);
       return res.json({success:true,deleted_count:q.rowCount??q.rows.length});
     }catch(error){return next(error);}
   });
