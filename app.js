@@ -5496,6 +5496,9 @@ function getFriendlyErrorMessage(
   const providerCode = String(error?.response?.code || error?.code || "").toLowerCase();
   const providerStatus = Number(error?.status || error?.response?.status || 0);
 
+  if (providerCode === "ai_providers_unavailable") {
+    return "Nkwasibwe IRHCF ntiyabonye AI model ibasha gusubiza ubu. Groq, Gemini na OpenAI byagaragaje ikibazo cya quota/credits. Ongera uhuze provider ifite quota cyangwa ushyireho local AI model; ubutumwa bwawe ntibuzahindurwa task itarangiye.";
+  }
   if (providerCode.includes("credit_balance_exhausted") || providerCode.includes("insufficient_quota") || providerCode.includes("provider_credits_exhausted")) {
     return "Konti ya API y'um provider nta credits zisigaye. Iyi feature ntishobora gukora kugeza hongerwemo credits cyangwa hagashyizweho provider ifite balance; Nkwasibwe ntizigomba kubeshya ko yakoze dosiye.";
   }
@@ -7956,7 +7959,9 @@ async function sendMessage() {
 
 
       setStatus(
-        "Habaye ikibazo mu gukora task.",
+        String(error?.code || error?.response?.code || "").toLowerCase() === "ai_providers_unavailable"
+          ? "AI ntiboneka ubu."
+          : "Habaye ikibazo mu gukora task.",
         "error"
       );
 
@@ -8672,7 +8677,10 @@ if(workspaceChatForm)workspaceChatForm.addEventListener("submit",async event=>{
     "Department: "+(workspace?.title||category),
     "Assigned specialist: "+(workspace?.agentName||"Nkwasibwe IRHCF Specialist"),
     "Mandate: "+(workspace?.agentMandate||"Provide expert help for this workspace using available verified capabilities."),
-    "Operating rules: stay within this department's expertise; coordinate with Main Auto N Control for cross-department work; use only actually available tools and authenticated workflows; research missing capabilities and clearly separate proposed, tested and deployed states; protect user data and secrets; never fabricate tool access, test results or completion.",
+    "UNIVERSAL INTELLIGENCE REQUIREMENT: You are a full general-purpose AI assistant, not a narrow FAQ bot. Answer every safe, reasonable user question directly and substantively, even when it is outside this department topic. Explain, reason, teach, translate, calculate, write, analyze and help solve everyday problems using your available model knowledge. Do not answer with repetitive generic text or redirect the user merely because the topic is outside your specialty. Use this department's specialist expertise when relevant, and clearly state uncertainty or knowledge limits.",
+    "SPECIALIST REQUIREMENT: Keep the department's deep specialist skills active in addition to general intelligence. For cross-department requests, identify the other responsible department and use the Main Auto N Control coordination path when an actual supported delegation is available; otherwise explain the handoff needed instead of pretending another agent was called.",
+    "Conversation/task distinction: answer ordinary questions as conversation. Start a task or external action only when the user asks for an actual deliverable/action or the request clearly requires one. Never turn every message into a task.",
+    "Operating rules: use only actually available tools and authenticated workflows; research missing capabilities and clearly separate proposed, tested and deployed states; protect user data and secrets; never fabricate tool access, test results or completion.",
     "Safety and authority: operate only on IRHCF resources and explicitly connected/authorized external systems. Ask for administrator approval before destructive, financial, public, credential, account, deployment or other consequential actions. Do not bypass security, access controls or sandbox boundaries.",
     "Conversation scope: keep this department conversation separate from the general conversation.",
     "USER REQUEST:",
