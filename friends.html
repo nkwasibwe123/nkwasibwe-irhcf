@@ -3126,7 +3126,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
         mark.addEventListener("click",()=>notificationAction("/api/social/notifications/read",{method:"PATCH",body:JSON.stringify({notificationId:item.id,isRead:!item.is_read})},mark));
         actions.append(mark);
         const destination=notificationDestination(item);
-        if(destination){const open=node("button","notification-open","Open related activity");open.type="button";open.addEventListener("click",()=>showDashboard(destination));actions.append(open);}
+        if(destination){const open=node("button","notification-open","Open related activity");open.type="button";open.addEventListener("click",()=>{window.location.hash="dashboard-"+destination;});actions.append(open);}
         const archive=node("button","feed-action",item.archived_at?"Restore":"Archive");archive.type="button";
         archive.addEventListener("click",()=>notificationAction("/api/social/notifications/"+encodeURIComponent(item.id)+"/archive",{method:"PATCH",body:JSON.stringify({archived:!item.archived_at})},archive));
         const remove=node("button","feed-action","Delete");remove.type="button";
