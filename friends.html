@@ -155,6 +155,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 }
 @media(prefers-reduced-motion:reduce){.friends-dashboard-nav button,.friends-menu-grid button{transition:none}.friends-dashboard-nav button:hover,.friends-menu-grid button:hover{transform:none}}
 
+
+.watch-section-nav{display:flex;gap:8px;overflow-x:auto;padding:8px 0 14px;position:sticky;top:0;z-index:4;background:var(--surface,#fff)}.watch-section-nav button{border:1px solid var(--border,#ddd);border-radius:999px;padding:10px 14px;white-space:nowrap;background:var(--card,#f6f7f8);color:inherit;font:inherit;cursor:pointer}.watch-section-nav button[aria-current="page"]{background:var(--accent,#2457d6);color:white;border-color:transparent}[data-watch-page][hidden]{display:none!important}
 </style>
 </head>
 <body class="dashboard-focused">
@@ -203,6 +205,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   const initial = window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice(11) : "overview";
   activate(initial,false);
 })();
+
+(function(){const root=document.getElementById("watchSectionNav");if(!root)return;const pages=new Map(Array.from(document.querySelectorAll("[data-watch-page]")).map(el=>[el.dataset.watchPage,el]));function show(name,push){const selected=pages.has(name)?name:"feed";pages.forEach((page,key)=>{page.hidden=key!==selected;page.setAttribute("aria-hidden",key===selected?"false":"true");});root.querySelectorAll("[data-watch-target]").forEach(button=>{if(button.dataset.watchTarget===selected)button.setAttribute("aria-current","page");else button.removeAttribute("aria-current");});if(push){const url=new URL(location.href);url.hash="watch/"+selected;history.pushState({watch:selected},"",url);}if(selected==="history")document.getElementById("refreshVideoHistory")?.click();window.scrollTo({top:0,behavior:"auto"});}root.addEventListener("click",event=>{const button=event.target.closest("[data-watch-target]");if(button)show(button.dataset.watchTarget,true);});window.addEventListener("popstate",()=>{const match=location.hash.match(/^#watch\\/(feed|upload|history|playlists)$/);show(match?match[1]:"feed",false);});const initial=location.hash.match(/^#watch\\/(feed|upload|history|playlists)$/);show(initial?initial[1]:"feed",false);})();
 </script>
 <section class="friends-menu-panel" data-dashboard="menu" aria-labelledby="friendsMenuTitle">
   
@@ -450,18 +454,27 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 <section class="feed-panel" data-dashboard="discover" aria-labelledby="watchWorkspaceTitle">
 <h2 id="watchWorkspaceTitle">Watch</h2>
 <section class="short-video-panel" aria-labelledby="shortVideosTitle">
-  <div class="stories-heading"><div><h3 id="shortVideosTitle">Short Videos</h3><p class="feed-subtitle">A vertical video feed from people you can see. Upload a clip or explore community videos.</p></div><span class="pill ready">Creator feed</span></div>
+  <nav class="watch-section-nav" id="watchSectionNav" aria-label="Watch sections"><button type="button" data-watch-target="feed" aria-current="page">Videos</button><button type="button" data-watch-target="upload">Upload</button><button type="button" data-watch-target="history">Continue watching</button><button type="button" data-watch-target="playlists">Playlists</button></nav>
+<section id="watchPageFeed" data-watch-page="feed">
+<div class="stories-heading"><div><h3 id="shortVideosTitle">Short Videos</h3><p class="feed-subtitle">A vertical video feed from people you can see. Upload a clip or explore community videos.</p></div><span class="pill ready">Creator feed</span></div>
+</section>
+<section id="watchPageUpload" data-watch-page="upload" hidden>
+<h3>Publish a video</h3>
   <form id="shortVideoForm" class="composer">
     <input id="shortVideoFile" type="file" accept="video/mp4,video/webm" aria-label="Choose a short video" required>
     <textarea id="shortVideoCaption" maxlength="1000" rows="2" placeholder="Write a caption…" aria-label="Video caption"></textarea>
     <div class="composer-row"><label>Audience <select id="shortVideoVisibility"><option value="public">Public</option><option value="friends">Friends</option><option value="private">Only me</option></select></label><button id="shortVideoSubmit" type="submit">Publish video</button></div>
     <div id="shortVideoStatus" class="feed-status" role="status" aria-live="polite">MP4/WebM · maximum 4 MiB per clip.</div>
   </form>
+</section>
+<section id="watchPageHistory" data-watch-page="history" hidden>
   <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
   <div class="channels-panel" aria-labelledby="watchHistoryTitle">
     <div class="section-title"><h3 id="watchHistoryTitle">Continue watching</h3><button id="refreshVideoHistory" class="feed-action" type="button">Refresh history</button></div>
     <div id="shortVideoWatchHistory" class="feed-list"><p class="feed-empty">Your watched videos will appear here.</p></div>
   </div>
+</section>
+<section id="watchPagePlaylists" data-watch-page="playlists" hidden>
   <div class="channels-panel" aria-labelledby="videoPlaylistsTitle">
     <h3 id="videoPlaylistsTitle">My video playlists</h3>
     <form id="videoPlaylistForm" class="composer">
@@ -474,7 +487,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     <div id="videoPlaylistsList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading playlists…</p></div>
     <div id="videoPlaylistDetail" class="short-video-feed" aria-live="polite"></div>
   </div>
-</section>
+</section></section>
 </section>
 
 <div class="section-title" data-dashboard="downloads"><h2>Telegram & downloads</h2><span>Messaging, browser and files</span></div>
