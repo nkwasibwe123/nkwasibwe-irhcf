@@ -554,9 +554,16 @@ function ensureSocialSchema(pool) {
       category TEXT NOT NULL CHECK(length(category) BETWEEN 1 AND 80),
       title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 160), file_name TEXT NOT NULL,
       mime_type TEXT NOT NULL, byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 1 AND 4194304),
-      content BYTEA NOT NULL, issuer TEXT NOT NULL DEFAULT '', issued_on DATE, expires_on DATE,
+      content BYTEA, cloudinary_public_id TEXT, cloudinary_resource_type TEXT,
+      cloudinary_format TEXT, cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated',
+      issuer TEXT NOT NULL DEFAULT '', issued_on DATE, expires_on DATE,
       notes TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE social_profile_documents ALTER COLUMN content DROP NOT NULL;
+    ALTER TABLE social_profile_documents ADD COLUMN IF NOT EXISTS cloudinary_public_id TEXT;
+    ALTER TABLE social_profile_documents ADD COLUMN IF NOT EXISTS cloudinary_resource_type TEXT;
+    ALTER TABLE social_profile_documents ADD COLUMN IF NOT EXISTS cloudinary_format TEXT;
+    ALTER TABLE social_profile_documents ADD COLUMN IF NOT EXISTS cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated';
     CREATE INDEX IF NOT EXISTS idx_social_profile_documents_owner_created ON social_profile_documents(owner_id,created_at DESC);
     ALTER TABLE social_profiles ADD COLUMN IF NOT EXISTS interests JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE social_profiles ADD COLUMN IF NOT EXISTS dislikes JSONB NOT NULL DEFAULT '[]'::jsonb;
@@ -922,10 +929,47 @@ router.delete("/notifications/read",async(req,res,next)=>{
     if(bytes.toString("base64")!==encoded)return fail(res,400,"Base64 encoding is not canonical.");
     const valid=mimeType==="application/pdf"?bytes.subarray(0,5).toString("ascii")==="%PDF-":mimeType==="image/jpeg"?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:mimeType==="image/png"?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.subarray(0,4).toString("ascii")==="RIFF"&&bytes.subarray(8,12).toString("ascii")==="WEBP";
     if(!valid)return fail(res,415,"File content does not match the declared type.");
-    try{const q=await pool.query("INSERT INTO social_profile_documents(owner_id,category,title,file_name,mime_type,byte_size,content,issuer,issued_on,expires_on,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,category,title,file_name,mime_type,byte_size,issuer,issued_on,expires_on,notes,created_at",[userId(req),category,title,fileName,mimeType,bytes.length,bytes,issuer,dateValue(req.body?.issuedOn),dateValue(req.body?.expiresOn),notes]);return res.status(201).json({success:true,document:q.rows[0]});}catch(e){return next(e);}
+    let stored=null;
+    try{
+      if(getCloudinaryConfigStatus().configured){
+        const resourceType=mimeType.startsWith("image/")?"image":"raw";
+        stored=await uploadBuffer(bytes,{resourceType,deliveryType:"authenticated",folder:"nkwasibwe-irhcf/profile-documents"});
+      }
+      const q=stored
+        ? await pool.query("INSERT INTO social_profile_documents(owner_id,category,title,file_name,mime_type,byte_size,content,cloudinary_public_id,cloudinary_resource_type,cloudinary_format,cloudinary_delivery_type,issuer,issued_on,expires_on,notes) VALUES($1,$2,$3,$4,$5,$6,NULL,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,category,title,file_name,mime_type,byte_size,issuer,issued_on,expires_on,notes,created_at",[userId(req),category,title,fileName,mimeType,bytes.length,stored.publicId,stored.resourceType,stored.format,stored.deliveryType,issuer,dateValue(req.body?.issuedOn),dateValue(req.body?.expiresOn),notes])
+        : await pool.query("INSERT INTO social_profile_documents(owner_id,category,title,file_name,mime_type,byte_size,content,issuer,issued_on,expires_on,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,category,title,file_name,mime_type,byte_size,issuer,issued_on,expires_on,notes,created_at",[userId(req),category,title,fileName,mimeType,bytes.length,bytes,issuer,dateValue(req.body?.issuedOn),dateValue(req.body?.expiresOn),notes]);
+      return res.status(201).json({success:true,document:q.rows[0]});
+    }catch(e){
+      if(stored?.publicId){try{await deleteAsset(stored.publicId,stored.resourceType,stored.deliveryType);}catch(cleanupError){e.cleanupErrorCode=cleanupError.code||"CLOUDINARY_CLEANUP_FAILED";}}
+      return next(e);
+    }
   });
-  router.get("/profile/documents/:documentId/content",async(req,res,next)=>{if(!validId(req.params.documentId))return fail(res,400,"Invalid document ID.");try{const q=await pool.query("SELECT file_name,mime_type,content FROM social_profile_documents WHERE id=$1 AND owner_id=$2",[req.params.documentId,userId(req)]);if(!q.rows.length)return fail(res,404,"Document not found.");const d=q.rows[0],name=String(d.file_name||"document").replace(/[^a-zA-Z0-9._ -]/g,"_").slice(0,120);return res.status(200).set("Content-Type",d.mime_type).set("Content-Disposition","attachment; filename=\""+name+"\"").set("X-Content-Type-Options","nosniff").set("Cache-Control","private, no-store").send(d.content);}catch(e){return next(e);}});
-  router.delete("/profile/documents/:documentId",async(req,res,next)=>{if(!validId(req.params.documentId))return fail(res,400,"Invalid document ID.");try{const q=await pool.query("DELETE FROM social_profile_documents WHERE id=$1 AND owner_id=$2 RETURNING id",[req.params.documentId,userId(req)]);if(!q.rows.length)return fail(res,404,"Document not found.");return res.json({success:true,deletedDocumentId:Number(q.rows[0].id)});}catch(e){return next(e);}});
+  router.get("/profile/documents/:documentId/content",async(req,res,next)=>{
+    if(!validId(req.params.documentId))return fail(res,400,"Invalid document ID.");
+    try{
+      const q=await pool.query("SELECT file_name,mime_type,content,cloudinary_public_id,cloudinary_resource_type,cloudinary_format,cloudinary_delivery_type FROM social_profile_documents WHERE id=$1 AND owner_id=$2",[req.params.documentId,userId(req)]);
+      if(!q.rows.length)return fail(res,404,"Document not found.");
+      const d=q.rows[0],name=String(d.file_name||"document").replace(/[^a-zA-Z0-9._ -]/g,"_").slice(0,120);
+      if(d.cloudinary_public_id){
+        const format=String(d.cloudinary_format||"").toLowerCase();
+        if(!/^[a-z0-9]{1,12}$/.test(format))return fail(res,502,"Stored document format is unavailable.");
+        const signedUrl=getSignedDeliveryUrl(d.cloudinary_public_id,format,{resourceType:d.cloudinary_resource_type||"raw",deliveryType:d.cloudinary_delivery_type||"authenticated",attachment:true});
+        res.set("Cache-Control","private, no-store");
+        return res.redirect(302,signedUrl);
+      }
+      return res.status(200).set("Content-Type",d.mime_type).set("Content-Disposition","attachment; filename=\\""+name+"\\"").set("X-Content-Type-Options","nosniff").set("Cache-Control","private, no-store").send(d.content);
+    }catch(e){return next(e);}
+  });
+  router.delete("/profile/documents/:documentId",async(req,res,next)=>{
+    if(!validId(req.params.documentId))return fail(res,400,"Invalid document ID.");
+    try{
+      const q=await pool.query("DELETE FROM social_profile_documents WHERE id=$1 AND owner_id=$2 RETURNING id,cloudinary_public_id,cloudinary_resource_type,cloudinary_delivery_type",[req.params.documentId,userId(req)]);
+      if(!q.rows.length)return fail(res,404,"Document not found.");
+      const d=q.rows[0];
+      if(d.cloudinary_public_id){try{await deleteAsset(d.cloudinary_public_id,d.cloudinary_resource_type||"raw",d.cloudinary_delivery_type||"authenticated");}catch(cleanupError){return res.json({success:true,deletedDocumentId:Number(d.id),storageCleanupPending:true});}}
+      return res.json({success:true,deletedDocumentId:Number(d.id)});
+    }catch(e){return next(e);}
+  });
 
   router.get("/feed", async (req, res, next) => {
     try {
