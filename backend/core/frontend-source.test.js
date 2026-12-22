@@ -1406,3 +1406,14 @@ test("Friends Watch primary controls respond to the selected interface language"
   assert.match(source, /document\.getElementById\("watchVideoSearch"\)/);
   assert.match(source, /document\.getElementById\("watchLiveStartBroadcast"\)/);
 });
+
+
+test("Friends Menu opens the full General Settings dashboard", () => {
+  const root = path.join(__dirname, "..", "..");
+  const friends = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  assert.match(friends, /data-menu-open-settings/);
+  assert.match(friends, /window\.location\.href\s*=\s*["']index\.html#open-settings["']/);
+  assert.match(app, /window\.location\.hash\s*===\s*["']#open-settings["']/);
+  assert.match(app, /showDashboardWorkspace\(["']settings["']\)/);
+});
