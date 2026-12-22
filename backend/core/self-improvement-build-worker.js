@@ -64,8 +64,6 @@ class SelfImprovementBuildWorker {
     sandboxHealthCheck,
     pollIntervalMs = 60000,
     maxProposalsPerDay = 1,
-    staleLifecycleMs = 2 * 60 * 60 * 1000,
-    now = () => Date.now(),
     logger = console
   } = {}) {
     if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
@@ -83,8 +81,6 @@ class SelfImprovementBuildWorker {
     this.maxProposalsPerDay = Number.isFinite(Number(maxProposalsPerDay))
       ? Math.max(0, Math.min(100, Math.trunc(Number(maxProposalsPerDay))))
       : 1;
-    this.staleLifecycleMs = Math.max(5 * 60 * 1000, Math.min(24 * 60 * 60 * 1000, Number(staleLifecycleMs) || 2 * 60 * 60 * 1000));
-    this.now = now;
     this.logger = logger;
     this.running = false;
     this.active = false;
