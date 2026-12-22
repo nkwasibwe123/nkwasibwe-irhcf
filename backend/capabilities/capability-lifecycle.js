@@ -107,13 +107,25 @@ async function runCapabilityLifecycle({
   };
   const stage = async (name, handler, input) => {
     const prior = record.stages[resumeIndex];
-    if (resuming && prior?.name === name && prior.status !== "completed") {
-      throw Object.assign(new Error("Interrupted stage outcome is unknown; refusing to repeat a potentially billable or side-effecting operation. Human review is required."), { code: "LIFECYCLE_STAGE_OUTCOME_UNKNOWN" });
+    if (resuming && prior && prior.name !== name) {
+      throw Object.assign(new Error("Lifecycle checkpoint stage order does not match the expected pipeline; refusing to skip or replay a stage."), {
+        code: "LIFECYCLE_CHECKPOINT_ORDER_MISMATCH"
+      });
     }
-    if (prior?.name === name && prior.status === "completed" && Object.prototype.hasOwnProperty.call(prior, "result")) {
+    if (resuming && prior?.name === name && prior.status === "completed") {
+      if (!Object.prototype.hasOwnProperty.call(prior, "result")) {
+        throw Object.assign(new Error("Completed lifecycle stage has no persisted result; refusing to repeat a potentially billable or side-effecting operation. Human review is required."), {
+          code: "LIFECYCLE_CHECKPOINT_RESULT_MISSING"
+        });
+      }
       resumeIndex += 1;
       record.stage = name;
       return prior.result;
+    }
+    if (resuming && prior?.name === name) {
+      throw Object.assign(new Error("Interrupted stage outcome is unknown; refusing to repeat a potentially billable or side-effecting operation. Human review is required."), {
+        code: "LIFECYCLE_STAGE_OUTCOME_UNKNOWN"
+      });
     }
     const startedAt = clock();
     let entry;
