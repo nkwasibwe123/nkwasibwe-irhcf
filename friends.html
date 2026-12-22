@@ -3312,7 +3312,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     pages.forEach(p=>home.after(p));
     move(home.querySelector(".stories-panel"),storyPage);
     move(home.querySelector(".channels-panel"),channelPage);
-    const composer=document.getElementById("socialComposer");
+    const composer=document.querySelector("#socialComposer");
     const discovery=document.querySelector(".feed-discovery");
     const feedList=document.getElementById("socialFeedList");
     if(composer)move(composer,publishPage);
