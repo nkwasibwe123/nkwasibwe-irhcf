@@ -155,6 +155,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 }
 @media(prefers-reduced-motion:reduce){.friends-dashboard-nav button,.friends-menu-grid button{transition:none}.friends-dashboard-nav button:hover,.friends-menu-grid button:hover{transform:none}}
 
+
+.watch-section-nav{display:flex;gap:8px;overflow-x:auto;padding:8px 0 14px;position:sticky;top:0;z-index:4;background:var(--surface,#fff)}.watch-section-nav button{border:1px solid var(--border,#ddd);border-radius:999px;padding:10px 14px;white-space:nowrap;background:var(--card,#f6f7f8);color:inherit;font:inherit;cursor:pointer}.watch-section-nav button[aria-current="page"]{background:var(--accent,#2457d6);color:white;border-color:transparent}[data-watch-page][hidden]{display:none!important}
 </style>
 </head>
 <body class="dashboard-focused">
@@ -199,10 +201,12 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     if(!button || !button.closest("#friendsDashboardNav, .friends-menu-panel")) return;
     activate(button.dataset.dashboardTarget,true);
   });
-  window.addEventListener("hashchange",()=>activate(window.location.hash.replace("#dashboard-",""),false));
-  const initial = window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice(11) : "overview";
+  window.addEventListener("hashchange",()=>{const hash=window.location.hash;if(hash.startsWith("#watch/"))activate("discover",false);else activate(hash.replace("#dashboard-",""),false);});
+  const initial = window.location.hash.startsWith("#watch/") ? "discover" : (window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice(11) : "overview");
   activate(initial,false);
 })();
+
+(function(){function init(){const root=document.getElementById("watchSectionNav");if(!root||root.dataset.bound==="true")return;root.dataset.bound="true";if(location.hash.startsWith("#watch/"))document.querySelector('#friendsDashboardNav [data-dashboard-target="discover"]')?.click();const pages=new Map(Array.from(document.querySelectorAll("[data-watch-page]")).map(el=>[el.dataset.watchPage,el]));function current(){const name=location.hash.startsWith("#watch/")?location.hash.slice(7):"feed";return pages.has(name)?name:"feed";}function show(name,push){const selected=pages.has(name)?name:"feed";pages.forEach((page,key)=>{page.hidden=key!==selected;page.setAttribute("aria-hidden",key===selected?"false":"true");});root.querySelectorAll("[data-watch-target]").forEach(button=>{if(button.dataset.watchTarget===selected)button.setAttribute("aria-current","page");else button.removeAttribute("aria-current");});if(push){const url=new URL(location.href);url.hash="watch/"+selected;history.pushState({watch:selected},"",url);}if(selected==="history")document.getElementById("refreshVideoHistory")?.click();window.scrollTo({top:0,behavior:"auto"});}root.addEventListener("click",event=>{const button=event.target.closest("[data-watch-target]");if(button)show(button.dataset.watchTarget,true);});window.addEventListener("popstate",()=>show(current(),false));window.addEventListener("hashchange",()=>show(current(),false));show(current(),false);}if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();})();
 </script>
 <section class="friends-menu-panel" data-dashboard="menu" aria-labelledby="friendsMenuTitle">
   
@@ -232,32 +236,6 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 </section>
 <section class="feed-panel" data-dashboard="feed" aria-labelledby="feedTitle">
 <h2 id="feedTitle">Community feed</h2>
-<section class="short-video-panel" aria-labelledby="shortVideosTitle">
-  <div class="stories-heading"><div><h3 id="shortVideosTitle">Short Videos</h3><p class="feed-subtitle">A vertical video feed from people you can see. Upload a clip or explore community videos.</p></div><span class="pill ready">Creator feed</span></div>
-  <form id="shortVideoForm" class="composer">
-    <input id="shortVideoFile" type="file" accept="video/mp4,video/webm" aria-label="Choose a short video" required>
-    <textarea id="shortVideoCaption" maxlength="1000" rows="2" placeholder="Write a caption…" aria-label="Video caption"></textarea>
-    <div class="composer-row"><label>Audience <select id="shortVideoVisibility"><option value="public">Public</option><option value="friends">Friends</option><option value="private">Only me</option></select></label><button id="shortVideoSubmit" type="submit">Publish video</button></div>
-    <div id="shortVideoStatus" class="feed-status" role="status" aria-live="polite">MP4/WebM · maximum 4 MiB per clip.</div>
-  </form>
-  <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
-  <div class="channels-panel" aria-labelledby="watchHistoryTitle">
-    <div class="section-title"><h3 id="watchHistoryTitle">Continue watching</h3><button id="refreshVideoHistory" class="feed-action" type="button">Refresh history</button></div>
-    <div id="shortVideoWatchHistory" class="feed-list"><p class="feed-empty">Your watched videos will appear here.</p></div>
-  </div>
-  <div class="channels-panel" aria-labelledby="videoPlaylistsTitle">
-    <h3 id="videoPlaylistsTitle">My video playlists</h3>
-    <form id="videoPlaylistForm" class="composer">
-      <input id="videoPlaylistName" maxlength="100" minlength="2" placeholder="Playlist name" aria-label="Playlist name" required>
-      <input id="videoPlaylistDescription" maxlength="500" placeholder="Description (optional)" aria-label="Playlist description">
-      <label>Visibility <select id="videoPlaylistVisibility"><option value="private">Private</option><option value="public">Public</option></select></label>
-      <button id="videoPlaylistSubmit" type="submit">Create playlist</button>
-    </form>
-    <p id="videoPlaylistStatus" class="feed-status" role="status" aria-live="polite">Playlists are private by default.</p>
-    <div id="videoPlaylistsList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading playlists…</p></div>
-    <div id="videoPlaylistDetail" class="short-video-feed" aria-live="polite"></div>
-  </div>
-</section>
 <div class="stories-panel" aria-labelledby="storiesTitle">
   <div class="stories-heading"><div><h3 id="storiesTitle">Stories · 24 hours</h3><p class="feed-subtitle">Share a short update with friends or everyone.</p></div><span class="pill ready">Auto-expire</span></div>
   <form id="socialStoryForm" class="composer">
@@ -473,6 +451,45 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
 <article class="card"><div class="icon">▶️</div><h3>Video & channels</h3><p>Creator channels, video processing, captions, playlists, subscriptions, watch history and search.</p><span class="pill">Media pipeline pending</span></article>
 <article class="card"><div class="icon">🎬</div><h3>Short videos</h3><p>Vertical playback, creator profiles, captions, likes, comments and user-controlled recommendations.</p><span class="pill">Upload + feed pending</span></article>
 </section>
+<section class="feed-panel" data-dashboard="discover" aria-labelledby="watchWorkspaceTitle">
+<h2 id="watchWorkspaceTitle">Watch</h2>
+<section class="short-video-panel" aria-labelledby="shortVideosTitle">
+  <nav class="watch-section-nav" id="watchSectionNav" aria-label="Watch sections"><button type="button" id="watchVideosTab" data-watch-target="feed" aria-current="page">Videos</button><button type="button" id="watchUploadTab" data-watch-target="upload">Upload</button><button type="button" id="watchHistoryTab" data-watch-target="history">Continue watching</button><button type="button" id="watchPlaylistsTab" data-watch-target="playlists">Playlists</button></nav>
+<section id="watchPageFeed" data-watch-page="feed">
+<div class="stories-heading"><div><h3 id="shortVideosTitle">Short Videos</h3><p class="feed-subtitle">A vertical video feed from people you can see. Upload a clip or explore community videos.</p></div><span class="pill ready">Creator feed</span></div>
+  <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
+</section>
+<section id="watchPageUpload" data-watch-page="upload" hidden>
+<h3>Publish a video</h3>
+  <form id="shortVideoForm" class="composer">
+    <input id="shortVideoFile" type="file" accept="video/mp4,video/webm" aria-label="Choose a short video" required>
+    <textarea id="shortVideoCaption" maxlength="1000" rows="2" placeholder="Write a caption…" aria-label="Video caption"></textarea>
+    <div class="composer-row"><label>Audience <select id="shortVideoVisibility"><option value="public">Public</option><option value="friends">Friends</option><option value="private">Only me</option></select></label><button id="shortVideoSubmit" type="submit">Publish video</button></div>
+    <div id="shortVideoStatus" class="feed-status" role="status" aria-live="polite">MP4/WebM · maximum 4 MiB per clip.</div>
+  </form>
+</section>
+<section id="watchPageHistory" data-watch-page="history" hidden>
+  <div class="channels-panel" aria-labelledby="watchHistoryTitle">
+    <div class="section-title"><h3 id="watchHistoryTitle">Continue watching</h3><button id="refreshVideoHistory" class="feed-action" type="button">Refresh history</button></div>
+    <div id="shortVideoWatchHistory" class="feed-list"><p class="feed-empty">Your watched videos will appear here.</p></div>
+  </div>
+</section>
+<section id="watchPagePlaylists" data-watch-page="playlists" hidden>
+  <div class="channels-panel" aria-labelledby="videoPlaylistsTitle">
+    <h3 id="videoPlaylistsTitle">My video playlists</h3>
+    <form id="videoPlaylistForm" class="composer">
+      <input id="videoPlaylistName" maxlength="100" minlength="2" placeholder="Playlist name" aria-label="Playlist name" required>
+      <input id="videoPlaylistDescription" maxlength="500" placeholder="Description (optional)" aria-label="Playlist description">
+      <label>Visibility <select id="videoPlaylistVisibility"><option value="private">Private</option><option value="public">Public</option></select></label>
+      <button id="videoPlaylistSubmit" type="submit">Create playlist</button>
+    </form>
+    <p id="videoPlaylistStatus" class="feed-status" role="status" aria-live="polite">Playlists are private by default.</p>
+    <div id="videoPlaylistsList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading playlists…</p></div>
+    <div id="videoPlaylistDetail" class="short-video-feed" aria-live="polite"></div>
+  </div>
+</section></section>
+</section>
+
 <div class="section-title" data-dashboard="downloads"><h2>Telegram & downloads</h2><span>Messaging, browser and files</span></div>
 <section class="grid" data-dashboard="downloads">
 <article class="card"><div class="icon">✈️</div><h3>Telegram-style chats & channels</h3><p>Cloud-backed chats, groups, channels, replies, forwards, pinned messages, polls, bots and file sharing. Telegram account linking must use official APIs and user consent.</p><span class="pill">Messaging integration pending</span></article>
@@ -837,7 +854,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       const data=await request("/api/social/video-playlists");
       cachedVideoPlaylists=Array.isArray(data.playlists)?data.playlists:[];
       videoPlaylistsList.replaceChildren();
-      if(!cachedVideoPlaylists.length){videoPlaylistsList.append(node("p","feed-empty","No playlists yet. Create one above."));return;}
+      if(!cachedVideoPlaylists.length){videoPlaylistsList.append(node("p","feed-empty","No playlists yet. Create one above."));await loadShortVideos();return;}
       cachedVideoPlaylists.forEach(playlist=>{
         const card=node("article","short-video-card");
         card.append(node("strong","",playlist.name),node("p","feed-subtitle",(playlist.visibility==="public"?"Public":"Private")+" · "+Number(playlist.video_count||0)+" videos"));
@@ -845,6 +862,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         const open=node("button","feed-action","Open playlist");open.type="button";open.addEventListener("click",()=>openVideoPlaylist(playlist.id));
         card.append(open);videoPlaylistsList.append(card);
       });
+      await loadShortVideos();
     }catch(error){videoPlaylistsList.replaceChildren(node("p","feed-empty",error.message));}
   }
   async function openVideoPlaylist(id){
@@ -871,7 +889,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     const submit=document.getElementById("videoPlaylistSubmit");submit.disabled=true;
     try{
       const result=await request("/api/social/video-playlists",{method:"POST",body:JSON.stringify({name:document.getElementById("videoPlaylistName").value.trim(),description:document.getElementById("videoPlaylistDescription").value.trim(),visibility:document.getElementById("videoPlaylistVisibility").value})});
-      videoPlaylistForm.reset();videoPlaylistStatus.textContent="Playlist created.";await loadVideoPlaylists();
+      videoPlaylistForm.reset();videoPlaylistStatus.textContent="Playlist created.";document.querySelector('[data-watch-target="playlists"]')?.click();await loadVideoPlaylists();
       if(result.playlist?.id)await openVideoPlaylist(result.playlist.id);
     }catch(error){videoPlaylistStatus.textContent=error.message;}
     finally{submit.disabled=false;}
@@ -887,7 +905,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
         card.append(node("strong","",item.author_name||"IRHCF creator"));
         if(item.body)card.append(node("p","post-body",item.body));
         const asset=(item.media||[]).find(media=>String(media.mimeType||"").startsWith("video/")&&String(media.url||"").startsWith("/api/social/media/"));
-        if(asset){const video=node("video","short-video-player");video.src=asset.url;video.controls=true;video.playsInline=true;video.preload="metadata";card.append(video);}
+        if(asset){const video=node("video","short-video-player");video.src=asset.url;video.controls=true;video.playsInline=true;video.preload="metadata";const resumeAt=Math.max(0,Number(item.watched_seconds)||0);if(resumeAt>0&&!item.completed)video.addEventListener("loadedmetadata",()=>{if(Number.isFinite(video.duration)&&video.duration>0)video.currentTime=Math.min(resumeAt,Math.max(0,video.duration-0.5));},{once:true});let historyProgressSent=0;video.addEventListener("timeupdate",()=>{const now=Math.floor(video.currentTime||0),duration=Math.floor(video.duration||0);if(now<1||now-historyProgressSent<10&&!video.ended)return;historyProgressSent=now;request("/api/social/short-videos/"+encodeURIComponent(item.post_id)+"/watch",{method:"POST",body:JSON.stringify({watchedSeconds:now,durationSeconds:Number.isFinite(duration)?duration:0})}).catch(()=>{});});card.append(video);}
         const percent=Number(item.duration_seconds)>0?Math.min(100,Math.round(Number(item.watched_seconds)/Number(item.duration_seconds)*100)):0;
         card.append(node("small","message-meta",(item.completed?"Completed":"Watched "+percent+"%")+" · "+new Date(item.last_watched_at).toLocaleString()));
         list.append(card);
@@ -933,8 +951,13 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
           const add=node("button","feed-action","Add to playlist");add.type="button";add.addEventListener("click",async()=>{add.disabled=true;try{await request("/api/social/video-playlists/"+encodeURIComponent(select.value)+"/items",{method:"POST",body:JSON.stringify({postId:post.id})});shortVideoStatus.textContent="Video added to playlist.";await loadVideoPlaylists();}catch(e){shortVideoStatus.textContent=e.message;}finally{add.disabled=false;}});
           actions.append(select,add);
         }
-        actions.append(like,node("span","feed-subtitle",Number(post.comment_count||0)+" comments"));
-        card.append(actions);shortVideosList.append(card);
+        const commentsButton=node("button","feed-action",Number(post.comment_count||0)+" comments");commentsButton.type="button";commentsButton.setAttribute("aria-expanded","false");
+        const commentsPanel=node("section","post-comments");commentsPanel.hidden=true;commentsPanel.setAttribute("aria-label","Comments");
+        const commentList=node("div","");(Array.isArray(post.comments)?post.comments:[]).forEach(comment=>{const line=node("p","feed-subtitle",(comment.author_name||"Member")+": "+(comment.body||""));commentList.append(line);});
+        const commentForm=node("form","composer");const commentInput=node("textarea","");commentInput.rows=2;commentInput.maxLength=2000;commentInput.required=true;commentInput.placeholder="Write a comment…";commentInput.setAttribute("aria-label","Write a comment");const commentSubmit=node("button","","Post comment");commentSubmit.type="submit";commentForm.append(commentInput,commentSubmit);
+        commentForm.addEventListener("submit",async event=>{event.preventDefault();const body=commentInput.value.trim();if(!body)return;commentSubmit.disabled=true;try{await request("/api/social/posts/"+encodeURIComponent(post.id)+"/comments",{method:"POST",body:JSON.stringify({body})});commentInput.value="";await loadShortVideos();}catch(error){shortVideoStatus.textContent=error.message;}finally{commentSubmit.disabled=false;}});
+        commentsPanel.append(commentList,commentForm);commentsButton.addEventListener("click",async()=>{commentsPanel.hidden=!commentsPanel.hidden;commentsButton.setAttribute("aria-expanded",String(!commentsPanel.hidden));if(!commentsPanel.hidden){commentInput.focus();commentList.replaceChildren(node("p","feed-subtitle","Loading comments…"));try{const result=await request("/api/social/posts/"+encodeURIComponent(post.id)+"/comments");commentList.replaceChildren();(result.comments||[]).forEach(comment=>commentList.append(node("p","feed-subtitle",(comment.author_name||"Member")+": "+(comment.body||""))));if(!(result.comments||[]).length)commentList.append(node("p","feed-subtitle","No comments yet."));}catch(error){commentList.replaceChildren(node("p","feed-subtitle",error.message));}}});
+        actions.append(like,commentsButton);card.append(actions,commentsPanel);shortVideosList.append(card);
       });
     }catch(error){shortVideosList.replaceChildren(node("p","feed-empty",error.message));}
   }
@@ -950,7 +973,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("Could not read the video."));reader.onload=()=>resolve(String(reader.result||"").split(",")[1]||"");reader.readAsDataURL(file);});
       const uploaded=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
       await request("/api/social/posts",{method:"POST",body:JSON.stringify({body:caption,media:[uploaded.media],visibility:document.getElementById("shortVideoVisibility").value})});
-      shortVideoForm.reset();shortVideoStatus.textContent="Video published.";await loadShortVideos();
+      shortVideoForm.reset();shortVideoStatus.textContent="Video published.";document.querySelector('[data-watch-target="feed"]')?.click();await loadShortVideos();
     }catch(error){shortVideoStatus.textContent=error.message;}
     finally{submit.disabled=false;}
   });
@@ -2316,6 +2339,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     }
     if (selected === "messages") { loadConversations(); if (activeConversation) loadMessages(); }
     if (selected === "notifications") loadNotifications();
+    if (selected === "discover") { loadShortVideos(); loadVideoPlaylists(); }
     if (selected === "friends") { loadFriendRequests(); loadSentFriendRequests(); loadFriends(); }
     if (selected === "feed") { load(); loadStories(); loadChannels(); loadShortVideos(); }
     if (selected === "profile") { loadProfile(); loadProfileDocuments(); }
@@ -2328,8 +2352,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       activateDashboard(button.dataset.dashboardTarget);
     }
   });
-  window.addEventListener("hashchange", () => activateDashboard(window.location.hash.replace("#dashboard-",""),false));
-  const requestedDashboard = window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice("#dashboard-".length) : "overview";
+  window.addEventListener("hashchange", () => { if(window.location.hash.startsWith("#watch/")) activateDashboard("discover",false); else activateDashboard(window.location.hash.startsWith("#dashboard-")?window.location.hash.slice("#dashboard-".length):"overview",false); });
+  const requestedDashboard = window.location.hash.startsWith("#watch/") ? "discover" : (window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice("#dashboard-".length) : "overview");
   activateDashboard(requestedDashboard,false);
   loadShortVideos();
   loadShortVideoHistory();

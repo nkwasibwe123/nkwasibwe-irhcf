@@ -948,6 +948,7 @@ test("every static Chat with Friends button is connected to a real action handle
     const label = match[2].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
     const id = (attrs.match(/\bid=["']([^"']+)["']/) || [])[1];
     const target = (attrs.match(/\bdata-dashboard-target=["']([^"']+)["']/) || [])[1];
+    const watchTarget = (attrs.match(/\bdata-watch-target=["']([^"']+)["']/) || [])[1];
     const type = (attrs.match(/\btype=["']([^"']+)["']/) || [])[1] || "button";
 
     if (target) {
@@ -955,6 +956,13 @@ test("every static Chat with Friends button is connected to a real action handle
         "Navigation must have a delegated click handler: " + label);
       assert.ok(html.includes('data-dashboard="' + target + '"'),
         "Navigation target must have a matching panel: " + label);
+      continue;
+    }
+    if (watchTarget) {
+      assert.ok(script.includes('root.addEventListener("click"'),
+        "Watch navigation must have a delegated click handler: " + label);
+      assert.ok(html.includes('data-watch-page="' + watchTarget + '"'),
+        "Watch navigation target must have a matching page: " + label);
       continue;
     }
 
@@ -1356,4 +1364,36 @@ test("Private chat attachments load through authenticated blob URLs",()=>{
     "Previous chat media blob URLs must be released when the latest history is rendered.");
   assert.doesNotMatch(renderer,/preview\.src=url|player\.src=url|link\.href=url/,
     "Protected media URLs must never be assigned directly to browser media elements.");
+});
+
+
+test("Watch navigation opens the dedicated video workspace instead of hiding it inside Community feed", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  const watchStart = html.indexOf('<section class="feed-panel" data-dashboard="discover" aria-labelledby="watchWorkspaceTitle">');
+  const watchEnd = html.indexOf('<div class="section-title" data-dashboard="downloads">', watchStart);
+  assert.ok(watchStart >= 0 && watchEnd > watchStart, "Watch must have a dedicated Discover/Watch workspace.");
+  const watch = html.slice(watchStart, watchEnd);
+  for (const id of ["shortVideoForm", "shortVideosList", "refreshVideoHistory", "shortVideoWatchHistory", "videoPlaylistForm", "videoPlaylistsList", "videoPlaylistDetail"]) {
+    assert.ok(watch.includes('id="' + id + '"'), "Watch workspace must contain " + id + ".");
+  }
+  const feedStart = html.indexOf('<section class="feed-panel" data-dashboard="feed"');
+  assert.ok(feedStart >= 0 && watchStart > feedStart);
+  assert.doesNotMatch(html.slice(feedStart, watchStart), /id="shortVideoForm"/, "Video creator controls must not be buried in Community feed.");
+});
+
+
+test("Watch tabs initialize after parsing and support deep links, history and playlist actions",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
+  for(const page of ["feed","upload","history","playlists"]){
+    assert.ok(html.includes('data-watch-target="'+page+'"'));
+    assert.ok(html.includes('data-watch-page="'+page+'"'));
+  }
+  assert.ok(html.includes('url.hash="watch/"+selected'));
+  assert.ok(html.includes('addEventListener("DOMContentLoaded",init'));
+  assert.ok(html.includes('addEventListener("popstate"'));
+  assert.ok(html.includes('location.hash.slice(7)'));
+  assert.ok(html.includes('resumeAt'));
+  assert.ok(html.includes('location.hash.startsWith("#watch/") ? "discover"'));
+  assert.ok(html.includes('await loadShortVideos();'));
 });

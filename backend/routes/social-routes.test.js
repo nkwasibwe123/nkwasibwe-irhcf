@@ -2083,3 +2083,47 @@ test("channel post listing sorts pinned posts first",async()=>{
     assert.match(statements[1].sql,/p\.is_pinned/);
   });
 });
+
+
+test("short video comments can be listed only when the parent post is visible",async()=>{let calls=[];const pool={query:async(sql,params)=>{calls.push({sql,params});if(sql.includes("SELECT p.id FROM social_posts"))return {rows:[{id:"17"}]};return {rows:[{id:"9",post_id:"17",author_id:8,body:"Nice clip",author_name:"Creator"}]};}};await withServer(appFor(pool),async base=>{const response=await fetch(base+"/api/social/posts/17/comments");assert.equal(response.status,200);const data=await response.json();assert.equal(data.comments.length,1);assert.equal(data.comments[0].body,"Nice clip");assert.match(calls[0].sql,/social_blocks/);assert.deepEqual(calls[0].params,["17",7]);});});
+
+
+test("short video comments can be created only for a visible post",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(sql.includes("SELECT p.id FROM social_posts"))return {rows:[{id:"17"}]};
+    if(sql.includes("INSERT INTO social_post_comments"))return {rows:[{id:"31",post_id:"17",author_id:7,body:"Great video"}]};
+    if(sql.includes("SELECT author_id FROM social_posts"))return {rows:[{author_id:8}]};
+    return {rows:[]};
+  }};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/posts/17/comments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:" Great video "})});
+    assert.equal(response.status,201);
+    const data=await response.json();
+    assert.equal(data.comment.body,"Great video");
+    assert.match(calls[0].sql,/social_blocks/);
+    assert.match(calls[1].sql,/INSERT INTO social_post_comments/);
+    assert.deepEqual(calls[1].params,["17",7,"Great video"]);
+  });
+});
+
+test("short video comments reject empty or overlong text without database writes",async()=>{
+  let calls=0;
+  const pool={query:async()=>{calls++;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    let response=await fetch(base+"/api/social/posts/17/comments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"   "})});
+    assert.equal(response.status,400);
+    response=await fetch(base+"/api/social/posts/17/comments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"x".repeat(2001)})});
+    assert.equal(response.status,400);
+    assert.equal(calls,0);
+  });
+});
+
+test("short video comments cannot be created when parent post is hidden or blocked",async()=>{
+  const pool={query:async()=>({rows:[]})};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/posts/17/comments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"Nice"})});
+    assert.equal(response.status,404);
+  });
+});
