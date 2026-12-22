@@ -46,6 +46,8 @@ fi
 
 [ -x "$LLAMA_DIR/build/bin/llama-server" ] || fail "llama-server ntiyabonetse nyuma ya build."
 [ -s "$MODEL_FILE" ] || fail "Model ntiyabitswe neza."
+cp "$PWD/scripts/start-irhcf-local-ai.sh" "$APP_DIR/start-irhcf-local-ai.sh"
+chmod 700 "$APP_DIR/start-irhcf-local-ai.sh"
 printf '\n[IRHCF] Setup yarangiye. Nta server yatangijwe mu buryo bwikora.\n'
 printf 'Tangira server ukoresheje:\n'
 printf '  bash "%s"\n' "$APP_DIR/start-irhcf-local-ai.sh"
