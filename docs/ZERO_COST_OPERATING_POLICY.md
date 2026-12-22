@@ -1,0 +1,45 @@
+# Nkwasibwe IRHCF — Zero-cost operating policy
+
+**Owner budget: 0 RWF/month.** The platform must fail closed rather than create paid usage, upgrade a plan, or silently consume a paid provider quota.
+
+## Enforced defaults
+
+- `IRHCF_ZERO_COST_MODE=true` is the safe default.
+- Unknown, paid, and unverified external AI providers are not eligible in zero-cost mode.
+- External OpenAI, Gemini, Groq, and ElevenLabs API credentials are ignored by the backend while zero-cost mode is active.
+- A local model is eligible only when both `IRHCF_LOCAL_LLM_BASE_URL` and `IRHCF_LOCAL_LLM_MODEL` are configured.
+- A provider advertised as `free_quota` is eligible only when remaining quota and provider terms have been explicitly verified by the runtime.
+- Sandbox execution and autonomous builds remain disabled; no Render microVM may be created.
+- If a free replacement is not available, the feature reports BLOCKED/UNAVAILABLE instead of falling back to a paid service.
+
+## Replacement strategy and present limitations
+
+| Paid capability | IRHCF-owned/free-first replacement | Current limitation |
+|---|---|---|
+| Hosted LLM APIs | Local open-weight model through the OpenAI-compatible local adapter; later a device-side Android/browser runtime | A working general-purpose local model is not yet verified in production. |
+| Paid code sandbox | Static analysis, repository tests, mock adapters, and local tests | Untrusted candidate code cannot safely execute on the backend host; autonomous building remains off until a genuinely free isolated runner exists. |
+| Hosted image APIs | Existing self-hosted image service and open-source models | Free Render compute has CPU/RAM/sleep limits; generation quality and throughput need measured tests. |
+| Paid speech transcription | Existing local whisper.cpp integration | Confirm model files and live endpoint readiness before claiming full coverage. |
+| Paid text-to-speech/music | Open-source local TTS/audio tooling where compatible | Music generation at commercial quality is not guaranteed on free CPU resources. |
+| Paid video processing | FFmpeg-based local processing | Processing time, memory, and storage are bounded by free host resources. |
+| Paid web search API | Self-hosted SearXNG and public/open web sources | SearXNG must be deployed/configured; public sources have rate limits and terms. |
+| Paid file storage/CDN | Local bounded storage and existing database/file handling | Free hosting storage is not unlimited or durable unless a supported persistent free tier is available. |
+| Paid payment APIs | Internal ledger, credits, invoices, and simulated/test transactions | Real card/mobile-money settlement requires a regulated payment network and transaction fees; it cannot be recreated without banks/operators. |
+| SMS/phone networks | In-app notifications and internet messaging | SMS, carrier calls, and phone numbers require telecom infrastructure and may incur charges. |
+
+## Operating rules
+
+1. Do not use a paid API, Render Sandbox, paid plan, or paid quota without explicit owner approval.
+2. Do not treat a provider's advertised free tier as permanently free or unlimited. Verify current terms, quota, and billing behavior first.
+3. Keep user-visible status honest: distinguish configured, available, tested, and production-verified capabilities.
+4. When free capacity is exhausted, queue, degrade gracefully, or stop. Never silently fail over to paid infrastructure.
+5. Preserve security boundaries: no candidate code execution on the production backend host as a substitute for a paid sandbox.
+6. The 0 RWF budget applies to owner-paid platform infrastructure. It does not mean third-party data plans, electricity, user devices, payment network fees, or unlimited hosting resources are free.
+
+## Acceptance criteria
+
+- Automated tests prove unknown/paid providers are blocked by default.
+- Backend and runner environment gates are set to false for Sandbox execution and autonomous builds.
+- Production deployment is LIVE before the policy is called active.
+- Each replacement has a test report and explicit resource/quota limits.
+- No claim of fully self-building autonomy until local model generation, safe isolated execution, recovery, and candidate verification have all passed.
