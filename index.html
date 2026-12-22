@@ -226,6 +226,22 @@
           <section id="workspaceChatPanel" class="workspace-chat-panel" hidden aria-labelledby="workspaceChatTitle">
             <div class="workspace-chat-heading"><div><p class="dashboard-eyebrow">SERVICE CONVERSATION</p><h3 id="workspaceChatTitle">Ganira na service</h3><p id="workspaceChatDescription">Baza ibibazo bijyanye n'iyi service hano.</p></div><button id="workspaceChatClear" class="task-secondary-button" type="button">New conversation</button></div>
             <section id="handOfGodVenturePanel" class="hand-of-god-venture-panel" hidden aria-labelledby="handOfGodVentureTitle">
+              <div class="hand-of-god-profile-panel">
+                <p class="dashboard-eyebrow">YOUR GOALS & PREFERENCES</p><h3>How would you like to live?</h3>
+                <p>Share the goals and routines you choose. Hand of God uses only the information you save here and can update it when your priorities change.</p>
+                <form id="handOfGodProfileForm" class="hand-of-god-venture-form">
+                  <label>Your main goals (one goal per line)<textarea id="handOfGodGoals" rows="3" maxlength="4000" placeholder="e.g. Learn AI, grow my business, improve my daily routine"></textarea></label>
+                  <label>Daily routine and what matters to you<textarea id="handOfGodRoutine" rows="3" maxlength="3000" placeholder="Describe your preferred routine, responsibilities or constraints."></textarea></label>
+                  <div class="hand-of-god-form-row">
+                    <label>Preferred language<select id="handOfGodProfileLanguage"><option value="Auto">Auto</option><option value="Kinyarwanda">Kinyarwanda</option><option value="English">English</option><option value="French">French</option><option value="Kiswahili">Kiswahili</option></select></label>
+                    <label>Communication style<select id="handOfGodCommunicationStyle"><option value="clear">Clear and direct</option><option value="encouraging">Encouraging</option><option value="detailed">Detailed explanations</option><option value="brief">Brief and practical</option></select></label>
+                  </div>
+                  <label>Anything else you want Hand of God to remember<textarea id="handOfGodSupportNotes" rows="2" maxlength="4000" placeholder="Optional. Avoid passwords or highly sensitive information."></textarea></label>
+                  <label class="hand-of-god-consent"><input id="handOfGodPersonalizationConsent" type="checkbox"> I agree that the goals and preferences I save here may be used to personalize my planning and support.</label>
+                  <button id="handOfGodProfileSave" class="task-primary-button" type="submit">Save my goals and preferences</button>
+                </form>
+                <p id="handOfGodProfileStatus" class="workspace-chat-note" role="status"></p>
+              </div>
               <div class="hand-of-god-wellbeing-panel">
                 <div><p class="dashboard-eyebrow">PERSONAL WELLBEING</p><h3>Daily check-in</h3><p>Tell Hand of God how you feel and what kind of support you want. It does not secretly monitor or guess your emotions.</p></div>
                 <form id="handOfGodCheckinForm" class="hand-of-god-venture-form">
