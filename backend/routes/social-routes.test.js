@@ -67,6 +67,17 @@ test("schema helper requires a database pool",()=>{
   assert.throws(()=>ensureSocialSchema(),/database pool/);
 });
 
+test("social schema creates owner-bound resumable media upload tickets",async()=>{
+  let sql="";
+  await ensureSocialSchema({query:async value=>{sql=value;return {rows:[]};}});
+  assert.match(sql,/CREATE TABLE IF NOT EXISTS social_media_uploads/);
+  assert.match(sql,/owner_id INTEGER NOT NULL REFERENCES users\(id\) ON DELETE CASCADE/);
+  assert.match(sql,/expected_bytes BIGINT NOT NULL/);
+  assert.match(sql,/cloudinary_public_id TEXT NOT NULL UNIQUE/);
+  assert.match(sql,/status TEXT NOT NULL DEFAULT 'pending'/);
+  assert.match(sql,/expires_at TIMESTAMPTZ NOT NULL/);
+});
+
 test("conversation messages are hidden from non-members",async()=>{
   const pool={query:async(sql,params)=>{
     if(/FROM social_conversation_members WHERE conversation_id=\$1 AND user_id=\$2/.test(sql)) return {rows:[]};
@@ -221,6 +232,25 @@ test("declining a friend request only changes the recipient's pending request",a
   });
 });
 
+test("direct media upload signing validates metadata before contacting storage",async()=>{
+  let called=false; const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/uploads/sign",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"page.html",mimeType:"text/html",sizeBytes:20,purpose:"chat"})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/uploads/sign",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"huge.mp4",mimeType:"video/mp4",sizeBytes:1024*1024*1024*3,purpose:"watch"})});
+    assert.equal(r.status,400);
+    r=await fetch(base+"/api/social/uploads/sign",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"x.mp4",mimeType:"video/mp4",sizeBytes:100,purpose:"not-a-purpose"})});
+    assert.equal(r.status,400);
+    assert.equal(called,false);
+  });
+});
+test("direct media upload tickets require an authenticated user",async()=>{
+  const app=appFor({query:async()=>({rows:[]})},false);
+  await withServer(app,async base=>{
+    const r=await fetch(base+"/api/social/uploads/sign",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fileName:"x.png",mimeType:"image/png",sizeBytes:100,purpose:"chat"})});
+    assert.equal(r.status,401);
+  });
+});
 test("media upload rejects unsupported types and mismatched file signatures",async()=>{
   let called=false; const pool={query:async()=>{called=true;return {rows:[]};}};
   await withServer(appFor(pool),async base=>{
