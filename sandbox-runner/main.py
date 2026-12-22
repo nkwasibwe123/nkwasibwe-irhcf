@@ -279,7 +279,10 @@ async def health():
         return {"ok": True, "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION}
     except Exception as error:
         LOGGER.warning("Sandbox runner not ready: %s", str(error)[:300])
-        return {"ok": False, "runner": RUNNER_ID, "reason": "Render Sandboxes API is not ready."}
+        raise HTTPException(
+            status_code=503,
+            detail={"ok": False, "runner": RUNNER_ID, "reason": "Render Sandboxes API is not ready."},
+        ) from error
 
 
 @app.post("/v1/execute")
