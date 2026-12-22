@@ -84,7 +84,7 @@ function calculateRevenueSplit({
   productionCostsMinor = 0,
   taxesMinor = 0,
   currency,
-  settlementVerified = false
+  settlement
 } = {}) {
   const amounts = { grossMinor, refundsMinor, platformFeesMinor, productionCostsMinor, taxesMinor };
   for (const [key, value] of Object.entries(amounts)) {
@@ -98,12 +98,22 @@ function calculateRevenueSplit({
   if (refundsMinor + platformFeesMinor + productionCostsMinor + taxesMinor > grossMinor) {
     throw new Error("Deductions cannot exceed gross revenue.");
   }
-  if (settlementVerified !== true) {
-    throw new Error("Revenue must be verified as settled before calculating payable shares.");
+  if (
+    !settlement ||
+    settlement.status !== "settled" ||
+    typeof settlement.provider !== "string" ||
+    !settlement.provider.trim() ||
+    typeof settlement.providerReference !== "string" ||
+    !settlement.providerReference.trim() ||
+    !settlement.verifiedAt ||
+    Number.isNaN(Date.parse(settlement.verifiedAt))
+  ) {
+    throw new Error("A provider settlement record with a reference and verification timestamp is required.");
   }
   const deductionsMinor = refundsMinor + platformFeesMinor + productionCostsMinor + taxesMinor;
   const distributableMinor = grossMinor - deductionsMinor;
-  const developerShareMinor = Math.round(distributableMinor * REVENUE_SPLIT.developerPercent / 100);
+  const distributableBig = BigInt(distributableMinor);
+  const developerShareMinor = Number((distributableBig * 90n + 50n) / 100n);
   const userShareMinor = distributableMinor - developerShareMinor;
   return {
     currency,
@@ -111,7 +121,12 @@ function calculateRevenueSplit({
     deductions: { refundsMinor, platformFeesMinor, productionCostsMinor, taxesMinor, totalMinor: deductionsMinor },
     distributableMinor,
     split: { developerPercent: 90, developerShareMinor, userPercent: 10, userShareMinor },
-    settlementVerified: true,
+    settlement: {
+      status: "settled",
+      provider: settlement.provider.trim().slice(0, 80),
+      providerReference: settlement.providerReference.trim().slice(0, 200),
+      verifiedAt: new Date(settlement.verifiedAt).toISOString()
+    },
     payoutReady: false,
     payoutPolicy: "This is an auditable calculation only. Payout requires separate authorization, verified destinations, provider confirmation, and applicable legal/tax review."
   };
