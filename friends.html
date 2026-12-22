@@ -308,6 +308,11 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       </form>
     </section>
   </section>
+  <section class="channels-panel" aria-labelledby="watchAnalyticsTitle">
+    <div class="section-title"><h3 id="watchAnalyticsTitle">Creator analytics</h3><button id="refreshWatchAnalytics" class="feed-action" type="button">Refresh analytics</button></div>
+    <p class="feed-subtitle">Private performance summary for videos you published: views, watch time and engagement.</p>
+    <div id="watchCreatorAnalytics" class="feed-list" aria-live="polite"><p class="feed-empty">Sign in to view your creator analytics.</p></div>
+  </section>
   <div class="channels-panel" aria-labelledby="watchHistoryTitle">
     <div class="section-title"><h3 id="watchHistoryTitle">Continue watching</h3><button id="refreshVideoHistory" class="feed-action" type="button">Refresh history</button></div>
     <div id="shortVideoWatchHistory" class="feed-list"><p class="feed-empty">Your watched videos will appear here.</p></div>
@@ -1251,6 +1256,31 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       if(!(data.history||[]).length)list.append(node("p","feed-empty","No watch history yet."));
     }catch(error){list.replaceChildren(node("p","feed-empty",error.message));}
   }
+  async function loadWatchCreatorAnalytics(){
+    const panel=document.getElementById("watchCreatorAnalytics");
+    if(!panel||!token())return;
+    panel.replaceChildren(node("p","feed-empty","Loading creator analytics…"));
+    try{
+      const data=await request("/api/social/short-videos/creator-analytics");
+      const summary=data.summary||{};
+      panel.replaceChildren();
+      const stats=node("div","watch-analytics-grid");
+      [["Videos",summary.video_count],["Views",summary.total_views],["Watch time",Math.round(Number(summary.total_watch_seconds||0)/60)+" min"],["Likes",summary.total_likes],["Comments",summary.total_comments],["Avg. completion",Number(summary.average_completion_percent||0)+"%"]].forEach(([label,value])=>{
+        const item=node("article","short-video-card");item.append(node("strong","",String(value??0)),node("small","message-meta",label));stats.append(item);
+      });
+      panel.append(stats);
+      const heading=node("h4","","Your top videos");
+      panel.append(heading);
+      if(!data.videos?.length){panel.append(node("p","feed-empty","Publish a video to start building your analytics."));return;}
+      data.videos.forEach(video=>{
+        const row=node("article","post");
+        row.append(node("strong","",video.body||"Untitled video"));
+        row.append(node("p","message-meta",Number(video.views||0)+" views · "+Number(video.likes||0)+" likes · "+Number(video.comments||0)+" comments · "+Number(video.watch_seconds||0)+" seconds watched"));
+        panel.append(row);
+      });
+    }catch(error){panel.replaceChildren(node("p","feed-empty",error.message));}
+  }
+  document.getElementById("refreshWatchAnalytics")?.addEventListener("click",loadWatchCreatorAnalytics);
   document.getElementById("refreshVideoHistory")?.addEventListener("click",loadShortVideoHistory);
   async function loadShortVideos({append=false}={}){
     if(!shortVideosList||watchVideoLoading)return;
