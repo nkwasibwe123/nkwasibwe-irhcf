@@ -87,7 +87,7 @@ function validBody(overrides = {}) {
 test("YouTube upload requires per-video user, rights and quality approval", async () => {
   let uploadCalled = false;
   await withServer({ uploadImpl: async () => { uploadCalled = true; return { video: { id: "yt_1" } }; } }, async ({ baseUrl }) => {
-    const response = await fetch(baseUrl + "/youtube/ventures/5/upload", {
+    const response = await fetch(baseUrl + "/api/hand-of-god/youtube/ventures/5/upload", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(validBody({ userApproved: false }))
@@ -112,7 +112,7 @@ test("YouTube upload downloads only the user's completed video and records verif
     },
     uploadImpl: async args => { uploaded = args; return { video: { id: "yt_video_123" } }; }
   }, async ({ baseUrl, state }) => {
-    const response = await fetch(baseUrl + "/youtube/ventures/5/upload", {
+    const response = await fetch(baseUrl + "/api/hand-of-god/youtube/ventures/5/upload", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(validBody({ privacyStatus: "unlisted" }))
@@ -135,7 +135,7 @@ test("YouTube upload downloads only the user's completed video and records verif
 test("YouTube upload refuses videos not owned by the current user", async () => {
   let uploadCalled = false;
   await withServer({ mediaOwned: false, uploadImpl: async () => { uploadCalled = true; return { video: { id: "yt_1" } }; } }, async ({ baseUrl }) => {
-    const response = await fetch(baseUrl + "/youtube/ventures/5/upload", {
+    const response = await fetch(baseUrl + "/api/hand-of-god/youtube/ventures/5/upload", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(validBody())
@@ -150,7 +150,7 @@ test("YouTube upload refuses videos not owned by the current user", async () => 
 test("YouTube upload requires the upload OAuth scope", async () => {
   let uploadCalled = false;
   await withServer({ accountScopes: [], uploadImpl: async () => { uploadCalled = true; return { video: { id: "yt_1" } }; } }, async ({ baseUrl }) => {
-    const response = await fetch(baseUrl + "/youtube/ventures/5/upload", {
+    const response = await fetch(baseUrl + "/api/hand-of-god/youtube/ventures/5/upload", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(validBody())
@@ -168,7 +168,7 @@ test("YouTube upload blocks duplicate submissions for the same generated video",
     existingUpload: { id: 77, status: "completed", youtube_video_id: "yt_existing" },
     uploadImpl: async () => { uploadCalled = true; return { video: { id: "yt_1" } }; }
   }, async ({ baseUrl }) => {
-    const response = await fetch(baseUrl + "/youtube/ventures/5/upload", {
+    const response = await fetch(baseUrl + "/api/hand-of-god/youtube/ventures/5/upload", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(validBody())
@@ -188,7 +188,7 @@ test("completed video picker returns only videos belonging to the authenticated 
       { user_id: 99, provider_id: "video_other123", prompt: "Other video", status: "completed" }
     ]
   }, async ({ baseUrl, state }) => {
-    const response = await fetch(baseUrl + "/youtube/videos?limit=10");
+    const response = await fetch(baseUrl + "/api/hand-of-god/youtube/videos?limit=10");
     const payload = await response.json();
     assert.equal(response.status, 200);
     assert.deepEqual(payload.videos.map(video => video.provider_id), ["video_mine123"]);
@@ -202,7 +202,7 @@ test("YouTube upload requires explicit synthetic-media and audience declarations
   await withServer({ uploadImpl: async () => { uploadCalled = true; return { video: { id: "yt_1" } }; } }, async ({ baseUrl }) => {
     const body = validBody();
     delete body.containsSyntheticMedia;
-    const response = await fetch(baseUrl + "/youtube/ventures/5/upload", {
+    const response = await fetch(baseUrl + "/api/hand-of-god/youtube/ventures/5/upload", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body)
