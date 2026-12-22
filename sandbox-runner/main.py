@@ -150,6 +150,10 @@ app.add_middleware(RequestBodyLimitMiddleware)
 _EXECUTION_SEMAPHORE = asyncio.Semaphore(1)
 
 
+def _execution_enabled() -> bool:
+    return os.getenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _required_environment() -> tuple[str, str, str]:
     token = os.getenv("IRHCF_SANDBOX_RUNNER_TOKEN", "").strip()
     api_key = os.getenv("RENDER_API_KEY", "").strip()
