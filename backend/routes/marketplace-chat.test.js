@@ -715,3 +715,19 @@ test("unknown audio containers are rejected by signature validation", () => {
   const { detectAttachmentMime } = require("./marketplace-chat");
   assert.equal(detectAttachmentMime(Buffer.from("audio/webm; codecs=opus")), null);
 });
+
+test("legacy attachment MIME detection recognizes WAV and MP4 file signatures", () => {
+  const { detectAttachmentMime } = require("./marketplace-chat");
+  const wav = Buffer.alloc(12);
+  wav.write("RIFF",0,"ascii");
+  wav.write("WAVE",8,"ascii");
+  assert.equal(detectAttachmentMime(wav), "audio/wav");
+  const mp4 = Buffer.alloc(12);
+  mp4.write("ftyp",4,"ascii");
+  assert.equal(detectAttachmentMime(mp4), "video/mp4");
+});
+
+test("Cloudinary attachment delivery is inline so image, video and PDF previews can render", () => {
+  const source = require("node:fs").readFileSync(require.resolve("./marketplace-chat"), "utf8");
+  assert.match(source, /getSignedDeliveryUrl\(asset\.cloudinary_public_id,format,\{resourceType:asset\.cloudinary_resource_type\|\|"raw",deliveryType:asset\.cloudinary_delivery_type\|\|"authenticated",attachment:false\}\)/);
+});
