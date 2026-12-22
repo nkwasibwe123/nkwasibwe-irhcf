@@ -12,7 +12,8 @@ The root Render Blueprint adds `nkwasibwe-irhcf-sandbox-runner`. Before enabling
 4. Copy the runner service's generated `IRHCF_SANDBOX_RUNNER_TOKEN` into the backend service's secret environment variable with the same name.
 5. Set the backend's `IRHCF_SANDBOX_RUNNER_URL` to the runner's HTTPS service URL.
 6. Deploy both services and verify the runner's `/health` returns `ok: true`.
-7. Keep `IRHCF_AUTONOMOUS_BUILD_ENABLED=false` until the complete test, security, cost and recovery checks pass.
+7. Keep `IRHCF_AUTONOMOUS_BUILD_ENABLED=false` and `IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE=false` unless the owner has explicitly approved a sandbox spend budget after reviewing current pricing.
+8. Billable model-provider use is a separate approval controlled by `IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE`; approving one does not approve the other.
 
 Do not put the Render API key in the backend's candidate source or pass it into a sandbox. The API key stays in this broker service; candidate microVMs receive no environment secrets and use `deny-all` network policy.
 
@@ -36,4 +37,4 @@ If the broker loses its connection after a sandbox is created, the SDK operation
 
 ## Autonomous build budget guard
 
-The backend worker enforces a rolling 24-hour proposal cap with `IRHCF_AUTONOMOUS_BUILD_MAX_PROPOSALS_PER_DAY` (default: `1`; set to `0` to disable candidate builds). This limits how many proposals can start; one proposal can still create several microVM runs for tests, regression and bounded repairs. It is not a dollar-denominated spend cap. Review Render's current metering and workspace quotas before enabling it.
+The backend worker enforces a rolling 24-hour proposal cap with `IRHCF_AUTONOMOUS_BUILD_MAX_PROPOSALS_PER_DAY` (default: `1`; set to `0` to disable candidate builds). It also requires the separate explicit `IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE=true` gate before it can contact the runner or start any candidate lifecycle. Billable model-provider use has its own `IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE=true` gate. These are authorization gates, not dollar-denominated spend caps: one proposal can still create several microVM runs for tests, regression and bounded repairs. Keep both billable gates false until a hard spend budget and current Render metering have been reviewed.
