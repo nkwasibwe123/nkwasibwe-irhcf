@@ -1,7 +1,12 @@
 "use strict";
 
 const { Readable } = require("node:stream");
-const cloudinary = require("cloudinary").v2;
+let cloudinaryClient = null;
+
+function getCloudinaryClient() {
+  if (!cloudinaryClient) cloudinaryClient = require("cloudinary").v2;
+  return cloudinaryClient;
+}
 
 const ALLOWED_RESOURCE_TYPES = new Set(["image", "video", "raw"]);
 const ALLOWED_DELIVERY_TYPES = new Set(["upload", "authenticated", "private"]);
@@ -23,6 +28,7 @@ function configureCloudinary(env = process.env) {
     error.code = "CLOUDINARY_CONFIG_INVALID";
     throw error;
   }
+  const cloudinary = getCloudinaryClient();
   cloudinary.config({ url, secure: true });
   return cloudinary;
 }
