@@ -16,7 +16,9 @@ async function uploadVideo({
   description = "",
   tags = [],
   privacyStatus = "private",
-  categoryId = "10"
+  categoryId = "10",
+  containsSyntheticMedia = false,
+  selfDeclaredMadeForKids = false
 } = {}) {
   assertToken(accessToken);
   if (!filePath || !fs.existsSync(filePath)) {
@@ -34,7 +36,9 @@ async function uploadVideo({
     status: {
       privacyStatus: ["private", "unlisted", "public"].includes(privacyStatus)
         ? privacyStatus
-        : "private"
+        : "private",
+      containsSyntheticMedia: containsSyntheticMedia === true,
+      selfDeclaredMadeForKids: selfDeclaredMadeForKids === true
     }
   };
 
