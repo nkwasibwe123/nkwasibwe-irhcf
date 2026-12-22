@@ -957,7 +957,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   const feedSearchInput=document.getElementById("socialFeedSearchInput");
   const feedSort=document.getElementById("socialFeedSort");
   const loadMoreFeedButton=document.getElementById("loadMoreSocialPosts");
-  const loadMoreSocialPosts=loadMoreFeedButton;
+  const loadMoreSocialPosts=document.getElementById("loadMoreSocialPosts");
   async function load(options={}){
     if(feedLoading)return;
     const append=options.append===true;
