@@ -27,6 +27,16 @@ function buildLifecycleGoal(proposal) {
 }
 
 function candidateOutcome(record) {
+  const blocker = Array.isArray(record?.blockers) ? record.blockers.at(-1) : null;
+  const failure = String(blocker?.reason || record?.error || "Lifecycle failed before a release candidate was verified.").slice(0, 1000);
+
+  // A failed lifecycle is never promotable, even if an earlier stage left
+  // an unpublished artifact behind. Only non-failed terminal records may
+  // surface a candidate for human review.
+  if (record?.status === "failed") {
+    return { status: "FAILED", error: failure };
+  }
+
   const artifacts = Array.isArray(record?.artifacts) ? record.artifacts : [];
   const hasCandidate = artifacts.some(item => item?.kind === "unpublished_candidate");
   if (hasCandidate) {
@@ -35,10 +45,10 @@ function candidateOutcome(record) {
       error: "Lifecycle produced an unpublished candidate. Human review and explicit promotion remain required."
     };
   }
-  const blocker = Array.isArray(record?.blockers) ? record.blockers.at(-1) : null;
+
   return {
-    status: record?.status === "failed" ? "FAILED" : "BLOCKED",
-    error: String(blocker?.reason || record?.error || "Lifecycle ended without a release candidate.").slice(0, 1000)
+    status: "BLOCKED",
+    error: failure
   };
 }
 
