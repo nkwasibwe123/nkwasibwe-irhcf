@@ -29,19 +29,28 @@ For free, self-hosted discovery, configure `SEARXNG_BASE_URL` and set `IRHCF_CAP
 
 ## Isolated runner requirements
 
-The PR contains both a backend client adapter (`backend/capabilities/sandbox-runner.js`) and an HTTP runner implementation (`sandbox-runner/server.js`) with a Dockerfile. However, the Render workspace audit found no deployed runner service. The Dockerfile installs a Docker CLI but does not provision or prove access to a Docker daemon; the runner therefore cannot be considered operational from its source code alone. The job image (`IRHCF_SANDBOX_IMAGE`) must also be built and available to the daemon. Before deployment, prove that the selected host provides a supported, isolated container runtime and that the runner can execute and forcibly clean up a real test job. Do not expose a privileged Docker socket to untrusted code or assume an ordinary Render web service provides Docker-in-Docker.
+The deployed runner is a separate Render web service that acts only as a control-plane broker. Candidate code is sent to a fresh Render Sandbox microVM using the Render Sandboxes SDK. The runner requests `NetworkPolicy(type="deny-all")`, uploads only bounded candidate files, executes an exact allowlisted command, limits execution/output, and attempts termination in a `finally` path. The Render API key remains in the broker and is never forwarded to the guest.
 
-The runner must:
-- run each job in a fresh, disposable container or microVM;
-- disable network access from the job container;
-- mount candidate files read-only;
-- use an unprivileged UID, read-only root filesystem, dropped Linux capabilities, no-new-privileges, and strict CPU, memory, PID, file and time limits;
-- never mount host paths, production source, database sockets, credentials, or Render service secrets into candidate jobs;
-- authenticate backend-to-runner requests with a high-entropy token and HTTPS;
-- kill the actual job container on timeout and clean temporary files;
-- expose only the authenticated execution API and a minimal health endpoint.
+Current deployment evidence (2026-12-22):
+- The dedicated service `nkwasibwe-irhcf-sandbox-runner-agsz` exists on Render and its latest deployment is LIVE.
+- Runner logs show repeated `GET /health` responses with HTTP 200 and successful HTTP 200 calls to the Render Sandboxes groups API.
+- The backend service is LIVE and has the runner URL/token configuration set.
+- PR #423 corrected shell execution from `/workspace`; its Sandbox runner safety checks workflow completed successfully and the fix was merged/deployed.
+- A real `POST /v1/execute` against a newly created microVM has NOT yet been verified. Health checks prove API reachability, not guest execution or cleanup.
+- A follow-up hardening change (PR #424) adds strict request-field rejection and correct timeout rounding. It must pass CI and be reviewed before deployment.
+- A working local model endpoint has not yet been proven in production. Do not infer model readiness from configuration alone.
 
-A normal hosted web service does not automatically provide a Docker daemon or privileged container support. The runner server invokes `docker run`, `docker ps`, and `docker kill` on the host. Installing the Docker CLI is not equivalent to providing a daemon. The workspace currently has no deployed runner service, no verified Docker daemon, and no recorded job-image build. Verify all three before enabling candidate execution; do not weaken isolation to make deployment succeed.
+Before activation, verify:
+- authenticated execution succeeds for a harmless passing test in a real microVM;
+- a non-zero exit is reported as failure;
+- timeout and output limits are enforced;
+- sandbox termination is confirmed after success, failure, timeout and output overflow;
+- no production credentials or secrets enter the guest;
+- network egress is denied from the guest;
+- the backend-to-runner health check succeeds from the backend runtime;
+- Render Sandbox metering, quotas and a hard spend limit are understood and approved.
+
+The Render runner web service being on a free plan does NOT make microVM execution free. Do not enable autonomous builds until real execution/cleanup tests, security review, recovery checks, local-model readiness and cost approval are complete.
 
 ## Activation sequence
 
@@ -68,4 +77,4 @@ A normal hosted web service does not automatically provide a Docker daemon or pr
 
 Record the deployed commit, deployment ID, environment, runner identity/health result, local model identity, proposal ID, lifecycle ID, sandbox execution result, test output, security/regression results, and timestamp. A green CI run or a configured environment variable alone is not sufficient evidence.
 
-**Status:** readiness runbook only. The backend adapter and runner HTTP source exist in the feature branch, but there is no deployed runner service, no verified Docker daemon/job image, and no configured local-model endpoint in the audited production workspace. No production activation or deployment is performed by this document.
+**Status (2026-12-22):** Runner broker deployment is LIVE and its health/API connectivity is verified; real microVM execution and cleanup remain unverified. PR #423 is merged and deployed. PR #424 is open pending CI/review. Local-model readiness is unverified. Autonomous candidate building remains disabled. This document does not authorize production activation.
