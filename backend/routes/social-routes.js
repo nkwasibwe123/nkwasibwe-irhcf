@@ -511,19 +511,11 @@ function ensureSocialSchema(pool) {
       delivery_type TEXT NOT NULL DEFAULT 'authenticated' CHECK (delivery_type IN ('authenticated','private')),
       cloudinary_public_id TEXT NOT NULL UNIQUE,
       cloudinary_format TEXT,
-      media_asset_id BIGINT REFERENCES social_media_assets(id) ON DELETE SET NULL,
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed')),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       expires_at TIMESTAMPTZ NOT NULL,
       confirmed_at TIMESTAMPTZ
     );
-    ALTER TABLE social_media_uploads ADD COLUMN IF NOT EXISTS media_asset_id BIGINT REFERENCES social_media_assets(id) ON DELETE SET NULL;
-    ALTER TABLE social_media_assets DROP CONSTRAINT IF EXISTS social_media_assets_byte_size_check;
-    ALTER TABLE social_media_assets ALTER COLUMN byte_size TYPE BIGINT;
-    ALTER TABLE social_media_assets ADD CONSTRAINT social_media_assets_byte_size_check CHECK (byte_size > 0);
-    ALTER TABLE social_profile_documents DROP CONSTRAINT IF EXISTS social_profile_documents_byte_size_check;
-    ALTER TABLE social_profile_documents ALTER COLUMN byte_size TYPE BIGINT;
-    ALTER TABLE social_profile_documents ADD CONSTRAINT social_profile_documents_byte_size_check CHECK (byte_size > 0);
     CREATE INDEX IF NOT EXISTS idx_social_media_uploads_owner_status ON social_media_uploads(owner_id,status,created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_social_media_uploads_expiry ON social_media_uploads(expires_at) WHERE status='pending';
 
@@ -541,6 +533,10 @@ function ensureSocialSchema(pool) {
       cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE social_media_uploads ADD COLUMN IF NOT EXISTS media_asset_id BIGINT REFERENCES social_media_assets(id) ON DELETE SET NULL;
+    ALTER TABLE social_media_assets DROP CONSTRAINT IF EXISTS social_media_assets_byte_size_check;
+    ALTER TABLE social_media_assets ALTER COLUMN byte_size TYPE BIGINT;
+    ALTER TABLE social_media_assets ADD CONSTRAINT social_media_assets_byte_size_check CHECK (byte_size > 0);
     ALTER TABLE social_media_assets ALTER COLUMN content DROP NOT NULL;
     ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS cloudinary_public_id TEXT;
     ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS cloudinary_resource_type TEXT;
@@ -587,6 +583,9 @@ function ensureSocialSchema(pool) {
       issuer TEXT NOT NULL DEFAULT '', issued_on DATE, expires_on DATE,
       notes TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE social_profile_documents DROP CONSTRAINT IF EXISTS social_profile_documents_byte_size_check;
+    ALTER TABLE social_profile_documents ALTER COLUMN byte_size TYPE BIGINT;
+    ALTER TABLE social_profile_documents ADD CONSTRAINT social_profile_documents_byte_size_check CHECK (byte_size > 0);
     ALTER TABLE social_profile_documents ALTER COLUMN content DROP NOT NULL;
     ALTER TABLE social_profile_documents ADD COLUMN IF NOT EXISTS cloudinary_public_id TEXT;
     ALTER TABLE social_profile_documents ADD COLUMN IF NOT EXISTS cloudinary_resource_type TEXT;
