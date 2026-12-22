@@ -7427,6 +7427,19 @@ function isExplicitBuildTask(text) {
     targetForMe.test(value);
 }
 
+
+function isMainControlExecutionRequest(text) {
+  const value = String(text || "").trim();
+  if (!value) return false;
+  if (/^(?:what|why|how|when|where|who|which|explain|define|compare\s+the\s+meaning|mbwira|sobanura|ese|ni\s+iki|kuki|nde|ryari)\b/i.test(value)) return false;
+  if (typeof isExplicitBuildTask === "function" && isExplicitBuildTask(value)) return true;
+
+  const englishAction = /^(?:(?:please|kindly)\s+)?(?:research|investigate|build|create|implement|fix|repair|test|audit|configure|run|execute|deploy|analyze|design|generate|write|update|monitor|verify|coordinate|organize|integrate|review|check)\b/i;
+  const englishRequest = /^(?:can you|could you|i want you to|i need you to|please)\s+(?:research|investigate|build|create|implement|fix|repair|test|audit|configure|run|execute|deploy|analyze|design|generate|write|update|monitor|verify|coordinate|organize|integrate|review|check)\b/i;
+  const kinyarwandaAction = /^(?:(?:ngaho|ndagusaba|nyabuneka)\s+)*(?:kora\s+ubushakashatsi|shakisha|genzura|kosora|sana|suzuma|gerageza|shyiraho|huza|tegura|ubaka|tangira\s+ikorwa|kora\s+ikorwa|kurikirana|emeza|reba\s+ikibazo)\b/i;
+  return englishAction.test(value) || englishRequest.test(value) || kinyarwandaAction.test(value);
+}
+
 // ============================================================
 // SEND MESSAGE
 // ============================================================
@@ -8657,19 +8670,25 @@ if(workspaceChatForm)workspaceChatForm.addEventListener("submit",async event=>{
  try{
   const sessionKey="irhcf_workspace_session_"+category;let sessionId=localStorage.getItem(sessionKey);
   if(!sessionId){sessionId="workspace-"+category+"-"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2));localStorage.setItem(sessionKey,sessionId);}
-  // Requests that ask for an actual website/app/code deliverable must use the persistent task queue,
-  // scoped to this workspace, rather than receiving chat-only instructions.
-  if(typeof isExplicitBuildTask==="function"&&isExplicitBuildTask(message)){
+  // Main Auto N Control routes explicit operations through the persistent task engine,
+  // whose executor performs task analysis, specialist-team execution and synthesis.
+  const buildRequest=typeof isExplicitBuildTask==="function"&&isExplicitBuildTask(message);
+  const controlExecutionRequest=category==="mainControl"&&isMainControlExecutionRequest(message);
+  if(buildRequest||controlExecutionRequest){
    const executableTask=[
-    "Build and generate the actual requested deliverable; do not respond with instructions or a plan only.",
-    "Create complete file contents, run available verification, and attach downloadable verified artifacts.",
+    buildRequest
+      ? "Build and generate the actual requested deliverable; do not respond with instructions or a plan only."
+      : "Execute this administrator-requested operation through the IRHCF task engine. Analyze the goal, select the relevant specialist team, execute supported work, synthesize the results and verify the outcome. Do not return a plan only when the available tools can perform the requested work.",
+    buildRequest
+      ? "Create complete file contents, run available verification, and attach downloadable verified artifacts."
+      : "For cross-department work, split independent work packages, use the available specialist execution adapters, reconcile results, and report task IDs, completed work, failures, blockers and evidence. Never invent a delegation or result.",
     "Keep all task metadata scoped to workspace: "+category+" ("+(workspace?.title||category)+").",
     "Use the current workspace conversation context when available. Never claim success without verification.",
     "User request:",message
    ].join("\\n\\n");
-   const queued=await apiRequest(API_ENDPOINTS.tasks,{method:"POST",body:JSON.stringify({task:executableTask,sessionId,metadata:{source:"irhcf_chat_build_request",workspace:category,deliverableRequired:true,requestedTask:message}}),timeoutMs:30000});
+   const queued=await apiRequest(API_ENDPOINTS.tasks,{method:"POST",body:JSON.stringify({task:executableTask,sessionId,metadata:{source:category==="mainControl"?"irhcf_main_control_orchestration":"irhcf_chat_build_request",workspace:category,deliverableRequired:buildRequest,requestedTask:message}}),timeoutMs:30000});
    if(!queued?.success||!queued.task)throw new Error(queued?.error||"Ntibyashobotse gushyira igikorwa muri task queue.");
-   items.push({role:"assistant",text:"Natangiye gukora igikorwa muri "+(workspace?.title||category)+". Task #"+queued.task.id+" yashyizwe ku murongo; si ukuvuga ko yarangiye. Reba ibikorwa byo kuri iyi page kugira ngo ukurikirane progress n'amadosiye yagenzuwe.",at:new Date().toISOString()});
+   items.push({role:"assistant",text:"Natangiye gukora igikorwa muri "+(workspace?.title||category)+". Task #"+queued.task.id+" yashyizwe ku murongo; si ukuvuga ko cyarangiye. Reba ibikorwa byo kuri iyi page kugira ngo ukurikirane progress n'ibimenyetso by'ibyagezweho.",at:new Date().toISOString()});
    saveWorkspaceChat(items);renderWorkspaceChat();void refreshWorkspaceActivities();return;
   }
   const contextualMessage=[
