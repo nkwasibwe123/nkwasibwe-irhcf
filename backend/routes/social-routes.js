@@ -380,10 +380,14 @@ function ensureSocialSchema(pool) {
       reason TEXT NOT NULL CHECK(reason IN ('spam','harassment','hate','violence','sexual_content','misinformation','copyright','other')),
       details TEXT NOT NULL DEFAULT '' CHECK(length(details)<=1000),
       status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewing','resolved','dismissed')),
+      reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      moderator_note TEXT NOT NULL DEFAULT '' CHECK(length(moderator_note)<=2000),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE(post_id,reporter_id)
     );
+    ALTER TABLE social_video_reports ADD COLUMN IF NOT EXISTS reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+    ALTER TABLE social_video_reports ADD COLUMN IF NOT EXISTS moderator_note TEXT NOT NULL DEFAULT '' CHECK(length(moderator_note)<=2000);
     CREATE INDEX IF NOT EXISTS idx_social_video_reports_queue ON social_video_reports(status,created_at DESC);
     CREATE TABLE IF NOT EXISTS social_video_playlists (
       id BIGSERIAL PRIMARY KEY,
