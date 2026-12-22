@@ -54,7 +54,8 @@ const APP_CONFIG = Object.freeze({
 // Language preference: follow the device locale by default, unless the user chooses a language.
 const IRHCF_LANGUAGE_STORAGE_KEY = "nkwasibwe_language_preference";
 // Runtime language is hydrated from the active account settings after authentication.
-// This prevents the legacy global preference key from overriding another account.\nlet IRHCF_ACTIVE_INTERFACE_LANGUAGE = null;
+// This prevents the legacy global preference key from overriding another account.
+let IRHCF_ACTIVE_INTERFACE_LANGUAGE = null;
 const IRHCF_LANGUAGE_NAMES = Object.freeze({
   rw: "Kinyarwanda", en: "English", fr: "French", sw: "Kiswahili",
   ar: "Arabic", es: "Spanish", pt: "Portuguese", de: "German",
