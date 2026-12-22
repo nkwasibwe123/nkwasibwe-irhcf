@@ -445,6 +445,87 @@ function createMarketplaceChatRouter({ pool, authenticateToken } = {}) {
     }catch{return res.status(500).json({success:false,code:"CHAT_PRESENCE_LOAD_FAILED",error:"Could not load presence."});}
   });
 
+  const directAttachmentMaxBytes=Math.max(1024*1024,Math.min(2*1024*1024*1024,Number(process.env.MARKET_CHAT_MAX_ATTACHMENT_BYTES)||100*1024*1024));
+  const directAttachmentTypes=new Set(["image/png","image/jpeg","image/webp","application/pdf","audio/mpeg","audio/ogg","audio/webm","audio/wav","video/mp4","video/webm"]);
+  router.post("/chat/conversations/:id/attachments/sign",async(req,res)=>{
+    const id=String(req.params.id||"");
+    const fileName=String(req.body?.fileName||"").replace(/[\\\\/]/g,"_").replace(/[\\u0000-\\u001f\\u007f]/g,"").replace(/^\\.+/,"").trim().slice(0,120);
+    const mimeType=String(req.body?.mimeType||"").toLowerCase().trim();
+    const sizeBytes=Number(req.body?.sizeBytes);
+    const caption=String(req.body?.caption||"").trim().slice(0,500);
+    const clientMessageId=isUuid(req.body?.clientMessageId)?String(req.body.clientMessageId):crypto.randomUUID();
+    if(!isUuid(id)||!fileName||!directAttachmentTypes.has(mimeType)||!Number.isSafeInteger(sizeBytes)||sizeBytes<1||sizeBytes>directAttachmentMaxBytes)
+      return res.status(400).json({success:false,code:"CHAT_ATTACHMENT_INVALID",error:"Choose a supported non-empty file within the configured upload limit."});
+    if(!getCloudinaryConfigStatus().configured)return res.status(503).json({success:false,code:"CHAT_STORAGE_UNAVAILABLE",error:"Cloudinary storage is not configured."});
+    try{
+      const member=await pool.query("SELECT id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
+      if(!member.rows.length)return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});
+      const blocked=await pool.query("SELECT 1 FROM marketplace_chat_blocks b JOIN marketplace_conversations c ON c.id=$1 WHERE (b.blocker_user_id=c.buyer_user_id AND b.blocked_user_id=c.seller_user_id) OR (b.blocker_user_id=c.seller_user_id AND b.blocked_user_id=c.buyer_user_id) LIMIT 1",[id]);
+      if(blocked.rows.length)return res.status(403).json({success:false,code:"CHAT_BLOCKED",error:"Messaging is unavailable between these accounts."});
+      if(!await consumeChatRateLimit(pool,req.user.id,"attachment",6))return res.status(429).set("Retry-After","60").json({success:false,code:"CHAT_RATE_LIMITED",error:"You are uploading files too quickly. Try again in about a minute."});
+      const resourceType=mimeType.startsWith("image/")?"image":(mimeType.startsWith("audio/")||mimeType.startsWith("video/"))?"video":"raw";
+      const uploadId=crypto.randomUUID(),publicId=uploadId,folder="nkwasibwe-irhcf/marketplace";
+      const expiresAt=new Date(Date.now()+60*60*1000);
+      const signed=createDirectUploadSignature({publicId,folder,resourceType,deliveryType:"authenticated"});
+      await pool.query("INSERT INTO marketplace_chat_uploads(id,conversation_id,uploader_user_id,file_name,mime_type,expected_bytes,resource_type,delivery_type,cloudinary_public_id,caption,client_message_id,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,'authenticated',$8,$9,$10,$11)",[uploadId,id,req.user.id,fileName,mimeType,sizeBytes,resourceType,publicId,caption,clientMessageId,expiresAt]);
+      return res.status(201).json({success:true,upload:{id:uploadId,signature:signed.signature,timestamp:signed.timestamp,apiKey:signed.apiKey,cloudName:signed.cloudName,uploadUrl:signed.uploadUrl,folder:signed.folder,publicId:signed.publicId,resourceType,deliveryType:signed.deliveryType,overwrite:false,clientMessageId,expiresAt:expiresAt.toISOString(),chunkSize:6*1024*1024,chunked:sizeBytes>20*1024*1024}});
+    }catch(error){return res.status(500).json({success:false,code:"CHAT_ATTACHMENT_SIGN_FAILED",error:"Could not prepare this attachment upload."});}
+  });
+
+  router.post("/chat/conversations/:id/attachments/:uploadId/confirm",async(req,res)=>{
+    const id=String(req.params.id||""),uploadId=String(req.params.uploadId||"");
+    if(!isUuid(id)||!isUuid(uploadId))return res.status(400).json({success:false,code:"CHAT_ATTACHMENT_INVALID",error:"Invalid upload reference."});
+    let client=null,storedAsset=null;
+    try{
+      const lookup=await pool.query("SELECT * FROM marketplace_chat_uploads WHERE id=$1 AND conversation_id=$2 AND uploader_user_id=$3",[uploadId,id,req.user.id]);
+      if(!lookup.rows.length)return res.status(404).json({success:false,code:"CHAT_UPLOAD_NOT_FOUND",error:"Upload not found."});
+      const row=lookup.rows[0];
+      if(row.status==="confirmed"){
+        const attachment=await pool.query("SELECT id,file_name,mime_type,size_bytes FROM marketplace_message_attachments WHERE id=$1 AND conversation_id=$2",[row.attachment_id,id]);
+        if(attachment.rows[0])return res.json({success:true,messageId:row.message_id,attachment:attachment.rows[0]});
+        return res.status(409).json({success:false,code:"CHAT_UPLOAD_FINALIZING",error:"Attachment confirmation is still being finalized."});
+      }
+      if(new Date(row.expires_at).getTime()<Date.now())return res.status(410).json({success:false,code:"CHAT_UPLOAD_EXPIRED",error:"Upload ticket expired. Start again."});
+      const asset=await getUploadedAsset(row.cloudinary_public_id,row.resource_type,row.delivery_type);
+      const actualBytes=Number(asset.bytes||0);
+      if(asset.public_id!==row.cloudinary_public_id||asset.resource_type!==row.resource_type||asset.type!==row.delivery_type||!Number.isSafeInteger(actualBytes)||actualBytes<1||actualBytes!==Number(row.expected_bytes)||actualBytes>directAttachmentMaxBytes)
+        return res.status(422).json({success:false,code:"CHAT_UPLOAD_MISMATCH",error:"Uploaded file did not match the approved file details."});
+      client=await pool.connect();await client.query("BEGIN");
+      const member=await client.query("SELECT id FROM marketplace_conversations WHERE id=$1 AND (buyer_user_id=$2 OR seller_user_id=$2)",[id,req.user.id]);
+      if(!member.rows.length){await client.query("ROLLBACK");return res.status(404).json({success:false,code:"CHAT_NOT_FOUND",error:"Conversation not found."});}
+      const blocked=await client.query("SELECT 1 FROM marketplace_chat_blocks b JOIN marketplace_conversations c ON c.id=$1 WHERE (b.blocker_user_id=c.buyer_user_id AND b.blocked_user_id=c.seller_user_id) OR (b.blocker_user_id=c.seller_user_id AND b.blocked_user_id=c.buyer_user_id) LIMIT 1",[id]);
+      if(blocked.rows.length){await client.query("ROLLBACK");return res.status(403).json({success:false,code:"CHAT_BLOCKED",error:"Messaging is unavailable between these accounts."});}
+      await client.query("SELECT pg_advisory_xact_lock($1::bigint)",[req.user.id]);
+      const usage=await client.query("SELECT COUNT(*)::int AS file_count,COALESCE(SUM(size_bytes),0)::bigint AS total_bytes FROM marketplace_message_attachments WHERE uploader_user_id=$1 AND created_at>=date_trunc('day',CURRENT_TIMESTAMP)",[req.user.id]);
+      if(Number(usage.rows[0]?.file_count||0)>=20||Number(usage.rows[0]?.total_bytes||0)+actualBytes>50*1024*1024){await client.query("ROLLBACK");return res.status(429).set("Retry-After","3600").json({success:false,code:"CHAT_ATTACHMENT_DAILY_LIMIT",error:"Daily attachment allowance reached (20 files or 50 MB). Try again tomorrow."});}
+      const body=row.caption||("Shared a file: "+row.file_name);
+      const message=(await client.query("INSERT INTO marketplace_messages(conversation_id,sender_user_id,body,client_message_id) VALUES($1,$2,$3,$4) ON CONFLICT(sender_user_id,client_message_id) DO NOTHING RETURNING id,sender_user_id,body,client_message_id,created_at,read_at",[id,req.user.id,body,row.client_message_id])).rows[0];
+      if(!message){await client.query("ROLLBACK");return res.status(409).json({success:false,code:"CHAT_MESSAGE_ID_REUSED",error:"This message identifier was already used."});}
+      const attachment=(await client.query("INSERT INTO marketplace_message_attachments(id,conversation_id,message_id,uploader_user_id,file_name,mime_type,size_bytes,sha256,content,cloudinary_public_id,cloudinary_resource_type,cloudinary_format,cloudinary_delivery_type) VALUES($1,$2,$3,$4,$5,$6,$7,NULL,NULL,$8,$9,$10,$11) RETURNING id,file_name,mime_type,size_bytes",[crypto.randomUUID(),id,message.id,req.user.id,row.file_name,row.mime_type,actualBytes,row.cloudinary_public_id,row.resource_type,String(asset.format||"").slice(0,12),row.delivery_type])).rows[0];
+      await client.query("UPDATE marketplace_conversations SET last_message_at=GREATEST(COALESCE(last_message_at,'epoch'::timestamptz),$2::timestamptz) WHERE id=$1",[id,message.created_at]);
+      await client.query("INSERT INTO marketplace_chat_notifications(user_id,conversation_id,message_id,type) SELECT CASE WHEN c.buyer_user_id=$2 THEN c.seller_user_id ELSE c.buyer_user_id END,c.id,$3,'new_message' FROM marketplace_conversations c WHERE c.id=$1 ON CONFLICT(user_id,message_id,type) DO NOTHING",[id,req.user.id,message.id]);
+      await client.query("UPDATE marketplace_chat_uploads SET status='confirmed',actual_bytes=$2,cloudinary_format=$3,message_id=$4,attachment_id=$5 WHERE id=$1 AND status='pending'",[uploadId,actualBytes,String(asset.format||"").slice(0,12),message.id,attachment.id]);
+      await client.query("COMMIT");
+      return res.status(201).json({success:true,message,attachment});
+    }catch(error){
+      if(client){try{await client.query("ROLLBACK");}catch{}}
+      try{await deleteAsset((await pool.query("SELECT cloudinary_public_id,resource_type,delivery_type FROM marketplace_chat_uploads WHERE id=$1 AND uploader_user_id=$2",[uploadId,req.user.id])).rows[0]?.cloudinary_public_id||"", "raw","authenticated");}catch{}
+      return res.status(500).json({success:false,code:"CHAT_ATTACHMENT_CONFIRM_FAILED",error:"Could not finish uploading this attachment."});
+    }finally{if(client)client.release();}
+  });
+
+  router.post("/chat/conversations/:id/attachments/:uploadId/cancel",async(req,res)=>{
+    const id=String(req.params.id||""),uploadId=String(req.params.uploadId||"");
+    if(!isUuid(id)||!isUuid(uploadId))return res.status(400).json({success:false,code:"CHAT_ATTACHMENT_INVALID",error:"Invalid upload reference."});
+    try{
+      const found=await pool.query("SELECT cloudinary_public_id,resource_type,delivery_type FROM marketplace_chat_uploads WHERE id=$1 AND conversation_id=$2 AND uploader_user_id=$3 AND status='pending'",[uploadId,id,req.user.id]);
+      if(!found.rows.length)return res.status(404).json({success:false,code:"CHAT_UPLOAD_NOT_FOUND",error:"Pending upload not found."});
+      await pool.query("DELETE FROM marketplace_chat_uploads WHERE id=$1 AND uploader_user_id=$2",[uploadId,req.user.id]);
+      let cleanupPending=false;try{await deleteAsset(found.rows[0].cloudinary_public_id,found.rows[0].resource_type,found.rows[0].delivery_type);}catch{cleanupPending=true;}
+      return res.json({success:true,cancelled:true,storageCleanupPending:cleanupPending});
+    }catch{return res.status(500).json({success:false,code:"CHAT_UPLOAD_CANCEL_FAILED",error:"Could not cancel this upload."});}
+  });
+
   const attachmentBodyParser=express.raw({type:"application/octet-stream",limit:MAX_ATTACHMENT_BYTES});
   router.post("/chat/conversations/:id/attachments",(req,res,next)=>{
     attachmentBodyParser(req,res,error=>{
