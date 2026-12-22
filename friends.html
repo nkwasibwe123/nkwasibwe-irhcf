@@ -2403,8 +2403,8 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   loadOlderCallHistoryButton.addEventListener("click",()=>loadCallHistory(true));
   toggleCallMicrophoneButton.addEventListener("click",toggleCallMicrophone);
   toggleCallCameraButton.addEventListener("click",toggleCallCamera);
-  audioCallButton.addEventListener("click",()=>startOutgoingCall("audio"));
-  videoCallButton.addEventListener("click",()=>startOutgoingCall("video"));
+  document.getElementById("audioCallButton").addEventListener("click",()=>startOutgoingCall("audio"));
+  document.getElementById("videoCallButton").addEventListener("click",()=>startOutgoingCall("video"));
   document.getElementById("acceptIncomingCall").addEventListener("click",acceptIncomingCall);
   document.getElementById("rejectIncomingCall").addEventListener("click",rejectIncomingCall);
   document.getElementById("endActiveCall").addEventListener("click",()=>finishCall(false));
