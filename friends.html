@@ -956,7 +956,8 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   let showingSavedPosts=false,feedCursor=null,feedHasMore=false,feedLoading=false;
   const feedSearchInput=document.getElementById("socialFeedSearchInput");
   const feedSort=document.getElementById("socialFeedSort");
-  const loadMoreSocialPosts=document.getElementById("loadMoreSocialPosts");
+  const loadMoreFeedButton=document.getElementById("loadMoreSocialPosts");
+  const loadMoreSocialPosts=loadMoreFeedButton;
   async function load(options={}){
     if(feedLoading)return;
     const append=options.append===true;
@@ -979,6 +980,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     } catch(e){if(!append)render([]);say(e.message+" If you just signed in, reload this page.");}
     finally{feedLoading=false;loadMoreSocialPosts.disabled=false;loadMoreSocialPosts.textContent="Load more posts";}
   }
+  loadMoreFeedButton.addEventListener("click",()=>load({append:true}));
   loadMoreSocialPosts.addEventListener("click",()=>load({append:true}));
   document.getElementById("savedPostsToggle").addEventListener("click",()=>{showingSavedPosts=!showingSavedPosts;load();});
   document.getElementById("socialFeedSearchButton").addEventListener("click",()=>{showingSavedPosts=false;load();});
