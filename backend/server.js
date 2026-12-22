@@ -32686,6 +32686,9 @@ const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
   sandboxConfigured: autonomousSandboxConfigured,
   sandboxHealthCheck: () => checkSandboxRunner(),
   pollIntervalMs: Number(process.env.IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS) || 60000,
+  maxProposalsPerDay: process.env.IRHCF_AUTONOMOUS_BUILD_MAX_PROPOSALS_PER_DAY === undefined
+    ? 1
+    : Number(process.env.IRHCF_AUTONOMOUS_BUILD_MAX_PROPOSALS_PER_DAY),
   logger: console
 });
 const capabilityDiscoveryEnabled =
