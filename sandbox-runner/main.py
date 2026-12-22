@@ -232,14 +232,15 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
                     exit_code = int(event.exit_code)
 
         await asyncio.wait_for(consume_events(), timeout=payload.timeoutMs / 1000 + 20)
+        guest_timed_out = exit_code in {124, 137}
         return {
             "protocolVersion": PROTOCOL_VERSION,
-            "passed": exit_code == 0,
+            "passed": exit_code == 0 and not guest_timed_out,
             "exitCode": exit_code,
             "stdout": "".join(stdout_parts)[-200_000:],
             "stderr": "".join(stderr_parts)[-200_000:],
             "durationMs": round((time.monotonic() - started) * 1000),
-            "timedOut": False,
+            "timedOut": guest_timed_out,
             "isolation": "microvm",
             "runnerId": sandbox_id,
         }
