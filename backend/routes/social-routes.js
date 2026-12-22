@@ -2940,6 +2940,41 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     } catch(error){return next(error);}
   });
 
+  router.get("/short-videos/creator-analytics", async (req,res,next) => {
+    try {
+      const ownerId=userId(req);
+      const result=await pool.query(
+        `SELECT p.id,p.body,p.created_at,
+                COUNT(DISTINCT h.user_id)::int AS views,
+                COALESCE(SUM(h.watched_seconds),0)::int AS watch_seconds,
+                COALESCE((SELECT COUNT(*)::int FROM social_post_reactions r WHERE r.post_id=p.id),0) AS likes,
+                COALESCE((SELECT COUNT(*)::int FROM social_post_comments c WHERE c.post_id=p.id),0) AS comments,
+                CASE WHEN COUNT(h.user_id)=0 THEN 0
+                     ELSE ROUND(AVG(CASE WHEN h.duration_seconds>0 THEN LEAST(100,(h.watched_seconds::numeric/h.duration_seconds)*100) ELSE 0 END))::int
+                END AS average_completion_percent
+           FROM social_posts p
+           LEFT JOIN social_video_watch_history h ON h.post_id=p.id
+          WHERE p.author_id=$1
+            AND EXISTS(SELECT 1 FROM jsonb_array_elements(p.media) asset WHERE asset->>'mimeType' LIKE 'video/%')
+          GROUP BY p.id,p.body,p.created_at
+          ORDER BY COUNT(DISTINCT h.user_id) DESC,p.id DESC
+          LIMIT 50`,
+        [ownerId]
+      );
+      const videos=result.rows||[];
+      const summary=videos.reduce((acc,item)=>{
+        acc.video_count++;
+        acc.total_views+=Number(item.views||0);
+        acc.total_watch_seconds+=Number(item.watch_seconds||0);
+        acc.total_likes+=Number(item.likes||0);
+        acc.total_comments+=Number(item.comments||0);
+        return acc;
+      },{video_count:0,total_views:0,total_watch_seconds:0,total_likes:0,total_comments:0});
+      summary.average_completion_percent=videos.length?Math.round(videos.reduce((sum,item)=>sum+Number(item.average_completion_percent||0),0)/videos.length):0;
+      return res.json({success:true,summary,videos});
+    } catch(error){return next(error);}
+  });
+
   router.get("/short-videos/watch-history", async (req,res,next) => {
     const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||30));
     try {
