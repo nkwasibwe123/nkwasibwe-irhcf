@@ -182,7 +182,7 @@ class SelfImprovementBuildWorker {
         this.lastError = null;
         return this.lastResult;
       }
-      const selected = await client.query(`
+      const selected = await client.query(
         `SELECT id,user_id,target,reason,changes,evidence
          FROM self_improvement_proposals
          WHERE status IN ('PROPOSED','BLOCKED')
