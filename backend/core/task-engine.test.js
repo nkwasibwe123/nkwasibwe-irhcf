@@ -914,11 +914,10 @@ test("cancel invalidates the lease and aborts active execution", async () => {
 });
 
 
-test("graceful shutdown aborts active work and releases its owned lease after the grace period", async () => {
-  let sql = "";
-  let params = [];
+test("graceful shutdown never releases a lease while its executor may still cause side effects", async () => {
+  let queries = 0;
   const engine = new TaskEngine({
-    pool: { async query(statement, values) { sql = statement; params = values; return { rows: [{ id: 91 }] }; } },
+    pool: { async query() { queries++; return { rows: [{ id: 91 }] }; } },
     workerId: "worker-shutdown",
     shutdownGracePeriodMs: 0
   });
@@ -934,11 +933,37 @@ test("graceful shutdown aborts active work and releases its owned lease after th
   assert.equal(engine.timer, null);
   assert.equal(controller.signal.aborted, true);
   assert.equal(result.drained, false);
-  assert.deepEqual(result.releasedTaskIds, ["91"]);
-  assert.match(sql, /status IN \('RUNNING', 'VERIFYING'\)/);
-  assert.match(sql, /worker_id = NULL/);
-  assert.equal(params[2], "91");
-  assert.equal(params[3], "worker-shutdown");
+  assert.deepEqual(result.releasedTaskIds, []);
+  assert.deepEqual(result.deferredRecoveryTaskIds, ["91"]);
+  assert.equal(queries, 0, "an in-flight executor's lease must not be released");
+});
+
+test("graceful shutdown requeues a task only after its executor has unwound", async () => {
+  const calls = [];
+  const engine = new TaskEngine({
+    pool: { async query(sql, params) { calls.push({ sql, params }); return { rows: [{ id: 92 }] }; } },
+    workerId: "worker-shutdown-drained",
+    shutdownGracePeriodMs: 0
+  });
+  engine.running = true;
+  engine.activeRuns = 0;
+  engine.timer = setInterval(() => {}, 10000);
+  engine.activeTaskControllers.set("92", {
+    abort(reason) {
+      assert.equal(reason.code, "TASK_INTERRUPTED");
+      engine.activeTaskControllers.delete("92");
+    }
+  });
+
+  const result = await engine.stop({ gracePeriodMs: 0 });
+
+  assert.equal(result.drained, true);
+  assert.deepEqual(result.releasedTaskIds, ["92"]);
+  assert.deepEqual(result.deferredRecoveryTaskIds, []);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /status IN \('RUNNING', 'VERIFYING'\)/);
+  assert.match(calls[0].sql, /worker_id = NULL/);
+  assert.deepEqual(calls[0].params, [TASK_STATES.PLANNED, "Worker stopped; interrupted task safely returned to the queue.", "92", "worker-shutdown-drained"]);
 });
 
 
