@@ -76,7 +76,7 @@ test("social schema creates owner-bound resumable media upload tickets",async()=
   assert.match(sql,/cloudinary_public_id TEXT NOT NULL UNIQUE/);
   assert.match(sql,/document_category TEXT/);
   assert.match(sql,/profile_document_id BIGINT REFERENCES social_profile_documents/);
-  assert.match(sql,/byte_size BIGINT NOT NULL CHECK\(byte_size > 0\)/);
+  assert.match(sql,/actual_bytes BIGINT/);
   assert.match(sql,/status TEXT NOT NULL DEFAULT 'pending'/);
   assert.match(sql,/expires_at TIMESTAMPTZ NOT NULL/);
 });
