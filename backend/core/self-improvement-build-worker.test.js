@@ -355,3 +355,48 @@ test("missing durable lifecycle checkpoint fails closed instead of remaining RUN
   assert.deepEqual(failed.params, ["proposal-orphan", "life-missing"]);
   assert.equal(calls.some(call => call.sql.includes("SELECT id,user_id,target")), true);
 });
+
+
+test("stale in-progress lifecycle is failed closed and surfaced for human recovery", async () => {
+  const now = Date.parse("2026-12-22T14:30:00.000Z");
+  const calls = [];
+  const staleRecord = {
+    id: "life-stale", status: "running", stage: "implement",
+    createdAt: "2026-12-22T09:00:00.000Z",
+    updatedAt: "2026-12-22T10:00:00.000Z",
+    blockers: []
+  };
+  let persistedLifecycle = null;
+  const pool = {
+    async query(sql, params = []) {
+      calls.push({ sql, params });
+      if (sql.includes("SELECT id,build_lifecycle_id")) {
+        return { rows: [{ id: "proposal-stale", build_lifecycle_id: staleRecord.id, build_requested_at: "2026-12-22T10:00:00.000Z" }] };
+      }
+      return { rows: [] };
+    },
+    async connect() {
+      return { async query() { return { rows: [] }; }, release() {} };
+    }
+  };
+  const worker = new SelfImprovementBuildWorker({
+    pool,
+    lifecycleRuntime: {
+      store: {
+        async get() { return staleRecord; },
+        async update(id, record) { assert.equal(id, staleRecord.id); persistedLifecycle = record; }
+      },
+      async start() { throw new Error("stale lifecycle must not be restarted blindly"); }
+    },
+    enabled: true, providerConfigured: true, localProviderConfigured: true,
+    sandboxConfigured: true, sandboxHealthCheck: async () => ({ ready: true }),
+    now: () => now, logger: { error() {} }
+  });
+
+  const result = await worker.tick();
+  assert.equal(result.reconciled, 1);
+  assert.equal(persistedLifecycle.status, "failed");
+  assert.match(persistedLifecycle.error, /human review is required/);
+  const proposalFailure = calls.find(call => call.sql.includes("SET build_status=$2"));
+  assert.equal(proposalFailure.params[1], "FAILED");
+});
