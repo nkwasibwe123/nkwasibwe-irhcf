@@ -32676,12 +32676,14 @@ const autonomousSandboxUsageApproved =
 const localModelConfigured = localModelGenerator?.configured === true;
 const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
   search: searchIRHCF,
-  generateText: (messages, options = {}) => localModelConfigured
-    ? localModelGenerator.generateText(messages, options)
-    : callOpenAIWithTimeout(messages, {
-        temperature: typeof options.temperature === "number" ? options.temperature : 0.1,
-        maxTokens: options.maxTokens || 3500
-      }),
+  generateText: (messages, options = {}) => {
+    if (!localModelConfigured || !localModelGenerator) {
+      const error = new Error("Local AI is not configured; zero-cost mode will not fall back to a billable provider.");
+      error.code = "LOCAL_LLM_NOT_CONFIGURED";
+      throw error;
+    }
+    return localModelGenerator.generateText(messages, options);
+  },
   runner: runIsolatedCommand
 });
 const selfImprovementLifecycleRuntime = createCapabilityLifecycleRuntime({
@@ -32700,7 +32702,7 @@ const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
   enabled: autonomousBuildEnabled,
   allowBillableProviderUsage: autonomousBuildUsageApproved,
   allowBillableSandboxUsage: autonomousSandboxUsageApproved,
-  providerConfigured: Boolean(localModelConfigured || OPENAI_API_KEY),
+  providerConfigured: Boolean(localModelConfigured),
   localProviderConfigured: localModelConfigured,
   sandboxConfigured: autonomousSandboxConfigured,
   sandboxHealthCheck: () => checkSandboxRunner(),
