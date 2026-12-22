@@ -215,9 +215,12 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
                     handle.write(candidate.content)
             await sandboxes.copy_to(sandbox_id, str(root), "/workspace")
 
+        # Run the allowlisted command through a shell so the workspace change
+        # applies to the test/build process, while keeping the command itself
+        # constrained by ExecuteRequest validation.
         guest_command = (
-            f"timeout -k 2 {max(1, payload.timeoutMs // 1000)} "
-            f"cd /workspace && {payload.command}"
+            f"timeout -k 2 {max(1, payload.timeoutMs // 1000)}s "
+            f"sh -lc 'cd /workspace && {payload.command}'"
         )
 
         async def consume_events():
