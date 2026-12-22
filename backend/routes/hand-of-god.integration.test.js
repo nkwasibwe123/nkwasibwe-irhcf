@@ -150,7 +150,7 @@ test("personal profile goals and personalization consent are stored per user", a
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         goals: ["Learn AI", "Build a business"],
-        preferences: { language: "Kinyarwanda", communicationStyle: "clear", routine: "Study in the morning" },
+        preferences: { language: "Kinyarwanda", communicationStyle: "clear", routine: "Study in the morning", arbitraryField: "should not be stored" },
         consent: { personalization: true },
         supportNotes: "Keep explanations practical."
       })
@@ -159,6 +159,7 @@ test("personal profile goals and personalization consent are stored per user", a
     assert.equal(response.status, 200);
     assert.deepEqual(payload.profile.goals, ["Learn AI", "Build a business"]);
     assert.equal(payload.profile.consent.personalization, true);
+    assert.equal("arbitraryField" in payload.profile.preferences, false);
     assert.equal(payload.profile.user_id, 42);
     const query = state.queries.find(item => item.sql.includes("INSERT INTO hand_of_god_profiles"));
     assert.equal(query.params[0], 42);
