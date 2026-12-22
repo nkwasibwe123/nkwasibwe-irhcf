@@ -3278,13 +3278,18 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 </script>
 
 
+<section class="feed-panel community-subpage" data-dashboard="stories" aria-labelledby="storiesPageTitle"></section>
+<section class="feed-panel community-subpage" data-dashboard="channels" aria-labelledby="channelsPageTitle"></section>
+<section class="feed-panel community-subpage" data-dashboard="publishing" aria-labelledby="publishingPageTitle"></section>
+<section class="feed-panel community-subpage" data-dashboard="events" aria-labelledby="eventsPageTitle"></section>
+
 <script>
 /* Community workspace pages: preserve the existing connected feature elements and
    their event handlers, but give each feature its own focused dashboard destination. */
 (function(){
   function page(id,title,description){
-    const section=document.createElement("section");
-    section.className="feed-panel community-subpage";
+    const section=document.querySelector('[data-dashboard="'+id+'"]')||document.createElement("section");
+    section.classList.add("feed-panel","community-subpage");
     section.dataset.dashboard=id;
     section.setAttribute("aria-labelledby",id+"PageTitle");
     const heading=document.createElement("div");heading.className="community-page-heading";
