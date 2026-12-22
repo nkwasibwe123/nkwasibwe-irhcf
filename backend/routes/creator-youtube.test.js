@@ -78,6 +78,8 @@ function validBody(overrides = {}) {
     userApproved: true,
     rightsConfirmed: true,
     qualityConfirmed: true,
+    containsSyntheticMedia: false,
+    selfDeclaredMadeForKids: false,
     ...overrides
   };
 }
@@ -123,6 +125,8 @@ test("YouTube upload downloads only the user's completed video and records verif
     assert.match(requestedUrl, /\/v1\/videos\/video_abc123\/content$/);
     assert.equal(uploaded.accessToken, "test-access-token");
     assert.equal(uploaded.title, "An original science story");
+    assert.equal(uploaded.containsSyntheticMedia, false);
+    assert.equal(uploaded.selfDeclaredMadeForKids, false);
     assert.ok(state.queries.some(query => query.sql.includes("WHERE id=$1 AND user_id=$2") && query.params[1] === 42));
     assert.ok(state.updated.some(item => item.sql.includes("youtube_video_id=$1")));
   });
@@ -190,5 +194,22 @@ test("completed video picker returns only videos belonging to the authenticated 
     assert.deepEqual(payload.videos.map(video => video.provider_id), ["video_mine123"]);
     const query = state.queries.find(item => item.sql.includes("SELECT provider_id,prompt,status,created_at,updated_at"));
     assert.equal(query.params[0], 42);
+  });
+});
+
+test("YouTube upload requires explicit synthetic-media and audience declarations", async () => {
+  let uploadCalled = false;
+  await withServer({ uploadImpl: async () => { uploadCalled = true; return { video: { id: "yt_1" } }; } }, async ({ baseUrl }) => {
+    const body = validBody();
+    delete body.containsSyntheticMedia;
+    const response = await fetch(baseUrl + "/youtube/ventures/5/upload", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const payload = await response.json();
+    assert.equal(response.status, 400);
+    assert.equal(payload.code, "CREATOR_UPLOAD_DISCLOSURE_REQUIRED");
+    assert.equal(uploadCalled, false);
   });
 });
