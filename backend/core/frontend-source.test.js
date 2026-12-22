@@ -1455,7 +1455,10 @@ test("Friends browser workspace validates web URLs and delegates native download
   assert.match(html, /id="irhcfLocalFiles"/);
   assert.match(html, /friends-browser-download\.js/);
   assert.match(browser, /\["http:","https:"\]/);
-  assert.match(browser, /window\.open\(url\.href/);
+  assert.match(browser, /link\\.target="_blank"/);
+  assert.match(browser, /link\\.rel="noopener noreferrer"/);
+  assert.doesNotMatch(browser, /window\\.open\\(url\\.href/,
+    "Opening an external page must not misreport a successful noopener tab as a blocked popup.");
   assert.match(browser, /Download request handed to your browser/);
   assert.match(browser, /does not display simulated progress/);
   assert.match(browser, /Files remain on this device/);
