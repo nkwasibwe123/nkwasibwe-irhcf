@@ -260,6 +260,13 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     if(!button || !button.closest("#friendsDashboardNav, .friends-menu-panel")) return;
     activate(button.dataset.dashboardTarget,true);
   });
+  document.getElementById("shareCommunicationApp")?.addEventListener("click",event=>{
+    event.stopPropagation();
+    const shareData={title:"Chat with Friends · Nkwasibwe IRHCF",text:"Connect with me on Nkwasibwe IRHCF",url:window.location.href.split("#")[0]};
+    if(navigator.share){navigator.share(shareData).then(()=>{const s=document.getElementById("communicationActionStatus");if(s)s.textContent="Share sheet opened.";}).catch(error=>{if(error.name!=="AbortError"){const s=document.getElementById("communicationActionStatus");if(s)s.textContent="Sharing was cancelled or unavailable.";}});}
+    else if(navigator.clipboard?.writeText){navigator.clipboard.writeText(shareData.url).then(()=>{const s=document.getElementById("communicationActionStatus");if(s)s.textContent="App link copied. You can now share it.";}).catch(()=>{const s=document.getElementById("communicationActionStatus");if(s)s.textContent="Could not copy the link in this browser.";});}
+    else {const s=document.getElementById("communicationActionStatus");if(s)s.textContent="This browser does not support link sharing or clipboard access.";}
+  });
   document.addEventListener("click",event=>{
     const shareButton=event.target.closest("[data-communication-share]");
     if(shareButton){
