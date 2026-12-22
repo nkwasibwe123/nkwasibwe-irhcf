@@ -1,6 +1,6 @@
 "use strict";
 const express = require("express");
-const { getCloudinaryConfigStatus, uploadBuffer, getSignedDeliveryUrl, deleteAsset } = require("../media/cloudinary-storage");
+const { getCloudinaryConfigStatus, createDirectUploadSignature, getUploadedAsset, uploadBuffer, getSignedDeliveryUrl, deleteAsset } = require("../media/cloudinary-storage");
 const crypto = require("node:crypto");
 
 const MAX_MESSAGE_LENGTH = 4000;
@@ -122,8 +122,8 @@ async function ensureMarketplaceChatSchema(pool) {
       message_id BIGINT NOT NULL UNIQUE,
       uploader_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       file_name TEXT NOT NULL CHECK(length(file_name) BETWEEN 1 AND 120),
-      mime_type TEXT NOT NULL CHECK(mime_type IN ('image/png','image/jpeg','image/webp','application/pdf','audio/mpeg','audio/ogg','audio/webm')),
-      size_bytes INTEGER NOT NULL CHECK(size_bytes BETWEEN 1 AND 4194304),
+      mime_type TEXT NOT NULL CHECK(mime_type IN ('image/png','image/jpeg','image/webp','application/pdf','audio/mpeg','audio/ogg','audio/webm','audio/wav','video/mp4','video/webm')),
+      size_bytes BIGINT NOT NULL CHECK(size_bytes > 0),
       sha256 CHAR(64) NOT NULL,
       content BYTEA,
       cloudinary_public_id TEXT,
@@ -133,14 +133,40 @@ async function ensureMarketplaceChatSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(message_id,conversation_id) REFERENCES marketplace_messages(id,conversation_id) ON DELETE CASCADE
     );
+    ALTER TABLE marketplace_message_attachments DROP CONSTRAINT IF EXISTS marketplace_message_attachments_size_bytes_check;
+    ALTER TABLE marketplace_message_attachments ALTER COLUMN size_bytes TYPE BIGINT;
+    ALTER TABLE marketplace_message_attachments ADD CONSTRAINT marketplace_message_attachments_size_bytes_check CHECK(size_bytes > 0);
+    ALTER TABLE marketplace_message_attachments ALTER COLUMN sha256 DROP NOT NULL;
     ALTER TABLE marketplace_message_attachments ALTER COLUMN content DROP NOT NULL;
     ALTER TABLE marketplace_message_attachments ADD COLUMN IF NOT EXISTS cloudinary_public_id TEXT;
     ALTER TABLE marketplace_message_attachments ADD COLUMN IF NOT EXISTS cloudinary_resource_type TEXT;
     ALTER TABLE marketplace_message_attachments ADD COLUMN IF NOT EXISTS cloudinary_format TEXT;
     ALTER TABLE marketplace_message_attachments ADD COLUMN IF NOT EXISTS cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated';
     CREATE INDEX IF NOT EXISTS idx_marketplace_message_attachments_conversation ON marketplace_message_attachments(conversation_id,created_at DESC);
+    CREATE TABLE IF NOT EXISTS marketplace_chat_uploads (
+      id UUID PRIMARY KEY,
+      conversation_id UUID NOT NULL REFERENCES marketplace_conversations(id) ON DELETE CASCADE,
+      uploader_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      file_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL CHECK(mime_type IN ('image/png','image/jpeg','image/webp','application/pdf','audio/mpeg','audio/ogg','audio/webm','audio/wav','video/mp4','video/webm')),
+      expected_bytes BIGINT NOT NULL CHECK(expected_bytes>0),
+      actual_bytes BIGINT,
+      resource_type TEXT NOT NULL CHECK(resource_type IN ('image','video','raw')),
+      delivery_type TEXT NOT NULL DEFAULT 'authenticated',
+      cloudinary_public_id TEXT NOT NULL UNIQUE,
+      cloudinary_format TEXT,
+      caption TEXT NOT NULL DEFAULT '',
+      client_message_id UUID NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','confirmed')),
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      message_id BIGINT REFERENCES marketplace_messages(id) ON DELETE SET NULL,
+      attachment_id UUID REFERENCES marketplace_message_attachments(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_marketplace_chat_uploads_owner_status ON marketplace_chat_uploads(uploader_user_id,status,created_at DESC);
+
     ALTER TABLE marketplace_message_attachments DROP CONSTRAINT IF EXISTS marketplace_message_attachments_mime_type_check;
-    ALTER TABLE marketplace_message_attachments ADD CONSTRAINT marketplace_message_attachments_mime_type_check CHECK(mime_type IN ('image/png','image/jpeg','image/webp','application/pdf','audio/mpeg','audio/ogg','audio/webm'));
+    ALTER TABLE marketplace_message_attachments ADD CONSTRAINT marketplace_message_attachments_mime_type_check CHECK(mime_type IN ('image/png','image/jpeg','image/webp','application/pdf','audio/mpeg','audio/ogg','audio/webm','audio/wav','video/mp4','video/webm'));
     CREATE TABLE IF NOT EXISTS marketplace_chat_notifications (
       id BIGSERIAL PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
