@@ -60,6 +60,13 @@ const { createCapabilityLifecycleRuntime } = require("./capabilities/capability-
 const { createCapabilityLifecycleAdapters } = require("./capabilities/lifecycle-ai-adapters");
 const { runIsolatedCommand, getRunnerConfig, checkSandboxRunner } = require("./capabilities/sandbox-runner");
 const { createLocalModelGenerator } = require("./core/local-llm-provider");
+let localModelGenerator = null;
+try {
+  localModelGenerator = createLocalModelGenerator();
+} catch (error) {
+  console.warn("[LOCAL_AI] Local model configuration is invalid:", String(error?.message || error).slice(0, 300));
+}
+
 const { WorkerSupervisor } = require("./core/worker-supervisor");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
@@ -32289,6 +32296,21 @@ async function runFinalStartupDiagnostics() {
 // ============================================================
 
 registerTextProviders(adapterRegistry, {
+  local: {
+    enabled: localModelConfigured,
+    costClass: "free_local",
+    execute: async ({ messages, options }) => {
+      if (!localModelConfigured || !localModelGenerator) {
+        const error = new Error("Local AI model endpoint is not configured.");
+        error.code = "LOCAL_LLM_NOT_CONFIGURED";
+        throw error;
+      }
+      return localModelGenerator.generateText(messages, options);
+    }
+  },
+  // External providers remain unregistered in zero-cost mode unless a
+  // future, separately reviewed integration supplies verified free-quota
+  // evidence. API-key presence alone never proves a service is free.
   openai: {
     enabled: Boolean(openai),
     execute: async ({ messages, options }) => {
@@ -32328,7 +32350,7 @@ registerTextProviders(adapterRegistry, {
       }
     }
   }
-});
+}, { env: process.env });
 
 // ============================================================
 // FINAL SERVER STARTUP
@@ -32651,12 +32673,6 @@ const autonomousBuildUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE || "").toLowerCase() === "true";
 const autonomousSandboxUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE || "").toLowerCase() === "true";
-let localModelGenerator = null;
-try {
-  localModelGenerator = createLocalModelGenerator();
-} catch (error) {
-  console.warn("[SELF_IMPROVEMENT_BUILD] Local model configuration is invalid:", String(error?.message || error).slice(0, 300));
-}
 const localModelConfigured = localModelGenerator?.configured === true;
 const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
   search: searchIRHCF,
