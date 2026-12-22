@@ -63,6 +63,8 @@ test("runner sends bounded requests and returns an explicitly unverified result"
   assert.equal(request.options.method, "POST");
   assert.equal(request.options.headers.authorization, "Bearer test-token");
   assert.equal(request.body.timeoutMs, MAX_TIMEOUT_MS);
+  assert.equal(Object.hasOwn(request.body, "limits"), false);
+  assert.deepEqual(Object.keys(request.body).sort(), ["command", "entry", "files", "protocolVersion", "timeoutMs"].sort());
   assert.deepEqual(request.body.files, files);
   assert.equal(result.passed, true);
   assert.equal(result.isolation, "microvm");
