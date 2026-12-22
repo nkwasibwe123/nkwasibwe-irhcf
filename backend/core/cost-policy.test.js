@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget } = require("./cost-policy");
+const { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget, hasExplicitBillableUsageApproval } = require("./cost-policy");
 
 test("zero-cost mode is the safe default", () => {
   assert.equal(isZeroCostMode({}), true);
@@ -31,4 +31,22 @@ test("free-quota provider requires explicit quota and terms confirmation", () =>
 
 test("explicitly disabling zero-cost mode restores configured provider eligibility", () => {
   assert.equal(isProviderAllowedByBudget("openai", { IRHCF_ZERO_COST_MODE: "false" }), true);
+});
+
+
+test("zero-cost mode overrides any billable provider or sandbox approval flag", () => {
+  const env = {
+    IRHCF_ZERO_COST_MODE: "true",
+    IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE: "true",
+    IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE: "true"
+  };
+  assert.equal(hasExplicitBillableUsageApproval("IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE", env), false);
+  assert.equal(hasExplicitBillableUsageApproval("IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE", env), false);
+});
+
+test("billable usage requires zero-cost mode off and an exact explicit true flag", () => {
+  assert.equal(hasExplicitBillableUsageApproval("ALLOW_SPEND", { ALLOW_SPEND: "true", IRHCF_ZERO_COST_MODE: "false" }), true);
+  assert.equal(hasExplicitBillableUsageApproval("ALLOW_SPEND", { ALLOW_SPEND: "yes", IRHCF_ZERO_COST_MODE: "false" }), false);
+  assert.equal(hasExplicitBillableUsageApproval("ALLOW_SPEND", { ALLOW_SPEND: "true" }), false);
+  assert.equal(hasExplicitBillableUsageApproval("", { IRHCF_ZERO_COST_MODE: "false" }), false);
 });

@@ -36,7 +36,7 @@ const { getLocalImageServiceStatus } = require("./core/media-provider-status");
 // ============================================================
 
 const config = require("./config");
-const { isZeroCostMode, isProviderAllowedByBudget } = require("./core/cost-policy");
+const { isZeroCostMode, isProviderAllowedByBudget, hasExplicitBillableUsageApproval } = require("./core/cost-policy");
 const ZERO_COST_MODE = isZeroCostMode();
 const pool = require("./db/pool");
 const createSchema = require("./db/schema");
@@ -32672,9 +32672,9 @@ const selfImprovementWorker = new SelfImprovementWorker({ pool });
 const autonomousBuildEnabled =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ENABLED || "").toLowerCase() === "true";
 const autonomousBuildUsageApproved =
-  String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE || "").toLowerCase() === "true";
+  hasExplicitBillableUsageApproval("IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE");
 const autonomousSandboxUsageApproved =
-  String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE || "").toLowerCase() === "true";
+  hasExplicitBillableUsageApproval("IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE");
 
 const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
   search: searchIRHCF,
