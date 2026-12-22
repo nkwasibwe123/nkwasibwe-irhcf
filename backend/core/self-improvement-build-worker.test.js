@@ -107,6 +107,13 @@ test("only an unpublished candidate can become ready for human review", () => {
   assert.equal(candidateOutcome({ status: "blocked", artifacts: [{ kind: "unpublished_candidate" }] }).status, "CANDIDATE_READY_FOR_REVIEW");
   assert.equal(candidateOutcome({ status: "blocked", artifacts: [] }).status, "BLOCKED");
   assert.equal(candidateOutcome({ status: "failed", artifacts: [] }).status, "FAILED");
+  const failedAfterArtifact = candidateOutcome({
+    status: "failed",
+    error: "Security review failed",
+    artifacts: [{ kind: "unpublished_candidate" }]
+  });
+  assert.equal(failedAfterArtifact.status, "FAILED");
+  assert.match(failedAfterArtifact.error, /Security review failed/);
 });
 
 test("capability names are normalized and bounded", () => {
