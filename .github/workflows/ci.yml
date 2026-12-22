@@ -131,3 +131,22 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run real PostgreSQL buyer/seller integration test
         run: npm run test:marketplace-chat-integration
+
+
+  sandbox-runner-tests:
+    name: Python isolated sandbox runner tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: sandbox-runner/requirements.txt
+      - name: Install sandbox runner dependencies
+        run: python -m pip install -r sandbox-runner/requirements.txt
+      - name: Run sandbox runner unit tests
+        run: python -m pytest -q sandbox-runner/test_main.py
