@@ -2879,3 +2879,22 @@ html[data-irhcf-density="compact"] .settings-row{padding:7px 0}
 html[data-irhcf-contrast="high"]{filter:contrast(1.16)}
 html[data-irhcf-reduce-motion="true"] *,html[data-irhcf-reduce-motion="true"] *::before,html[data-irhcf-reduce-motion="true"] *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
 @media(max-width:640px){.general-settings-layout{grid-template-columns:1fr}.settings-category-nav{position:static;display:flex;overflow-x:auto;padding-bottom:4px}.settings-category-button{white-space:nowrap;flex:0 0 auto}.settings-ai-form{grid-template-columns:1fr}.settings-ai-form button{width:100%}.settings-row{align-items:flex-start}.settings-row select{max-width:46%}}
+
+/* Account-selected background palette: shared across the main IRHCF app surfaces. */
+html[data-irhcf-custom-background="true"] body{background:var(--irhcf-user-background)!important;color:var(--text,#fff)}
+html[data-irhcf-custom-background="true"] .app,
+html[data-irhcf-custom-background="true"] .main-area,
+html[data-irhcf-custom-background="true"] .chat,
+html[data-irhcf-custom-background="true"] .dashboard-panel,
+html[data-irhcf-custom-background="true"] .capability-dashboard .dashboard-panel{background:var(--irhcf-user-background)!important}
+html[data-irhcf-custom-background="true"] .sidebar,
+html[data-irhcf-custom-background="true"] .header,
+html[data-irhcf-custom-background="true"] .dashboard-header,
+html[data-irhcf-custom-background="true"] .general-settings-panel{background:var(--irhcf-user-panel)!important}
+html[data-irhcf-custom-background="true"] .settings-ai-card,
+html[data-irhcf-custom-background="true"] .settings-group,
+html[data-irhcf-custom-background="true"] .settings-category-button,
+html[data-irhcf-custom-background="true"] .dashboard-category-card,
+html[data-irhcf-custom-background="true"] .dashboard-card{background:var(--irhcf-user-panel-strong)!important}
+html[data-irhcf-custom-background="true"] .settings-row select,
+html[data-irhcf-custom-background="true"] .settings-ai-form textarea{background:var(--irhcf-user-background)!important}
