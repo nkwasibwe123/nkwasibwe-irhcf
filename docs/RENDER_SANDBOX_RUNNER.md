@@ -32,3 +32,8 @@ Render Sandboxes are a separately metered execution resource. The runner web ser
 ## Recovery
 
 If the broker loses its connection after a sandbox is created, the SDK operation may have completed remotely. Check the recorded sandbox ID and Render workspace before retrying. A caller timeout is not proof that remote execution stopped. Cleanup failures are logged with the sandbox ID and the request fails closed.
+
+
+## Autonomous build budget guard
+
+The backend worker enforces a rolling 24-hour proposal cap with `IRHCF_AUTONOMOUS_BUILD_MAX_PROPOSALS_PER_DAY` (default: `1`; set to `0` to disable candidate builds). This limits how many proposals can start; one proposal can still create several microVM runs for tests, regression and bounded repairs. It is not a dollar-denominated spend cap. Review Render's current metering and workspace quotas before enabling it.
