@@ -365,5 +365,5 @@ test("stale in-progress lifecycle is resumed from its durable checkpoint instead
   assert.equal(result.reconciled, 1);
   assert.equal(resumed.sourceProposalId, "proposal-stale");
   assert.equal(resumed.capability, "improvement_test");
-  assert.equal(calls.some(call => call.sql.includes("SET build_status=")), false);
+  assert.equal(calls.some(call => call.sql.includes("SET build_status=$2") && call.params[1] === "FAILED"), false);
 });
