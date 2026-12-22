@@ -688,12 +688,41 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 <article class="card"><div class="icon">▶️</div><h3>Video & channels</h3><p>Creator channels, video processing, captions, playlists, subscriptions, watch history and search.</p><span class="pill">Media pipeline pending</span></article>
 <article class="card"><div class="icon">🎬</div><h3>Short videos</h3><p>Vertical playback, creator profiles, captions, likes, comments and user-controlled recommendations.</p><span class="pill">Upload + feed pending</span></article>
 </section>
-<div class="section-title" data-dashboard="downloads"><h2>Telegram & downloads</h2><span>Messaging, browser and files</span></div>
-<section class="grid" data-dashboard="downloads">
-<article class="card"><div class="icon">✈️</div><h3>Telegram-style chats & channels</h3><p>Cloud-backed chats, groups, channels, replies, forwards, pinned messages, polls, bots and file sharing. Telegram account linking must use official APIs and user consent.</p><span class="pill">Messaging integration pending</span></article>
-<article class="card"><div class="icon">⬇️</div><h3>Browser & download manager</h3><p>Multi-tab browsing, bookmarks, history, supported video/audio/document downloads, queue progress, pause/resume where supported and offline files.</p><span class="pill">Downloader engine pending</span></article>
-<article class="card"><div class="icon">📂</div><h3>Status saver & file manager</h3><p>Import accessible status media with permission, preview files, organize downloads and play supported media offline. Respect copyright, privacy, DRM and platform rules.</p><span class="pill">Android integration pending</span></article>
+<div class="section-title" data-dashboard="downloads"><h2>Browser & downloads</h2><span>Browse safely and manage files on this device</span></div>
+<section class="feed-panel" data-dashboard="downloads" id="irhcfBrowserWorkspace" aria-labelledby="irhcfBrowserTitle">
+  <h2 id="irhcfBrowserTitle">Browser</h2>
+  <p class="feed-subtitle">Open HTTPS/HTTP sites in a separate browser tab. External websites are not embedded, and IRHCF does not proxy arbitrary URLs.</p>
+  <div class="composer">
+    <label for="irhcfBrowserAddress">Website address</label>
+    <div class="composer-row"><input id="irhcfBrowserAddress" type="url" inputmode="url" autocomplete="url" placeholder="https://example.com"><button id="irhcfBrowserGo" type="button">Open website</button><button id="irhcfBrowserBookmark" type="button">Save bookmark</button></div>
+    <p id="irhcfBrowserStatus" class="feed-status" role="status" aria-live="polite">Ready. Websites open in your device browser.</p>
+  </div>
+  <div class="grid">
+    <article class="card"><h3>Bookmarks</h3><div id="irhcfBrowserBookmarks"></div><p id="irhcfBookmarksEmpty" class="feed-empty">No bookmarks saved on this browser.</p></article>
+    <article class="card"><h3>Recent history</h3><div id="irhcfBrowserHistory"></div><p id="irhcfHistoryEmpty" class="feed-empty">No browsing history yet.</p><button id="irhcfBrowserClearHistory" type="button">Clear local history</button></article>
+  </div>
+  <div class="section-title"><h3>Download manager</h3><span>Native browser downloads</span></div>
+  <div class="composer">
+    <label for="irhcfDownloadAddress">Direct file URL</label><input id="irhcfDownloadAddress" type="url" inputmode="url" placeholder="https://example.com/file.pdf">
+    <label for="irhcfDownloadName">Optional filename</label><input id="irhcfDownloadName" maxlength="160" placeholder="document.pdf">
+    <button id="irhcfDownloadStart" type="button">Send download to browser</button>
+    <p class="feed-subtitle">The browser/Android download provider owns progress, pause, resume and cancellation. This workspace does not display simulated progress or claim native download control.</p>
+  </div>
+  <div class="section-title"><h3>Local file viewer</h3><span>Files stay on this device</span></div>
+  <div class="composer"><label for="irhcfLocalFiles">Choose files from this device</label><input id="irhcfLocalFiles" type="file" multiple accept="image/*,audio/*,video/*,application/pdf,text/plain"><div id="irhcfLocalFileList" class="conversation-list"></div><p class="feed-subtitle">Selected files are previewed locally where supported; they are not uploaded or synced.</p></div>
 </section>
+<section class="grid" data-dashboard="downloads">
+<article class="card"><div class="icon">✈️</div><h3>Telegram-style chats & channels</h3><p>IRHCF conversations remain available in Messages. Telegram account linking, official bot APIs and cross-platform channel sync require a separate authorized integration.</p><span class="pill">External Telegram integration pending</span></article>
+</section>
+<style>
+#irhcfBrowserWorkspace .composer-row{display:flex;flex-wrap:wrap;gap:8px}
+#irhcfBrowserWorkspace input[type=url],#irhcfBrowserWorkspace input:not([type=file]){min-width:0;width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;font:inherit}
+#irhcfBrowserWorkspace .irhcf-browser-row,#irhcfBrowserWorkspace .irhcf-browser-file{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+#irhcfBrowserWorkspace .irhcf-browser-link{border:0;background:transparent;color:var(--accent);text-align:left;overflow-wrap:anywhere;cursor:pointer}
+#irhcfBrowserWorkspace .irhcf-browser-remove{border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:5px 8px}
+#irhcfBrowserWorkspace .irhcf-browser-file span{overflow-wrap:anywhere}
+</style>
+<script src="friends-browser-download.js" defer></script>
 <div class="section-title" data-dashboard="work"><h2>Work & identity</h2><span>Professional connections</span></div>
 <section class="feed-panel" data-dashboard="work" aria-labelledby="privacySettingsTitle">
 <h2 id="privacySettingsTitle">Privacy & safety controls</h2>
