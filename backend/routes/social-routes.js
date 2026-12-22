@@ -2940,6 +2940,47 @@ function createSocialRouter({ pool, authenticateToken } = {}) {
     } catch(error){return next(error);}
   });
 
+  router.get("/moderation/video-reports",requireModerator,async(req,res,next)=>{
+    const status=String(req.query.status||"open");
+    if(!["open","reviewing","resolved","dismissed","all"].includes(status))return fail(res,400,"Unsupported report status.");
+    const limit=Math.max(1,Math.min(100,Number.parseInt(req.query.limit,10)||50));
+    try{
+      const result=await pool.query(
+        `SELECT r.id,r.post_id,r.reporter_id,r.reason,r.details,r.status,r.created_at,r.updated_at,
+                p.body AS video_caption,p.author_id AS creator_id,
+                creator.name AS creator_name,reporter.name AS reporter_name,
+                (SELECT COUNT(*)::int FROM social_video_reports all_reports WHERE all_reports.post_id=r.post_id) AS report_count
+           FROM social_video_reports r
+           JOIN social_posts p ON p.id=r.post_id
+           LEFT JOIN users creator ON creator.id=p.author_id
+           LEFT JOIN users reporter ON reporter.id=r.reporter_id
+          WHERE ($1='all' OR r.status=$1)
+          ORDER BY CASE r.status WHEN 'open' THEN 0 WHEN 'reviewing' THEN 1 ELSE 2 END,r.created_at DESC,r.id DESC
+          LIMIT $2`,
+        [status,limit]
+      );
+      return res.json({success:true,reports:result.rows});
+    }catch(error){return next(error);}
+  });
+
+  router.patch("/moderation/video-reports/:reportId",requireModerator,async(req,res,next)=>{
+    if(!validId(req.params.reportId))return fail(res,400,"A valid video report ID is required.");
+    const status=String(req.body?.status||""),note=String(req.body?.moderatorNote||"").trim();
+    if(!["reviewing","resolved","dismissed"].includes(status))return fail(res,400,"Unsupported moderation decision.");
+    if(note.length>2000)return fail(res,400,"Moderator note is too long.");
+    try{
+      const result=await pool.query(
+        `UPDATE social_video_reports
+            SET status=$2,moderator_note=$3,reviewed_by=$4,updated_at=NOW()
+          WHERE id=$1 AND status IN ('open','reviewing')
+          RETURNING id,post_id,status,moderator_note,reviewed_by,updated_at`,
+        [req.params.reportId,status,note,userId(req)]
+      );
+      if(!result.rows.length)return fail(res,404,"Open video report not found or already closed.");
+      return res.json({success:true,report:result.rows[0]});
+    }catch(error){return next(error);}
+  });
+
   router.get("/short-videos/creator-analytics", async (req,res,next) => {
     try {
       const ownerId=userId(req);
