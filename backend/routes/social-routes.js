@@ -508,6 +508,7 @@ function ensureSocialSchema(pool) {
       content BYTEA,
       cloudinary_public_id TEXT,
       cloudinary_resource_type TEXT,
+      cloudinary_format TEXT,
       secure_url TEXT,
       cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -515,6 +516,7 @@ function ensureSocialSchema(pool) {
     ALTER TABLE social_media_assets ALTER COLUMN content DROP NOT NULL;
     ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS cloudinary_public_id TEXT;
     ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS cloudinary_resource_type TEXT;
+    ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS cloudinary_format TEXT;
     ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS secure_url TEXT;
     ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated';
     CREATE INDEX IF NOT EXISTS idx_social_media_owner_created ON social_media_assets(owner_id,created_at DESC);
@@ -714,8 +716,8 @@ router.delete("/notifications/read",async(req,res,next)=>{
       const resourceType=mimeType.startsWith("image/")?"image":(mimeType.startsWith("video/")||mimeType.startsWith("audio/"))?"video":"raw";
       stored=await uploadBuffer(bytes,{resourceType,deliveryType:"authenticated",folder:"nkwasibwe-irhcf/social"});
       const result=await pool.query(
-        "INSERT INTO social_media_assets(owner_id,file_name,mime_type,byte_size,content,cloudinary_public_id,cloudinary_resource_type,cloudinary_delivery_type,secure_url) VALUES($1,$2,$3,$4,NULL,$5,$6,$7,NULL) RETURNING id,file_name,mime_type,byte_size,created_at",
-        [userId(req),fileName,mimeType,bytes.length,stored.publicId,stored.resourceType,stored.deliveryType]
+        "INSERT INTO social_media_assets(owner_id,file_name,mime_type,byte_size,content,cloudinary_public_id,cloudinary_resource_type,cloudinary_format,cloudinary_delivery_type,secure_url) VALUES($1,$2,$3,$4,NULL,$5,$6,$7,$8,NULL) RETURNING id,file_name,mime_type,byte_size,created_at",
+        [userId(req),fileName,mimeType,bytes.length,stored.publicId,stored.resourceType,stored.format,stored.deliveryType]
       );
       const a=result.rows[0];
       return res.status(201).json({success:true,media:{id:a.id,fileName:a.file_name,mimeType:a.mime_type,size:a.byte_size,createdAt:a.created_at,url:"/api/social/media/"+a.id+"/content"}});
@@ -730,7 +732,7 @@ router.delete("/notifications/read",async(req,res,next)=>{
   router.get("/media/:mediaId/content", async (req,res,next) => {
     if(!validId(req.params.mediaId)) return fail(res,400,"Invalid media ID.");
     try {
-      const result=await pool.query(`SELECT a.id,a.file_name,a.mime_type,a.content,a.cloudinary_public_id,a.cloudinary_resource_type,a.cloudinary_delivery_type FROM social_media_assets a
+      const result=await pool.query(`SELECT a.id,a.file_name,a.mime_type,a.content,a.cloudinary_public_id,a.cloudinary_resource_type,a.cloudinary_format,a.cloudinary_delivery_type FROM social_media_assets a
        WHERE a.id=$1 AND (a.owner_id=$2 OR EXISTS(
         SELECT 1 FROM social_posts p
         WHERE p.media @> jsonb_build_array(jsonb_build_object('url','/api/social/media/'||a.id||'/content'))
@@ -749,7 +751,8 @@ router.delete("/notifications/read",async(req,res,next)=>{
       const a=result.rows[0], disposition=req.query.download==="1"?"attachment":"inline";
       const name=String(a.file_name||"media").replace(/[^a-zA-Z0-9._ -]/g,"_").slice(0,120);
       if(a.cloudinary_public_id) {
-        const format=String(a.file_name||"").includes(".")?String(a.file_name).split(".").pop().toLowerCase():"bin";
+        const format=String(a.cloudinary_format||"").toLowerCase();
+        if(!/^[a-z0-9]{1,12}$/.test(format)) return fail(res,502,"Stored media format is unavailable.");
         const signedUrl=getSignedDeliveryUrl(a.cloudinary_public_id,format,{resourceType:a.cloudinary_resource_type||"image",deliveryType:a.cloudinary_delivery_type||"authenticated",attachment:req.query.download==="1"});
         res.set("Cache-Control","private, no-store");
         return res.redirect(302,signedUrl);
