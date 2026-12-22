@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   getRunnerConfig,
+  isSandboxExecutionEnabled,
   checkSandboxRunner,
   runIsolatedCommand,
   ALLOWED_COMMANDS,
@@ -14,8 +15,23 @@ const files = [{ name: "index.js", content: "console.log('isolated');" }];
 const configuredEnv = {
   NODE_ENV: "production",
   IRHCF_SANDBOX_RUNNER_URL: "https://sandbox.example.test",
-  IRHCF_SANDBOX_RUNNER_TOKEN: "test-token"
+  IRHCF_SANDBOX_RUNNER_TOKEN: "test-token",
+  IRHCF_SANDBOX_EXECUTION_ENABLED: "true"
 };
+
+test("zero-spend policy disables execution by default and prevents outbound calls", async () => {
+  assert.equal(isSandboxExecutionEnabled({}), false);
+  let called = false;
+  await assert.rejects(
+    runIsolatedCommand({ files, command: "node --test", env: configuredEnv, fetchImpl: async () => { called = true; } }),
+    error => error.code === "SANDBOX_EXECUTION_DISABLED"
+  );
+  assert.equal(called, false);
+  const health = await checkSandboxRunner({ env: { ...configuredEnv, IRHCF_SANDBOX_EXECUTION_ENABLED: "false" }, fetchImpl: async () => { called = true; } });
+  assert.equal(health.ready, false);
+  assert.match(health.reason, /zero-spend/);
+  assert.equal(called, false);
+});
 
 test("runner fails closed when not configured", async () => {
   await assert.rejects(
