@@ -1330,7 +1330,8 @@ test("Chat composer previews selected attachment details and lets users remove f
   const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
   assert.match(html,/id="removeMessageAttachment"[^>]*hidden/);
   assert.match(html,/messageAttachmentInput\.addEventListener\("change"/);
-  assert.match(html,/file\.size>4\*1024\*1024/);
+  assert.match(html,/uploadSocialFile\(file,"chat"/);
+  assert.doesNotMatch(html,/file\.size>4\*1024\*1024/);
   assert.match(html,/allowed\.includes\(file\.type\.toLowerCase\(\)\)/);
   assert.match(html,/removeMessageAttachmentButton\.addEventListener\("click"/);
   assert.match(html,/removeVoiceNoteButton\.addEventListener\("click"/);
