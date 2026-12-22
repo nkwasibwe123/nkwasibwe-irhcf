@@ -804,7 +804,18 @@ class TaskEngine {
           controller?.abort(new Error("Task worker lease was lost."));
         }
       } catch (error) {
-        console.error("[TASK ENGINE] Lease heartbeat failed:", error?.message || error);
+        // If the database cannot confirm lease ownership, fail closed. Continuing
+        // an executor through an uncertain lease can duplicate external side
+        // effects after another worker recovers and reclaims the task.
+        stopped = true;
+        clearInterval(timer);
+        const leaseError = new Error(
+          "Task worker lease could not be confirmed; execution stopped to prevent duplicate side effects."
+        );
+        leaseError.code = "TASK_INTERRUPTED";
+        leaseError.cause = error;
+        console.error("[TASK ENGINE] Lease heartbeat failed; aborting unconfirmed execution:", error?.message || error);
+        controller?.abort(leaseError);
       } finally {
         inFlight = false;
       }
