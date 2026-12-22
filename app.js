@@ -8742,15 +8742,56 @@ function renderHandOfGodVentures(ventures){
   card.append(title,status,detail,platform);handOfGodVentureList.appendChild(card);
  });
 }
+let handOfGodProfileCache=null;
 async function loadHandOfGodOverview(){
  const latest=document.getElementById("handOfGodLatestCheckin");
  if(!latest||!authToken)return;
  try{
   const data=await apiRequest("/api/hand-of-god/overview");
+  handOfGodProfileCache=data.profile||null;
+  const profile=data.profile||{};
+  const preferences=profile.preferences||{};
+  const consent=profile.consent||{};
+  const setValue=(id,value)=>{const el=document.getElementById(id);if(el&&typeof value==="string")el.value=value;};
+  setValue("handOfGodGoals",Array.isArray(profile.goals)?profile.goals.join("\n"):"");
+  setValue("handOfGodRoutine",String(preferences.routine||""));
+  setValue("handOfGodProfileLanguage",String(preferences.language||"Auto"));
+  setValue("handOfGodCommunicationStyle",String(preferences.communicationStyle||"clear"));
+  setValue("handOfGodSupportNotes",String(profile.support_notes||""));
+  const personalization=document.getElementById("handOfGodPersonalizationConsent");
+  if(personalization)personalization.checked=consent.personalization===true;
   const checkin=data.latestCheckIn;
   latest.textContent=checkin?"Last check-in: "+String(checkin.mood||"").replaceAll("_"," ")+" · "+new Date(checkin.created_at).toLocaleString():"No check-in saved yet.";
  }catch(error){latest.textContent="Could not load the latest check-in: "+String(error.message||error);}
 }
+const handOfGodProfileForm=document.getElementById("handOfGodProfileForm");
+if(handOfGodProfileForm)handOfGodProfileForm.addEventListener("submit",async event=>{
+ event.preventDefault();
+ if(!authToken){showAuthenticationDialog();return;}
+ const value=id=>document.getElementById(id)?.value?.trim()||"";
+ const goals=value("handOfGodGoals").split("\n").map(goal=>goal.trim()).filter(Boolean).slice(0,30);
+ const payload={
+  goals,
+  preferences:{
+   routine:value("handOfGodRoutine"),
+   language:value("handOfGodProfileLanguage")||"Auto",
+   communicationStyle:value("handOfGodCommunicationStyle")||"clear"
+  },
+  consent:{personalization:document.getElementById("handOfGodPersonalizationConsent")?.checked===true},
+  supportNotes:value("handOfGodSupportNotes")
+ };
+ const status=document.getElementById("handOfGodProfileStatus");
+ const submit=document.getElementById("handOfGodProfileSave");
+ if(submit){submit.disabled=true;submit.textContent="Saving…";}
+ if(status)status.textContent="Saving your goals and preferences…";
+ try{
+  const data=await apiRequest("/api/hand-of-god/profile",{method:"PUT",body:JSON.stringify(payload)});
+  if(!data?.success)throw new Error(data?.error||"Profile could not be saved.");
+  handOfGodProfileCache=data.profile||{goals,preferences:payload.preferences,consent:payload.consent,support_notes:payload.supportNotes};
+  if(status)status.textContent="Your goals and preferences were saved. Personalization uses them only when you enable consent.";
+ }catch(error){if(status)status.textContent="Profile ntiyabitswe: "+String(error.message||error);}
+ finally{if(submit){submit.disabled=false;submit.textContent="Save my goals and preferences";}}
+});
 const handOfGodCheckinForm=document.getElementById("handOfGodCheckinForm");
 if(handOfGodCheckinForm)handOfGodCheckinForm.addEventListener("submit",async event=>{
  event.preventDefault();
