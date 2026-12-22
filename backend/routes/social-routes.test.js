@@ -1598,7 +1598,7 @@ test("notification inbox is scoped to the authenticated user and returns unread 
     assert.equal(data.unread_count,3);
     assert.equal(data.notifications.length,1);
     assert.equal(data.limit,50);
-    assert.deepEqual(calls[0].params,[7,null,false,51]);
+    assert.deepEqual(calls[0].params,[7,false,null,false,"","",51]);
     assert.deepEqual(calls[1].params,[7]);
   });
 });
@@ -1622,7 +1622,7 @@ test("notification inbox supports unread-only filtering and cursor pagination",a
     assert.equal(data.has_more,true);
     assert.equal(String(data.next_before),"8");
     assert.match(calls[0].sql,/is_read=FALSE/);
-    assert.deepEqual(calls[0].params,[7,9,true,2]);
+    assert.deepEqual(calls[0].params,[7,false,9,true,"","",2]);
   });
 });
 
@@ -1635,7 +1635,7 @@ test("notification read endpoint only updates the current user's notifications",
     const data=await r.json();
     assert.equal(data.updated_count,1);
     assert.match(sql,/recipient_id=\$1 AND id=\$2/);
-    assert.deepEqual(params,[7,"12"]);
+    assert.deepEqual(params,[7,"12",true]);
   });
 });
 
