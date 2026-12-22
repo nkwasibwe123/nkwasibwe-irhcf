@@ -1525,6 +1525,7 @@ test("Hand of God is the top dashboard workspace and creator venture actions use
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
   const handOfGodRoute = fs.readFileSync(path.join(root, "backend", "routes", "hand-of-god.js"), "utf8");
+  const creatorYoutubeRoute = fs.readFileSync(path.join(root, "backend", "routes", "creator-youtube.js"), "utf8");
 
   const handIndex = html.indexOf('data-dashboard-category="handOfGod"');
   const controlIndex = html.indexOf('data-dashboard-category="mainControl"');
