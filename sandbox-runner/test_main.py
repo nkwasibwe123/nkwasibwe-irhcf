@@ -1,0 +1,168 @@
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+import main
+
+
+class FakeSandboxClient:
+    def __init__(self, *, exit_code=0, output=()):
+        self.exit_code = exit_code
+        self.output = output
+        self.calls = []
+        self.sandbox = SimpleNamespace(id="sandbox-test-1")
+
+    async def list_groups(self):
+        self.calls.append(("list_groups",))
+        return SimpleNamespace(groups=[])
+
+    async def create(self, **kwargs):
+        self.calls.append(("create", kwargs))
+        return self.sandbox
+
+    async def wait_until_running(self, sandbox_id, **kwargs):
+        self.calls.append(("wait", sandbox_id, kwargs))
+
+    async def copy_to(self, sandbox_id, local_path, remote_path):
+        self.calls.append(("copy_to", sandbox_id, remote_path))
+
+    async def exec(self, sandbox_id, command):
+        self.calls.append(("exec", sandbox_id, command))
+        for stream, data in self.output:
+            yield SimpleNamespace(stream=stream, data=data)
+        yield SimpleNamespace(exit_code=self.exit_code)
+
+    async def terminate(self, sandbox_id):
+        self.calls.append(("terminate", sandbox_id))
+
+
+@pytest.fixture(autouse=True)
+def configured_environment(monkeypatch):
+    monkeypatch.setenv("IRHCF_SANDBOX_RUNNER_TOKEN", "test-runner-token")
+    monkeypatch.setenv("RENDER_API_KEY", "test-render-api-key")
+    monkeypatch.setenv("RENDER_WORKSPACE_ID", "test-workspace")
+
+
+def request_body(**overrides):
+    body = {
+        "protocolVersion": 1,
+        "command": "node --test",
+        "timeoutMs": 30000,
+        "files": [{"name": "index.test.js", "content": "require('node:test');"}],
+    }
+    body.update(overrides)
+    return body
+
+
+def test_health_checks_render_sandbox_api(monkeypatch):
+    client = FakeSandboxClient()
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).get("/health")
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
+    assert response.json()["runner"] == "irhcf-sandbox-runner"
+    assert client.calls == [("list_groups",)]
+
+
+def test_health_fails_closed_when_render_credentials_missing(monkeypatch):
+    monkeypatch.delenv("RENDER_API_KEY")
+    response = TestClient(main.app).get("/health")
+    assert response.status_code == 200
+    assert response.json()["ok"] is False
+
+
+def test_execute_requires_bearer_token():
+    response = TestClient(main.app).post("/v1/execute", json=request_body())
+    assert response.status_code == 401
+
+
+def test_rejects_unsafe_filename_before_creating_sandbox(monkeypatch):
+    client = FakeSandboxClient()
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    body = request_body(files=[{"name": "../escape.js", "content": "bad"}])
+    response = TestClient(main.app).post(
+        "/v1/execute", json=body,
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 422
+    assert client.calls == []
+
+
+def test_rejects_unapproved_command_before_creating_sandbox(monkeypatch):
+    client = FakeSandboxClient()
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    body = request_body(command="bash -c 'cat /etc/passwd'")
+    response = TestClient(main.app).post(
+        "/v1/execute", json=body,
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 422
+    assert client.calls == []
+
+
+def test_executes_only_in_fresh_deny_all_microvm_and_cleans_up(monkeypatch):
+    client = FakeSandboxClient(output=[("stdout", "all tests passed\n")])
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=request_body(),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["passed"] is True
+    assert result["exitCode"] == 0
+    assert result["isolation"] == "microvm"
+    assert result["runnerId"] == "sandbox-test-1"
+    create_call = next(call for call in client.calls if call[0] == "create")
+    assert create_call[1]["network_policy"] == "deny-all"
+    assert not any("test-render-api-key" in str(call) for call in client.calls)
+    assert client.calls[-1] == ("terminate", "sandbox-test-1")
+
+
+def test_nonzero_exit_is_not_reported_as_pass(monkeypatch):
+    client = FakeSandboxClient(exit_code=2, output=[("stderr", "test failed")])
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=request_body(),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 200
+    assert response.json()["passed"] is False
+    assert response.json()["exitCode"] == 2
+    assert client.calls[-1] == ("terminate", "sandbox-test-1")
+
+
+def test_duplicate_files_are_rejected(monkeypatch):
+    client = FakeSandboxClient()
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    body = request_body(files=[
+        {"name": "index.test.js", "content": "one"},
+        {"name": "index.test.js", "content": "two"},
+    ])
+    response = TestClient(main.app).post(
+        "/v1/execute", json=body,
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 422
+    assert client.calls == []
+
+
+def test_output_limit_stops_execution_and_still_terminates(monkeypatch):
+    client = FakeSandboxClient(output=[("stdout", "x" * (main.MAX_OUTPUT_BYTES + 1))])
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=request_body(),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 503
+    assert client.calls[-1] == ("terminate", "sandbox-test-1")
+
+
+def test_protocol_version_is_enforced():
+    body = request_body(protocolVersion=99)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=body,
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 422
