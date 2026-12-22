@@ -155,7 +155,14 @@ class SelfImprovementBuildWorker {
         return { ...this.lastResult, details: this.lastError };
       }
       const reconciled = await this.reconcileActive();
-      const budget = await this.pool.query(
+      client = await this.pool.connect();
+      await client.query("BEGIN");
+
+      // Serialize the rolling-window budget check across every worker instance
+      // sharing this PostgreSQL database. A process-local flag is insufficient
+      // when Render scales or restarts multiple worker processes.
+      await client.query("SELECT pg_advisory_xact_lock($1, $2)", [1414677318, 1]);
+      const budget = await client.query(
         `SELECT COUNT(*)::int AS count
          FROM self_improvement_proposals
          WHERE build_requested_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
@@ -163,6 +170,7 @@ class SelfImprovementBuildWorker {
       );
       const proposalsStarted = Number(budget.rows?.[0]?.count || 0);
       if (proposalsStarted >= this.maxProposalsPerDay) {
+        await client.query("COMMIT");
         this.lastRunAt = new Date().toISOString();
         this.lastResult = {
           started: 0,
@@ -174,9 +182,7 @@ class SelfImprovementBuildWorker {
         this.lastError = null;
         return this.lastResult;
       }
-      client = await this.pool.connect();
-      await client.query("BEGIN");
-      const selected = await client.query(
+      const selected = await client.query(`
         `SELECT id,user_id,target,reason,changes,evidence
          FROM self_improvement_proposals
          WHERE status IN ('PROPOSED','BLOCKED')
