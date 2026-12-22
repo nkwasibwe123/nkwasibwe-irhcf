@@ -47,9 +47,10 @@
     const item={url:url.href,title:url.hostname,visitedAt:new Date().toISOString()};
     history=[item,...history.filter(x=>x.url!==item.url)].slice(0,100);
     write(historyKey,history);render();
-    const tab=window.open(url.href,"_blank","noopener,noreferrer");
-    if(!tab)say("Popup blocked. Allow popups for this site or open the address manually.");
-    else say("Opened "+url.hostname+" in a new browser tab. External pages are not embedded in IRHCF.");
+    const link=document.createElement("a");
+    link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
+    document.body.append(link);link.click();link.remove();
+    say("Sent "+url.hostname+" to your browser to open in a new tab. If the browser blocks it, allow popups or open the address manually.");
   }
   $("irhcfBrowserGo").addEventListener("click",()=>navigate($("irhcfBrowserAddress").value));
   $("irhcfBrowserAddress").addEventListener("keydown",event=>{if(event.key==="Enter")navigate(event.currentTarget.value);});
@@ -74,7 +75,7 @@
       const label=document.createElement("span");label.textContent=file.name+" · "+(file.size<1024?file.size+" B":(file.size/1024/1024).toFixed(2)+" MB");
       const preview=document.createElement("button");preview.type="button";preview.textContent="Preview";
       preview.disabled=!(file.type.startsWith("image/")||file.type.startsWith("audio/")||file.type.startsWith("video/")||file.type==="application/pdf");
-      preview.addEventListener("click",()=>{const objectUrl=URL.createObjectURL(file);const w=window.open(objectUrl,"_blank","noopener,noreferrer");if(!w){URL.revokeObjectURL(objectUrl);say("Popup blocked; allow popups to preview this file.");}else setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);});
+      preview.addEventListener("click",()=>{const objectUrl=URL.createObjectURL(file);const link=document.createElement("a");link.href=objectUrl;link.target="_blank";link.rel="noopener noreferrer";document.body.append(link);link.click();link.remove();say("Sent the local file to your browser for preview. The file remains on this device.");setTimeout(()=>URL.revokeObjectURL(objectUrl),300000);});
       row.append(label,preview);list.append(row);
     });
     say((event.target.files?.length||0)+" local file(s) selected. Files remain on this device; selection is not uploaded or synced.");
