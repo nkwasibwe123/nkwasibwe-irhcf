@@ -205,6 +205,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   background:var(--irhcf-user-panel-strong,color-mix(in srgb,var(--irhcf-user-background) 74%,white));
 }
 
+.share-discover-card{width:100%;font:inherit;text-align:left;color:inherit;cursor:pointer;appearance:none}.share-discover-card:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.share-discover-card .pill+.pill{margin-top:6px}.share-discover-card:hover{border-color:var(--accent);transform:translateY(-1px)}#shortVideoPanel,#watchCreatorChannelsPanel,#watchCreatorAnalyticsPanel{scroll-margin-top:90px}
 </style>
 </head>
 <body class="dashboard-focused">
@@ -388,7 +389,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 </section>
 <section class="feed-panel" data-dashboard="watch" aria-labelledby="watchSectionTitle">
 <h2 id="watchSectionTitle">Watch</h2>
-<section class="short-video-panel" aria-labelledby="shortVideosTitle">
+<section id="shortVideoPanel" class="short-video-panel" aria-labelledby="shortVideosTitle">
   <div class="stories-heading"><div><h3 id="shortVideosTitle">Short Videos</h3><p class="feed-subtitle">A vertical video feed from people you can see. Upload a clip or explore community videos.</p></div><span class="pill ready">Creator feed</span></div>
   <div class="watch-toolbar" role="search" aria-label="Search videos">
     <input id="watchVideoSearch" type="search" maxlength="100" placeholder="Search videos, captions or creators…" aria-label="Search videos, captions or creators">
@@ -408,7 +409,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   </form>
   <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
   <div class="post-actions"><button id="loadMoreWatchVideos" type="button" class="feed-action" hidden>Load more videos</button></div>
-  <section class="channels-panel" aria-labelledby="watchCreatorsTitle">
+  <section id="watchCreatorChannelsPanel" class="channels-panel" aria-labelledby="watchCreatorsTitle">
     <div class="section-title"><h3 id="watchCreatorsTitle">Creator Channels</h3><button id="refreshWatchCreators" class="feed-action" type="button">Refresh</button></div>
     <p class="feed-subtitle">Follow creators to keep their public channel updates close to your Watch experience.</p>
     <form id="watchCreatorForm" class="composer">
@@ -452,7 +453,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       </form>
     </section>
   </section>
-  <section class="channels-panel" aria-labelledby="watchAnalyticsTitle">
+  <section id="watchCreatorAnalyticsPanel" class="channels-panel" aria-labelledby="watchAnalyticsTitle">
     <div class="section-title"><h3 id="watchAnalyticsTitle">Creator analytics</h3><button id="refreshWatchAnalytics" class="feed-action" type="button">Refresh analytics</button></div>
     <p class="feed-subtitle">Private performance summary for videos you published: views, watch time and engagement.</p>
     <div id="watchCreatorAnalytics" class="feed-list" aria-live="polite"><p class="feed-empty">Sign in to view your creator analytics.</p></div>
@@ -693,10 +694,11 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 <article class="card"><div class="icon">👥</div><h3>Friends & communities</h3><p>Friend requests, follows, public/private channels, member invitations, owner/moderator roles, member removal, community posts, comments and reactions.</p><span class="pill ready">Communities and moderation connected</span></article>
 </section>
 <div class="section-title" data-dashboard="discover"><h2>Share & discover</h2><span>Feed and creator tools</span></div>
-<section class="grid" data-dashboard="discover">
-<article class="card"><div class="icon">📰</div><h3>Social feed</h3><p>Text and media posts, audience settings, polls, comments, six reaction types, reposts and saved posts. Ranking and advanced discovery remain in the roadmap.</p><span class="pill ready">Posts, media, polls, comments and reactions connected</span></article>
-<article class="card"><div class="icon">▶️</div><h3>Video & channels</h3><p>Creator channels, video processing, captions, playlists, subscriptions, watch history and search.</p><span class="pill">Media pipeline pending</span></article>
-<article class="card"><div class="icon">🎬</div><h3>Short videos</h3><p>Vertical playback, creator profiles, captions, likes, comments and user-controlled recommendations.</p><span class="pill">Upload + feed pending</span></article>
+<section class="grid share-discover-launchpad" data-dashboard="discover" aria-label="Share and discover workspaces">
+<button type="button" class="card share-discover-card" data-dashboard-target="feed" aria-label="Open social feed"><span class="icon">📰</span><h3>Social feed</h3><p>Publish text, photos and polls; browse latest, following or trending posts; search, comment, react, repost and save posts.</p><span class="pill ready">Connected · Open social feed</span></button>
+<button type="button" class="card share-discover-card" data-dashboard-target="watch" data-scroll-to="watchCreatorChannelsPanel" aria-label="Open video and creator channels"><span class="icon">▶️</span><h3>Video & channels</h3><p>Create and follow creator channels, schedule live rooms, browse playlists and watch history, and review creator analytics.</p><span class="pill ready">Channels, live rooms and playlists connected</span><span class="pill build">Advanced video processing and captions pending</span></button>
+<button type="button" class="card share-discover-card" data-dashboard-target="watch" data-scroll-to="shortVideoPanel" aria-label="Open short videos"><span class="icon">🎬</span><h3>Short videos</h3><p>Upload MP4/WebM clips, explore a vertical feed, react, comment, save for later, share and report unsafe content.</p><span class="pill ready">Upload + feed + engagement connected</span><span class="pill">Upload limit: 4 MiB per clip</span></button>
+<button type="button" class="card share-discover-card" data-dashboard-target="watch" data-scroll-to="watchCreatorAnalyticsPanel" aria-label="Open creator studio and analytics"><span class="icon">📊</span><h3>Creator studio</h3><p>Manage your channels, live sessions, playlists, watch history, moderation queue and creator performance.</p><span class="pill ready">Existing creator tools · Open studio</span></button>
 </section>
 <div class="section-title" data-dashboard="downloads"><h2>Telegram & downloads</h2><span>Messaging, browser and files</span></div>
 <section class="grid" data-dashboard="downloads">
@@ -2998,8 +3000,9 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   }
   document.addEventListener("click", event => {
     const button = event.target.closest("[data-dashboard-target]");
-    if (button && button.closest("#friendsDashboardNav, .friends-menu-panel, .dashboard-launchpad")) {
+    if (button && button.closest("#friendsDashboardNav, .friends-menu-panel, .dashboard-launchpad, .share-discover-launchpad")) {
       activateDashboard(button.dataset.dashboardTarget);
+      if(button.dataset.scrollTo)document.getElementById(button.dataset.scrollTo)?.scrollIntoView({behavior:"smooth",block:"start"});
     }
   });
   window.addEventListener("hashchange", () => activateDashboard(window.location.hash.replace("#dashboard-",""),false));
