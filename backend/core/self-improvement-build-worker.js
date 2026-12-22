@@ -131,7 +131,22 @@ class SelfImprovementBuildWorker {
     let reconciled = 0;
     for (const proposal of active.rows || []) {
       const record = await this.lifecycleRuntime.store.get(proposal.build_lifecycle_id);
-      if (!record || record.status === "running") continue;
+      if (!record) {
+        // A proposal must not remain RUNNING forever when its durable
+        // checkpoint has disappeared. Fail closed and expose a repairable
+        // diagnostic instead of silently starting a second lifecycle.
+        await this.pool.query(
+          `UPDATE self_improvement_proposals
+           SET build_status='FAILED',
+               build_error='Durable capability lifecycle record is missing; human review is required before retry.',
+               updated_at=CURRENT_TIMESTAMP
+           WHERE id=$1 AND build_status='RUNNING' AND build_lifecycle_id=$2`,
+          [proposal.id, proposal.build_lifecycle_id]
+        );
+        reconciled += 1;
+        continue;
+      }
+      if (record.status === "running") continue;
       await this.persistOutcome(proposal.id, record);
       reconciled += 1;
     }
