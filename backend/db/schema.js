@@ -193,6 +193,7 @@ async function createSchema() {
       bytes INTEGER NOT NULL DEFAULT 0,
       verified BOOLEAN NOT NULL DEFAULT FALSE,
       verification TEXT,
+      checksum_sha256 TEXT,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (task_id, name)
     );
@@ -201,6 +202,13 @@ async function createSchema() {
   await pool.query(`
     CREATE INDEX IF NOT EXISTS idx_task_artifacts_user_task
     ON task_artifacts (user_id, task_id);
+  `);
+
+  // Content hashes let the download path detect accidental or partial
+  // corruption after persistence. Nullable keeps legacy artifacts readable.
+  await pool.query(`
+    ALTER TABLE task_artifacts
+      ADD COLUMN IF NOT EXISTS checksum_sha256 TEXT;
   `);
 
   // ============================================================

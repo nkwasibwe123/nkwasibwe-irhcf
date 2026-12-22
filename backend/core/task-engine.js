@@ -307,6 +307,7 @@ class TaskEngine {
         mime_type: typeof item.mimeType === "string" ? item.mimeType.slice(0, 160) : "application/octet-stream",
         content: item.content,
         bytes: Buffer.byteLength(item.content, "utf8"),
+        checksum_sha256: crypto.createHash("sha256").update(item.content, "utf8").digest("hex"),
         verification: typeof item.verification === "string" ? item.verification.slice(0, 500) : null
       }));
 
@@ -344,10 +345,10 @@ class TaskEngine {
 
       const result = await client.query(
         `INSERT INTO task_artifacts
-           (task_id, user_id, name, mime_type, content, bytes, verified, verification)
-         SELECT $1, $2, item.name, item.mime_type, item.content, item.bytes, TRUE, item.verification
+           (task_id, user_id, name, mime_type, content, bytes, verified, verification, checksum_sha256)
+         SELECT $1, $2, item.name, item.mime_type, item.content, item.bytes, TRUE, item.verification, item.checksum_sha256
          FROM jsonb_to_recordset($3::jsonb) AS item(
-           name TEXT, mime_type TEXT, content TEXT, bytes INTEGER, verification TEXT
+           name TEXT, mime_type TEXT, content TEXT, bytes INTEGER, verification TEXT, checksum_sha256 TEXT
          )
          RETURNING name`,
         [task.id, task.user_id, JSON.stringify(artifacts)]
@@ -365,7 +366,7 @@ class TaskEngine {
   async getTaskArtifact(taskId, userId, filename) {
     const result = await this.pool.query(
       `SELECT artifact.name, artifact.mime_type, artifact.content,
-              artifact.bytes, artifact.verified, artifact.verification
+              artifact.bytes, artifact.verified, artifact.verification, artifact.checksum_sha256
        FROM task_artifacts AS artifact
        INNER JOIN tasks AS task
          ON task.id = artifact.task_id
@@ -1852,7 +1853,8 @@ function createTaskRouter({
             name: stored.name,
             mimeType: stored.mime_type,
             content: stored.content,
-            verified: stored.verified === true
+            verified: stored.verified === true,
+            checksumSha256: stored.checksum_sha256 || null
           };
         }
       } catch (error) {
@@ -1877,6 +1879,16 @@ function createTaskRouter({
     if (!artifact || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(String(artifact.name || ""))) {
       return res.status(404).json({ success: false, code: "TASK_ARTIFACT_NOT_FOUND", error: "Verified artifact not found." });
     }
+    const contentBuffer = Buffer.from(artifact.content, "utf8");
+    const actualChecksum = crypto.createHash("sha256").update(contentBuffer).digest("hex");
+    if (artifact.checksumSha256 && artifact.checksumSha256 !== actualChecksum) {
+      console.error("[TASK ARTIFACT] Stored artifact checksum mismatch:", { taskId, filename });
+      return res.status(500).json({
+        success: false,
+        code: "TASK_ARTIFACT_INTEGRITY_FAILED",
+        error: "The stored artifact failed its integrity check and was not downloaded."
+      });
+    }
     const requestedMimeType = String(artifact.mimeType || "");
     const safeMimeType = /^[a-z0-9!#$&^_.+-]+[/][a-z0-9!#$&^_.+-]+(;[ ]*charset=utf-8)?$/i.test(requestedMimeType)
       ? requestedMimeType
@@ -1884,12 +1896,13 @@ function createTaskRouter({
     const safeFilename = artifact.name;
     res.setHeader("Content-Type", safeMimeType);
     res.setHeader("Content-Disposition", 'attachment; filename="' + safeFilename + '"');
-    res.setHeader("Content-Length", String(Buffer.byteLength(artifact.content, "utf8")));
+    res.setHeader("Content-Length", String(contentBuffer.length));
+    res.setHeader("ETag", '"sha256-' + actualChecksum + '"');
     res.setHeader("Cache-Control", "private, no-store, max-age=0");
     res.setHeader("Pragma", "no-cache");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Security-Policy", "sandbox");
-    return res.status(200).send(Buffer.from(artifact.content, "utf8"));
+    return res.status(200).send(contentBuffer);
   });
 
   router.get("/:id", authenticateToken, async (req, res) => {

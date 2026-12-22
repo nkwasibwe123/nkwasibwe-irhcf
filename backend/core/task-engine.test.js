@@ -1072,6 +1072,8 @@ test("verified task artifacts atomically replace previous retry output under the
   assert.deepEqual(stored.map(item => item.name), ["index.html"]);
   assert.equal(stored[0].bytes, Buffer.byteLength("<html>ok</html>", "utf8"));
   assert.equal(stored[0].mime_type, "text/html");
+  assert.equal(stored[0].checksum_sha256, require("crypto").createHash("sha256").update("<html>ok</html>", "utf8").digest("hex"));
+  assert.match(calls[3].sql, /checksum_sha256/);
   assert.equal(calls[4].sql, "COMMIT");
   assert.equal(calls[5].sql, "RELEASE");
 });
@@ -1129,6 +1131,7 @@ test("durable task artifact lookup is scoped to owner and completed task", async
   assert.equal(artifact.name, "index.html");
   assert.match(captured.sql, /task\.user_id = \$2/);
   assert.match(captured.sql, /task\.status = \$3/);
+  assert.match(captured.sql, /checksum_sha256/);
   assert.deepEqual(captured.params, [73, 11, TASK_STATES.COMPLETED, "index.html"]);
 });
 
@@ -1149,7 +1152,8 @@ test("artifact download prefers durable owner-scoped storage after task completi
         name: "index.html",
         mime_type: "text/html; charset=utf-8",
         content: "<!doctype html><html><body>durable</body></html>",
-        verified: true
+        verified: true,
+        checksum_sha256: require("crypto").createHash("sha256").update("<!doctype html><html><body>durable</body></html>", "utf8").digest("hex")
       };
     }
   };
@@ -1166,6 +1170,36 @@ test("artifact download prefers durable owner-scoped storage after task completi
   await handler({ params: { id: "46", filename: "index.html" }, user: { id: "owner-2" } }, response);
   assert.equal(response.statusCode, 200);
   assert.match(Buffer.from(response.body).toString("utf8"), /durable/);
+  assert.match(response.headers.ETag, /^"sha256-[a-f0-9]{64}"$/);
+});
+
+
+test("artifact download refuses durable content when its SHA-256 checksum does not match", async () => {
+  const engine = {
+    getTask: async (taskId, userId) => ({
+      id: taskId, user_id: userId, status: TASK_STATES.COMPLETED,
+      result: JSON.stringify({ taskAction: { artifacts: [] } })
+    }),
+    getTaskArtifact: async () => ({
+      name: "index.html", mime_type: "text/html",
+      content: "<html>tampered</html>", verified: true,
+      checksum_sha256: "0".repeat(64)
+    })
+  };
+  const router = createTaskRouter({ engine, authenticateToken: (_req, _res, next) => next() });
+  const layer = router.stack.find(item => item.route?.path === "/:id/artifacts/:filename");
+  const handler = layer.route.stack[1].handle;
+  const response = {
+    statusCode: 200, headers: {},
+    setHeader(name, value) { this.headers[name] = value; },
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; },
+    send(body) { this.body = body; return this; }
+  };
+  await handler({ params: { id: "47", filename: "index.html" }, user: { id: "owner-3" } }, response);
+  assert.equal(response.statusCode, 500);
+  assert.equal(response.body.code, "TASK_ARTIFACT_INTEGRITY_FAILED");
+  assert.equal(response.body.error.includes("not downloaded"), true);
 });
 
 
