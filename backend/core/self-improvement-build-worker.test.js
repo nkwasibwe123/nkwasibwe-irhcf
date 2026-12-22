@@ -189,16 +189,24 @@ test("configured local model permits candidate builds without billable-provider 
 });
 
 
-test("daily proposal budget prevents additional candidate builds without blocking reconciliation", async () => {
+test("daily proposal budget is database-serialized and prevents extra candidate builds", async () => {
   let connectCalls = 0;
   let lifecycleStarted = false;
-  const pool = {
+  const transactionQueries = [];
+  const client = {
     async query(sql) {
-      if (sql.includes("SELECT id,build_lifecycle_id")) return { rows: [] };
+      transactionQueries.push(sql);
       if (sql.includes("COUNT(*)::int AS count")) return { rows: [{ count: 1 }] };
       return { rows: [] };
     },
-    async connect() { connectCalls += 1; throw new Error("must not claim a proposal"); }
+    release() {}
+  };
+  const pool = {
+    async query(sql) {
+      if (sql.includes("SELECT id,build_lifecycle_id")) return { rows: [] };
+      return { rows: [] };
+    },
+    async connect() { connectCalls += 1; return client; }
   };
   const worker = new SelfImprovementBuildWorker({
     pool,
@@ -210,8 +218,13 @@ test("daily proposal budget prevents additional candidate builds without blockin
   const result = await worker.tick();
   assert.equal(result.reason, "daily_build_budget_exhausted");
   assert.equal(result.proposalsStarted, 1);
-  assert.equal(connectCalls, 0);
+  assert.equal(connectCalls, 1);
   assert.equal(lifecycleStarted, false);
+  const lockIndex = transactionQueries.findIndex(sql => sql.includes("pg_advisory_xact_lock"));
+  const budgetIndex = transactionQueries.findIndex(sql => sql.includes("COUNT(*)::int AS count"));
+  assert.ok(lockIndex >= 0, "worker must acquire the database-wide budget lock");
+  assert.ok(budgetIndex > lockIndex, "budget must be counted only after acquiring the lock");
+  assert.ok(transactionQueries.includes("COMMIT"));
 });
 
 test("zero daily proposal budget disables autonomous candidate building", async () => {
