@@ -1,5 +1,7 @@
 "use strict";
 
+const { isZeroCostMode } = require("./cost-policy");
+
 function asJson(value, maxBytes = 12000) {
   let encoded;
   try { encoded = JSON.stringify(value ?? null); } catch { encoded = "null"; }
@@ -59,6 +61,7 @@ class SelfImprovementBuildWorker {
     enabled = false,
     allowBillableProviderUsage = false,
     allowBillableSandboxUsage = false,
+    zeroCostMode = isZeroCostMode(),
     providerConfigured = false,
     localProviderConfigured = false,
     sandboxConfigured = false,
@@ -73,8 +76,9 @@ class SelfImprovementBuildWorker {
     this.pool = pool;
     this.lifecycleRuntime = lifecycleRuntime;
     this.enabled = enabled === true;
-    this.allowBillableProviderUsage = allowBillableProviderUsage === true;
-    this.allowBillableSandboxUsage = allowBillableSandboxUsage === true;
+    this.zeroCostMode = zeroCostMode === true;
+    this.allowBillableProviderUsage = allowBillableProviderUsage === true && !this.zeroCostMode;
+    this.allowBillableSandboxUsage = allowBillableSandboxUsage === true && !this.zeroCostMode;
     this.providerConfigured = providerConfigured === true;
     this.localProviderConfigured = localProviderConfigured === true;
     this.sandboxConfigured = sandboxConfigured === true;
@@ -106,6 +110,7 @@ class SelfImprovementBuildWorker {
     if (!this.providerConfigured) return "No local or OpenAI model provider is configured";
     if (!this.localProviderConfigured && !this.allowBillableProviderUsage) return "Explicit billable-provider usage approval is not configured";
     if (!this.sandboxConfigured) return "Isolated sandbox runner is not configured";
+    if (this.zeroCostMode) return "Zero-cost mode blocks billable sandbox usage";
     if (!this.allowBillableSandboxUsage) return "Explicit billable sandbox usage approval is not configured";
     if (typeof this.lifecycleRuntime?.start !== "function") return "Capability lifecycle runtime is unavailable";
     if (typeof this.sandboxHealthCheck !== "function") return "Sandbox readiness probe is unavailable";
@@ -380,6 +385,7 @@ class SelfImprovementBuildWorker {
     return {
       running: this.running,
       enabled: this.enabled,
+      zeroCostMode: this.zeroCostMode,
       authorized: this.isAuthorized,
       disabledReason: this.disabledReason,
       providerConfigured: this.providerConfigured,
