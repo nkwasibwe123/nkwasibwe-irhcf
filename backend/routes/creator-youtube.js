@@ -24,7 +24,8 @@ function createCreatorYoutubeRouter({
   fetchImpl = globalThis.fetch,
   uploadImpl = uploadVideo,
   getActiveAccountImpl = getActiveAccount,
-  getGoogleCredentialsImpl = getGoogleCredentials
+  getGoogleCredentialsImpl = getGoogleCredentials,
+  videoProviderApiKey = process.env.OPENAI_API_KEY || ""
 } = {}) {
   if (!pool?.query || typeof authenticateToken !== "function") {
     throw new Error("Creator YouTube publishing requires a database pool and authentication middleware.");
@@ -159,9 +160,14 @@ function createCreatorYoutubeRouter({
       }
       uploadRecordId = inserted.rows[0].id;
 
+      if (!videoProviderApiKey) {
+        const error = new Error("The video provider API key is not configured on the server.");
+        error.code = "MEDIA_PROVIDER_UNAVAILABLE";
+        throw error;
+      }
       const upstream = await fetchImpl(
         "https://api.openai.com/v1/videos/" + encodeURIComponent(sourceVideoId) + "/content",
-        { headers: { Authorization: "Bearer " + process.env.OPENAI_API_KEY }, signal: AbortSignal.timeout(120000) }
+        { headers: { Authorization: "Bearer " + videoProviderApiKey }, signal: AbortSignal.timeout(120000) }
       );
       if (!upstream.ok || !upstream.body) {
         const error = new Error("The completed source video could not be downloaded from its provider.");
@@ -239,7 +245,8 @@ function createCreatorYoutubeRouter({
       console.error("[HAND_OF_GOD_YOUTUBE] Upload failed:", { code, message: String(error?.message || error).slice(0, 240) });
       const status = code === "CREATOR_SOURCE_VIDEO_TOO_LARGE" ? 413 :
         code === "GOOGLE_OAUTH_REFRESH_FAILED" ? 409 :
-        code === "YOUTUBE_UPLOAD_FAILED" || code === "YOUTUBE_UPLOAD_INIT_FAILED" ? 502 : 500;
+        code === "YOUTUBE_UPLOAD_FAILED" || code === "YOUTUBE_UPLOAD_INIT_FAILED" || code === "CREATOR_SOURCE_DOWNLOAD_FAILED" ? 502 :
+        code === "MEDIA_PROVIDER_UNAVAILABLE" ? 503 : 500;
       return res.status(status).json({
         success: false,
         code,
