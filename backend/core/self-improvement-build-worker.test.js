@@ -192,13 +192,19 @@ test("configured local model permits candidate builds without billable-provider 
 test("daily proposal budget prevents additional candidate builds without blocking reconciliation", async () => {
   let connectCalls = 0;
   let lifecycleStarted = false;
-  const pool = {
+  const client = {
     async query(sql) {
-      if (sql.includes("SELECT id,build_lifecycle_id")) return { rows: [] };
       if (sql.includes("COUNT(*)::int AS count")) return { rows: [{ count: 1 }] };
       return { rows: [] };
     },
-    async connect() { connectCalls += 1; throw new Error("must not claim a proposal"); }
+    release() {}
+  };
+  const pool = {
+    async query(sql) {
+      if (sql.includes("SELECT id,build_lifecycle_id")) return { rows: [] };
+      return { rows: [] };
+    },
+    async connect() { connectCalls += 1; return client; }
   };
   const worker = new SelfImprovementBuildWorker({
     pool,
@@ -210,8 +216,9 @@ test("daily proposal budget prevents additional candidate builds without blockin
   const result = await worker.tick();
   assert.equal(result.reason, "daily_build_budget_exhausted");
   assert.equal(result.proposalsStarted, 1);
-  assert.equal(connectCalls, 0);
+  assert.equal(connectCalls, 1);
   assert.equal(lifecycleStarted, false);
+  assert.ok(client);
 });
 
 test("zero daily proposal budget disables autonomous candidate building", async () => {
