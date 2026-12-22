@@ -10,6 +10,11 @@ async function withServer(run) {
   const pool = {
     async query(sql, params = []) {
       state.queries.push({ sql, params });
+      if (sql.includes("INSERT INTO hand_of_god_checkins")) {
+        const [userId, mood, note, needsJson, safetyFlag] = params;
+        const row = { id: 10, user_id: userId, mood, note, needs: JSON.parse(needsJson), safety_flag: safetyFlag, created_at: new Date().toISOString() };
+        return { rows: [row] };
+      }
       if (sql.includes("INSERT INTO hand_of_god_ventures")) {
         const [userId, platform, ventureName, status, planJson] = params;
         const row = {
@@ -101,5 +106,28 @@ test("creator venture endpoint rejects unsupported platforms", async () => {
     const payload = await response.json();
     assert.equal(response.status, 400);
     assert.equal(payload.code, "INVALID_CREATOR_VENTURE");
+  });
+});
+
+test("wellbeing check-in is saved to the authenticated user and returns safety guidance when requested", async () => {
+  await withServer(async ({ baseUrl, state }) => {
+    const response = await fetch(baseUrl + "/api/hand-of-god/check-ins", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        mood: "unsafe",
+        note: "I need help planning a safer next step.",
+        needs: ["safety", "wellbeing"],
+        safetyFlag: true
+      })
+    });
+    const payload = await response.json();
+    assert.equal(response.status, 201);
+    assert.equal(payload.checkIn.user_id, 42);
+    assert.equal(payload.checkIn.mood, "unsafe");
+    assert.equal(payload.checkIn.safety_flag, true);
+    assert.match(payload.safetyGuidance, /contact local emergency services or a trusted person/);
+    const query = state.queries.find(item => item.sql.includes("INSERT INTO hand_of_god_checkins"));
+    assert.equal(query.params[0], 42);
   });
 });
