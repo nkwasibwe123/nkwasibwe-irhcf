@@ -98,7 +98,7 @@ function uploadBuffer(buffer, options = {}) {
         secureUrl: result.secure_url
       });
     });
-    Readable.from(buffer).pipe(stream);
+    Readable.from([buffer]).pipe(stream);
   });
 }
 
