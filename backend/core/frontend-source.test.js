@@ -1417,3 +1417,4 @@ test("Friends Menu opens the full General Settings dashboard", () => {
   assert.match(app, /window\.location\.hash\s*===\s*["']#open-settings["']/);
   assert.match(app, /showDashboardWorkspace\(["']settings["']\)/);
 });
+\n\ntest("General Settings applies and persists the selected app background color", () => {\n  const root = path.join(__dirname, "..", "..");\n  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");\n  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");\n  const css = fs.readFileSync(path.join(root, "style.css"), "utf8");\n  assert.match(html, /data-account-setting="backgroundColor"/);\n  assert.match(app, /backgroundColor:"#0b1020"/);\n  assert.match(app, /--irhcf-user-background/);\n  assert.match(css, /data-irhcf-custom-background/);\n});\n
