@@ -29,3 +29,24 @@ test("Communication launchpad navigation is handled by the dashboard router", ()
   assert.match(html, /data-communication-share/);
   assert.match(html, /navigator\.share/);
 });
+
+test("people search results offer direct message, audio call, video call and friend actions", () => {
+  assert.match(html, /people-search-result/);
+  assert.match(html, /💬 Message/);
+  assert.match(html, /📞 Audio call/);
+  assert.match(html, /🎥 Video call/);
+  assert.match(html, /request\("\/api\/social\/conversations",\{method:"POST",body:JSON\.stringify\(\{participantIds:\[person\.id\]\}\)\}\)/);
+  assert.match(html, /audioCallButton\.click\(\)/);
+  assert.match(html, /videoCallButton\.click\(\)/);
+});
+
+test("video cards display creator identity, playable video and engagement controls", () => {
+  assert.match(html, /video-creator-line/);
+  assert.match(html, /video-creator-avatar/);
+  assert.match(html, /short-video-player/);
+  assert.match(html, /video\.poster=poster/);
+  assert.match(html, /Comments · /);
+  assert.match(html, /♡ Like/);
+  assert.match(html, /Watch later/);
+  assert.match(html, /post-media/);
+});

@@ -50,7 +50,7 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 .communication-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:16px}
 .communication-intro h3{margin:0 0 5px;font-size:18px}
 .communication-intro p{margin:0;color:var(--muted);font-size:13px}
-.communication-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.communication-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}\n.people-search-result{display:grid;gap:10px}.people-search-identity{display:flex;align-items:center;gap:11px;min-width:0}.people-search-avatar{width:46px;height:46px;flex:0 0 46px;border-radius:50%;object-fit:cover;background:var(--wash)}.people-search-avatar[hidden]{display:none}.people-search-details{min-width:0}.people-search-details .feed-subtitle{margin:4px 0 0}.people-search-actions{display:flex;gap:7px;flex-wrap:wrap}.people-search-actions button{min-height:36px}.short-video-card{display:grid;gap:9px}.short-video-card .post-body{font-size:15px;font-weight:650;margin:0}.short-video-player{width:100%;max-width:100%;display:block;aspect-ratio:16/9;max-height:72vh;object-fit:contain;background:#101522;border-radius:12px}.video-creator-line{display:flex;align-items:center;gap:9px}.video-creator-avatar{width:38px;height:38px;flex:0 0 38px;border-radius:50%;object-fit:cover;background:var(--wash)}.video-creator-meta{display:grid;min-width:0}.video-creator-meta strong{overflow-wrap:anywhere}.video-creator-meta small{color:var(--muted)}.post-media{display:block;width:100%;max-width:100%;max-height:72vh;aspect-ratio:16/9;object-fit:contain;background:#101522;border-radius:12px}.stories-list video{display:block;width:100%;max-width:100%;max-height:65vh;aspect-ratio:16/9;object-fit:contain;background:#101522;border-radius:10px}.post-media[controls]{width:100%}@media(max-width:520px){.people-search-actions button{flex:1 1 42%}.short-video-player,.post-media{max-height:65vh}}
 .communication-action{width:100%;min-width:0;text-align:left;cursor:pointer;transition:border-color .16s ease,transform .16s ease,box-shadow .16s ease}
 .communication-action:hover{border-color:#b6c8ff;transform:translateY(-1px);box-shadow:0 5px 14px rgba(23,32,51,.06)}
 .communication-action:focus-visible{outline:3px solid #91adff;outline-offset:2px}
@@ -878,7 +878,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
             const img=node("img","post-media");img.alt=item.fileName||"Shared post image";img.loading="lazy";shared.append(img);
             if(item.url.startsWith("/api/social/media/"))loadInternalMediaBlob(url).then(blob=>{img.src=URL.createObjectURL(blob);}).catch(()=>{img.alt+=" (could not load)";});else img.src=url;
           }else if(mime.startsWith("video/")||mime.startsWith("audio/")){
-            const media=node(mime.startsWith("video/")?"video":"audio","post-media");media.controls=true;media.preload="metadata";shared.append(media);
+            const media=node(mime.startsWith("video/")?"video":"audio","post-media");media.controls=true;media.preload="metadata";if(mime.startsWith("video/")){media.playsInline=true;const poster=item.thumbnailUrl||item.thumbnail_url||item.posterUrl||item.poster_url||"";if(poster)media.poster=poster;}shared.append(media);
             if(item.url.startsWith("/api/social/media/"))loadInternalMediaBlob(url).then(blob=>{media.src=URL.createObjectURL(blob);}).catch(()=>{});else media.src=url;
           }
         });
@@ -908,7 +908,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
           if(internal) loadInternalMediaBlob(url).then(blob=>{const objectUrl=URL.createObjectURL(blob);img.src=objectUrl;img.addEventListener("error",()=>URL.revokeObjectURL(objectUrl),{once:true});}).catch(()=>{img.alt+=" (could not load)";});
           else img.src=url;
         }else if(mime.startsWith("video/")||mime.startsWith("audio/")){
-          const media=node(mime.startsWith("video/")?"video":"audio","post-media");media.controls=true;media.preload="metadata";card.append(media);
+          const media=node(mime.startsWith("video/")?"video":"audio","post-media");media.controls=true;media.preload="metadata";if(mime.startsWith("video/")){media.playsInline=true;const poster=item.thumbnailUrl||item.thumbnail_url||item.posterUrl||item.poster_url||"";if(poster)media.poster=poster;}card.append(media);
           if(internal) loadInternalMediaBlob(url).then(blob=>{media.src=URL.createObjectURL(blob);}).catch(()=>{media.replaceWith(node("p","feed-subtitle","Could not load attached media."));});
           else media.src=url;
         }else{
@@ -1588,15 +1588,22 @@ html[data-irhcf-custom-background="true"] .short-video-card{
         card.dataset.likes=String(Number(post.reaction_count||0));
         card.dataset.created=String(new Date(post.created_at||0).getTime()||0);
         card.dataset.saved=String(savedVideoIds.has(String(post.id)));
-        const heading=node("div","post-head");
-        heading.append(node("strong","",post.author_name||"IRHCF creator"),node("small","message-meta",new Date(post.created_at).toLocaleString()));
-        card.append(heading);
+        const heading=node("div","video-creator-line");
+        const creatorAvatar=node("img","video-creator-avatar");creatorAvatar.alt="";creatorAvatar.loading="lazy";
+        const creatorAvatarUrl=post.author_avatar_url||post.author_profile_picture_url||post.avatar_url||"";
+        if(creatorAvatarUrl)creatorAvatar.src=creatorAvatarUrl;else creatorAvatar.hidden=true;
+        const creatorMeta=node("div","video-creator-meta");
+        creatorMeta.append(node("strong","",post.author_name||"IRHCF creator"));
+        creatorMeta.append(node("small","",new Date(post.created_at).toLocaleString()));
+        heading.append(creatorAvatar,creatorMeta);card.append(heading);
         if(post.body)card.append(node("p","post-body",post.body));
         const asset=(post.media||[]).find(item=>String(item.mimeType||"").startsWith("video/")&&String(item.url||"").startsWith("/api/social/media/"));
         if(asset){
           const video=node("video","short-video-player");
           video.src=asset.url;video.controls=true;video.playsInline=true;video.preload="metadata";
-          video.setAttribute("aria-label","Short video by "+(post.author_name||"IRHCF creator"));
+          const poster=asset.thumbnailUrl||asset.thumbnail_url||asset.posterUrl||asset.poster_url||post.thumbnail_url||post.thumbnailUrl||"";
+          if(poster)video.poster=poster;
+          video.setAttribute("aria-label",(post.body||"Video")+" by "+(post.author_name||"IRHCF creator"));
           let watchProgressSent=0;
           video.addEventListener("timeupdate",()=>{
             const now=Math.floor(video.currentTime||0),duration=Math.floor(video.duration||0);
@@ -2748,12 +2755,27 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       if(!data.people?.length){friendPeopleSearchStatus.textContent="No matching people found.";return;}
       friendPeopleSearchStatus.textContent=data.people.length+" people found.";
       data.people.forEach(person=>{
-        const row=node("div","conversation-option");
-        row.append(node("strong","",person.display_name||"IRHCF member"));
-        if(person.bio)row.append(node("p","feed-subtitle",person.bio));
-        const send=node("button","feed-action","Send friend request");send.type="button";
-        send.addEventListener("click",async()=>{send.disabled=true;try{await request("/api/social/friend-requests",{method:"POST",body:JSON.stringify({recipientId:person.id})});friendPeopleSearchStatus.textContent="Friend request sent.";await loadSentFriendRequests();}catch(e){friendPeopleSearchStatus.textContent=e.message;send.disabled=false;}});
-        row.append(send);friendPeopleResults.append(row);
+        const row=node("article","conversation-option people-search-result");
+        const identity=node("div","people-search-identity");
+        const avatar=node("img","people-search-avatar");
+        avatar.alt="";avatar.loading="lazy";
+        const avatarUrl=person.avatar_url||person.profile_picture_url||person.profile_image_url||person.photo_url||"";
+        if(avatarUrl)avatar.src=avatarUrl;else avatar.hidden=true;
+        const details=node("div","people-search-details");
+        details.append(node("strong","",person.display_name||person.username||"IRHCF member"));
+        if(person.username)details.append(node("small","message-meta","@"+String(person.username).replace(/^@/,"")));
+        if(person.bio)details.append(node("p","feed-subtitle",person.bio));
+        identity.append(avatar,details);row.append(identity);
+        const actions=node("div","people-search-actions");
+        const message=node("button","feed-action","💬 Message");message.type="button";
+        message.addEventListener("click",async()=>{message.disabled=true;try{const result=await request("/api/social/conversations",{method:"POST",body:JSON.stringify({participantIds:[person.id]})});await openConversation(result.conversation);document.querySelector('[data-dashboard-target="messages"]')?.click();}catch(e){friendPeopleSearchStatus.textContent=e.message;}finally{message.disabled=false;}});
+        const audio=node("button","feed-action","📞 Audio call");audio.type="button";
+        audio.addEventListener("click",async()=>{audio.disabled=true;try{const result=await request("/api/social/conversations",{method:"POST",body:JSON.stringify({participantIds:[person.id]})});await openConversation(result.conversation);document.querySelector('[data-dashboard-target="messages"]')?.click();if(audioCallButton.disabled)throw new Error("Audio calling is not available for this conversation.");audioCallButton.click();}catch(e){friendPeopleSearchStatus.textContent=e.message;}finally{audio.disabled=false;}});
+        const video=node("button","feed-action","🎥 Video call");video.type="button";
+        video.addEventListener("click",async()=>{video.disabled=true;try{const result=await request("/api/social/conversations",{method:"POST",body:JSON.stringify({participantIds:[person.id]})});await openConversation(result.conversation);document.querySelector('[data-dashboard-target="messages"]')?.click();if(videoCallButton.disabled)throw new Error("Video calling is not available for this conversation.");videoCallButton.click();}catch(e){friendPeopleSearchStatus.textContent=e.message;}finally{video.disabled=false;}});
+        const send=node("button","feed-action","＋ Add friend");send.type="button";
+        send.addEventListener("click",async()=>{send.disabled=true;try{await request("/api/social/friend-requests",{method:"POST",body:JSON.stringify({recipientId:person.id})});friendPeopleSearchStatus.textContent="Friend request sent.";send.textContent="✓ Request sent";await loadSentFriendRequests();}catch(e){friendPeopleSearchStatus.textContent=e.message;send.disabled=false;}});
+        actions.append(message,audio,video,send);row.append(actions);friendPeopleResults.append(row);
       });
     }catch(e){friendPeopleSearchStatus.textContent=e.message;}
   });
