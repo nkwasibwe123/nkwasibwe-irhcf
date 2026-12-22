@@ -4,6 +4,7 @@ Hand of God is the top-level, user-facing personal support dashboard in Nkwasibw
 
 ## Responsibilities
 - Help the user express goals, routines, preferences and support needs.
+- Provide a goals/preferences form so the user can define desired lifestyle, routines, communication preferences and support notes; use these for chat personalization only when the user explicitly enables consent.
 - Provide a dashboard check-in form where the user explicitly selects a mood, shares an optional note, chooses support areas and can flag an immediate safety concern.
 - Help discover and build creator ventures, queue production briefs through the persistent task engine and publish user-approved videos through a connected YouTube channel.
 - Offer user-directed wellbeing check-ins; never claim to know a user's feelings without their own input.
@@ -31,4 +32,4 @@ Authenticated endpoints under `/api/hand-of-god`:
 - `GET /check-ins`
 - `POST /support/plan`
 
-The current branch includes the Hand of God dashboard, user-directed wellbeing check-in UI, creator venture planning, persistent production-task briefs and a consent-gated YouTube upload route. The full multi-agent production chain, real YouTube OAuth/upload against a live channel, YouTube Analytics, settled-revenue reconciliation, payout workflow, device integrations and emergency-response integrations are not yet complete or production-verified.
+The current branch includes the Hand of God dashboard, user-controlled goals/preferences with an explicit personalization consent flag, user-directed wellbeing check-in UI, creator venture planning, persistent production-task briefs and a consent-gated YouTube upload route. The full multi-agent production chain, real YouTube OAuth/upload against a live channel, YouTube Analytics, settled-revenue reconciliation, payout workflow, device integrations and emergency-response integrations are not yet complete or production-verified.
