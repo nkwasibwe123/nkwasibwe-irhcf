@@ -58,6 +58,7 @@ class SelfImprovementBuildWorker {
     lifecycleRuntime,
     enabled = false,
     allowBillableProviderUsage = false,
+    allowBillableSandboxUsage = false,
     providerConfigured = false,
     localProviderConfigured = false,
     sandboxConfigured = false,
@@ -73,6 +74,7 @@ class SelfImprovementBuildWorker {
     this.lifecycleRuntime = lifecycleRuntime;
     this.enabled = enabled === true;
     this.allowBillableProviderUsage = allowBillableProviderUsage === true;
+    this.allowBillableSandboxUsage = allowBillableSandboxUsage === true;
     this.providerConfigured = providerConfigured === true;
     this.localProviderConfigured = localProviderConfigured === true;
     this.sandboxConfigured = sandboxConfigured === true;
@@ -93,7 +95,7 @@ class SelfImprovementBuildWorker {
   get isAuthorized() {
     return this.enabled && this.maxProposalsPerDay > 0 && this.providerConfigured &&
       (this.localProviderConfigured || this.allowBillableProviderUsage) &&
-      this.sandboxConfigured &&
+      this.sandboxConfigured && this.allowBillableSandboxUsage &&
       typeof this.lifecycleRuntime?.start === "function" &&
       typeof this.sandboxHealthCheck === "function";
   }
@@ -382,6 +384,7 @@ class SelfImprovementBuildWorker {
       providerConfigured: this.providerConfigured,
       localProviderConfigured: this.localProviderConfigured,
       sandboxConfigured: this.sandboxConfigured,
+      allowBillableSandboxUsage: this.allowBillableSandboxUsage,
       pollIntervalMs: this.pollIntervalMs,
       maxProposalsPerDay: this.maxProposalsPerDay,
       active: this.active,
