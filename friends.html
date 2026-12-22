@@ -201,8 +201,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     if(!button || !button.closest("#friendsDashboardNav, .friends-menu-panel")) return;
     activate(button.dataset.dashboardTarget,true);
   });
-  window.addEventListener("hashchange",()=>activate(window.location.hash.replace("#dashboard-",""),false));
-  const initial = window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice(11) : "overview";
+  window.addEventListener("hashchange",()=>{const hash=window.location.hash;if(hash.startsWith("#watch/"))activate("discover",false);else activate(hash.replace("#dashboard-",""),false);});
+  const initial = window.location.hash.startsWith("#watch/") ? "discover" : (window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice(11) : "overview");
   activate(initial,false);
 })();
 
@@ -888,7 +888,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     const submit=document.getElementById("videoPlaylistSubmit");submit.disabled=true;
     try{
       const result=await request("/api/social/video-playlists",{method:"POST",body:JSON.stringify({name:document.getElementById("videoPlaylistName").value.trim(),description:document.getElementById("videoPlaylistDescription").value.trim(),visibility:document.getElementById("videoPlaylistVisibility").value})});
-      videoPlaylistForm.reset();videoPlaylistStatus.textContent="Playlist created.";await loadVideoPlaylists();
+      videoPlaylistForm.reset();videoPlaylistStatus.textContent="Playlist created.";document.querySelector('[data-watch-target="playlists"]')?.click();await loadVideoPlaylists();
       if(result.playlist?.id)await openVideoPlaylist(result.playlist.id);
     }catch(error){videoPlaylistStatus.textContent=error.message;}
     finally{submit.disabled=false;}
@@ -950,8 +950,13 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
           const add=node("button","feed-action","Add to playlist");add.type="button";add.addEventListener("click",async()=>{add.disabled=true;try{await request("/api/social/video-playlists/"+encodeURIComponent(select.value)+"/items",{method:"POST",body:JSON.stringify({postId:post.id})});shortVideoStatus.textContent="Video added to playlist.";await loadVideoPlaylists();}catch(e){shortVideoStatus.textContent=e.message;}finally{add.disabled=false;}});
           actions.append(select,add);
         }
-        actions.append(like,node("span","feed-subtitle",Number(post.comment_count||0)+" comments"));
-        card.append(actions);shortVideosList.append(card);
+        const commentsButton=node("button","feed-action",Number(post.comment_count||0)+" comments");commentsButton.type="button";commentsButton.setAttribute("aria-expanded","false");
+        const commentsPanel=node("section","post-comments");commentsPanel.hidden=true;commentsPanel.setAttribute("aria-label","Comments");
+        const commentList=node("div","");(Array.isArray(post.comments)?post.comments:[]).forEach(comment=>{const line=node("p","feed-subtitle",(comment.author_name||"Member")+": "+(comment.body||""));commentList.append(line);});
+        const commentForm=node("form","composer");const commentInput=node("textarea","");commentInput.rows=2;commentInput.maxLength=2000;commentInput.required=true;commentInput.placeholder="Write a comment…";commentInput.setAttribute("aria-label","Write a comment");const commentSubmit=node("button","","Post comment");commentSubmit.type="submit";commentForm.append(commentInput,commentSubmit);
+        commentForm.addEventListener("submit",async event=>{event.preventDefault();const body=commentInput.value.trim();if(!body)return;commentSubmit.disabled=true;try{await request("/api/social/posts/"+encodeURIComponent(post.id)+"/comments",{method:"POST",body:JSON.stringify({body})});commentInput.value="";await loadShortVideos();}catch(error){shortVideoStatus.textContent=error.message;}finally{commentSubmit.disabled=false;}});
+        commentsPanel.append(commentList,commentForm);commentsButton.addEventListener("click",()=>{commentsPanel.hidden=!commentsPanel.hidden;commentsButton.setAttribute("aria-expanded",String(!commentsPanel.hidden));if(!commentsPanel.hidden)commentInput.focus();});
+        actions.append(like,commentsButton);card.append(actions,commentsPanel);shortVideosList.append(card);
       });
     }catch(error){shortVideosList.replaceChildren(node("p","feed-empty",error.message));}
   }
@@ -967,7 +972,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
       const dataBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("Could not read the video."));reader.onload=()=>resolve(String(reader.result||"").split(",")[1]||"");reader.readAsDataURL(file);});
       const uploaded=await request("/api/social/media",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type,dataBase64})});
       await request("/api/social/posts",{method:"POST",body:JSON.stringify({body:caption,media:[uploaded.media],visibility:document.getElementById("shortVideoVisibility").value})});
-      shortVideoForm.reset();shortVideoStatus.textContent="Video published.";await loadShortVideos();
+      shortVideoForm.reset();shortVideoStatus.textContent="Video published.";document.querySelector('[data-watch-target="feed"]')?.click();await loadShortVideos();
     }catch(error){shortVideoStatus.textContent=error.message;}
     finally{submit.disabled=false;}
   });
