@@ -457,6 +457,7 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   <nav class="watch-section-nav" id="watchSectionNav" aria-label="Watch sections"><button type="button" data-watch-target="feed" aria-current="page">Videos</button><button type="button" data-watch-target="upload">Upload</button><button type="button" data-watch-target="history">Continue watching</button><button type="button" data-watch-target="playlists">Playlists</button></nav>
 <section id="watchPageFeed" data-watch-page="feed">
 <div class="stories-heading"><div><h3 id="shortVideosTitle">Short Videos</h3><p class="feed-subtitle">A vertical video feed from people you can see. Upload a clip or explore community videos.</p></div><span class="pill ready">Creator feed</span></div>
+  <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
 </section>
 <section id="watchPageUpload" data-watch-page="upload" hidden>
 <h3>Publish a video</h3>
@@ -468,7 +469,6 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   </form>
 </section>
 <section id="watchPageHistory" data-watch-page="history" hidden>
-  <div id="shortVideosList" class="short-video-feed" aria-live="polite"><p class="feed-empty">Loading videos…</p></div>
   <div class="channels-panel" aria-labelledby="watchHistoryTitle">
     <div class="section-title"><h3 id="watchHistoryTitle">Continue watching</h3><button id="refreshVideoHistory" class="feed-action" type="button">Refresh history</button></div>
     <div id="shortVideoWatchHistory" class="feed-list"><p class="feed-empty">Your watched videos will appear here.</p></div>
