@@ -14,6 +14,44 @@ function isPrivateOrLoopbackHost(hostname) {
     (parts[0] === 169 && parts[1] === 254);
 }
 
+async function readBoundedResponseText(response, maxBytes = MAX_RESPONSE_BYTES) {
+  const declaredLength = Number(response?.headers?.get?.("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    try { await response.body?.cancel?.(); } catch {}
+    throw Object.assign(new Error("Local LLM response exceeded the size limit."), { code: "LOCAL_LLM_RESPONSE_TOO_LARGE" });
+  }
+
+  const reader = response?.body?.getReader?.();
+  if (!reader) {
+    const raw = await response.text();
+    if (Buffer.byteLength(raw, "utf8") > maxBytes) {
+      throw Object.assign(new Error("Local LLM response exceeded the size limit."), { code: "LOCAL_LLM_RESPONSE_TOO_LARGE" });
+    }
+    return raw;
+  }
+
+  const decoder = new TextDecoder();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+      totalBytes += chunk.byteLength;
+      if (totalBytes > maxBytes) {
+        try { await reader.cancel(); } catch {}
+        throw Object.assign(new Error("Local LLM response exceeded the size limit."), { code: "LOCAL_LLM_RESPONSE_TOO_LARGE" });
+      }
+      chunks.push(decoder.decode(chunk, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    return chunks.join("");
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+}
+
 function getLocalModelConfig(env = process.env) {
   const raw = String(env.IRHCF_LOCAL_LLM_BASE_URL || "").trim();
   const model = String(env.IRHCF_LOCAL_LLM_MODEL || "").trim().slice(0, 160);
@@ -71,13 +109,11 @@ function createLocalModelGenerator({
             max_tokens: Math.max(256, Math.min(12000, Math.trunc(Number(options.maxTokens) || 3500)))
           })
         });
-        const raw = await response.text();
-        if (Buffer.byteLength(raw, "utf8") > MAX_RESPONSE_BYTES) {
-          throw Object.assign(new Error("Local LLM response exceeded the size limit."), { code: "LOCAL_LLM_RESPONSE_TOO_LARGE" });
-        }
         if (!response.ok) {
+          try { await response.body?.cancel?.(); } catch {}
           throw Object.assign(new Error("Local LLM returned HTTP " + (response.status || "unknown") + "."), { code: "LOCAL_LLM_HTTP_ERROR", status: response.status || null });
         }
+        const raw = await readBoundedResponseText(response);
         let payload;
         try { payload = JSON.parse(raw); }
         catch { throw Object.assign(new Error("Local LLM returned invalid JSON."), { code: "LOCAL_LLM_INVALID_RESPONSE" }); }
@@ -98,4 +134,4 @@ function createLocalModelGenerator({
   };
 }
 
-module.exports = { MAX_RESPONSE_BYTES, MAX_TIMEOUT_MS, isPrivateOrLoopbackHost, getLocalModelConfig, createLocalModelGenerator };
+module.exports = { MAX_RESPONSE_BYTES, MAX_TIMEOUT_MS, isPrivateOrLoopbackHost, readBoundedResponseText, getLocalModelConfig, createLocalModelGenerator };
