@@ -3163,7 +3163,8 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
     const code=String(value).split("-")[0].toLowerCase();return translations[code]?code:"rw";
   }
   function apply(){
-    const code=language(),labels=translations[code]||translations.rw;\n    applyWatch(watchText[code]||watchText.en);
+    const code=language(),labels=translations[code]||translations.rw;
+    applyWatch(watchText[code]||watchText.en);
     const keys=["home","friends","watch","messages","menu"];
     document.querySelectorAll("#friendsDashboardNav [data-dashboard-target]").forEach(button=>{
       const key=({overview:"home",friends:"friends",watch:"watch",messages:"messages",menu:"menu"})[button.dataset.dashboardTarget];
