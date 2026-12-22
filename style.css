@@ -3021,3 +3021,41 @@ html[data-irhcf-custom-background="true"] .settings-ai-form textarea{background:
   .hand-of-god-panel-heading { flex-direction: column; }
   .hand-of-god-form-row { grid-template-columns: 1fr; }
 }
+
+
+.hand-of-god-venture-form textarea {
+  width: 100%;
+  min-height: 78px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #0b1222;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+.hand-of-god-venture-form .hand-of-god-consent {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 9px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.hand-of-god-venture-form .hand-of-god-consent input {
+  width: 18px;
+  min-height: 18px;
+  height: 18px;
+  margin-top: 1px;
+  padding: 0;
+  accent-color: var(--primary);
+}
+.hand-of-god-publish-section {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.hand-of-god-publish-section h4 { margin-bottom: 7px; font-size: 14px; }
