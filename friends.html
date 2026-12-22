@@ -46,6 +46,16 @@ body.dashboard-focused .message-list{max-height:none;min-height:250px}
 .notification-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px;border:1px solid var(--line);border-radius:11px;background:var(--wash);margin:12px 0}.notification-summary strong{font-size:19px;color:var(--accent)}.notification-summary span{font-size:12px;color:var(--muted);margin-right:12px}.notification-controls{display:grid;grid-template-columns:minmax(160px,1.5fr) auto auto minmax(140px,1fr) auto;align-items:end;gap:9px;margin:12px 0}.notification-controls input[type=search],.notification-controls select{width:100%;min-width:0;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font:inherit}.notification-search-label{grid-column:1/-1;font-size:12px;font-weight:700}.notification-filter{display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}.notification-filter input{width:auto}.notification-unread{border-left:4px solid var(--accent);background:#f8faff}.notification-row-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.notification-row-actions button{font-size:12px}.notification-kind{display:inline-block;font-size:10px;font-weight:750;text-transform:uppercase;letter-spacing:.04em;color:var(--accent);margin:0 0 5px}.notification-open{border:0;background:none;color:var(--accent);font:inherit;font-weight:700;padding:0;cursor:pointer}.notification-open:focus-visible,.notification-row-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media(max-width:680px){.notification-controls{grid-template-columns:1fr 1fr}.notification-search-label{grid-column:1/-1}.notification-controls input[type=search]{grid-column:1/-1}.notification-controls #refreshNotifications{grid-column:1/-1}.notification-summary{gap:5px}.notification-summary span{margin-right:6px}}
 /* Clean Facebook Lite-style information architecture: five primary destinations, everything else in Menu. */
 .friends-menu-panel{background:#fff;border:1px solid var(--line);border-radius:15px;padding:18px;margin:14px 0 22px}
+.communication-panel{background:#fff;border:1px solid var(--line);border-radius:16px;padding:clamp(14px,2vw,22px);margin:14px 0 22px}
+.communication-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:16px}
+.communication-intro h3{margin:0 0 5px;font-size:18px}
+.communication-intro p{margin:0;color:var(--muted);font-size:13px}
+.communication-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.communication-action{width:100%;min-width:0;text-align:left;cursor:pointer;transition:border-color .16s ease,transform .16s ease,box-shadow .16s ease}
+.communication-action:hover{border-color:#b6c8ff;transform:translateY(-1px);box-shadow:0 5px 14px rgba(23,32,51,.06)}
+.communication-action:focus-visible{outline:3px solid #91adff;outline-offset:2px}
+.communication-action .pill{margin-top:auto}
+@media(max-width:560px){.communication-action-grid{grid-template-columns:1fr}.communication-intro{flex-direction:column}.communication-intro>.feed-action{width:100%}}
 .friends-menu-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .friends-menu-grid button{display:grid;grid-template-columns:34px minmax(0,1fr);column-gap:10px;align-items:center;text-align:left;padding:12px;border:1px solid var(--line);border-radius:11px;background:#fff;color:var(--ink);cursor:pointer;min-width:0}
 .friends-menu-grid button>span{grid-row:span 2;font-size:22px;width:34px;height:34px;display:grid;place-items:center;background:var(--soft);border-radius:9px}
@@ -249,6 +259,32 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const button = event.target.closest("[data-dashboard-target]");
     if(!button || !button.closest("#friendsDashboardNav, .friends-menu-panel")) return;
     activate(button.dataset.dashboardTarget,true);
+  });
+  document.getElementById("shareCommunicationApp")?.addEventListener("click",event=>{
+    event.stopPropagation();
+    const shareData={title:"Chat with Friends · Nkwasibwe IRHCF",text:"Connect with me on Nkwasibwe IRHCF",url:window.location.href.split("#")[0]};
+    if(navigator.share){navigator.share(shareData).then(()=>{const s=document.getElementById("communicationActionStatus");if(s)s.textContent="Share sheet opened.";}).catch(error=>{if(error.name!=="AbortError"){const s=document.getElementById("communicationActionStatus");if(s)s.textContent="Sharing was cancelled or unavailable.";}});}
+    else if(navigator.clipboard?.writeText){navigator.clipboard.writeText(shareData.url).then(()=>{const s=document.getElementById("communicationActionStatus");if(s)s.textContent="App link copied. You can now share it.";}).catch(()=>{const s=document.getElementById("communicationActionStatus");if(s)s.textContent="Could not copy the link in this browser.";});}
+    else {const s=document.getElementById("communicationActionStatus");if(s)s.textContent="This browser does not support link sharing or clipboard access.";}
+  });
+  document.addEventListener("click",event=>{
+    const shareButton=event.target.closest("[data-communication-share]");
+    if(shareButton){
+      const shareData={title:"Chat with Friends · Nkwasibwe IRHCF",text:"Connect with me on Nkwasibwe IRHCF",url:window.location.href.split("#")[0]};
+      if(navigator.share){navigator.share(shareData).then(()=>{const s=document.getElementById("communicationActionStatus");if(s)s.textContent="Share sheet opened.";}).catch(error=>{if(error.name!=="AbortError"){const s=document.getElementById("communicationActionStatus");if(s)s.textContent="Sharing was cancelled or unavailable.";}});}
+      else if(navigator.clipboard?.writeText){navigator.clipboard.writeText(shareData.url).then(()=>{const s=document.getElementById("communicationActionStatus");if(s)s.textContent="App link copied. You can now share it.";}).catch(()=>{const s=document.getElementById("communicationActionStatus");if(s)s.textContent="Could not copy the link in this browser.";});}
+      else {const s=document.getElementById("communicationActionStatus");if(s)s.textContent="This browser does not support link sharing or clipboard access.";}
+      return;
+    }
+    const button=event.target.closest(".communication-panel [data-dashboard-target]");
+    if(!button)return;
+    activate(button.dataset.dashboardTarget,true);
+    const targetId=button.dataset.scrollTo;
+    const triggerId=button.dataset.triggerClick;
+    window.requestAnimationFrame(()=>{
+      if(triggerId){const trigger=document.getElementById(triggerId);if(trigger&&!trigger.disabled)trigger.click();}
+      if(targetId){const target=document.getElementById(targetId);if(target&&!target.hidden)target.scrollIntoView({behavior:"smooth",block:"start"});}
+    });
   });
   window.addEventListener("hashchange",()=>activate(window.location.hash.replace("#dashboard-",""),false));
   const initial = window.location.hash.startsWith("#dashboard-") ? window.location.hash.slice(11) : "overview";
@@ -710,11 +746,40 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 </section>
 <div class="chat-messages"><button id="loadOlderMessages" type="button" class="feed-action" hidden>Load older messages</button><div id="messageList" class="message-list"><p class="feed-empty">Select a conversation to view messages.</p></div><form id="messageComposer" class="chat-send"><input id="messageBody" maxlength="5000" placeholder="Write a message…" aria-label="Message text" disabled><input id="messageAttachment" type="file" aria-label="Attach image, video, audio or PDF" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav,audio/ogg,audio/webm,application/pdf" disabled><button id="removeMessageAttachment" type="button" class="feed-action" hidden aria-label="Remove selected attachment">Remove file</button><button id="recordVoiceNote" type="button" class="feed-action" disabled>Record voice note</button><button id="sendMessage" type="submit" disabled>Send</button></form><p id="messageAttachmentStatus" class="feed-subtitle" aria-live="polite">Attachments up to 4 MiB.</p><p id="voiceNoteStatus" class="feed-subtitle" aria-live="polite"></p><audio id="voiceNotePreview" controls preload="metadata" hidden aria-label="Preview recorded voice note"></audio><p id="messageRealtimeStatus" class="feed-subtitle" aria-live="polite">Live updates connect when a conversation is opened.</p></div></div></div>
 </section>
-<div class="section-title" data-dashboard="communication"><h2>Communication</h2><span>Private by default</span></div>
-<section class="grid" data-dashboard="communication">
-<article class="card"><div class="icon">💬</div><h3>Private & group chats</h3><p>Direct and group messaging, replies, reactions, read receipts, voice notes, media attachments, message search, pins and mute controls. Authenticated Server-Sent Events (SSE) deliver live message changes, with automatic reconnect and periodic catch-up when streaming is unavailable.</p><span class="pill ready">Core messaging connected · SSE realtime with reconnect</span></article>
-<article class="card"><div class="icon">📞</div><h3>Audio & video calls</h3><p>One-to-one browser WebRTC audio/video calls with microphone and camera permission, incoming-call accept/decline and hang-up controls. A TURN relay is not configured, so some mobile and restricted networks may not connect.</p><span class="pill ready">WebRTC signaling connected · TURN relay pending</span></article>
-<article class="card"><div class="icon">👥</div><h3>Friends & communities</h3><p>Friend requests, follows, public/private channels, member invitations, owner/moderator roles, member removal, community posts, comments and reactions.</p><span class="pill ready">Communities and moderation connected</span></article>
+<div class="section-title" data-dashboard="communication"><h2>Communication</h2><span>Private by default · Choose an action</span></div>
+<section class="communication-panel" data-dashboard="communication" aria-labelledby="communicationWorkspaceTitle">
+  <div class="communication-intro">
+    <div><h3 id="communicationWorkspaceTitle">Your communication workspace</h3><p>Open a tool to start a conversation, manage your connections or join a community. Each action takes you to its working screen. Private messaging uses Authenticated Server-Sent Events (SSE) for live updates, reconnect and catch-up.</p></div>
+    <button type="button" id="shareCommunicationApp" class="feed-action" data-communication-share>↗ Share app</button>
+  </div>
+  <div class="communication-action-grid">
+    <button type="button" class="card communication-action" data-dashboard-target="messages" data-scroll-to="conversationList">
+      <span class="icon">💬</span><h3>Private messages</h3><p>Find a person, open a private conversation, reply, react, search, pin or mute messages.</p><span class="pill ready">Open message inbox</span>
+    </button>
+    <button type="button" class="card communication-action" data-dashboard-target="messages" data-scroll-to="groupChatForm">
+      <span class="icon">👨‍👩‍👧‍👦</span><h3>Group chats</h3><p>Create a group, select members, manage invites and membership, and use group polls.</p><span class="pill ready">Open group creation</span>
+    </button>
+    <button type="button" class="card communication-action" data-dashboard-target="messages" data-scroll-to="callControls">
+      <span class="icon">📞</span><h3>Audio & video calls</h3><p>Choose a conversation first, then start an audio or video call. Accept, decline, mute, control the camera and end calls.</p><span class="pill ready">Open call controls</span>
+    </button>
+    <button type="button" class="card communication-action" data-dashboard-target="messages" data-trigger-click="toggleCallHistory" data-scroll-to="callHistoryPanel">
+      <span class="icon">🕘</span><h3>Recent calls</h3><p>Open your call history and refresh the list of previous calls.</p><span class="pill ready">Open call history</span>
+    </button>
+    <button type="button" class="card communication-action" data-dashboard-target="friends" data-scroll-to="friendPeopleSearchForm">
+      <span class="icon">🤝</span><h3>Friends & requests</h3><p>Find people, send and respond to friend requests, and manage accepted connections.</p><span class="pill ready">Open people & requests</span>
+    </button>
+    <button type="button" class="card communication-action" data-dashboard-target="channels" data-scroll-to="createChannelForm">
+      <span class="icon">🌐</span><h3>Communities & channels</h3><p>Discover public communities, create private channels, invite members and manage roles and posts.</p><span class="pill ready">Open communities</span>
+    </button>
+    <button type="button" class="card communication-action" data-dashboard-target="work" data-scroll-to="privacySettingsForm">
+      <span class="icon">🔒</span><h3>Privacy & safety</h3><p>Choose profile visibility, online status, story audience, friend-request access and blocked accounts.</p><span class="pill ready">Open privacy controls</span>
+    </button>
+    <button type="button" class="card communication-action" data-dashboard-target="messages" data-scroll-to="messageSearchQuery">
+      <span class="icon">🔎</span><h3>Message search & saved controls</h3><p>Search conversation messages, review pinned items and control mute or disappearing-message settings.</p><span class="pill ready">Open message tools</span>
+    </button>
+  </div>
+  <p id="communicationActionStatus" class="feed-status" role="status" aria-live="polite"></p>
+  <p class="feed-subtitle">Calls require microphone/camera permission and a selected one-to-one conversation. TURN relay credentials are still required for reliable calling on some restricted mobile networks.</p>
 </section>
 <div class="section-title" data-dashboard="discover"><h2>Share & discover</h2><span>Feed and creator tools</span></div>
 <section class="grid share-discover-launchpad" data-dashboard="discover" aria-label="Share and discover workspaces">
