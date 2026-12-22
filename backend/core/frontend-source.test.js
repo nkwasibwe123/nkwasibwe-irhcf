@@ -1446,3 +1446,15 @@ test("Friends dashboard applies only the active account background preference", 
   assert.match(friends, /window\.addEventListener\("pageshow",sync\)/,
     "Returning from General Settings must refresh the Friends background.");
 });
+
+test("Marketplace chat renders authenticated image, video, audio and PDF previews", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "..", "market-chat.js"), "utf8");
+  assert.match(source, /previewAttachment\(conversationId,attachment,preview\)/);
+  assert.match(source, /mime\.startsWith\("image\/"\)/);
+  assert.match(source, /mime\.startsWith\("video\/"\)/);
+  assert.match(source, /mime\.startsWith\("audio\/"\)/);
+  assert.match(source, /mime==="application\/pdf"/);
+  assert.match(source, /media\.controls=true/);
+  assert.match(source, /URL\.createObjectURL\(blob\)/);
+  assert.match(source, /downloadAttachment\(conversationId,attachment\)/);
+});
