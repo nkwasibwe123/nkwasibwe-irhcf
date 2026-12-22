@@ -109,3 +109,40 @@ test("local model response stream decodes split UTF-8 safely", async () => {
   });
   assert.equal(await readBoundedResponseText({ body, headers: { get: () => null } }), "Rwanda 🇷🇼");
 });
+
+
+test("local generator rejects oversized requests before calling the model", async () => {
+  const { createLocalModelGenerator, MAX_REQUEST_BYTES } = require("./local-llm-provider");
+  let called = false;
+  const generator = createLocalModelGenerator({
+    env: {
+      IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:11434/v1",
+      IRHCF_LOCAL_LLM_MODEL: "local-model"
+    },
+    fetchImpl: async () => {
+      called = true;
+      throw new Error("fetch must not be called");
+    }
+  });
+  await assert.rejects(
+    generator.generateText([{ role: "user", content: "x".repeat(MAX_REQUEST_BYTES) }]),
+    error => error.code === "LOCAL_LLM_REQUEST_TOO_LARGE"
+  );
+  assert.equal(called, false);
+});
+
+test("local generator bounds the number of chat messages", async () => {
+  const { createLocalModelGenerator, MAX_MESSAGE_COUNT } = require("./local-llm-provider");
+  const generator = createLocalModelGenerator({
+    env: {
+      IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:11434/v1",
+      IRHCF_LOCAL_LLM_MODEL: "local-model"
+    },
+    fetchImpl: async () => { throw new Error("fetch must not be called"); }
+  });
+  const messages = Array.from({ length: MAX_MESSAGE_COUNT + 1 }, () => ({ role: "user", content: "x" }));
+  await assert.rejects(
+    generator.generateText(messages),
+    error => error.code === "LOCAL_LLM_REQUEST_TOO_LARGE"
+  );
+});
