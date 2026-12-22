@@ -948,6 +948,7 @@ test("every static Chat with Friends button is connected to a real action handle
     const label = match[2].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
     const id = (attrs.match(/\bid=["']([^"']+)["']/) || [])[1];
     const target = (attrs.match(/\bdata-dashboard-target=["']([^"']+)["']/) || [])[1];
+    const watchTarget = (attrs.match(/\bdata-watch-target=["']([^"']+)["']/) || [])[1];
     const type = (attrs.match(/\btype=["']([^"']+)["']/) || [])[1] || "button";
 
     if (target) {
@@ -955,6 +956,13 @@ test("every static Chat with Friends button is connected to a real action handle
         "Navigation must have a delegated click handler: " + label);
       assert.ok(html.includes('data-dashboard="' + target + '"'),
         "Navigation target must have a matching panel: " + label);
+      continue;
+    }
+    if (watchTarget) {
+      assert.ok(script.includes('root.addEventListener("click"'),
+        "Watch navigation must have a delegated click handler: " + label);
+      assert.ok(html.includes('data-watch-page="' + watchTarget + '"'),
+        "Watch navigation target must have a matching page: " + label);
       continue;
     }
 
