@@ -2917,3 +2917,203 @@ html[data-irhcf-custom-background="true"] .settings-ai-form textarea{background:
 @media (max-width: 640px) {
   .main-auto-control-card { grid-column: 1 / -1; }
 }
+
+
+/* =========================================================
+   HAND OF GOD — PERSONAL SUPPORT & CREATOR VENTURES
+   ========================================================= */
+.hand-of-god-dashboard-card {
+  border-color: rgba(115, 144, 255, 0.55);
+  background: linear-gradient(145deg, rgba(39, 54, 105, 0.72), rgba(17, 24, 43, 0.98));
+}
+.hand-of-god-dashboard-card .dashboard-card-icon { font-size: 26px; }
+.hand-of-god-venture-panel {
+  margin: 14px 0 20px;
+  padding: 18px;
+  border: 1px solid var(--border-light);
+  border-radius: 16px;
+  background: rgba(16, 24, 43, 0.88);
+}
+.hand-of-god-panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+.hand-of-god-panel-heading h3 { margin: 3px 0 6px; font-size: 19px; }
+.hand-of-god-panel-heading p:not(.dashboard-eyebrow) {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.hand-of-god-venture-form {
+  display: grid;
+  gap: 11px;
+  max-width: 760px;
+  margin: 14px 0;
+}
+.hand-of-god-venture-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.hand-of-god-venture-form input,
+.hand-of-god-venture-form select {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #0b1222;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.hand-of-god-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.hand-of-god-auth-link {
+  display: inline-flex;
+  margin: 5px 0 10px;
+  color: #9bb8ff;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.hand-of-god-venture-list-wrap { margin-top: 20px; }
+.hand-of-god-venture-list-wrap h4 { margin-bottom: 10px; font-size: 14px; }
+.hand-of-god-venture-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.hand-of-god-venture-card {
+  display: grid;
+  gap: 7px;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--panel-light);
+  min-width: 0;
+}
+.hand-of-god-venture-card strong { overflow-wrap: anywhere; }
+.hand-of-god-venture-card p {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.hand-of-god-venture-card small { color: var(--text-muted); font-size: 11px; }
+.hand-of-god-venture-status {
+  width: fit-content;
+  padding: 4px 7px;
+  border-radius: 20px;
+  background: rgba(79, 124, 255, 0.14);
+  color: #b8caff;
+  font-size: 11px;
+  text-transform: capitalize;
+}
+@media (max-width: 600px) {
+  .hand-of-god-venture-panel { padding: 13px; }
+  .hand-of-god-panel-heading { flex-direction: column; }
+  .hand-of-god-form-row { grid-template-columns: 1fr; }
+}
+
+
+.hand-of-god-venture-form textarea {
+  width: 100%;
+  min-height: 78px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #0b1222;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+.hand-of-god-venture-form .hand-of-god-consent {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 9px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.hand-of-god-venture-form .hand-of-god-consent input {
+  width: 18px;
+  min-height: 18px;
+  height: 18px;
+  margin-top: 1px;
+  padding: 0;
+  accent-color: var(--primary);
+}
+.hand-of-god-publish-section {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.hand-of-god-publish-section h4 { margin-bottom: 7px; font-size: 14px; }
+
+
+.hand-of-god-wellbeing-panel {
+  margin: 0 0 22px;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(30, 43, 72, 0.32);
+}
+.hand-of-god-wellbeing-panel h3 { margin: 3px 0 6px; font-size: 18px; }
+.hand-of-god-wellbeing-panel > div > p:not(.dashboard-eyebrow) {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.hand-of-god-needs-wrap > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.hand-of-god-needs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.hand-of-god-needs-grid label {
+  display: flex !important;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(8, 14, 28, 0.5);
+}
+.hand-of-god-needs-grid input {
+  width: 17px !important;
+  min-height: 17px !important;
+  height: 17px !important;
+  padding: 0 !important;
+  accent-color: var(--primary);
+}
+
+
+.hand-of-god-profile-panel {
+  margin: 0 0 18px;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(22, 35, 61, 0.34);
+}
+.hand-of-god-profile-panel h3 { margin: 3px 0 6px; font-size: 18px; }
+.hand-of-god-profile-panel > p:not(.dashboard-eyebrow) {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
