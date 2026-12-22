@@ -137,7 +137,7 @@ test("attached-photo background editing calls the authenticated real image-edit 
 
   assert.ok(app.includes('"/api/media/image/edit"'));
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
-  assert.match(html, /src="app\.js\?v=2\.0\.50"/, "Deploying a new frontend version must bypass stale cached app.js.");
+  assert.match(html, /src="app\.js\?v=2\.0\.51"/, "Deploying a new frontend version must bypass stale cached app.js.");
   assert.match(html, /href="style\.css\?v=2\.0\.37"/, "Deploying a new frontend version must refresh the related stylesheet.");
   assert.ok(app.includes("async function editAttachedImage(prompt, file)"));
   assert.ok(app.includes('[IRHCF IMAGE EDIT ROUTING v2.0.5]'), "The deployed frontend must expose a routing diagnostic so stale frontend code can be distinguished from a failed image-edit API.");
@@ -220,7 +220,7 @@ test("selected image attachments show thumbnails in the composer and refresh fro
   assert.match(app, /attachment-thumbnail/);
   assert.match(app, /Photo preview: /);
   assert.match(app, /URL\.createObjectURL\(file\)/);
-  assert.match(html, /src="app\.js\?v=2\.0\.50"/);
+  assert.match(html, /src="app\.js\?v=2\.0\.51"/);
   assert.match(html, /href="style\.css\?v=2\.0\.37"/);
 });
 
@@ -241,7 +241,7 @@ test("live camera capture provides preview, still photo, and bounded video recor
   assert.match(camera, /irhcf-photo-/);
   assert.match(camera, /irhcf-video-/);
   assert.match(css, /irhcf-camera-modal/);
-  assert.match(html, /src="app\.js\?v=2\.0\.50"/);
+  assert.match(html, /src="app\.js\?v=2\.0\.51"/);
   assert.match(html, /href="style\.css\?v=2\.0\.37"/);
 });
 
@@ -277,7 +277,7 @@ test("chat routes explicit build requests to the persistent task executor and an
   assert.match(app, /API_ENDPOINTS\.tasks/);
   assert.match(app, /deliverableRequired: true/);
   assert.match(app, /Build and generate the actual requested deliverable/);
-  assert.match(html, /src="app\.js\?v=2\.0\.50"/);
+  assert.match(html, /src="app\.js\?v=2\.0\.51"/);
   assert.match(html, /href="style\.css\?v=2\.0\.37"/);
 });
 
@@ -428,7 +428,7 @@ test("dashboard opens as a full-screen app workspace instead of a floating overl
   assert.match(css, /\.capability-dashboard \.dashboard-backdrop\s*\{\s*display:\s*none !important/);
   assert.match(css, /\.capability-dashboard \.dashboard-panel\s*\{[\s\S]*?width:\s*100%/);
   assert.ok(html.includes("style.css?v=2.0.37"));
-  assert.ok(html.includes("app.js?v=2.0.50"));
+  assert.ok(html.includes("app.js?v=2.0.51"));
 });
 
 
@@ -1531,9 +1531,13 @@ test("Hand of God is the top dashboard workspace and creator venture actions use
   const controlIndex = html.indexOf('data-dashboard-category="mainControl"');
   assert.ok(handIndex >= 0 && controlIndex > handIndex, "Hand of God must appear above Main Auto N Control.");
   assert.match(html, /id="handOfGodVentureForm"/);
+  assert.match(html, /id="handOfGodProductionForm"/);
   assert.match(html, /id="handOfGodConnectYoutube"/);
   assert.match(app, /handOfGod: \{/);
   assert.match(app, /async function loadHandOfGodVentures\(/);
+  assert.match(app, /source:"hand_of_god_creator_production"/);
+  assert.match(app, /publicPublishingApproved:false/);
+  assert.match(app, /handOfGod: "Hand of God"/);
   assert.match(app, /\/api\/hand-of-god\/ventures\/creator/);
   assert.match(app, /\/api\/integrations\/google\/authorize\?platform=youtube/);
   assert.match(server, /app\.get\("\/api\/integrations\/google\/authorize", authenticateToken/);
