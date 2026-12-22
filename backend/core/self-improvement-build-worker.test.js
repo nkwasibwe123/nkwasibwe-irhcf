@@ -67,7 +67,7 @@ test("missing sandbox runner keeps autonomous candidate generation disabled", as
   const worker = new SelfImprovementBuildWorker({
     pool: { query: async () => ({ rows: [] }), connect: async () => ({}) },
     lifecycleRuntime: { start: async () => ({}) },
-    enabled: true, allowBillableProviderUsage: true,
+    enabled: true, allowBillableProviderUsage: true, zeroCostMode: false,
     providerConfigured: true, sandboxConfigured: false
   });
   assert.match(worker.getRuntimeState().disabledReason, /sandbox runner/);
