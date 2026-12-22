@@ -257,8 +257,6 @@ class SelfImprovementBuildWorker {
       }
 
       proposal = selected.rows[0];
-      lifecycleLockKey = "irhcf-capability-lifecycle:" + String(proposal.id);
-      await client.query("SELECT pg_advisory_lock(1414677318, hashtext($1))", [lifecycleLockKey]);
       const started = await this.lifecycleRuntime.start({
         capability: capabilityName(proposal.target),
         goal: buildLifecycleGoal(proposal),
@@ -275,6 +273,8 @@ class SelfImprovementBuildWorker {
       startedLifecycle = started;
       const lifecycleId = started.record?.id;
       if (!lifecycleId) throw new Error("Capability lifecycle did not return a durable lifecycle ID.");
+      lifecycleLockKey = "irhcf-capability-lifecycle:" + String(lifecycleId);
+      await client.query("SELECT pg_advisory_lock(1414677318, hashtext($1))", [lifecycleLockKey]);
 
       await client.query(
         `UPDATE self_improvement_proposals
