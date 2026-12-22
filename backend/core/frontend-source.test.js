@@ -1445,3 +1445,19 @@ test("Friends dashboard applies only the active account background preference", 
   assert.match(friends, /window\.addEventListener\("pageshow",sync\)/,
     "Returning from General Settings must refresh the Friends background.");
 });
+
+test("Friends browser tools validate URLs and provide a private IndexedDB offline vault", () => {
+  const root = path.join(__dirname, "..", "..");
+  const source = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(source, /id="friendsOpenUrlForm"/);
+  assert.match(source, /function safeUrl\(value\)/);
+  assert.match(source, /\["http:","https:"\]\.includes\(u\.protocol\)/);
+  assert.match(source, /indexedDB\.open\(DB_NAME,1\)/);
+  assert.match(source, /createObjectStore\(STORE,\{keyPath:"id",autoIncrement:true\}\)/);
+  assert.match(source, /100\*1024\*1024/);
+  assert.match(source, /credentials:"omit"/);
+  assert.match(source, /noopener noreferrer/);
+  assert.match(source, /Your offline vault is empty/);
+  assert.match(source, /Delete this offline file from this browser/);
+  assert.match(source, /Protected, private, DRM-controlled or platform-restricted media cannot be bypassed/);
+});
