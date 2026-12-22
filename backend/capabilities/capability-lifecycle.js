@@ -88,6 +88,7 @@ async function runCapabilityLifecycle({
   const record = resuming ? structuredClone(resumeRecord) : {
     id, capability: normalized.capability, goal: normalized.goal, reason: normalized.reason,
     ownerUserId: normalized.ownerUserId, sourceProposalId: normalized.sourceProposalId || null,
+    constraints: normalized.constraints,
     status: "running", stage: "research", createdAt: clock(), updatedAt: clock(),
     repairAttempts: 0, stages: [], evidence: [], artifacts: [], blockers: [],
     deployment: { attempted: false, verified: false }
