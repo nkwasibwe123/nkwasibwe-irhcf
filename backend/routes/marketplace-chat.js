@@ -1,5 +1,6 @@
 "use strict";
 const express = require("express");
+const { getCloudinaryConfigStatus, uploadBuffer, getSignedDeliveryUrl, deleteAsset } = require("../media/cloudinary-storage");
 const crypto = require("node:crypto");
 
 const MAX_MESSAGE_LENGTH = 4000;
@@ -124,10 +125,18 @@ async function ensureMarketplaceChatSchema(pool) {
       mime_type TEXT NOT NULL CHECK(mime_type IN ('image/png','image/jpeg','image/webp','application/pdf','audio/mpeg','audio/ogg','audio/webm')),
       size_bytes INTEGER NOT NULL CHECK(size_bytes BETWEEN 1 AND 4194304),
       sha256 CHAR(64) NOT NULL,
-      content BYTEA NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      content BYTEA,
+      cloudinary_public_id TEXT,
+      cloudinary_resource_type TEXT,
+      cloudinary_format TEXT,
+      cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated',
       FOREIGN KEY(message_id,conversation_id) REFERENCES marketplace_messages(id,conversation_id) ON DELETE CASCADE
     );
+    ALTER TABLE marketplace_message_attachments ALTER COLUMN content DROP NOT NULL;
+    ALTER TABLE marketplace_message_attachments ADD COLUMN IF NOT EXISTS cloudinary_public_id TEXT;
+    ALTER TABLE marketplace_message_attachments ADD COLUMN IF NOT EXISTS cloudinary_resource_type TEXT;
+    ALTER TABLE marketplace_message_attachments ADD COLUMN IF NOT EXISTS cloudinary_format TEXT;
+    ALTER TABLE marketplace_message_attachments ADD COLUMN IF NOT EXISTS cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated';
     CREATE INDEX IF NOT EXISTS idx_marketplace_message_attachments_conversation ON marketplace_message_attachments(conversation_id,created_at DESC);
     ALTER TABLE marketplace_message_attachments DROP CONSTRAINT IF EXISTS marketplace_message_attachments_mime_type_check;
     ALTER TABLE marketplace_message_attachments ADD CONSTRAINT marketplace_message_attachments_mime_type_check CHECK(mime_type IN ('image/png','image/jpeg','image/webp','application/pdf','audio/mpeg','audio/ogg','audio/webm'));
