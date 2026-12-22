@@ -1394,3 +1394,15 @@ test("Watch provides accessible discovery filters and persists Watch Later throu
   assert.match(html,/direct browser WebRTC/i, "The UI must describe the actual direct WebRTC transport.");
 });
 
+
+test("Friends Watch primary controls respond to the selected interface language", () => {
+  const root = path.join(__dirname, "..", "..");
+  const source = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  assert.match(source, /const watchText=\{/);
+  assert.match(source, /rw:\{shortVideos:/);
+  assert.match(source, /fr:\{shortVideos:/);
+  assert.match(source, /sw:\{shortVideos:/);
+  assert.match(source, /applyWatch\(watchText\[code\]\|\|watchText\.en\)/);
+  assert.match(source, /document\.getElementById\("watchVideoSearch"\)/);
+  assert.match(source, /document\.getElementById\("watchLiveStartBroadcast"\)/);
+});
