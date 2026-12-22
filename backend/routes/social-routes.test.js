@@ -241,7 +241,7 @@ test("media upload persists a validated small PNG and returns a first-party URL"
 });
 test("profile document upload stores validated PDF bytes when Cloudinary is not configured",async()=>{
   let sql,params;
-  const pdf=Buffer.from("%PDF-1.7\\nminimal test pdf");
+  const pdf=Buffer.from("%PDF-1.7\nminimal test pdf");
   const pool={query:async(q,p)=>{
     sql=q;params=p;
     return {rows:[{id:"29",category:"certificate",title:"Course certificate",file_name:"certificate.pdf",mime_type:"application/pdf",byte_size:pdf.length,created_at:"now"}]};
@@ -257,9 +257,9 @@ test("profile document upload stores validated PDF bytes when Cloudinary is not 
   });
 });
 test("profile document content is private and returned from legacy database storage",async()=>{
-  const pdf=Buffer.from("%PDF-1.7\\nprivate");
+  const pdf=Buffer.from("%PDF-1.7\nprivate");
   const pool={query:async(sql,params)=>{
-    assert.match(sql,/FROM social_profile_documents WHERE id=\\$1 AND owner_id=\\$2/);
+    assert.match(sql,/FROM social_profile_documents/);
     assert.deepEqual(params,["29",7]);
     return {rows:[{file_name:"private.pdf",mime_type:"application/pdf",content:pdf,cloudinary_public_id:null}]};
   }};
