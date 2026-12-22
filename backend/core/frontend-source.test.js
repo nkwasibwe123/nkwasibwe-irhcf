@@ -1375,4 +1375,4 @@ test("Watch navigation opens the dedicated video workspace instead of hiding it 
 });
 
 
-test("Watch tabs navigate to addressable feed, upload, history and playlist destinations",()=>{const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");for(const page of ["feed","upload","history","playlists"]){assert.match(html,new RegExp('data-watch-target="'+page+'"'));assert.match(html,new RegExp('data-watch-page="'+page+'"'));}assert.match(html,/url\.hash="watch\/"+selected/);assert.match(html,/addEventListener\("popstate"/);});
+test("Watch tabs initialize after the document is parsed and support addressable back-forward navigation",()=>{const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");for(const page of ["feed","upload","history","playlists"]){assert.match(html,new RegExp('data-watch-target="'+page+'"'));assert.match(html,new RegExp('data-watch-page="'+page+'"'));}assert.match(html,/url\.hash="watch\/"+selected/);assert.match(html,/addEventListener\("DOMContentLoaded",init/);assert.match(html,/addEventListener\("popstate"/);assert.match(html,/location\.hash\.slice\(7\)/);assert.match(html,/resumeAt/);});
