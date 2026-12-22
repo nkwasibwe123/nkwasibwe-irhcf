@@ -51,7 +51,7 @@ Hand of God can help a user discover, validate, build and operate income-generat
 
 ## Current implementation boundary
 
-The backend contains a consent-gated upload route for a user's own completed video-generation job. The route checks venture/video ownership, requires an active connected YouTube account with the upload OAuth scope, requires per-video user/rights/quality confirmations, downloads the completed video through the configured provider, enforces a 512 MB transfer cap, prevents duplicate source-video submissions and records the returned YouTube video ID. The Hand of God dashboard now includes venture creation, completed-video selection, YouTube authorization and per-upload approval controls. The real YouTube OAuth and upload flow has **not** yet been exercised against a live channel; the current route tests use injected provider mocks. Autonomous multi-agent research-to-render orchestration, YouTube Analytics, settled-earnings reconciliation and payouts remain incomplete.
+The backend contains a consent-gated upload route for a user's own completed video-generation job. The route checks venture/video ownership, requires an active connected YouTube account with the upload OAuth scope, requires per-video user/rights/quality confirmations, downloads the completed video through the configured provider, enforces a 512 MB transfer cap, prevents duplicate source-video submissions and records the returned YouTube video ID. The Hand of God dashboard now includes venture creation, a production-brief form that queues a persistent task with `workspace=handOfGod`, completed-video selection, YouTube authorization and per-upload approval controls. The task brief instructs the task engine to research, script, produce, edit and verify an original video, while explicitly forbidding publication. The end-to-end agent handoffs and final media artifact still require real deployment/provider verification. The real YouTube OAuth and upload flow has **not** yet been exercised against a live channel; the current route tests use injected provider mocks. YouTube Analytics, settled-earnings reconciliation and payouts remain incomplete.
 
 ## Revenue calculation
 
@@ -64,6 +64,7 @@ The calculation requires a settlement evidence object containing a settled statu
 
 ## Implemented upload API
 
+- The production brief form queues an authenticated persistent task with creator-venture metadata; public publishing is explicitly not authorized by that task.
 - `GET /api/hand-of-god/youtube/videos` lists completed video-generation jobs owned by the signed-in user, excluding source videos already uploaded or in progress.
 - `POST /api/hand-of-god/youtube/ventures/:ventureId/upload` uploads a selected completed video after explicit per-video approval, rights confirmation, quality confirmation, a connected YouTube OAuth account and the `youtube.upload` scope.
 - Upload attempts are recorded in `hand_of_god_venture_uploads`; a duplicate source video is rejected rather than silently uploaded twice.
