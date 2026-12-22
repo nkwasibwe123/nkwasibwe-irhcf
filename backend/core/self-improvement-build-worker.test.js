@@ -187,3 +187,43 @@ test("configured local model permits candidate builds without billable-provider 
   assert.equal(result.started, 1);
   assert.equal(lifecycleStarted, true);
 });
+
+
+test("daily proposal budget prevents additional candidate builds without blocking reconciliation", async () => {
+  let connectCalls = 0;
+  let lifecycleStarted = false;
+  const pool = {
+    async query(sql) {
+      if (sql.includes("SELECT id,build_lifecycle_id")) return { rows: [] };
+      if (sql.includes("COUNT(*)::int AS count")) return { rows: [{ count: 1 }] };
+      return { rows: [] };
+    },
+    async connect() { connectCalls += 1; throw new Error("must not claim a proposal"); }
+  };
+  const worker = new SelfImprovementBuildWorker({
+    pool,
+    lifecycleRuntime: { store: { async get() { return null; } }, async start() { lifecycleStarted = true; } },
+    enabled: true, providerConfigured: true, localProviderConfigured: true,
+    sandboxConfigured: true, maxProposalsPerDay: 1,
+    sandboxHealthCheck: async () => ({ ready: true })
+  });
+  const result = await worker.tick();
+  assert.equal(result.reason, "daily_build_budget_exhausted");
+  assert.equal(result.proposalsStarted, 1);
+  assert.equal(connectCalls, 0);
+  assert.equal(lifecycleStarted, false);
+});
+
+test("zero daily proposal budget disables autonomous candidate building", async () => {
+  let healthChecks = 0;
+  const worker = new SelfImprovementBuildWorker({
+    pool: { query: async () => ({ rows: [] }), connect: async () => { throw new Error("must not connect"); } },
+    lifecycleRuntime: { start: async () => { throw new Error("must not start"); } },
+    enabled: true, providerConfigured: true, localProviderConfigured: true,
+    sandboxConfigured: true, maxProposalsPerDay: 0,
+    sandboxHealthCheck: async () => { healthChecks += 1; return { ready: true }; }
+  });
+  assert.match(worker.getRuntimeState().disabledReason, /budget is set to zero/);
+  assert.equal((await worker.tick()).skipped, true);
+  assert.equal(healthChecks, 0);
+});
