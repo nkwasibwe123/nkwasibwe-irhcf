@@ -2,7 +2,7 @@
 
 const express = require("express");
 const crypto = require("node:crypto");
-const { uploadBuffer } = require("../media/cloudinary-storage");
+const { uploadBuffer, getSignedDeliveryUrl, deleteAsset } = require("../media/cloudinary-storage");
 
 function ensureSocialSchema(pool) {
   if (!pool || typeof pool.query !== "function") throw new Error("Social routes require a database pool.");
@@ -509,12 +509,14 @@ function ensureSocialSchema(pool) {
       cloudinary_public_id TEXT,
       cloudinary_resource_type TEXT,
       secure_url TEXT,
+      cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE social_media_assets ALTER COLUMN content DROP NOT NULL;
     ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS cloudinary_public_id TEXT;
     ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS cloudinary_resource_type TEXT;
     ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS secure_url TEXT;
+    ALTER TABLE social_media_assets ADD COLUMN IF NOT EXISTS cloudinary_delivery_type TEXT NOT NULL DEFAULT 'authenticated';
     CREATE INDEX IF NOT EXISTS idx_social_media_owner_created ON social_media_assets(owner_id,created_at DESC);
     CREATE TABLE IF NOT EXISTS social_stories (
       id BIGSERIAL PRIMARY KEY,
@@ -707,21 +709,28 @@ router.delete("/notifications/read",async(req,res,next)=>{
     if(!bytes.length || bytes.length>4194304) return fail(res,413,"Media must be between 1 byte and 4 MiB.");
     if(bytes.toString("base64")!==encoded) return fail(res,400,"Media base64 encoding is not canonical.");
     if(!matchesMediaSignature(mimeType,bytes)) return fail(res,415,"File content does not match the declared media type.");
+    let stored=null;
     try {
       const resourceType=mimeType.startsWith("image/")?"image":(mimeType.startsWith("video/")||mimeType.startsWith("audio/"))?"video":"raw";
-      const stored=await uploadBuffer(bytes,{resourceType,folder:"nkwasibwe-irhcf/social"});
+      stored=await uploadBuffer(bytes,{resourceType,deliveryType:"authenticated",folder:"nkwasibwe-irhcf/social"});
       const result=await pool.query(
-        "INSERT INTO social_media_assets(owner_id,file_name,mime_type,byte_size,content,cloudinary_public_id,cloudinary_resource_type,secure_url) VALUES($1,$2,$3,$4,NULL,$5,$6,$7) RETURNING id,file_name,mime_type,byte_size,created_at",
-        [userId(req),fileName,mimeType,bytes.length,stored.publicId,stored.resourceType,stored.secureUrl]
+        "INSERT INTO social_media_assets(owner_id,file_name,mime_type,byte_size,content,cloudinary_public_id,cloudinary_resource_type,cloudinary_delivery_type,secure_url) VALUES($1,$2,$3,$4,NULL,$5,$6,$7,NULL) RETURNING id,file_name,mime_type,byte_size,created_at",
+        [userId(req),fileName,mimeType,bytes.length,stored.publicId,stored.resourceType,stored.deliveryType]
       );
       const a=result.rows[0];
       return res.status(201).json({success:true,media:{id:a.id,fileName:a.file_name,mimeType:a.mime_type,size:a.byte_size,createdAt:a.created_at,url:"/api/social/media/"+a.id+"/content"}});
-    } catch(error) { return next(error); }
+    } catch(error) {
+      if(stored?.publicId) {
+        try { await deleteAsset(stored.publicId,stored.resourceType,stored.deliveryType); }
+        catch(cleanupError) { error.cleanupErrorCode=cleanupError.code||"CLOUDINARY_CLEANUP_FAILED"; }
+      }
+      return next(error);
+    }
   });
   router.get("/media/:mediaId/content", async (req,res,next) => {
     if(!validId(req.params.mediaId)) return fail(res,400,"Invalid media ID.");
     try {
-      const result=await pool.query(`SELECT a.id,a.file_name,a.mime_type,a.content,a.secure_url FROM social_media_assets a
+      const result=await pool.query(`SELECT a.id,a.file_name,a.mime_type,a.content,a.cloudinary_public_id,a.cloudinary_resource_type,a.cloudinary_delivery_type FROM social_media_assets a
        WHERE a.id=$1 AND (a.owner_id=$2 OR EXISTS(
         SELECT 1 FROM social_posts p
         WHERE p.media @> jsonb_build_array(jsonb_build_object('url','/api/social/media/'||a.id||'/content'))
@@ -739,7 +748,12 @@ router.delete("/notifications/read",async(req,res,next)=>{
       if(!result.rows.length) return fail(res,404,"Media not found.");
       const a=result.rows[0], disposition=req.query.download==="1"?"attachment":"inline";
       const name=String(a.file_name||"media").replace(/[^a-zA-Z0-9._ -]/g,"_").slice(0,120);
-      if(a.secure_url) return res.redirect(302,a.secure_url);
+      if(a.cloudinary_public_id) {
+        const format=String(a.file_name||"").includes(".")?String(a.file_name).split(".").pop().toLowerCase():"bin";
+        const signedUrl=getSignedDeliveryUrl(a.cloudinary_public_id,format,{resourceType:a.cloudinary_resource_type||"image",deliveryType:a.cloudinary_delivery_type||"authenticated",attachment:req.query.download==="1"});
+        res.set("Cache-Control","private, no-store");
+        return res.redirect(302,signedUrl);
+      }
       return res.status(200).set("Content-Type",a.mime_type).set("Content-Disposition",disposition+"; filename=\""+name+"\"").set("X-Content-Type-Options","nosniff").set("Cache-Control","private, max-age=300").send(a.content);
     } catch(error) { return next(error); }
   });
