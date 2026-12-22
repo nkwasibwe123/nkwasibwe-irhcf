@@ -1445,3 +1445,19 @@ test("Friends dashboard applies only the active account background preference", 
   assert.match(friends, /window\.addEventListener\("pageshow",sync\)/,
     "Returning from General Settings must refresh the Friends background.");
 });
+
+test("Friends browser workspace validates web URLs and delegates native downloads without fake progress", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "friends.html"), "utf8");
+  const browser = fs.readFileSync(path.join(root, "friends-browser-download.js"), "utf8");
+  assert.match(html, /id="irhcfBrowserWorkspace"/);
+  assert.match(html, /id="irhcfDownloadStart"/);
+  assert.match(html, /id="irhcfLocalFiles"/);
+  assert.match(html, /friends-browser-download\.js/);
+  assert.match(browser, /\["http:","https:"\]/);
+  assert.match(browser, /window\.open\(url\.href/);
+  assert.match(browser, /Download request handed to your browser/);
+  assert.match(browser, /does not display simulated progress/);
+  assert.match(browser, /Files remain on this device/);
+  assert.doesNotMatch(browser, /fetch\s*\(/, "Do not proxy arbitrary download URLs through the IRHCF backend.");
+});
