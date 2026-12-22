@@ -3107,5 +3107,48 @@ body.dashboard-focused .friends-menu-panel{margin:0 0 18px;padding:clamp(14px,2v
   },5000);
 })();
 </script>
+<script>
+/* Shared account language bridge for the Friends dashboard navigation. */
+(function(){
+  const KEY="nkwasibwe_language_preference";
+  const translations={
+    rw:{home:"Ahabanza",friends:"Inshuti",watch:"Reba",messages:"Ubutumwa",menu:"Ibikubiyemo",back:"Subira inyuma"},
+    en:{home:"Home",friends:"Friends",watch:"Watch",messages:"Messages",menu:"Menu",back:"Back"},
+    fr:{home:"Accueil",friends:"Amis",watch:"Regarder",messages:"Messages",menu:"Menu",back:"Retour"},
+    sw:{home:"Nyumbani",friends:"Marafiki",watch:"Tazama",messages:"Ujumbe",menu:"Menyu",back:"Rudi"},
+    es:{home:"Inicio",friends:"Amigos",watch:"Ver",messages:"Mensajes",menu:"Menú",back:"Volver"},
+    pt:{home:"Início",friends:"Amigos",watch:"Assistir",messages:"Mensagens",menu:"Menu",back:"Voltar"},
+    de:{home:"Startseite",friends:"Freunde",watch:"Ansehen",messages:"Nachrichten",menu:"Menü",back:"Zurück"},
+    ar:{home:"الرئيسية",friends:"الأصدقاء",watch:"مشاهدة",messages:"الرسائل",menu:"القائمة",back:"رجوع"},
+    hi:{home:"होम",friends:"मित्र",watch:"देखें",messages:"संदेश",menu:"मेनू",back:"वापस"},
+    zh:{home:"首页",friends:"朋友",watch:"观看",messages:"消息",menu:"菜单",back:"返回"},
+    ja:{home:"ホーム",friends:"友達",watch:"見る",messages:"メッセージ",menu:"メニュー",back:"戻る"},
+    ko:{home:"홈",friends:"친구",watch:"보기",messages:"메시지",menu:"메뉴",back:"뒤로"},
+    it:{home:"Home",friends:"Amici",watch:"Guarda",messages:"Messaggi",menu:"Menu",back:"Indietro"},
+    ru:{home:"Главная",friends:"Друзья",watch:"Смотреть",messages:"Сообщения",menu:"Меню",back:"Назад"},
+    tr:{home:"Ana Sayfa",friends:"Arkadaşlar",watch:"İzle",messages:"Mesajlar",menu:"Menü",back:"Geri"},
+    nl:{home:"Start",friends:"Vrienden",watch:"Kijken",messages:"Berichten",menu:"Menu",back:"Terug"},
+    pl:{home:"Strona główna",friends:"Znajomi",watch:"Oglądaj",messages:"Wiadomości",menu:"Menu",back:"Wstecz"}
+  };
+  function language(){
+    let value="auto";try{value=localStorage.getItem(KEY)||"auto";}catch(_){}
+    if(value==="auto"){const device=String(navigator.languages?.[0]||navigator.language||"rw").split("-")[0].toLowerCase();return translations[device]?device:"rw";}
+    const code=String(value).split("-")[0].toLowerCase();return translations[code]?code:"rw";
+  }
+  function apply(){
+    const code=language(),labels=translations[code]||translations.rw;
+    const keys=["home","friends","watch","messages","menu"];
+    document.querySelectorAll("#friendsDashboardNav [data-dashboard-target]").forEach(button=>{
+      const key=({overview:"home",friends:"friends",watch:"watch",messages:"messages",menu:"menu"})[button.dataset.dashboardTarget];
+      const label=button.querySelector(".dash-label");if(key&&label)label.textContent=labels[key];
+    });
+    const back=document.getElementById("dashboardBackButton");if(back)back.textContent="← "+labels.back;
+    document.documentElement.lang=code;document.documentElement.dir=code==="ar"?"rtl":"ltr";
+  }
+  apply();
+  window.addEventListener("pageshow",apply);
+  window.addEventListener("storage",event=>{if(event.key===KEY)apply();});
+})();
+</script>
 </body>
 </html>
