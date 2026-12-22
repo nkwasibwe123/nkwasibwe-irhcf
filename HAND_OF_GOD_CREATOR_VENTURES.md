@@ -59,4 +59,4 @@ All money calculations use integer minor units to avoid floating-point currency 
 
 `gross - refunds - platform fees - production costs - taxes`
 
-Only a provider-verified settled amount can be split. The developer receives 90%; the user receives the remainder representing 10%, with rounding performed so the two shares always sum exactly to the distributable amount.
+The calculation requires a settlement evidence object containing a settled status, provider name, provider transaction reference and verification timestamp. The calculation helper validates that evidence shape, but it does not independently call the payment provider; only a trusted server-side reconciliation service may construct this object after verifying the provider's signed webhook or API response. The developer receives 90%; the user receives the remainder representing 10%, with integer arithmetic so the two shares sum exactly to the distributable amount. This helper is not a payout authorization.
