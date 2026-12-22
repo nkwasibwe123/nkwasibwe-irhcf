@@ -2321,3 +2321,38 @@ test("video reports validate reasons and create one privacy-scoped report per us
     assert.deepEqual(calls[0].params,["9",7,"spam","Repeated deceptive links"]);
   });
 });
+
+
+test("creator analytics only aggregates the authenticated creator's video posts",async()=>{
+  let sql="",params;
+  const pool={query:async(q,p)=>{sql=q;params=p;return {rows:[
+    {id:"41",body:"My clip",views:4,watch_seconds:120,likes:3,comments:2,average_completion_percent:75}
+  ]};}};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/short-videos/creator-analytics");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.summary.video_count,1);
+    assert.equal(data.summary.total_views,4);
+    assert.equal(data.summary.total_watch_seconds,120);
+    assert.equal(data.summary.total_likes,3);
+    assert.equal(data.summary.total_comments,2);
+    assert.equal(data.summary.average_completion_percent,75);
+    assert.equal(data.videos[0].body,"My clip");
+    assert.match(sql,/WHERE p\.author_id=\$1/);
+    assert.match(sql,/social_video_watch_history/);
+    assert.match(sql,/jsonb_array_elements\(p\.media\)/);
+    assert.deepEqual(params,[7]);
+  });
+});
+
+test("creator analytics returns an empty summary when the creator has no videos",async()=>{
+  const pool={query:async()=>({rows:[]})};
+  await withServer(appFor(pool),async base=>{
+    const response=await fetch(base+"/api/social/short-videos/creator-analytics");
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.deepEqual(data.summary,{video_count:0,total_views:0,total_watch_seconds:0,total_likes:0,total_comments:0,average_completion_percent:0});
+    assert.deepEqual(data.videos,[]);
+  });
+});
