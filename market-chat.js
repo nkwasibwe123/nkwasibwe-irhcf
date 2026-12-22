@@ -8,6 +8,33 @@
   const headers=()=>token()?{Authorization:"Bearer "+token()}: {};
   const el=(tag,cls,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=String(txt);return n;};
   async function request(url,options={}){const r=await fetch(url,{...options,headers:{...headers(),...(options.body?{"Content-Type":"application/json"}:{}),...(options.headers||{})}});let d={};try{d=await r.json();}catch{}if(!r.ok)throw new Error(d.error||"Request failed ("+r.status+")");return d;}
+  async function uploadMarketFile(file,conversationId,caption=""){
+    if(!file||!file.size)throw new Error("Choose a non-empty file.");
+    const signed=await request(API+"/chat/conversations/"+encodeURIComponent(conversationId)+"/attachments/sign",{method:"POST",body:JSON.stringify({fileName:file.name,mimeType:file.type||"application/octet-stream",sizeBytes:file.size,caption})});
+    const ticket=signed.upload,chunkSize=Number(ticket.chunkSize)||6*1024*1024;
+    const uniqueId=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():"market-"+Date.now()+"-"+Math.random().toString(16).slice(2);
+    const sendPart=(start,end,attempt=0)=>new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest(),form=new FormData();
+      form.append("file",file.slice(start,end),file.name);
+      form.append("api_key",ticket.apiKey);form.append("timestamp",String(ticket.timestamp));form.append("signature",ticket.signature);
+      form.append("folder",ticket.folder);form.append("public_id",ticket.publicId);form.append("type",ticket.deliveryType);form.append("overwrite","false");
+      xhr.open("POST",ticket.uploadUrl,true);
+      if(ticket.chunked){xhr.setRequestHeader("X-Unique-Upload-Id",uniqueId);xhr.setRequestHeader("Content-Range","bytes "+start+"-"+(end-1)+"/"+file.size);}
+      xhr.onload=()=>{let data={};try{data=JSON.parse(xhr.responseText||"{}");}catch{}if(xhr.status>=200&&xhr.status<300){resolve(data);return;}const error=new Error(data.error?.message||data.error||"Cloud upload failed ("+xhr.status+").");error.status=xhr.status;reject(error);};
+      xhr.onerror=()=>reject(new Error("Network interrupted during upload."));
+      xhr.send(form);
+    }).catch(async error=>{if(attempt>=2||[400,401,403,404,413,415,422].includes(error.status))throw error;await new Promise(resolve=>setTimeout(resolve,500*Math.pow(2,attempt)));return sendPart(start,end,attempt+1);});
+    try{
+      let result=null;
+      if(ticket.chunked){for(let start=0;start<file.size;start+=chunkSize)result=await sendPart(start,Math.min(file.size,start+chunkSize));}
+      else result=await sendPart(0,file.size);
+      if(!result||result.public_id!==ticket.publicId||Number(result.bytes)!==file.size)throw new Error("Cloud upload result did not match the selected file.");
+      return await request(API+"/chat/conversations/"+encodeURIComponent(conversationId)+"/attachments/"+encodeURIComponent(ticket.id)+"/confirm",{method:"POST"});
+    }catch(error){
+      await request(API+"/chat/conversations/"+encodeURIComponent(conversationId)+"/attachments/"+encodeURIComponent(ticket.id)+"/cancel",{method:"POST"}).catch(()=>{});
+      throw error;
+    }
+  }
   function signedIn(){if(token())return true;$("chatStatus").textContent="Sign in to Nkwasibwe IRHCF to use Market messages.";return false;}
   async function loadProducts(){try{const d=await request(COMMERCE+"/products");const select=$("chatProduct");select.replaceChildren(el("option","","Choose a product"));select.options[0].value="";for(const p of d.products||[]){if(!p.seller_user_id)continue;const o=el("option","",p.name+" · "+(p.seller_name||"Seller"));o.value=p.id;select.append(o);}}catch(e){$("chatStatus").textContent="Products could not be loaded: "+e.message;}}
   async function loadNotifications(){const list=$("chatNotificationList"),count=$("chatNotificationCount");if(!token()){count.textContent="0";list.replaceChildren();return;}try{const d=await request(API+"/chat/notifications");count.textContent=String(d.unreadCount||0);const items=d.notifications||[];if(!notificationsPrimed){for(const item of items)seenNotificationIds.add(String(item.id));notificationsPrimed=true;}else if(typeof Notification!=="undefined"&&Notification.permission==="granted"){for(const item of items){const key=String(item.id);if(!item.read_at&&!seenNotificationIds.has(key)){seenNotificationIds.add(key);try{const notice=new Notification("New Market message",{body:String(item.preview||item.body||"You received a new message").slice(0,180),tag:"nkwasibwe-market-chat-"+key});notice.onclick=()=>{window.focus();loadConversations().then(()=>{const meta=conversationCache.find(c=>String(c.id)===String(item.conversation_id))||{};openConversation(item.conversation_id,meta);});notice.close();};}catch(error){console.warn("[MARKET_CHAT] Browser notification unavailable:",error.message);}}}}list.replaceChildren();if(!items.length){list.append(el("p","muted","No notifications yet."));return;}for(const item of items){const button=el("button","chat-notification-item"+(item.read_at?" read":" unread"),item.preview||item.body||"New message");button.type="button";button.addEventListener("click",async()=>{try{if(!item.read_at)await request(API+"/chat/notifications/"+encodeURIComponent(item.id)+"/read",{method:"PATCH"});await loadNotifications();await loadConversations();const meta=conversationCache.find(c=>String(c.id)===String(item.conversation_id))||{};await openConversation(item.conversation_id,meta);}catch(e){$("chatStatus").textContent=e.message;}});list.append(button);}}catch(e){list.replaceChildren(el("p","muted",e.message));}}
@@ -48,9 +75,9 @@
         voiceRecorder=null;voiceStream?.getTracks().forEach(track=>track.stop());voiceStream=null;voiceChunks=[];voiceConversationId=null;
         button.textContent="Record voice";button.disabled=!selectedId||Boolean(currentMeta?.is_blocked_by_me||currentMeta?.is_blocked_by_them);
         if(!blob.size){$("chatStatus").textContent="No audio was captured.";return;}
-        if(blob.size>4*1024*1024){$("chatStatus").textContent="Voice note is larger than 4 MB. Record a shorter note.";return;}
         try{
-          await request(API+"/chat/conversations/"+encodeURIComponent(conversationId)+"/attachments",{method:"POST",body:blob,headers:{"Content-Type":"application/octet-stream","X-File-Name":encodeURIComponent("voice-note.webm"),"X-Client-Message-Id":crypto.randomUUID(),"X-Message-Text":"Voice note"}});
+          const voiceFile=new File([blob],"voice-note.webm",{type:(blob.type||"audio/webm").split(";")[0]});
+          await uploadMarketFile(voiceFile,conversationId,"Voice note");
           $("chatStatus").textContent="Voice note sent.";if(selectedId===conversationId){await loadMessages();await loadConversations();}
         }catch(error){$("chatStatus").textContent=error.message;}
       };
@@ -60,7 +87,7 @@
   }
   $("chatVoiceNoteButton").addEventListener("click",()=>{if(voiceRecorder?.state==="recording")stopVoiceRecording();else startVoiceRecording();});
   $("chatAttachmentButton").addEventListener("click",()=>{if(!selectedId){$("chatStatus").textContent="Open a conversation before attaching a file.";return;}$("chatAttachmentInput").click();});
-  $("chatAttachmentInput").addEventListener("change",async()=>{const input=$("chatAttachmentInput"),file=input.files?.[0];if(!file)return;if(file.size<1||file.size>4*1024*1024){$("chatStatus").textContent="Choose a non-empty file up to 4 MB.";input.value="";return;}const button=$("chatAttachmentButton");button.disabled=true;try{await request(API+"/chat/conversations/"+encodeURIComponent(selectedId)+"/attachments",{method:"POST",body:file,headers:{"Content-Type":"application/octet-stream","X-File-Name":encodeURIComponent(file.name),"X-Client-Message-Id":crypto.randomUUID()}});$("chatStatus").textContent="Attachment sent.";await loadMessages();await loadConversations();}catch(e){$("chatStatus").textContent=e.message;}finally{input.value="";button.disabled=!selectedId||Boolean(currentMeta?.is_blocked_by_me||currentMeta?.is_blocked_by_them);}});
+  $("chatAttachmentInput").addEventListener("change",async()=>{const input=$("chatAttachmentInput"),file=input.files?.[0];if(!file)return;if(file.size<1){$("chatStatus").textContent="Choose a non-empty file.";input.value="";return;}const button=$("chatAttachmentButton");button.disabled=true;$("chatStatus").textContent="Uploading attachment…";try{await uploadMarketFile(file,selectedId);$("chatStatus").textContent="Attachment sent.";await loadMessages();await loadConversations();}catch(e){$("chatStatus").textContent=e.message;}finally{input.value="";button.disabled=!selectedId||Boolean(currentMeta?.is_blocked_by_me||currentMeta?.is_blocked_by_them);}});
   async function updateModerationReport(reportId,status){const note="";try{await request(API+"/chat/admin/reports/"+encodeURIComponent(reportId),{method:"PATCH",body:JSON.stringify({status,adminNote:note})});$("chatModerationStatus").textContent="Report #"+reportId+" updated.";await loadModerationReports();}catch(e){$("chatModerationStatus").textContent=e.message;}}
   async function loadModerationReports(){if(!signedIn())return;const box=$("chatModerationList");box.replaceChildren(el("p","muted","Loading reports…"));try{const status=$("chatReportFilter").value;const d=await request(API+"/chat/admin/reports?status="+encodeURIComponent(status));box.replaceChildren();const reports=d.reports||[];if(!reports.length){box.append(el("p","muted","No reports in this queue."));return;}for(const report of reports){const card=el("article","chat-moderation-report");card.append(el("strong","","Report #"+report.id+" · "+report.reason));card.append(el("small","muted","Status: "+report.status+" · Conversation: "+report.conversation_id));card.append(el("p","",report.details||"No additional details."));if(report.reported_message)card.append(el("blockquote","chat-reply-quote",report.reported_message));card.append(el("small","muted","Reporter account #"+report.reporter_user_id+" · Reported account #"+report.reported_user_id));const actions=el("div","chat-moderation-actions");for(const [next,label] of [["under_review","Mark reviewing"],["resolved","Resolve"],["dismissed","Dismiss"]]){const button=el("button","",label);button.type="button";button.addEventListener("click",()=>updateModerationReport(report.id,next));actions.append(button);}card.append(actions);box.append(card);}}catch(e){box.replaceChildren(el("p","muted",e.message));$("chatModerationStatus").textContent=e.message;}}
   $("marketChatModerationPanel").addEventListener("toggle",()=>{if($("marketChatModerationPanel").open)loadModerationReports();});
