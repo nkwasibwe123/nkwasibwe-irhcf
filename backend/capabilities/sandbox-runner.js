@@ -132,11 +132,6 @@ async function runIsolatedCommand({
         command: normalizedCommand,
         entry: entry || null,
         timeoutMs: boundedTimeout,
-        limits: {
-          maxFiles: 100,
-          maxFileBytes: 500000,
-          maxResponseBytes: MAX_RESPONSE_BYTES
-        },
         files: files.map(file => ({
           name: file.name,
           content: String(file.content || "")
