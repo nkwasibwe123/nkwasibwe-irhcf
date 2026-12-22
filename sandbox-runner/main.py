@@ -215,9 +215,12 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
                     handle.write(candidate.content)
             await sandboxes.copy_to(sandbox_id, str(root), "/workspace")
 
+        # Run the allowlisted command through a shell so the workspace change
+        # applies to the test/build process. The command itself is an exact
+        # allowlist value validated by ExecuteRequest.
         guest_command = (
-            f"timeout -k 2 {max(1, payload.timeoutMs // 1000)} "
-            f"cd /workspace && {payload.command}"
+            f"timeout -k 2 {max(1, payload.timeoutMs // 1000)}s "
+            f"sh -lc 'cd /workspace && {payload.command}'"
         )
 
         async def consume_events():
@@ -276,7 +279,10 @@ async def health():
         return {"ok": True, "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION}
     except Exception as error:
         LOGGER.warning("Sandbox runner not ready: %s", str(error)[:300])
-        return {"ok": False, "runner": RUNNER_ID, "reason": "Render Sandboxes API is not ready."}
+        raise HTTPException(
+            status_code=503,
+            detail={"ok": False, "runner": RUNNER_ID, "reason": "Render Sandboxes API is not ready."},
+        ) from error
 
 
 @app.post("/v1/execute")
