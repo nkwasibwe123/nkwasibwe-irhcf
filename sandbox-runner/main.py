@@ -61,7 +61,7 @@ class CandidateFile(BaseModel):
 
 
 class ExecuteRequest(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
     protocolVersion: int
     command: str = Field(min_length=1, max_length=100)
     entry: str | None = Field(default=None, max_length=100)
@@ -219,7 +219,7 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
         # applies to the test/build process, while keeping the command itself
         # constrained by ExecuteRequest validation.
         guest_command = (
-            f"timeout -k 2 {max(1, payload.timeoutMs // 1000)}s "
+            f"timeout -k 2 {max(1, (payload.timeoutMs + 999) // 1000)}s "
             f"sh -lc 'cd /workspace && {payload.command}'"
         )
 
