@@ -1477,6 +1477,6 @@ test("Friends bookmarks and offline vault use the active account scope", () => {
   assert.match(source, /async function initAccountScope\(\)/);
   assert.match(source, /localStorage\.getItem\("nkwasibwe_auth_token"\)/);
   assert.match(source, /fetch\(\(window\.IRHCF_API_BASE_URL\|\|"https:\/\/nkwasibwe-irhcf\.onrender\.com"\)\+"\/api\/me"/);
-  assert.match(source, /irhcf_friends_local_vault_v1_\+scope/);
-  assert.match(source, /irhcf_friends_browser_meta_v1_\+scope/);
+  assert.match(source, /irhcf_friends_local_vault_v1_"\+scope/);
+  assert.match(source, /irhcf_friends_browser_meta_v1_"\+scope/);
 });
