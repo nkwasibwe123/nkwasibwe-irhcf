@@ -20,6 +20,7 @@
       form.append("folder",ticket.folder);form.append("public_id",ticket.publicId);form.append("type",ticket.deliveryType);form.append("overwrite","false");
       xhr.open("POST",ticket.uploadUrl,true);
       if(ticket.chunked){xhr.setRequestHeader("X-Unique-Upload-Id",uniqueId);xhr.setRequestHeader("Content-Range","bytes "+start+"-"+(end-1)+"/"+file.size);}
+      xhr.upload.onprogress=event=>{if(event.lengthComputable){const percent=Math.min(100,Math.round(((start+event.loaded)/file.size)*100));$("chatStatus").textContent="Uploading attachment: "+percent+"%";}};
       xhr.onload=()=>{let data={};try{data=JSON.parse(xhr.responseText||"{}");}catch{}if(xhr.status>=200&&xhr.status<300){resolve(data);return;}const error=new Error(data.error?.message||data.error||"Cloud upload failed ("+xhr.status+").");error.status=xhr.status;reject(error);};
       xhr.onerror=()=>reject(new Error("Network interrupted during upload."));
       xhr.send(form);
