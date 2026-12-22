@@ -146,6 +146,7 @@ class SelfImprovementBuildWorker {
     this.active = true;
     let client = null;
     let proposal = null;
+    let startedLifecycle = null;
     try {
       const sandboxHealth = await this.sandboxHealthCheck();
       if (sandboxHealth?.ready !== true) {
@@ -213,6 +214,7 @@ class SelfImprovementBuildWorker {
         ownerUserId: Number(proposal.user_id),
         sourceProposalId: String(proposal.id)
       });
+      startedLifecycle = started;
       const lifecycleId = started.record?.id;
       if (!lifecycleId) throw new Error("Capability lifecycle did not return a durable lifecycle ID.");
 
@@ -254,12 +256,46 @@ class SelfImprovementBuildWorker {
     } catch (error) {
       if (client) await client.query("ROLLBACK").catch(() => {});
       if (proposal?.id) {
-        await this.pool.query(
-          `UPDATE self_improvement_proposals
-           SET build_status='BLOCKED', build_error=$2, updated_at=CURRENT_TIMESTAMP
-           WHERE id=$1 AND build_status='NOT_REQUESTED'`,
-          [proposal.id, String(error?.message || error).slice(0, 1000)]
-        ).catch(() => {});
+        // The lifecycle is persisted through a separate pool connection. If the
+        // queue transaction fails after lifecycle creation, recover its durable
+        // ID instead of stranding an orphaned build or marking it permanently
+        // BLOCKED. The sourceProposalId lookup is idempotent across restarts.
+        let recoverable = startedLifecycle?.record?.id ? startedLifecycle : null;
+        if (!recoverable && typeof this.lifecycleRuntime?.store?.findBySourceProposalId === "function") {
+          try {
+            const record = await this.lifecycleRuntime.store.findBySourceProposalId(String(proposal.id));
+            if (record?.id) recoverable = { record, reused: true };
+          } catch (recoveryError) {
+            this.logger.error?.("[SELF_IMPROVEMENT_BUILD] Lifecycle recovery lookup failed:", String(recoveryError?.message || recoveryError).slice(0, 500));
+          }
+        }
+
+        if (recoverable?.record?.id) {
+          await this.pool.query(
+            `UPDATE self_improvement_proposals
+             SET build_status='RUNNING', build_lifecycle_id=$2,
+                 build_requested_at=COALESCE(build_requested_at,CURRENT_TIMESTAMP),
+                 build_error=$3, updated_at=CURRENT_TIMESTAMP
+             WHERE id=$1 AND build_status IN ('NOT_REQUESTED','RUNNING')`,
+            [proposal.id, recoverable.record.id, String(error?.message || error).slice(0, 1000)]
+          ).catch(recoveryError => {
+            this.logger.error?.("[SELF_IMPROVEMENT_BUILD] Lifecycle link recovery failed:", String(recoveryError?.message || recoveryError).slice(0, 500));
+          });
+
+          // A terminal durable record can be reconciled immediately. An
+          // in-progress record is left RUNNING for reconcileActive() on the
+          // next tick, which is also the recovery path after process restart.
+          if (recoverable.record.status && recoverable.record.status !== "running") {
+            await this.persistOutcome(proposal.id, recoverable.record).catch(() => {});
+          }
+        } else {
+          await this.pool.query(
+            `UPDATE self_improvement_proposals
+             SET build_status='BLOCKED', build_error=$2, updated_at=CURRENT_TIMESTAMP
+             WHERE id=$1 AND build_status='NOT_REQUESTED'`,
+            [proposal.id, String(error?.message || error).slice(0, 1000)]
+          ).catch(() => {});
+        }
       }
       this.lastRunAt = new Date().toISOString();
       this.lastError = String(error?.message || error).slice(0, 500);
