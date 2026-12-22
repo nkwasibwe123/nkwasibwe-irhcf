@@ -49,7 +49,7 @@ test("enabled worker starts the real durable capability lifecycle for one propos
   };
   const worker = new SelfImprovementBuildWorker({
     pool, lifecycleRuntime: runtime, enabled: true,
-    allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true, allowBillableSandboxUsage: true,
+    allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true, allowBillableSandboxUsage: true, zeroCostMode: false,
     sandboxHealthCheck: async () => ({ ready: true })
   });
   const result = await worker.tick();
@@ -93,7 +93,7 @@ test("active lifecycle records are reconciled after a worker restart", async () 
   };
   const worker = new SelfImprovementBuildWorker({
     pool, lifecycleRuntime: runtime, enabled: true,
-    allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true, allowBillableSandboxUsage: true,
+    allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true, allowBillableSandboxUsage: true, zeroCostMode: false,
     sandboxHealthCheck: async () => ({ ready: true })
   });
   const result = await worker.tick();
@@ -131,7 +131,7 @@ test("unhealthy sandbox prevents all lifecycle model work and proposal claiming"
     },
     lifecycleRuntime: { async start() { lifecycleStarted = true; } },
     enabled: true, allowBillableProviderUsage: true,
-    providerConfigured: true, sandboxConfigured: true, allowBillableSandboxUsage: true,
+    providerConfigured: true, sandboxConfigured: true, allowBillableSandboxUsage: true, zeroCostMode: false,
     sandboxHealthCheck: async () => ({ ready: false, reason: "runner unavailable" })
   });
   const result = await worker.tick();
@@ -146,7 +146,7 @@ test("reused lifecycle completion is observed and persisted for human review", a
   const pool = { async connect() { return client; }, async query(sql, params = []) { calls.push({ sql, params }); return { rows: [] }; } };
   const worker = new SelfImprovementBuildWorker({
     pool, lifecycleRuntime: { store: { async get() { return existing; } }, async start() { return { record: existing, completion: Promise.resolve({ status: "blocked", artifacts: [{ kind: "unpublished_candidate" }] }), reused: true }; } },
-    enabled: true, allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true, allowBillableSandboxUsage: true,
+    enabled: true, allowBillableProviderUsage: true, providerConfigured: true, sandboxConfigured: true, allowBillableSandboxUsage: true, zeroCostMode: false,
     sandboxHealthCheck: async () => ({ ready: true })
   });
   const result = await worker.tick();
@@ -171,7 +171,7 @@ test("configured local model permits candidate builds without billable-provider 
       async start() { lifecycleStarted = true; return { record: { id: "local-life", status: "running" }, completion: new Promise(() => {}) }; }
     },
     enabled: true, providerConfigured: true, localProviderConfigured: true,
-    allowBillableProviderUsage: false, sandboxConfigured: true, allowBillableSandboxUsage: true,
+    allowBillableProviderUsage: false, sandboxConfigured: true, allowBillableSandboxUsage: true, zeroCostMode: false,
     sandboxHealthCheck: async () => ({ ready: true })
   });
   assert.equal(worker.getRuntimeState().authorized, true);
@@ -204,7 +204,7 @@ test("daily proposal budget is database-serialized and prevents extra candidate 
     pool,
     lifecycleRuntime: { store: { async get() { return null; } }, async start() { lifecycleStarted = true; } },
     enabled: true, providerConfigured: true, localProviderConfigured: true,
-    sandboxConfigured: true, allowBillableSandboxUsage: true, maxProposalsPerDay: 1,
+    sandboxConfigured: true, allowBillableSandboxUsage: true, zeroCostMode: false, maxProposalsPerDay: 1,
     sandboxHealthCheck: async () => ({ ready: true })
   });
   const result = await worker.tick();
@@ -225,7 +225,7 @@ test("zero daily proposal budget disables autonomous candidate building", async 
     pool: { query: async () => ({ rows: [] }), connect: async () => { throw new Error("must not connect"); } },
     lifecycleRuntime: { start: async () => { throw new Error("must not start"); } },
     enabled: true, providerConfigured: true, localProviderConfigured: true,
-    sandboxConfigured: true, allowBillableSandboxUsage: true, maxProposalsPerDay: 0,
+    sandboxConfigured: true, allowBillableSandboxUsage: true, zeroCostMode: false, maxProposalsPerDay: 0,
     sandboxHealthCheck: async () => { healthChecks += 1; return { ready: true }; }
   });
   assert.match(worker.getRuntimeState().disabledReason, /budget is set to zero/);
@@ -267,7 +267,7 @@ test("durable lifecycle is relinked when proposal transaction fails after lifecy
       async start() { return { record: recoveredRecord, completion: new Promise(() => {}) }; }
     },
     enabled: true, providerConfigured: true, localProviderConfigured: true,
-    sandboxConfigured: true, allowBillableSandboxUsage: true, sandboxHealthCheck: async () => ({ ready: true }),
+    sandboxConfigured: true, allowBillableSandboxUsage: true, zeroCostMode: false, sandboxHealthCheck: async () => ({ ready: true }),
     logger: { error() {} }
   });
 
@@ -302,7 +302,7 @@ test("lifecycle created before an error is recovered from the durable proposal i
       async start() { throw new Error("start response interrupted"); }
     },
     enabled: true, providerConfigured: true, localProviderConfigured: true,
-    sandboxConfigured: true, allowBillableSandboxUsage: true, sandboxHealthCheck: async () => ({ ready: true }),
+    sandboxConfigured: true, allowBillableSandboxUsage: true, zeroCostMode: false, sandboxHealthCheck: async () => ({ ready: true }),
     logger: { error() {} }
   });
   await assert.rejects(worker.tick(), /start response interrupted/);
@@ -337,7 +337,7 @@ test("missing durable lifecycle checkpoint fails closed instead of remaining RUN
       async start() { throw new Error("must not start a replacement lifecycle"); }
     },
     enabled: true, providerConfigured: true, localProviderConfigured: true,
-    sandboxConfigured: true, allowBillableSandboxUsage: true, sandboxHealthCheck: async () => ({ ready: true }),
+    sandboxConfigured: true, allowBillableSandboxUsage: true, zeroCostMode: false, sandboxHealthCheck: async () => ({ ready: true }),
     logger: { error() {} }
   });
   const result = await worker.tick();
@@ -358,7 +358,7 @@ test("stale in-progress lifecycle is resumed from its durable checkpoint instead
   const record = { id: "life-stale", status: "running", capability: "improvement_test", goal: "Resume test", sourceProposalId: "proposal-stale", constraints: [], blockers: [] };
   const worker = new SelfImprovementBuildWorker({
     pool, lifecycleRuntime: { store: { async get() { return record; } }, resume(checkpoint) { resumed = checkpoint; return { record, completion: Promise.resolve({ status: "blocked", artifacts: [] }) }; }, async start() { throw new Error("must resume the existing lifecycle, not create a new one"); } },
-    enabled: true, providerConfigured: true, localProviderConfigured: true, sandboxConfigured: true, allowBillableSandboxUsage: true,
+    enabled: true, providerConfigured: true, localProviderConfigured: true, sandboxConfigured: true, allowBillableSandboxUsage: true, zeroCostMode: false,
     sandboxHealthCheck: async () => ({ ready: true }), logger: { error() {} }
   });
   const result = await worker.tick();
@@ -378,4 +378,32 @@ test("local model still requires explicit approval before billable sandbox execu
   assert.match(worker.getRuntimeState().disabledReason, /billable sandbox usage approval/);
   assert.equal((await worker.tick()).skipped, true);
   assert.equal(healthChecks, 0);
+});
+
+
+test("zero-cost mode overrides direct billable provider and sandbox approvals", async () => {
+  let healthChecks = 0;
+  let lifecycleStarted = false;
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      async query() { throw new Error("zero-cost guard must run before database access"); },
+      async connect() { throw new Error("zero-cost guard must run before database access"); }
+    },
+    lifecycleRuntime: { async start() { lifecycleStarted = true; } },
+    enabled: true,
+    providerConfigured: true,
+    localProviderConfigured: false,
+    sandboxConfigured: true,
+    allowBillableProviderUsage: true,
+    allowBillableSandboxUsage: true,
+    zeroCostMode: true,
+    sandboxHealthCheck: async () => { healthChecks += 1; return { ready: true }; }
+  });
+
+  assert.equal(worker.getRuntimeState().zeroCostMode, true);
+  assert.equal(worker.getRuntimeState().authorized, false);
+  assert.match(worker.getRuntimeState().disabledReason, /Zero-cost mode blocks billable sandbox usage/);
+  assert.equal((await worker.tick()).skipped, true);
+  assert.equal(healthChecks, 0);
+  assert.equal(lifecycleStarted, false);
 });
