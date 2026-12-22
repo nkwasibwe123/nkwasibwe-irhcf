@@ -1539,4 +1539,14 @@ test("Hand of God is the top dashboard workspace and creator venture actions use
   assert.match(server, /app\.get\("\/api\/integrations\/google\/authorize", authenticateToken/);
   assert.match(handOfGodRoute, /router\.post\("\/ventures\/creator"/);
   assert.match(handOfGodRoute, /router\.get\("\/ventures"/);
+  assert.match(server, /createCreatorYoutubeRouter/);
+  assert.match(html, /id="handOfGodUploadForm"/);
+  assert.match(html, /id="handOfGodUploadApproval"/);
+  assert.match(html, /id="handOfGodRightsApproval"/);
+  assert.match(html, /id="handOfGodQualityApproval"/);
+  assert.match(app, /\/api\/hand-of-god\/youtube\/videos/);
+  assert.match(app, /\/api\/hand-of-god\/youtube\/ventures\//);
+  assert.match(creatorYoutubeRoute, /CREATOR_UPLOAD_APPROVAL_REQUIRED/);
+  assert.match(creatorYoutubeRoute, /getActiveAccountImpl/);
+  assert.match(creatorYoutubeRoute, /YOUTUBE_UPLOAD_SCOPE/);
 });
