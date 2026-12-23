@@ -76,3 +76,18 @@ test("authenticated /api/chat applies the selected profile to agent execution an
   assert.match(server, /availableModes: listGeneralChatModes\(\)/);
   assert.match(server, /Boolean\(chatProfile && chatProfile\.requiresLiveResearch\)/);
 });
+
+
+test("main composer exposes all General Chat modes and sends the selected mode", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(__dirname, "..", "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  for (const mode of Object.keys(require("./general-chat-profile").GENERAL_CHAT_MODES)) {
+    assert.match(html, new RegExp("option value=\"" + mode + "\""));
+  }
+  assert.match(app, /document\.getElementById\("generalChatMode"\)\?\.value \|\| "auto"/);
+  assert.match(html, /app\.js\?v=2\.0\.48/);
+  assert.match(html, /style\.css\?v=2\.0\.36/);
+});
