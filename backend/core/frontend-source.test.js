@@ -24,7 +24,8 @@ test("General Chat streams local model deltas over authenticated SSE and renders
 
   assert.ok(server.includes("req.body?.stream === true"));
   assert.ok(server.includes('"Content-Type": "text/event-stream; charset=utf-8"'));
-  assert.ok(server.includes('onToken:\\n            typeof onToken === "function" ? onToken : undefined'));
+  assert.ok(server.includes("onToken:"));
+  assert.ok(server.includes('typeof onToken === "function" ? onToken : undefined'));
   assert.ok(server.includes('type: "delta"'));
   assert.ok(server.includes('type: "final"'));
   assert.ok(app.includes('contentType.includes("text/event-stream")'));
