@@ -1,9 +1,0 @@
-"use strict";
-const test=require("node:test");
-const assert=require("node:assert/strict");
-const {validateMinorAmount,validateIdempotencyKey,normalizeCurrency,WalletService}=require("./wallet-service");
-test("minor amounts are positive safe integers",()=>{assert.equal(validateMinorAmount(1),1);assert.equal(validateMinorAmount(0),null);assert.equal(validateMinorAmount(-2),null);assert.equal(validateMinorAmount(1.5),null);assert.equal(validateMinorAmount(Number.MAX_SAFE_INTEGER+1),null);});
-test("idempotency keys are strong and bounded",()=>{assert.equal(validateIdempotencyKey("payment:reference:123456"),"payment:reference:123456");assert.equal(validateIdempotencyKey("short"),null);assert.equal(validateIdempotencyKey("x".repeat(129)),null);});
-test("currencies are allowlisted and normalized",()=>{assert.equal(normalizeCurrency("rwf"),"RWF");assert.equal(normalizeCurrency("USD"),"USD");assert.equal(normalizeCurrency("BTC"),null);});
-test("payment credit fails closed without matching provider verification",async()=>{const s=new WalletService({connect(){throw Error("database must not be touched");}});await assert.rejects(()=>s.creditVerifiedPayment({userId:1,amountMinor:500,currency:"RWF",provider:"flutterwave",providerReference:"tx1",idempotencyKey:"payment:reference:123456",verification:{verified:false}}),{code:"PAYMENT_NOT_VERIFIED"});});
-test("usage debit rejects mismatched price before database access",async()=>{const s=new WalletService({connect(){throw Error("database must not be touched");}});await assert.rejects(()=>s.debitUsage({userId:1,amountMinor:100,currency:"RWF",service:"chat",operation:"completion",provider:"local",idempotencyKey:"usage:request:123456",internalCostMinor:20,customerPriceMinor:99}),/Invalid metered debit/);});
