@@ -7,7 +7,7 @@ const INTENTS = Object.freeze([
   { capability: "software_architecture", patterns: [/\barchitect(?:ure)?\b/, /system design/, /technical design/] },
   { capability: "code_generation", patterns: [/\b(build|create|make|develop|generate|implement|code|program)\b/, /website|web app|mobile app|api|backend|frontend|software|application/, /kora\s+(urubuga|application|porogaramu)|korera\s+(urubuga|application|porogaramu)|nyubaka\s+(urubuga|porogaramu)|ndem[a|e]\s+(urubuga|porogaramu)|porogaramu\s+nshya|urubuga\s+rushya/i] },
   { capability: "debugging", patterns: [/\b(fix|debug|repair|resolve)\b/, /error|bug|broken|not working|fails?/, /kosora|ikosa|amakosa|ntibikora|ntikora|byanze|gikemure|gikemura/i] },
-  { capability: "testing", patterns: [/\b(test|testing|qa|quality assurance)\b/, /regression|unit test|integration test/, /gerageza|ikizamini|ibizamini|igenzura ry\s+imikorere/i] },
+  { capability: "testing", patterns: [/\b(test|testing|qa|quality assurance)\b/, /regression|unit test|integration test/, /geragez[ae]|ikizamini|ibizamini|igenzura ry\s+imikorere/i] },
   { capability: "web_research", patterns: [/\b(research|investigate|compare|find sources|look up)\b/, /latest|current information|evidence/, /ubushakashatsi|shakisha amakuru|gereranya|amakuru agezweho|ibimenyetso/i] },
   { capability: "media_generation", patterns: [/\b(generate|create|make)\b/, /image|picture|illustration|artwork|poster|logo/, /ishusho|amashusho|ifoto|amafoto|igishushanyo|ikirango/i] },
   { capability: "media_processing", patterns: [/\b(edit|trim|cut|convert|compress)\b/, /video|audio|photo|image file|mp3|mp4/, /hindura video|gukata video|gutunganya video|hindura amajwi|gutunganya amafoto|gabanya ingano/i] },
