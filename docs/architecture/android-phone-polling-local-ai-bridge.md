@@ -1,52 +1,44 @@
 # Android phone-polling local AI bridge
 
-Status: design checkpoint only. This document does not enable a worker or change production.
+Status: implementation is present on PR #456; production rollout is not approved or completed.
 
-## Goal
+## Architecture
 
-Let an Android Termux worker use a local llama.cpp server and initiate outbound HTTPS requests to the existing IRHCF backend. The backend must never connect directly to the phone's localhost address and no public tunnel is required.
+The Android Termux worker makes outbound HTTPS requests to the IRHCF backend. The backend does not connect to the phone, and no public tunnel is required. The worker sends eligible text tasks to the local llama.cpp server bound to 127.0.0.1:8080.
 
-## Existing verified building blocks
+## Implemented components
 
-- `backend/core/task-engine.js` persists tasks in PostgreSQL, claims tasks with worker ownership, writes progress/checkpoints, heartbeats leases, retries failures, and verifies results.
-- `backend/server.js` creates the TaskEngine and mounts authenticated API routes.
-- `backend/routes/capability-lifecycle-routes.js` demonstrates account-scoped authenticated route patterns.
-- The phone's llama.cpp server is bound to `127.0.0.1:8080` and requires a local API key. The API key must remain on the phone.
+- `backend/core/local-worker-auth.js`: creates a separate random worker credential, stores a SHA-256 verifier, and verifies bearer credentials.
+- `backend/routes/local-worker-routes.js`: authenticated registration/status/enqueue routes and worker-authenticated heartbeat, claim, progress, complete, fail, and revoke routes.
+- `backend/core/phone-worker-text-bridge.js`: queues bounded text-generation requests for an authenticated account owner and polls for the task result.
+- `backend/scripts/android-local-worker.mjs`: claims tasks, calls only local llama.cpp chat completions, renews the lease while inference runs, and retries API/network failures with backoff.
+- `backend/scripts/android-local-worker-boot.sh`: supervises the model server and worker and restarts missing processes.
+- `backend/scripts/install-android-local-worker.sh`: installs the worker and Termux:Boot launcher. On this PR branch, script downloads intentionally target the PR branch; before public release/branch deletion, change this URL to the merged release branch.
+- `backend/server.js` and `app.js` / `index.html`: mount the routes and expose the account settings controls.
 
-## Required design before implementation
+## Security and execution boundaries
 
-1. **Dedicated worker identity:** provision a separate revocable worker credential. Never reuse the user's JWT, local llama.cpp key, or a shared static credential. Store only a salted/hashed verifier server-side; compare in constant time. Scope each worker to an account and allow revocation/rotation.
-2. **Task eligibility:** only tasks explicitly delegated to the phone worker may be claimed. Do not let the phone claim arbitrary account tasks or tasks requiring tools it cannot run.
-3. **Atomic claim:** use a PostgreSQL transaction and row locking (for example `FOR UPDATE SKIP LOCKED`) to assign a short lease to one worker. Return only the minimum prompt/context required.
-4. **Lease and idempotency:** require lease token + task ID for heartbeat, progress, and completion. Reject stale/foreign workers. Make completion idempotent and bound request sizes.
-5. **Execution restrictions:** the Termux worker may call only the local llama.cpp chat-completions endpoint. It must not execute model-generated shell commands, scripts, deployments, or arbitrary tools.
-6. **Failure handling:** use bounded retries, lease expiry, backoff, cancellation checks, and explicit provider errors. Never report success unless backend verification passes.
-7. **Privacy:** redact secrets from logs, avoid logging full prompts by default, and do not expose artifacts or other users' tasks.
-8. **Operational limits:** Android may suspend Termux or kill background processes. Show worker heartbeat/last-seen status and clearly mark the phone worker as offline when its lease expires.
+- Worker credentials are distinct from user JWTs and the local llama.cpp API key. The one-time worker token is stored on the phone with owner-only file permissions; the backend stores a SHA-256 verifier.
+- Task claim and mutation are scoped to the worker's account and worker identity. PostgreSQL claim uses a transaction and `FOR UPDATE SKIP LOCKED`.
+- Only tasks explicitly marked `executionTarget=android-local-worker` are eligible.
+- The phone worker calls the local chat-completions endpoint only. It does not execute model-generated shell commands, scripts, deployments, or arbitrary tools.
+- Request and result sizes are bounded. Revocation invalidates the worker credential.
+- A 120-second lease is renewed by progress updates from the worker's 30-second heartbeat loop during inference. If the phone loses network connectivity, lease renewal can fail; expired work is eligible for retry.
+- The implementation does not yet provide cryptographically separate per-task lease tokens. It checks worker identity, task owner, task ID, and RUNNING status on mutations.
+- Worker completion currently stores the model response as a task result. It is not evidence that a generated app, code change, deployment, or external action passed independent verification.
 
-## API shape to implement and test
+## Current automated test coverage
 
-- `POST /api/local-workers/register`: authenticated account owner provisions/revokes a worker; one-time credential returned only at provisioning.
-- `POST /api/local-workers/claim`: worker-authenticated atomic claim; returns 204 when no eligible work exists.
-- `POST /api/local-workers/:taskId/heartbeat`: renew lease with worker credential and lease token.
-- `POST /api/local-workers/:taskId/progress`: bounded progress/checkpoint update.
-- `POST /api/local-workers/:taskId/complete`: submit model output; backend validates ownership, output shape and size, then routes through existing verification before marking complete.
-- `POST /api/local-workers/:taskId/fail`: record bounded error and retry policy.
+The PR includes Node tests for worker credential handling, route registration/enqueue/claim/progress/completion, missing credentials, phone text-bridge owner scoping, payload limits, and bounded polling timeout. The route tests use a fake pool. They do not prove real PostgreSQL concurrency, Render deployment, phone reboot recovery, or end-to-end operation against the production backend.
 
-These are proposed endpoints, not existing routes.
+## Remaining rollout gates
 
-## Acceptance tests
+1. Confirm CI runs and passes for the latest PR head.
+2. Review PostgreSQL schema compatibility and real concurrent claim/lease behavior in a non-production test environment.
+3. Add or run a true two-worker account-isolation/concurrency test against PostgreSQL.
+4. Validate Termux:Boot, Android battery restrictions, model restart, worker restart, network loss/recovery, and task retry on a real phone.
+5. Verify account settings and task lifecycle through a deployed staging environment.
+6. Review the installer source URL before merge/release so it targets the maintained branch.
+7. Obtain explicit approval before merging, changing production environment variables, applying production schema changes, or deploying.
 
-- Unauthenticated and revoked workers are rejected.
-- Worker A cannot claim or mutate Worker B's lease or another user's task.
-- Two workers cannot claim the same task concurrently.
-- Expired leases are recoverable without accepting stale completion.
-- Oversized, malformed, duplicate, and out-of-order requests are rejected safely.
-- Model output cannot trigger shell execution or deployment.
-- Completion is not marked verified unless the existing verifier succeeds.
-- Worker offline state is visible after heartbeat expiry.
-- Tests run without a paid provider or public tunnel.
-
-## Rollout gates
-
-Do not merge or deploy until implementation, unit/integration tests, security review, and CI pass. Production environment variables and database migrations require a separate explicit approval. No claim of autonomous self-building capability is valid until an end-to-end task is demonstrated with persisted activity, verified artifacts, and a successful test run.
+No always-on guarantee is possible on Android: the OS or battery policy can suspend or terminate Termux. The backend must expose last-seen/offline status and preserve recoverable queued work.
