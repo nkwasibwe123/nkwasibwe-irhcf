@@ -12,15 +12,25 @@ function createLocalWorkerRouter({pool,authenticateToken}){
  if(!pool||typeof pool.query!=="function"||typeof authenticateToken!=="function")throw new TypeError("pool and authenticateToken are required");
  const router=express.Router();
  router.post("/register",authenticateToken,async(req,res)=>{
+  const userId=Number(req.user?.id??req.user?.userId);
+  if(!Number.isSafeInteger(userId)||userId<=0)return res.status(401).json({error:"Authentication required."});
+  const credential=createPhoneWorkerCredential(),workerId=crypto.randomUUID();
+  const label=typeof req.body?.label==="string"?req.body.label.trim().slice(0,80):"Android local AI";
+  let client;
   try{
-   const userId=Number(req.user?.id??req.user?.userId);
-   if(!Number.isSafeInteger(userId)||userId<=0)return res.status(401).json({error:"Authentication required."});
-   const credential=createPhoneWorkerCredential(),workerId=crypto.randomUUID();
-   const label=typeof req.body?.label==="string"?req.body.label.trim().slice(0,80):"Android local AI";
-   await pool.query("UPDATE local_ai_workers SET revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND revoked_at IS NULL",[userId]);
-   await pool.query("INSERT INTO local_ai_workers(id,user_id,token_hash,label) VALUES($1,$2,$3,$4)",[workerId,userId,credential.tokenHash,label||"Android local AI"]);
+   client=await pool.connect();
+   await client.query("BEGIN");
+   // Serialize rotations per account so concurrent registrations cannot leave
+   // multiple valid phone credentials behind.
+   await client.query("SELECT pg_advisory_xact_lock($1, hashtext($2))",[1414677318,"phone-worker-registration:"+String(userId)]);
+   await client.query("UPDATE local_ai_workers SET revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND revoked_at IS NULL",[userId]);
+   await client.query("INSERT INTO local_ai_workers(id,user_id,token_hash,label) VALUES($1,$2,$3,$4)",[workerId,userId,credential.tokenHash,label||"Android local AI"]);
+   await client.query("COMMIT");
    return res.status(201).json({workerId,token:credential.token,pollIntervalMs:10000,leaseSeconds:LEASE_SECONDS,warning:"Save this token securely; it is shown only once."});
-  }catch{return res.status(500).json({error:"Could not register local worker."});}
+  }catch{
+   if(client)await client.query("ROLLBACK").catch(()=>{});
+   return res.status(500).json({error:"Could not register local worker."});
+  }finally{client?.release();}
  });
  router.get("/status",authenticateToken,async(req,res)=>{
   const userId=Number(req.user?.id??req.user?.userId);
