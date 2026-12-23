@@ -1,0 +1,34 @@
+name: General Chat focused validation
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "backend/core/general-chat-profile.js"
+      - "backend/core/general-chat-profile.test.js"
+      - "backend/server.js"
+      - "app.js"
+      - "index.html"
+      - ".github/workflows/general-chat-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  general-chat-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check General Chat JavaScript syntax
+        run: |
+          node --check backend/core/general-chat-profile.js
+          node --check backend/core/general-chat-profile.test.js
+          node --check backend/server.js
+          node --check app.js
+      - name: Test General Chat mode and UI integration
+        run: node --test backend/core/general-chat-profile.test.js
