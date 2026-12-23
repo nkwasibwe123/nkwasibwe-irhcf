@@ -199,11 +199,14 @@
       }
 
       if (scannedPages.length && options.ocr !== false) {
+        if (scannedPages.length > 20) throw fail("Scanned PDF OCR is limited to 20 pages per file.", "OCR_PDF_PAGE_LIMIT");
         const worker = options.worker || await getOcrWorker(options.language || "eng");
         const ocrResults = await recognizePdfPages(document, scannedPages, worker);
         for (const item of ocrResults) {
           if (item.text) pages[item.pageNumber - 1] = "[Page " + item.pageNumber + "]\n" + item.text;
         }
+        const combinedLength = pages.reduce((sum, pageText) => sum + pageText.length, 0);
+        if (combinedLength > MAX_OUTPUT_CHARACTERS) throw fail("PDF text and OCR output exceed 80,000 characters.", "PDF_TEXT_TOO_LARGE");
       }
 
       const output = pages.filter(Boolean).join("\n\n").trim();
