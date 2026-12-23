@@ -805,14 +805,38 @@ function analyzeTask(task, context = {}) {
     );
   }
 
-  const classification =
-    classifyTask(normalizedTask);
+  const chatProfile = context?.chatProfile || null;
+  let classification = classifyTask(normalizedTask);
 
-  const capabilities =
-    detectCapabilities(
-      normalizedTask,
-      classification
-    );
+  // A selected General Chat mode is an explicit routing hint. It may
+  // specialize an otherwise general request, but it never overrides a
+  // stronger task classification such as an explicit software build.
+  const modeType = {
+    research: "research",
+    coding: "software_engineering",
+    creative: "content_creation",
+    image: "image",
+    audio: "audio",
+    video: "video",
+    files: "file_operations",
+    automation: "automation",
+    agent: "project_autopilot"
+  }[String(chatProfile?.mode || "").toLowerCase()];
+  if (modeType && (classification.type === "general" || classification.confidence < 0.8)) {
+    classification = {
+      type: modeType,
+      confidence: 0.85,
+      reason: "The user selected the " + String(chatProfile.mode) + " General Chat mode."
+    };
+  }
+
+  const capabilities = detectCapabilities(normalizedTask, classification);
+  for (const capability of Array.isArray(chatProfile?.capabilities) ? chatProfile.capabilities : []) {
+    const normalizedCapability = String(capability || "").trim().toLowerCase();
+    if (normalizedCapability && !capabilities.includes(normalizedCapability)) {
+      capabilities.push(normalizedCapability);
+    }
+  }
 
   const capabilityEvaluation =
     evaluateCapabilities(capabilities);
@@ -852,10 +876,15 @@ function analyzeTask(task, context = {}) {
         context?.userId || null,
 
       sessionId:
-        context?.sessionId || null
+        context?.sessionId || null,
+
+      chatMode:
+        chatProfile?.mode || "auto"
     },
 
     classification,
+
+    chatProfile: chatProfile ? { ...chatProfile, capabilities: [...(chatProfile.capabilities || [])] } : null,
 
     capabilities,
 
