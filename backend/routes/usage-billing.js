@@ -16,6 +16,7 @@ async function ensureUsageBillingSchema(pool) {
 function safeId(value) { const id=Number(value); return Number.isSafeInteger(id)&&id>0?id:null; }
 function safeText(value,max=128) { const s=String(value??"").trim(); return s&&s.length<=max?s:null; }
 function safeMinor(value,allowZero=true) { return Number.isSafeInteger(value)&&value>=(allowZero?0:1)?value:null; }
+function safeDatabaseMinor(value) { const amount=Number(value); return Number.isSafeInteger(amount)&&amount>=0?amount:null; }
 
 async function getWallet({pool,userId,currency="RWF"}={}) {
   const id=safeId(userId), code=String(currency||"RWF").toUpperCase();
@@ -24,7 +25,9 @@ async function getWallet({pool,userId,currency="RWF"}={}) {
   const result=await pool.query("SELECT currency,balance_minor,created_at,updated_at FROM usage_wallets WHERE user_id=$1 AND currency=$2",[id,code]);
   if(!result.rows[0]) throw new Error("Wallet could not be loaded.");
   const row=result.rows[0];
-  return {currency:row.currency,balanceMinor:Number(row.balance_minor),createdAt:row.created_at,updatedAt:row.updated_at};
+  const balanceMinor=safeDatabaseMinor(row.balance_minor);
+  if(balanceMinor===null) throw new Error("Wallet balance exceeds the supported safe integer range.");
+  return {currency:row.currency,balanceMinor,createdAt:row.created_at,updatedAt:row.updated_at};
 }
 
 // Internal-only: internalCostMinor must come from trusted server-side provider metering, never from a browser.
@@ -45,7 +48,8 @@ async function chargeUsage({pool,userId,requestId,service,currency="RWF",units=1
     const debited=await client.query("UPDATE usage_wallets SET balance_minor=balance_minor-$3,updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND currency=$2 AND balance_minor >= $3 RETURNING balance_minor",[id,code,price]);
     if(!debited.rows.length) { await client.query("ROLLBACK"); return {success:false,code:"INSUFFICIENT_CREDITS"}; }
     await client.query("INSERT INTO usage_wallet_ledger (user_id,currency,amount_minor,entry_type,idempotency_key,reference,metadata) VALUES ($1,$2,$3,'usage_charge',$4,$5,$6::jsonb)",[id,code,-price,"usage:"+request,request,JSON.stringify({service:serviceName,units,internalCostMinor:cost})]);
-    const balance=Number(debited.rows[0].balance_minor);
+    const balance=safeDatabaseMinor(debited.rows[0].balance_minor);
+    if(balance===null) { await client.query("ROLLBACK"); return {success:false,code:"WALLET_BALANCE_OUT_OF_RANGE"}; }
     await client.query("COMMIT");
     return {success:true,idempotent:false,chargedMinor:price,internalCostMinor:cost,balanceMinor:balance,currency:code};
   } catch(error) { try{await client.query("ROLLBACK");}catch{} throw error; }
@@ -63,8 +67,34 @@ async function creditWalletFromVerifiedPayment({pool,userId,currency="RWF",amoun
     const entry=await client.query("INSERT INTO usage_wallet_ledger (user_id,currency,amount_minor,entry_type,idempotency_key,reference,metadata) VALUES ($1,$2,$3,'verified_topup',$4,$5,$6::jsonb) ON CONFLICT (user_id,idempotency_key) DO NOTHING RETURNING id",[id,code,amount,"topup:"+providerName+":"+reference,reference,JSON.stringify({provider:providerName,...(metadata&&typeof metadata==="object"&&!Array.isArray(metadata)?metadata:{})})]);
     if(!entry.rows.length) { await client.query("COMMIT"); return {success:true,idempotent:true}; }
     const wallet=await client.query("INSERT INTO usage_wallets (user_id,currency,balance_minor) VALUES ($1,$2,$3) ON CONFLICT (user_id,currency) DO UPDATE SET balance_minor=usage_wallets.balance_minor+EXCLUDED.balance_minor,updated_at=CURRENT_TIMESTAMP RETURNING balance_minor",[id,code,amount]);
+    const balance=safeDatabaseMinor(wallet.rows[0].balance_minor);
+    if(balance===null) { await client.query("ROLLBACK"); return {success:false,code:"WALLET_BALANCE_OUT_OF_RANGE"}; }
     await client.query("COMMIT");
-    return {success:true,idempotent:false,creditedMinor:amount,balanceMinor:Number(wallet.rows[0].balance_minor),currency:code};
+    return {success:true,idempotent:false,creditedMinor:amount,balanceMinor:balance,currency:code};
+  } catch(error) { try{await client.query("ROLLBACK");}catch{} throw error; }
+  finally { client.release(); }
+}
+
+
+async function refundUsage({pool,userId,requestId,reason="provider_refund"}={}) {
+  const id=safeId(userId), request=safeText(requestId), note=safeText(reason,160)||"provider_refund";
+  if(!pool||typeof pool.connect!=="function"||!id||!request) return {success:false,code:"REFUND_INPUT_INVALID"};
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const selected=await client.query("SELECT id,currency,customer_price_minor,status FROM usage_events WHERE user_id=$1 AND request_id=$2 FOR UPDATE",[id,request]);
+    if(!selected.rows.length) { await client.query("ROLLBACK"); return {success:false,code:"USAGE_EVENT_NOT_FOUND"}; }
+    const event=selected.rows[0];
+    if(event.status==="refunded") { await client.query("COMMIT"); return {success:true,idempotent:true}; }
+    const amount=safeDatabaseMinor(event.customer_price_minor);
+    if(amount===null) { await client.query("ROLLBACK"); return {success:false,code:"REFUND_AMOUNT_INVALID"}; }
+    await client.query("INSERT INTO usage_wallet_ledger (user_id,currency,amount_minor,entry_type,idempotency_key,reference,metadata) VALUES ($1,$2,$3,'usage_refund',$4,$5,$6::jsonb)",[id,event.currency,amount,"refund:"+request,request,JSON.stringify({reason:note})]);
+    const wallet=await client.query("INSERT INTO usage_wallets (user_id,currency,balance_minor) VALUES ($1,$2,$3) ON CONFLICT (user_id,currency) DO UPDATE SET balance_minor=usage_wallets.balance_minor+EXCLUDED.balance_minor,updated_at=CURRENT_TIMESTAMP RETURNING balance_minor",[id,event.currency,amount]);
+    const balance=safeDatabaseMinor(wallet.rows[0].balance_minor);
+    if(balance===null) { await client.query("ROLLBACK"); return {success:false,code:"WALLET_BALANCE_OUT_OF_RANGE"}; }
+    await client.query("UPDATE usage_events SET status='refunded',refunded_at=CURRENT_TIMESTAMP WHERE id=$1",[event.id]);
+    await client.query("COMMIT");
+    return {success:true,idempotent:false,refundedMinor:amount,balanceMinor:balance,currency:event.currency};
   } catch(error) { try{await client.query("ROLLBACK");}catch{} throw error; }
   finally { client.release(); }
 }
@@ -85,4 +115,4 @@ function createUsageBillingRouter({pool,authenticateToken}={}) {
   });
   return router;
 }
-module.exports={CURRENCIES,ensureUsageBillingSchema,getWallet,chargeUsage,creditWalletFromVerifiedPayment,createUsageBillingRouter};
+module.exports={CURRENCIES,ensureUsageBillingSchema,getWallet,chargeUsage,creditWalletFromVerifiedPayment,refundUsage,createUsageBillingRouter};
