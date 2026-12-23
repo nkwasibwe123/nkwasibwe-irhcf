@@ -41,9 +41,13 @@ async function chargeUsage({pool,userId,requestId,service,currency="RWF",units=1
     await client.query("BEGIN");
     const inserted=await client.query("INSERT INTO usage_events (user_id,request_id,service,currency,units,internal_cost_minor,customer_price_minor,metadata) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) ON CONFLICT (user_id,request_id) DO NOTHING RETURNING id",[id,request,serviceName,code,units,cost,price,JSON.stringify(metadata&&typeof metadata==="object"&&!Array.isArray(metadata)?metadata:{})]);
     if(!inserted.rows.length) {
-      const existing=await client.query("SELECT id,status,customer_price_minor,currency FROM usage_events WHERE user_id=$1 AND request_id=$2",[id,request]);
+      const existing=await client.query("SELECT id,status,service,units,internal_cost_minor,customer_price_minor,currency FROM usage_events WHERE user_id=$1 AND request_id=$2 FOR UPDATE",[id,request]);
+      const event=existing.rows[0];
+      if(!event) { await client.query("ROLLBACK"); return {success:false,code:"USAGE_EVENT_REPLAY_NOT_FOUND"}; }
+      const sameRequest=event.service===serviceName && Number(event.units)===units && Number(event.internal_cost_minor)===cost && Number(event.customer_price_minor)===price && event.currency===code;
+      if(!sameRequest) { await client.query("ROLLBACK"); return {success:false,code:"IDEMPOTENCY_KEY_REUSED"}; }
       await client.query("COMMIT");
-      return {success:true,idempotent:true,event:existing.rows[0]||null};
+      return {success:true,idempotent:true,event};
     }
     const debited=await client.query("UPDATE usage_wallets SET balance_minor=balance_minor-$3,updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND currency=$2 AND balance_minor >= $3 RETURNING balance_minor",[id,code,price]);
     if(!debited.rows.length) { await client.query("ROLLBACK"); return {success:false,code:"INSUFFICIENT_CREDITS"}; }
