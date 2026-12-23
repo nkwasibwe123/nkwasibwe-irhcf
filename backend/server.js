@@ -11791,6 +11791,8 @@ function buildAgentMessages(
       getGeneralChatModeInstruction(options.responseMode).instruction
   });
 
+  messages.push({ role: "system", content: IDENTITY_INSTRUCTION });
+
   // ----------------------------------------------------------
   // MEMORY
   // ----------------------------------------------------------
@@ -14897,6 +14899,7 @@ app.post(
             metadata: {
               source: "chat",
               requestId,
+              responseMode: req.body?.responseMode || "auto",
               project: detectedProjectPlan,
               orchestration:
                 taskAnalysis?.classification || null,
@@ -32498,6 +32501,8 @@ const persistentTaskEngine =
             ? `Previous attempt failed. Repair it before continuing. Failure: ${String(checkpoint.repair.error).slice(0, 2000)}`
             : "";
 
+        const responseMode = metadata?.responseMode || "auto";
+
         const executionTask =
           repairContext
             ? `${task}\n\nIRHCF REPAIR CONTEXT:\n${repairContext}`
@@ -32649,7 +32654,8 @@ const persistentTaskEngine =
           result = await executeNkwasibweAgent({
             userId,
             task: masterTask,
-            sessionId
+            sessionId,
+            responseMode
           });
         } catch (error) {
           // Keep deterministic multi-file website delivery available when
