@@ -23,6 +23,13 @@ test("a configured local model remains eligible when cloud providers are disable
   assert.match(server, /localModelGenerator\.generateText\(normalizedMessages, options\)/);
 });
 
+test("local provider health uses validated generator configuration rather than raw env presence", () => {
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  assert.match(server, /configured:\s*localModelConfigured/);
+  assert.match(server, /available:\s*localModelConfigured/);
+  assert.match(server, /model:\s*localModelConfigured\s*\?\s*localModelGenerator\.model\s*:\s*null/);
+});
+
 test("agent execution logs prompt length instead of the user's raw prompt", () => {
   const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
   const start = server.indexOf('"[AGENT] Starting execution:"');
