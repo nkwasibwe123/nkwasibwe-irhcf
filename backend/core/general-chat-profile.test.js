@@ -11,7 +11,8 @@ test("General Chat exposes the planned unified modes without claiming provider a
   const modes = listGeneralChatModes();
   assert.deepEqual(modes.map(mode => mode.id), [
     "auto", "instant", "deep_think", "research", "study",
-    "coding", "creative", "analysis", "compare"
+    "coding", "creative", "analysis", "compare",
+    "image", "audio", "video", "files", "automation", "agent"
   ]);
 });
 
