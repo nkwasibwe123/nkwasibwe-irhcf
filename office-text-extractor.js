@@ -55,7 +55,7 @@
       const localOffset = view.getUint32(offset + 42, true);
       const end = offset + 46 + nameLength + extraLength + commentLength;
       if (end > bytes.byteLength) throw fail("Office document ZIP entry is truncated.", "OFFICE_ZIP_ENTRY_INVALID");
-      const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength)).replace(/\\/g, "/");
+      const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength)).split(String.fromCharCode(92)).join("/");
       if (name.startsWith("/") || name.split("/").includes("..")) {
         throw fail("Office document contains an unsafe archive path.", "OFFICE_ZIP_PATH_INVALID");
       }
