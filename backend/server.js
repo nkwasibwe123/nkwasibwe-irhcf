@@ -4446,6 +4446,17 @@ app.post(
   express.text({ type: ["application/sdp", "text/plain"], limit: "1mb" }),
   async (req, res) => {
     try {
+      // Live Realtime sessions use a metered external provider. Respect the
+      // platform-wide zero-cost policy before making any upstream request.
+      const zeroCostMode = String(process.env.IRHCF_ZERO_COST_MODE ?? "true").trim().toLowerCase();
+      if (["1", "true", "yes", "on"].includes(zeroCostMode)) {
+        return res.status(403).json({
+          success: false,
+          error: "Live voice provider is disabled by zero-cost mode. Use the browser voice fallback or configure an explicitly approved free/local voice provider.",
+          code: "VOICE_BLOCKED_BY_ZERO_COST_POLICY"
+        });
+      }
+
       if (!OPENAI_API_KEY) {
         return res.status(503).json({
           success: false,
