@@ -1544,4 +1544,6 @@ test("live voice retries transient network interruptions with a bounded fallback
   assert.match(voice, /startBrowserFallback\("Realtime connection could not be restored\."/);
   assert.match(voice, /AbortSignal\.timeout\(30000\)/,
     "A stalled voice-session request must time out instead of hanging forever.");
+  assert.match(voice, /live \|\| starting \|\| fallbackRecognition \|\| micStream \|\| networkRetryTimer/,
+    "The user must be able to stop a session while automatic reconnection is pending.");
 });
