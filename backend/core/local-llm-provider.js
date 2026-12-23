@@ -37,6 +37,81 @@ function getLocalModelConfig(env = process.env) {
   };
 }
 
+async function readStreamingChatCompletion(stream, onToken) {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let content = "";
+  let totalBytes = 0;
+  let finished = false;
+
+  const processEvent = (eventText) => {
+    const data = eventText.split(/\r?\n/)
+      .filter(line => line.startsWith("data:"))
+      .map(line => line.slice(5).trimStart())
+      .join("\n");
+    if (!data) return;
+    if (data === "[DONE]") {
+      finished = true;
+      return;
+    }
+    let payload;
+    try { payload = JSON.parse(data); }
+    catch {
+      throw Object.assign(new Error("Local LLM returned an invalid streaming event."), {
+        code: "LOCAL_LLM_INVALID_STREAM_EVENT"
+      });
+    }
+    const delta = payload?.choices?.[0]?.delta?.content;
+    if (typeof delta === "string" && delta) {
+      content += delta;
+      onToken(delta);
+    }
+    const finishReason = payload?.choices?.[0]?.finish_reason;
+    if (finishReason) finished = true;
+    if (payload?.error) {
+      throw Object.assign(new Error("Local LLM reported a streaming error."), {
+        code: "LOCAL_LLM_STREAM_ERROR"
+      });
+    }
+  };
+
+  try {
+    while (!finished) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_RESPONSE_BYTES) {
+        throw Object.assign(new Error("Local LLM response exceeded the size limit."), {
+          code: "LOCAL_LLM_RESPONSE_TOO_LARGE"
+        });
+      }
+      buffer += decoder.decode(value, { stream: true });
+      let boundary;
+      while ((boundary = buffer.search(/\r?\n\r?\n/)) !== -1) {
+        const separator = buffer.slice(boundary).match(/^\r?\n\r?\n/)[0];
+        const eventText = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + separator.length);
+        processEvent(eventText);
+        if (finished) break;
+      }
+    }
+    buffer += decoder.decode();
+    if (!finished && buffer.trim()) processEvent(buffer);
+    if (!content.trim()) {
+      throw Object.assign(new Error("Local LLM stream did not contain assistant text."), {
+        code: "LOCAL_LLM_EMPTY_RESPONSE"
+      });
+    }
+    return content;
+  } catch (error) {
+    try { await reader.cancel(); } catch {}
+    throw error;
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+}
+
 function createLocalModelGenerator({
   env = process.env,
   fetchImpl = globalThis.fetch,
@@ -57,7 +132,11 @@ function createLocalModelGenerator({
       const timer = setTimeout(() => controller.abort(), Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(timeoutMs) || 120000)));
       if (typeof timer.unref === "function") timer.unref();
       try {
-        const headers = { "content-type": "application/json", accept: "application/json" };
+        const onToken = typeof options.onToken === "function" ? options.onToken : null;
+        const headers = {
+          "content-type": "application/json",
+          accept: onToken ? "text/event-stream" : "application/json"
+        };
         if (config.apiKey) headers.authorization = "Bearer " + config.apiKey;
         const response = await fetchImpl(endpoint, {
           method: "POST",
@@ -68,20 +147,32 @@ function createLocalModelGenerator({
             model: config.model,
             messages,
             temperature: Number.isFinite(Number(options.temperature)) ? Number(options.temperature) : 0.1,
-            max_tokens: Math.max(256, Math.min(12000, Math.trunc(Number(options.maxTokens) || 3500)))
+            max_tokens: Math.max(256, Math.min(12000, Math.trunc(Number(options.maxTokens) || 3500))),
+            ...(onToken ? { stream: true } : {})
           })
         });
-        const raw = await response.text();
-        if (Buffer.byteLength(raw, "utf8") > MAX_RESPONSE_BYTES) {
-          throw Object.assign(new Error("Local LLM response exceeded the size limit."), { code: "LOCAL_LLM_RESPONSE_TOO_LARGE" });
-        }
         if (!response.ok) {
-          throw Object.assign(new Error("Local LLM returned HTTP " + (response.status || "unknown") + "."), { code: "LOCAL_LLM_HTTP_ERROR", status: response.status || null });
+          const detail = typeof response.text === "function" ? await response.text() : "";
+          throw Object.assign(new Error("Local LLM returned HTTP " + (response.status || "unknown") + "."), {
+            code: "LOCAL_LLM_HTTP_ERROR",
+            status: response.status || null,
+            detail: String(detail || "").slice(0, 500)
+          });
         }
-        let payload;
-        try { payload = JSON.parse(raw); }
-        catch { throw Object.assign(new Error("Local LLM returned invalid JSON."), { code: "LOCAL_LLM_INVALID_RESPONSE" }); }
-        const content = payload?.choices?.[0]?.message?.content;
+
+        let content;
+        if (onToken && response.body && typeof response.body.getReader === "function") {
+          content = await readStreamingChatCompletion(response.body, onToken);
+        } else {
+          const raw = await response.text();
+          if (Buffer.byteLength(raw, "utf8") > MAX_RESPONSE_BYTES) {
+            throw Object.assign(new Error("Local LLM response exceeded the size limit."), { code: "LOCAL_LLM_RESPONSE_TOO_LARGE" });
+          }
+          let payload;
+          try { payload = JSON.parse(raw); }
+          catch { throw Object.assign(new Error("Local LLM returned invalid JSON."), { code: "LOCAL_LLM_INVALID_RESPONSE" }); }
+          content = payload?.choices?.[0]?.message?.content;
+        }
         if (typeof content !== "string" || !content.trim()) {
           throw Object.assign(new Error("Local LLM response did not contain assistant text."), { code: "LOCAL_LLM_EMPTY_RESPONSE" });
         }
@@ -98,4 +189,4 @@ function createLocalModelGenerator({
   };
 }
 
-module.exports = { MAX_RESPONSE_BYTES, MAX_TIMEOUT_MS, isPrivateOrLoopbackHost, getLocalModelConfig, createLocalModelGenerator };
+module.exports = { MAX_RESPONSE_BYTES, MAX_TIMEOUT_MS, isPrivateOrLoopbackHost, getLocalModelConfig, readStreamingChatCompletion, createLocalModelGenerator };
