@@ -17,6 +17,19 @@ test("Chat with Friends sends delayed uploads to the conversation selected when 
     "A delayed send must not clear a draft typed in a different conversation.");
 });
 
+test("browser API diagnostics never log private response bodies", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "..", "app.js"), "utf8");
+  const marker = source.indexOf('"API RESPONSE:"');
+  assert.ok(marker >= 0, "Response metadata diagnostic should remain available.");
+  const start = source.lastIndexOf("console.", marker);
+  const end = source.indexOf("\\n  );", marker);
+  assert.ok(start >= 0 && end > marker, "Response diagnostic block must be bounded.");
+  const block = source.slice(start, end);
+  assert.doesNotMatch(block, /\\bdata\\s*[,)]/, "Do not log the response body.");
+  assert.match(block, /errorCode/);
+  assert.match(block, /contentType/);
+});
+
 test("frontend source has no standalone async tokens before section comments", () => {
   const appPath = path.join(__dirname, "..", "..", "app.js");
   const source = fs.readFileSync(appPath, "utf8");
