@@ -190,7 +190,7 @@
       const sharedXml = sharedEntry ? await readZipEntry(zip, sharedEntry) : "";
       const worksheets = [...zip.entries.values()]
         .filter(entry => /^xl\/worksheets\/sheet\d+\.xml$/i.test(entry.name))
-        .sort((a, b) => Number(a.name.match(/(\\d+)\\.xml$/)?.[1] || 0) - Number(b.name.match(/(\\d+)\\.xml$/)?.[1] || 0));
+        .sort((a, b) => Number(a.name.match(/(\d+)\.xml$/)?.[1] || 0) - Number(b.name.match(/(\d+)\.xml$/)?.[1] || 0));
       if (!worksheets.length) throw fail("No readable worksheet was found in this Excel file.", "OFFICE_TEXT_MISSING");
       const worksheetXmls = [];
       for (const entry of worksheets) worksheetXmls.push(await readZipEntry(zip, entry));
@@ -202,8 +202,8 @@
       ? entry.name === "word/document.xml" || /^word\/(?:header|footer)[^/]*\.xml$/i.test(entry.name)
       : /^ppt\/slides\/slide\d+\.xml$/i.test(entry.name));
     selected.sort((a, b) => {
-      const an = Number(a.name.match(/(\\d+)\\.xml$/)?.[1] || 0);
-      const bn = Number(b.name.match(/(\\d+)\\.xml$/)?.[1] || 0);
+      const an = Number(a.name.match(/(\d+)\.xml$/)?.[1] || 0);
+      const bn = Number(b.name.match(/(\d+)\.xml$/)?.[1] || 0);
       return an - bn || a.name.localeCompare(b.name);
     });
     if (!selected.length) throw fail("No readable document text was found in this Office file.", "OFFICE_TEXT_MISSING");
