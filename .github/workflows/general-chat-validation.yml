@@ -1,5 +1,5 @@
 name: General Chat focused validation
-# Focused, dependency-free checks for the General Chat capability contract.
+# Focused syntax and regression checks for the General Chat capability contract and frontend asset integration.
 
 on:
   pull_request:
@@ -7,6 +7,10 @@ on:
     paths:
       - "backend/core/general-chat-profile.js"
       - "backend/core/general-chat-profile.test.js"
+      - "backend/core/frontend-source.test.js"
+      - "backend/media/video-edit-route.test.js"
+      - "backend/media/audio-studio-route.test.js"
+      - "style.css"
       - "backend/server.js"
       - "app.js"
       - "index.html"
