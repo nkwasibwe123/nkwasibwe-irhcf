@@ -12782,10 +12782,13 @@ async function callGroqWithTimeout(
     const data =
       await response.json();
 
-    console.log(
-      "[GROQ RAW RESPONSE]",
-      JSON.stringify(data)
-    );
+    // Provider payloads can contain private user prompts and generated content.
+    // Log only bounded operational metadata; never dump the raw response body.
+    console.info("[GROQ RESPONSE]", {
+      status: response.status,
+      choices: Array.isArray(data?.choices) ? data.choices.length : 0,
+      hasError: Boolean(data?.error)
+    });
 
     if (!response.ok) {
       const error =
