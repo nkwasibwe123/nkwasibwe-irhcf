@@ -17,6 +17,22 @@ test("Chat with Friends sends delayed uploads to the conversation selected when 
     "A delayed send must not clear a draft typed in a different conversation.");
 });
 
+test("General Chat streams local model deltas over authenticated SSE and renders them safely", () => {
+  const root = path.join(__dirname, "..", "..");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+
+  assert.match(server, /req\\.body\\?\\.stream === true/);
+  assert.match(server, /text\\/event-stream/);
+  assert.match(server, /onToken:\\s*typeof onToken === "function" \\? onToken/);
+  assert.match(server, /type: "delta"/);
+  assert.match(server, /type: "final"/);
+  assert.match(app, /contentType\\.includes\\("text\\/event-stream"\\)/);
+  assert.match(app, /Accept: "text\\/event-stream"/);
+  assert.match(app, /stream:\\s*true/);
+  assert.match(app, /renderMessageContent\\(messageNode, streamedDraft\\)/);
+});
+
 test("browser API diagnostics never log private response bodies", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "..", "app.js"), "utf8");
   const marker = source.indexOf('"API RESPONSE:"');
@@ -441,7 +457,7 @@ test("dashboard opens as a full-screen app workspace instead of a floating overl
   assert.match(css, /\.capability-dashboard \.dashboard-backdrop\s*\{\s*display:\s*none !important/);
   assert.match(css, /\.capability-dashboard \.dashboard-panel\s*\{[\s\S]*?width:\s*100%/);
   assert.ok(html.includes("style.css?v=2.0.36"));
-  assert.ok(html.includes("app.js?v=2.0.50"));
+  assert.ok(html.includes("app.js?v=2.0.51"));
 });
 
 
