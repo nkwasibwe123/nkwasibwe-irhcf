@@ -117,7 +117,7 @@ test("PDF extraction reads text and releases the PDF document", async () => {
     destroy: async () => { destroyed = true; }
   }) }) };
   const file = { name:"test.pdf", size:4, arrayBuffer:async()=>new ArrayBuffer(4) };
-  assert.equal(await extractPdfText(file,pdfjs), "Muraho\\nIsi\\n\\nNkwasibwe IRHCF");
+  assert.equal(await extractPdfText(file,pdfjs), "Muraho\nIsi\n\nNkwasibwe IRHCF");
   assert.equal(destroyed,true);
 });
 
