@@ -13538,7 +13538,8 @@ async function executeNkwasibweAgent(
     temperature =
       AGENT_CONFIG.TEMPERATURE,
 
-    chatProfile = null
+    chatProfile = null,
+    onToken = null
 
   } =
     options || {};
@@ -14011,7 +14012,10 @@ if (
             chatProfile?.maxResponseTokens || 1500,
 
           groqMaxTokens:
-            chatProfile?.maxResponseTokens || 1500
+            chatProfile?.maxResponseTokens || 1500,
+
+          onToken:
+            typeof onToken === "function" ? onToken : undefined
 
         }
 
@@ -14894,6 +14898,26 @@ app.post(
         }
       );
 
+      const wantsStream = req.body?.stream === true;
+      let streamStarted = false;
+      const writeStreamEvent = payload => {
+        if (!streamStarted || res.writableEnded || res.destroyed) return;
+        res.write("data: " + JSON.stringify(payload) + "\n\n");
+      };
+
+      if (wantsStream) {
+        res.status(200);
+        res.set({
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          "Connection": "keep-alive",
+          "X-Accel-Buffering": "no"
+        });
+        res.flushHeaders?.();
+        streamStarted = true;
+        writeStreamEvent({ type: "ready", requestId });
+      }
+
       let result;
 
       try {
@@ -14901,7 +14925,8 @@ app.post(
           userId: req.user.id,
           task,
           sessionId,
-          chatProfile: generalChatProfile
+          chatProfile: generalChatProfile,
+          onToken: wantsStream ? token => writeStreamEvent({ type: "delta", text: String(token) }) : null
         });
       } catch (agentError) {
         // A saved browser session can outlive its database conversation
@@ -14922,7 +14947,8 @@ app.post(
             userId: req.user.id,
             task,
             sessionId: null,
-            chatProfile: generalChatProfile
+            chatProfile: generalChatProfile,
+            onToken: wantsStream ? token => writeStreamEvent({ type: "delta", text: String(token) }) : null
           });
         } else {
           throw agentError;
@@ -15020,6 +15046,11 @@ app.post(
         }
       );
 
+      if (wantsStream) {
+        writeStreamEvent({ type: "final", data: response });
+        return res.end();
+      }
+
       return res
         .status(200)
         .json(response);
@@ -15068,6 +15099,18 @@ app.post(
                 error?.code ||
                 "AGENT_EXECUTION_FAILED"
             };
+
+      if (streamStarted) {
+        writeStreamEvent({
+          type: "error",
+          error: normalized.message || "Agent execution failed",
+          code: normalized.code || "AGENT_EXECUTION_FAILED",
+          requestId,
+          sessionId: error?.sessionId || error?.conversation?.session_id || null,
+          conversation: error?.conversation || null
+        });
+        return res.end();
+      }
 
       return res
         .status(
