@@ -55,7 +55,7 @@
       const localOffset = view.getUint32(offset + 42, true);
       const end = offset + 46 + nameLength + extraLength + commentLength;
       if (end > bytes.byteLength) throw fail("Office document ZIP entry is truncated.", "OFFICE_ZIP_ENTRY_INVALID");
-      const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength)).split(String.fromCharCode(92)).join("/");
+      const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength)).replace(/\\/g, "/");
       if (name.startsWith("/") || name.split("/").includes("..")) {
         throw fail("Office document contains an unsafe archive path.", "OFFICE_ZIP_PATH_INVALID");
       }
@@ -110,7 +110,7 @@
       .replace(/&quot;/g, '"')
       .replace(/&apos;/g, "'")
       .replace(/&amp;/g, "&")
-      .replace(/&#(\\d+);/g, (_, n) => {
+      .replace(/&#(\d+);/g, (_, n) => {
         const code = Number(n);
         return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
       })
@@ -122,16 +122,16 @@
 
   function extractXmlParagraphText(xml) {
     const paragraphs = [];
-    const paragraphPattern = /<(?:w|a):p\\b[^>]*>([\\s\\S]*?)<\\/(?:w|a):p>/g;
+    const paragraphPattern = /<(?:w|a):p\b[^>]*>([\s\S]*?)<\/(?:w|a):p>/g;
     let paragraph;
     while ((paragraph = paragraphPattern.exec(String(xml)))) {
       const textParts = [];
-      const textPattern = /<(?:w|a):t\\b[^>]*>([\\s\\S]*?)<\\/(?:w|a):t>/g;
+      const textPattern = /<(?:w|a):t\b[^>]*>([\s\S]*?)<\/(?:w|a):t>/g;
       let match;
       while ((match = textPattern.exec(paragraph[1]))) textParts.push(decodeXmlText(match[1]));
       if (textParts.length) paragraphs.push(textParts.join(""));
     }
-    return paragraphs.join("\\n");
+    return paragraphs.join("\n");
   }
 
   function extractSpreadsheetText(sharedStringsXml, worksheetXmls) {
