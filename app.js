@@ -7762,7 +7762,10 @@ async function sendMessage() {
                 "auto",
 
               languagePreference:
-                "auto"
+                "auto",
+
+              responseMode:
+                document.getElementById("generalChatMode")?.value || "auto"
             })
         }
       );
