@@ -1,0 +1,168 @@
+"use strict";
+
+(function attachOfficeTextExtractor(root, factory) {
+  const api = factory();
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (root) root.IRHCFOfficeTextExtractor = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function createOfficeTextExtractor() {
+  const MAX_FILE_BYTES = 10 * 1024 * 1024;
+  const MAX_TOTAL_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;
+  const MAX_ENTRY_BYTES = 8 * 1024 * 1024;
+  const MAX_OUTPUT_CHARACTERS = 80000;
+  const decoder = new TextDecoder("utf-8");
+
+  function fail(message, code) {
+    return Object.assign(new Error(message), { code });
+  }
+
+  function parseZipEntries(buffer) {
+    const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (bytes.byteLength < 22) throw fail("Office file is not a valid ZIP document.", "OFFICE_ZIP_INVALID");
+    const min = Math.max(0, bytes.byteLength - 65557);
+    let eocd = -1;
+    for (let i = bytes.byteLength - 22; i >= min; i--) {
+      if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw fail("Office file ZIP directory was not found.", "OFFICE_ZIP_DIRECTORY_MISSING");
+    const disk = view.getUint16(eocd + 4, true);
+    const centralDisk = view.getUint16(eocd + 6, true);
+    const diskEntries = view.getUint16(eocd + 8, true);
+    const totalEntries = view.getUint16(eocd + 10, true);
+    const centralSize = view.getUint32(eocd + 12, true);
+    const centralOffset = view.getUint32(eocd + 16, true);
+    if (disk || centralDisk || diskEntries !== totalEntries || totalEntries === 0xffff ||
+        centralSize === 0xffffffff || centralOffset === 0xffffffff) {
+      throw fail("Multi-disk and ZIP64 Office documents are not supported.", "OFFICE_ZIP64_UNSUPPORTED");
+    }
+    if (totalEntries > 2000 || centralOffset + centralSize > eocd) {
+      throw fail("Office document has an invalid or excessive ZIP directory.", "OFFICE_ZIP_DIRECTORY_INVALID");
+    }
+    const entries = new Map();
+    let offset = centralOffset;
+    let totalUncompressed = 0;
+    for (let i = 0; i < totalEntries; i++) {
+      if (offset + 46 > bytes.byteLength || view.getUint32(offset, true) !== 0x02014b50) {
+        throw fail("Office document ZIP directory entry is invalid.", "OFFICE_ZIP_ENTRY_INVALID");
+      }
+      const flags = view.getUint16(offset + 8, true);
+      const method = view.getUint16(offset + 10, true);
+      const compressedSize = view.getUint32(offset + 20, true);
+      const uncompressedSize = view.getUint32(offset + 24, true);
+      const nameLength = view.getUint16(offset + 28, true);
+      const extraLength = view.getUint16(offset + 30, true);
+      const commentLength = view.getUint16(offset + 32, true);
+      const localOffset = view.getUint32(offset + 42, true);
+      const end = offset + 46 + nameLength + extraLength + commentLength;
+      if (end > bytes.byteLength) throw fail("Office document ZIP entry is truncated.", "OFFICE_ZIP_ENTRY_INVALID");
+      const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength)).replace(/\\/g, "/");
+      if (name.startsWith("/") || name.split("/").includes("..")) {
+        throw fail("Office document contains an unsafe archive path.", "OFFICE_ZIP_PATH_INVALID");
+      }
+      if (flags & 1) throw fail("Password-protected Office documents are not supported.", "OFFICE_ENCRYPTED_UNSUPPORTED");
+      if (method !== 0 && method !== 8) throw fail("Office document uses an unsupported ZIP compression method.", "OFFICE_COMPRESSION_UNSUPPORTED");
+      if (uncompressedSize > MAX_ENTRY_BYTES) throw fail("Office document contains an oversized entry.", "OFFICE_ENTRY_TOO_LARGE");
+      totalUncompressed += uncompressedSize;
+      if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES) throw fail("Office document expands beyond the safe size limit.", "OFFICE_EXPANSION_TOO_LARGE");
+      if (entries.has(name)) throw fail("Office document contains duplicate archive entries.", "OFFICE_DUPLICATE_ENTRY");
+      entries.set(name, { name, method, compressedSize, uncompressedSize, localOffset });
+      offset = end;
+    }
+    return { bytes, view, entries };
+  }
+
+  async function readZipEntry(zip, entry) {
+    const { bytes, view } = zip;
+    const offset = entry.localOffset;
+    if (offset + 30 > bytes.byteLength || view.getUint32(offset, true) !== 0x04034b50) {
+      throw fail("Office document ZIP data entry is invalid.", "OFFICE_ZIP_ENTRY_INVALID");
+    }
+    const nameLength = view.getUint16(offset + 26, true);
+    const extraLength = view.getUint16(offset + 28, true);
+    const start = offset + 30 + nameLength + extraLength;
+    const end = start + entry.compressedSize;
+    if (end > bytes.byteLength) throw fail("Office document data is truncated.", "OFFICE_ZIP_ENTRY_INVALID");
+    const compressed = bytes.subarray(start, end);
+    let output;
+    if (entry.method === 0) {
+      output = compressed.slice();
+    } else {
+      if (typeof DecompressionStream !== "function") {
+        throw fail("This browser cannot safely decompress Office documents. Update Chrome and try again.", "OFFICE_DECOMPRESSION_UNAVAILABLE");
+      }
+      try {
+        const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        output = new Uint8Array(await new Response(stream).arrayBuffer());
+      } catch {
+        throw fail("Office document decompression failed.", "OFFICE_DECOMPRESSION_FAILED");
+      }
+    }
+    if (output.byteLength !== entry.uncompressedSize) {
+      throw fail("Office document entry size did not match its ZIP directory.", "OFFICE_ENTRY_SIZE_MISMATCH");
+    }
+    return decoder.decode(output);
+  }
+
+  function decodeXmlText(value) {
+    return String(value)
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&amp;/g, "&")
+      .replace(/&#(\\d+);/g, (_, n) => {
+        const code = Number(n);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+      })
+      .replace(/&#x([0-9a-f]+);/gi, (_, n) => {
+        const code = parseInt(n, 16);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+      });
+  }
+
+  function extractXmlParagraphText(xml) {
+    const paragraphs = [];
+    const paragraphPattern = /<(?:w|a):p\\b[^>]*>([\\s\\S]*?)<\\/(?:w|a):p>/g;
+    let paragraph;
+    while ((paragraph = paragraphPattern.exec(String(xml)))) {
+      const textParts = [];
+      const textPattern = /<(?:w|a):t\\b[^>]*>([\\s\\S]*?)<\\/(?:w|a):t>/g;
+      let match;
+      while ((match = textPattern.exec(paragraph[1]))) textParts.push(decodeXmlText(match[1]));
+      if (textParts.length) paragraphs.push(textParts.join(""));
+    }
+    return paragraphs.join("\\n");
+  }
+
+  async function extractOfficeText(file) {
+    if (!file || typeof file.arrayBuffer !== "function") throw fail("Office document file is unavailable.", "OFFICE_FILE_INVALID");
+    if (Number(file.size) > MAX_FILE_BYTES) throw fail("Word/PowerPoint file must be 10 MB or smaller.", "OFFICE_FILE_TOO_LARGE");
+    const name = String(file.name || "").toLowerCase();
+    const type = name.endsWith(".docx") ? "docx" : name.endsWith(".pptx") ? "pptx" : "";
+    if (!type) throw fail("Only DOCX and PPTX documents are supported here.", "OFFICE_TYPE_UNSUPPORTED");
+    const zip = parseZipEntries(await file.arrayBuffer());
+    const selected = [...zip.entries.values()].filter(entry => type === "docx"
+      ? entry.name === "word/document.xml" || /^word\\/(?:header|footer)[^/]*\\.xml$/i.test(entry.name)
+      : /^ppt\\/slides\\/slide\\d+\\.xml$/i.test(entry.name));
+    selected.sort((a, b) => {
+      const an = Number(a.name.match(/(\\d+)\\.xml$/)?.[1] || 0);
+      const bn = Number(b.name.match(/(\\d+)\\.xml$/)?.[1] || 0);
+      return an - bn || a.name.localeCompare(b.name);
+    });
+    if (!selected.length) throw fail("No readable document text was found in this Office file.", "OFFICE_TEXT_MISSING");
+    const sections = [];
+    for (const entry of selected) {
+      const xml = await readZipEntry(zip, entry);
+      const text = extractXmlParagraphText(xml);
+      if (text) sections.push(text);
+      if (sections.join("\\n").length > MAX_OUTPUT_CHARACTERS) {
+        throw fail("Extracted Office document text exceeds 80,000 characters.", "OFFICE_TEXT_TOO_LARGE");
+      }
+    }
+    const result = sections.join("\\n\\n").trim();
+    if (!result) throw fail("No readable text was found in this Office document.", "OFFICE_TEXT_MISSING");
+    return result;
+  }
+
+  return { MAX_FILE_BYTES, MAX_OUTPUT_CHARACTERS, parseZipEntries, decodeXmlText, extractXmlParagraphText, extractOfficeText };
+});
