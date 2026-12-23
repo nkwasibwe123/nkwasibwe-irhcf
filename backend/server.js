@@ -13532,7 +13532,9 @@ async function executeNkwasibweAgent(
       AGENT_CONFIG.DEFAULT_MODEL,
 
     temperature =
-      AGENT_CONFIG.TEMPERATURE
+      AGENT_CONFIG.TEMPERATURE,
+
+    chatProfile = null
 
   } =
     options || {};
@@ -13669,6 +13671,13 @@ async function executeNkwasibweAgent(
       memoryContext
 
     );
+
+  if (chatProfile && Array.isArray(agentMessages)) {
+    agentMessages.unshift({
+      role: "system",
+      content: "General Chat mode: " + chatProfile.label + ". Task type: " + chatProfile.taskType + ". Requested capabilities: " + (chatProfile.capabilities.join(", ") || "general conversation") + ". Response language: " + chatProfile.responseLanguage + ". Use fluent idiomatic Kinyarwanda when appropriate. Respect all security, provider-budget, and evidence rules. Never claim media understanding unless the input was actually processed."
+    });
+  }
 
 
   // ----------------------------------------------------------
