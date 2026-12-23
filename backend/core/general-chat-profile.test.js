@@ -156,3 +156,14 @@ test("the selected mode reaches task analysis and long-running work enters the d
   assert.match(server, /chatProfile: generalChatProfile/);
   assert.match(server, /generalChatProfile\?\.requiresLongRunning === true/);
 });
+
+
+test("chat route does not overwrite a failed agent result as success", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const routeStart = server.indexOf('app.post(\\n  "/api/chat"');
+  const routeEnd = server.indexOf("// AGENT TASK ENDPOINT", routeStart);
+  const route = server.slice(routeStart, routeEnd);
+  assert.match(route, /success:\\s*result\\?\\.success !== false/);
+});
