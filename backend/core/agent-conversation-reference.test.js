@@ -24,17 +24,18 @@ test("agent chat calls the existing conversation helper", () => {
 });
 
 
+
 test("agent chat persists the user turn before AI generation can fail", () => {
   const start = serverSource.indexOf("async function executeNkwasibweAgent");
-  const end = serverSource.indexOf("async function persistAgentMessage", start);
+  const end = serverSource.indexOf("// PHASE 4 — AGENT EXECUTOR ADAPTER", start);
   assert.ok(start >= 0 && end > start, "agent executor source must be present");
   const executor = serverSource.slice(start, end);
   const conversationReady = executor.indexOf("await ensureAgentConversation(");
-  const userPersistedMatch = executor.match(/const userMessage\\s*=\\s*await persistAgentMessage\\(\\s*conversation,\\s*"user",\\s*validatedTask\\s*\\);/);
+  const userPersistedMatch = executor.match(/const userMessage\s*=\s*await persistAgentMessage\(\s*conversation,\s*"user",\s*validatedTask\s*\);/);
   const userPersisted = userPersistedMatch ? executor.indexOf(userPersistedMatch[0]) : -1;
   const firstModelCall = executor.indexOf("await callNkwasibweModel(");
   assert.ok(conversationReady >= 0, "conversation must be created or loaded");
   assert.ok(userPersisted > conversationReady, "user message must be saved after conversation creation");
   assert.ok(firstModelCall > userPersisted, "user message must be saved before provider execution");
-  assert.equal((executor.match(/persistAgentMessage\\(\\s*conversation,\\s*"user"/g) || []).length, 1, "the user turn must not be duplicated after success");
+  assert.equal((executor.match(/persistAgentMessage\(\s*conversation,\s*"user"/g) || []).length, 1, "the user turn must not be duplicated after success");
 });
