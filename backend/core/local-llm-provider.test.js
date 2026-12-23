@@ -73,9 +73,9 @@ test("local generator streams OpenAI-compatible SSE deltas and returns the assem
   let requestBody;
   const encoder = new TextEncoder();
   const events = [
-    'data: {"choices":[{"delta":{"content":"Muraho "},"finish_reason":null}]}\\n\\n',
-    'data: {"choices":[{"delta":{"content":"isi"},"finish_reason":null}]}\\n\\n',
-    'data: [DONE]\\n\\n'
+    'data: {"choices":[{"delta":{"content":"Muraho "},"finish_reason":null}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"isi"},"finish_reason":null}]}\n\n',
+    'data: [DONE]\n\n'
   ];
   const stream = new ReadableStream({
     start(controller) {
@@ -108,7 +108,7 @@ test("local generator streams OpenAI-compatible SSE deltas and returns the assem
 test("local generator rejects malformed SSE events", async () => {
   const stream = new ReadableStream({
     start(controller) {
-      controller.enqueue(new TextEncoder().encode("data: not-json\\n\\n"));
+      controller.enqueue(new TextEncoder().encode("data: not-json\n\n"));
       controller.close();
     }
   });
