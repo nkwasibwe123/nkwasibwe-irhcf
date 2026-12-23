@@ -113,37 +113,51 @@
     }
   }
 
-  async function extractPdfOcr(file, pdfjs, options = {}, suppliedDocument = null) {
+  async function recognizePdfPages(pdfDocument, pageNumbers, worker) {
+    const results = [];
+    let total = 0;
+    for (const pageNumber of pageNumbers) {
+      const page = await pdfDocument.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: 1.5 });
+      if (viewport.width > 5000 || viewport.height > 5000 || viewport.width * viewport.height > 16000000) {
+        throw fail("PDF page dimensions exceed the safe OCR limit.", "OCR_PDF_DIMENSIONS_LIMIT");
+      }
+      const canvas = globalThis.document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const context = canvas.getContext("2d", { willReadFrequently: false });
+      if (!context) throw fail("Canvas is unavailable for OCR.", "OCR_CANVAS_UNAVAILABLE");
+      try {
+        await page.render({ canvasContext: context, viewport }).promise;
+        const text = await recognizeImageSource(canvas, worker);
+        total += text.length;
+        if (total > MAX_OUTPUT_CHARACTERS) throw fail("OCR text exceeds 80,000 characters.", "OCR_TEXT_TOO_LARGE");
+        results.push({ pageNumber, text });
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+        page.cleanup?.();
+      }
+    }
+    return results;
+  }
+
+  async function extractPdfOcr(file, pdfjs, options = {}, suppliedDocument = null, selectedPageNumbers = null) {
     const worker = options.worker || await getOcrWorker(options.language || "eng");
     const bytes = suppliedDocument ? null : new Uint8Array(await file.arrayBuffer());
     let pdfDocument = suppliedDocument;
     const ownsDocument = !suppliedDocument;
     try {
       pdfDocument = pdfDocument || await pdfjs.getDocument({ data: bytes, isEvalSupported: false, useWorkerFetch: false }).promise;
-      if (!pdfDocument.numPages || pdfDocument.numPages > 20) throw fail("Scanned PDF OCR is limited to 20 pages per file.", "OCR_PDF_PAGE_LIMIT");
-      const sections = [];
-      let total = 0;
-      for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber++) {
-        const page = await pdfDocument.getPage(pageNumber);
-        const viewport = page.getViewport({ scale: 1.5 });
-        if (viewport.width > 5000 || viewport.height > 5000 || viewport.width * viewport.height > 16000000) {
-          throw fail("PDF page dimensions exceed the safe OCR limit.", "OCR_PDF_DIMENSIONS_LIMIT");
-        }
-        const canvas = globalThis.document.createElement("canvas");
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
-        const context = canvas.getContext("2d", { willReadFrequently: false });
-        if (!context) throw fail("Canvas is unavailable for PDF OCR.", "OCR_CANVAS_UNAVAILABLE");
-        await page.render({ canvasContext: context, viewport }).promise;
-        const text = await recognizeImageSource(canvas, worker);
-        if (text) sections.push("[Page " + pageNumber + "]\n" + text);
-        total += text.length;
-        if (total > MAX_OUTPUT_CHARACTERS) throw fail("OCR text exceeds 80,000 characters.", "OCR_TEXT_TOO_LARGE");
-        canvas.width = 0;
-        canvas.height = 0;
-        page.cleanup?.();
-      }
-      const output = sections.join("\n\n").trim();
+      if (!pdfDocument.numPages || pdfDocument.numPages > 100) throw fail("PDF page count exceeds the safe processing limit.", "OCR_PDF_PAGE_LIMIT");
+      const pageNumbers = Array.isArray(selectedPageNumbers)
+        ? selectedPageNumbers.filter((value, index, list) => Number.isInteger(value) && value >= 1 && value <= pdfDocument.numPages && list.indexOf(value) === index)
+        : Array.from({ length: pdfDocument.numPages }, (_, index) => index + 1);
+      if (!pageNumbers.length || pageNumbers.length > 20) throw fail("Scanned PDF OCR is limited to 20 pages per file.", "OCR_PDF_PAGE_LIMIT");
+      const results = await recognizePdfPages(pdfDocument, pageNumbers, worker);
+      const output = results.filter(item => item.text)
+        .map(item => "[Page " + item.pageNumber + "]\\n" + item.text)
+        .join("\\n\\n").trim();
       if (!output) throw fail("Nta nyandiko isomeka yabonetse muri scanned PDF.", "OCR_TEXT_MISSING");
       return output;
     } finally {
@@ -164,7 +178,8 @@
     try {
       document = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, useWorkerFetch: false }).promise;
       if (!document.numPages || document.numPages > 100) throw fail("PDF igomba kuba ifite impapuro 1 kugeza kuri 100.", "PDF_PAGE_LIMIT");
-      const pages = [];
+      const pages = Array(document.numPages).fill("");
+      const scannedPages = [];
       let total = 0;
       for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
         const page = await document.getPage(pageNumber);
@@ -173,19 +188,26 @@
         for (const item of content.items || []) {
           if (typeof item.str !== "string") continue;
           parts.push(item.str);
-          if (item.hasEOL) parts.push("\n");
+          if (item.hasEOL) parts.push("\\n");
         }
-        const pageText = parts.join("").replace(/[ \t]+\n/g, "\n").trim();
-        if (pageText) pages.push(pageText);
+        const pageText = parts.join("").replace(/[ \\t]+\\n/g, "\\n").trim();
+        pages[pageNumber - 1] = pageText;
+        if (!pageText) scannedPages.push(pageNumber);
         total += pageText.length;
         if (total > MAX_OUTPUT_CHARACTERS) throw fail("PDF text irenze inyuguti 80,000.", "PDF_TEXT_TOO_LARGE");
         page.cleanup?.();
       }
-      const output = pages.join("\n\n").trim();
-      if (!output) {
-        if (options.ocr === false) throw fail("Iyi PDF nta nyandiko isomeka irimo; scanned PDF OCR was disabled.", "PDF_TEXT_MISSING");
-        return await extractPdfOcr(file, pdfjs, options, document);
+
+      if (scannedPages.length && options.ocr !== false) {
+        const worker = options.worker || await getOcrWorker(options.language || "eng");
+        const ocrResults = await recognizePdfPages(document, scannedPages, worker);
+        for (const item of ocrResults) {
+          if (item.text) pages[item.pageNumber - 1] = "[Page " + item.pageNumber + "]\\n" + item.text;
+        }
       }
+
+      const output = pages.filter(Boolean).join("\\n\\n").trim();
+      if (!output) throw fail("Iyi PDF nta nyandiko isomeka irimo kandi OCR ntiyatanze inyandiko.", "PDF_TEXT_MISSING");
       return output;
     } catch (error) {
       if (error && error.code) throw error;
