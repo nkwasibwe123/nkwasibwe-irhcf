@@ -14507,6 +14507,15 @@ console.log(
     );
 
 
+    if (error && typeof error === "object") {
+      error.sessionId = conversation?.session_id || null;
+      error.conversation = conversation ? {
+        id: conversation.id,
+        session_id: conversation.session_id,
+        title: conversation.title
+      } : null;
+    }
+
     throw error;
 
 
@@ -15065,6 +15074,10 @@ app.post(
             "AGENT_EXECUTION_FAILED",
 
           requestId,
+
+          sessionId: error?.sessionId || error?.conversation?.session_id || null,
+
+          conversation: error?.conversation || null,
 
           requiredAction:
             buildRequiredAction({
