@@ -146,5 +146,5 @@ test("recognizes Kinyarwanda requests for specialized product workspaces", () =>
 
 test("recognizes correct Kinyarwanda first-person build verb forms", () => {
   assert.ok(classifyRequestedCapabilities("Ndema urubuga rushya.").includes("code_generation"));
-  assert.ok(classifyRequestedCapabilities("Ndem[e] porogaramu nshya.").includes("code_generation"));
+  assert.ok(classifyRequestedCapabilities("Ndeme porogaramu nshya.").includes("code_generation"));
 });
