@@ -11,6 +11,67 @@
   const MAX_OUTPUT_CHARACTERS = 80000;
   const decoder = new TextDecoder("utf-8");
 
+  const PDFJS_VERSION = "4.10.38";
+  let pdfJsPromise = null;
+
+  async function loadPdfJs() {
+    if (!pdfJsPromise) {
+      pdfJsPromise = import("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/" + PDFJS_VERSION + "/pdf.min.mjs")
+        .then(pdfjs => {
+          if (!pdfjs || typeof pdfjs.getDocument !== "function") throw fail("PDF reader unavailable.", "PDF_READER_UNAVAILABLE");
+          pdfjs.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/" + PDFJS_VERSION + "/pdf.worker.min.mjs";
+          return pdfjs;
+        })
+        .catch(() => {
+          pdfJsPromise = null;
+          throw fail("PDF reader ntiyabashije gufunguka. Reba internet wongere ugerageze.", "PDF_READER_UNAVAILABLE");
+        });
+    }
+    return pdfJsPromise;
+  }
+
+  async function extractPdfText(file, suppliedPdfjs) {
+    if (!file || typeof file.arrayBuffer !== "function" || !String(file.name || "").toLowerCase().endsWith(".pdf")) {
+      throw fail("PDF file is invalid.", "PDF_FILE_INVALID");
+    }
+    if (!Number.isFinite(Number(file.size)) || Number(file.size) <= 0 || Number(file.size) > MAX_FILE_BYTES) {
+      throw fail("PDF igomba kuba itarengeje 10 MB.", "PDF_FILE_TOO_LARGE");
+    }
+    const pdfjs = suppliedPdfjs || await loadPdfJs();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let document;
+    try {
+      document = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, useWorkerFetch: false }).promise;
+      if (!document.numPages || document.numPages > 100) throw fail("PDF igomba kuba ifite impapuro 1 kugeza kuri 100.", "PDF_PAGE_LIMIT");
+      const pages = [];
+      let total = 0;
+      for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
+        const page = await document.getPage(pageNumber);
+        const content = await page.getTextContent();
+        const parts = [];
+        for (const item of content.items || []) {
+          if (typeof item.str !== "string") continue;
+          parts.push(item.str);
+          if (item.hasEOL) parts.push("\\n");
+        }
+        const pageText = parts.join("").replace(/[ \\t]+\\n/g, "\\n").trim();
+        if (pageText) pages.push(pageText);
+        total += pageText.length;
+        if (total > MAX_OUTPUT_CHARACTERS) throw fail("PDF text irenze inyuguti 80,000.", "PDF_TEXT_TOO_LARGE");
+        page.cleanup?.();
+      }
+      const output = pages.join("\\n\\n").trim();
+      if (!output) throw fail("Iyi PDF nta nyandiko isomeka irimo. Ishobora kuba ari scan; OCR ntirashyigikirwa.", "PDF_TEXT_MISSING");
+      return output;
+    } catch (error) {
+      if (error && error.code) throw error;
+      throw fail("PDF ntiyashoboye gusomwa; ishobora kuba yangiritse cyangwa ifunze.", "PDF_PARSE_FAILED");
+    } finally {
+      try { await document?.destroy?.(); } catch (_) {}
+    }
+  }
+
+
   function fail(message, code) {
     return Object.assign(new Error(message), { code });
   }
@@ -218,5 +279,5 @@
     return result;
   }
 
-  return { MAX_FILE_BYTES, MAX_OUTPUT_CHARACTERS, parseZipEntries, decodeXmlText, extractXmlParagraphText, extractSpreadsheetText, extractOfficeText };
+  return { MAX_FILE_BYTES, MAX_OUTPUT_CHARACTERS, parseZipEntries, decodeXmlText, extractXmlParagraphText, extractSpreadsheetText, extractOfficeText, extractPdfText, loadPdfJs };
 });
