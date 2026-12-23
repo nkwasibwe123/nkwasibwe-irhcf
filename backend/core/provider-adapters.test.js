@@ -48,3 +48,21 @@ test("explicit zero-cost mode blocks free-quota providers without quota evidence
 
   assert.deepEqual(registered, ["local-text"]);
 });
+
+test("cloud provider adapters use explicit free-quota environment attestations", () => {
+  const registry = new AdapterRegistry();
+  const execute = async () => "ok";
+  const env = {
+    IRHCF_ZERO_COST_MODE: "true",
+    IRHCF_GEMINI_FREE_QUOTA_AVAILABLE: "true",
+    IRHCF_GEMINI_TERMS_VERIFIED: "true",
+    IRHCF_GROQ_FREE_QUOTA_AVAILABLE: "true"
+  };
+  const registered = registerTextProviders(registry, {
+    gemini: { execute },
+    groq: { execute }
+  }, { env });
+  assert.deepEqual(registered, ["gemini-text"]);
+  assert.equal(registry.get("gemini-text").provider, "gemini");
+  assert.equal(registry.get("groq-text"), null);
+});
