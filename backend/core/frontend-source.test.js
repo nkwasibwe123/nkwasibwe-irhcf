@@ -1517,3 +1517,21 @@ test("Main Auto N Control routes explicit operations to persistent specialist-te
   assert.match(source, /category==="mainControl"&&isMainControlExecutionRequest\(message\)/);
   assert.match(source, /source:category==="mainControl"\?"irhcf_main_control_orchestration"/);
 });
+
+
+test("General Chat persists the user turn before research or provider execution can fail", () => {
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const start = server.indexOf("async function executeNkwasibweAgent");
+  const end = server.indexOf("// PHASE 4 — AGENT EXECUTOR ADAPTER", start);
+  assert.ok(start >= 0 && end > start, "The General Chat agent executor must exist.");
+  const executor = server.slice(start, end);
+  const userPersist = executor.indexOf('const userMessage = await persistAgentMessage(');
+  const researchGate = executor.indexOf("// MANDATORY RESEARCH SAFETY GATE");
+  assert.ok(userPersist >= 0 && researchGate > userPersist,
+    "The user message must be stored before the research gate and provider call.");
+  assert.match(executor, /await persistAgentMessage\(\s*conversation,\s*"assistant",\s*researchUnavailableMessage\s*\)/,
+    "A blocked research response must also be saved to the conversation.");
+  const userPersistCalls = executor.match(/persistAgentMessage\([\s\S]{0,120}?"user"[\s\S]{0,80}?validatedTask/g) || [];
+  assert.equal(userPersistCalls.length, 1,
+    "The user turn must be saved once, not duplicated after a successful model response.");
+});
