@@ -47,7 +47,13 @@
   };
 
   const scheduleRealtimeReconnect = (reason) => {
-    if (userEndedVoice || !micStream || networkRetryTimer || networkRetryCount >= MAX_NETWORK_RETRIES) return;
+    if (userEndedVoice || !micStream || networkRetryTimer) return;
+    if (networkRetryCount >= MAX_NETWORK_RETRIES) {
+      cleanupLive("Live voice could not reconnect after repeated network attempts.");
+      userEndedVoice = false;
+      startBrowserFallback("Realtime connection could not be restored.");
+      return;
+    }
     const delay = Math.min(1000 * (2 ** networkRetryCount), 8000);
     networkRetryCount += 1;
     setStatus(reason + " Reconnecting automatically (" + networkRetryCount + "/" + MAX_NETWORK_RETRIES + ")…");
