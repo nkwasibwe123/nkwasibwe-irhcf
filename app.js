@@ -7933,6 +7933,15 @@ async function sendMessage() {
 
   } catch (error) {
 
+    const failedSessionId =
+      error?.response?.sessionId ||
+      error?.response?.conversation?.session_id ||
+      null;
+    if (failedSessionId) {
+      saveSessionId(failedSessionId);
+    }
+
+
     console.error(
       "Chat error:",
       error
