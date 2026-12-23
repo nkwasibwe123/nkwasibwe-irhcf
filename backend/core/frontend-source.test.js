@@ -25,7 +25,7 @@ test("browser API diagnostics never log private response bodies", () => {
   const end = source.indexOf("\n  );", marker);
   assert.ok(start >= 0 && end > marker, "Response diagnostic block must be bounded.");
   const block = source.slice(start, end);
-  assert.doesNotMatch(block, /\\bdata\\s*[,)]/, "Do not log the response body.");
+  assert.doesNotMatch(block, /\bdata\s*[,)]/, "Do not log the response body.");
   assert.match(block, /errorCode/);
   assert.match(block, /contentType/);
 });
