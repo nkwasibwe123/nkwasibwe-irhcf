@@ -13977,20 +13977,20 @@ if (
 
           temperature,
 
-          // Keep provider requests small enough
-          // for free/on-demand provider limits.
+          // Mode-specific output budgets stay bounded to protect latency,
+          // memory, and provider quotas. The selected mode cannot raise this
+          // above the profile contract ceiling.
           maxTokens:
-            1500,
+            chatProfile?.maxResponseTokens || 1500,
 
-          // Explicit provider-specific limits.
           openaiMaxTokens:
-            1500,
+            chatProfile?.maxResponseTokens || 1500,
 
           geminiMaxTokens:
-            1500,
+            chatProfile?.maxResponseTokens || 1500,
 
           groqMaxTokens:
-            1500
+            chatProfile?.maxResponseTokens || 1500
 
         }
 
