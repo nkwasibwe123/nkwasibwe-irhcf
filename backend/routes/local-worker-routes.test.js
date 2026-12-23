@@ -11,6 +11,7 @@ function fakePool(){
   state.queries.push(sql);
   if(sql.includes("INSERT INTO local_ai_workers")){state.worker={id:params[0],user_id:params[1],token_hash:params[2],revoked_at:null};return{rowCount:1,rows:[]};}
   if(sql.includes("SELECT id,user_id,token_hash FROM local_ai_workers"))return{rowCount:state.worker&&!state.worker.revoked_at?1:0,rows:state.worker&&!state.worker.revoked_at?[state.worker]:[]};
+  if(sql.includes("SELECT id,label,last_seen_at,created_at FROM local_ai_workers"))return{rowCount:state.worker&&!state.worker.revoked_at?1:0,rows:state.worker&&!state.worker.revoked_at?[{id:state.worker.id,label:"Test phone",last_seen_at:new Date(),created_at:new Date()}]:[]};
   if(sql.includes("UPDATE local_ai_workers SET last_seen_at"))return{rowCount:1,rows:[]};
   if(sql.includes("UPDATE local_ai_workers SET revoked_at")){if(state.worker)state.worker.revoked_at=new Date();return{rowCount:1,rows:[]};}
   if(sql.includes("INSERT INTO tasks")){state.task={id:41,user_id:7,task:params[1],status:"WAITING_FOR_TOOL",metadata:JSON.parse(params[2]),attempts:0};return{rowCount:1,rows:[state.task]};}
@@ -54,6 +55,9 @@ test("authenticated phone worker can enqueue, claim, report progress and complet
  const credential=await registered.json();
  assert.match(credential.token,/^irhcf_phone_v1_/);
  assert.equal((await post("/heartbeat",{},credential.token)).status,200);
+ const status=await fetch(base+"/status");
+ assert.equal(status.status,200);
+ assert.equal((await status.json()).online,true);
  const claim=await post("/claim",{},credential.token);
  assert.equal(claim.status,200);
  assert.equal((await claim.json()).task.id,41);
