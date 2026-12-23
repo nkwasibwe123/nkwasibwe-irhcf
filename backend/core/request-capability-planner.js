@@ -5,7 +5,7 @@ const { CAPABILITIES, normalizeCapabilityName } = require("./capability-engine")
 
 const INTENTS = Object.freeze([
   { capability: "software_architecture", patterns: [/\barchitect(?:ure)?\b/, /system design/, /technical design/] },
-  { capability: "code_generation", patterns: [/\b(build|create|make|develop|generate|implement|code|program)\b/, /website|web app|mobile app|api|backend|frontend|software|application/, /kora\s+|korera\s+(urubuga|application|porogaramu)|nyubaka\s+(urubuga|porogaramu)|ndem[a|e]\s+(urubuga|porogaramu)|porogaramu\s+nshya|urubuga\s+rushya/i] },
+  { capability: "code_generation", patterns: [/\b(build|create|make|develop|generate|implement|code|program)\b/, /website|web app|mobile app|api|backend|frontend|software|application/, /kora\s+(urubuga|application|porogaramu)|korera\s+(urubuga|application|porogaramu)|nyubaka\s+(urubuga|porogaramu)|ndem[a|e]\s+(urubuga|porogaramu)|porogaramu\s+nshya|urubuga\s+rushya/i] },
   { capability: "debugging", patterns: [/\b(fix|debug|repair|resolve)\b/, /error|bug|broken|not working|fails?/, /kosora|ikosa|amakosa|ntibikora|ntikora|byanze|gikemure|gikemura/i] },
   { capability: "testing", patterns: [/\b(test|testing|qa|quality assurance)\b/, /regression|unit test|integration test/, /gerageza|ikizamini|ibizamini|igenzura ry\s+imikorere/i] },
   { capability: "web_research", patterns: [/\b(research|investigate|compare|find sources|look up)\b/, /latest|current information|evidence/, /ubushakashatsi|shakisha amakuru|gereranya|amakuru agezweho|ibimenyetso/i] },
