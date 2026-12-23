@@ -8,6 +8,7 @@ const {
   extractXmlParagraphText,
   extractSpreadsheetText,
   extractOfficeText,
+  extractPdfText,
   MAX_FILE_BYTES
 } = require("../../office-text-extractor");
 
@@ -102,6 +103,38 @@ test("XLSX extraction reads worksheet XML from an Office ZIP container", async (
   ]);
   const file = { name: "data.xlsx", size: buffer.byteLength, arrayBuffer: async () => buffer };
   assert.equal(await extractOfficeText(file), "Item");
+});
+
+
+test("PDF extraction reads text and releases the PDF document", async () => {
+  let destroyed = false;
+  const pdfjs = { getDocument: () => ({ promise: Promise.resolve({
+    numPages: 2,
+    getPage: async n => ({
+      getTextContent: async () => ({ items: n === 1 ? [{str:"Muraho",hasEOL:true},{str:"Isi"}] : [{str:"Nkwasibwe IRHCF"}] }),
+      cleanup() {}
+    }),
+    destroy: async () => { destroyed = true; }
+  }) }) };
+  const file = { name:"test.pdf", size:4, arrayBuffer:async()=>new ArrayBuffer(4) };
+  assert.equal(await extractPdfText(file,pdfjs), "Muraho\\nIsi\\n\\nNkwasibwe IRHCF");
+  assert.equal(destroyed,true);
+});
+
+test("PDF extraction identifies scanned documents without a text layer", async () => {
+  const pdfjs = { getDocument: () => ({ promise: Promise.resolve({
+    numPages:1, getPage:async()=>({getTextContent:async()=>({items:[]}),cleanup(){}}), destroy:async()=>{}
+  }) }) };
+  const file = {name:"scan.pdf",size:4,arrayBuffer:async()=>new ArrayBuffer(4)};
+  await assert.rejects(extractPdfText(file,pdfjs), error=>error.code==="PDF_TEXT_MISSING");
+});
+
+test("PDF extraction enforces file and page limits", async () => {
+  const oversized = {name:"large.pdf",size:MAX_FILE_BYTES+1,arrayBuffer:async()=>new ArrayBuffer(0)};
+  await assert.rejects(extractPdfText(oversized,{}), error=>error.code==="PDF_FILE_TOO_LARGE");
+  const pdfjs = {getDocument:()=>({promise:Promise.resolve({numPages:101,destroy:async()=>{}})})};
+  const file = {name:"many.pdf",size:4,arrayBuffer:async()=>new ArrayBuffer(4)};
+  await assert.rejects(extractPdfText(file,pdfjs), error=>error.code==="PDF_PAGE_LIMIT");
 });
 
 test("Office extractor enforces the compressed file size limit", async () => {
