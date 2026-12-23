@@ -199,8 +199,8 @@
       return spreadsheetText;
     }
     const selected = [...zip.entries.values()].filter(entry => type === "docx"
-      ? entry.name === "word/document.xml" || /^word\\/(?:header|footer)[^/]*\\.xml$/i.test(entry.name)
-      : /^ppt\\/slides\\/slide\\d+\\.xml$/i.test(entry.name));
+      ? entry.name === "word/document.xml" || /^word\/(?:header|footer)[^/]*\.xml$/i.test(entry.name)
+      : /^ppt\/slides\/slide\d+\.xml$/i.test(entry.name));
     selected.sort((a, b) => {
       const an = Number(a.name.match(/(\\d+)\\.xml$/)?.[1] || 0);
       const bn = Number(b.name.match(/(\\d+)\\.xml$/)?.[1] || 0);
@@ -212,11 +212,11 @@
       const xml = await readZipEntry(zip, entry);
       const text = extractXmlParagraphText(xml);
       if (text) sections.push(text);
-      if (sections.join("\\n").length > MAX_OUTPUT_CHARACTERS) {
+      if (sections.join("\n").length > MAX_OUTPUT_CHARACTERS) {
         throw fail("Extracted Office document text exceeds 80,000 characters.", "OFFICE_TEXT_TOO_LARGE");
       }
     }
-    const result = sections.join("\\n\\n").trim();
+    const result = sections.join("\n\n").trim();
     if (!result) throw fail("No readable text was found in this Office document.", "OFFICE_TEXT_MISSING");
     return result;
   }
