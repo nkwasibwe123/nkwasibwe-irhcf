@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget } = require("./cost-policy");
+const { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget, getExternalProviderBudgetConfig } = require("./cost-policy");
 
 test("zero-cost mode is the safe default", () => {
   assert.equal(isZeroCostMode({}), true);
@@ -31,4 +31,18 @@ test("free-quota provider requires explicit quota and terms confirmation", () =>
 
 test("explicitly disabling zero-cost mode restores configured provider eligibility", () => {
   assert.equal(isProviderAllowedByBudget("openai", { IRHCF_ZERO_COST_MODE: "false" }), true);
+});
+
+test("external provider budget flags must confirm free quota and terms", () => {
+  const env = {
+    IRHCF_GEMINI_FREE_QUOTA_AVAILABLE: "true",
+    IRHCF_GEMINI_TERMS_VERIFIED: "true",
+    IRHCF_GROQ_FREE_QUOTA_AVAILABLE: "true"
+  };
+  const gemini = getExternalProviderBudgetConfig("gemini", env);
+  const groq = getExternalProviderBudgetConfig("groq", env);
+  assert.equal(isProviderAllowedByBudget("gemini", env), true);
+  assert.equal(isProviderAllowedByBudget("groq", env), false);
+  assert.equal(gemini.costClass, "free_quota");
+  assert.equal(groq.costClass, "unknown");
 });
