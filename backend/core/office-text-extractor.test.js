@@ -195,6 +195,22 @@ test("mixed PDFs OCR only scanned pages and preserve existing text-layer pages",
   }
 });
 
+test("mixed scanned PDFs enforce the OCR page budget", async () => {
+  const pdfjs = { getDocument: () => ({ promise: Promise.resolve({
+    numPages: 21,
+    getPage: async () => ({
+      getTextContent: async () => ({ items: [] }),
+      cleanup() {}
+    }),
+    destroy: async () => {}
+  }) }) };
+  const file = { name: "many-scans.pdf", size: 4, arrayBuffer: async () => new ArrayBuffer(4) };
+  await assert.rejects(
+    extractPdfText(file, pdfjs, { worker: { recognize: async () => ({ data: { text: "page" } }) } }),
+    error => error.code === "OCR_PDF_PAGE_LIMIT"
+  );
+});
+
 test("image OCR extracts text with a supplied worker and closes the bitmap", async () => {
   const originalDocument = globalThis.document;
   const originalBitmap = globalThis.createImageBitmap;
