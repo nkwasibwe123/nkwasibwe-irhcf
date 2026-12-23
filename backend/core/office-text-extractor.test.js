@@ -1,0 +1,94 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  parseZipEntries,
+  decodeXmlText,
+  extractXmlParagraphText,
+  extractOfficeText,
+  MAX_FILE_BYTES
+} = require("../../office-text-extractor");
+
+function makeStoredZip(entries) {
+  const encoder = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let localOffset = 0;
+  for (const [name, value] of entries) {
+    const nameBytes = encoder.encode(name);
+    const data = encoder.encode(value);
+    const local = new Uint8Array(30 + nameBytes.length + data.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(8, 0, true);
+    lv.setUint32(18, data.length, true);
+    lv.setUint32(22, data.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(data, 30 + nameBytes.length);
+    localParts.push(local);
+
+    const central = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint32(20, data.length, true);
+    cv.setUint32(24, data.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, localOffset, true);
+    central.set(nameBytes, 46);
+    centralParts.push(central);
+    localOffset += local.byteLength;
+  }
+  const centralSize = centralParts.reduce((sum, part) => sum + part.byteLength, 0);
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, localOffset, true);
+  const all = [...localParts, ...centralParts, end];
+  const output = new Uint8Array(all.reduce((sum, part) => sum + part.byteLength, 0));
+  let cursor = 0;
+  for (const part of all) { output.set(part, cursor); cursor += part.byteLength; }
+  return output.buffer;
+}
+
+test("Office XML extraction decodes entities and preserves paragraph boundaries", () => {
+  assert.equal(decodeXmlText("A &amp; B &#x1F30D;"), "A & B 🌍");
+  const xml = "<w:document><w:p><w:r><w:t>Muraho</w:t></w:r></w:p><w:p><w:r><w:t>Isi &amp; abantu</w:t></w:r></w:p></w:document>";
+  assert.equal(extractXmlParagraphText(xml), "Muraho\nIsi & abantu");
+});
+
+test("ZIP reader rejects non-ZIP and unsafe archive paths", () => {
+  assert.throws(() => parseZipEntries(new Uint8Array([1, 2, 3])), error => error.code === "OFFICE_ZIP_INVALID");
+  const unsafe = makeStoredZip([["../outside.xml", "<w:p><w:t>bad</w:t></w:p>"]]);
+  assert.throws(() => parseZipEntries(unsafe), error => error.code === "OFFICE_ZIP_PATH_INVALID");
+});
+
+test("DOCX extraction reads bounded document XML without a third-party dependency", async () => {
+  const buffer = makeStoredZip([
+    ["word/document.xml", "<w:document><w:p><w:r><w:t>General Chat</w:t></w:r></w:p><w:p><w:r><w:t>Irakora neza</w:t></w:r></w:p></w:document>"]
+  ]);
+  const file = { name: "notes.docx", size: buffer.byteLength, arrayBuffer: async () => buffer };
+  assert.equal(await extractOfficeText(file), "General Chat\nIrakora neza");
+});
+
+test("PPTX extraction orders slide text numerically", async () => {
+  const buffer = makeStoredZip([
+    ["ppt/slides/slide10.xml", "<a:p><a:r><a:t>Ten</a:t></a:r></a:p>"],
+    ["ppt/slides/slide2.xml", "<a:p><a:r><a:t>Two</a:t></a:r></a:p>"]
+  ]);
+  const file = { name: "slides.pptx", size: buffer.byteLength, arrayBuffer: async () => buffer };
+  assert.equal(await extractOfficeText(file), "Two\n\nTen");
+});
+
+test("Office extractor enforces the compressed file size limit", async () => {
+  const file = { name: "large.docx", size: MAX_FILE_BYTES + 1, arrayBuffer: async () => new ArrayBuffer(0) };
+  await assert.rejects(extractOfficeText(file), error => error.code === "OFFICE_FILE_TOO_LARGE");
+});
