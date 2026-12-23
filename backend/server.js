@@ -55,6 +55,7 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
+const { createLocalWorkerRouter, ensureLocalWorkerSchema } = require("./routes/local-worker-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
 const { verifyRequirementCoverage } = require("./core/requirement-completion-verifier");
 const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
@@ -62,6 +63,7 @@ const { createCapabilityLifecycleRuntime } = require("./capabilities/capability-
 const { createCapabilityLifecycleAdapters } = require("./capabilities/lifecycle-ai-adapters");
 const { runIsolatedCommand, getRunnerConfig, checkSandboxRunner } = require("./capabilities/sandbox-runner");
 const { createLocalModelGenerator } = require("./core/local-llm-provider");
+const { createPhoneWorkerTextGenerator } = require("./core/phone-worker-text-bridge");
 let localModelGenerator = null;
 try {
   localModelGenerator = createLocalModelGenerator();
@@ -69,6 +71,8 @@ try {
   console.warn("[LOCAL_AI] Local model configuration is invalid:", String(error?.message || error).slice(0, 300));
 }
 const localModelConfigured = localModelGenerator?.configured === true;
+const phoneWorkerEnabled = String(process.env.IRHCF_PHONE_LOCAL_AI_ENABLED || "").toLowerCase() === "true";
+const phoneWorkerTextGenerator = phoneWorkerEnabled ? createPhoneWorkerTextGenerator({ pool }) : null;
 const { WorkerSupervisor } = require("./core/worker-supervisor");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
@@ -76,6 +80,8 @@ const { createCapabilityDiscoveryRepository } = require("./core/capability-disco
 const { AdapterRegistry } = require("./core/adapter-registry");
 const { ExecutionEngine } = require("./core/execution-engine");
 const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = require("./core/chat-provider-fallback");
+const { IDENTITY_INSTRUCTION, getGeneralChatModeInstruction } = require("./core/general-chat-profile");
+const { buildRequestCapabilityPlan } = require("./core/request-capability-planner");
 const { registerTextProviders } = require("./core/provider-adapters");
 const adapterRegistry = new AdapterRegistry();
 
@@ -372,8 +378,9 @@ app.use("/api/capabilities/lifecycle", createCapabilityLifecycleRouter({
   pool,
   search: searchIRHCF,
   generateText: (messages, options = {}) => {
+    if (phoneWorkerTextGenerator) return phoneWorkerTextGenerator(messages, options);
     if (!localModelConfigured || !localModelGenerator) {
-      const error = new Error("Local AI is not configured; zero-cost mode will not call a billable provider.");
+      const error = new Error("Local AI is not configured; enable the account-owned Android phone worker or configure a local model. No billable fallback is allowed.");
       error.code = "LOCAL_LLM_NOT_CONFIGURED";
       throw error;
     }
@@ -4468,8 +4475,10 @@ app.post(
         model: process.env.OPENAI_REALTIME_MODEL || "gpt-realtime-2.1",
         instructions: [
           "You are Nkwasibwe IRHCF, a helpful multilingual AI assistant.",
-          "Speak naturally and concisely in the language the user uses.",
-          "Support Kinyarwanda and English, and adapt to other languages when possible.",
+          "Speak naturally and concisely in the language the user uses; follow language switches when the user code-switches.",
+          "Treat Kinyarwanda as a first-class language: use fluent everyday Kinyarwanda, natural word order, correct noun-class agreement and verb forms, and locally understandable phrasing.",
+          "When the user speaks Kinyarwanda, do not translate into English unless asked; preserve names, places, numbers and the meaning of the full request.",
+          "For every supported language, prefer idiomatic phrasing and the language's own natural rhythm; never claim to reproduce a specific native accent.",
           "Listen for the user's complete turn and allow natural interruptions.",
           "Do not claim you performed external actions unless a connected IRHCF tool confirms them."
         ].join(" "),
@@ -11740,7 +11749,8 @@ function collapseRepeatedText(
 function buildAgentMessages(
   task,
   conversationMessages,
-  memoryContext
+  memoryContext,
+  options = {}
 ) {
 
   const messages = [];
@@ -11776,8 +11786,12 @@ function buildAgentMessages(
       "- Do not copy previous assistant answers unless necessary.\n" +
       "- If the user asks in Kinyarwanda, answer in Kinyarwanda.\n" +
       "- If the user asks for practical instructions, give practical instructions.\n" +
-      "- Never invent that an action was performed when it was not performed."
+      "- Never invent that an action was performed when it was not performed.\n" +
+      "GENERAL CHAT MODE: " + getGeneralChatModeInstruction(options.responseMode).mode + "\n" +
+      getGeneralChatModeInstruction(options.responseMode).instruction
   });
+
+  messages.push({ role: "system", content: IDENTITY_INSTRUCTION });
 
   // ----------------------------------------------------------
   // MEMORY
@@ -13419,21 +13433,60 @@ async function executeAIProvider(
     gemini: Boolean(GEMINI_API_KEY),
     groq: Boolean(GROQ_API_KEY)
   };
+  const hasCloudProvider = Object.values(configured).some(Boolean);
+  const normalizedMessages = Array.isArray(messages) ? messages : [];
 
-  if (!Object.values(configured).some(Boolean)) {
-    const error = new Error("No AI provider is configured");
-    error.code = "AI_PROVIDER_NOT_CONFIGURED";
+  // Basic greetings and thanks should work even when no model is reachable.
+  const offlineSmallTalk = buildOfflineSmallTalkResponse(normalizedMessages);
+  if (offlineSmallTalk) return offlineSmallTalk;
+
+  // The account-owned Android worker is a real local model provider. It must
+  // be reachable through the authenticated user's queue; never expose the
+  // phone's localhost endpoint to the public server.
+  if (!hasCloudProvider && phoneWorkerTextGenerator && options.ownerUserId) {
+    const phoneResponse = await phoneWorkerTextGenerator(normalizedMessages, {
+      ...options,
+      ownerUserId: options.ownerUserId
+    });
+    Object.defineProperty(phoneResponse, "__agentProvider", {
+      value: "android-phone-local",
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(phoneResponse, "__agentModel", {
+      value: "nkwasibwe-local",
+      enumerable: false,
+      configurable: true
+    });
+    return phoneResponse;
+  }
+
+  // A configured local server is also valid without cloud API credentials.
+  if (!hasCloudProvider && localModelGenerator?.configured === true) {
+    const localResponse = await localModelGenerator.generateText(normalizedMessages, options);
+    Object.defineProperty(localResponse, "__agentProvider", {
+      value: "local",
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(localResponse, "__agentModel", {
+      value: localModelGenerator.model || "configured-local-model",
+      enumerable: false,
+      configurable: true
+    });
+    return localResponse;
+  }
+
+  if (!hasCloudProvider) {
+    const error = new Error(
+      phoneWorkerEnabled
+        ? "No reachable AI model is configured. Confirm the Android worker is registered, online, and enabled."
+        : "No AI provider is configured. Connect the Android local worker or configure an AI provider."
+    );
+    error.code = phoneWorkerEnabled ? "PHONE_WORKER_UNAVAILABLE" : "AI_PROVIDER_NOT_CONFIGURED";
     error.status = 503;
     throw error;
   }
-
-  const normalizedMessages = Array.isArray(messages) ? messages : [];
-
-  // Keep basic social conversation available even during provider outages.
-  // Substantive questions still require a real model and are never answered
-  // with fabricated offline content.
-  const offlineSmallTalk = buildOfflineSmallTalkResponse(normalizedMessages);
-  if (offlineSmallTalk) return offlineSmallTalk;
 
   let result;
   try {
@@ -13470,13 +13523,25 @@ async function executeAIProvider(
         });
         return localResponse;
       } catch (localError) {
-        const unavailable = createProviderUnavailableError(providerError);
-        unavailable.providerFailures.push({
-          provider: "local",
-          code: String(localError?.code || "LOCAL_MODEL_FAILED").slice(0, 80),
-          status: Number.isFinite(Number(localError?.status)) ? Number(localError.status) : null
+        providerError.localFailure = String(localError?.code || "LOCAL_MODEL_FAILED");
+      }
+    }
+    if (phoneWorkerTextGenerator && options.ownerUserId) {
+      try {
+        const phoneResponse = await phoneWorkerTextGenerator(normalizedMessages, options);
+        Object.defineProperty(phoneResponse, "__agentProvider", {
+          value: "android-phone-local",
+          enumerable: false,
+          configurable: true
         });
-        throw unavailable;
+        Object.defineProperty(phoneResponse, "__agentModel", {
+          value: "nkwasibwe-local",
+          enumerable: false,
+          configurable: true
+        });
+        return phoneResponse;
+      } catch (phoneError) {
+        providerError.phoneWorkerFailure = String(phoneError?.code || "PHONE_WORKER_FAILED");
       }
     }
     throw createProviderUnavailableError(providerError);
@@ -13665,7 +13730,9 @@ async function executeNkwasibweAgent(
 
       conversationMessages,
 
-      memoryContext
+      memoryContext,
+
+      { responseMode: options.responseMode }
 
     );
 
@@ -13968,6 +14035,8 @@ if (
 
           temperature,
 
+          ownerUserId: userId,
+
           // Keep provider requests small enough
           // for free/on-demand provider limits.
           maxTokens:
@@ -14083,7 +14152,7 @@ if (researchRequired) {
             })
           }
         ],
-        { model, temperature: 0, maxTokens: 1200, openaiMaxTokens: 1200, geminiMaxTokens: 1200, groqMaxTokens: 1200 }
+        { model, temperature: 0, maxTokens: 1200, openaiMaxTokens: 1200, geminiMaxTokens: 1200, groqMaxTokens: 1200, ownerUserId: userId }
       );
       const verificationText = extractAIResponse(verificationResponse);
       const jsonText = String(verificationText || "").trim()
@@ -14122,7 +14191,7 @@ if (researchRequired) {
                 ].join("\n")
               }
             ],
-            { model, temperature: 0.1, maxTokens: 1500, openaiMaxTokens: 1500, geminiMaxTokens: 1500, groqMaxTokens: 1500 }
+            { model, temperature: 0.1, maxTokens: 1500, openaiMaxTokens: 1500, geminiMaxTokens: 1500, groqMaxTokens: 1500, ownerUserId: userId }
           );
           const corrected = extractAIResponse(correctionResponse);
           if (typeof corrected === "string" && corrected.trim()) {
@@ -14799,6 +14868,29 @@ app.post(
         );
 
       if (longRunningRequested) {
+        // General Chat and the dedicated task API must use the same live
+        // capability registry before a durable task is queued. If the registry
+        // is temporarily unavailable, preserve the request and fall back to
+        // the built-in capability contracts without blocking task creation.
+        let chatCapabilityRegistry = [];
+        try {
+          const registryResult = await pool.query(
+            "SELECT name, enabled FROM capabilities ORDER BY name ASC"
+          );
+          chatCapabilityRegistry = Array.isArray(registryResult.rows)
+            ? registryResult.rows
+            : [];
+        } catch (registryError) {
+          console.warn("[AGENT CHAT] Capability registry unavailable; using built-in contracts.", {
+            requestId,
+            error: registryError?.message || String(registryError)
+          });
+        }
+        const requestCapabilityPlan = buildRequestCapabilityPlan({
+          task,
+          registry: chatCapabilityRegistry
+        });
+
         const persistentTask =
           await persistentTaskEngine.createTask({
             userId: req.user.id,
@@ -14807,11 +14899,13 @@ app.post(
             metadata: {
               source: "chat",
               requestId,
+              responseMode: req.body?.responseMode || "auto",
               project: detectedProjectPlan,
               orchestration:
                 taskAnalysis?.classification || null,
               capabilities:
-                taskAnalysis?.capabilities || []
+                taskAnalysis?.capabilities || [],
+              requestCapabilityPlan
             }
           });
 
@@ -14827,15 +14921,16 @@ app.post(
             orchestration: {
               status: "accepted",
               engine:
-                taskAnalysis.engine,
+                taskAnalysis?.engine || { name: "Nkwasibwe Agent Core", version: "1.0.0" },
               classification:
-                taskAnalysis.classification,
+                taskAnalysis?.classification || null,
               capabilities:
-                taskAnalysis.capabilities,
+                taskAnalysis?.capabilities || [],
+              capabilityPlan: requestCapabilityPlan,
               plan:
-                taskAnalysis.plan,
+                taskAnalysis?.plan || [],
               verification:
-                taskAnalysis.verification
+                taskAnalysis?.verification || null
             }
           });
       }
@@ -14861,7 +14956,8 @@ app.post(
         result = await executeNkwasibweAgent({
           userId: req.user.id,
           task,
-          sessionId
+          sessionId,
+          responseMode: req.body?.responseMode
         });
       } catch (agentError) {
         // A saved browser session can outlive its database conversation
@@ -14881,7 +14977,8 @@ app.post(
           result = await executeNkwasibweAgent({
             userId: req.user.id,
             task,
-            sessionId: null
+            sessionId: null,
+            responseMode: req.body?.responseMode
           });
         } else {
           throw agentError;
@@ -32404,6 +32501,8 @@ const persistentTaskEngine =
             ? `Previous attempt failed. Repair it before continuing. Failure: ${String(checkpoint.repair.error).slice(0, 2000)}`
             : "";
 
+        const responseMode = metadata?.responseMode || "auto";
+
         const executionTask =
           repairContext
             ? `${task}\n\nIRHCF REPAIR CONTEXT:\n${repairContext}`
@@ -32555,7 +32654,8 @@ const persistentTaskEngine =
           result = await executeNkwasibweAgent({
             userId,
             task: masterTask,
-            sessionId
+            sessionId,
+            responseMode
           });
         } catch (error) {
           // Keep deterministic multi-file website delivery available when
@@ -32679,8 +32779,9 @@ const autonomousSandboxUsageApproved =
 const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
   search: searchIRHCF,
   generateText: (messages, options = {}) => {
+    if (phoneWorkerTextGenerator) return phoneWorkerTextGenerator(messages, options);
     if (!localModelConfigured || !localModelGenerator) {
-      const error = new Error("Local AI is not configured; zero-cost mode will not fall back to a billable provider.");
+      const error = new Error("Local AI is not configured; enable the account-owned Android phone worker or configure a local model. No billable fallback is allowed.");
       error.code = "LOCAL_LLM_NOT_CONFIGURED";
       throw error;
     }
@@ -32704,8 +32805,8 @@ const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
   enabled: autonomousBuildEnabled,
   allowBillableProviderUsage: autonomousBuildUsageApproved,
   allowBillableSandboxUsage: autonomousSandboxUsageApproved,
-  providerConfigured: Boolean(localModelConfigured),
-  localProviderConfigured: localModelConfigured,
+  providerConfigured: Boolean(localModelConfigured || phoneWorkerEnabled),
+  localProviderConfigured: Boolean(localModelConfigured || phoneWorkerEnabled),
   sandboxConfigured: autonomousSandboxConfigured,
   sandboxHealthCheck: () => checkSandboxRunner(),
   pollIntervalMs: Number(process.env.IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS) || 60000,
@@ -32784,6 +32885,11 @@ app.use(
 app.use(
   "/api/self-improvement",
   createSelfImprovementRouter({ pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker, selfImprovementBuildWorker })
+);
+
+app.use(
+  "/api/local-workers",
+  createLocalWorkerRouter({ pool, authenticateToken })
 );
 
 app.use(
@@ -33063,6 +33169,8 @@ async function startServer() {
       await ensureCommerceSchema(pool);
       await ensureMarketplaceChatSchema(pool);
       await ensureSocialSchema(pool);
+      await ensureLocalWorkerSchema(pool);
+      console.log("[LOCAL_WORKER] Android local AI worker schema ready.");
       console.log("[SOCIAL] Profiles, feed, reactions, comments, friend requests and blocks schema ready.");
       console.log("[COMMERCE] Products, orders, and checkout schema ready.");
 

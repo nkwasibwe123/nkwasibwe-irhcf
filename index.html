@@ -20,7 +20,7 @@
 
   <link
     rel="stylesheet"
-    href="style.css?v=2.0.35"
+    href="style.css?v=2.0.36"
   >
 
 </head>
@@ -340,6 +340,7 @@
                 <section class="settings-group" data-settings-group="advanced" hidden><h4>Advanced</h4>
                   <label class="settings-row"><span><strong>Confirm before risky actions</strong><small>Keep confirmation prompts enabled for sensitive operations.</small></span><input type="checkbox" data-account-setting="confirmRiskyActions" checked></label>
                   <label class="settings-row"><span><strong>Experimental features</strong><small>Show only experiments explicitly enabled by the service.</small></span><input type="checkbox" data-account-setting="experimentalFeatures"></label>
+                  <section class="settings-group" aria-labelledby="phoneWorkerTitle"><h4 id="phoneWorkerTitle">Android local AI background worker</h4><p>Register this phone once. Copy its private worker token into the Termux installer. After setup, the worker reconnects automatically when internet returns.</p><div class="settings-actions"><button type="button" class="task-primary-button" id="registerPhoneWorkerButton">Register this phone</button></div><label class="settings-row"><span><strong>One-time worker token</strong><small>Copy this secret into Termux. Do not share it or save it in public notes.</small></span><input id="phoneWorkerToken" type="password" readonly autocomplete="off" placeholder="Register to generate a token"></label><div class="settings-actions"><button type="button" class="task-secondary-button" id="copyPhoneWorkerTokenButton" disabled>Copy worker token</button></div><p id="phoneWorkerStatus" role="status" aria-live="polite">Not registered in this session.</p><div class="settings-actions"><button type="button" class="task-secondary-button" id="checkPhoneWorkerStatusButton">Check phone connection</button></div><form id="phoneWorkerEnqueueForm"><label for="phoneWorkerTask">Send a task to this phone's local AI</label><textarea id="phoneWorkerTask" rows="3" maxlength="12000" placeholder="Describe a task for the local Qwen model..." required></textarea><button type="submit" class="task-primary-button">Queue local AI task</button></form></section>
                   <div class="settings-actions"><button type="button" class="task-secondary-button" id="settingsResetButton">Reset preferences</button><button type="button" class="task-primary-button" id="settingsExportButton">Export settings</button></div>
                 </section>
               </div>
@@ -894,6 +895,21 @@
       🔊
     </button>
 
+    <label class="sr-only" for="generalChatMode">Chat response mode</label>
+    <select
+      id="generalChatMode"
+      class="chat-mode-select"
+      aria-label="Chat response mode"
+      title="Choose how Nkwasibwe responds"
+    >
+      <option value="auto">Auto</option>
+      <option value="deep">Deep think</option>\n      <option value="analysis">Analysis</option>\n      <option value="compare">Compare</option>
+              <option value="research">Research</option>
+      <option value="study">Study</option>
+      <option value="coding">Coding</option>
+      <option value="creative">Creative</option>
+    </select>
+
     <!-- MESSAGE -->
     <textarea
       id="userInput"
@@ -968,10 +984,10 @@ STATUS BAR
        ================================================ -->
 
   <script
-    src="app.js?v=2.0.47"
+    src="app.js?v=2.0.48"
   ></script>
   <script
-    src="voice-client.js?v=2.0.28"
+    src="voice-client.js?v=2.0.30"
   ></script>
   <script src="camera-client.js?v=1.0.0"></script>
 

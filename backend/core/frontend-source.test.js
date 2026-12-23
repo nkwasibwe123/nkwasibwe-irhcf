@@ -70,7 +70,7 @@ test("voice note and live voice controls use the existing authenticated IRHCF AP
   assert.match(html, /id="liveVoiceButton"/, "Live voice control must exist.");
   assert.match(app, /API_ENDPOINTS\.audioTranscription/, "Voice notes must use the existing transcription endpoint.");
   assert.match(voice, /\/api\/voice\/realtime/, "Live voice must use the authenticated server-side SDP endpoint.");
-  assert.match(voice, /waitForIceGathering\(peer\)/, "Live voice must wait for a complete local SDP offer before sending it.");
+  assert.match(voice, /waitForIceGathering\(currentPeer\)/, "Live voice must wait for a complete local SDP offer before sending it.");
   assert.match(voice, /body: localSdp/, "Live voice must send the final local SDP description.");
   assert.match(voice, /nkwasibwe_auth_token/, "Live voice must use the existing authentication token.");
   assert.match(app, /async function toggleVoiceRecording\(/, "The existing composer must own voice-note recording.");
@@ -137,8 +137,8 @@ test("attached-photo background editing calls the authenticated real image-edit 
 
   assert.ok(app.includes('"/api/media/image/edit"'));
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
-  assert.match(html, /src="app\.js\?v=2\.0\.47"/, "Deploying a new frontend version must bypass stale cached app.js.");
-  assert.match(html, /href="style\.css\?v=2\.0\.35"/, "Deploying a new frontend version must refresh the related stylesheet.");
+  assert.match(html, /src="app\.js\?v=2\.0\.48"/, "Deploying a new frontend version must bypass stale cached app.js.");
+  assert.match(html, /href="style\.css\?v=2\.0\.36"/, "Deploying a new frontend version must refresh the related stylesheet.");
   assert.ok(app.includes("async function editAttachedImage(prompt, file)"));
   assert.ok(app.includes('[IRHCF IMAGE EDIT ROUTING v2.0.5]'), "The deployed frontend must expose a routing diagnostic so stale frontend code can be distinguished from a failed image-edit API.");
   assert.ok(app.includes("pendingImageEditPrompt"), "A background-edit request made before choosing a photo must be remembered.");
@@ -220,8 +220,8 @@ test("selected image attachments show thumbnails in the composer and refresh fro
   assert.match(app, /attachment-thumbnail/);
   assert.match(app, /Photo preview: /);
   assert.match(app, /URL\.createObjectURL\(file\)/);
-  assert.match(html, /src="app\.js\?v=2\.0\.47"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.35"/);
+  assert.match(html, /src="app\.js\?v=2\.0\.48"/);
+  assert.match(html, /href="style\.css\?v=2\.0\.36"/);
 });
 
 
@@ -241,8 +241,8 @@ test("live camera capture provides preview, still photo, and bounded video recor
   assert.match(camera, /irhcf-photo-/);
   assert.match(camera, /irhcf-video-/);
   assert.match(css, /irhcf-camera-modal/);
-  assert.match(html, /src="app\.js\?v=2\.0\.47"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.35"/);
+  assert.match(html, /src="app\.js\?v=2\.0\.48"/);
+  assert.match(html, /href="style\.css\?v=2\.0\.36"/);
 });
 
 
@@ -258,6 +258,19 @@ test("task manager exposes authenticated downloads for verified task artifacts",
   assert.match(engine, /verified === true/);
 });
 
+
+test("General Chat durable handoff uses the live capability registry and preserves preflight results", () => {
+  const root = path.join(__dirname, "..", "..");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  assert.match(server, /buildRequestCapabilityPlan.*request-capability-planner/);
+  assert.match(server, /SELECT name, enabled FROM capabilities ORDER BY name ASC/);
+  assert.match(server, /requestCapabilityPlan\s*\n\s*\}\s*\n\s*\}\s*\);/,
+    "General Chat must persist the same capability plan it returns to the client.");
+  assert.match(server, /capabilityPlan: requestCapabilityPlan/,
+    "The accepted-task response must expose its actual capability preflight.");
+  assert.match(server, /taskAnalysis\?\.engine/,
+    "A failed optional task analysis must not crash a required durable file handoff.");
+});
 
 test("chat routes explicit build requests to the persistent task executor and answers local time from the device clock", () => {
   const root = path.join(__dirname, "..", "..");
@@ -277,8 +290,8 @@ test("chat routes explicit build requests to the persistent task executor and an
   assert.match(app, /API_ENDPOINTS\.tasks/);
   assert.match(app, /deliverableRequired: true/);
   assert.match(app, /Build and generate the actual requested deliverable/);
-  assert.match(html, /src="app\.js\?v=2\.0\.47"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.35"/);
+  assert.match(html, /src="app\.js\?v=2\.0\.48"/);
+  assert.match(html, /href="style\.css\?v=2\.0\.36"/);
 });
 
 
@@ -336,14 +349,14 @@ test("live voice fallback follows the selected/device language and preserves rep
   assert.match(voice, /irhcf:assistant-speech-end/, "Recognition must resume after assistant audio ends.");
   assert.match(voice, /lastProcessedResultIndex/, "Speech results must be processed as individual final segments.");
   assert.match(voice, /irhcf_reply_in_voice/, "Voice-originated requests must enable spoken replies.");
-  assert.match(html, /voice-client\.js\?v=2\.0\.28/);
+  assert.match(html, /voice-client\.js\?v=2\.0.30/);
 });
 
 test("live voice starts browser fallback when WebRTC is unavailable and can stop it", () => {
   const root = path.join(__dirname, "..", "..");
   const voice = fs.readFileSync(path.join(root, "voice-client.js"), "utf8");
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
-  assert.match(voice, /if \(live \|\| starting \|\| fallbackRecognition\)/);
+  assert.match(voice, /if \(live \|\| starting \|\| fallbackRecognition \|\| micStream \|\| networkRetryTimer\)/);
   assert.match(voice, /if \(!window\.RTCPeerConnection \|\| !navigator\.mediaDevices\?\.getUserMedia\) \{\s*startBrowserFallback\(/);
   assert.match(voice, /cleanupLive\("Live voice conversation ended\."\)/);
   assert.match(voice, /recognition\.continuous = true/, "Fallback voice must stay active for multiple utterances.");
@@ -351,7 +364,7 @@ test("live voice starts browser fallback when WebRTC is unavailable and can stop
   assert.match(voice, /irhcf:assistant-speech-end/, "Recognition must resume after assistant audio ends.");
   assert.match(voice, /lastProcessedResultIndex/, "Speech results must be processed as individual final segments.");
   assert.match(voice, /irhcf_reply_in_voice/, "Voice-originated requests must enable spoken replies.");
-  assert.match(html, /voice-client\.js\?v=2\.0\.28/);
+  assert.match(html, /voice-client\.js\?v=2\.0.30/);
 });
 
 
@@ -427,8 +440,8 @@ test("dashboard opens as a full-screen app workspace instead of a floating overl
   assert.match(css, /\.capability-dashboard\.open\s*\{\s*display:\s*flex/);
   assert.match(css, /\.capability-dashboard \.dashboard-backdrop\s*\{\s*display:\s*none !important/);
   assert.match(css, /\.capability-dashboard \.dashboard-panel\s*\{[\s\S]*?width:\s*100%/);
-  assert.ok(html.includes("style.css?v=2.0.35"));
-  assert.ok(html.includes("app.js?v=2.0.47"));
+  assert.ok(html.includes("style.css?v=2.0.36"));
+  assert.ok(html.includes("app.js?v=2.0.48"));
 });
 
 
@@ -1516,4 +1529,50 @@ test("Main Auto N Control routes explicit operations to persistent specialist-te
   assert.equal(isMainControlExecutionRequest("Yego"), false);
   assert.match(source, /category==="mainControl"&&isMainControlExecutionRequest\(message\)/);
   assert.match(source, /source:category==="mainControl"\?"irhcf_main_control_orchestration"/);
+});
+
+test("assistant speech playback always releases voice-mode microphone suspension", () => {
+  const root = path.join(__dirname, "..", "..");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const start = app.indexOf("function speakAssistantResponse(text) {");
+  const end = app.indexOf("// VOICE RECORDING", start);
+  const voice = app.slice(start, end);
+  assert.ok(start >= 0 && end > start, "Assistant speech function must exist.");
+  assert.match(voice, /utterance\.onend = finishSpokenReply/);
+  assert.match(voice, /utterance\.onerror = event => \{[\s\S]*?finishSpokenReply\(\)/,
+    "Both successful playback and playback errors must release the microphone pause.");
+  assert.match(voice, /speechSynthesis\.getVoices\?\.\(\)/,
+    "Playback should select an installed voice for the requested language when available.");
+  assert.match(voice, /utterance\.rate = 1\.04/,
+    "The default spoken response should be slightly more responsive without extreme acceleration.");
+});
+
+test("live voice retries transient network interruptions with a bounded fallback", () => {
+  const root = path.join(__dirname, "..", "..");
+  const voice = fs.readFileSync(path.join(root, "voice-client.js"), "utf8");
+  assert.match(voice, /MAX_NETWORK_RETRIES\s*=\s*3/);
+  assert.match(voice, /window\.addEventListener\("offline"/);
+  assert.match(voice, /window\.addEventListener\("online"/);
+  assert.match(voice, /scheduleRealtimeReconnect\("Network changed or voice connection was interrupted\."/);
+  assert.match(voice, /startBrowserFallback\("Realtime connection could not be restored\."/);
+  assert.match(voice, /if \(micStream && !userEndedVoice\)[\s\S]*?scheduleRealtimeReconnect\("Realtime connection could not start:/,
+    "A transient initial connection failure should receive bounded retries before browser fallback.");
+  assert.match(voice, /AbortSignal\.timeout\(30000\)/,
+    "A stalled voice-session request must time out instead of hanging forever.");
+  assert.match(voice, /live \|\| starting \|\| fallbackRecognition \|\| micStream \|\| networkRetryTimer/,
+    "The user must be able to stop a session while automatic reconnection is pending.");
+});
+
+test("live voice instructions prioritize natural Kinyarwanda and follow the user's language", () => {
+  const root = path.join(__dirname, "..", "..");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  const start = server.indexOf('"/api/voice/realtime"');
+  const end = server.indexOf("// AUTHENTICATED AUDIO TRANSCRIPTION", start);
+  const route = server.slice(start, end);
+  assert.ok(start >= 0 && end > start, "Authenticated realtime voice route must exist.");
+  assert.match(route, /Treat Kinyarwanda as a first-class language/);
+  assert.match(route, /correct noun-class agreement and verb forms/);
+  assert.match(route, /do not translate into English unless asked/);
+  assert.match(route, /follow language switches/);
+  assert.match(route, /preserve names, places, numbers and the meaning of the full request/);
 });

@@ -98,3 +98,53 @@ test("preserves leading and trailing whitespace exactly and rejects unsafe overs
   assert.throws(() => buildUserRequirementManifest("x".repeat(100001)), /100000-character storage limit/);
   assert.throws(() => buildUserRequirementManifest("safe\u0000unsafe"), /null byte/);
 });
+
+
+test("recognizes Kinyarwanda requests across core IRHCF workspaces", () => {
+  const software = classifyRequestedCapabilities("Nkorera urubuga rushya kandi urugerageze, ukosore amakosa arimo.");
+  assert.ok(software.includes("code_generation"));
+  assert.ok(software.includes("testing"));
+  assert.ok(software.includes("debugging"));
+
+  const research = classifyRequestedCapabilities("Nkore ubushakashatsi ku makuru agezweho kandi unyereke ibimenyetso.");
+  assert.ok(research.includes("web_research"));
+
+  const media = classifyRequestedCapabilities("Nkorera amashusho meza, hanyuma utunganye video n'amajwi.");
+  assert.ok(media.includes("media_generation"));
+  assert.ok(media.includes("media_processing"));
+  assert.ok(media.includes("voice_processing"));
+
+  const operations = classifyRequestedCapabilities("Kurikirana uko serivisi ihagaze kandi utegure gahunda ya buri cyumweru.");
+  assert.ok(operations.includes("monitoring"));
+  assert.ok(operations.includes("scheduling"));
+
+  const business = classifyRequestedCapabilities("Nkorera gahunda y'ubucuruzi n'isesengura ry'isoko.");
+  assert.ok(business.includes("market_analysis"));
+});
+
+
+test("recognizes Kinyarwanda requests for specialized product workspaces", () => {
+  const market = classifyRequestedCapabilities("Nubake isoko ryo kuri internet rifite uburyo bwo kwishyura kuri telefoni.");
+  assert.ok(market.includes("ecommerce_storefront"));
+  assert.ok(market.includes("payment_integration"));
+
+  const communication = classifyRequestedCapabilities("Kora urubuga rw'inshuti rufite ubutumwa bwihariye bwo kuganira.");
+  assert.ok(communication.includes("social_network"));
+  assert.ok(communication.includes("messaging_platform"));
+
+  const media = classifyRequestedCapabilities("Nkorera porogaramu yo gutunganya video n'amafoto.");
+  assert.ok(media.includes("video_editor_module"));
+
+  const learning = classifyRequestedCapabilities("Kora urubuga rwo kwigira no gusaba akazi kuri internet.");
+  assert.ok(learning.includes("learning_management"));
+  assert.ok(learning.includes("career_portal"));
+
+  const language = classifyRequestedCapabilities("Nubake umusemuzi w'indimi n'umufasha uvugana n'umuntu.");
+  assert.ok(language.includes("multilingual_translation"));
+  assert.ok(language.includes("voice_assistant"));
+});
+
+test("recognizes correct Kinyarwanda first-person build verb forms", () => {
+  assert.ok(classifyRequestedCapabilities("Ndema urubuga rushya.").includes("code_generation"));
+  assert.ok(classifyRequestedCapabilities("Ndeme porogaramu nshya.").includes("code_generation"));
+});

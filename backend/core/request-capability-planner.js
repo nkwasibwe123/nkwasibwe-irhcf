@@ -5,36 +5,36 @@ const { CAPABILITIES, normalizeCapabilityName } = require("./capability-engine")
 
 const INTENTS = Object.freeze([
   { capability: "software_architecture", patterns: [/\barchitect(?:ure)?\b/, /system design/, /technical design/] },
-  { capability: "code_generation", patterns: [/\b(build|create|make|develop|generate|implement|code|program)\b/, /website|web app|mobile app|api|backend|frontend|software|application/] },
-  { capability: "debugging", patterns: [/\b(fix|debug|repair|resolve)\b/, /error|bug|broken|not working|fails?/] },
-  { capability: "testing", patterns: [/\b(test|testing|qa|quality assurance)\b/, /regression|unit test|integration test/] },
-  { capability: "web_research", patterns: [/\b(research|investigate|compare|find sources|look up)\b/, /latest|current information|evidence/] },
-  { capability: "media_generation", patterns: [/\b(generate|create|make)\b/, /image|picture|illustration|artwork|poster|logo/] },
-  { capability: "media_processing", patterns: [/\b(edit|trim|cut|convert|compress)\b/, /video|audio|photo|image file|mp3|mp4/] },
-  { capability: "voice_processing", patterns: [/\b(transcribe|transcription|speech|voice|speak|listen)\b/, /audio to text|text to speech/] },
-  { capability: "deployment", patterns: [/\b(deploy|publish|host|release)\b/, /production|render|cloud server/] },
+  { capability: "code_generation", patterns: [/\b(build|create|make|develop|generate|implement|code|program)\b/, /website|web app|mobile app|api|backend|frontend|software|application/, /kora\s+(urubuga|application|porogaramu)|korera\s+(urubuga|application|porogaramu)|nyubaka\s+(urubuga|porogaramu)|(?:ndema|ndeme)\s+(urubuga|porogaramu)|porogaramu\s+nshya|urubuga\s+rushya/i] },
+  { capability: "debugging", patterns: [/\b(fix|debug|repair|resolve)\b/, /error|bug|broken|not working|fails?/, /kosora|ikosa|amakosa|ntibikora|ntikora|byanze|gikemure|gikemura/i] },
+  { capability: "testing", patterns: [/\b(test|testing|qa|quality assurance)\b/, /regression|unit test|integration test/, /geragez[ae]|ikizamini|ibizamini|igenzura ry\s+imikorere/i] },
+  { capability: "web_research", patterns: [/\b(research|investigate|compare|find sources|look up)\b/, /latest|current information|evidence/, /ubushakashatsi|shakisha amakuru|gereranya|amakuru agezweho|ibimenyetso/i] },
+  { capability: "media_generation", patterns: [/\b(generate|create|make)\b/, /image|picture|illustration|artwork|poster|logo/, /ishusho|amashusho|ifoto|amafoto|igishushanyo|ikirango/i] },
+  { capability: "media_processing", patterns: [/\b(edit|trim|cut|convert|compress)\b/, /video|audio|photo|image file|mp3|mp4/, /hindura video|gukata video|gutunganya video|hindura amajwi|gutunganya amafoto|gabanya ingano/i] },
+  { capability: "voice_processing", patterns: [/\b(transcribe|transcription|speech|voice|speak|listen)\b/, /audio to text|text to speech/, /ijwi|amajwi|vuga|kumva|hindura ijwi mu nyandiko|andika ibyo navuze/i] },
+  { capability: "deployment", patterns: [/\b(deploy|publish|host|release)\b/, /production|render|cloud server/, /shyira kuri internet|tangaza urubuga|ishyire kuri server/i] },
   { capability: "browser_or_web_access", patterns: [/\b(download|browse|open website|web page)\b/, /browser|internet|website url/] },
-  { capability: "scheduling", patterns: [/\b(schedule|remind|recurring|every day|weekly)\b/] },
-  { capability: "monitoring", patterns: [/\b(monitor|health check|status check|observe)\b/, /uptime|logs|metrics/] },
-  { capability: "analytics", patterns: [/\b(analy[sz]e|analytics|dashboard|report|statistics)\b/, /metrics|data analysis/] },
-  { capability: "market_analysis", patterns: [/\b(market|business plan|competitor|pricing strategy)\b/] }
+  { capability: "scheduling", patterns: [/\b(schedule|remind|recurring|every day|weekly)\b/, /ibutsa|kwibutsa|tegura igihe|gahunda ya buri munsi|buri cyumweru/i] },
+  { capability: "monitoring", patterns: [/\b(monitor|health check|status check|observe)\b/, /uptime|logs|metrics/, /kurikirana|genzura uko ikora|reba status|serivisi ihagaze/i] },
+  { capability: "analytics", patterns: [/\b(analy[sz]e|analytics|dashboard|report|statistics)\b/, /metrics|data analysis/, /sesengura|isesengura|raporo|ibarurishamibare|imibare/i] },
+  { capability: "market_analysis", patterns: [/\b(market|business plan|competitor|pricing strategy)\b/, /ubucuruzi|isoko|gahunda y\s+ubucuruzi|igiciro cy\s+ibicuruzwa|abahanganye ku isoko/i] }
 ]);
 
 
 const SPECIALIZED_FEATURES = Object.freeze([
-  { capability: "ecommerce_storefront", patterns: [/e.?commerce|online store|shopping cart|product catalog|sell products/] },
-  { capability: "messaging_platform", patterns: [/messaging app|chat app|direct messages|private messaging|group chat/] },
-  { capability: "social_network", patterns: [/social network|social media platform|friends feed|social feed/] },
-  { capability: "video_editor_module", patterns: [/video editor|video editing app|edit videos|timeline editor/] },
+  { capability: "ecommerce_storefront", patterns: [/e.?commerce|online store|shopping cart|product catalog|sell products/, /isoko ryo kuri internet|urubuga rwo kugurishirizaho|amaduka yo kuri internet|gucuruza kuri internet|gura kandi ugurishe/i] },
+  { capability: "messaging_platform", patterns: [/messaging app|chat app|direct messages|private messaging|group chat/, /ubutumwa bwihariye|kuganira n\s+inshuti|urubuga rwo kuganiriraho|kohereza ubutumwa/i] },
+  { capability: "social_network", patterns: [/social network|social media platform|friends feed|social feed/, /imbuga nkoranyambaga|urubuga rw['’]?\s*inshuti|gusangiza amakuru n\s+inshuti/i] },
+  { capability: "video_editor_module", patterns: [/video editor|video editing app|edit videos|timeline editor/, /guhindura amashusho ya video|gutunganya video|gukata amashusho ya video/i] },
   { capability: "image_generation_module", patterns: [/image generator|image generation|generate images|ai image creator/] },
   { capability: "download_manager", patterns: [/download manager|download videos|download files|offline downloader/] },
-  { capability: "multilingual_translation", patterns: [/translation app|translate languages|multilingual translator|language translator/] },
-  { capability: "document_ocr", patterns: [/ocr|scan documents|document scanner|extract text from images/] },
-  { capability: "calendar_productivity", patterns: [/calendar app|appointment booking|meeting scheduler|event planner/] },
-  { capability: "learning_management", patterns: [/learning management|online learning platform|course platform|student portal/] },
-  { capability: "career_portal", patterns: [/job portal|career platform|recruitment platform|job application tracker/] },
-  { capability: "payment_integration", patterns: [/payment gateway|mobile money integration|checkout integration|accept payments/] },
-  { capability: "voice_assistant", patterns: [/voice assistant|conversational voice app|real.?time voice assistant/] }
+  { capability: "multilingual_translation", patterns: [/translation app|translate languages|multilingual translator|language translator/, /ubusobanuro bw\s+indimi|guhindura indimi|umusemuzi w['’]?\s*indimi/i] },
+  { capability: "document_ocr", patterns: [/ocr|scan documents|document scanner|extract text from images/, /gusoma inyandiko iri ku ifoto|gukuramo amagambo ku mafoto|gusikana inyandiko/i] },
+  { capability: "calendar_productivity", patterns: [/calendar app|appointment booking|meeting scheduler|event planner/, /kalendari|gahunda y\s+inama|guteganya gahunda|gahunda y\s+ibikorwa/i] },
+  { capability: "learning_management", patterns: [/learning management|online learning platform|course platform|student portal/, /urubuga rwo kwigira|amasomo yo kuri internet|urubuga rw\s+abanyeshuri/i] },
+  { capability: "career_portal", patterns: [/job portal|career platform|recruitment platform|job application tracker/, /urubuga rw\s+akazi|gushaka akazi|gusaba akazi kuri internet/i] },
+  { capability: "payment_integration", patterns: [/payment gateway|mobile money integration|checkout integration|accept payments/, /kwishyura kuri internet|kwishyura kuri telefoni|mobile money|kwakira ubwishyu/i] },
+  { capability: "voice_assistant", patterns: [/voice assistant|conversational voice app|real.?time voice assistant/, /umufasha uvugana n['’]?\s*umuntu|ubwenge buvugana n['’]?\s*umuntu|porogaramu ivugana n['’]?\s*ijwi/i] }
 ]);
 
 const RISK_PATTERNS = Object.freeze({

@@ -895,6 +895,24 @@ body {
     rgba(0, 0, 0, 0.25);
 }
 
+.chat-mode-select {
+  flex: 0 0 auto;
+  max-width: 112px;
+  min-width: 0;
+  height: 42px;
+  padding: 0 6px;
+  border: 1px solid var(--border-light);
+  border-radius: 11px;
+  color: var(--text, #fff);
+  background: var(--panel, #11182b);
+  font: inherit;
+  font-size: 11px;
+}
+.chat-mode-select option { color: #111; background: #fff; }
+@media (max-width: 560px) {
+  .chat-mode-select { max-width: 82px; font-size: 10px; }
+}
+ 
 .input-area:focus-within {
   border-color: var(--primary);
 

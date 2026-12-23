@@ -6697,13 +6697,24 @@ function speakAssistantResponse(text) {
       window.dispatchEvent(new Event("irhcf:assistant-speech-end"));
     };
     utterance.onend = finishSpokenReply;
-    utterance.onerror = finishSpokenReply;
+    utterance.onerror = event => {
+      console.warn("[IRHCF SPEECH] Playback failed:", event?.error || "unknown");
+      finishSpokenReply();
+    };
     const preferred = String(getPreferredResponseLanguage() || "en").toLowerCase();
     utterance.lang = preferred === "rw" || preferred.startsWith("rw") ? "rw-RW"
       : preferred.startsWith("fr") ? "fr-FR"
       : preferred.startsWith("sw") ? "sw-KE"
       : preferred.length >= 2 ? preferred : "en-US";
-    utterance.onerror = event => console.warn("[IRHCF SPEECH] Playback failed:", event?.error || "unknown");
+    // Prefer an installed voice matching the requested language; do not silently
+    // switch to an unrelated language when the device has no matching voice.
+    const voices = window.speechSynthesis.getVoices?.() || [];
+    const baseLanguage = utterance.lang.split("-")[0].toLowerCase();
+    const matchingVoice = voices.find(voice => String(voice.lang || "").toLowerCase() === utterance.lang.toLowerCase())
+      || voices.find(voice => String(voice.lang || "").toLowerCase().startsWith(baseLanguage + "-"))
+      || voices.find(voice => String(voice.lang || "").toLowerCase() === baseLanguage);
+    if (matchingVoice) utterance.voice = matchingVoice;
+    utterance.rate = 1.04;
     window.speechSynthesis.speak(utterance);
     return true;
   } catch (error) {
@@ -7762,7 +7773,10 @@ async function sendMessage() {
                 "auto",
 
               languagePreference:
-                "auto"
+                "auto",
+
+              responseMode:
+                document.getElementById("generalChatMode")?.value || "auto"
             })
         }
       );
@@ -8622,7 +8636,100 @@ function initializeGeneralSettings() {
     if (settingsAiStatus) settingsAiStatus.textContent = "Settings export prepared.";
   });
 }
+
 initializeGeneralSettings();
+
+function initializePhoneWorkerControls() {
+  const registerButton = document.getElementById("registerPhoneWorkerButton");
+  const tokenInput = document.getElementById("phoneWorkerToken");
+  const copyButton = document.getElementById("copyPhoneWorkerTokenButton");
+  const status = document.getElementById("phoneWorkerStatus");
+  const enqueueForm = document.getElementById("phoneWorkerEnqueueForm");
+  const taskInput = document.getElementById("phoneWorkerTask");
+  const checkButton = document.getElementById("checkPhoneWorkerStatusButton");
+  if (!registerButton || !tokenInput || !copyButton || !status || !enqueueForm || !taskInput || !checkButton) return;
+
+  registerButton.addEventListener("click", async () => {
+    if (!authToken) { showAuthenticationDialog(); return; }
+    registerButton.disabled = true;
+    status.textContent = "Registering this Android phone securely...";
+    try {
+      const result = await apiRequest("/api/local-workers/register", {
+        method: "POST",
+        body: JSON.stringify({ label: "Nkwasibwe Android local AI" })
+      });
+      if (!result?.token || !result?.workerId) throw new Error("Server did not return a worker credential.");
+      tokenInput.value = result.token;
+      copyButton.disabled = false;
+      status.textContent = "Phone registered. Copy the token once, then paste it into the Termux worker installer. The token is not saved in browser storage.";
+    } catch (error) {
+      status.textContent = "Registration failed: " + String(error?.message || error);
+    } finally {
+      registerButton.disabled = false;
+    }
+  });
+
+  copyButton.addEventListener("click", async () => {
+    if (!tokenInput.value) return;
+    try {
+      await navigator.clipboard.writeText(tokenInput.value);
+      status.textContent = "Worker token copied. Keep it private and paste it into Termux.";
+    } catch {
+      tokenInput.type = "text";
+      tokenInput.focus();
+      tokenInput.select();
+      status.textContent = "Select and copy the token manually, then return the field to hidden if needed.";
+    }
+  });
+
+  checkButton.addEventListener("click", async () => {
+    if (!authToken) { showAuthenticationDialog(); return; }
+    checkButton.disabled = true;
+    status.textContent = "Checking the phone worker's last heartbeat...";
+    try {
+      const result = await apiRequest("/api/local-workers/status");
+      const workers = Array.isArray(result?.workers) ? result.workers : [];
+      if (!workers.length) {
+        status.textContent = "No active phone worker is registered. Register this phone first.";
+      } else {
+        const online = workers.filter(worker => worker.online).length;
+        status.textContent = online
+          ? "Phone worker is online. Recent heartbeat received. Tasks can be processed."
+          : "Phone worker is registered but currently offline. Check internet, Termux:Boot and Android battery permissions.";
+      }
+    } catch (error) {
+      status.textContent = "Could not check phone connection: " + String(error?.message || error);
+    } finally {
+      checkButton.disabled = false;
+    }
+  });
+
+  enqueueForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!authToken) { showAuthenticationDialog(); return; }
+    const task = taskInput.value.trim();
+    if (!task) return;
+    const submit = enqueueForm.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    status.textContent = "Sending task to the Android local AI queue...";
+    try {
+      const result = await apiRequest("/api/local-workers/enqueue", {
+        method: "POST",
+        body: JSON.stringify({ task })
+      });
+      const id = result?.task?.id;
+      if (!id) throw new Error("The server did not confirm a task ID.");
+      status.textContent = "Task #" + id + " is queued. The phone worker will process it when online and running.";
+      taskInput.value = "";
+    } catch (error) {
+      status.textContent = "Could not queue task: " + String(error?.message || error);
+    } finally {
+      if (submit) submit.disabled = false;
+    }
+  });
+}
+initializePhoneWorkerControls();
+
 
 function showDashboardHome() {
   activeDashboardCategory = null;

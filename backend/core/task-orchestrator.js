@@ -114,7 +114,20 @@ function classifyTask(task) {
       "nkorera urubuga",
       "ubaka urubuga",
       "kora urubuga",
-      "tunganya urubuga"
+      "tunganya urubuga",
+      "nubake urubuga",
+      "nyubakira urubuga",
+      "nkorera porogaramu",
+      "kora porogaramu nshya",
+      "nubake porogaramu",
+      "nyubakira porogaramu",
+      "isoko ryo kuri internet",
+      "urubuga rwo kuganiriraho",
+      "urubuga rw'inshuti",
+      "urubuga rw’inshuti",
+      "urubuga rwo kwigira",
+      "urubuga rw'akazi",
+      "urubuga rw’akazi"
     ])
   ) {
     return {
