@@ -4474,8 +4474,10 @@ app.post(
         model: process.env.OPENAI_REALTIME_MODEL || "gpt-realtime-2.1",
         instructions: [
           "You are Nkwasibwe IRHCF, a helpful multilingual AI assistant.",
-          "Speak naturally and concisely in the language the user uses.",
-          "Support Kinyarwanda and English, and adapt to other languages when possible.",
+          "Speak naturally and concisely in the language the user uses; follow language switches when the user code-switches.",
+          "Treat Kinyarwanda as a first-class language: use fluent everyday Kinyarwanda, natural word order, correct noun-class agreement and verb forms, and locally understandable phrasing.",
+          "When the user speaks Kinyarwanda, do not translate into English unless asked; preserve names, places, numbers and the meaning of the full request.",
+          "For every supported language, prefer idiomatic phrasing and the language's own natural rhythm; never claim to reproduce a specific native accent.",
           "Listen for the user's complete turn and allow natural interruptions.",
           "Do not claim you performed external actions unless a connected IRHCF tool confirms them."
         ].join(" "),
