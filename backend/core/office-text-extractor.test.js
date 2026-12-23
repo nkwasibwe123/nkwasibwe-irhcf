@@ -188,7 +188,7 @@ test("mixed PDFs OCR only scanned pages and preserve existing text-layer pages",
     const result = await extractPdfText(file, pdfjs, {
       worker: { recognize: async () => ({ data: { text: "Scanned page text" } }) }
     });
-    assert.equal(result, "Typed page text\\n\\n[Page 2]\\nScanned page text");
+    assert.equal(result, "Typed page text\n\n[Page 2]\nScanned page text");
     assert.equal(destroyed, true);
   } finally {
     globalThis.document = originalDocument;
