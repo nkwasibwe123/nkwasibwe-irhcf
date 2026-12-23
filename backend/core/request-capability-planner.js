@@ -24,17 +24,17 @@ const INTENTS = Object.freeze([
 const SPECIALIZED_FEATURES = Object.freeze([
   { capability: "ecommerce_storefront", patterns: [/e.?commerce|online store|shopping cart|product catalog|sell products/, /isoko ryo kuri internet|urubuga rwo kugurishirizaho|amaduka yo kuri internet|gucuruza kuri internet|gura kandi ugurishe/i] },
   { capability: "messaging_platform", patterns: [/messaging app|chat app|direct messages|private messaging|group chat/, /ubutumwa bwihariye|kuganira n\s+inshuti|urubuga rwo kuganiriraho|kohereza ubutumwa/i] },
-  { capability: "social_network", patterns: [/social network|social media platform|friends feed|social feed/, /imbuga nkoranyambaga|urubuga rw\s+inshuti|gusangiza amakuru n\s+inshuti/i] },
+  { capability: "social_network", patterns: [/social network|social media platform|friends feed|social feed/, /imbuga nkoranyambaga|urubuga rw['’]?\\s*inshuti|gusangiza amakuru n\s+inshuti/i] },
   { capability: "video_editor_module", patterns: [/video editor|video editing app|edit videos|timeline editor/, /guhindura amashusho ya video|gutunganya video|gukata amashusho ya video/i] },
   { capability: "image_generation_module", patterns: [/image generator|image generation|generate images|ai image creator/] },
   { capability: "download_manager", patterns: [/download manager|download videos|download files|offline downloader/] },
-  { capability: "multilingual_translation", patterns: [/translation app|translate languages|multilingual translator|language translator/, /ubusobanuro bw\s+indimi|guhindura indimi|umusemuzi w\s+indimi/i] },
+  { capability: "multilingual_translation", patterns: [/translation app|translate languages|multilingual translator|language translator/, /ubusobanuro bw\s+indimi|guhindura indimi|umusemuzi w['’]?\\s*indimi/i] },
   { capability: "document_ocr", patterns: [/ocr|scan documents|document scanner|extract text from images/, /gusoma inyandiko iri ku ifoto|gukuramo amagambo ku mafoto|gusikana inyandiko/i] },
   { capability: "calendar_productivity", patterns: [/calendar app|appointment booking|meeting scheduler|event planner/, /kalendari|gahunda y\s+inama|guteganya gahunda|gahunda y\s+ibikorwa/i] },
   { capability: "learning_management", patterns: [/learning management|online learning platform|course platform|student portal/, /urubuga rwo kwigira|amasomo yo kuri internet|urubuga rw\s+abanyeshuri/i] },
   { capability: "career_portal", patterns: [/job portal|career platform|recruitment platform|job application tracker/, /urubuga rw\s+akazi|gushaka akazi|gusaba akazi kuri internet/i] },
   { capability: "payment_integration", patterns: [/payment gateway|mobile money integration|checkout integration|accept payments/, /kwishyura kuri internet|kwishyura kuri telefoni|mobile money|kwakira ubwishyu/i] },
-  { capability: "voice_assistant", patterns: [/voice assistant|conversational voice app|real.?time voice assistant/, /umufasha uvugana n\s+umuntu|ubwenge buvugana n\s+umuntu|porogaramu ivugana n\s+ijwi/i] }
+  { capability: "voice_assistant", patterns: [/voice assistant|conversational voice app|real.?time voice assistant/, /umufasha uvugana n['’]?\\s*umuntu|ubwenge buvugana n['’]?\\s*umuntu|porogaramu ivugana n['’]?\\s*ijwi/i] }
 ]);
 
 const RISK_PATTERNS = Object.freeze({
