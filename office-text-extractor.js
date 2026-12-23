@@ -116,19 +116,19 @@
   async function extractPdfOcr(file, pdfjs, options = {}) {
     const worker = await getOcrWorker(options.language || "eng");
     const bytes = new Uint8Array(await file.arrayBuffer());
-    let document;
+    let pdfDocument;
     try {
-      document = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, useWorkerFetch: false }).promise;
-      if (!document.numPages || document.numPages > 20) throw fail("Scanned PDF OCR is limited to 20 pages per file.", "OCR_PDF_PAGE_LIMIT");
+      pdfDocument = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, useWorkerFetch: false }).promise;
+      if (!pdfDocument.numPages || pdfDocument.numPages > 20) throw fail("Scanned PDF OCR is limited to 20 pages per file.", "OCR_PDF_PAGE_LIMIT");
       const sections = [];
       let total = 0;
-      for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
-        const page = await document.getPage(pageNumber);
+      for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber++) {
+        const page = await pdfDocument.getPage(pageNumber);
         const viewport = page.getViewport({ scale: 1.5 });
         if (viewport.width > 5000 || viewport.height > 5000 || viewport.width * viewport.height > 16000000) {
           throw fail("PDF page dimensions exceed the safe OCR limit.", "OCR_PDF_DIMENSIONS_LIMIT");
         }
-        const canvas = document.createElement("canvas");
+        const canvas = globalThis.document.createElement("canvas");
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
         const context = canvas.getContext("2d", { willReadFrequently: false });
@@ -146,7 +146,7 @@
       if (!output) throw fail("Nta nyandiko isomeka yabonetse muri scanned PDF.", "OCR_TEXT_MISSING");
       return output;
     } finally {
-      try { await document?.destroy?.(); } catch (_) {}
+      try { await pdfDocument?.destroy?.(); } catch (_) {}
     }
   }
 
