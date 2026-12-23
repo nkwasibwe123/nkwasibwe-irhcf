@@ -1918,11 +1918,18 @@ async function apiRequest(
   // DEBUG SERVER RESPONSE
   // ----------------------------------------------------------
 
-  console.log(
+  // Log response metadata only. API bodies can contain private chat,
+  // account, or generated content and must never be copied into browser logs.
+  console.info(
     "API RESPONSE:",
-    endpoint,
-    response.status,
-    data
+    {
+      endpoint,
+      status: response.status,
+      contentType: contentType.split(";")[0].slice(0, 80),
+      hasData: data !== null,
+      success: typeof data?.success === "boolean" ? data.success : null,
+      errorCode: typeof data?.code === "string" ? data.code.slice(0, 80) : null
+    }
   );
 
 
