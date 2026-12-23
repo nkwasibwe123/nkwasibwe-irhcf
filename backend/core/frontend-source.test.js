@@ -1542,7 +1542,7 @@ test("live voice retries transient network interruptions with a bounded fallback
   assert.match(voice, /window\.addEventListener\("online"/);
   assert.match(voice, /scheduleRealtimeReconnect\("Network changed or voice connection was interrupted\."/);
   assert.match(voice, /startBrowserFallback\("Realtime connection could not be restored\."/);
-  assert.match(voice, /AbortSignal\.timeout\(30000\)/,
+  assert.match(voice, /if \(micStream && !userEndedVoice\)[\s\S]*?scheduleRealtimeReconnect\("Realtime connection could not start:/,\n    "A transient initial connection failure should receive bounded retries before browser fallback.");\n  assert.match(voice, /AbortSignal\.timeout\(30000\)/,
     "A stalled voice-session request must time out instead of hanging forever.");
   assert.match(voice, /live \|\| starting \|\| fallbackRecognition \|\| micStream \|\| networkRetryTimer/,
     "The user must be able to stop a session while automatic reconnection is pending.");
