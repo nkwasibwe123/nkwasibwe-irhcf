@@ -126,6 +126,17 @@ function buildResponseQualityInstruction(language = "en", task = "") {
     "- Do not refuse harmless everyday requests, including relationship advice, writing, learning, or ordinary coding, without a concrete safety reason.",
     "- Treat bracketed response-language metadata as a language instruction, not as part of the substantive question.",
     `- Respond in ${requestedLanguage}, unless the user explicitly requests another language.`,
+    ...(language === "rw" ? [
+      "KINYARWANDA NATURALNESS STANDARD",
+      "- Write idiomatic, fluent standard Kinyarwanda as a native, educated speaker would naturally explain the subject.",
+      "- Prefer natural Kinyarwanda sentence order and everyday vocabulary; do not translate English word-for-word or imitate English grammar.",
+      "- Use correct Kinyarwanda spelling, accents where required, noun-class agreement, verb conjugation, and punctuation.",
+      "- Keep technical terms in their established form when translating them would reduce clarity; explain them briefly in Kinyarwanda on first use.",
+      "- Match the user's register: warm and respectful, direct, and not needlessly formal or repetitive.",
+      "- When the user mixes Kinyarwanda with English technical words, understand the intended meaning and answer naturally in Kinyarwanda while retaining useful technical names.",
+      "- If a Kinyarwanda phrase is genuinely ambiguous, ask a short clarification instead of silently changing its meaning.",
+      "- Do not claim native-level perfection; prioritize clarity and correct meaning over decorative wording."
+    ] : []),
     "- Do not claim to have browsed, tested, deployed, uploaded, sent, or changed anything unless that action actually occurred.",
     "- Do not invent facts, sources, tool results, or capabilities. State uncertainty and limitations clearly.",
     "- For current or externally changing facts, rely only on research evidence actually supplied to this run. If evidence is unavailable, say so rather than guessing. A source URL is provenance, not proof that every claim is true. Never invent citations.",
