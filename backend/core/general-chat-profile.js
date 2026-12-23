@@ -17,12 +17,18 @@ const GENERAL_CHAT_MODES = Object.freeze({
   coding: Object.freeze({ label: "Coding", taskType: "software", capabilities: ["reasoning", "task_execution"], maxResponseTokens: 2400 }),
   creative: Object.freeze({ label: "Creative", taskType: "general", capabilities: ["creative_generation"], maxResponseTokens: 1800 }),
   analysis: Object.freeze({ label: "Analysis", taskType: "reasoning", capabilities: ["reasoning", "structured_output"], maxResponseTokens: 1800 }),
-  compare: Object.freeze({ label: "Compare", taskType: "reasoning", capabilities: ["reasoning", "source_evaluation"], maxResponseTokens: 1800 })
+  compare: Object.freeze({ label: "Compare", taskType: "reasoning", capabilities: ["reasoning", "source_evaluation"], maxResponseTokens: 1800 }),
+  image: Object.freeze({ label: "Image", taskType: "image", capabilities: ["media_generation", "image_generation"], maxResponseTokens: 900 }),
+  audio: Object.freeze({ label: "Audio", taskType: "audio", capabilities: ["media_generation", "audio_generation", "music_generation"], maxResponseTokens: 900 }),
+  video: Object.freeze({ label: "Video", taskType: "video", capabilities: ["media_generation", "video_generation"], maxResponseTokens: 1200 }),
+  files: Object.freeze({ label: "Files", taskType: "file_operations", capabilities: ["file_operations", "document_analysis", "document_generation"], maxResponseTokens: 1800 }),
+  automation: Object.freeze({ label: "Automation", taskType: "long_running", capabilities: ["scheduling", "monitoring", "task_execution"], maxResponseTokens: 1800 }),
+  agent: Object.freeze({ label: "Agent", taskType: "long_running", capabilities: ["project_autopilot", "task_decomposition", "verification", "task_execution"], maxResponseTokens: 2400 })
 });
 
 const ALLOWED_TASK_TYPES = new Set([
   "general", "reasoning", "research", "software", "multimodal",
-  "image", "audio", "video", "media", "long_running"
+  "image", "audio", "video", "media", "file_operations", "long_running"
 ]);
 
 function normalize(value) {
@@ -78,6 +84,15 @@ function resolveGeneralChatProfile({
     maxResponseTokens: Math.min(2400, Math.max(500, Number(definition.maxResponseTokens) || 1500)),
     mediaType: normalizedMedia || null,
     responseLanguage: normalize(responseLanguage) || "auto",
+    executionIntent: ({
+      image: "media_image",
+      audio: "media_audio",
+      video: "media_video",
+      files: "file_operations",
+      automation: "automation",
+      agent: "project_autopilot"
+    })[selectedMode] || (selectedMode === "research" ? "grounded_research" : selectedMode === "coding" ? "software_engineering" : "text_generation"),
+    requiresLongRunning: ["automation", "agent"].includes(selectedMode),
     requiresLiveResearch: selectedMode === "research" || combinedCapabilities.includes("web_research"),
     requiresVerification: true,
     budgetPolicy: "enforce_existing_provider_budget",
