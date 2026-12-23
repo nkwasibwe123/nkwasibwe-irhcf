@@ -68,3 +68,14 @@ test("Kinyarwanda website creation requests route to the software build team", (
 test("a general question about a website remains normal conversation", () => {
   assert.equal(classifyTask("What is a website?").type, "general");
 });
+
+test("Kinyarwanda marketplace, social, learning and career platform builds route to persistent software projects", () => {
+  for (const request of [
+    "Nubake isoko ryo kuri internet rifite uburyo bwo kwishyura kuri telefoni.",
+    "Nkorera urubuga rw'inshuti rufite ubutumwa bwihariye.",
+    "Nubake urubuga rwo kwigira.",
+    "Nyubakira urubuga rw'akazi."
+  ]) {
+    assert.equal(classifyTask(request).type, "software_build", request);
+  }
+});
