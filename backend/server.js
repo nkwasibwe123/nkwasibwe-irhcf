@@ -14890,7 +14890,7 @@ app.post(
           userId:
             req.user?.id || null,
           sessionId,
-          task
+          taskLength: task.length
         }
       );
 
