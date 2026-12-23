@@ -21,5 +21,5 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 if [ -f "$CONFIG/worker-api-base-url" ] && [ -s "$CONFIG/phone-worker.token" ]; then
-  nohup node "$HOME/nkwasibwe-irhcf/backend/scripts/android-local-worker.mjs" >>"$LOG/phone-worker.log" 2>&1 </dev/null &
+  nohup node "$CONFIG/android-local-worker.mjs" >>"$LOG/phone-worker.log" 2>&1 </dev/null &
 fi
