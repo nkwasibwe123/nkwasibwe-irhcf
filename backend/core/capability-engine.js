@@ -50,6 +50,69 @@ const CAPABILITIES = Object.freeze({
     agent: "core"
   },
 
+  structured_output: {
+    name: "structured_output",
+    category: "core",
+    status: STATUS.AVAILABLE,
+    agent: "core"
+  },
+
+  creative_generation: {
+    name: "creative_generation",
+    category: "writing",
+    status: STATUS.AVAILABLE,
+    agent: "writing"
+  },
+
+  image_generation: {
+    name: "image_generation",
+    category: "media",
+    status: STATUS.DISCOVERY_REQUIRED,
+    agent: "image"
+  },
+
+  audio_generation: {
+    name: "audio_generation",
+    category: "media",
+    status: STATUS.DISCOVERY_REQUIRED,
+    agent: "audio"
+  },
+
+  music_generation: {
+    name: "music_generation",
+    category: "media",
+    status: STATUS.DISCOVERY_REQUIRED,
+    agent: "audio"
+  },
+
+  video_generation: {
+    name: "video_generation",
+    category: "media",
+    status: STATUS.DISCOVERY_REQUIRED,
+    agent: "video"
+  },
+
+  document_analysis: {
+    name: "document_analysis",
+    category: "data",
+    status: STATUS.DISCOVERY_REQUIRED,
+    agent: "files"
+  },
+
+  document_generation: {
+    name: "document_generation",
+    category: "data",
+    status: STATUS.DISCOVERY_REQUIRED,
+    agent: "files"
+  },
+
+  project_autopilot: {
+    name: "project_autopilot",
+    category: "orchestration",
+    status: STATUS.DISCOVERY_REQUIRED,
+    agent: "planner"
+  },
+
   response_generation: {
     name: "response_generation",
     category: "core",
