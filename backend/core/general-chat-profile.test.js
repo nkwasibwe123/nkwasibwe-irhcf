@@ -1,0 +1,66 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  resolveGeneralChatProfile,
+  listGeneralChatModes
+} = require("./general-chat-profile");
+
+test("General Chat exposes the planned unified modes without claiming provider availability", () => {
+  const modes = listGeneralChatModes();
+  assert.deepEqual(modes.map(mode => mode.id), [
+    "auto", "instant", "deep_think", "research", "study",
+    "coding", "creative", "analysis", "compare"
+  ]);
+});
+
+test("research mode requires live research and source evaluation", () => {
+  const profile = resolveGeneralChatProfile({ mode: "research" });
+  assert.equal(profile.taskType, "research");
+  assert.equal(profile.requiresLiveResearch, true);
+  assert.ok(profile.capabilities.includes("web_research"));
+  assert.ok(profile.capabilities.includes("source_evaluation"));
+});
+
+test("coding mode requests task execution but preserves the execution budget gate", () => {
+  const profile = resolveGeneralChatProfile({ mode: "coding" });
+  assert.equal(profile.taskType, "software");
+  assert.ok(profile.capabilities.includes("task_execution"));
+  assert.equal(profile.budgetPolicy, "enforce_existing_provider_budget");
+  assert.equal(profile.fallbackPolicy, "configured_eligible_adapters_only");
+});
+
+test("explicit task type and media requirements are merged safely", () => {
+  const profile = resolveGeneralChatProfile({
+    mode: "study",
+    taskType: "video",
+    mediaType: "video",
+    capabilities: ["source_evaluation", "source_evaluation"]
+  });
+  assert.equal(profile.taskType, "video");
+  assert.equal(profile.mediaType, "video");
+  assert.deepEqual(profile.capabilities, [
+    "reasoning", "structured_output", "source_evaluation", "video_understanding"
+  ]);
+});
+
+test("unknown mode and task values fall back to safe Auto defaults", () => {
+  const profile = resolveGeneralChatProfile({
+    mode: "untrusted-mode",
+    taskType: "run-shell",
+    responseLanguage: ""
+  });
+  assert.equal(profile.mode, "auto");
+  assert.equal(profile.taskType, "general");
+  assert.equal(profile.responseLanguage, "auto");
+  assert.equal(profile.requiresVerification, true);
+});
+
+test("multimodal hints map to understanding requirements, not unsupported generation claims", () => {
+  const image = resolveGeneralChatProfile({ mediaType: "image" });
+  const audio = resolveGeneralChatProfile({ mediaType: "audio" });
+  assert.ok(image.capabilities.includes("image_understanding"));
+  assert.ok(audio.capabilities.includes("audio_understanding"));
+  assert.ok(!image.capabilities.includes("image_generation"));
+});
