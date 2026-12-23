@@ -17,6 +17,7 @@ function createLocalWorkerRouter({pool,authenticateToken}){
    if(!Number.isSafeInteger(userId)||userId<=0)return res.status(401).json({error:"Authentication required."});
    const credential=createPhoneWorkerCredential(),workerId=crypto.randomUUID();
    const label=typeof req.body?.label==="string"?req.body.label.trim().slice(0,80):"Android local AI";
+   await pool.query("UPDATE local_ai_workers SET revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND revoked_at IS NULL",[userId]);
    await pool.query("INSERT INTO local_ai_workers(id,user_id,token_hash,label) VALUES($1,$2,$3,$4)",[workerId,userId,credential.tokenHash,label||"Android local AI"]);
    return res.status(201).json({workerId,token:credential.token,pollIntervalMs:10000,leaseSeconds:LEASE_SECONDS,warning:"Save this token securely; it is shown only once."});
   }catch{return res.status(500).json({error:"Could not register local worker."});}
