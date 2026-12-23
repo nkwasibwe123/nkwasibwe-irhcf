@@ -162,6 +162,39 @@ test("scanned PDF OCR reuses the parsed document and returns page-labelled text"
   }
 });
 
+test("mixed PDFs OCR only scanned pages and preserve existing text-layer pages", async () => {
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      width: 0, height: 0,
+      getContext: () => ({})
+    })
+  };
+  let destroyed = false;
+  const pdfjs = { getDocument: () => ({ promise: Promise.resolve({
+    numPages: 2,
+    getPage: async pageNumber => ({
+      getTextContent: async () => ({
+        items: pageNumber === 1 ? [{ str: "Typed page text" }] : []
+      }),
+      getViewport: () => ({ width: 120, height: 160 }),
+      render: () => ({ promise: Promise.resolve() }),
+      cleanup() {}
+    }),
+    destroy: async () => { destroyed = true; }
+  }) }) };
+  const file = { name: "mixed.pdf", size: 4, arrayBuffer: async () => new ArrayBuffer(4) };
+  try {
+    const result = await extractPdfText(file, pdfjs, {
+      worker: { recognize: async () => ({ data: { text: "Scanned page text" } }) }
+    });
+    assert.equal(result, "Typed page text\\n\\n[Page 2]\\nScanned page text");
+    assert.equal(destroyed, true);
+  } finally {
+    globalThis.document = originalDocument;
+  }
+});
+
 test("image OCR extracts text with a supplied worker and closes the bitmap", async () => {
   const originalDocument = globalThis.document;
   const originalBitmap = globalThis.createImageBitmap;
