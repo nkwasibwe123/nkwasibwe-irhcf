@@ -95,3 +95,17 @@ test("explicit task classification is not overridden by a weaker selected mode",
   });
   assert.equal(result.classification.type, "software_build");
 });
+
+test("automation and agent modes request the durable specialist workflow", () => {
+  const { analyzeTask } = require("./task-orchestrator");
+  const automation = analyzeTask("Do this task", {
+    chatProfile: { mode: "automation", capabilities: ["scheduling", "monitoring", "task_execution"] }
+  });
+  const agent = analyzeTask("Do this project", {
+    chatProfile: { mode: "agent", capabilities: ["project_autopilot", "task_decomposition", "verification", "task_execution"] }
+  });
+  assert.equal(automation.classification.type, "automation");
+  assert.ok(automation.routing.agents.some(item => item.role === "automation"));
+  assert.equal(agent.classification.type, "project_autopilot");
+  assert.ok(agent.routing.agents.some(item => item.role === "planner"));
+});
