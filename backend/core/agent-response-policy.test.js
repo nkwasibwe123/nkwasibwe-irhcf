@@ -93,7 +93,7 @@ test("Kinyarwanda response policy enforces natural native-style phrasing", () =>
   assert.match(instruction, /do not translate English word-for-word/i);
   assert.match(instruction, /noun-class agreement/i);
   assert.match(instruction, /Match the user's register/i);
-  assert.match(buildResponseQualityInstruction("en", "Help me"), /KINYARWANDA NATURALNESS STANDARD/, "the language policy should remain available as a named standard only for Kinyarwanda");
+  assert.doesNotMatch(buildResponseQualityInstruction("en", "Help me"), /KINYARWANDA NATURALNESS STANDARD/, "Kinyarwanda-specific rules must not override other response languages");
 });
 
 test("helpers safely handle empty or non-string inputs", () => {
