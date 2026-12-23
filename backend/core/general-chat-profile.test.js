@@ -201,6 +201,23 @@ test("General Chat supports bounded DOCX, PPTX, XLSX and PDF extraction", () => 
   
 });
 
+test("agent memory writes require explicit user consent", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(__dirname, "..", "..");
+  const server = fs.readFileSync(path.join(root, "server.js"), "utf8");
+  const userMemoryStart = server.indexOf('"memory.create"');
+  const longMemoryStart = server.indexOf('"memory.create_long_term"');
+  const userMemoryEnd = server.indexOf('// LONG-TERM MEMORY CREATE ACTION', userMemoryStart);
+  const longMemoryEnd = server.indexOf('// GET USER MEMORY ACTION', longMemoryStart);
+  const userMemoryAction = server.slice(userMemoryStart, userMemoryEnd);
+  const longMemoryAction = server.slice(longMemoryStart, longMemoryEnd);
+  assert.match(userMemoryAction, /context\.input\?\.consent !== true/);
+  assert.match(longMemoryAction, /context\.input\?\.consent !== true/);
+  assert.match(userMemoryAction, /MEMORY_CONSENT_REQUIRED/);
+  assert.match(longMemoryAction, /MEMORY_CONSENT_REQUIRED/);
+});
+
 test("audio mode recognizes music requests with real word boundaries", () => {
   const fs = require("node:fs");
   const path = require("node:path");
