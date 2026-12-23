@@ -1517,3 +1517,19 @@ test("Main Auto N Control routes explicit operations to persistent specialist-te
   assert.match(source, /category==="mainControl"&&isMainControlExecutionRequest\(message\)/);
   assert.match(source, /source:category==="mainControl"\?"irhcf_main_control_orchestration"/);
 });
+
+test("assistant speech playback always releases voice-mode microphone suspension", () => {
+  const root = path.join(__dirname, "..", "..");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const start = app.indexOf("function speakAssistantResponse(text) {");
+  const end = app.indexOf("// VOICE RECORDING", start);
+  const voice = app.slice(start, end);
+  assert.ok(start >= 0 && end > start, "Assistant speech function must exist.");
+  assert.match(voice, /utterance\.onend = finishSpokenReply/);
+  assert.match(voice, /utterance\.onerror = event => \{[\s\S]*?finishSpokenReply\(\)/,
+    "Both successful playback and playback errors must release the microphone pause.");
+  assert.match(voice, /speechSynthesis\.getVoices\?\.\(\)/,
+    "Playback should select an installed voice for the requested language when available.");
+  assert.match(voice, /utterance\.rate = 1\.04/,
+    "The default spoken response should be slightly more responsive without extreme acceleration.");
+});
