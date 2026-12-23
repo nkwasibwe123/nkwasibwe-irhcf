@@ -13428,21 +13428,60 @@ async function executeAIProvider(
     gemini: Boolean(GEMINI_API_KEY),
     groq: Boolean(GROQ_API_KEY)
   };
+  const hasCloudProvider = Object.values(configured).some(Boolean);
+  const normalizedMessages = Array.isArray(messages) ? messages : [];
 
-  if (!Object.values(configured).some(Boolean)) {
-    const error = new Error("No AI provider is configured");
-    error.code = "AI_PROVIDER_NOT_CONFIGURED";
+  // Basic greetings and thanks should work even when no model is reachable.
+  const offlineSmallTalk = buildOfflineSmallTalkResponse(normalizedMessages);
+  if (offlineSmallTalk) return offlineSmallTalk;
+
+  // The account-owned Android worker is a real local model provider. It must
+  // be reachable through the authenticated user's queue; never expose the
+  // phone's localhost endpoint to the public server.
+  if (!hasCloudProvider && phoneWorkerTextGenerator && options.ownerUserId) {
+    const phoneResponse = await phoneWorkerTextGenerator(normalizedMessages, {
+      ...options,
+      ownerUserId: options.ownerUserId
+    });
+    Object.defineProperty(phoneResponse, "__agentProvider", {
+      value: "android-phone-local",
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(phoneResponse, "__agentModel", {
+      value: "nkwasibwe-local",
+      enumerable: false,
+      configurable: true
+    });
+    return phoneResponse;
+  }
+
+  // A configured local server is also valid without cloud API credentials.
+  if (!hasCloudProvider && localModelGenerator?.configured === true) {
+    const localResponse = await localModelGenerator.generateText(normalizedMessages, options);
+    Object.defineProperty(localResponse, "__agentProvider", {
+      value: "local",
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(localResponse, "__agentModel", {
+      value: localModelGenerator.model || "configured-local-model",
+      enumerable: false,
+      configurable: true
+    });
+    return localResponse;
+  }
+
+  if (!hasCloudProvider) {
+    const error = new Error(
+      phoneWorkerEnabled
+        ? "No reachable AI model is configured. Confirm the Android worker is registered, online, and enabled."
+        : "No AI provider is configured. Connect the Android local worker or configure an AI provider."
+    );
+    error.code = phoneWorkerEnabled ? "PHONE_WORKER_UNAVAILABLE" : "AI_PROVIDER_NOT_CONFIGURED";
     error.status = 503;
     throw error;
   }
-
-  const normalizedMessages = Array.isArray(messages) ? messages : [];
-
-  // Keep basic social conversation available even during provider outages.
-  // Substantive questions still require a real model and are never answered
-  // with fabricated offline content.
-  const offlineSmallTalk = buildOfflineSmallTalkResponse(normalizedMessages);
-  if (offlineSmallTalk) return offlineSmallTalk;
 
   let result;
   try {
@@ -13479,13 +13518,25 @@ async function executeAIProvider(
         });
         return localResponse;
       } catch (localError) {
-        const unavailable = createProviderUnavailableError(providerError);
-        unavailable.providerFailures.push({
-          provider: "local",
-          code: String(localError?.code || "LOCAL_MODEL_FAILED").slice(0, 80),
-          status: Number.isFinite(Number(localError?.status)) ? Number(localError.status) : null
+        providerError.localFailure = String(localError?.code || "LOCAL_MODEL_FAILED");
+      }
+    }
+    if (phoneWorkerTextGenerator && options.ownerUserId) {
+      try {
+        const phoneResponse = await phoneWorkerTextGenerator(normalizedMessages, options);
+        Object.defineProperty(phoneResponse, "__agentProvider", {
+          value: "android-phone-local",
+          enumerable: false,
+          configurable: true
         });
-        throw unavailable;
+        Object.defineProperty(phoneResponse, "__agentModel", {
+          value: "nkwasibwe-local",
+          enumerable: false,
+          configurable: true
+        });
+        return phoneResponse;
+      } catch (phoneError) {
+        providerError.phoneWorkerFailure = String(phoneError?.code || "PHONE_WORKER_FAILED");
       }
     }
     throw createProviderUnavailableError(providerError);
@@ -13979,6 +14030,8 @@ if (
 
           temperature,
 
+          ownerUserId: userId,
+
           // Keep provider requests small enough
           // for free/on-demand provider limits.
           maxTokens:
@@ -14094,7 +14147,7 @@ if (researchRequired) {
             })
           }
         ],
-        { model, temperature: 0, maxTokens: 1200, openaiMaxTokens: 1200, geminiMaxTokens: 1200, groqMaxTokens: 1200 }
+        { model, temperature: 0, maxTokens: 1200, openaiMaxTokens: 1200, geminiMaxTokens: 1200, groqMaxTokens: 1200, ownerUserId: userId }
       );
       const verificationText = extractAIResponse(verificationResponse);
       const jsonText = String(verificationText || "").trim()
@@ -14133,7 +14186,7 @@ if (researchRequired) {
                 ].join("\n")
               }
             ],
-            { model, temperature: 0.1, maxTokens: 1500, openaiMaxTokens: 1500, geminiMaxTokens: 1500, groqMaxTokens: 1500 }
+            { model, temperature: 0.1, maxTokens: 1500, openaiMaxTokens: 1500, geminiMaxTokens: 1500, groqMaxTokens: 1500, ownerUserId: userId }
           );
           const corrected = extractAIResponse(correctionResponse);
           if (typeof corrected === "string" && corrected.trim()) {
