@@ -822,7 +822,7 @@ function analyzeTask(task, context = {}) {
     automation: "automation",
     agent: "project_autopilot"
   }[String(chatProfile?.mode || "").toLowerCase()];
-  if (modeType && (classification.type === "general" || classification.confidence < 0.8)) {
+  if (modeType && (classification.type === "general" || classification.confidence < 0.9)) {
     classification = {
       type: modeType,
       confidence: 0.85,
