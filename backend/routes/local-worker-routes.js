@@ -21,6 +21,16 @@ function createLocalWorkerRouter({pool,authenticateToken}){
    return res.status(201).json({workerId,token:credential.token,pollIntervalMs:10000,leaseSeconds:LEASE_SECONDS,warning:"Save this token securely; it is shown only once."});
   }catch{return res.status(500).json({error:"Could not register local worker."});}
  });
+ router.post("/enqueue",authenticateToken,async(req,res)=>{
+  const userId=Number(req.user?.id??req.user?.userId);
+  const task=typeof req.body?.task==="string"?req.body.task.trim():"";
+  if(!Number.isSafeInteger(userId)||userId<=0)return res.status(401).json({error:"Authentication required."});
+  if(!task||Buffer.byteLength(task,"utf8")>12000)return res.status(400).json({error:"Task must contain 1 to 12000 UTF-8 bytes."});
+  try{
+   const q=await pool.query("INSERT INTO tasks(user_id,task,status,priority,max_attempts,metadata,progress_message) VALUES($1,$2,'WAITING_FOR_TOOL',1,3,$3::jsonb,'Queued for Android local AI worker.') RETURNING id,status,created_at",[userId,task,JSON.stringify({executionTarget:"android-local-worker",provider:"nkwasibwe-local"})]);
+   return res.status(201).json({task:q.rows[0]});
+  }catch{return res.status(503).json({error:"Could not enqueue local AI task."});}
+ });
  async function authenticateWorker(req,res,next){
   try{
    const token=readBearerCredential(req.headers.authorization);
@@ -39,8 +49,8 @@ function createLocalWorkerRouter({pool,authenticateToken}){
   const client=await pool.connect();
   try{
    await client.query("BEGIN");
-   await client.query(`UPDATE tasks SET status='PLANNED',worker_id=NULL,locked_at=NULL,progress_message='Phone worker lease expired; returned to queue.',updated_at=CURRENT_TIMESTAMP WHERE status='RUNNING' AND worker_id LIKE 'phone:%' AND locked_at<CURRENT_TIMESTAMP-($1::int*INTERVAL '1 second')`,[LEASE_SECONDS]);
-   const selected=await client.query(`SELECT id,user_id,task,priority,attempts,max_attempts,metadata FROM tasks WHERE user_id=$1 AND status='PLANNED' AND attempts<max_attempts AND (next_run_at IS NULL OR next_run_at<=CURRENT_TIMESTAMP) AND metadata->>'executionTarget'='android-local-worker' ORDER BY priority DESC,created_at ASC FOR UPDATE SKIP LOCKED LIMIT 1`,[req.localWorker.user_id]);
+   await client.query(`UPDATE tasks SET status='WAITING_FOR_TOOL',worker_id=NULL,locked_at=NULL,progress_message='Phone worker lease expired; returned to queue.',updated_at=CURRENT_TIMESTAMP WHERE status='RUNNING' AND worker_id LIKE 'phone:%' AND locked_at<CURRENT_TIMESTAMP-($1::int*INTERVAL '1 second')`,[LEASE_SECONDS]);
+   const selected=await client.query(`SELECT id,user_id,task,priority,attempts,max_attempts,metadata FROM tasks WHERE user_id=$1 AND status='WAITING_FOR_TOOL' AND attempts<max_attempts AND (next_run_at IS NULL OR next_run_at<=CURRENT_TIMESTAMP) AND metadata->>'executionTarget'='android-local-worker' ORDER BY priority DESC,created_at ASC FOR UPDATE SKIP LOCKED LIMIT 1`,[req.localWorker.user_id]);
    if(!selected.rows.length){await client.query("COMMIT");return res.json({task:null,retryAfterMs:10000});}
    const task=selected.rows[0],owner="phone:"+req.localWorker.id;
    const updated=await client.query(`UPDATE tasks SET status='RUNNING',worker_id=$2,locked_at=CURRENT_TIMESTAMP,started_at=COALESCE(started_at,CURRENT_TIMESTAMP),attempts=attempts+1,progress=0,progress_message='Claimed by Android local AI worker.',updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id,task,metadata,attempts`,[task.id,owner]);
@@ -60,7 +70,7 @@ function createLocalWorkerRouter({pool,authenticateToken}){
  router.post("/:taskId/fail",authenticateWorker,async(req,res)=>{
   const id=Number(req.params.taskId),reason=typeof req.body?.error==="string"?req.body.error.slice(0,1000):"Local worker failed.";
   if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({error:"Invalid task ID."});
-  try{const q=await pool.query(`UPDATE tasks SET status=CASE WHEN attempts<max_attempts THEN 'PLANNED' ELSE 'FAILED' END,error=$1,progress_message='Android local worker reported a failure.',worker_id=NULL,locked_at=NULL,completed_at=CASE WHEN attempts<max_attempts THEN NULL ELSE CURRENT_TIMESTAMP END,next_run_at=CURRENT_TIMESTAMP+INTERVAL '15 seconds',updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND user_id=$3 AND worker_id=$4 AND status='RUNNING' RETURNING id,status`,[reason,id,req.localWorker.user_id,"phone:"+req.localWorker.id]);if(!q.rowCount)return res.status(409).json({error:"Task lease is no longer owned by this worker."});return res.json({ok:true,task:q.rows[0]});}catch{return res.status(503).json({error:"Could not record task failure."});}
+  try{const q=await pool.query(`UPDATE tasks SET status=CASE WHEN attempts<max_attempts THEN 'WAITING_FOR_TOOL' ELSE 'FAILED' END,error=$1,progress_message='Android local worker reported a failure.',worker_id=NULL,locked_at=NULL,completed_at=CASE WHEN attempts<max_attempts THEN NULL ELSE CURRENT_TIMESTAMP END,next_run_at=CURRENT_TIMESTAMP+INTERVAL '15 seconds',updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND user_id=$3 AND worker_id=$4 AND status='RUNNING' RETURNING id,status`,[reason,id,req.localWorker.user_id,"phone:"+req.localWorker.id]);if(!q.rowCount)return res.status(409).json({error:"Task lease is no longer owned by this worker."});return res.json({ok:true,task:q.rows[0]});}catch{return res.status(503).json({error:"Could not record task failure."});}
  });
  router.post("/revoke",authenticateWorker,async(req,res)=>{
   try{await pool.query("UPDATE local_ai_workers SET revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=$1",[req.localWorker.id]);return res.json({ok:true,revoked:true});}catch{return res.status(503).json({error:"Could not revoke worker credential."});}
