@@ -343,7 +343,7 @@ test("live voice starts browser fallback when WebRTC is unavailable and can stop
   const root = path.join(__dirname, "..", "..");
   const voice = fs.readFileSync(path.join(root, "voice-client.js"), "utf8");
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
-  assert.match(voice, /if \(live \|\| starting \|\| fallbackRecognition\)/);
+  assert.match(voice, /if \(live \|\| starting \|\| fallbackRecognition \|\| micStream \|\| networkRetryTimer\)/);
   assert.match(voice, /if \(!window\.RTCPeerConnection \|\| !navigator\.mediaDevices\?\.getUserMedia\) \{\s*startBrowserFallback\(/);
   assert.match(voice, /cleanupLive\("Live voice conversation ended\."\)/);
   assert.match(voice, /recognition\.continuous = true/, "Fallback voice must stay active for multiple utterances.");
