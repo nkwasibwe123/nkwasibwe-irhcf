@@ -77,6 +77,7 @@ const { AdapterRegistry } = require("./core/adapter-registry");
 const { ExecutionEngine } = require("./core/execution-engine");
 const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = require("./core/chat-provider-fallback");
 const { registerTextProviders } = require("./core/provider-adapters");
+const { readOpenAIAsyncIterable, readOpenAICompatibleSSE, readGeminiSSE } = require("./core/provider-streaming");
 const adapterRegistry = new AdapterRegistry();
 
 const executionEngine = new ExecutionEngine({
@@ -12064,16 +12065,21 @@ async function callOpenAIWithTimeout(
 
   try {
 
+    const shouldStream =
+      typeof options.onToken === "function" &&
+      !(Array.isArray(options.tools) && options.tools.length > 0);
     const response =
       await openai.chat.completions.create(
-        request,
+        shouldStream ? { ...request, stream: true } : request,
         {
           signal:
             controller.signal
         }
       );
 
-    return response;
+    return shouldStream
+      ? await readOpenAIAsyncIterable(response, options.onToken)
+      : response;
 
   } catch (error) {
 
@@ -12466,11 +12472,14 @@ async function callGeminiWithTimeout(
     // REQUEST
     // --------------------------------------------------------
 
+    const shouldStream =
+      typeof options.onToken === "function" &&
+      geminiTools.length === 0;
     const response =
       await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
           model
-        )}:generateContent?key=${encodeURIComponent(
+        )}:${shouldStream ? "streamGenerateContent?alt=sse" : "generateContent"}?key=${encodeURIComponent(
           GEMINI_API_KEY
         )}`,
         {
@@ -12493,7 +12502,9 @@ async function callGeminiWithTimeout(
       );
 
     const data =
-      await response.json();
+      shouldStream && response.ok
+        ? await readGeminiSSE(response, options.onToken)
+        : await response.json();
 
     if (!response.ok) {
 
@@ -12732,7 +12743,9 @@ async function callGroqWithTimeout(
                 )
               : 3000,
 
-      stream: false,
+      stream:
+        typeof options.onToken === "function" &&
+        !(Array.isArray(options.tools) && options.tools.length > 0),
 
       reasoning_effort:
         options.reasoningEffort ||
@@ -12793,7 +12806,9 @@ async function callGroqWithTimeout(
       );
 
     const data =
-      await response.json();
+      requestBody.stream && response.ok
+        ? await readOpenAICompatibleSSE(response, options.onToken)
+        : await response.json();
 
     // Provider payloads can contain private user prompts and generated content.
     // Log only bounded operational metadata; never dump the raw response body.
