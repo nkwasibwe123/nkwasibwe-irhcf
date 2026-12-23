@@ -18186,16 +18186,15 @@ registerAgentAction(
       context
     ) {
 
-      const validation =
-        validateMemoryContent(      if (context.input?.consent !== true) {
+      if (context.input?.consent !== true) {
         throw createAgentActionError(
           "Explicit user consent is required before saving memory.",
           "MEMORY_CONSENT_REQUIRED"
         );
       }
 
-
-
+      const validation =
+        validateMemoryContent(
           context.input?.memory,
 
           false
@@ -18266,16 +18265,15 @@ registerAgentAction(
       context
     ) {
 
-      const validation =
-        validateMemoryContent(      if (context.input?.consent !== true) {
+      if (context.input?.consent !== true) {
         throw createAgentActionError(
           "Explicit user consent is required before saving memory.",
           "MEMORY_CONSENT_REQUIRED"
         );
       }
 
-
-
+      const validation =
+        validateMemoryContent(
           context.input?.memory,
 
           true
