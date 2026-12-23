@@ -83,7 +83,7 @@
     if (!file || typeof file.arrayBuffer !== "function") throw fail("Image file is unavailable.", "OCR_FILE_INVALID");
     const mime = String(file.type || "").toLowerCase();
     const name = String(file.name || "").toLowerCase();
-    if (!mime.startsWith("image/") && !/\.(png|jpe?g|webp|bmp|tiff?)$/.test(name)) {
+    if (!new Set(["image/png", "image/jpeg", "image/webp", "image/bmp", "image/tiff"]).has(mime) && !/\.(png|jpe?g|webp|bmp|tiff?)$/.test(name)) {
       throw fail("Only image files can be processed by OCR.", "OCR_TYPE_UNSUPPORTED");
     }
     if (!Number.isFinite(Number(file.size)) || Number(file.size) <= 0 || Number(file.size) > MAX_FILE_BYTES) {
@@ -146,7 +146,7 @@
       if (!output) throw fail("Nta nyandiko isomeka yabonetse muri scanned PDF.", "OCR_TEXT_MISSING");
       return output;
     } finally {
-      try { await pdfDocument?.destroy?.(); } catch (_) {}
+      if (ownsDocument) { try { await pdfDocument?.destroy?.(); } catch (_) {} }
     }
   }
 
@@ -181,7 +181,7 @@
         page.cleanup?.();
       }
       const output = pages.join("\n\n").trim();
-      if (!output) {\n        if (options.ocr === false) throw fail("Iyi PDF nta nyandiko isomeka irimo; scanned PDF OCR was disabled.", "PDF_TEXT_MISSING");\n        return await extractPdfOcr(file, pdfjs, options);\n      }
+      if (!output) {\n        if (options.ocr === false) throw fail("Iyi PDF nta nyandiko isomeka irimo; scanned PDF OCR was disabled.", "PDF_TEXT_MISSING");\n        return await extractPdfOcr(file, pdfjs, options, document);\n      }
       return output;
     } catch (error) {
       if (error && error.code) throw error;
