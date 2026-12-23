@@ -36,6 +36,32 @@
   let starting = false;
   let fallbackRecognition = null;
   let assistantSpeaking = false;
+  let networkRetryTimer = null;
+  let networkRetryCount = 0;
+  let userEndedVoice = false;
+  const MAX_NETWORK_RETRIES = 3;
+
+  const clearNetworkRetry = () => {
+    if (networkRetryTimer) clearTimeout(networkRetryTimer);
+    networkRetryTimer = null;
+  };
+
+  const scheduleRealtimeReconnect = (reason) => {
+    if (userEndedVoice || !micStream || networkRetryTimer || networkRetryCount >= MAX_NETWORK_RETRIES) return;
+    const delay = Math.min(1000 * (2 ** networkRetryCount), 8000);
+    networkRetryCount += 1;
+    setStatus(reason + " Reconnecting automatically (" + networkRetryCount + "/" + MAX_NETWORK_RETRIES + ")…");
+    networkRetryTimer = setTimeout(async () => {
+      networkRetryTimer = null;
+      if (userEndedVoice || !micStream) return;
+      try {
+        await establishRealtimeConnection();
+        networkRetryCount = 0;
+      } catch (error) {
+        scheduleRealtimeReconnect("Voice connection interrupted.");
+      }
+    }, delay);
+  };
 
   // Never let browser speech recognition transcribe IRHCF's own spoken reply.
   // Abort the active recognition segment during playback, then resume listening.
@@ -57,6 +83,8 @@
   });
 
   const cleanupLive = (message = "Live voice conversation ended.") => {
+    userEndedVoice = true;
+    clearNetworkRetry();
     live = false;
     starting = false;
     if (fallbackRecognition) { try { fallbackRecognition.stop(); } catch (_) {} fallbackRecognition = null; }
@@ -148,6 +176,75 @@
     }
   }
 
+  async function establishRealtimeConnection() {
+    if (userEndedVoice || !micStream) throw new Error("Voice session was stopped.");
+    if (peer) peer.close();
+    if (dataChannel && dataChannel.readyState !== "closed") dataChannel.close();
+    peer = new RTCPeerConnection();
+    const currentPeer = peer;
+    currentPeer.ontrack = event => {
+      if (!remoteAudio) return;
+      remoteAudio.srcObject = event.streams[0];
+      remoteAudio.play().catch(() => setStatus("Tap the page once to allow voice playback."));
+    };
+    currentPeer.addEventListener("connectionstatechange", () => {
+      if (peer !== currentPeer || userEndedVoice) return;
+      if (currentPeer.connectionState === "connected") {
+        networkRetryCount = 0;
+        clearNetworkRetry();
+        setStatus("Live voice is ready. Speak naturally; tap ⏹ to end.");
+      } else if (currentPeer.connectionState === "disconnected") {
+        live = false;
+        scheduleRealtimeReconnect("Network changed or voice connection was interrupted.");
+      } else if (currentPeer.connectionState === "failed") {
+        live = false;
+        scheduleRealtimeReconnect("Voice network connection failed.");
+      }
+    });
+
+    dataChannel = currentPeer.createDataChannel("oai-events");
+    const currentChannel = dataChannel;
+    currentChannel.addEventListener("open", () => {
+      if (peer !== currentPeer || userEndedVoice) return;
+      live = true;
+      starting = false;
+      networkRetryCount = 0;
+      clearNetworkRetry();
+      setStatus("Live voice is ready. Speak naturally; tap ⏹ to end.");
+    });
+    currentChannel.addEventListener("message", event => {
+      if (peer !== currentPeer) return;
+      try {
+        const item = JSON.parse(event.data);
+        if (item.type === "error") {
+          setStatus(item.error?.message || "Live voice returned an error.");
+        } else if (item.type === "response.output_audio_transcript.done") {
+          setStatus("IRHCF: " + String(item.transcript || "").slice(0, 180));
+        } else if (item.type === "input_audio_buffer.speech_started") {
+          setStatus("Listening…");
+        }
+      } catch (_) {}
+    });
+
+    micStream.getTracks().forEach(track => currentPeer.addTrack(track, micStream));
+    const offer = await currentPeer.createOffer();
+    await currentPeer.setLocalDescription(offer);
+    await waitForIceGathering(currentPeer);
+    const localSdp = String(currentPeer.localDescription?.sdp || offer.sdp || "").trim();
+    if (!localSdp.startsWith("v=0")) throw new Error("The browser did not create a valid WebRTC offer.");
+    const response = await fetch(API_BASE + "/api/voice/realtime", {
+      method: "POST",
+      headers: { "Content-Type": "application/sdp", ...authHeaders() },
+      body: localSdp,
+      signal: AbortSignal.timeout(30000)
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || "Could not create live voice session.");
+    }
+    await currentPeer.setRemoteDescription({ type: "answer", sdp: await response.text() });
+  }
+
   function waitForIceGathering(connection, timeoutMs = 4000) {
     if (!connection || connection.iceGatheringState === "complete") return Promise.resolve();
     return new Promise(resolve => {
@@ -191,7 +288,6 @@
     setBusy(true);
     setStatus("Connecting live voice…");
     try {
-      peer = new RTCPeerConnection();
       remoteAudio = document.createElement("audio");
       remoteAudio.autoplay = true;
       remoteAudio.playsInline = true;
@@ -199,62 +295,25 @@
       remoteAudio.style.display = "none";
       document.body.appendChild(remoteAudio);
 
-      peer.ontrack = event => {
-        remoteAudio.srcObject = event.streams[0];
-        remoteAudio.play().catch(() => setStatus("Tap the page once to allow voice playback."));
-      };
-      peer.addEventListener("connectionstatechange", () => {
-        if (peer && ["failed", "disconnected", "closed"].includes(peer.connectionState)) {
-          cleanupLive("Live voice connection ended. Tap 🔊 to reconnect.");
-        }
-      });
-
-      dataChannel = peer.createDataChannel("oai-events");
-      dataChannel.addEventListener("open", () => {
-        live = true;
-        starting = false;
-        setStatus("Live voice is ready. Speak naturally; tap ⏹ to end.");
-      });
-      dataChannel.addEventListener("message", event => {
-        try {
-          const item = JSON.parse(event.data);
-          if (item.type === "error") {
-            setStatus(item.error?.message || "Live voice returned an error.");
-          } else if (item.type === "response.output_audio_transcript.done") {
-            setStatus("IRHCF: " + String(item.transcript || "").slice(0, 180));
-          } else if (item.type === "input_audio_buffer.speech_started") {
-            setStatus("Listening…");
-          }
-        } catch (_) {}
-      });
-
       micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      micStream.getTracks().forEach(track => peer.addTrack(track, micStream));
-      const offer = await peer.createOffer();
-      await peer.setLocalDescription(offer);
-      // Send the final local description after ICE gathering, not the stale
-      // pre-gathering offer. This avoids empty/truncated SDP offers rejected
-      // by the Realtime Calls API with invalid_offer / SDP EOF.
-      await waitForIceGathering(peer);
-      const localSdp = String(peer.localDescription?.sdp || offer.sdp || "").trim();
-      if (!localSdp.startsWith("v=0")) throw new Error("The browser did not create a valid WebRTC offer.");
-      const response = await fetch(API_BASE + "/api/voice/realtime", {
-        method: "POST",
-        headers: { "Content-Type": "application/sdp", ...authHeaders() },
-        body: localSdp
-      });
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        throw new Error(error.error || "Could not create live voice session. Check provider access and billing.");
-      }
-      await peer.setRemoteDescription({ type: "answer", sdp: await response.text() });
+      await establishRealtimeConnection();
     } catch (error) {
       const reason = error.message || "Live voice could not start.";
       cleanupLive(reason);
-      // Provider 4xx errors (including billing/model access) do not throw at fetch level;
-      // this catch handles the explicit !response.ok branch too and starts the no-Realtime fallback.
+      userEndedVoice = false;
+      // A failed initial connection gets one browser fallback; active sessions
+      // retry transient network failures automatically before falling back.
       startBrowserFallback("Realtime unavailable: " + reason);
     }
+  });
+
+  window.addEventListener("offline", () => {
+    if (live || starting || micStream) setStatus("Internet connection lost. Keeping voice session ready and waiting to reconnect…");
+  });
+  window.addEventListener("online", () => {
+    if (userEndedVoice || !micStream || live || starting) return;
+    clearNetworkRetry();
+    scheduleRealtimeReconnect("Internet connection restored.");
   });
 
   window.addEventListener("beforeunload", () => {
