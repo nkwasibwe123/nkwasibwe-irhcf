@@ -22,3 +22,13 @@ test("a configured local model remains eligible when cloud providers are disable
   );
   assert.match(server, /localModelGenerator\.generateText\(normalizedMessages, options\)/);
 });
+
+test("agent execution logs prompt length instead of the user's raw prompt", () => {
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const start = server.indexOf('"[AGENT] Starting execution:"');
+  assert.ok(start >= 0, "agent execution log must exist");
+  const end = server.indexOf(");", start);
+  const logBlock = server.slice(start, end);
+  assert.match(logBlock, /taskLength:\s*task\.length/);
+  assert.doesNotMatch(logBlock, /\n\s*task\s*\n/);
+});
