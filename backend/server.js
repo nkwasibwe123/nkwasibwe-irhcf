@@ -14667,6 +14667,13 @@ app.post(
       req.requestId ||
       crypto.randomUUID();
 
+    const wantsStream = req.body?.stream === true;
+    let streamStarted = false;
+    const writeStreamEvent = payload => {
+      if (!streamStarted || res.writableEnded || res.destroyed) return;
+      res.write("data: " + JSON.stringify(payload) + "\n\n");
+    };
+
     try {
 
       // --------------------------------------------------------
@@ -14897,13 +14904,6 @@ app.post(
           taskLength: task.length
         }
       );
-
-      const wantsStream = req.body?.stream === true;
-      let streamStarted = false;
-      const writeStreamEvent = payload => {
-        if (!streamStarted || res.writableEnded || res.destroyed) return;
-        res.write("data: " + JSON.stringify(payload) + "\n\n");
-      };
 
       if (wantsStream) {
         res.status(200);
