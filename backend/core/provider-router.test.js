@@ -49,3 +49,28 @@ test("provider matrix exposes cost class and budget decision", () => {
 test("zero-cost routing can only be disabled explicitly", () => {
   assert.equal(isProviderAllowedByBudget({ name: "openai" }, { IRHCF_ZERO_COST_MODE: "false" }), true);
 });
+test("live research is routed only to a provider that returns grounded search evidence", () => {
+  const providers = [
+    { name: "openai", configured: true, available: true, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true, priority: 1 },
+    { name: "groq", configured: true, available: true, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true, priority: 2 },
+    { name: "gemini", configured: true, available: true, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true, priority: 3 },
+    { name: "local", configured: true, available: true, priority: 4 }
+  ];
+  const result = selectProviders({ providers, taskType: "research" });
+  assert.equal(result.canExecute, true);
+  assert.equal(result.selected.provider, "gemini");
+  assert.deepEqual(result.candidates.map(item => item.provider), ["gemini"]);
+});
+
+test("research fails closed when the grounded research provider is unavailable", () => {
+  const result = selectProviders({
+    providers: [
+      { name: "openai", configured: true, available: true, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true },
+      { name: "groq", configured: true, available: true, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true },
+      { name: "local", configured: true, available: true }
+    ],
+    taskType: "research"
+  });
+  assert.equal(result.canExecute, false);
+  assert.equal(result.selected, null);
+});
