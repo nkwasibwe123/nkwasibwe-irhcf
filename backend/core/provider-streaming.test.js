@@ -45,13 +45,13 @@ test("OpenAI-compatible cloud stream emits tokens and returns normalized respons
 
 test("OpenAI-compatible stream reconstructs fragmented tool calls", async () => {
   const chunks = [
-    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"mem","arguments":"{\"a\":"}}]}}]}\n\n',
-    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"ory.save","arguments":"1}"}}]}}]}\n\n',
+    "data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "mem", arguments: '{"a":' } }] } }] }) + "\n\n",
+    "data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: "ory.save", arguments: "1}" } }] } }] }) + "\n\n",
     "data: [DONE]\n\n"
   ];
   const result = await readOpenAICompatibleSSE(responseFromChunks(chunks));
   assert.equal(result.choices[0].message.tool_calls[0].function.name, "memory.save");
-  assert.equal(result.choices[0].message.tool_calls[0].function.arguments, "{\"a\":1}");
+  assert.equal(result.choices[0].message.tool_calls[0].function.arguments, '{"a":1}');
 });
 
 test("Gemini stream preserves text and grounding metadata", async () => {
