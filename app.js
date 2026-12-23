@@ -7758,6 +7758,9 @@ async function sendMessage() {
               session_id:
                 activeSessionId,
 
+              mode:
+                document.getElementById("generalChatMode")?.value || "auto",
+
               responseLanguage:
                 "auto",
 
