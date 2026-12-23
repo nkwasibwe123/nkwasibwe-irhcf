@@ -7498,6 +7498,21 @@ async function sendMessage() {
 
   const selectedAttachments =
     [...composerState.attachments];
+  const selectedChatMode = String(document.getElementById("generalChatMode")?.value || "auto").toLowerCase();
+
+  // In Audio mode, an attached audio file is transcribed instead of being
+  // rejected as an unsupported binary chat attachment.
+  if (selectedChatMode === "audio" && selectedAttachments.length === 1) {
+    const audioFile = selectedAttachments[0];
+    const extension = String(audioFile.name || "").split(".").pop().toLowerCase();
+    if (String(audioFile.type || "").startsWith("audio/") ||
+        ["mp3", "wav", "m4a", "ogg", "flac", "webm", "mp4", "mpeg", "mpga"].includes(extension)) {
+      composerState.attachments = [];
+      renderAttachmentPreview();
+      void transcribeAudioFile(audioFile);
+      return;
+    }
+  }
 
   if (!text && selectedAttachments.length === 0) {
     userInput.focus();
@@ -7696,8 +7711,6 @@ async function sendMessage() {
   const typingIndicator =
     addTypingIndicator();
   setAgentTypingState(typingIndicator, "thinking", "Iri gusobanukirwa ibyo usabye no gutegura igisubizo…");
-
-  const selectedChatMode = String(document.getElementById("generalChatMode")?.value || "auto").toLowerCase();
 
   try {
 
