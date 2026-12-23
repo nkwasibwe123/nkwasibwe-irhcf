@@ -9,15 +9,15 @@
  */
 
 const GENERAL_CHAT_MODES = Object.freeze({
-  auto: Object.freeze({ label: "Auto", taskType: "general", capabilities: [] }),
-  instant: Object.freeze({ label: "Instant", taskType: "general", capabilities: [] }),
-  deep_think: Object.freeze({ label: "Deep Think", taskType: "reasoning", capabilities: ["reasoning"] }),
-  research: Object.freeze({ label: "Research", taskType: "research", capabilities: ["web_research", "source_evaluation"] }),
-  study: Object.freeze({ label: "Study", taskType: "reasoning", capabilities: ["reasoning", "structured_output"] }),
-  coding: Object.freeze({ label: "Coding", taskType: "software", capabilities: ["reasoning", "task_execution"] }),
-  creative: Object.freeze({ label: "Creative", taskType: "general", capabilities: ["creative_generation"] }),
-  analysis: Object.freeze({ label: "Analysis", taskType: "reasoning", capabilities: ["reasoning", "structured_output"] }),
-  compare: Object.freeze({ label: "Compare", taskType: "reasoning", capabilities: ["reasoning", "source_evaluation"] })
+  auto: Object.freeze({ label: "Auto", taskType: "general", capabilities: [], maxResponseTokens: 1500 }),
+  instant: Object.freeze({ label: "Instant", taskType: "general", capabilities: [], maxResponseTokens: 700 }),
+  deep_think: Object.freeze({ label: "Deep Think", taskType: "reasoning", capabilities: ["reasoning"], maxResponseTokens: 2400 }),
+  research: Object.freeze({ label: "Research", taskType: "research", capabilities: ["web_research", "source_evaluation"], maxResponseTokens: 2000 }),
+  study: Object.freeze({ label: "Study", taskType: "reasoning", capabilities: ["reasoning", "structured_output"], maxResponseTokens: 1800 }),
+  coding: Object.freeze({ label: "Coding", taskType: "software", capabilities: ["reasoning", "task_execution"], maxResponseTokens: 2400 }),
+  creative: Object.freeze({ label: "Creative", taskType: "general", capabilities: ["creative_generation"], maxResponseTokens: 1800 }),
+  analysis: Object.freeze({ label: "Analysis", taskType: "reasoning", capabilities: ["reasoning", "structured_output"], maxResponseTokens: 1800 }),
+  compare: Object.freeze({ label: "Compare", taskType: "reasoning", capabilities: ["reasoning", "source_evaluation"], maxResponseTokens: 1800 })
 });
 
 const ALLOWED_TASK_TYPES = new Set([
@@ -75,6 +75,7 @@ function resolveGeneralChatProfile({
     label: definition.label,
     taskType: resolvedTaskType,
     capabilities: Object.freeze(combinedCapabilities),
+    maxResponseTokens: Math.min(2400, Math.max(500, Number(definition.maxResponseTokens) || 1500)),
     mediaType: normalizedMedia || null,
     responseLanguage: normalize(responseLanguage) || "auto",
     requiresLiveResearch: selectedMode === "research" || combinedCapabilities.includes("web_research"),
