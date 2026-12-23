@@ -30,7 +30,127 @@
     return pdfJsPromise;
   }
 
-  async function extractPdfText(file, suppliedPdfjs) {
+  const OCR_LANGUAGES = new Set(["eng", "fra", "swa"]);
+  let tesseractPromise = null;
+  let ocrWorkerPromise = null;
+
+  async function loadTesseract() {
+    if (!tesseractPromise) {
+      tesseractPromise = import("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/+esm")
+        .then(module => {
+          const api = module.default || module;
+          if (typeof api.createWorker !== "function") throw fail("OCR engine is unavailable.", "OCR_ENGINE_UNAVAILABLE");
+          return api;
+        })
+        .catch(() => {
+          tesseractPromise = null;
+          throw fail("OCR ntiyafungutse. Reba internet cyangwa CSP ya browser wongere ugerageze.", "OCR_ENGINE_UNAVAILABLE");
+        });
+    }
+    return tesseractPromise;
+  }
+
+  async function getOcrWorker(language = "eng") {
+    const languages = String(language || "eng").split("+").map(item => item.trim().toLowerCase()).filter(Boolean);
+    if (!languages.length || languages.some(item => !OCR_LANGUAGES.has(item))) {
+      throw fail("OCR languages supported here: English, French and Swahili. Kinyarwanda OCR needs a separately installed trained model.", "OCR_LANGUAGE_UNAVAILABLE");
+    }
+    const key = [...languages].sort().join("+");
+    if (!ocrWorkerPromise || ocrWorkerPromise.key !== key) {
+      const promise = loadTesseract().then(api => api.createWorker(key, 1, {
+        workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",
+        corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1",
+        langPath: "https://tessdata.projectnaptha.com/4.0.0",
+        gzip: true
+      }));
+      promise.key = key;
+      ocrWorkerPromise = promise;
+      promise.catch(() => { if (ocrWorkerPromise === promise) ocrWorkerPromise = null; });
+    }
+    return ocrWorkerPromise;
+  }
+
+  async function recognizeImageSource(source, worker) {
+    try {
+      const result = await worker.recognize(source);
+      return String(result?.data?.text || "").replace(/[\\t ]+\\n/g, "\\n").trim();
+    } catch {
+      throw fail("OCR ntiyashoboye gusoma iyi shusho. Gerageza indi shusho isobanutse.", "OCR_RECOGNITION_FAILED");
+    }
+  }
+
+  async function extractImageText(file, options = {}) {
+    if (!file || typeof file.arrayBuffer !== "function") throw fail("Image file is unavailable.", "OCR_FILE_INVALID");
+    const mime = String(file.type || "").toLowerCase();
+    const name = String(file.name || "").toLowerCase();
+    if (!mime.startsWith("image/") && !/\\.(png|jpe?g|webp|bmp|tiff?)$/.test(name)) {
+      throw fail("Only image files can be processed by OCR.", "OCR_TYPE_UNSUPPORTED");
+    }
+    if (!Number.isFinite(Number(file.size)) || Number(file.size) <= 0 || Number(file.size) > MAX_FILE_BYTES) {
+      throw fail("Ishusho igomba kuba itarengeje 10 MB.", "OCR_FILE_TOO_LARGE");
+    }
+    if (typeof createImageBitmap !== "function") throw fail("Browser image decoding is unavailable.", "OCR_IMAGE_DECODER_UNAVAILABLE");
+    const bitmap = await createImageBitmap(file);
+    try {
+      if (bitmap.width > 12000 || bitmap.height > 12000 || bitmap.width * bitmap.height > 40000000) {
+        throw fail("Ishusho irenze ingano yemewe ya OCR.", "OCR_IMAGE_DIMENSIONS_LIMIT");
+      }
+      const worker = await getOcrWorker(options.language || "eng");
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const context = canvas.getContext("2d", { willReadFrequently: false });
+      if (!context) throw fail("Canvas is unavailable for OCR.", "OCR_CANVAS_UNAVAILABLE");
+      context.drawImage(bitmap, 0, 0);
+      const text = await recognizeImageSource(canvas, worker);
+      if (!text) throw fail("Nta nyandiko isomeka yabonetse muri iyi foto.", "OCR_TEXT_MISSING");
+      if (text.length > MAX_OUTPUT_CHARACTERS) throw fail("OCR text exceeds 80,000 characters.", "OCR_TEXT_TOO_LARGE");
+      canvas.width = 0;
+      canvas.height = 0;
+      return text;
+    } finally {
+      bitmap.close?.();
+    }
+  }
+
+  async function extractPdfOcr(file, pdfjs, options = {}) {
+    const worker = await getOcrWorker(options.language || "eng");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let document;
+    try {
+      document = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, useWorkerFetch: false }).promise;
+      if (!document.numPages || document.numPages > 20) throw fail("Scanned PDF OCR is limited to 20 pages per file.", "OCR_PDF_PAGE_LIMIT");
+      const sections = [];
+      let total = 0;
+      for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
+        const page = await document.getPage(pageNumber);
+        const viewport = page.getViewport({ scale: 1.5 });
+        if (viewport.width > 5000 || viewport.height > 5000 || viewport.width * viewport.height > 16000000) {
+          throw fail("PDF page dimensions exceed the safe OCR limit.", "OCR_PDF_DIMENSIONS_LIMIT");
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const context = canvas.getContext("2d", { willReadFrequently: false });
+        if (!context) throw fail("Canvas is unavailable for PDF OCR.", "OCR_CANVAS_UNAVAILABLE");
+        await page.render({ canvasContext: context, viewport }).promise;
+        const text = await recognizeImageSource(canvas, worker);
+        if (text) sections.push("[Page " + pageNumber + "]\\n" + text);
+        total += text.length;
+        if (total > MAX_OUTPUT_CHARACTERS) throw fail("OCR text exceeds 80,000 characters.", "OCR_TEXT_TOO_LARGE");
+        canvas.width = 0;
+        canvas.height = 0;
+        page.cleanup?.();
+      }
+      const output = sections.join("\\n\\n").trim();
+      if (!output) throw fail("Nta nyandiko isomeka yabonetse muri scanned PDF.", "OCR_TEXT_MISSING");
+      return output;
+    } finally {
+      try { await document?.destroy?.(); } catch (_) {}
+    }
+  }
+
+  async function extractPdfText(file, suppliedPdfjs, options = {}) {
     if (!file || typeof file.arrayBuffer !== "function" || !String(file.name || "").toLowerCase().endsWith(".pdf")) {
       throw fail("PDF file is invalid.", "PDF_FILE_INVALID");
     }
@@ -61,7 +181,7 @@
         page.cleanup?.();
       }
       const output = pages.join("\n\n").trim();
-      if (!output) throw fail("Iyi PDF nta nyandiko isomeka irimo. Ishobora kuba ari scan; OCR ntirashyigikirwa.", "PDF_TEXT_MISSING");
+      if (!output) {\n        if (options.ocr === false) throw fail("Iyi PDF nta nyandiko isomeka irimo; scanned PDF OCR was disabled.", "PDF_TEXT_MISSING");\n        return await extractPdfOcr(file, pdfjs, options);\n      }
       return output;
     } catch (error) {
       if (error && error.code) throw error;
@@ -279,5 +399,5 @@
     return result;
   }
 
-  return { MAX_FILE_BYTES, MAX_OUTPUT_CHARACTERS, parseZipEntries, decodeXmlText, extractXmlParagraphText, extractSpreadsheetText, extractOfficeText, extractPdfText, loadPdfJs };
+  return { MAX_FILE_BYTES, MAX_OUTPUT_CHARACTERS, OCR_LANGUAGES: [...OCR_LANGUAGES], parseZipEntries, decodeXmlText, extractXmlParagraphText, extractSpreadsheetText, extractOfficeText, extractPdfText, extractImageText, extractPdfOcr, loadPdfJs };
 });
