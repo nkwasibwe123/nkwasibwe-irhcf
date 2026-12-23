@@ -32,3 +32,14 @@ Existing Marketplace checkout handles one-time orders; it is not a recurring sub
 
 ## Tests
 Run: `node --test backend/core/revenue-pricing.test.js`
+
+## Wallet and usage metering foundation
+
+The `backend/routes/usage-billing.js` module introduces a PostgreSQL wallet, append-only idempotent ledger, usage events, authenticated wallet read endpoint, and internal usage charge function.
+
+- `GET /api/billing/wallet?currency=RWF` reads only the authenticated user's wallet and recent history.
+- `chargeUsage()` is an internal server-side function. It applies the configured ×5 pricing policy and atomically records usage, debits the wallet and appends a ledger row.
+- Repeated `(user_id, request_id)` events cannot debit twice; insufficient balance rolls back the usage and ledger transaction.
+- `creditWalletFromVerifiedPayment()` requires a verified-provider result and deduplicates provider references. It must only be called from a verified payment webhook.
+
+Critical integration rule: AI/media/task handlers must compute internal costs from trusted provider metering and call `chargeUsage()` server-side. Never accept cost or charged amount from a browser. This module does not yet expose a public top-up route and does not claim Flutterwave webhook integration is complete.
