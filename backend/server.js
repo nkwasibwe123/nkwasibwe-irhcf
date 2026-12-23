@@ -80,6 +80,7 @@ const { createCapabilityDiscoveryRepository } = require("./core/capability-disco
 const { AdapterRegistry } = require("./core/adapter-registry");
 const { ExecutionEngine } = require("./core/execution-engine");
 const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = require("./core/chat-provider-fallback");
+const { getGeneralChatModeInstruction } = require("./core/general-chat-profile");
 const { registerTextProviders } = require("./core/provider-adapters");
 const adapterRegistry = new AdapterRegistry();
 
@@ -11745,7 +11746,8 @@ function collapseRepeatedText(
 function buildAgentMessages(
   task,
   conversationMessages,
-  memoryContext
+  memoryContext,
+  options = {}
 ) {
 
   const messages = [];
@@ -11781,7 +11783,9 @@ function buildAgentMessages(
       "- Do not copy previous assistant answers unless necessary.\n" +
       "- If the user asks in Kinyarwanda, answer in Kinyarwanda.\n" +
       "- If the user asks for practical instructions, give practical instructions.\n" +
-      "- Never invent that an action was performed when it was not performed."
+      "- Never invent that an action was performed when it was not performed.\n" +
+      "GENERAL CHAT MODE: " + getGeneralChatModeInstruction(options.responseMode).mode + "\n" +
+      getGeneralChatModeInstruction(options.responseMode).instruction
   });
 
   // ----------------------------------------------------------
@@ -13670,7 +13674,9 @@ async function executeNkwasibweAgent(
 
       conversationMessages,
 
-      memoryContext
+      memoryContext,
+
+      { responseMode: options.responseMode }
 
     );
 
@@ -14866,7 +14872,8 @@ app.post(
         result = await executeNkwasibweAgent({
           userId: req.user.id,
           task,
-          sessionId
+          sessionId,
+          responseMode: req.body?.responseMode
         });
       } catch (agentError) {
         // A saved browser session can outlive its database conversation
@@ -14886,7 +14893,8 @@ app.post(
           result = await executeNkwasibweAgent({
             userId: req.user.id,
             task,
-            sessionId: null
+            sessionId: null,
+            responseMode: req.body?.responseMode
           });
         } else {
           throw agentError;
