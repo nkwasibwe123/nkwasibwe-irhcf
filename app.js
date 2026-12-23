@@ -7697,8 +7697,38 @@ async function sendMessage() {
     addTypingIndicator();
   setAgentTypingState(typingIndicator, "thinking", "Iri gusobanukirwa ibyo usabye no gutegura igisubizo…");
 
+  const selectedChatMode = String(document.getElementById("generalChatMode")?.value || "auto").toLowerCase();
 
   try {
+
+    // --------------------------------------------------------
+    // ROUTE MEDIA MODES TO THEIR REAL GENERATION SERVICES
+    // --------------------------------------------------------
+    // These paths return actual media only after the provider returns
+    // a usable file/image. Video and music retain their own credit and
+    // provider confirmation gates.
+    if (["image", "audio", "video"].includes(selectedChatMode)) {
+      await workflowPromise;
+      removeTypingIndicator(typingIndicator);
+
+      if (selectedChatMode === "image") {
+        const approved = window.confirm("Gukora ishusho bishobora gukoresha quota ya serivisi. Urashaka gukomeza?");
+        if (approved) await generateImageFromPrompt(taskText);
+      } else if (selectedChatMode === "audio") {
+        const musicIntent = /\\b(song|music|indirimbo|umuziki)\\b/i.test(taskText);
+        if (musicIntent) {
+          await generateMusicFromPrompt(taskText);
+        } else {
+          const approved = window.confirm("Gukora voice-over bishobora gukoresha quota ya speech provider. Urashaka gukomeza?");
+          if (approved) await generateSpeechFromText(taskText);
+        }
+      } else {
+        await generateVideoFromPrompt(taskText);
+      }
+
+      saveCurrentConversation();
+      return;
+    }
 
     // --------------------------------------------------------
     // SEND TO BACKEND
@@ -7706,7 +7736,7 @@ async function sendMessage() {
 
     // Explicit creation requests must enter the persistent task queue so
     // the agent builds and verifies deliverables rather than only describing steps.
-    if (isExplicitBuildTask(taskText)) {
+    if (isExplicitBuildTask(taskText) || selectedChatMode === "agent" || selectedChatMode === "automation") {
       const executableTask = [
         "Build and generate the actual requested deliverable; do not respond with instructions or a plan only.",
         "Create complete file contents, verify the result, and attach downloadable verified artifacts.",
