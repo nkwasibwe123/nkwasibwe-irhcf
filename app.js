@@ -7604,7 +7604,7 @@ async function sendMessage() {
     "txt", "md", "markdown", "csv", "json", "xml", "yaml", "yml",
     "html", "htm", "css", "js", "jsx", "ts", "tsx", "py", "java",
     "c", "h", "cpp", "hpp", "cs", "go", "rs", "php", "rb", "sql",
-    "sh", "toml", "ini", "log", "docx", "pptx"
+    "sh", "toml", "ini", "log", "docx", "pptx", "xlsx"
   ]);
   const unsupportedAttachments = selectedAttachments.filter(file => {
     const extension = String(file.name || "").split(".").pop().toLowerCase();
@@ -7659,7 +7659,7 @@ async function sendMessage() {
 
   if (unsupportedAttachments.length) {
     showToast(
-      "Chat ishyigikira inyandiko/code (TXT, MD, CSV, JSON, DOCX, PPTX n'izindi text). PDF, amafoto, audio na video biracyasaba workflow yabigenewe.",
+      "Chat ishyigikira inyandiko/code (TXT, MD, CSV, JSON, DOCX, PPTX, XLSX n'izindi text). PDF, amafoto, audio na video biracyasaba workflow yabigenewe.",
       "warning"
     );
     return;
