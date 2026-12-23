@@ -1886,10 +1886,10 @@ async function apiRequest(
       let streamFailure = null;
 
       const consumeFrame = frame => {
-        const raw = frame.split(/\\r?\\n/)
+        const raw = frame.split(/\r?\n/)
           .filter(line => line.startsWith("data:"))
           .map(line => line.slice(5).trimStart())
-          .join("\\n");
+          .join("\n");
         if (!raw) return;
         let event;
         try { event = JSON.parse(raw); }
@@ -1918,8 +1918,8 @@ async function apiRequest(
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
           let boundary;
-          while ((boundary = buffer.search(/\\r?\\n\\r?\\n/)) !== -1) {
-            const separator = buffer.slice(boundary).match(/^\\r?\\n\\r?\\n/)[0];
+          while ((boundary = buffer.search(/\r?\n\r?\n/)) !== -1) {
+            const separator = buffer.slice(boundary).match(/^\r?\n\r?\n/)[0];
             consumeFrame(buffer.slice(0, boundary));
             buffer = buffer.slice(boundary + separator.length);
           }
@@ -7349,7 +7349,7 @@ async function editAttachedImage(prompt, file) {
       "Make the visual intensity proportional to the requested percentage: low values subtle, 50% moderate, high values strong. Do not ignore this strength setting.",
       "Preserve the identity and natural facial features of any person, unless the user explicitly asks otherwise. Do not add text, watermarks, or unrelated objects.",
       "Original user request: " + userPrompt
-    ].join("\\n");
+    ].join("\n");
     panel.hidden = true;
     applyButton.disabled = true;
     updateSendingState(true);
@@ -7823,7 +7823,7 @@ async function sendMessage() {
         "For a school website, produce a complete responsive MVP with real HTML/CSS/JS files, working navigation, school profile, academics, admissions, news/events, FAQ, and contact form UI. Mark unknown school facts as editable placeholders; do not invent phone numbers, addresses, fees, staff, or history.",
         "User's requested work:",
         taskText
-      ].join("\\n\\n");
+      ].join("\\n\n");
       const queued = await apiRequest(API_ENDPOINTS.tasks, {
         method: "POST",
         body: JSON.stringify({
@@ -8833,7 +8833,7 @@ if(workspaceChatForm)workspaceChatForm.addEventListener("submit",async event=>{
     "Keep all task metadata scoped to workspace: "+category+" ("+(workspace?.title||category)+").",
     "Use the current workspace conversation context when available. Never claim success without verification.",
     "User request:",message
-   ].join("\\n\\n");
+   ].join("\\n\n");
    const queued=await apiRequest(API_ENDPOINTS.tasks,{method:"POST",body:JSON.stringify({task:executableTask,sessionId,metadata:{source:category==="mainControl"?"irhcf_main_control_orchestration":"irhcf_chat_build_request",workspace:category,deliverableRequired:buildRequest,requestedTask:message}}),timeoutMs:30000});
    if(!queued?.success||!queued.task)throw new Error(queued?.error||"Ntibyashobotse gushyira igikorwa muri task queue.");
    items.push({role:"assistant",text:"Natangiye gukora igikorwa muri "+(workspace?.title||category)+". Task #"+queued.task.id+" yashyizwe ku murongo; si ukuvuga ko cyarangiye. Reba ibikorwa byo kuri iyi page kugira ngo ukurikirane progress n'ibimenyetso by'ibyagezweho.",at:new Date().toISOString()});
@@ -8852,7 +8852,7 @@ if(workspaceChatForm)workspaceChatForm.addEventListener("submit",async event=>{
     "Conversation scope: keep this department conversation separate from the general conversation.",
     "USER REQUEST:",
     message
-  ].join("\\n\\n");
+  ].join("\\n\n");
   const data=await apiRequest(API_ENDPOINTS.chat,{method:"POST",body:JSON.stringify({message:contextualMessage,sessionId,session_id:sessionId,responseLanguage:"auto",languagePreference:"auto"})});
   let answer=data?.response??data?.reply??data?.result??data?.answer??data?.output??data?.message?.content??data?.data?.response??data?.data?.reply??data?.data?.result??data?.data?.answer??data?.data?.output??data?.data?.message?.content??data?.message;
   if(answer&&typeof answer==="object")answer=answer.content??answer.text??JSON.stringify(answer,null,2);
@@ -10199,7 +10199,7 @@ async function requestTaskDeployment(taskId) {
           "Do not buy a domain, create paid resources, expose secrets, or change unrelated production systems.",
           "If no authorized deployment target or credentials are configured, do not pretend deployment succeeded; report exactly what is missing and provide the safest next step.",
           `Approved completed task ID: ${Number(taskId)}.`
-        ].join("\\n\\n"),
+        ].join("\\n\n"),
         sessionId: ensureSessionId(),
         metadata: {
           source: "task_progress_deploy_confirmation",
