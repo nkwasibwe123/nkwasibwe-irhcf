@@ -55,7 +55,7 @@
       const localOffset = view.getUint32(offset + 42, true);
       const end = offset + 46 + nameLength + extraLength + commentLength;
       if (end > bytes.byteLength) throw fail("Office document ZIP entry is truncated.", "OFFICE_ZIP_ENTRY_INVALID");
-      const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength)).replace(/\\/g, "/");
+      const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength)).replace(/\/g, "/");
       if (name.startsWith("/") || name.split("/").includes("..")) {
         throw fail("Office document contains an unsafe archive path.", "OFFICE_ZIP_PATH_INVALID");
       }
@@ -110,7 +110,7 @@
       .replace(/&quot;/g, '"')
       .replace(/&apos;/g, "'")
       .replace(/&amp;/g, "&")
-      .replace(/&#(\\d+);/g, (_, n) => {
+      .replace(/&#(\d+);/g, (_, n) => {
         const code = Number(n);
         return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
       })
@@ -122,16 +122,16 @@
 
   function extractXmlParagraphText(xml) {
     const paragraphs = [];
-    const paragraphPattern = /<(?:w|a):p\\b[^>]*>([\\s\\S]*?)<\\/(?:w|a):p>/g;
+    const paragraphPattern = /<(?:w|a):p\b[^>]*>([\s\\S]*?)<\/(?:w|a):p>/g;
     let paragraph;
     while ((paragraph = paragraphPattern.exec(String(xml)))) {
       const textParts = [];
-      const textPattern = /<(?:w|a):t\\b[^>]*>([\\s\\S]*?)<\\/(?:w|a):t>/g;
+      const textPattern = /<(?:w|a):t\b[^>]*>([\s\\S]*?)<\/(?:w|a):t>/g;
       let match;
       while ((match = textPattern.exec(paragraph[1]))) textParts.push(decodeXmlText(match[1]));
       if (textParts.length) paragraphs.push(textParts.join(""));
     }
-    return paragraphs.join("\\n");
+    return paragraphs.join("\n");
   }
 
   async function extractOfficeText(file) {
@@ -142,11 +142,11 @@
     if (!type) throw fail("Only DOCX and PPTX documents are supported here.", "OFFICE_TYPE_UNSUPPORTED");
     const zip = parseZipEntries(await file.arrayBuffer());
     const selected = [...zip.entries.values()].filter(entry => type === "docx"
-      ? entry.name === "word/document.xml" || /^word\\/(?:header|footer)[^/]*\\.xml$/i.test(entry.name)
-      : /^ppt\\/slides\\/slide\\d+\\.xml$/i.test(entry.name));
+      ? entry.name === "word/document.xml" || /^word\/(?:header|footer)[^/]*\.xml$/i.test(entry.name)
+      : /^ppt\/slides\/slide\d+\.xml$/i.test(entry.name));
     selected.sort((a, b) => {
-      const an = Number(a.name.match(/(\\d+)\\.xml$/)?.[1] || 0);
-      const bn = Number(b.name.match(/(\\d+)\\.xml$/)?.[1] || 0);
+      const an = Number(a.name.match(/(\d+)\.xml$/)?.[1] || 0);
+      const bn = Number(b.name.match(/(\d+)\.xml$/)?.[1] || 0);
       return an - bn || a.name.localeCompare(b.name);
     });
     if (!selected.length) throw fail("No readable document text was found in this Office file.", "OFFICE_TEXT_MISSING");
@@ -155,11 +155,11 @@
       const xml = await readZipEntry(zip, entry);
       const text = extractXmlParagraphText(xml);
       if (text) sections.push(text);
-      if (sections.join("\\n").length > MAX_OUTPUT_CHARACTERS) {
+      if (sections.join("\n").length > MAX_OUTPUT_CHARACTERS) {
         throw fail("Extracted Office document text exceeds 80,000 characters.", "OFFICE_TEXT_TOO_LARGE");
       }
     }
-    const result = sections.join("\\n\\n").trim();
+    const result = sections.join("\n\n").trim();
     if (!result) throw fail("No readable text was found in this Office document.", "OFFICE_TEXT_MISSING");
     return result;
   }
