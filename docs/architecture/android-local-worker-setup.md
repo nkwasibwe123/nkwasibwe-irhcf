@@ -28,6 +28,14 @@ This is a zero-cost, opt-in bridge between the Nkwasibwe backend and the local l
 
 The installer stores the token with owner-only file permissions, downloads the worker script, installs a Termux:Boot launcher and starts the background supervisor. It does not print the token to logs.
 
+## Connect the worker to Software Factory lifecycle
+
+After the backend changes are merged and deployed, an administrator may set the backend environment variable `IRHCF_PHONE_LOCAL_AI_ENABLED=true` and restart the backend. This is an explicit opt-in: without it, lifecycle AI requests do not enter the phone queue. The authenticated lifecycle request owner is carried into the queue row; a phone worker can only claim and complete tasks belonging to its registered account.
+
+The lifecycle bridge waits up to five minutes for a result. If the phone is offline, the task remains queued and the lifecycle request times out visibly; the bridge does not silently switch to a paid provider. A timed-out task may still be picked up later, so check task status before resubmitting.
+
+The current phone model is Qwen3-0.6B with a 1024-token context in the verified setup. It is suitable for basic text experiments, not reliable multi-file software generation or deep security review. Larger prompts can exceed its context and generated JSON/code may be incomplete. Passing this bridge test does not prove full Software Factory capability. A free isolated sandbox and stronger local inference capacity must be independently verified before autonomous build workers can run; the existing billable-sandbox approval gate must not be bypassed.
+
 ## What happens after setup
 
 - The supervisor starts llama.cpp bound only to `127.0.0.1:8080` and starts the phone worker.
