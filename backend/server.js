@@ -14918,16 +14918,16 @@ app.post(
             orchestration: {
               status: "accepted",
               engine:
-                taskAnalysis.engine,
+                taskAnalysis?.engine || { name: "Nkwasibwe Agent Core", version: "1.0.0" },
               classification:
-                taskAnalysis.classification,
+                taskAnalysis?.classification || null,
               capabilities:
-                taskAnalysis.capabilities,
+                taskAnalysis?.capabilities || [],
               capabilityPlan: requestCapabilityPlan,
               plan:
-                taskAnalysis.plan,
+                taskAnalysis?.plan || [],
               verification:
-                taskAnalysis.verification
+                taskAnalysis?.verification || null
             }
           });
       }
