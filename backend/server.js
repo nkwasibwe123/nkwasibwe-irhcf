@@ -13631,6 +13631,15 @@ async function executeNkwasibweAgent(
   }
 
 
+  // Save the user's turn before any provider call. If AI generation fails,
+  // the conversation remains durable and can be resumed later.
+  const userMessage = await persistAgentMessage(
+    conversation,
+    "user",
+    validatedTask
+  );
+
+
   // ----------------------------------------------------------
   // LOAD MEMORY
   // ----------------------------------------------------------
@@ -14274,18 +14283,6 @@ console.log(
     // --------------------------------------------------------
     // PERSIST USER MESSAGE
     // --------------------------------------------------------
-
-    const userMessage =
-      await persistAgentMessage(
-
-        conversation,
-
-        "user",
-
-        validatedTask
-
-      );
-
 
     // --------------------------------------------------------
     // PERSIST QUALITY-CHECKED ASSISTANT MESSAGE
