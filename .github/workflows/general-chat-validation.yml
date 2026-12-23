@@ -6,7 +6,10 @@ on:
     branches: ["main"]
     paths:
       - "backend/core/local-llm-provider.js"
-      - "backend/core/local-llm-provider.test.js"\n      - "backend/core/office-text-extractor.js"\n      - "backend/core/office-text-extractor.test.js"\n      - "office-text-extractor.js"
+      - "backend/core/local-llm-provider.test.js"
+      - "backend/core/office-text-extractor.js"
+      - "backend/core/office-text-extractor.test.js"
+      - "office-text-extractor.js"
       - "backend/core/provider-log-redaction.test.js"
       - "package.json"
       - "backend/core/general-chat-profile.js"
@@ -35,7 +38,9 @@ jobs:
           node-version: 20
       - name: Check General Chat JavaScript syntax
         run: |
-          node --check office-text-extractor.js\n          node --check backend/core/office-text-extractor.test.js\n          node --check backend/core/local-llm-provider.js
+          node --check office-text-extractor.js
+          node --check backend/core/office-text-extractor.test.js
+          node --check backend/core/local-llm-provider.js
           node --check backend/core/local-llm-provider.test.js
           node --check backend/core/provider-log-redaction.test.js
           node --check backend/core/general-chat-profile.js
