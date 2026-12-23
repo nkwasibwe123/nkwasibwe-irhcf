@@ -101,6 +101,8 @@ test("voice note and live voice controls use the existing authenticated IRHCF AP
   assert.match(app, /API_ENDPOINTS\.audioTranscription/, "Voice notes must use the existing transcription endpoint.");
   assert.match(voice, /\/api\/voice\/realtime/, "Live voice must use the authenticated server-side SDP endpoint.");
   assert.match(voice, /waitForIceGathering\(peer\)/, "Live voice must wait for a complete local SDP offer before sending it.");
+  assert.match(voice, /waitForDataChannelOpen\(dataChannel, 15000\)/, "Live voice must fall back instead of remaining stuck while connecting.");
+  assert.match(voice, /AbortSignal\.timeout\(20000\)/, "Realtime negotiation must have a bounded network timeout.");
   assert.match(voice, /body: localSdp/, "Live voice must send the final local SDP description.");
   assert.match(voice, /nkwasibwe_auth_token/, "Live voice must use the existing authentication token.");
   assert.match(app, /async function toggleVoiceRecording\(/, "The existing composer must own voice-note recording.");
@@ -366,7 +368,7 @@ test("live voice fallback follows the selected/device language and preserves rep
   assert.match(voice, /irhcf:assistant-speech-end/, "Recognition must resume after assistant audio ends.");
   assert.match(voice, /lastProcessedResultIndex/, "Speech results must be processed as individual final segments.");
   assert.match(voice, /irhcf_reply_in_voice/, "Voice-originated requests must enable spoken replies.");
-  assert.match(html, /voice-client\.js\?v=2\.0\.28/);
+  assert.match(html, /voice-client\.js\?v=2\.0\.29/);
 });
 
 test("live voice starts browser fallback when WebRTC is unavailable and can stop it", () => {
@@ -381,7 +383,7 @@ test("live voice starts browser fallback when WebRTC is unavailable and can stop
   assert.match(voice, /irhcf:assistant-speech-end/, "Recognition must resume after assistant audio ends.");
   assert.match(voice, /lastProcessedResultIndex/, "Speech results must be processed as individual final segments.");
   assert.match(voice, /irhcf_reply_in_voice/, "Voice-originated requests must enable spoken replies.");
-  assert.match(html, /voice-client\.js\?v=2\.0\.28/);
+  assert.match(html, /voice-client\.js\?v=2\.0\.29/);
 });
 
 
