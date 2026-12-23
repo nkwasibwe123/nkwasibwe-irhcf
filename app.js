@@ -7602,7 +7602,7 @@ async function sendMessage() {
   // refuse other file types instead of silently dropping them.
   const textAttachmentExtensions = new Set([
     "txt", "md", "markdown", "csv", "json", "xml", "yaml", "yml",
-    "html", "htm", "css", "js", "jsx", "ts", "tsx", "py", "java",
+    "html", "htm", "css", "js", "jsx", "ts", "tsx", "py", "java", "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff",
     "c", "h", "cpp", "hpp", "cs", "go", "rs", "php", "rb", "sql",
     "sh", "toml", "ini", "log", "docx", "pptx", "xlsx", "pdf"
   ]);
@@ -7611,7 +7611,7 @@ async function sendMessage() {
     return !textAttachmentExtensions.has(extension) &&
       !["text/plain", "text/markdown", "text/csv", "application/json",
         "application/xml", "text/xml", "text/html", "text/css", "application/pdf",
-        "text/javascript"].includes(String(file.type || "").toLowerCase());
+        "text/javascript", "image/png", "image/jpeg", "image/webp", "image/bmp", "image/tiff"].includes(String(file.type || "").toLowerCase());
   });
 
   const imageEditIntent = /background|back\s*ground|remove\s+background|change\s+background|edit\s+(the\s+)?photo|edit\s+(the\s+)?image|replace\s+(the\s+)?background|hindura|guhindura|inyuma|kuraho/i.test(text);
