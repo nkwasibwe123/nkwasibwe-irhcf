@@ -27,7 +27,7 @@ test("phone bridge rejects requests without an account owner",async()=>{
 test("phone bridge enforces queue payload size",async()=>{
  let queried=false;
  const generate=createPhoneWorkerTextGenerator({pool:{query:async()=>{queried=true;return {rows:[{id:1}]};}}});
- await assert.rejects(generate([{role:"user",content:"x".repeat(12000)}],{ownerUserId:2}),{code:"PHONE_WORKER_PROMPT_TOO_LARGE"});
+ await assert.rejects(generate([{role:"user",content:"x".repeat(9000)},{role:"user",content:"y".repeat(9000)}],{ownerUserId:2}),{code:"PHONE_WORKER_PROMPT_TOO_LARGE"});
  assert.equal(queried,false);
 });
 
