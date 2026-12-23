@@ -195,7 +195,7 @@ test("General Chat supports bounded DOCX, PPTX, XLSX and PDF extraction", () => 
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   assert.match(app, /extension === "docx" \|\| extension === "pptx" \|\| extension === "xlsx"/);
-  assert.match(app, /extractor\.extractOfficeText\(file\)/);
+  assert.match(app, /extractor\.extractPdfText\(file,\s*null,\s*\{\s*language:\s*"eng\+fra"\s*\}\)/);
   assert.match(html, /office-text-extractor\.js/);
   assert.match(app, /extension === "pdf"/);
   assert.match(app, /extractor\.extractPdfText\(file\)/);
