@@ -156,8 +156,8 @@
       if (!pageNumbers.length || pageNumbers.length > 20) throw fail("Scanned PDF OCR is limited to 20 pages per file.", "OCR_PDF_PAGE_LIMIT");
       const results = await recognizePdfPages(pdfDocument, pageNumbers, worker);
       const output = results.filter(item => item.text)
-        .map(item => "[Page " + item.pageNumber + "]\\n" + item.text)
-        .join("\\n\\n").trim();
+        .map(item => "[Page " + item.pageNumber + "]\n" + item.text)
+        .join("\n\n").trim();
       if (!output) throw fail("Nta nyandiko isomeka yabonetse muri scanned PDF.", "OCR_TEXT_MISSING");
       return output;
     } finally {
@@ -188,9 +188,9 @@
         for (const item of content.items || []) {
           if (typeof item.str !== "string") continue;
           parts.push(item.str);
-          if (item.hasEOL) parts.push("\\n");
+          if (item.hasEOL) parts.push("\n");
         }
-        const pageText = parts.join("").replace(/[ \\t]+\\n/g, "\\n").trim();
+        const pageText = parts.join("").replace(/[ \t]+\n/g, "\n").trim();
         pages[pageNumber - 1] = pageText;
         if (!pageText) scannedPages.push(pageNumber);
         total += pageText.length;
@@ -202,11 +202,11 @@
         const worker = options.worker || await getOcrWorker(options.language || "eng");
         const ocrResults = await recognizePdfPages(document, scannedPages, worker);
         for (const item of ocrResults) {
-          if (item.text) pages[item.pageNumber - 1] = "[Page " + item.pageNumber + "]\\n" + item.text;
+          if (item.text) pages[item.pageNumber - 1] = "[Page " + item.pageNumber + "]\n" + item.text;
         }
       }
 
-      const output = pages.filter(Boolean).join("\\n\\n").trim();
+      const output = pages.filter(Boolean).join("\n\n").trim();
       if (!output) throw fail("Iyi PDF nta nyandiko isomeka irimo kandi OCR ntiyatanze inyandiko.", "PDF_TEXT_MISSING");
       return output;
     } catch (error) {
