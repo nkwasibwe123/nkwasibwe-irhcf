@@ -129,6 +129,66 @@ test("PDF extraction identifies scanned documents without a text layer", async (
   await assert.rejects(extractPdfText(file,pdfjs,{ocr:false}), error=>error.code==="PDF_TEXT_MISSING");
 });
 
+test("scanned PDF OCR reuses the parsed document and returns page-labelled text", async () => {
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      width: 0, height: 0,
+      getContext: () => ({})
+    })
+  };
+  let destroyed = false;
+  let rendered = false;
+  const pdfjs = { getDocument: () => ({ promise: Promise.resolve({
+    numPages: 1,
+    getPage: async () => ({
+      getTextContent: async () => ({ items: [] }),
+      getViewport: () => ({ width: 120, height: 160 }),
+      render: async () => { rendered = true; return { promise: Promise.resolve() }; },
+      cleanup() {}
+    }),
+    destroy: async () => { destroyed = true; }
+  }) }) };
+  const file = { name: "scan.pdf", size: 4, arrayBuffer: async () => new ArrayBuffer(4) };
+  try {
+    const result = await extractPdfText(file, pdfjs, {
+      worker: { recognize: async () => ({ data: { text: "Scanned document text" } }) }
+    });
+    assert.equal(result, "[Page 1]\nScanned document text");
+    assert.equal(rendered, true);
+    assert.equal(destroyed, true);
+  } finally {
+    globalThis.document = originalDocument;
+  }
+});
+
+test("image OCR extracts text with a supplied worker and closes the bitmap", async () => {
+  const originalDocument = globalThis.document;
+  const originalBitmap = globalThis.createImageBitmap;
+  let closed = false;
+  globalThis.document = {
+    createElement: () => ({
+      width: 0, height: 0,
+      getContext: () => ({ drawImage() {} })
+    })
+  };
+  globalThis.createImageBitmap = async () => ({
+    width: 20, height: 30, close: () => { closed = true; }
+  });
+  const file = { name: "note.png", type: "image/png", size: 20, arrayBuffer: async () => new ArrayBuffer(20) };
+  try {
+    const result = await require("../../office-text-extractor").extractImageText(file, {
+      worker: { recognize: async () => ({ data: { text: "  Muraho Isi  " } }) }
+    });
+    assert.equal(result, "Muraho Isi");
+    assert.equal(closed, true);
+  } finally {
+    globalThis.document = originalDocument;
+    if (originalBitmap === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = originalBitmap;
+  }
+});
+
 test("PDF extraction enforces file and page limits", async () => {
   const oversized = {name:"large.pdf",size:MAX_FILE_BYTES+1,arrayBuffer:async()=>new ArrayBuffer(0)};
   await assert.rejects(extractPdfText(oversized,{}), error=>error.code==="PDF_FILE_TOO_LARGE");
