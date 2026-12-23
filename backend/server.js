@@ -116,6 +116,7 @@ const {
   verifyAgentResponse
 } = require("./core/agent-response-policy");
 const { extractAIResponse } = require("./core/ai-response-normalizer");
+const { resolveGeneralChatProfile, listGeneralChatModes } = require("./core/general-chat-profile");
 const {
   createRecurringSchedule,
   listSchedules,
