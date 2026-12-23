@@ -39,3 +39,12 @@ test("agent chat persists the user turn before AI generation can fail", () => {
   assert.ok(firstModelCall > userPersisted, "user message must be saved before provider execution");
   assert.equal((executor.match(/persistAgentMessage\(\s*conversation,\s*"user"/g) || []).length, 1, "the user turn must not be duplicated after success");
 });
+
+
+test("failed AI execution returns the durable conversation reference", () => {
+  const start = serverSource.indexOf("async function executeNkwasibweAgent");
+  const end = serverSource.indexOf("// PHASE 4 — AGENT EXECUTOR ADAPTER", start);
+  const executor = serverSource.slice(start, end);
+  assert.match(executor, /error\.sessionId\s*=\s*conversation\?\.session_id\s*\|\|\s*null/);
+  assert.match(executor, /error\.conversation\s*=\s*conversation\s*\?/);
+});
