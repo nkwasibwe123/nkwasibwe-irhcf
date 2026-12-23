@@ -73,7 +73,7 @@
   async function recognizeImageSource(source, worker) {
     try {
       const result = await worker.recognize(source);
-      return String(result?.data?.text || "").replace(/[\\t ]+\\n/g, "\\n").trim();
+      return String(result?.data?.text || "").replace(/[\t ]+\n/g, "\n").trim();
     } catch {
       throw fail("OCR ntiyashoboye gusoma iyi shusho. Gerageza indi shusho isobanutse.", "OCR_RECOGNITION_FAILED");
     }
@@ -83,7 +83,7 @@
     if (!file || typeof file.arrayBuffer !== "function") throw fail("Image file is unavailable.", "OCR_FILE_INVALID");
     const mime = String(file.type || "").toLowerCase();
     const name = String(file.name || "").toLowerCase();
-    if (!mime.startsWith("image/") && !/\\.(png|jpe?g|webp|bmp|tiff?)$/.test(name)) {
+    if (!mime.startsWith("image/") && !/\.(png|jpe?g|webp|bmp|tiff?)$/.test(name)) {
       throw fail("Only image files can be processed by OCR.", "OCR_TYPE_UNSUPPORTED");
     }
     if (!Number.isFinite(Number(file.size)) || Number(file.size) <= 0 || Number(file.size) > MAX_FILE_BYTES) {
@@ -135,14 +135,14 @@
         if (!context) throw fail("Canvas is unavailable for PDF OCR.", "OCR_CANVAS_UNAVAILABLE");
         await page.render({ canvasContext: context, viewport }).promise;
         const text = await recognizeImageSource(canvas, worker);
-        if (text) sections.push("[Page " + pageNumber + "]\\n" + text);
+        if (text) sections.push("[Page " + pageNumber + "]\n" + text);
         total += text.length;
         if (total > MAX_OUTPUT_CHARACTERS) throw fail("OCR text exceeds 80,000 characters.", "OCR_TEXT_TOO_LARGE");
         canvas.width = 0;
         canvas.height = 0;
         page.cleanup?.();
       }
-      const output = sections.join("\\n\\n").trim();
+      const output = sections.join("\n\n").trim();
       if (!output) throw fail("Nta nyandiko isomeka yabonetse muri scanned PDF.", "OCR_TEXT_MISSING");
       return output;
     } finally {
