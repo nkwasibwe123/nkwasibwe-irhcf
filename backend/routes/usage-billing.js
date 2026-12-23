@@ -33,7 +33,7 @@ async function getWallet({pool,userId,currency="RWF"}={}) {
 // Internal-only: internalCostMinor must come from trusted server-side provider metering, never from a browser.
 async function chargeUsage({pool,userId,requestId,service,currency="RWF",units=1,internalCostMinor,metadata={},policy=getRevenuePolicy()}={}) {
   const id=safeId(userId), request=safeText(requestId), serviceName=safeText(service,80), code=String(currency||"RWF").toUpperCase(), cost=safeMinor(internalCostMinor);
-  if(!pool||typeof pool.connect!=="function"||!id||!request||!serviceName||!CURRENCIES.has(code)||!Number.isSafeInteger(units)||units<1||units>1000000000||cost===null) return {success:false,code:"USAGE_INPUT_INVALID"};
+  if(!pool||typeof pool.connect!=="function"||!id||!request||request.length<8||!serviceName||!CURRENCIES.has(code)||!Number.isSafeInteger(units)||units<1||units>1000000000||cost===null) return {success:false,code:"USAGE_INPUT_INVALID"};
   const price=calculateCustomerPrice(cost,policy);
   if(price===null) return {success:false,code:"REVENUE_POLICY_INVALID"};
   const client=await pool.connect();
