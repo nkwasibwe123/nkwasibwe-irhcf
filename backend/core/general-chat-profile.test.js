@@ -81,7 +81,7 @@ test("authenticated /api/chat applies the selected profile to agent execution an
 test("main composer exposes all General Chat modes and sends the selected mode", () => {
   const fs = require("node:fs");
   const path = require("node:path");
-  const root = path.join(__dirname, "..", "..", "..");
+  const root = path.join(__dirname, "..", "..");
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
   for (const mode of Object.keys(require("./general-chat-profile").GENERAL_CHAT_MODES)) {
