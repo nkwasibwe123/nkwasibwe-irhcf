@@ -81,6 +81,7 @@ const { AdapterRegistry } = require("./core/adapter-registry");
 const { ExecutionEngine } = require("./core/execution-engine");
 const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = require("./core/chat-provider-fallback");
 const { getGeneralChatModeInstruction } = require("./core/general-chat-profile");
+const { buildRequestCapabilityPlan } = require("./core/request-capability-planner");
 const { registerTextProviders } = require("./core/provider-adapters");
 const adapterRegistry = new AdapterRegistry();
 
@@ -14865,6 +14866,29 @@ app.post(
         );
 
       if (longRunningRequested) {
+        // General Chat and the dedicated task API must use the same live
+        // capability registry before a durable task is queued. If the registry
+        // is temporarily unavailable, preserve the request and fall back to
+        // the built-in capability contracts without blocking task creation.
+        let chatCapabilityRegistry = [];
+        try {
+          const registryResult = await pool.query(
+            "SELECT name, enabled FROM capabilities ORDER BY name ASC"
+          );
+          chatCapabilityRegistry = Array.isArray(registryResult.rows)
+            ? registryResult.rows
+            : [];
+        } catch (registryError) {
+          console.warn("[AGENT CHAT] Capability registry unavailable; using built-in contracts.", {
+            requestId,
+            error: registryError?.message || String(registryError)
+          });
+        }
+        const requestCapabilityPlan = buildRequestCapabilityPlan({
+          task,
+          registry: chatCapabilityRegistry
+        });
+
         const persistentTask =
           await persistentTaskEngine.createTask({
             userId: req.user.id,
@@ -14877,7 +14901,8 @@ app.post(
               orchestration:
                 taskAnalysis?.classification || null,
               capabilities:
-                taskAnalysis?.capabilities || []
+                taskAnalysis?.capabilities || [],
+              requestCapabilityPlan
             }
           });
 
@@ -14898,6 +14923,7 @@ app.post(
                 taskAnalysis.classification,
               capabilities:
                 taskAnalysis.capabilities,
+              capabilityPlan: requestCapabilityPlan,
               plan:
                 taskAnalysis.plan,
               verification:
