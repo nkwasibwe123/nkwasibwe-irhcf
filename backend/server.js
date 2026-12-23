@@ -14716,6 +14716,14 @@ app.post(
       // 3. SESSION NORMALIZATION
       // --------------------------------------------------------
 
+      const generalChatProfile = resolveGeneralChatProfile({
+        mode: req.body?.mode || req.body?.chatMode || "auto",
+        taskType: req.body?.taskType || null,
+        capabilities: req.body?.capabilities,
+        mediaType: req.body?.mediaType || null,
+        responseLanguage: req.body?.responseLanguage || req.body?.language || "auto"
+      });
+
       const requestedSessionId =
         typeof req.body?.sessionId === "string"
           ? req.body.sessionId.trim()
@@ -14821,7 +14829,8 @@ app.post(
               orchestration:
                 taskAnalysis?.classification || null,
               capabilities:
-                taskAnalysis?.capabilities || []
+                taskAnalysis?.capabilities || [],
+              generalChatProfile
             }
           });
 
@@ -14871,7 +14880,8 @@ app.post(
         result = await executeNkwasibweAgent({
           userId: req.user.id,
           task,
-          sessionId
+          sessionId,
+          chatProfile: generalChatProfile
         });
       } catch (agentError) {
         // A saved browser session can outlive its database conversation
@@ -14891,7 +14901,8 @@ app.post(
           result = await executeNkwasibweAgent({
             userId: req.user.id,
             task,
-            sessionId: null
+            sessionId: null,
+            chatProfile: generalChatProfile
           });
         } else {
           throw agentError;
@@ -14909,6 +14920,11 @@ app.post(
         success: true,
 
         requestId,
+
+        generalChat: {
+          ...generalChatProfile,
+          availableModes: listGeneralChatModes()
+        },
 
         orchestration:
           taskAnalysis
