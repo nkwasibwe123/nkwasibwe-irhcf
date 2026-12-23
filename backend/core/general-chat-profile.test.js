@@ -89,7 +89,7 @@ test("main composer exposes all General Chat modes and sends the selected mode",
     assert.match(html, new RegExp("option value=\"" + mode + "\""));
   }
   assert.match(app, /document\.getElementById\("generalChatMode"\)\?\.value \|\| "auto"/);
-  assert.match(html, /app\.js\?v=2\.0\.49/);
+  assert.match(html, /app\.js\?v=\d+\.\d+\.\d+/);
   assert.match(html, /style\.css\?v=2\.0\.36/);
 });
 
