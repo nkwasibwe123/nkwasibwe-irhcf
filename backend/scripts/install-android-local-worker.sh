@@ -27,4 +27,5 @@ echo "Installed boot launcher and background worker."
 echo "Install the separate Termux:Boot Android app from the same trusted F-Droid source, then open it once."
 echo "Allow Termux background/battery use in Android settings."
 echo "Starting now..."
-bash "$BOOT/00-nkwasibwe-irhcf.sh"
+nohup bash "$BOOT/00-nkwasibwe-irhcf.sh" >>"$LOG/supervisor.log" 2>&1 </dev/null &
+echo "Background supervisor started. You can leave Termux now."
