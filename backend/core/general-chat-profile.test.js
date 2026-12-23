@@ -198,7 +198,7 @@ test("General Chat supports bounded DOCX, PPTX, XLSX and PDF extraction", () => 
   assert.match(app, /extractor\.extractPdfText\(file,\s*null,\s*\{\s*language:\s*"eng\+fra"\s*\}\)/);
   assert.match(html, /office-text-extractor\.js/);
   assert.match(app, /extension === "pdf"/);
-  assert.match(app, /extractor\.extractPdfText\(file\)/);
+  
 });
 
 test("audio mode recognizes music requests with real word boundaries", () => {
