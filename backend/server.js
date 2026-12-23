@@ -13424,7 +13424,8 @@ async function executeAIProvider(
     groq: Boolean(GROQ_API_KEY)
   };
 
-  if (!Object.values(configured).some(Boolean)) {
+  // A configured local model is a valid zero-cost fallback even when every cloud provider is disabled.
+  if (!Object.values(configured).some(Boolean) && localModelGenerator?.configured !== true) {
     const error = new Error("No AI provider is configured");
     error.code = "AI_PROVIDER_NOT_CONFIGURED";
     error.status = 503;
