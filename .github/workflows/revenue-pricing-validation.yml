@@ -27,7 +27,6 @@ jobs:
         with:
           node-version: 20
       - run: npm ci --prefix backend --ignore-scripts --no-audit --no-fund
-      - run: npm ci --prefix backend --ignore-scripts
       - run: node --check backend/core/revenue-pricing.js
       - run: node --check backend/core/revenue-pricing.test.js
       - run: node --test backend/core/revenue-pricing.test.js
