@@ -1563,6 +1563,27 @@ test("Realtime voice cannot incur provider charges while zero-cost mode is enabl
     "The zero-cost guard must run before contacting the metered provider.");
 });
 
+test("paid media providers require explicit approval and zero-cost mode to be disabled", () => {
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  assert.match(server, /IRHCF_ZERO_COST_MODE \?\? "true"/);
+  assert.match(server, /function blockUnapprovedPaidProvider\(req, res, capability\)/);
+  for (const [route, capability, upstream] of [
+    ['"/api/media/image"', "Image generation", "openai.images.generate"],
+    ['"/api/media/speech"', "Speech generation", "openai.audio.speech.create"],
+    ['"/api/media/video"', "Video generation", "https://api.openai.com/v1/videos"],
+    ['"/api/media/music"', "Music generation", "https://api.elevenlabs.io/v1/music"],
+    ['"/api/media/transcribe"', "Cloud audio transcription", "openai.audio.transcriptions.create"]
+  ]) {
+    const start = server.indexOf(route);
+    const end = server.indexOf("\n});", start);
+    assert.ok(start >= 0 && end > start, "Missing media route " + route);
+    const body = server.slice(start, end);
+    assert.ok(body.includes(capability), "Missing explicit paid-provider guard for " + route);
+    assert.ok(body.indexOf("blockUnapprovedPaidProvider") < body.indexOf(upstream),
+      "Paid-provider guard must precede the upstream request for " + route);
+  }
+});
+
 test("zero-cost mode enables only a validated configured local model adapter", () => {
   const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
   assert.match(server, /local:\s*\{\s*enabled:\s*localModelConfigured,\s*costClass:\s*"free_local"/);
