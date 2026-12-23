@@ -46,8 +46,9 @@ function createLocalWorkerRouter({pool,authenticateToken}){
  }
  router.post("/heartbeat",authenticateWorker,(req,res)=>res.json({ok:true,serverTime:new Date().toISOString(),leaseSeconds:LEASE_SECONDS}));
  router.post("/claim",authenticateWorker,async(req,res)=>{
-  const client=await pool.connect();
+  let client;
   try{
+   client=await pool.connect();
    await client.query("BEGIN");
    await client.query(`UPDATE tasks SET status=CASE WHEN attempts<max_attempts THEN 'WAITING_FOR_TOOL' ELSE 'FAILED' END,worker_id=NULL,locked_at=NULL,progress_message='Phone worker lease expired; returned to queue.',completed_at=CASE WHEN attempts<max_attempts THEN NULL ELSE CURRENT_TIMESTAMP END,updated_at=CURRENT_TIMESTAMP WHERE status='RUNNING' AND worker_id LIKE 'phone:%' AND locked_at<CURRENT_TIMESTAMP-($1::int*INTERVAL '1 second')`,[LEASE_SECONDS]);
    const selected=await client.query(`SELECT id,user_id,task,priority,attempts,max_attempts,metadata FROM tasks WHERE user_id=$1 AND status='WAITING_FOR_TOOL' AND attempts<max_attempts AND (next_run_at IS NULL OR next_run_at<=CURRENT_TIMESTAMP) AND metadata->>'executionTarget'='android-local-worker' ORDER BY priority DESC,created_at ASC FOR UPDATE SKIP LOCKED LIMIT 1`,[req.localWorker.user_id]);
@@ -55,7 +56,7 @@ function createLocalWorkerRouter({pool,authenticateToken}){
    const task=selected.rows[0],owner="phone:"+req.localWorker.id;
    const updated=await client.query(`UPDATE tasks SET status='RUNNING',worker_id=$2,locked_at=CURRENT_TIMESTAMP,started_at=COALESCE(started_at,CURRENT_TIMESTAMP),attempts=attempts+1,progress=0,progress_message='Claimed by Android local AI worker.',updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id,task,metadata,attempts`,[task.id,owner]);
    await client.query("COMMIT");return res.json({task:updated.rows[0],leaseSeconds:LEASE_SECONDS});
-  }catch{await client.query("ROLLBACK").catch(()=>{});return res.status(503).json({error:"Could not claim task."});}finally{client.release();}
+  }catch{if(client)await client.query("ROLLBACK").catch(()=>{});return res.status(503).json({error:"Could not claim task."});}finally{client?.release();}
  });
  router.post("/:taskId/progress",authenticateWorker,async(req,res)=>{
   const id=Number(req.params.taskId),progress=Number(req.body?.progress),message=typeof req.body?.message==="string"?req.body.message.slice(0,500):"";
