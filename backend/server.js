@@ -63,6 +63,7 @@ const { createCapabilityLifecycleRuntime } = require("./capabilities/capability-
 const { createCapabilityLifecycleAdapters } = require("./capabilities/lifecycle-ai-adapters");
 const { runIsolatedCommand, getRunnerConfig, checkSandboxRunner } = require("./capabilities/sandbox-runner");
 const { createLocalModelGenerator } = require("./core/local-llm-provider");
+const { createPhoneWorkerTextGenerator } = require("./core/phone-worker-text-bridge");
 let localModelGenerator = null;
 try {
   localModelGenerator = createLocalModelGenerator();
@@ -70,6 +71,8 @@ try {
   console.warn("[LOCAL_AI] Local model configuration is invalid:", String(error?.message || error).slice(0, 300));
 }
 const localModelConfigured = localModelGenerator?.configured === true;
+const phoneWorkerEnabled = String(process.env.IRHCF_PHONE_LOCAL_AI_ENABLED || "").toLowerCase() === "true";
+const phoneWorkerTextGenerator = phoneWorkerEnabled ? createPhoneWorkerTextGenerator({ pool }) : null;
 const { WorkerSupervisor } = require("./core/worker-supervisor");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
@@ -373,8 +376,9 @@ app.use("/api/capabilities/lifecycle", createCapabilityLifecycleRouter({
   pool,
   search: searchIRHCF,
   generateText: (messages, options = {}) => {
+    if (phoneWorkerTextGenerator) return phoneWorkerTextGenerator(messages, options);
     if (!localModelConfigured || !localModelGenerator) {
-      const error = new Error("Local AI is not configured; zero-cost mode will not call a billable provider.");
+      const error = new Error("Local AI is not configured; enable the account-owned Android phone worker or configure a local model. No billable fallback is allowed.");
       error.code = "LOCAL_LLM_NOT_CONFIGURED";
       throw error;
     }
@@ -32680,8 +32684,9 @@ const autonomousSandboxUsageApproved =
 const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
   search: searchIRHCF,
   generateText: (messages, options = {}) => {
+    if (phoneWorkerTextGenerator) return phoneWorkerTextGenerator(messages, options);
     if (!localModelConfigured || !localModelGenerator) {
-      const error = new Error("Local AI is not configured; zero-cost mode will not fall back to a billable provider.");
+      const error = new Error("Local AI is not configured; enable the account-owned Android phone worker or configure a local model. No billable fallback is allowed.");
       error.code = "LOCAL_LLM_NOT_CONFIGURED";
       throw error;
     }
@@ -32705,8 +32710,8 @@ const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
   enabled: autonomousBuildEnabled,
   allowBillableProviderUsage: autonomousBuildUsageApproved,
   allowBillableSandboxUsage: autonomousSandboxUsageApproved,
-  providerConfigured: Boolean(localModelConfigured),
-  localProviderConfigured: localModelConfigured,
+  providerConfigured: Boolean(localModelConfigured || phoneWorkerEnabled),
+  localProviderConfigured: Boolean(localModelConfigured || phoneWorkerEnabled),
   sandboxConfigured: autonomousSandboxConfigured,
   sandboxHealthCheck: () => checkSandboxRunner(),
   pollIntervalMs: Number(process.env.IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS) || 60000,
