@@ -133,3 +133,17 @@ test("media and automation modes identify capabilities that still need discovery
   assert.ok(audio.capabilities.includes("music_generation"));
   assert.ok(video.capabilities.includes("video_generation"));
 });
+
+test("composer dispatches media modes to media services and long-running modes to the task queue", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(__dirname, "..", "..");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  assert.match(app, /\["image", "audio", "video"\]\.includes\(selectedChatMode\)/);
+  assert.match(app, /generateImageFromPrompt\(taskText\)/);
+  assert.match(app, /generateMusicFromPrompt\(taskText\)/);
+  assert.match(app, /generateSpeechFromText\(taskText\)/);
+  assert.match(app, /generateVideoFromPrompt\(taskText\)/);
+  assert.match(app, /selectedChatMode === "agent" \|\| selectedChatMode === "automation"/);
+  assert.match(app, /selectedChatMode === "audio" && selectedAttachments\.length === 1/);
+});
