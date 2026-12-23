@@ -6,6 +6,7 @@ const {
   parseZipEntries,
   decodeXmlText,
   extractXmlParagraphText,
+  extractSpreadsheetText,
   extractOfficeText,
   MAX_FILE_BYTES
 } = require("../../office-text-extractor");
@@ -86,6 +87,21 @@ test("PPTX extraction orders slide text numerically", async () => {
   ]);
   const file = { name: "slides.pptx", size: buffer.byteLength, arrayBuffer: async () => buffer };
   assert.equal(await extractOfficeText(file), "Two\n\nTen");
+});
+
+test("XLSX extraction resolves shared strings and inline cell text into rows", () => {
+  const shared = "<sst><si><t>Revenue</t></si><si><r><t>Net </t></r><r><t>income</t></r></si></sst>";
+  const sheet = "<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"n\"><v>42</v></c></row><row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>Net &amp; tax</t></is></c><c r=\"B2\" t=\"s\"><v>1</v></c></row></sheetData></worksheet>";
+  assert.equal(extractSpreadsheetText(shared, [sheet]), "Revenue\t42\nNet & tax\tNet income");
+});
+
+test("XLSX extraction reads worksheet XML from an Office ZIP container", async () => {
+  const buffer = makeStoredZip([
+    ["xl/sharedStrings.xml", "<sst><si><t>Item</t></si></sst>"],
+    ["xl/worksheets/sheet1.xml", "<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row></sheetData></worksheet>"]
+  ]);
+  const file = { name: "data.xlsx", size: buffer.byteLength, arrayBuffer: async () => buffer };
+  assert.equal(await extractOfficeText(file), "Item");
 });
 
 test("Office extractor enforces the compressed file size limit", async () => {
