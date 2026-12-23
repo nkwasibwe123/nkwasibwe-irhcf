@@ -59,7 +59,7 @@
     if (!ocrWorkerPromise || ocrWorkerPromise.key !== key) {
       const promise = loadTesseract().then(api => api.createWorker(key, 1, {
         workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",
-        corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1",
+        corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/tesseract-core.wasm.js",
         langPath: "https://tessdata.projectnaptha.com/4.0.0",
         gzip: true
       }));
