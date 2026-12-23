@@ -13883,6 +13883,15 @@ if (
 
   try {
 
+    // Persist the user turn before provider/research work. If a provider
+    // is unavailable or research is blocked, the conversation still keeps
+    // the user message and can be resumed on the next request.
+    const userMessage = await persistAgentMessage(
+      conversation,
+      "user",
+      validatedTask
+    );
+
     // --------------------------------------------------------
 // MANDATORY RESEARCH SAFETY GATE
 // --------------------------------------------------------
@@ -13921,6 +13930,12 @@ if (
       : userLanguage === "fr"
         ? "Je ne peux pas vérifier les informations actuelles pour le moment, car le service de recherche n'est pas disponible. Je préfère ne pas fournir une information non vérifiée."
         : "I cannot verify the current information right now because the live research service is unavailable. I do not want to present an unverified guess as fact.";
+
+  await persistAgentMessage(
+    conversation,
+    "assistant",
+    researchUnavailableMessage
+  );
 
   return {
     success: false,
@@ -14260,22 +14275,6 @@ console.log(
 
   }
 );
-
-
-    // --------------------------------------------------------
-    // PERSIST USER MESSAGE
-    // --------------------------------------------------------
-
-    const userMessage =
-      await persistAgentMessage(
-
-        conversation,
-
-        "user",
-
-        validatedTask
-
-      );
 
 
     // --------------------------------------------------------
