@@ -95,7 +95,7 @@
       if (bitmap.width > 12000 || bitmap.height > 12000 || bitmap.width * bitmap.height > 40000000) {
         throw fail("Ishusho irenze ingano yemewe ya OCR.", "OCR_IMAGE_DIMENSIONS_LIMIT");
       }
-      const worker = await getOcrWorker(options.language || "eng");
+      const worker = options.worker || await getOcrWorker(options.language || "eng");
       const canvas = document.createElement("canvas");
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
@@ -113,12 +113,13 @@
     }
   }
 
-  async function extractPdfOcr(file, pdfjs, options = {}) {
-    const worker = await getOcrWorker(options.language || "eng");
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let pdfDocument;
+  async function extractPdfOcr(file, pdfjs, options = {}, suppliedDocument = null) {
+    const worker = options.worker || await getOcrWorker(options.language || "eng");
+    const bytes = suppliedDocument ? null : new Uint8Array(await file.arrayBuffer());
+    let pdfDocument = suppliedDocument;
+    const ownsDocument = !suppliedDocument;
     try {
-      pdfDocument = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, useWorkerFetch: false }).promise;
+      pdfDocument = pdfDocument || await pdfjs.getDocument({ data: bytes, isEvalSupported: false, useWorkerFetch: false }).promise;
       if (!pdfDocument.numPages || pdfDocument.numPages > 20) throw fail("Scanned PDF OCR is limited to 20 pages per file.", "OCR_PDF_PAGE_LIMIT");
       const sections = [];
       let total = 0;
@@ -181,7 +182,10 @@
         page.cleanup?.();
       }
       const output = pages.join("\n\n").trim();
-      if (!output) {\n        if (options.ocr === false) throw fail("Iyi PDF nta nyandiko isomeka irimo; scanned PDF OCR was disabled.", "PDF_TEXT_MISSING");\n        return await extractPdfOcr(file, pdfjs, options, document);\n      }
+      if (!output) {
+        if (options.ocr === false) throw fail("Iyi PDF nta nyandiko isomeka irimo; scanned PDF OCR was disabled.", "PDF_TEXT_MISSING");
+        return await extractPdfOcr(file, pdfjs, options, document);
+      }
       return output;
     } catch (error) {
       if (error && error.code) throw error;
