@@ -1547,3 +1547,17 @@ test("live voice retries transient network interruptions with a bounded fallback
   assert.match(voice, /live \|\| starting \|\| fallbackRecognition \|\| micStream \|\| networkRetryTimer/,
     "The user must be able to stop a session while automatic reconnection is pending.");
 });
+
+test("live voice instructions prioritize natural Kinyarwanda and follow the user's language", () => {
+  const root = path.join(__dirname, "..", "..");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  const start = server.indexOf('"/api/voice/realtime"');
+  const end = server.indexOf("// AUTHENTICATED AUDIO TRANSCRIPTION", start);
+  const route = server.slice(start, end);
+  assert.ok(start >= 0 && end > start, "Authenticated realtime voice route must exist.");
+  assert.match(route, /Treat Kinyarwanda as a first-class language/);
+  assert.match(route, /correct noun-class agreement and verb forms/);
+  assert.match(route, /do not translate into English unless asked/);
+  assert.match(route, /follow language switches/);
+  assert.match(route, /preserve names, places, numbers and the meaning of the full request/);
+});
