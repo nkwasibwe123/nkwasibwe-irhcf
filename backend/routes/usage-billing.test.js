@@ -56,3 +56,19 @@ test("wallet top-up requires verified payment and deduplicates provider referenc
  const result=await creditWalletFromVerifiedPayment({pool,userId:1,amountMinor:3000,provider:"flutterwave",paymentReference:"tx-1",providerVerified:true});
  assert.equal(result.creditedMinor,3000);assert.equal(result.balanceMinor,3000);
 });
+
+
+test("usage refund restores wallet once and marks the event refunded",async()=>{
+ const calls=[];
+ const client={async query(sql){calls.push(sql);if(sql.startsWith("SELECT id,currency"))return{rows:[{id:7,currency:"RWF",customer_price_minor:"500",status:"charged"}]};if(sql.startsWith("INSERT INTO usage_wallets"))return{rows:[{balance_minor:"1500"}]};return{rows:[]};},release(){}};
+ const result=await require("./usage-billing").refundUsage({pool:{async connect(){return client;}},userId:4,requestId:"req-00000005",reason:"provider_refund"});
+ assert.equal(result.success,true);assert.equal(result.refundedMinor,500);assert.equal(result.balanceMinor,1500);
+ assert.ok(calls.some(sql=>sql.startsWith("UPDATE usage_events SET status='refunded'")));
+ assert.equal(calls.at(-1),"COMMIT");
+});
+test("repeated refund does not credit wallet twice",async()=>{
+ const calls=[];
+ const client={async query(sql){calls.push(sql);if(sql.startsWith("SELECT id,currency"))return{rows:[{id:7,currency:"RWF",customer_price_minor:"500",status:"refunded"}]};return{rows:[]};},release(){}};
+ const result=await require("./usage-billing").refundUsage({pool:{async connect(){return client;}},userId:4,requestId:"req-00000005"});
+ assert.equal(result.idempotent,true);assert.equal(calls.some(sql=>sql.startsWith("INSERT INTO usage_wallet_ledger")),false);assert.equal(calls.at(-1),"COMMIT");
+});
