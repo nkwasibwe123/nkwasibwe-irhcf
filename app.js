@@ -7604,7 +7604,7 @@ async function sendMessage() {
     "txt", "md", "markdown", "csv", "json", "xml", "yaml", "yml",
     "html", "htm", "css", "js", "jsx", "ts", "tsx", "py", "java",
     "c", "h", "cpp", "hpp", "cs", "go", "rs", "php", "rb", "sql",
-    "sh", "toml", "ini", "log"
+    "sh", "toml", "ini", "log", "docx", "pptx"
   ]);
   const unsupportedAttachments = selectedAttachments.filter(file => {
     const extension = String(file.name || "").split(".").pop().toLowerCase();
@@ -7659,7 +7659,7 @@ async function sendMessage() {
 
   if (unsupportedAttachments.length) {
     showToast(
-      "Chat ishyigikira dosiye z'inyandiko/code (TXT, MD, CSV, JSON, XML, HTML, CSS, JS, PY, SQL n'izindi text). Amafoto, PDF, audio na video bisaba workflow yabigenewe.",
+      "Chat ishyigikira inyandiko/code (TXT, MD, CSV, JSON, DOCX, PPTX n'izindi text). PDF, amafoto, audio na video biracyasaba workflow yabigenewe.",
       "warning"
     );
     return;
@@ -7671,10 +7671,20 @@ async function sendMessage() {
       let totalCharacters = 0;
       const attachmentSections = [];
       for (const file of selectedAttachments) {
-        if (file.size > 1024 * 1024) {
-          throw new Error(`Dosiye ${file.name} irenze 1 MB kuri text attachment.`);
+        const extension = String(file.name || "").split(".").pop().toLowerCase();
+        let fileText;
+        if (extension === "docx" || extension === "pptx") {
+          const extractor = window.IRHCFOfficeTextExtractor;
+          if (!extractor || typeof extractor.extractOfficeText !== "function") {
+            throw new Error("Office document reader ntiyabonetse. Ongera ufungure app cyangwa uvugurure page.");
+          }
+          fileText = await extractor.extractOfficeText(file);
+        } else {
+          if (file.size > 1024 * 1024) {
+            throw new Error(`Dosiye ${file.name} irenze 1 MB kuri text attachment.`);
+          }
+          fileText = await file.text();
         }
-        const fileText = await file.text();
         totalCharacters += fileText.length;
         if (totalCharacters > 80000) {
           throw new Error("Inyandiko zose hamwe zirengeje inyuguti 80,000.");
