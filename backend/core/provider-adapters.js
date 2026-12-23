@@ -9,6 +9,7 @@
  */
 
 const { isProviderAllowedByBudget, normalizeCostClass } = require("./provider-router");
+const { getExternalProviderBudgetConfig } = require("./cost-policy");
 
 function normalizeProviderName(value) {
   return String(value || "").trim().toLowerCase();
@@ -29,11 +30,14 @@ function registerTextProviders(registry, providers = {}, options = {}) {
   for (const [name, definition] of definitions) {
     if (!definition || typeof definition.execute !== "function") continue;
 
+    const budgetDefaults = name === "local"
+      ? { costClass: "free_local", freeQuotaAvailable: false, termsVerified: false }
+      : getExternalProviderBudgetConfig(name, env);
     const provider = {
       name,
-      costClass: definition.costClass || (name === "local" ? "free_local" : "unknown"),
-      freeQuotaAvailable: definition.freeQuotaAvailable === true,
-      termsVerified: definition.termsVerified === true
+      costClass: definition.costClass || budgetDefaults.costClass,
+      freeQuotaAvailable: definition.freeQuotaAvailable === true || budgetDefaults.freeQuotaAvailable === true,
+      termsVerified: definition.termsVerified === true || budgetDefaults.termsVerified === true
     };
     if (!isProviderAllowedByBudget(provider, env)) continue;
 
