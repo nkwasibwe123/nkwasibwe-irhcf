@@ -895,6 +895,20 @@
       🔊
     </button>
 
+    <label class="sr-only" for="generalChatMode">Chat response mode</label>
+    <select
+      id="generalChatMode"
+      class="composer-button"
+      aria-label="Chat response mode"
+      title="Choose how Nkwasibwe responds"
+    >
+      <option value="auto">Auto</option>
+      <option value="deep">Deep think</option>
+      <option value="study">Study</option>
+      <option value="coding">Coding</option>
+      <option value="creative">Creative</option>
+    </select>
+
     <!-- MESSAGE -->
     <textarea
       id="userInput"
@@ -969,7 +983,7 @@ STATUS BAR
        ================================================ -->
 
   <script
-    src="app.js?v=2.0.47"
+    src="app.js?v=2.0.48"
   ></script>
   <script
     src="voice-client.js?v=2.0.28"
