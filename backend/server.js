@@ -55,6 +55,7 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
+const { createLocalWorkerRouter, ensureLocalWorkerSchema } = require("./routes/local-worker-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
 const { verifyRequirementCoverage } = require("./core/requirement-completion-verifier");
 const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
@@ -32787,6 +32788,11 @@ app.use(
 );
 
 app.use(
+  "/api/local-workers",
+  createLocalWorkerRouter({ pool, authenticateToken })
+);
+
+app.use(
   "/api/tasks",
   createTaskRouter({
     engine:
@@ -33063,6 +33069,8 @@ async function startServer() {
       await ensureCommerceSchema(pool);
       await ensureMarketplaceChatSchema(pool);
       await ensureSocialSchema(pool);
+      await ensureLocalWorkerSchema(pool);
+      console.log("[LOCAL_WORKER] Android local AI worker schema ready.");
       console.log("[SOCIAL] Profiles, feed, reactions, comments, friend requests and blocks schema ready.");
       console.log("[COMMERCE] Products, orders, and checkout schema ready.");
 
