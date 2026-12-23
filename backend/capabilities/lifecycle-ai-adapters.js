@@ -77,11 +77,11 @@ function createCapabilityLifecycleAdapters({ search, generateText, runner } = {}
     } finally { await fs.rm(workspace, { recursive: true, force: true }); }
   };
 
-  const askJson = async (system, prompt, maxTokens = 3500) => {
+  const askJson = async (system, prompt, maxTokens = 3500, context = {}) => {
     const response = await generateText([
       { role: "system", content: system },
       { role: "user", content: prompt }
-    ], { temperature: 0.1, maxTokens });
+    ], { temperature: 0.1, maxTokens, ownerUserId: context.request?.ownerUserId, lifecycleId: context.lifecycleId });
     return parseJson(response, "AI capability adapter");
   };
 
