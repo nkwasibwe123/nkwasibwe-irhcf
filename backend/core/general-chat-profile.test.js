@@ -112,3 +112,24 @@ test("agent provider calls use the selected profile's bounded response budget", 
   assert.ok(server.includes("geminiMaxTokens:\n            chatProfile?.maxResponseTokens || 1500"));
   assert.ok(server.includes("groqMaxTokens:\n            chatProfile?.maxResponseTokens || 1500"));
 });
+test("General Chat exposes dedicated media, files, automation and agent modes", () => {
+  const modes = listGeneralChatModes();
+  for (const id of ["image", "audio", "video", "files", "automation", "agent"]) {
+    assert.ok(modes.some(mode => mode.id === id), id + " mode must be available in the composer.");
+  }
+  assert.equal(resolveGeneralChatProfile({ mode: "image" }).executionIntent, "media_image");
+  assert.equal(resolveGeneralChatProfile({ mode: "audio" }).executionIntent, "media_audio");
+  assert.equal(resolveGeneralChatProfile({ mode: "video" }).executionIntent, "media_video");
+  assert.equal(resolveGeneralChatProfile({ mode: "files" }).executionIntent, "file_operations");
+  assert.equal(resolveGeneralChatProfile({ mode: "automation" }).requiresLongRunning, true);
+  assert.equal(resolveGeneralChatProfile({ mode: "agent" }).executionIntent, "project_autopilot");
+});
+
+test("media and automation modes identify capabilities that still need discovery", () => {
+  const image = resolveGeneralChatProfile({ mode: "image" });
+  const audio = resolveGeneralChatProfile({ mode: "audio" });
+  const video = resolveGeneralChatProfile({ mode: "video" });
+  assert.ok(image.capabilities.includes("image_generation"));
+  assert.ok(audio.capabilities.includes("music_generation"));
+  assert.ok(video.capabilities.includes("video_generation"));
+});
