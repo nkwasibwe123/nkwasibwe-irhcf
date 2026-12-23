@@ -259,6 +259,19 @@ test("task manager exposes authenticated downloads for verified task artifacts",
 });
 
 
+test("General Chat durable handoff uses the live capability registry and preserves preflight results", () => {
+  const root = path.join(__dirname, "..", "..");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  assert.match(server, /buildRequestCapabilityPlan.*request-capability-planner/);
+  assert.match(server, /SELECT name, enabled FROM capabilities ORDER BY name ASC/);
+  assert.match(server, /requestCapabilityPlan\s*\n\s*\}\s*\n\s*\}\s*\);/,
+    "General Chat must persist the same capability plan it returns to the client.");
+  assert.match(server, /capabilityPlan: requestCapabilityPlan/,
+    "The accepted-task response must expose its actual capability preflight.");
+  assert.match(server, /taskAnalysis\?\.engine/,
+    "A failed optional task analysis must not crash a required durable file handoff.");
+});
+
 test("chat routes explicit build requests to the persistent task executor and answers local time from the device clock", () => {
   const root = path.join(__dirname, "..", "..");
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
