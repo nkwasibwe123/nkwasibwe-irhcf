@@ -13,3 +13,12 @@ test("provider diagnostics never dump raw Groq response bodies", () => {
   assert.match(server, /status:\s*response\.status/);
   assert.match(server, /hasError:\s*Boolean\(data\?\.error\)/);
 });
+
+test("a configured local model remains eligible when cloud providers are disabled", () => {
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  assert.match(
+    server,
+    /!Object\.values\(configured\)\.some\(Boolean\) && localModelGenerator\?\.configured !== true/
+  );
+  assert.match(server, /localModelGenerator\.generateText\(normalizedMessages, options\)/);
+});
