@@ -25,7 +25,7 @@ function createPhoneWorkerTextGenerator({ pool, timeoutMs = DEFAULT_TIMEOUT_MS, 
     }
     const inserted = await pool.query(
       "INSERT INTO tasks(user_id,task,status,priority,max_attempts,metadata,progress_message) VALUES($1,$2,'WAITING_FOR_TOOL',1,3,$3::jsonb,'Queued for the account-owned Android local AI worker.') RETURNING id",
-      [ownerUserId, taskText, JSON.stringify({ executionTarget: "android-local-worker", provider: "nkwasibwe-local", purpose: "capability-lifecycle", maxTokens })]
+      [ownerUserId, taskText, JSON.stringify({ executionTarget: "android-local-worker", provider: "nkwasibwe-local", purpose: "capability-lifecycle", lifecycleId: String(options.lifecycleId || "").slice(0, 80), maxTokens })]
     );
     const taskId = inserted.rows?.[0]?.id;
     if (!taskId) throw Object.assign(new Error("Phone-worker task could not be queued."), { code: "PHONE_WORKER_QUEUE_FAILED" });
