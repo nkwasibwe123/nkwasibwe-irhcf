@@ -168,3 +168,21 @@ test("chat route does not overwrite a failed agent result as success", () => {
   const route = server.slice(routeStart, routeEnd);
   assert.match(route, /success:\s*result\?\.success !== false/);
 });
+
+
+test("General Chat returns and restores the conversation session after provider failure", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(__dirname, "..", "..");
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const routeStart = server.indexOf('"/api/chat"');
+  const routeEnd = server.indexOf("// AGENT TASK ENDPOINT", routeStart);
+  const route = server.slice(routeStart, routeEnd);
+  const sendStart = app.indexOf("async function sendMessage()");
+  const sendEnd = app.indexOf("async function ", sendStart + 30);
+  const send = app.slice(sendStart, sendEnd > sendStart ? sendEnd : app.length);
+  assert.match(route, /sessionId:\s*error\?\.sessionId/);
+  assert.match(send, /error\?\.response\?\.sessionId/);
+  assert.match(send, /saveSessionId\(failedSessionId\)/);
+});
