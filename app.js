@@ -6697,13 +6697,24 @@ function speakAssistantResponse(text) {
       window.dispatchEvent(new Event("irhcf:assistant-speech-end"));
     };
     utterance.onend = finishSpokenReply;
-    utterance.onerror = finishSpokenReply;
+    utterance.onerror = event => {
+      console.warn("[IRHCF SPEECH] Playback failed:", event?.error || "unknown");
+      finishSpokenReply();
+    };
     const preferred = String(getPreferredResponseLanguage() || "en").toLowerCase();
     utterance.lang = preferred === "rw" || preferred.startsWith("rw") ? "rw-RW"
       : preferred.startsWith("fr") ? "fr-FR"
       : preferred.startsWith("sw") ? "sw-KE"
       : preferred.length >= 2 ? preferred : "en-US";
-    utterance.onerror = event => console.warn("[IRHCF SPEECH] Playback failed:", event?.error || "unknown");
+    // Prefer an installed voice matching the requested language; do not silently
+    // switch to an unrelated language when the device has no matching voice.
+    const voices = window.speechSynthesis.getVoices?.() || [];
+    const baseLanguage = utterance.lang.split("-")[0].toLowerCase();
+    const matchingVoice = voices.find(voice => String(voice.lang || "").toLowerCase() === utterance.lang.toLowerCase())
+      || voices.find(voice => String(voice.lang || "").toLowerCase().startsWith(baseLanguage + "-"))
+      || voices.find(voice => String(voice.lang || "").toLowerCase() === baseLanguage);
+    if (matchingVoice) utterance.voice = matchingVoice;
+    utterance.rate = 1.04;
     window.speechSynthesis.speak(utterance);
     return true;
   } catch (error) {
