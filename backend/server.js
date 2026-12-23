@@ -14762,7 +14762,9 @@ app.post(
 
               sessionId,
 
-              requestId
+              requestId,
+
+              chatProfile: generalChatProfile
             }
           );
 
@@ -14810,6 +14812,7 @@ app.post(
       const longRunningRequested =
         Boolean(
           hasRequiredFileDeliverable ||
+          generalChatProfile?.requiresLongRunning === true ||
           taskAnalysis?.classification?.type === "project_autopilot" ||
           taskAnalysis?.classification?.type === "software_build" ||
           shouldBecomeLongRunning(detectedProjectPlan)
