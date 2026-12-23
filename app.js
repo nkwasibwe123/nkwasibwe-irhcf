@@ -8622,7 +8622,77 @@ function initializeGeneralSettings() {
     if (settingsAiStatus) settingsAiStatus.textContent = "Settings export prepared.";
   });
 }
+
 initializeGeneralSettings();
+
+function initializePhoneWorkerControls() {
+  const registerButton = document.getElementById("registerPhoneWorkerButton");
+  const tokenInput = document.getElementById("phoneWorkerToken");
+  const copyButton = document.getElementById("copyPhoneWorkerTokenButton");
+  const status = document.getElementById("phoneWorkerStatus");
+  const enqueueForm = document.getElementById("phoneWorkerEnqueueForm");
+  const taskInput = document.getElementById("phoneWorkerTask");
+  if (!registerButton || !tokenInput || !copyButton || !status || !enqueueForm || !taskInput) return;
+
+  registerButton.addEventListener("click", async () => {
+    if (!authToken) { showAuthenticationDialog(); return; }
+    registerButton.disabled = true;
+    status.textContent = "Registering this Android phone securely...";
+    try {
+      const result = await apiRequest("/api/local-workers/register", {
+        method: "POST",
+        body: JSON.stringify({ label: "Nkwasibwe Android local AI" })
+      });
+      if (!result?.token || !result?.workerId) throw new Error("Server did not return a worker credential.");
+      tokenInput.value = result.token;
+      copyButton.disabled = false;
+      status.textContent = "Phone registered. Copy the token once, then paste it into the Termux worker installer. The token is not saved in browser storage.";
+    } catch (error) {
+      status.textContent = "Registration failed: " + String(error?.message || error);
+    } finally {
+      registerButton.disabled = false;
+    }
+  });
+
+  copyButton.addEventListener("click", async () => {
+    if (!tokenInput.value) return;
+    try {
+      await navigator.clipboard.writeText(tokenInput.value);
+      status.textContent = "Worker token copied. Keep it private and paste it into Termux.";
+    } catch {
+      tokenInput.type = "text";
+      tokenInput.focus();
+      tokenInput.select();
+      status.textContent = "Select and copy the token manually, then return the field to hidden if needed.";
+    }
+  });
+
+  enqueueForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!authToken) { showAuthenticationDialog(); return; }
+    const task = taskInput.value.trim();
+    if (!task) return;
+    const submit = enqueueForm.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    status.textContent = "Sending task to the Android local AI queue...";
+    try {
+      const result = await apiRequest("/api/local-workers/enqueue", {
+        method: "POST",
+        body: JSON.stringify({ task })
+      });
+      const id = result?.task?.id;
+      if (!id) throw new Error("The server did not confirm a task ID.");
+      status.textContent = "Task #" + id + " is queued. The phone worker will process it when online and running.";
+      taskInput.value = "";
+    } catch (error) {
+      status.textContent = "Could not queue task: " + String(error?.message || error);
+    } finally {
+      if (submit) submit.disabled = false;
+    }
+  });
+}
+initializePhoneWorkerControls();
+
 
 function showDashboardHome() {
   activeDashboardCategory = null;
