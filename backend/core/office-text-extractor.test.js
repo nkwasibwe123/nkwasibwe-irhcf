@@ -126,7 +126,7 @@ test("PDF extraction identifies scanned documents without a text layer", async (
     numPages:1, getPage:async()=>({getTextContent:async()=>({items:[]}),cleanup(){}}), destroy:async()=>{}
   }) }) };
   const file = {name:"scan.pdf",size:4,arrayBuffer:async()=>new ArrayBuffer(4)};
-  await assert.rejects(extractPdfText(file,pdfjs), error=>error.code==="PDF_TEXT_MISSING");
+  await assert.rejects(extractPdfText(file,pdfjs,{ocr:false}), error=>error.code==="PDF_TEXT_MISSING");
 });
 
 test("PDF extraction enforces file and page limits", async () => {
@@ -135,6 +135,12 @@ test("PDF extraction enforces file and page limits", async () => {
   const pdfjs = {getDocument:()=>({promise:Promise.resolve({numPages:101,destroy:async()=>{}})})};
   const file = {name:"many.pdf",size:4,arrayBuffer:async()=>new ArrayBuffer(4)};
   await assert.rejects(extractPdfText(file,pdfjs), error=>error.code==="PDF_PAGE_LIMIT");
+});
+
+test("OCR language policy exposes only configured trained-data languages", () => {
+  const { OCR_LANGUAGES } = require("../../office-text-extractor");
+  assert.deepEqual(OCR_LANGUAGES, ["eng", "fra", "swa"]);
+  assert.equal(OCR_LANGUAGES.includes("kin"), false, "do not claim Kinyarwanda OCR without a trained model");
 });
 
 test("Office extractor enforces the compressed file size limit", async () => {
