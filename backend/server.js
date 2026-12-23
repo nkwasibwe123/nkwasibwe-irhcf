@@ -515,9 +515,11 @@ providerState.groq =
 providerState.local =
   createProviderState({
     name: "local",
-    configured: Boolean(process.env.IRHCF_LOCAL_LLM_BASE_URL && process.env.IRHCF_LOCAL_LLM_MODEL),
-    available: Boolean(process.env.IRHCF_LOCAL_LLM_BASE_URL && process.env.IRHCF_LOCAL_LLM_MODEL),
-    model: process.env.IRHCF_LOCAL_LLM_MODEL || null,
+    // Use the validated generator configuration, not raw environment-variable
+    // presence. Invalid URLs must never be reported as a configured provider.
+    configured: localModelConfigured,
+    available: localModelConfigured,
+    model: localModelConfigured ? localModelGenerator.model : null,
     priority: 1000
   });
 
