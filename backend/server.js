@@ -13943,6 +13943,14 @@ if (
   return {
     success: false,
 
+    sessionId: conversation?.session_id || null,
+
+    conversation: conversation ? {
+      id: conversation.id,
+      session_id: conversation.session_id,
+      title: conversation.title
+    } : null,
+
     answer:
       researchUnavailableMessage,
 
