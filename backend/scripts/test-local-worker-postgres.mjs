@@ -61,7 +61,13 @@ async function main() {
     const user101TaskA = await enqueue(101, "User 101 task A");
     const user101TaskB = await enqueue(101, "User 101 task B");
     const user202Task = await enqueue(202, "User 202 private task");
-    const token101 = await register(101);
+    const [registrationA, registrationB] = await Promise.all([register(101), register(101)]);
+    const active101 = await pool.query("SELECT COUNT(*)::int AS count FROM local_ai_workers WHERE user_id=101 AND revoked_at IS NULL");
+    assert.equal(active101.rows[0].count, 1, "Concurrent registrations must leave exactly one active credential.");
+    const authA = await post("/heartbeat", 101, {}, registrationA);
+    const authB = await post("/heartbeat", 101, {}, registrationB);
+    assert.deepEqual([authA.status, authB.status].sort(), [200, 401], "Exactly one concurrently rotated token must remain valid.");
+    const token101 = authA.status === 200 ? registrationA : registrationB;
     const token202 = await register(202);
 
     // Two simultaneous claims must lock distinct rows; SKIP LOCKED prevents duplicate ownership.
