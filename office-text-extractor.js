@@ -122,11 +122,11 @@
 
   function extractXmlParagraphText(xml) {
     const paragraphs = [];
-    const paragraphPattern = /<(?:w|a):p\b[^>]*>([\s\\S]*?)<\/(?:w|a):p>/g;
+    const paragraphPattern = /<(?:w|a):p\b[^>]*>([\s\S]*?)<\/(?:w|a):p>/g;
     let paragraph;
     while ((paragraph = paragraphPattern.exec(String(xml)))) {
       const textParts = [];
-      const textPattern = /<(?:w|a):t\b[^>]*>([\s\\S]*?)<\/(?:w|a):t>/g;
+      const textPattern = /<(?:w|a):t\b[^>]*>([\s\S]*?)<\/(?:w|a):t>/g;
       let match;
       while ((match = textPattern.exec(paragraph[1]))) textParts.push(decodeXmlText(match[1]));
       if (textParts.length) paragraphs.push(textParts.join(""));
