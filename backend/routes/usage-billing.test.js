@@ -31,7 +31,7 @@ test("usage charge debits wallet and records ledger atomically",async()=>{
 });
 test("duplicate request id cannot debit twice",async()=>{
  const calls=[];
- const client={async query(sql){calls.push(sql);if(sql.startsWith("INSERT INTO usage_events"))return{rows:[]};if(sql.startsWith("SELECT id,status"))return{rows:[{id:3,status:"charged",customer_price_minor:"500",currency:"RWF"}]};return{rows:[]};},release(){}};
+ const client={async query(sql){calls.push(sql);if(sql.startsWith("INSERT INTO usage_events"))return{rows:[]};if(sql.startsWith("SELECT id,status"))return{rows:[{id:3,status:"charged",service:"chat",units:1,internal_cost_minor:"100",customer_price_minor:"500",currency:"RWF"}]};return{rows:[]};},release(){}};
  const result=await chargeUsage({pool:{async connect(){return client;}},userId:4,requestId:"req-00000002",service:"chat",internalCostMinor:100});
  assert.equal(result.idempotent,true);assert.equal(calls.some(sql=>sql.startsWith("UPDATE usage_wallets")),false);assert.equal(calls.at(-1),"COMMIT");
 });
@@ -71,4 +71,11 @@ test("repeated refund does not credit wallet twice",async()=>{
  const client={async query(sql){calls.push(sql);if(sql.startsWith("SELECT id,currency"))return{rows:[{id:7,currency:"RWF",customer_price_minor:"500",status:"refunded"}]};return{rows:[]};},release(){}};
  const result=await require("./usage-billing").refundUsage({pool:{async connect(){return client;}},userId:4,requestId:"req-00000005"});
  assert.equal(result.idempotent,true);assert.equal(calls.some(sql=>sql.startsWith("INSERT INTO usage_wallet_ledger")),false);assert.equal(calls.at(-1),"COMMIT");
+});
+
+test("reusing a usage request id with different service or cost is rejected",async()=>{
+ const calls=[];
+ const client={async query(sql){calls.push(sql);if(sql.startsWith("INSERT INTO usage_events"))return{rows:[]};if(sql.startsWith("SELECT id,status"))return{rows:[{id:3,status:"charged",service:"chat",units:1,internal_cost_minor:"100",customer_price_minor:"500",currency:"RWF"}]};return{rows:[]};},release(){}};
+ const result=await chargeUsage({pool:{async connect(){return client;}},userId:4,requestId:"req-00000009",service:"image",internalCostMinor:100});
+ assert.equal(result.success,false);assert.equal(result.code,"IDEMPOTENCY_KEY_REUSED");assert.equal(calls.at(-1),"ROLLBACK");
 });
