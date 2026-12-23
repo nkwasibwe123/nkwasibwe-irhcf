@@ -7673,7 +7673,7 @@ async function sendMessage() {
       for (const file of selectedAttachments) {
         const extension = String(file.name || "").split(".").pop().toLowerCase();
         let fileText;
-        if (extension === "docx" || extension === "pptx") {
+        if (extension === "docx" || extension === "pptx" || extension === "xlsx") {
           const extractor = window.IRHCFOfficeTextExtractor;
           if (!extractor || typeof extractor.extractOfficeText !== "function") {
             throw new Error("Office document reader ntiyabonetse. Ongera ufungure app cyangwa uvugurure page.");
