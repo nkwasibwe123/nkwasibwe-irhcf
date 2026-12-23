@@ -13,7 +13,7 @@ This is a zero-cost, opt-in bridge between the Nkwasibwe backend and the local l
 
 1. Sign in to Nkwasibwe IRHCF.
 2. Open Dashboard → Settings → Advanced → Android local AI background worker.
-3. Select **Register this phone**. Copy the token displayed once. It is a secret; do not share it.
+3. Select **Register this phone**. Copy the token displayed once. It is a secret; do not share it. Use **Check phone connection** later to see whether a recent heartbeat reached the backend.
 4. In Termux, install the small runtime dependencies if needed:
    ```sh
    pkg install nodejs curl termux-api
