@@ -48,3 +48,12 @@ test("failed AI execution returns the durable conversation reference", () => {
   assert.match(executor, /error\.sessionId\s*=\s*conversation\?\.session_id\s*\|\|\s*null/);
   assert.match(executor, /error\.conversation\s*=\s*conversation\s*\?/);
 });
+
+
+test("research-unavailable chat response retains its saved conversation session", () => {
+  const start = serverSource.indexOf("async function executeNkwasibweAgent");
+  const end = serverSource.indexOf("// PHASE 4 — AGENT EXECUTOR ADAPTER", start);
+  const executor = serverSource.slice(start, end);
+  assert.match(executor, /success:\s*false,\s*sessionId:\s*conversation\?\.session_id\s*\|\|\s*null/);
+  assert.match(executor, /conversation:\s*conversation\s*\?/);
+});
