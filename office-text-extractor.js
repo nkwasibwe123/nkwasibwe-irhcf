@@ -52,15 +52,15 @@
         for (const item of content.items || []) {
           if (typeof item.str !== "string") continue;
           parts.push(item.str);
-          if (item.hasEOL) parts.push("\\n");
+          if (item.hasEOL) parts.push("\n");
         }
-        const pageText = parts.join("").replace(/[ \\t]+\\n/g, "\\n").trim();
+        const pageText = parts.join("").replace(/[ \t]+\n/g, "\n").trim();
         if (pageText) pages.push(pageText);
         total += pageText.length;
         if (total > MAX_OUTPUT_CHARACTERS) throw fail("PDF text irenze inyuguti 80,000.", "PDF_TEXT_TOO_LARGE");
         page.cleanup?.();
       }
-      const output = pages.join("\\n\\n").trim();
+      const output = pages.join("\n\n").trim();
       if (!output) throw fail("Iyi PDF nta nyandiko isomeka irimo. Ishobora kuba ari scan; OCR ntirashyigikirwa.", "PDF_TEXT_MISSING");
       return output;
     } catch (error) {
