@@ -2917,3 +2917,9 @@ html[data-irhcf-custom-background="true"] .settings-ai-form textarea{background:
 @media (max-width: 640px) {
   .main-auto-control-card { grid-column: 1 / -1; }
 }
+
+
+/* Unified General Chat mode selector */
+.general-chat-mode{max-width:116px;min-width:88px;flex:0 0 auto;border:1px solid var(--border,#64748b);border-radius:10px;padding:8px 6px;background:var(--surface,#fff);color:inherit;font:inherit;font-size:.78rem}
+html[data-irhcf-theme="dark"] .general-chat-mode{background:#0f172a;color:#e5e7eb;border-color:#475569}
+@media(max-width:420px){.general-chat-mode{max-width:94px;min-width:78px;padding:7px 3px;font-size:.72rem}}
