@@ -6,7 +6,7 @@ const LEASE_SECONDS=120, MAX_RESULT_BYTES=256*1024;
 async function ensureLocalWorkerSchema(pool){
  await pool.query(`CREATE TABLE IF NOT EXISTS local_ai_workers(id UUID PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL,label TEXT NOT NULL DEFAULT 'Android local AI',last_seen_at TIMESTAMP,revoked_at TIMESTAMP,created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
  await pool.query(`CREATE INDEX IF NOT EXISTS idx_local_ai_workers_user_active ON local_ai_workers(user_id,created_at DESC) WHERE revoked_at IS NULL`);
- await pool.query(`CREATE INDEX IF NOT EXISTS idx_tasks_phone_queue ON tasks(priority DESC,created_at ASC) WHERE status='PLANNED'`);
+ await pool.query(`CREATE INDEX IF NOT EXISTS idx_tasks_phone_queue ON tasks(priority DESC,created_at ASC) WHERE status='WAITING_FOR_TOOL'`);
 }
 function createLocalWorkerRouter({pool,authenticateToken}){
  if(!pool||typeof pool.query!=="function"||typeof authenticateToken!=="function")throw new TypeError("pool and authenticateToken are required");
