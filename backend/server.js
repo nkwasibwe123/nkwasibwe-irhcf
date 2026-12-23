@@ -18174,7 +18174,7 @@ registerAgentAction(
   {
 
     description:
-      "Create secure user memory",
+      "Save a user memory only after the user explicitly asks to remember or save it; set consent=true only for that explicit request.",
 
     requiresAuthentication:
       true,
@@ -18187,7 +18187,14 @@ registerAgentAction(
     ) {
 
       const validation =
-        validateMemoryContent(
+        validateMemoryContent(      if (context.input?.consent !== true) {
+        throw createAgentActionError(
+          "Explicit user consent is required before saving memory.",
+          "MEMORY_CONSENT_REQUIRED"
+        );
+      }
+
+
 
           context.input?.memory,
 
@@ -18247,7 +18254,7 @@ registerAgentAction(
   {
 
     description:
-      "Create secure long-term user memory",
+      "Save long-term user memory only after the user explicitly asks to remember or save it; set consent=true only for that explicit request.",
 
     requiresAuthentication:
       true,
@@ -18260,7 +18267,14 @@ registerAgentAction(
     ) {
 
       const validation =
-        validateMemoryContent(
+        validateMemoryContent(      if (context.input?.consent !== true) {
+        throw createAgentActionError(
+          "Explicit user consent is required before saving memory.",
+          "MEMORY_CONSENT_REQUIRED"
+        );
+      }
+
+
 
           context.input?.memory,
 
