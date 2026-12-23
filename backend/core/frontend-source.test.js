@@ -1547,3 +1547,18 @@ test("Main Auto N Control routes explicit operations to persistent specialist-te
   assert.match(source, /category==="mainControl"&&isMainControlExecutionRequest\(message\)/);
   assert.match(source, /source:category==="mainControl"\?"irhcf_main_control_orchestration"/);
 });
+
+
+test("Realtime voice cannot incur provider charges while zero-cost mode is enabled", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const routeStart = source.indexOf('"/api/voice/realtime"');
+  const routeEnd = source.indexOf('\n);', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart, "Authenticated realtime voice route must exist.");
+  const route = source.slice(routeStart, routeEnd);
+  assert.match(route, /IRHCF_ZERO_COST_MODE\s*\?\?\s*"true"/,
+    "Zero-cost mode must default to enabled.");
+  assert.match(route, /VOICE_BLOCKED_BY_ZERO_COST_POLICY/,
+    "Metered realtime voice must be rejected in zero-cost mode.");
+  assert.ok(route.indexOf("VOICE_BLOCKED_BY_ZERO_COST_POLICY") < route.indexOf("https://api.openai.com/v1/realtime/calls"),
+    "The zero-cost guard must run before contacting the metered provider.");
+});
