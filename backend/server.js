@@ -3566,8 +3566,27 @@ app.delete("/api/integrations/accounts/:id", authenticateToken, async (req, res)
 // Uses the already-configured OpenAI client; no second client is created.
 // ============================================================
 
+function isZeroCostModeEnabled() {
+  const value = String(process.env.IRHCF_ZERO_COST_MODE ?? "true").trim().toLowerCase();
+  return ["1", "true", "yes", "on"].includes(value);
+}
+
+function blockUnapprovedPaidProvider(req, res, capability) {
+  if (isZeroCostModeEnabled() || req.body?.allowPaidProvider !== true) {
+    res.status(403).json({
+      success: false,
+      error: capability + " needs an explicitly approved paid provider. Zero-cost mode is enabled by default; no paid request was sent.",
+      code: "PAID_PROVIDER_NOT_APPROVED"
+    });
+    return true;
+  }
+  return false;
+}
+
 app.post("/api/media/image", authenticateToken, async (req, res) => {
   try {
+    if (blockUnapprovedPaidProvider(req, res, "Image generation")) return;
+
     if (!openai) {
       return res.status(503).json({
         success: false,
@@ -3760,15 +3779,7 @@ app.post("/api/media/image/edit", authenticateToken, async (req, res) => {
       }
     }
 
-    // Do not silently call a potentially billable provider. The default is free/local-only;
-    // a future UI must send allowPaidProvider=true after an explicit user choice.
-    if (req.body?.allowPaidProvider !== true) {
-      return res.status(422).json({
-        success: false,
-        error: "Iyi prompt cyangwa effect ntishyigikiwe n'ibikoresho by'ubuntu biriho. Nta serivisi yishyurwa yakoreshejwe. Hitamo Standard Tool ishyigikiwe cyangwa uhindure prompt.",
-        code: "FREE_IMAGE_EFFECT_UNSUPPORTED"
-      });
-    }
+    if (blockUnapprovedPaidProvider(req, res, "Generative image editing")) return;
 
     if (!openai) {
       return res.status(503).json({
@@ -4059,6 +4070,8 @@ app.post("/api/media/video/photo-animation", authenticateToken, async (req, res)
 
 app.post("/api/media/video", authenticateToken, async (req, res) => {
   try {
+    if (blockUnapprovedPaidProvider(req, res, "Video generation")) return;
+
     const videoProviderStatus = getVideoProviderStatus();
     if (!videoProviderStatus.available) {
       return res.status(503).json({
@@ -4353,6 +4366,7 @@ app.get("/api/media/video/:videoId/content", authenticateToken, async (req, res)
 // ============================================================
 
 app.post("/api/media/music", authenticateToken, async (req, res) => {
+  if (blockUnapprovedPaidProvider(req, res, "Music generation")) return;
   const apiKey = String(ELEVENLABS_API_KEY || "").trim();
   if (!apiKey) {
     return res.status(503).json({
@@ -4611,6 +4625,8 @@ app.post("/api/media/transcribe", authenticateToken, async (req, res) => {
       });
     }
 
+    if (blockUnapprovedPaidProvider(req, res, "Cloud audio transcription")) return;
+
     if (!openai) {
       return res.status(503).json({
         success: false,
@@ -4666,6 +4682,8 @@ app.post("/api/media/transcribe", authenticateToken, async (req, res) => {
 
 app.post("/api/media/speech", authenticateToken, async (req, res) => {
   try {
+    if (blockUnapprovedPaidProvider(req, res, "Speech generation")) return;
+
     if (!openai) {
       return res.status(503).json({
         success: false,
