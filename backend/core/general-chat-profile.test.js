@@ -88,7 +88,7 @@ test("main composer exposes all General Chat modes and sends the selected mode",
     assert.match(html, new RegExp("option value=\"" + mode + "\""));
   }
   assert.match(app, /document\.getElementById\("generalChatMode"\)\?\.value \|\| "auto"/);
-  assert.match(html, /app\.js\?v=2\.0\.48/);
+  assert.match(html, /app\.js\?v=2\.0\.49/);
   assert.match(html, /style\.css\?v=2\.0\.36/);
 });
 
@@ -146,4 +146,12 @@ test("composer dispatches media modes to media services and long-running modes t
   assert.match(app, /generateVideoFromPrompt\(taskText\)/);
   assert.match(app, /selectedChatMode === "agent" \|\| selectedChatMode === "automation"/);
   assert.match(app, /selectedChatMode === "audio" && selectedAttachments\.length === 1/);
+});
+
+test("the selected mode reaches task analysis and long-running work enters the durable task queue", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  assert.match(server, /chatProfile: generalChatProfile/);
+  assert.match(server, /generalChatProfile\?\.requiresLongRunning === true/);
 });
