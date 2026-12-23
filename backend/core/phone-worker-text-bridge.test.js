@@ -34,7 +34,7 @@ test("phone bridge trims older conversation turns to preserve the newest request
  const generate=createPhoneWorkerTextGenerator({pool,pollIntervalMs:1});
  const messages=[
   {role:"system",content:"System rules"},
-  ...Array.from({length:8},(_,i)=>({role:i%2?"assistant":"user",content:"old turn "+i+" ".repeat(1000)})),
+  ...Array.from({length:8},(_,i)=>({role:i%2?"assistant":"user",content:"old turn "+i+" ".repeat(2000)})),
   {role:"user",content:"LATEST USER REQUEST"}
  ];
  const result=await generate(messages,{ownerUserId:2});
