@@ -1,4 +1,5 @@
 name: General Chat focused validation
+# Focused, dependency-free checks for the General Chat capability contract.
 
 on:
   pull_request:
