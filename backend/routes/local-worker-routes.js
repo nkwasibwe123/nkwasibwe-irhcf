@@ -22,6 +22,15 @@ function createLocalWorkerRouter({pool,authenticateToken}){
    return res.status(201).json({workerId,token:credential.token,pollIntervalMs:10000,leaseSeconds:LEASE_SECONDS,warning:"Save this token securely; it is shown only once."});
   }catch{return res.status(500).json({error:"Could not register local worker."});}
  });
+ router.get("/status",authenticateToken,async(req,res)=>{
+  const userId=Number(req.user?.id??req.user?.userId);
+  if(!Number.isSafeInteger(userId)||userId<=0)return res.status(401).json({error:"Authentication required."});
+  try{
+   const q=await pool.query("SELECT id,label,last_seen_at,created_at FROM local_ai_workers WHERE user_id=$1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 5",[userId]);
+   const workers=(q.rows||[]).map(worker=>({...worker,online:Boolean(worker.last_seen_at&&Date.now()-new Date(worker.last_seen_at).getTime()<90000)}));
+   return res.json({workers,online:workers.some(worker=>worker.online)});
+  }catch{return res.status(503).json({error:"Could not read worker status."});}
+ });
  router.post("/enqueue",authenticateToken,async(req,res)=>{
   const userId=Number(req.user?.id??req.user?.userId);
   const task=typeof req.body?.task==="string"?req.body.task.trim():"";
