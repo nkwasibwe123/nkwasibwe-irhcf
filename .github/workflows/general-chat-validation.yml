@@ -5,6 +5,8 @@ on:
   pull_request:
     branches: ["main"]
     paths:
+      - "backend/core/local-llm-provider.js"
+      - "backend/core/local-llm-provider.test.js"
       - "backend/core/general-chat-profile.js"
       - "backend/core/general-chat-profile.test.js"
       - "backend/core/frontend-source.test.js"
@@ -31,9 +33,11 @@ jobs:
           node-version: 20
       - name: Check General Chat JavaScript syntax
         run: |
+          node --check backend/core/local-llm-provider.js
+          node --check backend/core/local-llm-provider.test.js
           node --check backend/core/general-chat-profile.js
           node --check backend/core/general-chat-profile.test.js
           node --check backend/server.js
           node --check app.js
       - name: Test General Chat mode and UI integration
-        run: node --test backend/core/general-chat-profile.test.js
+        run: node --test backend/core/general-chat-profile.test.js backend/core/local-llm-provider.test.js
