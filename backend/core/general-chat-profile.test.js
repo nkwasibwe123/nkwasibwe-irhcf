@@ -91,3 +91,24 @@ test("main composer exposes all General Chat modes and sends the selected mode",
   assert.match(html, /app\.js\?v=2\.0\.48/);
   assert.match(html, /style\.css\?v=2\.0\.36/);
 });
+
+test("mode response budgets distinguish quick answers from deeper coding and reasoning", () => {
+  const instant = resolveGeneralChatProfile({ mode: "instant" });
+  const deep = resolveGeneralChatProfile({ mode: "deep_think" });
+  const coding = resolveGeneralChatProfile({ mode: "coding" });
+  assert.equal(instant.maxResponseTokens, 700);
+  assert.equal(deep.maxResponseTokens, 2400);
+  assert.equal(coding.maxResponseTokens, 2400);
+  assert.ok(deep.maxResponseTokens > instant.maxResponseTokens);
+  assert.ok(deep.maxResponseTokens <= 2400);
+});
+
+test("agent provider calls use the selected profile's bounded response budget", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  assert.ok(server.includes("maxTokens:\n            chatProfile?.maxResponseTokens || 1500"));
+  assert.ok(server.includes("openaiMaxTokens:\n            chatProfile?.maxResponseTokens || 1500"));
+  assert.ok(server.includes("geminiMaxTokens:\n            chatProfile?.maxResponseTokens || 1500"));
+  assert.ok(server.includes("groqMaxTokens:\n            chatProfile?.maxResponseTokens || 1500"));
+});
