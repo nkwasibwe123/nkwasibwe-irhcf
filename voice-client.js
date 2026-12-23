@@ -275,7 +275,7 @@
   liveButton.addEventListener("click", async () => {
     // The button also controls browser fallback recording. Stop it on the
     // next tap rather than launching a second recognition session.
-    if (live || starting || fallbackRecognition) {
+    if (live || starting || fallbackRecognition || micStream || networkRetryTimer) {
       cleanupLive("Live voice conversation ended.");
       return;
     }
