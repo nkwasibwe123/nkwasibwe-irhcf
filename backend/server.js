@@ -12479,7 +12479,7 @@ async function callGeminiWithTimeout(
       await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
           model
-        )}:${shouldStream ? "streamGenerateContent?alt=sse" : "generateContent"}?key=${encodeURIComponent(
+        )}:${shouldStream ? "streamGenerateContent" : "generateContent"}${shouldStream ? "?alt=sse&key=" : "?key="}${encodeURIComponent(
           GEMINI_API_KEY
         )}`,
         {
