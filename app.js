@@ -7793,7 +7793,7 @@ async function sendMessage() {
         const approved = window.confirm("Gukora ishusho bishobora gukoresha quota ya serivisi. Urashaka gukomeza?");
         if (approved) await generateImageFromPrompt(taskText);
       } else if (selectedChatMode === "audio") {
-        const musicIntent = /\\b(song|music|indirimbo|umuziki)\\b/i.test(taskText);
+        const musicIntent = /\b(song|music|indirimbo|umuziki)\b/i.test(taskText);
         if (musicIntent) {
           await generateMusicFromPrompt(taskText);
         } else {
