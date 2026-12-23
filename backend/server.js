@@ -13699,9 +13699,8 @@ let liveResearch = {
 };
 
 const researchRequired =
-  taskNeedsLiveResearch(
-    validatedTask
-  );
+  Boolean(chatProfile && chatProfile.requiresLiveResearch) ||
+  taskNeedsLiveResearch(validatedTask);
 
 liveResearch.required =
   researchRequired;
