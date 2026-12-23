@@ -1807,11 +1807,14 @@ async function apiRequest(
 
   try {
 
+    const fetchOptions = { ...options };
+    delete fetchOptions.onStreamEvent;
+
     response =
       await fetch(
         `${API_BASE_URL}${endpoint}`,
         {
-          ...options,
+          ...fetchOptions,
           headers,
           signal:
             controller.signal
@@ -1874,43 +1877,87 @@ async function apiRequest(
     null;
 
 
-  if (
-    contentType.includes(
-      "application/json"
-    )
-  ) {
+  if (contentType.includes("text/event-stream")) {
+    const reader = response.body?.getReader?.();
+    if (reader) {
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let finalPayload = null;
+      let streamFailure = null;
 
-    try {
-
-      data =
-        await response.json();
-
-    } catch (error) {
-
-      data =
-        null;
-
-    }
-
-  } else {
-
-    try {
-
-      const text =
-        await response.text();
-
-      data = {
-        message:
-          text
+      const consumeFrame = frame => {
+        const raw = frame.split(/\\r?\\n/)
+          .filter(line => line.startsWith("data:"))
+          .map(line => line.slice(5).trimStart())
+          .join("\\n");
+        if (!raw) return;
+        let event;
+        try { event = JSON.parse(raw); }
+        catch { return; }
+        if (event?.type === "final" && event.data) finalPayload = event.data;
+        if (event?.type === "error") {
+          streamFailure = event;
+          data = {
+            success: false,
+            streamError: true,
+            error: String(event.error || "Chat stream failed."),
+            code: String(event.code || "CHAT_STREAM_FAILED"),
+            requestId: event.requestId || null,
+            sessionId: event.sessionId || null,
+            conversation: event.conversation || null
+          };
+        }
+        if (typeof options.onStreamEvent === "function") {
+          try { options.onStreamEvent(event); } catch (_) {}
+        }
       };
 
-    } catch (error) {
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary;
+          while ((boundary = buffer.search(/\\r?\\n\\r?\\n/)) !== -1) {
+            const separator = buffer.slice(boundary).match(/^\\r?\\n\\r?\\n/)[0];
+            consumeFrame(buffer.slice(0, boundary));
+            buffer = buffer.slice(boundary + separator.length);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) consumeFrame(buffer);
+      } finally {
+        try { reader.releaseLock(); } catch (_) {}
+      }
 
-      data =
-        null;
-
+      if (!streamFailure) {
+        data = finalPayload || {
+          success: false,
+          streamError: true,
+          error: "Chat stream ended before a final response was received.",
+          code: "CHAT_STREAM_INCOMPLETE"
+        };
+      }
+    } else {
+      data = {
+        success: false,
+        streamError: true,
+        error: "This browser could not read the chat stream.",
+        code: "CHAT_STREAM_UNSUPPORTED"
+      };
     }
-
+  } else if (contentType.includes("application/json")) {
+    try {
+      data = await response.json();
+    } catch (_) {
+      data = null;
+    }
+  } else {
+    try {
+      data = { message: await response.text() };
+    } catch (_) {
+      data = null;
+    }
   }
 
 
@@ -2033,6 +2080,14 @@ async function apiRequest(
 
   }
 
+
+  if (data?.streamError) {
+    const error = new Error(data.error || "Chat stream failed.");
+    error.status = response.status;
+    error.code = data.code || "CHAT_STREAM_FAILED";
+    error.response = data;
+    throw error;
+  }
 
   // ----------------------------------------------------------
   // SUCCESS
@@ -7719,6 +7774,9 @@ async function sendMessage() {
     addTypingIndicator();
   setAgentTypingState(typingIndicator, "thinking", "Iri gusobanukirwa ibyo usabye no gutegura igisubizo…");
 
+  let streamingRow = null;
+  let streamedDraft = "";
+
   try {
 
     // --------------------------------------------------------
@@ -7815,8 +7873,26 @@ async function sendMessage() {
                 "auto",
 
               languagePreference:
-                "auto"
-            })
+                "auto",
+
+              stream:
+                true
+            }),
+
+          headers: {
+            Accept: "text/event-stream"
+          },
+
+          onStreamEvent: event => {
+            if (event?.type !== "delta" || typeof event.text !== "string" || !event.text) return;
+            streamedDraft += event.text;
+            if (!streamingRow) {
+              streamingRow = addMessage("Nkwasibwe IRHCF iri gusubiza…", "ai");
+            }
+            const messageNode = streamingRow?.querySelector(".message.ai");
+            if (messageNode) renderMessageContent(messageNode, streamedDraft);
+            setAgentTypingState(typingIndicator, "typing", "Iri kwandika igisubizo…");
+          }
         }
       );
 
@@ -7906,6 +7982,11 @@ async function sendMessage() {
     // DISPLAY AI RESPONSE
     // --------------------------------------------------------
 
+    if (streamingRow) {
+      streamingRow.remove();
+      streamingRow = null;
+    }
+
     addMessage(
       aiResponse,
       "ai"
@@ -7939,6 +8020,11 @@ async function sendMessage() {
 
 
   } catch (error) {
+
+    if (streamingRow) {
+      streamingRow.remove();
+      streamingRow = null;
+    }
 
     const failedSessionId =
       error?.response?.sessionId ||
