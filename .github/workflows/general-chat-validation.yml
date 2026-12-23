@@ -7,6 +7,8 @@ on:
     paths:
       - "backend/core/local-llm-provider.js"
       - "backend/core/local-llm-provider.test.js"
+      - "backend/core/provider-log-redaction.test.js"
+      - "package.json"
       - "backend/core/general-chat-profile.js"
       - "backend/core/general-chat-profile.test.js"
       - "backend/core/frontend-source.test.js"
@@ -35,9 +37,10 @@ jobs:
         run: |
           node --check backend/core/local-llm-provider.js
           node --check backend/core/local-llm-provider.test.js
+          node --check backend/core/provider-log-redaction.test.js
           node --check backend/core/general-chat-profile.js
           node --check backend/core/general-chat-profile.test.js
           node --check backend/server.js
           node --check app.js
-      - name: Test General Chat mode and UI integration
-        run: node --test backend/core/general-chat-profile.test.js backend/core/local-llm-provider.test.js
+      - name: Test General Chat mode, local streaming, and provider log safety
+        run: node --test backend/core/general-chat-profile.test.js backend/core/local-llm-provider.test.js backend/core/provider-log-redaction.test.js
