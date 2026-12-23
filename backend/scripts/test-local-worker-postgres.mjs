@@ -1,5 +1,6 @@
-"use strict";
+import { createRequire } from "node:module";
 
+const require = createRequire(import.meta.url);
 const assert = require("node:assert/strict");
 const express = require("express");
 const http = require("node:http");
