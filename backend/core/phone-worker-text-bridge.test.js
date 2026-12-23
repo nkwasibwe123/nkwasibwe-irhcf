@@ -24,10 +24,31 @@ test("phone bridge rejects requests without an account owner",async()=>{
  await assert.rejects(generate([{role:"user",content:"x"}],{}),{code:"PHONE_WORKER_OWNER_REQUIRED"});
 });
 
-test("phone bridge enforces queue payload size",async()=>{
+test("phone bridge trims older conversation turns to preserve the newest request",async()=>{
+ const calls=[];
+ const pool={query:async(sql,params)=>{
+  calls.push({sql,params});
+  if(sql.startsWith("INSERT"))return {rows:[{id:42}]};
+  return {rows:[{status:"COMPLETED",result:"context preserved"}]};
+ }};
+ const generate=createPhoneWorkerTextGenerator({pool,pollIntervalMs:1});
+ const messages=[
+  {role:"system",content:"System rules"},
+  ...Array.from({length:8},(_,i)=>({role:i%2?"assistant":"user",content:"old turn "+i+" ".repeat(1000)})),
+  {role:"user",content:"LATEST USER REQUEST"}
+ ];
+ const result=await generate(messages,{ownerUserId:2});
+ const queued=JSON.parse(calls[0].params[1]);
+ assert.equal(queued.messages.at(-1).content,"LATEST USER REQUEST");
+ assert.ok(queued.messages.length < messages.length);
+ assert.equal(result.choices[0].message.content,"context preserved");
+});
+
+test("phone bridge rejects an oversized non-conversational payload",async()=>{
  let queried=false;
  const generate=createPhoneWorkerTextGenerator({pool:{query:async()=>{queried=true;return {rows:[{id:1}]};}}});
- await assert.rejects(generate([{role:"user",content:"x".repeat(9000)},{role:"user",content:"y".repeat(9000)}],{ownerUserId:2}),{code:"PHONE_WORKER_PROMPT_TOO_LARGE"});
+ const messages=Array.from({length:16},()=>({role:"system",content:"x".repeat(9000)}));
+ await assert.rejects(generate(messages,{ownerUserId:2}),{code:"PHONE_WORKER_PROMPT_TOO_LARGE"});
  assert.equal(queried,false);
 });
 
