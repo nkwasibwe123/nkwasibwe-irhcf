@@ -36,7 +36,14 @@ async function heartbeat(){
  }
 }
 async function infer(task){
- const response=await fetch("http://127.0.0.1:8080/v1/chat/completions",{method:"POST",headers:headers(localKey),body:JSON.stringify({model,messages:[{role:"system",content:"You are Nkwasibwe IRHCF's local task worker. Complete the user's task carefully. Do not claim external actions, deployments, file changes, or tests were performed unless this response itself can verify them. If the task requires unavailable tools or information, explain the limitation clearly."},{role:"user",content:String(task.task)}],temperature:0.2,max_tokens:1200}),signal:AbortSignal.timeout(180000)});
+ let payload=null;
+ try{payload=JSON.parse(String(task.task||""));}catch{}
+ const messages=Array.isArray(payload?.messages)&&payload.messages.length
+  ?payload.messages
+  :[{role:"system",content:"You are Nkwasibwe IRHCF's local task worker. Complete the user's task carefully. Do not claim external actions, deployments, file changes, or tests were performed unless verified."},{role:"user",content:String(task.task)}];
+ const requested=Number(payload?.maxTokens||task.metadata?.maxTokens||600);
+ const maxTokens=Math.max(64,Math.min(700,Math.trunc(requested)||600));
+ const response=await fetch("http://127.0.0.1:8080/v1/chat/completions",{method:"POST",headers:headers(localKey),body:JSON.stringify({model,messages,temperature:0.2,max_tokens:maxTokens}),signal:AbortSignal.timeout(180000)});
  const data=await response.json().catch(()=>({}));
  if(!response.ok)throw new Error("Local model HTTP "+response.status);
  const result=data.choices?.[0]?.message?.content;
