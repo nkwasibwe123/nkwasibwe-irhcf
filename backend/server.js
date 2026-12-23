@@ -14916,7 +14916,7 @@ app.post(
 
         ...result,
 
-        success: true,
+        success: result?.success !== false,
 
         requestId,
 
