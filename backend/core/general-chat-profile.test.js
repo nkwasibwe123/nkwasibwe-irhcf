@@ -186,3 +186,12 @@ test("General Chat returns and restores the conversation session after provider 
   assert.match(send, /error\?\.response\?\.sessionId/);
   assert.match(send, /saveSessionId\(failedSessionId\)/);
 });
+
+
+test("audio mode recognizes music requests with real word boundaries", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(__dirname, "..", "..");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  assert.ok(app.includes("const musicIntent = /\\\\b(song|music|indirimbo|umuziki)\\\\b/i.test(taskText);"));
+});
