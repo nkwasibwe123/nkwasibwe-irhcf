@@ -7676,7 +7676,11 @@ async function sendMessage() {
         if (extension === "pdf") {
           const extractor = window.IRHCFOfficeTextExtractor;
           if (!extractor || typeof extractor.extractPdfText !== "function") throw new Error("PDF reader ntiyabonetse. Ongera ufungure app.");
-          fileText = await extractor.extractPdfText(file);
+          fileText = await extractor.extractPdfText(file, null, { language: "eng+fra" });
+        } else if (/^image\\/(png|jpeg|webp|bmp|tiff?)$/i.test(String(file.type || ""))) {
+          const extractor = window.IRHCFOfficeTextExtractor;
+          if (!extractor || typeof extractor.extractImageText !== "function") throw new Error("OCR y'amafoto ntiyabonetse. Ongera uvugurure app.");
+          fileText = await extractor.extractImageText(file, { language: "eng+fra" });
         } else if (extension === "docx" || extension === "pptx" || extension === "xlsx") {
           const extractor = window.IRHCFOfficeTextExtractor;
           if (!extractor || typeof extractor.extractOfficeText !== "function") {
