@@ -144,7 +144,7 @@ test("scanned PDF OCR reuses the parsed document and returns page-labelled text"
     getPage: async () => ({
       getTextContent: async () => ({ items: [] }),
       getViewport: () => ({ width: 120, height: 160 }),
-      render: async () => { rendered = true; return { promise: Promise.resolve() }; },
+      render: () => { rendered = true; return { promise: Promise.resolve() }; },
       cleanup() {}
     }),
     destroy: async () => { destroyed = true; }
