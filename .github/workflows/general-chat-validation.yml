@@ -43,4 +43,4 @@ jobs:
           node --check backend/server.js
           node --check app.js
       - name: Test General Chat mode, local streaming, and provider log safety
-        run: node --test backend/core/general-chat-profile.test.js backend/core/local-llm-provider.test.js backend/core/provider-log-redaction.test.js
+        run: node --test backend/core/general-chat-profile.test.js backend/core/local-llm-provider.test.js backend/core/provider-log-redaction.test.js backend/core/frontend-source.test.js
