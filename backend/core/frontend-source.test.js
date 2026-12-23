@@ -1533,3 +1533,15 @@ test("assistant speech playback always releases voice-mode microphone suspension
   assert.match(voice, /utterance\.rate = 1\.04/,
     "The default spoken response should be slightly more responsive without extreme acceleration.");
 });
+
+test("live voice retries transient network interruptions with a bounded fallback", () => {
+  const root = path.join(__dirname, "..", "..");
+  const voice = fs.readFileSync(path.join(root, "voice-client.js"), "utf8");
+  assert.match(voice, /MAX_NETWORK_RETRIES\s*=\s*3/);
+  assert.match(voice, /window\.addEventListener\("offline"/);
+  assert.match(voice, /window\.addEventListener\("online"/);
+  assert.match(voice, /scheduleRealtimeReconnect\("Network changed or voice connection was interrupted\."/);
+  assert.match(voice, /startBrowserFallback\("Realtime connection could not be restored\."/);
+  assert.match(voice, /AbortSignal\.timeout\(30000\)/,
+    "A stalled voice-session request must time out instead of hanging forever.");
+});
