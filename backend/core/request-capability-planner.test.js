@@ -98,3 +98,26 @@ test("preserves leading and trailing whitespace exactly and rejects unsafe overs
   assert.throws(() => buildUserRequirementManifest("x".repeat(100001)), /100000-character storage limit/);
   assert.throws(() => buildUserRequirementManifest("safe\u0000unsafe"), /null byte/);
 });
+
+
+test("recognizes Kinyarwanda requests across core IRHCF workspaces", () => {
+  const software = classifyRequestedCapabilities("Nkorera urubuga rushya kandi urugerageze, ukosore amakosa arimo.");
+  assert.ok(software.includes("code_generation"));
+  assert.ok(software.includes("testing"));
+  assert.ok(software.includes("debugging"));
+
+  const research = classifyRequestedCapabilities("Nkore ubushakashatsi ku makuru agezweho kandi unyereke ibimenyetso.");
+  assert.ok(research.includes("web_research"));
+
+  const media = classifyRequestedCapabilities("Nkorera amashusho meza, hanyuma utunganye video n'amajwi.");
+  assert.ok(media.includes("media_generation"));
+  assert.ok(media.includes("media_processing"));
+  assert.ok(media.includes("voice_processing"));
+
+  const operations = classifyRequestedCapabilities("Kurikirana uko serivisi ihagaze kandi utegure gahunda ya buri cyumweru.");
+  assert.ok(operations.includes("monitoring"));
+  assert.ok(operations.includes("scheduling"));
+
+  const business = classifyRequestedCapabilities("Nkorera gahunda y'ubucuruzi n'isesengura ry'isoko.");
+  assert.ok(business.includes("market_analysis"));
+});
