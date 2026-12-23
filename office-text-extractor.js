@@ -136,32 +136,32 @@
 
   function extractSpreadsheetText(sharedStringsXml, worksheetXmls) {
     const sharedStrings = [];
-    const sharedPattern = /<(?:[A-Za-z0-9_]+:)?si\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?si>/g;
+    const sharedPattern = /<(?:[A-Za-z0-9_]+:)?si\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?si>/g;
     let sharedMatch;
     while ((sharedMatch = sharedPattern.exec(String(sharedStringsXml || "")))) {
       const textParts = [];
-      const textPattern = /<(?:[A-Za-z0-9_]+:)?t\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?t>/g;
+      const textPattern = /<(?:[A-Za-z0-9_]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?t>/g;
       let textMatch;
       while ((textMatch = textPattern.exec(sharedMatch[1]))) textParts.push(decodeXmlText(textMatch[1]));
       sharedStrings.push(textParts.join(""));
     }
     const outputRows = [];
     for (const xml of worksheetXmls) {
-      const rowPattern = /<(?:[A-Za-z0-9_]+:)?row\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?row>/g;
+      const rowPattern = /<(?:[A-Za-z0-9_]+:)?row\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?row>/g;
       let rowMatch;
       while ((rowMatch = rowPattern.exec(String(xml)))) {
         const values = [];
-        const cellPattern = /<(?:[A-Za-z0-9_]+:)?c\\b([^>]*)>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?c>/g;
+        const cellPattern = /<(?:[A-Za-z0-9_]+:)?c\b([^>]*)>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?c>/g;
         let cellMatch;
         while ((cellMatch = cellPattern.exec(rowMatch[1]))) {
-          const cellType = cellMatch[1].match(/\\bt=["']([^"']+)["']/)?.[1] || "";
-          const value = cellMatch[2].match(/<(?:[A-Za-z0-9_]+:)?v\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?v>/)?.[1];
+          const cellType = cellMatch[1].match(/\bt=["']([^"']+)["']/)?.[1] || "";
+          const value = cellMatch[2].match(/<(?:[A-Za-z0-9_]+:)?v\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?v>/)?.[1];
           if (cellType === "s" && value !== undefined) {
             const index = Number(value.trim());
             values.push(Number.isInteger(index) && index >= 0 ? (sharedStrings[index] || "") : "");
           } else if (cellType === "inlineStr") {
             const textParts = [];
-            const textPattern = /<(?:[A-Za-z0-9_]+:)?t\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?t>/g;
+            const textPattern = /<(?:[A-Za-z0-9_]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?t>/g;
             let textMatch;
             while ((textMatch = textPattern.exec(cellMatch[2]))) textParts.push(decodeXmlText(textMatch[1]));
             values.push(textParts.join(""));
@@ -169,13 +169,13 @@
             values.push(value === undefined ? "" : decodeXmlText(value));
           }
         }
-        if (values.some(value => value !== "")) outputRows.push(values.join("\\t"));
-        if (outputRows.join("\\n").length > MAX_OUTPUT_CHARACTERS) {
+        if (values.some(value => value !== "")) outputRows.push(values.join("\t"));
+        if (outputRows.join("\n").length > MAX_OUTPUT_CHARACTERS) {
           throw fail("Extracted spreadsheet text exceeds 80,000 characters.", "OFFICE_TEXT_TOO_LARGE");
         }
       }
     }
-    return outputRows.join("\\n").trim();
+    return outputRows.join("\n").trim();
   }
 
   async function extractOfficeText(file) {
@@ -189,7 +189,7 @@
       const sharedEntry = zip.entries.get("xl/sharedStrings.xml");
       const sharedXml = sharedEntry ? await readZipEntry(zip, sharedEntry) : "";
       const worksheets = [...zip.entries.values()]
-        .filter(entry => /^xl\\/worksheets\\/sheet\\d+\\.xml$/i.test(entry.name))
+        .filter(entry => /^xl\/worksheets\/sheet\d+\.xml$/i.test(entry.name))
         .sort((a, b) => Number(a.name.match(/(\\d+)\\.xml$/)?.[1] || 0) - Number(b.name.match(/(\\d+)\\.xml$/)?.[1] || 0));
       if (!worksheets.length) throw fail("No readable worksheet was found in this Excel file.", "OFFICE_TEXT_MISSING");
       const worksheetXmls = [];
