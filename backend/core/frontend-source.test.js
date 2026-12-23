@@ -1562,3 +1562,10 @@ test("Realtime voice cannot incur provider charges while zero-cost mode is enabl
   assert.ok(route.indexOf("VOICE_BLOCKED_BY_ZERO_COST_POLICY") < route.indexOf("https://api.openai.com/v1/realtime/calls"),
     "The zero-cost guard must run before contacting the metered provider.");
 });
+
+test("zero-cost mode enables only a validated configured local model adapter", () => {
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  assert.match(server, /local:\s*\{\s*enabled:\s*localModelConfigured,\s*costClass:\s*"free_local"/);
+  assert.doesNotMatch(server, /enabled:\s*isProviderAllowedByBudget\("local"\)/,
+    "A provider-name string is not a provider cost record; local eligibility must come from validated model configuration.");
+});
