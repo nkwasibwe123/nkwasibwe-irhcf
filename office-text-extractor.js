@@ -201,11 +201,8 @@
     const selected = [...zip.entries.values()].filter(entry => type === "docx"
       ? entry.name === "word/document.xml" || /^word\/(?:header|footer)[^/]*\.xml$/i.test(entry.name)
       : /^ppt\/slides\/slide\d+\.xml$/i.test(entry.name));
-    selected.sort((a, b) => {
-      const an = Number(a.name.match(/(\d+)\.xml$/)?.[1] || 0);
-      const bn = Number(b.name.match(/(\d+)\.xml$/)?.[1] || 0);
-      return an - bn || a.name.localeCompare(b.name);
-    });
+    // Natural ordering keeps slide2 before slide10 (lexicographic order does not).
+    selected.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     if (!selected.length) throw fail("No readable document text was found in this Office file.", "OFFICE_TEXT_MISSING");
     const sections = [];
     for (const entry of selected) {
