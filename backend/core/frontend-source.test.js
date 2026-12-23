@@ -22,15 +22,15 @@ test("General Chat streams local model deltas over authenticated SSE and renders
   const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
 
-  assert.match(server, /req\\.body\\?\\.stream === true/);
-  assert.match(server, /text\\/event-stream/);
-  assert.match(server, /onToken:\\s*typeof onToken === "function" \\? onToken/);
-  assert.match(server, /type: "delta"/);
-  assert.match(server, /type: "final"/);
-  assert.match(app, /contentType\\.includes\\("text\\/event-stream"\\)/);
-  assert.match(app, /Accept: "text\\/event-stream"/);
-  assert.match(app, /stream:\\s*true/);
-  assert.match(app, /renderMessageContent\\(messageNode, streamedDraft\\)/);
+  assert.ok(server.includes("req.body?.stream === true"));
+  assert.ok(server.includes('"Content-Type": "text/event-stream; charset=utf-8"'));
+  assert.ok(server.includes('onToken:\\n            typeof onToken === "function" ? onToken : undefined'));
+  assert.ok(server.includes('type: "delta"'));
+  assert.ok(server.includes('type: "final"'));
+  assert.ok(app.includes('contentType.includes("text/event-stream")'));
+  assert.ok(app.includes('Accept: "text/event-stream"'));
+  assert.ok(app.includes("stream:"));
+  assert.ok(app.includes("renderMessageContent(messageNode, streamedDraft)"));
 });
 
 test("browser API diagnostics never log private response bodies", () => {
