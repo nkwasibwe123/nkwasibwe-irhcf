@@ -11,17 +11,33 @@ function createPhoneWorkerTextGenerator({ pool, timeoutMs = DEFAULT_TIMEOUT_MS, 
     if (!Number.isSafeInteger(ownerUserId) || ownerUserId <= 0) {
       throw Object.assign(new Error("Phone-worker AI requests require an authenticated owner."), { code: "PHONE_WORKER_OWNER_REQUIRED" });
     }
-    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 8) {
-      throw Object.assign(new Error("Phone-worker request must contain 1-8 messages."), { code: "PHONE_WORKER_INVALID_MESSAGES" });
+    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 16) {
+      throw Object.assign(new Error("Phone-worker request must contain 1-16 messages."), { code: "PHONE_WORKER_INVALID_MESSAGES" });
     }
     const safeMessages = messages.map(message => ({
       role: ["system", "user", "assistant"].includes(message?.role) ? message.role : "user",
       content: String(message?.content ?? "").slice(0, 9000)
     }));
     const maxTokens = Math.max(64, Math.min(700, Math.trunc(Number(options.maxTokens) || 500)));
-    const taskText = JSON.stringify({ kind: "chat_completion", messages: safeMessages, maxTokens });
+    const serialize = () => JSON.stringify({ kind: "chat_completion", messages: safeMessages, maxTokens });
+    // Keep the system instruction and newest user request, trimming oldest
+    // conversational turns first so a normal chat history fits the phone queue.
+    while (Buffer.byteLength(serialize(), "utf8") > MAX_TASK_BYTES && safeMessages.length > 2) {
+      const removable = safeMessages.findIndex((message, index) =>
+        index > 0 && index < safeMessages.length - 1 && message.role !== "system"
+      );
+      if (removable < 0) break;
+      safeMessages.splice(removable, 1);
+    }
+    if (Buffer.byteLength(serialize(), "utf8") > MAX_TASK_BYTES) {
+      const systemMessage = safeMessages.find(message => message.role === "system");
+      if (systemMessage) systemMessage.content = systemMessage.content.slice(0, 2500);
+      const newest = safeMessages[safeMessages.length - 1];
+      if (newest?.role === "user") newest.content = newest.content.slice(0, 7500);
+    }
+    const taskText = serialize();
     if (Buffer.byteLength(taskText, "utf8") > MAX_TASK_BYTES) {
-      throw Object.assign(new Error("Phone-worker prompt exceeds the 12 KB queue limit."), { code: "PHONE_WORKER_PROMPT_TOO_LARGE" });
+      throw Object.assign(new Error("The current message exceeds the Android local AI queue limit; shorten the prompt and try again."), { code: "PHONE_WORKER_PROMPT_TOO_LARGE" });
     }
     const inserted = await pool.query(
       "INSERT INTO tasks(user_id,task,status,priority,max_attempts,metadata,progress_message) VALUES($1,$2,'WAITING_FOR_TOOL',1,3,$3::jsonb,'Queued for the account-owned Android local AI worker.') RETURNING id",
