@@ -55,7 +55,7 @@
       const localOffset = view.getUint32(offset + 42, true);
       const end = offset + 46 + nameLength + extraLength + commentLength;
       if (end > bytes.byteLength) throw fail("Office document ZIP entry is truncated.", "OFFICE_ZIP_ENTRY_INVALID");
-      const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength)).replace(/\\/g, "/");
+      const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength)).replace(/\/g, "/");
       if (name.startsWith("/") || name.split("/").includes("..")) {
         throw fail("Office document contains an unsafe archive path.", "OFFICE_ZIP_PATH_INVALID");
       }
@@ -136,32 +136,32 @@
 
   function extractSpreadsheetText(sharedStringsXml, worksheetXmls) {
     const sharedStrings = [];
-    const sharedPattern = /<(?:[A-Za-z0-9_]+:)?si\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?si>/g;
+    const sharedPattern = /<(?:[A-Za-z0-9_]+:)?si\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?si>/g;
     let sharedMatch;
     while ((sharedMatch = sharedPattern.exec(String(sharedStringsXml || "")))) {
       const textParts = [];
-      const textPattern = /<(?:[A-Za-z0-9_]+:)?t\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?t>/g;
+      const textPattern = /<(?:[A-Za-z0-9_]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?t>/g;
       let textMatch;
       while ((textMatch = textPattern.exec(sharedMatch[1]))) textParts.push(decodeXmlText(textMatch[1]));
       sharedStrings.push(textParts.join(""));
     }
     const outputRows = [];
     for (const xml of worksheetXmls) {
-      const rowPattern = /<(?:[A-Za-z0-9_]+:)?row\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?row>/g;
+      const rowPattern = /<(?:[A-Za-z0-9_]+:)?row\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?row>/g;
       let rowMatch;
       while ((rowMatch = rowPattern.exec(String(xml)))) {
         const values = [];
-        const cellPattern = /<(?:[A-Za-z0-9_]+:)?c\\b([^>]*)>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?c>/g;
+        const cellPattern = /<(?:[A-Za-z0-9_]+:)?c\b([^>]*)>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?c>/g;
         let cellMatch;
         while ((cellMatch = cellPattern.exec(rowMatch[1]))) {
-          const cellType = cellMatch[1].match(/\\bt=["']([^"']+)["']/)?.[1] || "";
-          const value = cellMatch[2].match(/<(?:[A-Za-z0-9_]+:)?v\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?v>/)?.[1];
+          const cellType = cellMatch[1].match(/\bt=["']([^"']+)["']/)?.[1] || "";
+          const value = cellMatch[2].match(/<(?:[A-Za-z0-9_]+:)?v\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?v>/)?.[1];
           if (cellType === "s" && value !== undefined) {
             const index = Number(value.trim());
             values.push(Number.isInteger(index) && index >= 0 ? (sharedStrings[index] || "") : "");
           } else if (cellType === "inlineStr") {
             const textParts = [];
-            const textPattern = /<(?:[A-Za-z0-9_]+:)?t\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?t>/g;
+            const textPattern = /<(?:[A-Za-z0-9_]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?t>/g;
             let textMatch;
             while ((textMatch = textPattern.exec(cellMatch[2]))) textParts.push(decodeXmlText(textMatch[1]));
             values.push(textParts.join(""));
@@ -169,13 +169,13 @@
             values.push(value === undefined ? "" : decodeXmlText(value));
           }
         }
-        if (values.some(value => value !== "")) outputRows.push(values.join("\\t"));
-        if (outputRows.join("\\n").length > MAX_OUTPUT_CHARACTERS) {
+        if (values.some(value => value !== "")) outputRows.push(values.join("\t"));
+        if (outputRows.join("\n").length > MAX_OUTPUT_CHARACTERS) {
           throw fail("Extracted spreadsheet text exceeds 80,000 characters.", "OFFICE_TEXT_TOO_LARGE");
         }
       }
     }
-    return outputRows.join("\\n").trim();
+    return outputRows.join("\n").trim();
   }
 
   async function extractOfficeText(file) {
@@ -189,8 +189,8 @@
       const sharedEntry = zip.entries.get("xl/sharedStrings.xml");
       const sharedXml = sharedEntry ? await readZipEntry(zip, sharedEntry) : "";
       const worksheets = [...zip.entries.values()]
-        .filter(entry => /^xl\\/worksheets\\/sheet\\d+\\.xml$/i.test(entry.name))
-        .sort((a, b) => Number(a.name.match(/(\\d+)\\.xml$/)?.[1] || 0) - Number(b.name.match(/(\\d+)\\.xml$/)?.[1] || 0));
+        .filter(entry => /^xl\/worksheets\/sheet\d+\.xml$/i.test(entry.name))
+        .sort((a, b) => Number(a.name.match(/(\d+)\.xml$/)?.[1] || 0) - Number(b.name.match(/(\d+)\.xml$/)?.[1] || 0));
       if (!worksheets.length) throw fail("No readable worksheet was found in this Excel file.", "OFFICE_TEXT_MISSING");
       const worksheetXmls = [];
       for (const entry of worksheets) worksheetXmls.push(await readZipEntry(zip, entry));
@@ -199,11 +199,11 @@
       return spreadsheetText;
     }
     const selected = [...zip.entries.values()].filter(entry => type === "docx"
-      ? entry.name === "word/document.xml" || /^word\\/(?:header|footer)[^/]*\\.xml$/i.test(entry.name)
-      : /^ppt\\/slides\\/slide\\d+\\.xml$/i.test(entry.name));
+      ? entry.name === "word/document.xml" || /^word\/(?:header|footer)[^/]*\.xml$/i.test(entry.name)
+      : /^ppt\/slides\/slide\d+\.xml$/i.test(entry.name));
     selected.sort((a, b) => {
-      const an = Number(a.name.match(/(\\d+)\\.xml$/)?.[1] || 0);
-      const bn = Number(b.name.match(/(\\d+)\\.xml$/)?.[1] || 0);
+      const an = Number(a.name.match(/(\d+)\.xml$/)?.[1] || 0);
+      const bn = Number(b.name.match(/(\d+)\.xml$/)?.[1] || 0);
       return an - bn || a.name.localeCompare(b.name);
     });
     if (!selected.length) throw fail("No readable document text was found in this Office file.", "OFFICE_TEXT_MISSING");
@@ -212,11 +212,11 @@
       const xml = await readZipEntry(zip, entry);
       const text = extractXmlParagraphText(xml);
       if (text) sections.push(text);
-      if (sections.join("\\n").length > MAX_OUTPUT_CHARACTERS) {
+      if (sections.join("\n").length > MAX_OUTPUT_CHARACTERS) {
         throw fail("Extracted Office document text exceeds 80,000 characters.", "OFFICE_TEXT_TOO_LARGE");
       }
     }
-    const result = sections.join("\\n\\n").trim();
+    const result = sections.join("\n\n").trim();
     if (!result) throw fail("No readable text was found in this Office document.", "OFFICE_TEXT_MISSING");
     return result;
   }
