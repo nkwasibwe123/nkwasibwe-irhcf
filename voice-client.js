@@ -305,10 +305,18 @@
       await establishRealtimeConnection();
     } catch (error) {
       const reason = error.message || "Live voice could not start.";
+      // Keep the microphone session alive for bounded retries when permission
+      // was granted. A transient first-request timeout should not immediately
+      // force the user onto a less capable browser fallback.
+      if (micStream && !userEndedVoice) {
+        starting = false;
+        live = false;
+        setBusy(true);
+        scheduleRealtimeReconnect("Realtime connection could not start: " + reason + ".");
+        return;
+      }
       cleanupLive(reason);
       userEndedVoice = false;
-      // A failed initial connection gets one browser fallback; active sessions
-      // retry transient network failures automatically before falling back.
       startBrowserFallback("Realtime unavailable: " + reason);
     }
   });
