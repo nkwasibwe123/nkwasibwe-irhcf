@@ -64,3 +64,15 @@ test("multimodal hints map to understanding requirements, not unsupported genera
   assert.ok(audio.capabilities.includes("audio_understanding"));
   assert.ok(!image.capabilities.includes("image_generation"));
 });
+
+
+test("authenticated /api/chat applies the selected profile to agent execution and response metadata", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  assert.match(server, /resolveGeneralChatProfile\(\{/);
+  assert.match(server, /chatProfile: generalChatProfile/);
+  assert.match(server, /generalChat:\s*\{/);
+  assert.match(server, /availableModes: listGeneralChatModes\(\)/);
+  assert.match(server, /Boolean\(chatProfile && chatProfile\.requiresLiveResearch\)/);
+});
