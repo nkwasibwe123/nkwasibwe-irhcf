@@ -17,6 +17,22 @@ function isPrivateOrLoopbackHost(hostname) {
     (parts[0] === 192 && parts[1] === 168);
 }
 
+function getExternalProviderBudgetConfig(name, env = process.env) {
+  const providerName = String(name || "").trim().toUpperCase();
+  if (!["OPENAI", "GEMINI", "GROQ"].includes(providerName)) {
+    return { costClass: "unknown", freeQuotaAvailable: false, termsVerified: false };
+  }
+  const freeQuotaAvailable =
+    String(env[`IRHCF_${providerName}_FREE_QUOTA_AVAILABLE`] || "").trim().toLowerCase() === "true";
+  const termsVerified =
+    String(env[`IRHCF_${providerName}_TERMS_VERIFIED`] || "").trim().toLowerCase() === "true";
+  return {
+    costClass: freeQuotaAvailable && termsVerified ? "free_quota" : "unknown",
+    freeQuotaAvailable,
+    termsVerified
+  };
+}
+
 function isProviderAllowedByBudget(provider, env = process.env) {
   if (!isZeroCostMode(env)) return true;
   const name = String(typeof provider === "string" ? provider : provider?.name || "").trim().toLowerCase();
@@ -31,11 +47,16 @@ function isProviderAllowedByBudget(provider, env = process.env) {
       return false;
     }
   }
-  const costClass = String(provider?.costClass || provider?.cost_class || "").trim().toLowerCase();
+  const declaredCostClass = String(provider?.costClass || provider?.cost_class || "").trim().toLowerCase();
+  const externalBudget = declaredCostClass
+    ? null
+    : getExternalProviderBudgetConfig(name, env);
+  const costClass = declaredCostClass || externalBudget?.costClass || "";
   if (costClass === "free_quota") {
-    return provider?.freeQuotaAvailable === true && provider?.termsVerified === true;
+    return (provider?.freeQuotaAvailable === true || externalBudget?.freeQuotaAvailable === true) &&
+      (provider?.termsVerified === true || externalBudget?.termsVerified === true);
   }
   return false;
 }
 
-module.exports = { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget };
+module.exports = { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget, getExternalProviderBudgetConfig };
