@@ -3,7 +3,7 @@ set -eu
 CONFIG="$HOME/.config/nkwasibwe"
 BOOT="$HOME/.termux/boot"
 LOG="$HOME/.local/share/nkwasibwe"
-RAW="https://raw.githubusercontent.com/nkwasibwe123/nkwasibwe-irhcf/feat/zero-cost-phone-local-ai-bridge/backend/scripts"
+RAW="https://raw.githubusercontent.com/nkwasibwe123/nkwasibwe-irhcf/main/backend/scripts"
 mkdir -p "$CONFIG" "$BOOT" "$LOG"
 command -v curl >/dev/null 2>&1 || { echo "Install curl first: pkg install curl"; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "Install Node.js first: pkg install nodejs"; exit 1; }
