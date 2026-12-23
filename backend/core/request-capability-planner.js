@@ -5,19 +5,19 @@ const { CAPABILITIES, normalizeCapabilityName } = require("./capability-engine")
 
 const INTENTS = Object.freeze([
   { capability: "software_architecture", patterns: [/\barchitect(?:ure)?\b/, /system design/, /technical design/] },
-  { capability: "code_generation", patterns: [/\\b(build|create|make|develop|generate|implement|code|program)\\b/, /website|web app|mobile app|api|backend|frontend|software|application/, /kor[a|e]\\s+(urubuga|application|porogaramu)|nyubaka\\s+(urubuga|porogaramu)|ndem[a|e]\\s+(urubuga|porogaramu)|porogaramu\\s+nshya|urubuga\\s+rushya/i] },
-  { capability: "debugging", patterns: [/\\b(fix|debug|repair|resolve)\\b/, /error|bug|broken|not working|fails?/, /kosora|ikosa|amakosa|ntibikora|ntikora|byanze|gikemure|gikemura/i] },
-  { capability: "testing", patterns: [/\\b(test|testing|qa|quality assurance)\\b/, /regression|unit test|integration test/, /gerageza|ikizamini|ibizamini|igenzura ry\\s+imikorere/i] },
-  { capability: "web_research", patterns: [/\\b(research|investigate|compare|find sources|look up)\\b/, /latest|current information|evidence/, /ubushakashatsi|shakisha amakuru|gereranya|amakuru agezweho|ibimenyetso/i] },
-  { capability: "media_generation", patterns: [/\\b(generate|create|make)\\b/, /image|picture|illustration|artwork|poster|logo/, /ishusho|amashusho|ifoto|amafoto|igishushanyo|ikirango/i] },
-  { capability: "media_processing", patterns: [/\\b(edit|trim|cut|convert|compress)\\b/, /video|audio|photo|image file|mp3|mp4/, /hindura video|gukata video|gutunganya video|hindura amajwi|gutunganya amafoto|gabanya ingano/i] },
-  { capability: "voice_processing", patterns: [/\\b(transcribe|transcription|speech|voice|speak|listen)\\b/, /audio to text|text to speech/, /ijwi|amajwi|vuga|kumva|hindura ijwi mu nyandiko|andika ibyo navuze/i] },
-  { capability: "deployment", patterns: [/\\b(deploy|publish|host|release)\\b/, /production|render|cloud server/, /shyira kuri internet|tangaza urubuga|ishyire kuri server/i] },
+  { capability: "code_generation", patterns: [/\b(build|create|make|develop|generate|implement|code|program)\b/, /website|web app|mobile app|api|backend|frontend|software|application/, /kor[a|e]\s+(urubuga|application|porogaramu)|nyubaka\s+(urubuga|porogaramu)|ndem[a|e]\s+(urubuga|porogaramu)|porogaramu\s+nshya|urubuga\s+rushya/i] },
+  { capability: "debugging", patterns: [/\b(fix|debug|repair|resolve)\b/, /error|bug|broken|not working|fails?/, /kosora|ikosa|amakosa|ntibikora|ntikora|byanze|gikemure|gikemura/i] },
+  { capability: "testing", patterns: [/\b(test|testing|qa|quality assurance)\b/, /regression|unit test|integration test/, /gerageza|ikizamini|ibizamini|igenzura ry\s+imikorere/i] },
+  { capability: "web_research", patterns: [/\b(research|investigate|compare|find sources|look up)\b/, /latest|current information|evidence/, /ubushakashatsi|shakisha amakuru|gereranya|amakuru agezweho|ibimenyetso/i] },
+  { capability: "media_generation", patterns: [/\b(generate|create|make)\b/, /image|picture|illustration|artwork|poster|logo/, /ishusho|amashusho|ifoto|amafoto|igishushanyo|ikirango/i] },
+  { capability: "media_processing", patterns: [/\b(edit|trim|cut|convert|compress)\b/, /video|audio|photo|image file|mp3|mp4/, /hindura video|gukata video|gutunganya video|hindura amajwi|gutunganya amafoto|gabanya ingano/i] },
+  { capability: "voice_processing", patterns: [/\b(transcribe|transcription|speech|voice|speak|listen)\b/, /audio to text|text to speech/, /ijwi|amajwi|vuga|kumva|hindura ijwi mu nyandiko|andika ibyo navuze/i] },
+  { capability: "deployment", patterns: [/\b(deploy|publish|host|release)\b/, /production|render|cloud server/, /shyira kuri internet|tangaza urubuga|ishyire kuri server/i] },
   { capability: "browser_or_web_access", patterns: [/\b(download|browse|open website|web page)\b/, /browser|internet|website url/] },
-  { capability: "scheduling", patterns: [/\\b(schedule|remind|recurring|every day|weekly)\\b/, /ibutsa|kwibutsa|tegura igihe|gahunda ya buri munsi|buri cyumweru/i] },
-  { capability: "monitoring", patterns: [/\\b(monitor|health check|status check|observe)\\b/, /uptime|logs|metrics/, /kurikirana|genzura uko ikora|reba status|serivisi ihagaze/i] },
-  { capability: "analytics", patterns: [/\\b(analy[sz]e|analytics|dashboard|report|statistics)\\b/, /metrics|data analysis/, /sesengura|isesengura|raporo|ibarurishamibare|imibare/i] },
-  { capability: "market_analysis", patterns: [/\\b(market|business plan|competitor|pricing strategy)\\b/, /ubucuruzi|isoko|gahunda y\\s+ubucuruzi|igiciro cy\\s+ibicuruzwa|abahanganye ku isoko/i] }
+  { capability: "scheduling", patterns: [/\b(schedule|remind|recurring|every day|weekly)\b/, /ibutsa|kwibutsa|tegura igihe|gahunda ya buri munsi|buri cyumweru/i] },
+  { capability: "monitoring", patterns: [/\b(monitor|health check|status check|observe)\b/, /uptime|logs|metrics/, /kurikirana|genzura uko ikora|reba status|serivisi ihagaze/i] },
+  { capability: "analytics", patterns: [/\b(analy[sz]e|analytics|dashboard|report|statistics)\b/, /metrics|data analysis/, /sesengura|isesengura|raporo|ibarurishamibare|imibare/i] },
+  { capability: "market_analysis", patterns: [/\b(market|business plan|competitor|pricing strategy)\b/, /ubucuruzi|isoko|gahunda y\s+ubucuruzi|igiciro cy\s+ibicuruzwa|abahanganye ku isoko/i] }
 ]);
 
 
