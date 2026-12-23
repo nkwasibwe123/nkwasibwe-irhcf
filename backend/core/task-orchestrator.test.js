@@ -68,3 +68,30 @@ test("Kinyarwanda website creation requests route to the software build team", (
 test("a general question about a website remains normal conversation", () => {
   assert.equal(classifyTask("What is a website?").type, "general");
 });
+
+test("selected General Chat modes influence task classification and specialist routing", () => {
+  const { analyzeTask } = require("./task-orchestrator");
+  const research = analyzeTask("Help me with this", { chatProfile: { mode: "research", capabilities: ["web_research", "source_evaluation"] } });
+  const coding = analyzeTask("Help me with this", { chatProfile: { mode: "coding", capabilities: ["reasoning", "task_execution"] } });
+  const image = analyzeTask("Make something", { chatProfile: { mode: "image", capabilities: ["media_generation", "image_generation"] } });
+  const video = analyzeTask("Make something", { chatProfile: { mode: "video", capabilities: ["media_generation", "video_generation"] } });
+  const files = analyzeTask("Check this", { chatProfile: { mode: "files", capabilities: ["file_operations", "document_analysis"] } });
+  assert.equal(research.classification.type, "research");
+  assert.ok(research.routing.agents.some(agent => agent.role === "research"));
+  assert.equal(coding.classification.type, "software_engineering");
+  assert.ok(coding.routing.agents.some(agent => agent.role === "coding"));
+  assert.equal(image.classification.type, "image");
+  assert.ok(image.routing.agents.some(agent => agent.role === "image"));
+  assert.equal(video.classification.type, "video");
+  assert.ok(video.routing.agents.some(agent => agent.role === "video"));
+  assert.equal(files.classification.type, "file_operations");
+  assert.ok(files.routing.agents.some(agent => agent.role === "files"));
+});
+
+test("explicit task classification is not overridden by a weaker selected mode", () => {
+  const { analyzeTask } = require("./task-orchestrator");
+  const result = analyzeTask("Create a website for my shop", {
+    chatProfile: { mode: "image", capabilities: ["image_generation"] }
+  });
+  assert.equal(result.classification.type, "software_build");
+});
