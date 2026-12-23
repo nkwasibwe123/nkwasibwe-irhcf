@@ -188,7 +188,7 @@ test("General Chat returns and restores the conversation session after provider 
 });
 
 
-test("General Chat supports bounded DOCX and PPTX extraction while keeping PDF explicitly unsupported", () => {
+test("General Chat supports bounded DOCX, PPTX, XLSX and PDF extraction", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const root = path.join(__dirname, "..", "..");
@@ -197,7 +197,8 @@ test("General Chat supports bounded DOCX and PPTX extraction while keeping PDF e
   assert.match(app, /extension === "docx" \|\| extension === "pptx" \|\| extension === "xlsx"/);
   assert.match(app, /extractor\.extractOfficeText\(file\)/);
   assert.match(html, /office-text-extractor\.js/);
-  assert.match(app, /PDF, amafoto, audio na video biracyasaba workflow yabigenewe/);
+  assert.match(app, /extension === "pdf"/);
+  assert.match(app, /extractor\.extractPdfText\(file\)/);
 });
 
 test("audio mode recognizes music requests with real word boundaries", () => {
