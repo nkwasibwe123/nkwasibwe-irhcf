@@ -8632,7 +8632,8 @@ function initializePhoneWorkerControls() {
   const status = document.getElementById("phoneWorkerStatus");
   const enqueueForm = document.getElementById("phoneWorkerEnqueueForm");
   const taskInput = document.getElementById("phoneWorkerTask");
-  if (!registerButton || !tokenInput || !copyButton || !status || !enqueueForm || !taskInput) return;
+  const checkButton = document.getElementById("checkPhoneWorkerStatusButton");
+  if (!registerButton || !tokenInput || !copyButton || !status || !enqueueForm || !taskInput || !checkButton) return;
 
   registerButton.addEventListener("click", async () => {
     if (!authToken) { showAuthenticationDialog(); return; }
@@ -8664,6 +8665,28 @@ function initializePhoneWorkerControls() {
       tokenInput.focus();
       tokenInput.select();
       status.textContent = "Select and copy the token manually, then return the field to hidden if needed.";
+    }
+  });
+
+  checkButton.addEventListener("click", async () => {
+    if (!authToken) { showAuthenticationDialog(); return; }
+    checkButton.disabled = true;
+    status.textContent = "Checking the phone worker's last heartbeat...";
+    try {
+      const result = await apiRequest("/api/local-workers/status");
+      const workers = Array.isArray(result?.workers) ? result.workers : [];
+      if (!workers.length) {
+        status.textContent = "No active phone worker is registered. Register this phone first.";
+      } else {
+        const online = workers.filter(worker => worker.online).length;
+        status.textContent = online
+          ? "Phone worker is online. Recent heartbeat received. Tasks can be processed."
+          : "Phone worker is registered but currently offline. Check internet, Termux:Boot and Android battery permissions.";
+      }
+    } catch (error) {
+      status.textContent = "Could not check phone connection: " + String(error?.message || error);
+    } finally {
+      checkButton.disabled = false;
     }
   });
 
