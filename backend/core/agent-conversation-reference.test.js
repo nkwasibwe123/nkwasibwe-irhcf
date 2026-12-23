@@ -33,7 +33,7 @@ test("agent chat persists the user turn before AI generation can fail", () => {
   const conversationReady = executor.indexOf("await ensureAgentConversation(");
   const userPersistedMatch = executor.match(/const userMessage\s*=\s*await persistAgentMessage\(\s*conversation,\s*"user",\s*validatedTask\s*\);/);
   const userPersisted = userPersistedMatch ? executor.indexOf(userPersistedMatch[0]) : -1;
-  const firstModelCall = executor.indexOf("await callNkwasibweModel(");
+  const firstModelCall = executor.indexOf("await executeAIProvider(");
   assert.ok(conversationReady >= 0, "conversation must be created or loaded");
   assert.ok(userPersisted > conversationReady, "user message must be saved after conversation creation");
   assert.ok(firstModelCall > userPersisted, "user message must be saved before provider execution");
