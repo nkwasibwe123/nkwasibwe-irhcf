@@ -32408,7 +32408,7 @@ async function runFinalStartupDiagnostics() {
 
 registerTextProviders(adapterRegistry, {
   local: {
-    enabled: isProviderAllowedByBudget("local"),
+    enabled: localModelConfigured,
     costClass: "free_local",
     execute: async ({ messages, options }) => {
       if (!localModelGenerator?.configured) {
