@@ -16,10 +16,8 @@ function detectAgentLanguage(input) {
   if (!userText) return "en";
 
   const scriptChecks = [
-    // Japanese text commonly mixes Kanji with Hiragana/Katakana, so
-    // detect kana before the broader Han-character range.
-    ["ja", /[\u3040-\u30ff]/u],
     ["zh", /[\u3400-\u4dbf\u4e00-\u9fff]/u],
+    ["ja", /[\u3040-\u30ff]/u],
     ["ko", /[\uac00-\ud7af]/u],
     ["ar", /[\u0600-\u06ff\u0750-\u077f]/u],
     ["hi", /[\u0900-\u097f]/u],
@@ -33,7 +31,7 @@ function detectAgentLanguage(input) {
     .replace(/[^\p{L}\p{N}'’\s]/gu, " ")
     .replace(/\s+/g, " ").trim() + " ";
   const lexicons = {
-    rw: [" muraho ", " amakuru ", " ndashaka ", " ndakwinginze ", " umfasha ", " ndifuza ", " mbwira ", " mfasha ", " urakoze ", " yego ", " oya ", " gute ", " kubera iki ", " ese ", " nkeneye ", " nshaka ", " ikinyarwanda ", " gukora ", " ikibazo ", " igisubizo ", " urubuga ", " amafaranga ", " tubikore ", " birakora ", " ndi ", " nsubiza ", " unsobanurire ", " nyereka ", " ndagusaba ", " ndimo ", " ushobora ", " ni gute ", " ndashaka ko ", " ndabinginze ", " komeza ", " mpaka ", " dusoje ", " bikore ", " ubikore ", " mbone ", " neza ", " ibyo wasabye ", " icyo ushaka ", " ndifuza ko ", " wambwira ", " sinshaka ", " kinyarwanda ", " ntabwo ", " ntabisubizo ", " nta bisubizo ", " ntacyo ", " ntakintu ", " nubwo ", " ahubwo ", " wowe ", " njye ", " njyewe ", " ibyo ", " byose ", " cyane ", " kurusha ", " ubushobozi ", " ibibura ", " ibishoboka ", " nkuhaye ", " ncaka ", " nshaka ", " kora ", " ikore ", " ubishoboye ", " muraho ", " murakoze ", " nonese ", " umeze ", " ndumva ", " mbese ", " waba ", " se ", " mbese umeze ", " umeze ute ", " ndashaka kumenya ", " urumva ", " ndabyemera ", " yego rwose "],
+    rw: [" muraho ", " amakuru ", " ndashaka ", " ndakwinginze ", " umfasha ", " ndifuza ", " mbwira ", " mfasha ", " urakoze ", " yego ", " oya ", " gute ", " kubera iki ", " ese ", " nkeneye ", " nshaka ", " ikinyarwanda ", " gukora ", " ikibazo ", " igisubizo ", " urubuga ", " amafaranga ", " tubikore ", " birakora ", " ndi ", " nsubiza ", " unsobanurire ", " nyereka ", " ndagusaba ", " ndimo ", " ushobora ", " ni gute ", " ndashaka ko ", " ndabinginze ", " komeza ", " mpaka ", " dusoje ", " bikore ", " ubikore ", " mbone ", " neza ", " ibyo wasabye ", " icyo ushaka ", " ndifuza ko ", " wambwira ", " sinshaka ", " kinyarwanda ", " ntabwo ", " ntabisubizo ", " nta bisubizo ", " ntacyo ", " ntakintu ", " nubwo ", " ahubwo ", " wowe ", " njye ", " njyewe ", " ibyo ", " byose ", " cyane ", " kurusha ", " ubushobozi ", " ibibura ", " ibishoboka ", " nkuhaye ", " ncaka ", " nshaka ", " kora ", " ikore ", " ubishoboye ", " muraho ", " murakoze "],
     fr: [" bonjour ", " salut ", " merci ", " s il vous plaît ", " comment ", " pourquoi ", " pouvez-vous ", " aide-moi ", " aidez-moi ", " je veux ", " je voudrais ", " j ai besoin ", " est-ce que ", " qu est-ce que ", " où ", " quand ", " avec ", " pour ", " français ", " créer ", " corriger ", " problème ", " réponse ", " veuillez ", " expliquez ", " aujourd hui "],
     en: [" hello ", " hi ", " please ", " thank you ", " can you ", " could you ", " help me ", " i need ", " i want ", " how do ", " what is ", " why ", " where ", " when ", " explain ", " create ", " build ", " fix ", " problem ", " answer ", " tell me ", " do this ", " make ", " write ", " ask "],
     sw: [" habari ", " tafadhali ", " asante ", " naomba ", " ninataka ", " nataka ", " nisaidie ", " unaweza ", " kwa nini ", " jinsi ya ", " niambie ", " swahili ", " kiswahili ", " tafadhali nisaidie "],

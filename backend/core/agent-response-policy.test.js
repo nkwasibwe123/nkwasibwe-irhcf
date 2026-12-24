@@ -165,16 +165,3 @@ test("response verifier explains that source provenance is not factual proof", (
   assert.equal(result.valid, true);
   assert.match(result.evidence.disclaimer, /does not prove/);
 });
-
-
-test("response language policy names detected non-Latin and additional Latin languages", () => {
-  assert.match(buildResponseQualityInstruction("ar", "مرحبا"), /Respond in Arabic/);
-  assert.match(buildResponseQualityInstruction("zh", "你好"), /Respond in Chinese/);
-  assert.match(buildResponseQualityInstruction("ja", "こんにちは"), /Respond in Japanese/);
-  assert.match(buildResponseQualityInstruction("sw", "Habari"), /Respond in Kiswahili/);
-});
-
-test("response verifier preserves a supported detected language code", () => {
-  const result = verifyAgentResponse("你好", "你好！有什么可以帮你？", "zh");
-  assert.equal(result.language, "zh");
-});

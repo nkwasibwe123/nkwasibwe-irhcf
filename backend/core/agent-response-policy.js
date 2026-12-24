@@ -114,21 +114,7 @@ function buildResponseQualityInstruction(language = "en", task = "") {
   const languageNames = {
     rw: "Kinyarwanda",
     fr: "French",
-    en: "English",
-    sw: "Kiswahili",
-    zh: "Chinese",
-    ja: "Japanese",
-    ko: "Korean",
-    ar: "Arabic",
-    hi: "Hindi",
-    ru: "Russian",
-    es: "Spanish",
-    pt: "Portuguese",
-    de: "German",
-    it: "Italian",
-    nl: "Dutch",
-    pl: "Polish",
-    tr: "Turkish"
+    en: "English"
   };
   const requestedLanguage = languageNames[language] || "the language used by the user";
 
@@ -173,7 +159,7 @@ function verifyAgentResponse(task, answer, language = "en", evidenceOptions = {}
   return {
     valid: issues.length === 0,
     task: String(task ?? "").trim(),
-    language: /^[a-z]{2,3}(?:-[A-Z]{2})?$/.test(String(language || "")) ? language : "en",
+    language: ["rw", "fr", "en"].includes(language) ? language : "en",
     issues,
     evidence
   };
