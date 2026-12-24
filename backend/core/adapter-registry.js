@@ -66,7 +66,12 @@ class AdapterRegistry {
 
     return [...this.adapters.values()]
       .filter((adapter) => adapter.enabled && adapter.actions.includes(normalized))
-      .sort((a, b) => String(a.provider).localeCompare(String(b.provider)));
+      .sort((a, b) => {
+        const aLocal = String(a.provider).toLowerCase() === "local";
+        const bLocal = String(b.provider).toLowerCase() === "local";
+        if (aLocal !== bLocal) return aLocal ? -1 : 1;
+        return String(a.provider).localeCompare(String(b.provider));
+      });
   }
 
   async execute({
