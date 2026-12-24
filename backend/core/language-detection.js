@@ -16,8 +16,10 @@ function detectAgentLanguage(input) {
   if (!userText) return "en";
 
   const scriptChecks = [
-    ["zh", /[\u3400-\u4dbf\u4e00-\u9fff]/u],
+    // Japanese text commonly mixes Kanji with Hiragana/Katakana, so
+    // detect kana before the broader Han-character range.
     ["ja", /[\u3040-\u30ff]/u],
+    ["zh", /[\u3400-\u4dbf\u4e00-\u9fff]/u],
     ["ko", /[\uac00-\ud7af]/u],
     ["ar", /[\u0600-\u06ff\u0750-\u077f]/u],
     ["hi", /[\u0900-\u097f]/u],
