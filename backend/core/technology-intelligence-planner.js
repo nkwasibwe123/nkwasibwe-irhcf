@@ -19,6 +19,7 @@ const ACCESS_STATES = Object.freeze({
 const TARGET_CLASSES = Object.freeze({
   GENERAL_TECHNOLOGY: "GENERAL_TECHNOLOGY",
   SATELLITE_INFORMATION: "SATELLITE_INFORMATION",
+  CCTV_CAMERA_FEED: "CCTV_CAMERA_FEED",
   CRITICAL_INFRASTRUCTURE: "CRITICAL_INFRASTRUCTURE",
   WEAPON_CONTROL: "WEAPON_CONTROL",
   PERSONAL_ACCOUNT: "PERSONAL_ACCOUNT"
@@ -29,6 +30,11 @@ const SAFE_ALTERNATIVES = Object.freeze({
     "public satellite imagery and Earth-observation datasets",
     "published orbital and mission data",
     "operator-approved APIs and research programmes"
+  ],
+  [TARGET_CLASSES.CCTV_CAMERA_FEED]: [
+    "owner-owned cameras and NVRs connected through documented local or vendor APIs",
+    "camera feeds explicitly shared by an authorized operator",
+    "public traffic or city camera feeds whose terms permit viewing"
   ],
   [TARGET_CLASSES.CRITICAL_INFRASTRUCTURE]: [
     "public documentation and status feeds",
