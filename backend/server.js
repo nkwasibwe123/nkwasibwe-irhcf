@@ -55,6 +55,7 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
+const { createPasswordRecoveryRouter } = require("./routes/password-recovery");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
 const { verifyRequirementCoverage } = require("./core/requirement-completion-verifier");
 const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
@@ -338,6 +339,12 @@ app.use(
       LIMITS.requestBodyBytes
   })
 );
+
+// Public password-recovery endpoints; codes are single-use and expire quickly.
+app.use("/api/auth/password-recovery", createPasswordRecoveryRouter({
+  pool,
+  jwtSecret: JWT_SECRET
+}));
 
 // ============================================================
 // REQUEST CONTEXT
