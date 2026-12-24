@@ -2358,7 +2358,7 @@ async function register(
   ) {
 
     throw new Error(
-      "Password igomba kuba nibura inyuguti 6."
+      "Password igomba kuba nibura inyuguti 8."
     );
 
   }
@@ -11934,7 +11934,7 @@ function showAuthenticationDialog() {
           type="password"
           autocomplete="current-password"
           required
-          minlength="6"
+          minlength="8"
           placeholder="Password"
           style="
             width:100%;
@@ -11974,6 +11974,14 @@ function showAuthenticationDialog() {
         "
       >
         Injira
+      </button>
+
+      <button
+        id="nkwasibweForgotPassword"
+        type="button"
+        style="width:100%;margin-top:12px;padding:10px;border:0;background:transparent;color:#2457b8;cursor:pointer;font-size:14px;"
+      >
+        Wibagiwe password?
       </button>
 
     </form>
@@ -12144,7 +12152,7 @@ function showAuthenticationDialog() {
         return;
       }
 
-      if (password.length < 6) {
+      if (password.length < 8) {
 
         errorBox.textContent =
           "Password igomba kuba nibura inyuguti 6.";
@@ -12260,6 +12268,57 @@ function showAuthenticationDialog() {
 
     }
   );
+
+  const forgotPasswordButton = document.getElementById("nkwasibweForgotPassword");
+  if (forgotPasswordButton) {
+    forgotPasswordButton.addEventListener("click", async () => {
+      const emailInput = document.getElementById("nkwasibweAuthEmail");
+      const email = String(emailInput?.value || window.prompt("Andika email wakoresheje ufungura konti:") || "").trim().toLowerCase();
+      if (!email) return;
+      forgotPasswordButton.disabled = true;
+      const originalLabel = forgotPasswordButton.textContent;
+      forgotPasswordButton.textContent = "Turimo kohereza code...";
+      try {
+        const requestResponse = await fetch(API_BASE_URL + "/api/auth/password-recovery/request", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify({ email })
+        });
+        const requestData = await requestResponse.json().catch(() => ({}));
+        if (!requestResponse.ok || !requestData.success) {
+          throw new Error(requestData.error || "Ntibyashobotse kohereza code.");
+        }
+        showToast(requestData.message || "Reba email yawe niba ifite konti.", "success", 5000);
+        const code = window.prompt("Andika code y'imibare 6 woherejwe kuri email:");
+        if (code === null) return;
+        const password = window.prompt("Andika password nshya (inyuguti nibura 8):");
+        if (password === null) return;
+        const confirmation = window.prompt("Ongera wandike password nshya:");
+        if (confirmation === null) return;
+        if (password !== confirmation) throw new Error("Password zombi ntizihuye.");
+        if (password.length < 8) throw new Error("Password igomba kuba nibura inyuguti 8.");
+        forgotPasswordButton.textContent = "Turimo guhindura password...";
+        const confirmResponse = await fetch(API_BASE_URL + "/api/auth/password-recovery/confirm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify({ email, code: String(code).trim(), password })
+        });
+        const confirmData = await confirmResponse.json().catch(() => ({}));
+        if (!confirmResponse.ok || !confirmData.success) {
+          throw new Error(confirmData.error || "Code cyangwa password ntibyemewe.");
+        }
+        document.getElementById("nkwasibweAuthEmail").value = email;
+        document.getElementById("nkwasibweAuthPassword").value = "";
+        setMode("login");
+        showToast("Password yahinduwe. Injira ukoresheje password nshya.", "success", 6000);
+      } catch (error) {
+        showToast(String(error?.message || "Password recovery yanze.").slice(0, 220), "warning", 6000);
+      } finally {
+        forgotPasswordButton.disabled = false;
+        forgotPasswordButton.textContent = originalLabel;
+      }
+    });
+  }
 }
 // ============================================================
 // NKWASIBWE IRHCF - APPLICATION INITIALIZATION
