@@ -139,6 +139,14 @@ test("chat attachments are included as bounded text context and unsupported bina
     "Attachment content must be read before sending the chat request.");
   assert.match(app, /file\.size > 1024 \* 1024/,
     "Individual text attachments must have a size limit.");
+  assert.match(app, /void scanAttachedImage\(file\)/,
+    "Image OCR must start immediately when a photo is attached, before Send.");
+  assert.match(app, /async function scanAttachedImage\(file\)/,
+    "Image pre-scan must be handled asynchronously without blocking attachment.");
+  assert.match(app, /attachment-ocr-status/,
+    "The attachment preview must display the OCR progress/result.");
+  assert.match(app, /file\\._irhcfOcrText \\|\\| await extractor\\.extractImageText/,
+    "The send path should reuse the pre-scanned OCR text instead of scanning the image twice.");
   assert.match(app, /totalCharacters > 80000/,
     "Combined attachment content must have a total size limit.");
   assert.match(app, /message:\s*(?:buildLengthAwarePrompt\(taskText\)|taskText)/,
@@ -460,7 +468,7 @@ test("dashboard opens as a full-screen app workspace instead of a floating overl
   assert.match(css, /\.capability-dashboard \.dashboard-backdrop\s*\{\s*display:\s*none !important/);
   assert.match(css, /\.capability-dashboard \.dashboard-panel\s*\{[\s\S]*?width:\s*100%/);
   assert.ok(html.includes("style.css?v=2.0.37"));
-  assert.ok(html.includes("app.js?v=2.0.56"));
+  assert.ok(html.includes("app.js?v=2.0.57"));
 });
 
 
