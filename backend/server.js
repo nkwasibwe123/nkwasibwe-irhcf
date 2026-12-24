@@ -2666,7 +2666,8 @@ async function authenticateToken(
            name,
            email,
            created_at,
-           updated_at
+           updated_at,
+           password_changed_at
          FROM users
          WHERE id = $1
          LIMIT 1`,
@@ -2741,6 +2742,18 @@ async function authenticateToken(
 
     }
 
+
+    // A password reset invalidates JWTs issued before the reset.
+    if (
+      user.password_changed_at &&
+      Number(decoded.iat || 0) * 1000 < new Date(user.password_changed_at).getTime() - 1000
+    ) {
+      return res.status(401).json({
+        success: false,
+        error: "Password changed. Please login again.",
+        code: "AUTH_PASSWORD_CHANGED"
+      });
+    }
 
     // --------------------------------------------------------
     // Attach trusted identity to request.
