@@ -12193,6 +12193,10 @@ async function callGeminiWithTimeout(
       },
       AGENT_CONFIG.REQUEST_TIMEOUT_MS
     );
+  const externalSignal = options.signal;
+  const abortFromCaller = () => controller.abort();
+  if (externalSignal?.aborted) controller.abort();
+  else externalSignal?.addEventListener("abort", abortFromCaller, { once: true });
 
   try {
 
@@ -12722,6 +12726,7 @@ async function callGeminiWithTimeout(
     clearTimeout(
       timeout
     );
+    externalSignal?.removeEventListener("abort", abortFromCaller);
 
   }
 
@@ -12762,6 +12767,10 @@ async function callGroqWithTimeout(
       },
       AGENT_CONFIG.REQUEST_TIMEOUT_MS
     );
+  const externalSignal = options.signal;
+  const abortFromCaller = () => controller.abort();
+  if (externalSignal?.aborted) controller.abort();
+  else externalSignal?.addEventListener("abort", abortFromCaller, { once: true });
 
   try {
     const requestBody = {
@@ -12940,6 +12949,7 @@ async function callGroqWithTimeout(
     clearTimeout(
       timeout
     );
+    externalSignal?.removeEventListener("abort", abortFromCaller);
   }
 }
       
