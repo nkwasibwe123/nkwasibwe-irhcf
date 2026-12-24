@@ -9,6 +9,54 @@
  */
 
 const { isProviderAllowedByBudget, normalizeCostClass } = require("./provider-router");
+const { createOpenAICompatibleGenerator } = require("./openai-compatible-provider");
+
+function freeQuotaDefinition(name, generator, env) {
+  const prefix = `IRHCF_${name.toUpperCase()}_`;
+  return {
+    enabled: generator.configured,
+    execute: ({ messages, options }) => generator.generateText(messages, options),
+    costClass: String(env[prefix + "COST_CLASS"] || "unknown").trim().toLowerCase(),
+    freeQuotaAvailable: String(env[prefix + "FREE_QUOTA_AVAILABLE"] || "").toLowerCase() === "true",
+    termsVerified: String(env[prefix + "TERMS_VERIFIED"] || "").toLowerCase() === "true"
+  };
+}
+
+function buildOptionalFreeProviders(env) {
+  const providers = {};
+  const openrouter = createOpenAICompatibleGenerator({
+    name: "openrouter",
+    baseURL: env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
+    apiKey: env.OPENROUTER_API_KEY,
+    model: env.OPENROUTER_MODEL || "openrouter/free",
+    headers: {
+      ...(env.OPENROUTER_SITE_URL ? { "HTTP-Referer": env.OPENROUTER_SITE_URL } : {}),
+      ...(env.OPENROUTER_APP_NAME ? { "X-Title": env.OPENROUTER_APP_NAME } : {})
+    }
+  });
+  providers.openrouter = freeQuotaDefinition("openrouter", openrouter, env);
+
+  const sambanova = createOpenAICompatibleGenerator({
+    name: "sambanova",
+    baseURL: env.SAMBANOVA_BASE_URL || "https://api.sambanova.ai/v1",
+    apiKey: env.SAMBANOVA_API_KEY,
+    model: env.SAMBANOVA_MODEL
+  });
+  providers.sambanova = freeQuotaDefinition("sambanova", sambanova, env);
+
+  const accountId = String(env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+  const cloudflare = createOpenAICompatibleGenerator({
+    name: "cloudflare",
+    baseURL: accountId && /^[a-f0-9]{32}$/i.test(accountId)
+      ? `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`
+      : "",
+    apiKey: env.CLOUDFLARE_API_TOKEN,
+    model: env.CLOUDFLARE_MODEL
+  });
+  providers.cloudflare = freeQuotaDefinition("cloudflare", cloudflare, env);
+
+  return providers;
+}
 
 function normalizeProviderName(value) {
   return String(value || "").trim().toLowerCase();
