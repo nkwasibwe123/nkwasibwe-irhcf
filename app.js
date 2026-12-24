@@ -19,7 +19,7 @@ console.log(
 // ============================================================
 // CONFIGURATION
 // ============================================================
-const MAX_INPUT_HEIGHT = 180;
+const MAX_INPUT_HEIGHT = 260;
 const MAX_CONVERSATION_TITLE_LENGTH = 80;
 const MAX_LOCAL_CONVERSATIONS = 50;
 const APP_CONFIG = Object.freeze({
