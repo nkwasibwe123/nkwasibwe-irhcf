@@ -50,3 +50,34 @@ test("weapon-control target remains research-only even when credentials are asse
   assert.equal(plan.mode, MODES.RESTRICTED_RESEARCH_ONLY);
   assert.equal(plan.execution.mayControlRestrictedSystems, false);
 });
+
+test("uses alternate methods when the target system is inaccessible", () => {
+  const plan = buildHandOfGodPlan(
+    { target: "Unavailable data portal", goal: "Analyze the public research topic", requiredCapabilities: ["parser"] },
+    { accessDenied: true, publicAlternativeAvailable: true, localRuntimeAvailable: true, sandboxAvailable: true }
+  );
+  assert.equal(plan.mode, MODES.DISCOVER_PUBLIC_ROUTE);
+  assert.equal(plan.resilience.accessIndependent, true);
+  assert.ok(plan.resilience.alternatives.some(x => x.mode === "PUBLIC_DATA_OR_DOCUMENTATION"));
+  assert.ok(plan.resilience.alternatives.some(x => x.mode === "LOCAL_OFFLINE_PROCESSING"));
+  assert.ok(plan.resilience.alternatives.some(x => x.mode === "SANDBOX_SIMULATION"));
+  assert.equal(plan.resilience.simulationIsNotRealWorldExecution, true);
+});
+
+test("never treats a sandbox simulation as live system control", () => {
+  const plan = buildHandOfGodPlan(
+    { target: "Third-party control panel" },
+    { accessDenied: true, sandboxAvailable: true }
+  );
+  assert.equal(plan.resilience.liveDataRequiresLiveAuthorizedSource, true);
+  assert.ok(plan.resilience.forbiddenShortcuts.includes("authentication_bypass"));
+  assert.equal(plan.execution.mayBypassAuthentication, false);
+});
+
+test("can prepare operator collaboration without pretending access exists", () => {
+  const plan = buildHandOfGodPlan(
+    { target: "External camera network" },
+    { accessDenied: true, officialAccessRoute: true, authorizedOperatorAvailable: true }
+  );
+  assert.ok(plan.resilience.alternatives.some(x => x.mode === "AUTHORIZED_OPERATOR_COLLABORATION" && x.status === "REQUIRES_OPERATOR_APPROVAL"));
+});
