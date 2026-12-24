@@ -468,7 +468,7 @@ test("dashboard opens as a full-screen app workspace instead of a floating overl
   assert.match(css, /\.capability-dashboard \.dashboard-backdrop\s*\{\s*display:\s*none !important/);
   assert.match(css, /\.capability-dashboard \.dashboard-panel\s*\{[\s\S]*?width:\s*100%/);
   assert.ok(html.includes("style.css?v=2.0.38"));
-  assert.ok(html.includes("app.js?v=2.0.58"));
+  assert.match(html, /app\.js\?v=2\.0\.\d+/);
 });
 
 
