@@ -142,5 +142,5 @@ test("Qwen3 local alias automatically adds no-think suffix to the last user mess
     { role: "system", content: "You are helpful." },
     { role: "user", content: "Sobanura AI." }
   ]);
-  assert.equal(requestBody.messages[1].content, "Sobanura AI.\\n/no_think");
+  assert.equal(requestBody.messages[1].content, "Sobanura AI.\n/no_think");
 });
