@@ -7898,6 +7898,14 @@ async function sendMessage() {
         await generateVideoFromPrompt(taskText);
       }
 
+      // Media modes apply to one explicit request only. Leaving the selector
+      // on "video" or "image" caused every later chat message ("Ok", "Why?",
+      // "Mbigenze nte?") to be sent back to the media workflow instead of chat.
+      const modeControl = document.getElementById("generalChatMode");
+      if (modeControl && ["image", "audio", "video"].includes(selectedChatMode)) {
+        modeControl.value = "auto";
+      }
+
       saveCurrentConversation();
       return;
     }
