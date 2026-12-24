@@ -124,7 +124,8 @@ function registerTextProviders(registry, providers = {}, options = {}) {
           messages: Array.isArray(input?.messages) ? input.messages : [],
           options: {
             ...(input?.options || {}),
-            ...(metadata?.providerOptions || {})
+            ...(metadata?.providerOptions || {}),
+            ...(metadata?.signal ? { signal: metadata.signal } : {})
           }
         })
     });
