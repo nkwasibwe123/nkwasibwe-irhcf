@@ -36,7 +36,6 @@ function withProviderTimeout(operation, timeoutMs, adapterName) {
       error.retryable = true;
       reject(error);
     }, timeoutMs);
-    if (typeof timer.unref === "function") timer.unref();
   });
   return Promise.race([Promise.resolve().then(operation), timeout]).finally(() => clearTimeout(timer));
 }
@@ -293,5 +292,8 @@ class ExecutionEngine {
 }
 
 module.exports = {
+  DEFAULT_PROVIDER_TIMEOUT_MS,
+  boundedProviderTimeout,
+  withProviderTimeout,
   ExecutionEngine
 };
