@@ -6,8 +6,8 @@ const LIVE_RESEARCH_PATTERNS = [
   /\b(aujourd'hui|actuellement|dernières nouvelles|dernières informations|en ce moment|récemment|taux de change|cours de change|prix actuel|prix de|météo|résultats des élections|résultats d'examen|loi actuelle|loi récente|qui est le président actuel|qui a gagné)\b/i
   // Current public-office holders and institutional leadership must be researched,
   // including when the question is written in Kinyarwanda.
-  /\\b(who leads|who heads|head of|leader of|chief of|chief executive of|director general of|commissioner general of|commander of|who is in charge of|who is the head of)\\b/i,
-  /\\b(umuyobozi mukuru wa|umuyobozi wa|uyobora|uyoboye|ninde uyobora|ni nde uyobora|umukuru wa|komiseri mukuru|umugaba mukuru|umugaba w'ingabo|umuyobozi w'ikigo|uyobora iki)\\b/i,
+  /\b(who leads|who heads|head of|leader of|chief of|chief executive of|director general of|commissioner general of|commander of|who is in charge of|who is the head of)\b/i,
+  /\b(umuyobozi mukuru wa|umuyobozi wa|uyobora|uyoboye|ninde uyobora|ni nde uyobora|umukuru wa|komiseri mukuru|umugaba mukuru|umugaba w'ingabo|umuyobozi w'ikigo|uyobora iki)\b/i,
   /\\b(qui dirige|chef de|directeur général de|commandant de|qui est à la tête de)\\b/i
 ];
 
