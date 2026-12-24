@@ -55,7 +55,7 @@ function createPasswordRecoveryRouter({ pool, jwtSecret, tokenExpiresIn = "7d" }
   }
 
   function codeDigest(code) {
-    return crypto.createHash("sha256").update(String(code)).digest("hex");
+    return crypto.createHmac("sha256", jwtSecret).update(String(code)).digest("hex");
   }
 
   function sameDigest(a, b) {
@@ -112,6 +112,7 @@ function createPasswordRecoveryRouter({ pool, jwtSecret, tokenExpiresIn = "7d" }
         });
       }
 
+      await pool.query("DELETE FROM password_recovery_requests WHERE created_at < NOW() - INTERVAL '1 day'");
       const ip = String(req.ip || "").slice(0, 100);
       const ipHash = crypto.createHash("sha256").update(ip).digest("hex");
       const emailHash = crypto.createHash("sha256").update(email).digest("hex");
@@ -222,7 +223,7 @@ function createPasswordRecoveryRouter({ pool, jwtSecret, tokenExpiresIn = "7d" }
 
       const passwordHash = await bcrypt.hash(password, 12);
       await client.query(
-        "UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2",
+        "UPDATE users SET password_hash = $1, updated_at = NOW(), password_changed_at = NOW() WHERE id = $2",
         [passwordHash, row.user_id]
       );
       await client.query(
