@@ -2746,7 +2746,7 @@ async function authenticateToken(
     // A password reset invalidates JWTs issued before the reset.
     if (
       user.password_changed_at &&
-      Number(decoded.iat || 0) * 1000 < new Date(user.password_changed_at).getTime() - 1000
+      Number(decoded.iat || 0) <= Math.floor(new Date(user.password_changed_at).getTime() / 1000)
     ) {
       return res.status(401).json({
         success: false,
