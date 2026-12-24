@@ -65,4 +65,25 @@ function buildAIResearchContext(result = {}) {
   };
 }
 
-module.exports = { buildAIResearchContext, safeHttpUrl, MAX_RESULTS, MAX_CONTEXT_LENGTH };
+/**
+ * A live-search fallback is usable only when an external web provider
+ * actually returned source-specific excerpts with safe HTTP(S) URLs.
+ * Local-index-only matches and URL-only results cannot satisfy the
+ * mandatory live-research gate for current factual claims.
+ */
+function hasUsableLiveWebEvidence(result = {}) {
+  if (result.webSearchPerformed !== true) return false;
+  const sources = Array.isArray(result.sources) ? result.sources : [];
+  return sources.some(source =>
+    safeHttpUrl(source?.url) &&
+    clean(source?.snippet, 1800).length >= 40
+  );
+}
+
+module.exports = {
+  buildAIResearchContext,
+  hasUsableLiveWebEvidence,
+  safeHttpUrl,
+  MAX_RESULTS,
+  MAX_CONTEXT_LENGTH
+};

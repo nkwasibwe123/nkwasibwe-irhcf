@@ -266,7 +266,7 @@ const LIMITS = Object.freeze({
 
 const { registerSearchRoutes, searchIRHCF } = require("./routes/search-routes");
 const { createCapabilityLifecycleRouter } = require("./routes/capability-lifecycle-routes");
-const { buildAIResearchContext } = require("./core/search-ai-context");
+const { buildAIResearchContext, hasUsableLiveWebEvidence } = require("./core/search-ai-context");
 const {
   buildClaimVerificationPrompt,
   validateClaimAssessments,
@@ -13927,6 +13927,32 @@ if (irhcfSearchContext && irhcfSearchContext.context) {
   agentMessages.push({
     role: "system",
     content: irhcfSearchContext.context
+  });
+}
+
+/**
+ * If Gemini's grounded-search adapter is unavailable, accept IRHCF Search
+ * as a fallback only when an external web adapter returned safe URLs and
+ * substantive source-specific snippets. A local-index hit or URL alone
+ * must never unlock generation of current factual claims.
+ */
+if (
+  researchRequired &&
+  liveResearch.performed !== true &&
+  hasUsableLiveWebEvidence(irhcfSearchContext)
+) {
+  liveResearch = {
+    ...liveResearch,
+    required: true,
+    performed: true,
+    reason: "IRHCF_LIVE_WEB_SEARCH_FALLBACK",
+    sources: irhcfSearchContext.sources.filter(source =>
+      source?.url && String(source.snippet || "").trim().length >= 40
+    ),
+    context: ""
+  };
+  console.log("[RESEARCH] Using source-backed IRHCF live-web fallback:", {
+    sources: liveResearch.sources.length
   });
 }
 
