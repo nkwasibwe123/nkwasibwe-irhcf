@@ -2,7 +2,7 @@ name: IRHCF External Watchdog
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -16,42 +16,91 @@ concurrency:
 jobs:
   health-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 15
     env:
       HEALTH_URL: ${{ vars.IRHCF_HEALTH_URL || 'https://nkwasibwe-irhcf.onrender.com/api/health' }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RENDER_SERVICE_ID: srv-da082pm7bikc73ejakfg
     steps:
-      - name: Probe deployed IRHCF health endpoint
+      - name: Probe deployed IRHCF health endpoint (retry)
         id: probe
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -u
+          if [[ -z "${HEALTH_URL}" ]]; then
+            echo "HEALTH_URL is empty."
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            echo "Health probe attempt ${attempt}/3"
+            status="$(curl --silent --show-error --location --max-time 70 --output /tmp/irhcf-health.json --write-out '%{http_code}' "${HEALTH_URL}" || true)"
+            if [[ "${status}" == "200" ]] && node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync("/tmp/irhcf-health.json","utf8"));process.exit(d.success===true && d.status!=="offline"?0:1)' 2>/dev/null; then
+              echo "IRHCF health endpoint is healthy."
+              exit 0
+            fi
+            echo "Health probe failed with HTTP ${status:-no-response}."
+            [[ -f /tmp/irhcf-health.json ]] && head -c 1000 /tmp/irhcf-health.json || true
+            if [[ "${attempt}" != "3" ]]; then sleep 12; fi
+          done
+          exit 1
+
+      - name: Restart Render service after confirmed outage
+        id: restart
+        if: ${{ steps.probe.outcome == 'failure' && env.RENDER_API_KEY != '' }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "${HEALTH_URL}" ]]; then
-            echo "HEALTH_URL is empty. Configure repository variable IRHCF_HEALTH_URL."
+          echo "Three external health probes failed; requesting one Render service restart."
+          code="$(curl --silent --show-error --max-time 30 --output /tmp/render-restart.json --write-out '%{http_code}' \
+            --request POST \
+            --url "https://api.render.com/v1/services/${RENDER_SERVICE_ID}/restart" \
+            --header "Authorization: Bearer ${RENDER_API_KEY}" \
+            --header "Accept: application/json")"
+          echo "Render restart API HTTP status: ${code}"
+          if [[ "${code}" != "200" && "${code}" != "202" ]]; then
+            cat /tmp/render-restart.json || true
             exit 1
           fi
-          status="$(curl --silent --show-error --location --max-time 65 --output /tmp/irhcf-health.json --write-out '%{http_code}' "${HEALTH_URL}" || true)"
-          echo "HTTP status: ${status}"
-          if [[ "${status}" != "200" ]]; then
-            echo "Health endpoint did not return HTTP 200."
-            [[ -f /tmp/irhcf-health.json ]] && head -c 4000 /tmp/irhcf-health.json || true
-            exit 1
-          fi
-          node -e 'const fs=require("fs"); const data=JSON.parse(fs.readFileSync("/tmp/irhcf-health.json","utf8")); if(data.success!==true || data.status==="offline") process.exit(1); console.log("IRHCF health response is valid.");'
+          echo "Render accepted the restart request."
+
+      - name: Verify service recovery after restart
+        id: verify
+        if: ${{ steps.restart.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            echo "Post-restart health probe ${attempt}/4"
+            sleep 20
+            status="$(curl --silent --show-error --location --max-time 70 --output /tmp/irhcf-recovered.json --write-out '%{http_code}' "${HEALTH_URL}" || true)"
+            if [[ "${status}" == "200" ]] && node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync("/tmp/irhcf-recovered.json","utf8"));process.exit(d.success===true && d.status!=="offline"?0:1)' 2>/dev/null; then
+              echo "IRHCF recovered and health endpoint is responding."
+              exit 0
+            fi
+          done
+          echo "IRHCF did not recover after the automated restart."
+          exit 1
 
       - name: Open or update a watchdog incident
-        if: failure()
+        if: ${{ always() && steps.probe.outcome == 'failure' && steps.verify.outcome != 'success' }}
         uses: actions/github-script@v7
+        env:
+          RESTART_OUTCOME: ${{ steps.restart.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
         with:
           script: |
             const title = "[watchdog] Nkwasibwe IRHCF health check failed";
             const body = [
-              "The independent GitHub Actions watchdog could not verify the deployed IRHCF health endpoint.",
+              "The independent watchdog could not verify the deployed IRHCF health endpoint after three probes.",
               "",
               "- URL: " + process.env.HEALTH_URL,
+              "- Render restart action: " + process.env.RESTART_OUTCOME,
+              "- Recovery verification: " + process.env.VERIFY_OUTCOME,
               "- Workflow run: " + context.serverUrl + "/" + context.repo.owner + "/" + context.repo.repo + "/actions/runs/" + context.runId,
               "- Time: " + new Date().toISOString(),
               "",
-              "This watchdog detects and records an outage; it does not restart Render or change production. Check Render events/logs and verify the service before closing this incident."
+              "If automatic restart was skipped, configure the repository secret RENDER_API_KEY with a workspace-scoped Render API key limited to service write access. Never put the key in source code or logs."
             ].join("\n");
             const open = await github.rest.issues.listForRepo({
               owner: context.repo.owner, repo: context.repo.repo,
@@ -70,6 +119,39 @@ jobs:
               });
             }
 
-      - name: Record successful health check
-        if: success()
-        run: echo "IRHCF health check passed at $(date -u +%FT%TZ)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Close recovered watchdog incident
+        if: ${{ steps.probe.outcome == 'success' || steps.verify.outcome == 'success' }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = "[watchdog] Nkwasibwe IRHCF health check failed";
+            const open = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo,
+              state: "open", per_page: 100
+            });
+            const existing = open.data.find(issue => issue.title === title && !issue.pull_request);
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo,
+                issue_number: existing.number,
+                body: "Health check has recovered. Verified at " + new Date().toISOString() + "."
+              });
+              await github.rest.issues.update({
+                owner: context.repo.owner, repo: context.repo.repo,
+                issue_number: existing.number, state: "closed"
+              });
+            }
+
+      - name: Require verified health or verified recovery
+        if: ${{ always() }}
+        shell: bash
+        env:
+          PROBE_OUTCOME: ${{ steps.probe.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          if [[ "${PROBE_OUTCOME}" == "success" || "${VERIFY_OUTCOME}" == "success" ]]; then
+            echo "IRHCF is healthy."
+            exit 0
+          fi
+          echo "IRHCF remains unhealthy; see the watchdog incident."
+          exit 1
