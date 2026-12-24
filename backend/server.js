@@ -186,11 +186,12 @@ const JWT_EXPIRES_IN =
 // AI CONFIGURATION
 // ============================================================
 
-const OPENAI_API_KEY = ZERO_COST_MODE ? "" : (
+// Preserve configured credentials in memory; budget policy decides whether
+// a provider may be called. Never erase keys just because zero-cost mode is on.
+const OPENAI_API_KEY =
   config.openaiApiKey ||
   process.env.OPENAI_API_KEY ||
-  ""
-);
+  "";
 
 const OPENAI_MODEL =
   config.openaiModel ||
@@ -402,9 +403,17 @@ const openai =
           OPENAI_API_KEY
       })
     : null;
-const GEMINI_API_KEY = ZERO_COST_MODE ? "" : (process.env.GEMINI_API_KEY || "");
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
+const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
 
-const GROQ_API_KEY = ZERO_COST_MODE ? "" : (process.env.GROQ_API_KEY || "");
+function providerFreeQuotaSettings(name) {
+  const prefix = `IRHCF_${String(name || "").toUpperCase()}_`;
+  return {
+    costClass: String(process.env[prefix + "COST_CLASS"] || "unknown").trim().toLowerCase(),
+    freeQuotaAvailable: String(process.env[prefix + "FREE_QUOTA_AVAILABLE"] || "").toLowerCase() === "true",
+    termsVerified: String(process.env[prefix + "TERMS_VERIFIED"] || "").toLowerCase() === "true"
+  };
+}
 
 const GEMINI_MODEL =
   process.env.GEMINI_MODEL ||
@@ -450,7 +459,10 @@ function createProviderState({
   configured = false,
   available = false,
   model = null,
-  priority = 100
+  priority = 100,
+  costClass = name === "local" ? "free_local" : "unknown",
+  freeQuotaAvailable = false,
+  termsVerified = false
 } = {}) {
   return {
     name,
@@ -466,6 +478,10 @@ function createProviderState({
       Number.isFinite(Number(priority))
         ? Number(priority)
         : 100,
+
+    costClass,
+    freeQuotaAvailable: Boolean(freeQuotaAvailable),
+    termsVerified: Boolean(termsVerified),
 
     failures: 0,
     successes: 0,
@@ -486,7 +502,8 @@ providerState.openai =
     configured: Boolean(OPENAI_API_KEY),
     available: Boolean(openai),
     model: OPENAI_MODEL,
-    priority: 20
+    priority: 20,
+    ...providerFreeQuotaSettings("openai")
   });
 
 providerState.gemini =
@@ -495,7 +512,8 @@ providerState.gemini =
     configured: Boolean(GEMINI_API_KEY),
     available: Boolean(GEMINI_API_KEY),
     model: GEMINI_MODEL,
-    priority: 30
+    priority: 30,
+    ...providerFreeQuotaSettings("gemini")
   });
 
 providerState.groq =
@@ -504,7 +522,8 @@ providerState.groq =
     configured: Boolean(GROQ_API_KEY),
     available: Boolean(GROQ_API_KEY),
     model: GROQ_MODEL,
-    priority: 10
+    priority: 10,
+    ...providerFreeQuotaSettings("groq")
   });
 
 // Kept for backward compatibility with existing
@@ -32467,6 +32486,7 @@ registerTextProviders(adapterRegistry, {
   },
   openai: {
     enabled: Boolean(openai),
+    ...providerFreeQuotaSettings("openai"),
     execute: async ({ messages, options }) => {
       try {
         const response = await callOpenAIWithTimeout(messages, options);
@@ -32480,6 +32500,7 @@ registerTextProviders(adapterRegistry, {
   },
   gemini: {
     enabled: Boolean(GEMINI_API_KEY),
+    ...providerFreeQuotaSettings("gemini"),
     execute: async ({ messages, options }) => {
       try {
         const response = await callGeminiWithTimeout(messages, options);
@@ -32493,6 +32514,7 @@ registerTextProviders(adapterRegistry, {
   },
   groq: {
     enabled: Boolean(GROQ_API_KEY),
+    ...providerFreeQuotaSettings("groq"),
     execute: async ({ messages, options }) => {
       try {
         const response = await callGroqWithTimeout(messages, options);
