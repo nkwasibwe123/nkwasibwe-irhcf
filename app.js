@@ -31,7 +31,7 @@ const APP_CONFIG = Object.freeze({
     "https://nkwasibwe-irhcf.onrender.com",
 
   apiTimeout:
-    30000,
+    120000,
 
   healthTimeout:
     60000,
