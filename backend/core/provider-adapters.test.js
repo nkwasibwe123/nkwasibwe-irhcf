@@ -62,3 +62,56 @@ test("action candidates put the local model first and keep eligible cloud adapte
   const candidates = registry.findForAction("generate_text");
   assert.deepEqual(candidates.map(item => item.provider), ["local", "gemini", "groq"]);
 });
+
+
+test("verified zero-cost OpenRouter, SambaNova and Cloudflare adapters are registered", () => {
+  const registry = new AdapterRegistry();
+  const env = {
+    IRHCF_ZERO_COST_MODE: "true",
+    OPENROUTER_API_KEY: "or-test",
+    OPENROUTER_MODEL: "openrouter/free",
+    IRHCF_OPENROUTER_COST_CLASS: "free_quota",
+    IRHCF_OPENROUTER_FREE_QUOTA_AVAILABLE: "true",
+    IRHCF_OPENROUTER_TERMS_VERIFIED: "true",
+    SAMBANOVA_API_KEY: "sn-test",
+    SAMBANOVA_MODEL: "gpt-oss-120b",
+    IRHCF_SAMBANOVA_COST_CLASS: "free_quota",
+    IRHCF_SAMBANOVA_FREE_QUOTA_AVAILABLE: "true",
+    IRHCF_SAMBANOVA_TERMS_VERIFIED: "true",
+    CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+    CLOUDFLARE_API_TOKEN: "cf-test",
+    CLOUDFLARE_MODEL: "@cf/meta/llama-3.1-8b-instruct",
+    IRHCF_CLOUDFLARE_COST_CLASS: "free_quota",
+    IRHCF_CLOUDFLARE_FREE_QUOTA_AVAILABLE: "true",
+    IRHCF_CLOUDFLARE_TERMS_VERIFIED: "true"
+  };
+  const registered = registerTextProviders(registry, {
+    local: { execute: async () => "local" }
+  }, { env });
+
+  assert.deepEqual(registered, [
+    "local-text",
+    "openrouter-text",
+    "sambanova-text",
+    "cloudflare-text"
+  ]);
+  assert.equal(registry.get("openrouter-text").provider, "openrouter");
+  assert.equal(registry.get("sambanova-text").provider, "sambanova");
+  assert.equal(registry.get("cloudflare-text").provider, "cloudflare");
+});
+
+test("optional free providers stay blocked when quota or terms are not explicitly verified", () => {
+  const registry = new AdapterRegistry();
+  const registered = registerTextProviders(registry, {}, {
+    env: {
+      IRHCF_ZERO_COST_MODE: "true",
+      OPENROUTER_API_KEY: "or-test",
+      OPENROUTER_MODEL: "openrouter/free",
+      IRHCF_OPENROUTER_COST_CLASS: "free_quota",
+      IRHCF_OPENROUTER_FREE_QUOTA_AVAILABLE: "true",
+      IRHCF_OPENROUTER_TERMS_VERIFIED: "false"
+    }
+  });
+  assert.deepEqual(registered, []);
+  assert.equal(registry.get("openrouter-text"), null);
+});
