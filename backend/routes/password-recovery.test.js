@@ -61,6 +61,16 @@ test("request fails closed when email delivery is not configured", async () => {
   assert.equal(calls.length, 1);
 });
 
+test("request fails closed when the authentication signing secret is missing", async () => {
+  process.env.RESEND_API_KEY = "test-key";
+  process.env.AUTH_EMAIL_FROM = "Nkwasibwe Test <onboarding@resend.dev>";
+  const router = routerFor({ query: async () => ({ rows: [] }) }, "");
+  const res = response();
+  await handler(router, "post", "/request")({ body: { email: "person@example.com" }, ip: "127.0.0.1" }, res);
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.body.code, "AUTH_NOT_CONFIGURED");
+});
+
 test("request does not disclose whether an account exists", async () => {
   process.env.RESEND_API_KEY = "test-key";
   process.env.AUTH_EMAIL_FROM = "Nkwasibwe Test <onboarding@resend.dev>";
