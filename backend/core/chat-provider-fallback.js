@@ -26,10 +26,12 @@ function buildOfflineSmallTalkResponse(messages) {
   const frenchGreeting = /^(bonjour|salut|bonsoir)$/i.test(normalized);
   const swahiliGreeting = /^(habari|hujambo|mambo)$/i.test(normalized);
   const thanks = /^(thanks|thank you|thx|urakoze|murakoze|merci|asante)$/i.test(normalized);
-  const asksHow = /^(how are you|how are you doing|you good|amakuru yawe|umeze ute|amakuru imeze|comment allez-vous|ça va|habari yako|uko aje)$/i.test(normalized);
+  const asksHow = /^(how are you|how are you doing|you good|amakuru yawe|nonese umeze ute|none se umeze ute|umeze ute se|umeze ute|umezute se|amakuru imeze|comment allez-vous|ça va|habari yako|uko aje)$/i.test(normalized);
   const asksIdentity = /^(who are you|what are you|uri nde|witwa nde|tu es qui|qui êtes-vous|wewe ni nani)$/i.test(normalized);
   const asksCapabilities = /^(what can you do|how can you help me|what do you do|ushobora gukora iki|wafasha iki|tu peux faire quoi|unaweza kufanya nini)$/i.test(normalized);
   const farewell = /^(bye|goodbye|see you|good night|murabeho|urabeho|ijoro ryiza|au revoir|kwaheri)$/i.test(normalized);
+  const asksClarification = /^(what|huh|sorry what|what\?)$/i.test(normalized);
+  const affirmative = /^(yes|yeah|yep|yego|yee|ndabyemeye|sawa)$/i.test(normalized);
 
   let content = null;
   if (thanks) {
@@ -38,7 +40,7 @@ function buildOfflineSmallTalkResponse(messages) {
     else if (normalized === "asante") content = "Karibu! Nipo hapa kukusaidia.";
     else content = "You're welcome! I'm here to help.";
   } else if (asksHow) {
-    if (/amakuru yawe|umeze ute|amakuru imeze/.test(normalized)) content = "Ni meza, urakoze kubaza! Wowe se umeze ute? Nakugirira iki uyu munsi?";
+    if (/amakuru yawe|nonese|none se|umeze ute|umezute|amakuru imeze/.test(normalized)) content = "Ni meza, urakoze kubaza! Wowe se umeze ute? Nakugirira iki uyu munsi?";
     else if (/comment|ça va/.test(normalized)) content = "Je vais bien, merci ! Et vous ? Comment puis-je vous aider ?";
     else if (/habari yako|uko aje/.test(normalized)) content = "Nzuri, asante! Na wewe uko aje? Nikusaidie nini leo?";
     else content = "I'm doing well, thanks for asking! What would you like to work on today?";
@@ -57,6 +59,11 @@ function buildOfflineSmallTalkResponse(messages) {
     else if (/au revoir/.test(normalized)) content = "Au revoir ! À bientôt.";
     else if (/kwaheri/.test(normalized)) content = "Kwaheri! Karibu tena.";
     else content = "Goodbye! It was nice chatting with you. Come back whenever you need help.";
+  } else if (asksClarification) {
+    content = "What would you like to know? Add the topic or a little context, and I will answer directly.";
+  } else if (affirmative) {
+    if (/yego|yee|ndabyemeye/.test(normalized)) content = "Yego, ndabyumvise. Ni iki nakomerezaho cyangwa ngukorere?";
+    else content = "Yes, I understand. What would you like me to do next?";
   } else if (kinyarwandaGreeting) {
     content = "Muraho neza! Ndi Nkwasibwe IRHCF. Nakugirira iki uyu munsi?";
   } else if (frenchGreeting) {

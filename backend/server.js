@@ -62,6 +62,7 @@ const { createCapabilityLifecycleRuntime } = require("./capabilities/capability-
 const { createCapabilityLifecycleAdapters } = require("./capabilities/lifecycle-ai-adapters");
 const { runIsolatedCommand, getRunnerConfig, checkSandboxRunner } = require("./capabilities/sandbox-runner");
 const { createLocalModelGenerator } = require("./core/local-llm-provider");
+const { startSseHeartbeat } = require("./core/sse-heartbeat");
 let localModelGenerator = null;
 try {
   localModelGenerator = createLocalModelGenerator();
@@ -14736,6 +14737,7 @@ app.post(
 
     const wantsStream = req.body?.stream === true;
     let streamStarted = false;
+    let stopStreamHeartbeat = () => {};
     const writeStreamEvent = payload => {
       if (!streamStarted || res.writableEnded || res.destroyed) return;
       res.write("data: " + JSON.stringify(payload) + "\n\n");
@@ -14983,6 +14985,7 @@ app.post(
         res.flushHeaders?.();
         streamStarted = true;
         writeStreamEvent({ type: "ready", requestId });
+        stopStreamHeartbeat = startSseHeartbeat(res);
       }
 
       let result;
@@ -15114,6 +15117,7 @@ app.post(
       );
 
       if (wantsStream) {
+        stopStreamHeartbeat();
         writeStreamEvent({ type: "final", data: response });
         return res.end();
       }
@@ -15168,6 +15172,7 @@ app.post(
             };
 
       if (streamStarted) {
+        stopStreamHeartbeat();
         writeStreamEvent({
           type: "error",
           error: normalized.message || "Agent execution failed",
