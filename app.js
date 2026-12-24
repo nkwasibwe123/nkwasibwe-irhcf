@@ -5559,10 +5559,10 @@ function getFriendlyErrorMessage(
   const providerStatus = Number(error?.status || error?.response?.status || 0);
 
   if (providerCode === "ai_provider_not_configured" || lowerError.includes("no ai provider is configured")) {
-    return "Ndumva ubutumwa bwawe, ariko ubwonko bwa AI busubiza ibibazo buracyakeneye guhuzwa na server. Ubu sinshobora gutanga igisubizo cyimbitse ntarabona model ikora. Ubutumwa bwawe burabitswe; nyamuneka huza local AI model cyangwa provider yemerewe, utiriwe uhagarika uburyo bwo kurinda amafaranga.";
+    return "Ndumva ubutumwa bwawe. Ariko AI model isubiza ibibazo iracyakeneye guhuzwa na server. Sinshaka kuguhimbira igisubizo; gerageza nanone nyuma y’uko model ihujwe.";
   }
   if (providerCode === "ai_providers_unavailable") {
-    return "Nagerageje kugera kuri AI model ariko nta n'imwe iri gusubiza ubu. Ubutumwa bwawe burabitswe; ushobora kongera kugerageza nyuma cyangwa kugenzura ko local AI model ihujwe na server.";
+    return "Nagerageje kugera kuri AI model ariko nta n’imwe iri gusubiza ubu. Ongera ugerageze nyuma gato cyangwa nyuma yo kugenzura ihuriro rya model.";
   }
   if (providerCode.includes("credit_balance_exhausted") || providerCode.includes("insufficient_quota") || providerCode.includes("provider_credits_exhausted")) {
     return "Konti ya API y'um provider nta credits zisigaye. Iyi feature ntishobora gukora kugeza hongerwemo credits cyangwa hagashyizweho provider ifite balance; Nkwasibwe ntizigomba kubeshya ko yakoze dosiye.";
@@ -8140,10 +8140,17 @@ async function sendMessage() {
       );
 
 
+      const providerFailureCode = String(error?.response?.code || error?.code || "").toLowerCase();
+      const providerUnavailable = providerFailureCode === "ai_providers_unavailable";
+      const providerNotConfigured = providerFailureCode === "ai_provider_not_configured" ||
+        String(error?.message || "").toLowerCase().includes("no ai provider is configured");
+
       setStatus(
-        String(error?.code || error?.response?.code || "").toLowerCase() === "ai_providers_unavailable"
-          ? "AI ntiboneka ubu."
-          : "Habaye ikibazo mu gukora task.",
+        providerNotConfigured
+          ? "AI model ntirahuzwa na server."
+          : providerUnavailable
+            ? "AI ntiboneka ubu."
+            : "Ntibyagenze neza. Ongera ugerageze.",
         "error"
       );
 
