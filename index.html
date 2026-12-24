@@ -20,7 +20,7 @@
 
   <link
     rel="stylesheet"
-    href="style.css?v=2.0.36"
+    href="style.css?v=2.0.37"
   >
 
 </head>
@@ -829,118 +829,25 @@
   ></div>
 
   <div class="input-area">
-
-    <!-- TAKE A PHOTO WITH THE DEVICE CAMERA -->
-    <button
-      id="cameraButton"
-      class="composer-button"
-      type="button"
-      aria-label="Take photo"
-      title="Take photo"
-    >
-      📷
-    </button>
-
-    <!-- ADD FILE -->
-    <button
-      id="attachButton"
-      class="composer-button"
-      type="button"
-      aria-label="Add file"
-      title="Add file"
-    >
-      📎
-    </button>
-
-    <input
-      id="fileInput"
-      type="file"
-      hidden
-      multiple
-      accept="
-        image/*,
-        video/*,
-        audio/*,
-        application/pdf,
-        text/*,
-        application/msword,
-        application/vnd.openxmlformats-officedocument.wordprocessingml.document,
-        application/vnd.openxmlformats-officedocument.presentationml.presentation,
-        application/vnd.ms-excel,
-        application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
-      "
-    >
-
-    <!-- VOICE NOTE: record, transcribe, then review before sending -->
-    <button
-      id="voiceButton"
-      class="composer-button"
-      type="button"
-      aria-label="Record voice note"
-      title="Record voice note"
-      aria-pressed="false"
-    >
-      🎙️
-    </button>
-
-    <!-- LIVE VOICE: continuous speech-to-speech conversation -->
-    <button
-      id="liveVoiceButton"
-      class="composer-button"
-      type="button"
-      aria-label="Start live voice conversation"
-      title="Start live voice conversation"
-      aria-pressed="false"
-    >
-      🔊
-    </button>
-
-    <!-- GENERAL CHAT MODE -->
-    <select id="generalChatMode" class="general-chat-mode" aria-label="General Chat mode" title="Choose how Nkwasibwe should work">
-      <option value="auto">Auto</option>
-      <option value="instant">Instant</option>
-      <option value="deep_think">Deep Think</option>
-      <option value="research">Research</option>
-      <option value="study">Study</option>
-      <option value="coding">Coding</option>
-      <option value="creative">Creative</option>
-      <option value="analysis">Analysis</option>
-      <option value="compare">Compare</option>
-      <option value="image">Image</option>
-      <option value="audio">Audio</option>
-      <option value="video">Video</option>
-      <option value="files">Files</option>
-      <option value="automation">Automation</option>
-      <option value="agent">Agent</option>
-    </select>
-
-    <!-- MESSAGE -->
+    <label class="composer-heading" for="userInput">Write or ask what you want</label>
     <textarea
       id="userInput"
       rows="1"
-      placeholder="Andika icyo ushaka..."
+      placeholder="Write or ask what you want..."
       autocomplete="off"
-      aria-label="Message"
+      aria-label="Write or ask what you want"
     ></textarea>
-
-    <!-- SEND -->
-    <button
-      id="sendButton"
-      type="button"
-      aria-label="Send message"
-      title="Send message"
-    >
-
-      <span class="send-text">
-        Send
-      </span>
-
-      <span class="send-icon">
-        ➤
-      </span>
-
-    </button>
-
+    <div class="composer-tools">
+      <button id="cameraButton" class="composer-button" type="button" aria-label="Take photo" title="Take photo">📷</button>
+      <button id="attachButton" class="composer-button" type="button" aria-label="Add file" title="Add file">📎</button>
+      <input id="fileInput" type="file" hidden multiple accept="image/*,video/*,audio/*,application/pdf,text/*,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      <button id="voiceButton" class="composer-button" type="button" aria-label="Record voice note" title="Record voice note" aria-pressed="false">🎙️</button>
+      <button id="liveVoiceButton" class="composer-button" type="button" aria-label="Start live voice conversation" title="Start live voice conversation" aria-pressed="false">🔊</button>
+      <select id="generalChatMode" class="general-chat-mode" aria-label="General Chat mode" title="Choose how Nkwasibwe should work">
+        <option value="auto">Auto</option><option value="instant">Instant</option><option value="deep_think">Deep Think</option><option value="research">Research</option><option value="study">Study</option><option value="coding">Coding</option><option value="creative">Creative</option><option value="analysis">Analysis</option><option value="compare">Compare</option><option value="image">Image</option><option value="audio">Audio</option><option value="video">Video</option><option value="files">Files</option><option value="automation">Automation</option><option value="agent">Agent</option>
+      </select>
+      <button id="sendButton" type="button" aria-label="Send message" title="Send message"><span class="send-text">Send</span><span class="send-icon">➤</span></button>
+    </div>
   </div>
 
 <!--
@@ -991,7 +898,7 @@ STATUS BAR
     src="office-text-extractor.js?v=1.3.0"
   ></script>
   <script
-        src="app.js?v=2.0.55"
+        src="app.js?v=2.0.56"
   ></script>
   <script
     src="voice-client.js?v=2.0.29"
