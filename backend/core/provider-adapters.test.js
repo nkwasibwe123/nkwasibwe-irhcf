@@ -100,7 +100,7 @@ test("verified zero-cost OpenRouter, SambaNova and Cloudflare adapters are regis
   assert.equal(registry.get("cloudflare-text").provider, "cloudflare");
 });
 
-test("optional free providers stay blocked when quota or terms are not explicitly verified", () => {
+test("optional free providers stay blocked when quota or terms are not explicitly verified", async () => {
   const registry = new AdapterRegistry();
   const registered = registerTextProviders(registry, {}, {
     env: {
