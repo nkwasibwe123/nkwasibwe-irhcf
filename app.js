@@ -7533,7 +7533,7 @@ function isExplicitBuildTask(text) {
   // Questions asking for instructions stay in chat.
   if (/^(?:how\s+to|how\s+(?:do|can|should)\s+i|what\s+is\s+the\s+way|nigute|uko\s+n(?:a|i)kora|mbwira\s+uko)\b/i.test(value)) return false;
 
-  const target = "(?:website|web\s*site|urubuga|site\s+ya\s+internet|application|app|software|program|code|script|html|javascript|dosiye|file|spreadsheet|report)";
+  const target = "(?:website|web\\s*site|urubuga|site\\s+ya\\s+internet|application|app|software|program|code|script|html|javascript|dosiye|file|spreadsheet|report)";
   const englishCreation = new RegExp("\\b(?:create|build|make|write|generate|develop|implement|produce)\\b.{0,120}\\b" + target + "\\b", "i");
   const kinyarwandaCreation = /\b(?:nkorera|unkorera|unkorere|nkore|mukorere|kora|unyubakire|ubakire)\b.{0,120}\b(?:website|web\s*site|urubuga|site\s+ya\s+internet|application|app|software|program|code|script|html|dosiye|file)\b/i;
   const kinyarwandaIntent = /\b(?:ndashaka|nshaka|ncaka|ndifuza)\b.{0,60}\b(?:ko\s+)?(?:unkorera|unkorere|nkorera|unyubakire|ubakire|ukora)\b.{0,100}\b(?:website|web\s*site|urubuga|site\s+ya\s+internet|application|app|software|program|code|script|html|dosiye|file)\b/i;
