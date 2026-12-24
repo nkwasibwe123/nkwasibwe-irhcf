@@ -55,6 +55,22 @@ function buildOptionalFreeProviders(env) {
   });
   providers.cloudflare = freeQuotaDefinition("cloudflare", cloudflare, env);
 
+  const cohere = createOpenAICompatibleGenerator({
+    name: "cohere",
+    baseURL: env.COHERE_BASE_URL || "https://api.cohere.ai/compatibility/v1",
+    apiKey: env.COHERE_API_KEY,
+    model: env.COHERE_MODEL
+  });
+  providers.cohere = freeQuotaDefinition("cohere", cohere, env);
+
+  const nvidia = createOpenAICompatibleGenerator({
+    name: "nvidia",
+    baseURL: env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1",
+    apiKey: env.NVIDIA_API_KEY,
+    model: env.NVIDIA_MODEL
+  });
+  providers.nvidia = freeQuotaDefinition("nvidia", nvidia, env);
+
   return providers;
 }
 
@@ -74,7 +90,9 @@ function registerTextProviders(registry, providers = {}, options = {}) {
     ["groq", providers.groq],
     ["openrouter", providers.openrouter || optionalFreeProviders.openrouter],
     ["sambanova", providers.sambanova || optionalFreeProviders.sambanova],
-    ["cloudflare", providers.cloudflare || optionalFreeProviders.cloudflare]
+    ["cloudflare", providers.cloudflare || optionalFreeProviders.cloudflare],
+    ["cohere", providers.cohere || optionalFreeProviders.cohere],
+    ["nvidia", providers.nvidia || optionalFreeProviders.nvidia]
   ];
 
   const registered = [];

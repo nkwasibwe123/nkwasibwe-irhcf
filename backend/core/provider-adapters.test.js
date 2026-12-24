@@ -115,3 +115,27 @@ test("optional free providers stay blocked when quota or terms are not explicitl
   assert.deepEqual(registered, []);
   assert.equal(registry.get("openrouter-text"), null);
 });
+
+
+test("verified Cohere trial and NVIDIA prototype adapters are registered only with explicit zero-cost eligibility", () => {
+  const registry = new AdapterRegistry();
+  const env = {
+    IRHCF_ZERO_COST_MODE: "true",
+    COHERE_API_KEY: "cohere-test",
+    COHERE_MODEL: "command-r7b-12-2024",
+    IRHCF_COHERE_COST_CLASS: "free_quota",
+    IRHCF_COHERE_FREE_QUOTA_AVAILABLE: "true",
+    IRHCF_COHERE_TERMS_VERIFIED: "true",
+    NVIDIA_API_KEY: "nvidia-test",
+    NVIDIA_MODEL: "meta/llama-3.1-8b-instruct",
+    IRHCF_NVIDIA_COST_CLASS: "free_quota",
+    IRHCF_NVIDIA_FREE_QUOTA_AVAILABLE: "true",
+    IRHCF_NVIDIA_TERMS_VERIFIED: "true"
+  };
+  const registered = registerTextProviders(registry, {
+    local: { execute: async () => "local" }
+  }, { env });
+  assert.deepEqual(registered, ["local-text", "cohere-text", "nvidia-text"]);
+  assert.equal(registry.get("cohere-text").provider, "cohere");
+  assert.equal(registry.get("nvidia-text").provider, "nvidia");
+});

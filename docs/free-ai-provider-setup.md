@@ -9,6 +9,8 @@ IRHCF keeps `IRHCF_ZERO_COST_MODE=true` by default. Cloud providers are never el
 | OpenRouter | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` (defaults to `openrouter/free`) | `https://openrouter.ai/api/v1` |
 | SambaNova | `SAMBANOVA_API_KEY` | `SAMBANOVA_MODEL` | `https://api.sambanova.ai/v1` |
 | Cloudflare Workers AI | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_MODEL` | Account-scoped Workers AI OpenAI-compatible endpoint |
+| Cohere trial | `COHERE_API_KEY` | `COHERE_MODEL` | `https://api.cohere.ai/compatibility/v1` |
+| NVIDIA API Catalog | `NVIDIA_API_KEY` | `NVIDIA_MODEL` | `https://integrate.api.nvidia.com/v1` (prototype only) |
 
 Each provider also requires all three environment values, using the provider name in uppercase:
 
@@ -31,3 +33,14 @@ OpenRouter free models are rate limited. The `openrouter/free` router chooses an
 - No provider is automatically upgraded, topped up, or switched to paid usage.
 - Keep `IRHCF_ZERO_COST_MODE=true`; do not disable it to troubleshoot free-tier quota errors.
 - OpenAI remains blocked in zero-cost mode unless a separate explicitly verified free quota exists (do not assume one).
+
+
+## Additional providers and exclusions
+
+Cohere trial keys are free but restricted (the Chat endpoint is limited to 20 requests/minute and trial keys have a 1,000-call monthly limit). They are for evaluation/prototyping, not a guaranteed production allocation. Enable only after checking the account dashboard and confirming that the intended use is permitted.
+
+NVIDIA API Catalog access through the Developer Program is for prototyping, research, development, and testing. It is not an enterprise production service or an SLA-backed public-facing production entitlement. Keep it disabled for public production traffic unless NVIDIA's current terms for the specific account and model explicitly permit that use.
+
+Do not configure Mistral API under its Free mode: current Mistral documentation says Free mode includes Vibe/Studio allowance but no API usage; API calls require a plan with API allowance or prepaid usage. Cerebras currently describes its $5 credit as a one-time, 30-day promotional credit that requires a verified payment method, not a recurring always-free tier. Neither is eligible for IRHCF's permanent zero-cost pool.
+
+OpenAI API remains blocked by default. ChatGPT Free access does not include API usage. Only an active, explicitly granted API credit benefit visible in the user's API organization may be considered; never infer it from a ChatGPT subscription or from the presence of an API key. Paid usage and auto-recharge must remain disabled.
