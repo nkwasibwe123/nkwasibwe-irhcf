@@ -12,7 +12,7 @@ function createPasswordRecoveryRouter({ pool, jwtSecret, tokenExpiresIn = "7d" }
   async function ensureSchema() {
     if (schemaReady) return;
     if (!schemaPromise) {
-      schemaPromise = pool.query(\`
+      schemaPromise = pool.query(`
         CREATE TABLE IF NOT EXISTS password_reset_codes (
           id BIGSERIAL PRIMARY KEY,
           user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -27,7 +27,7 @@ function createPasswordRecoveryRouter({ pool, jwtSecret, tokenExpiresIn = "7d" }
           ON password_reset_codes(user_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_password_reset_codes_expiry
           ON password_reset_codes(expires_at);
-      \`).then(() => { schemaReady = true; }).catch(error => {
+      `).then(() => { schemaReady = true; }).catch(error => {
         schemaPromise = null;
         throw error;
       });
@@ -177,12 +177,12 @@ function createPasswordRecoveryRouter({ pool, jwtSecret, tokenExpiresIn = "7d" }
       await ensureSchema();
       await client.query("BEGIN");
       const found = await client.query(
-        \`SELECT pr.id AS reset_id, pr.user_id, pr.code_hash, pr.attempts, u.name, u.email
+        `SELECT pr.id AS reset_id, pr.user_id, pr.code_hash, pr.attempts, u.name, u.email
          FROM password_reset_codes pr
          JOIN users u ON u.id = pr.user_id
          WHERE LOWER(u.email) = $1 AND pr.consumed_at IS NULL AND pr.expires_at > NOW()
          ORDER BY pr.created_at DESC
-         LIMIT 1 FOR UPDATE OF pr\`,
+         LIMIT 1 FOR UPDATE OF pr`,
         [email]
       );
       if (!found.rows.length) {
