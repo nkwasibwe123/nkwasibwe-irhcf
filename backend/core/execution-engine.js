@@ -58,7 +58,8 @@ class ExecutionEngine {
     adapterRegistry,
     providerSelector = null,
     verifier = null,
-    allowFailover = true
+    allowFailover = true,
+    providerTimeoutMs = process.env.IRHCF_PROVIDER_TIMEOUT_MS
   } = {}) {
     if (!adapterRegistry) {
       throw new Error(
@@ -69,7 +70,8 @@ class ExecutionEngine {
     this.adapterRegistry = adapterRegistry;
     this.providerSelector = providerSelector;
     this.verifier = verifier;
-    this.allowFailover = allowFailover !== false;\n    this.providerTimeoutMs = boundedProviderTimeout(providerTimeoutMs);
+    this.allowFailover = allowFailover !== false;
+    this.providerTimeoutMs = boundedProviderTimeout(providerTimeoutMs);
   }
 
   listAdapters() {
