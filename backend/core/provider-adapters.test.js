@@ -49,55 +49,38 @@ test("explicit zero-cost mode blocks free-quota providers without quota evidence
   assert.deepEqual(registered, ["local-text"]);
 });
 
-
-test("action candidates put the local model first and keep eligible cloud adapters as fallbacks", () => {
+test("eligible providers are ordered OpenRouter first, then free cloud fallbacks, then local", () => {
   const registry = new AdapterRegistry();
   const execute = async () => "ok";
+  const env = { IRHCF_ZERO_COST_MODE: "true" };
+  for (const provider of ["openrouter", "sambanova", "cloudflare", "cohere", "nvidia"]) {
+    env[`IRHCF_${provider.toUpperCase()}_COST_CLASS`] = "free_quota";
+    env[`IRHCF_${provider.toUpperCase()}_FREE_QUOTA_AVAILABLE`] = "true";
+    env[`IRHCF_${provider.toUpperCase()}_TERMS_VERIFIED`] = "true";
+  }
+  Object.assign(env, {
+    OPENROUTER_API_KEY: "or-test",
+    OPENROUTER_MODEL: "openrouter/free",
+    SAMBANOVA_API_KEY: "sn-test",
+    SAMBANOVA_MODEL: "free-model",
+    CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+    CLOUDFLARE_API_TOKEN: "cf-test",
+    CLOUDFLARE_MODEL: "@cf/meta/llama-3.1-8b-instruct",
+    COHERE_API_KEY: "co-test",
+    COHERE_MODEL: "command-r7b-12-2024",
+    NVIDIA_API_KEY: "nv-test",
+    NVIDIA_MODEL: "meta/llama-3.1-8b-instruct"
+  });
   registerTextProviders(registry, {
     local: { execute },
     gemini: { execute, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true },
     groq: { execute, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true }
-  }, { env: { IRHCF_ZERO_COST_MODE: "true" } });
-
-  const candidates = registry.findForAction("generate_text");
-  assert.deepEqual(candidates.map(item => item.provider), ["local", "gemini", "groq"]);
-});
-
-
-test("verified zero-cost OpenRouter, SambaNova and Cloudflare adapters are registered", () => {
-  const registry = new AdapterRegistry();
-  const env = {
-    IRHCF_ZERO_COST_MODE: "true",
-    OPENROUTER_API_KEY: "or-test",
-    OPENROUTER_MODEL: "openrouter/free",
-    IRHCF_OPENROUTER_COST_CLASS: "free_quota",
-    IRHCF_OPENROUTER_FREE_QUOTA_AVAILABLE: "true",
-    IRHCF_OPENROUTER_TERMS_VERIFIED: "true",
-    SAMBANOVA_API_KEY: "sn-test",
-    SAMBANOVA_MODEL: "gpt-oss-120b",
-    IRHCF_SAMBANOVA_COST_CLASS: "free_quota",
-    IRHCF_SAMBANOVA_FREE_QUOTA_AVAILABLE: "true",
-    IRHCF_SAMBANOVA_TERMS_VERIFIED: "true",
-    CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
-    CLOUDFLARE_API_TOKEN: "cf-test",
-    CLOUDFLARE_MODEL: "@cf/meta/llama-3.1-8b-instruct",
-    IRHCF_CLOUDFLARE_COST_CLASS: "free_quota",
-    IRHCF_CLOUDFLARE_FREE_QUOTA_AVAILABLE: "true",
-    IRHCF_CLOUDFLARE_TERMS_VERIFIED: "true"
-  };
-  const registered = registerTextProviders(registry, {
-    local: { execute: async () => "local" }
   }, { env });
 
-  assert.deepEqual(registered, [
-    "local-text",
-    "openrouter-text",
-    "sambanova-text",
-    "cloudflare-text"
+  const candidates = registry.findForAction("generate_text");
+  assert.deepEqual(candidates.map(item => item.provider), [
+    "openrouter", "sambanova", "cloudflare", "cohere", "nvidia", "gemini", "groq", "local"
   ]);
-  assert.equal(registry.get("openrouter-text").provider, "openrouter");
-  assert.equal(registry.get("sambanova-text").provider, "sambanova");
-  assert.equal(registry.get("cloudflare-text").provider, "cloudflare");
 });
 
 test("optional free providers stay blocked when quota or terms are not explicitly verified", async () => {
@@ -115,7 +98,6 @@ test("optional free providers stay blocked when quota or terms are not explicitl
   assert.deepEqual(registered, []);
   assert.equal(registry.get("openrouter-text"), null);
 });
-
 
 test("verified Cohere trial and NVIDIA prototype adapters are registered only with explicit zero-cost eligibility", () => {
   const registry = new AdapterRegistry();
