@@ -9,7 +9,9 @@ test("detects Kinyarwanda tasks", () => {
   assert.equal(detectAgentLanguage("Mbwira uko iki kibazo cyakemuka"), "rw");
   assert.equal(detectAgentLanguage("Komeza mpaka dusoje byose. Ntabwo nshaka ko umbaza, bikore neza."), "rw");
   assert.equal(detectAgentLanguage("Ndi Nkwasibwe IRHCF, ncaka ko tasks zose zikora"), "rw");
-  assert.equal(detectAgentLanguage("Mbwira uko nakwigarurira umutima wa Chanella?\\n\\n[Response language preference: English.]"), "rw");
+  assert.equal(detectAgentLanguage("Mbwira uko nakwigarurira umutima wa Chanella?\
+\
+[Response language preference: English.]"), "rw");
 });
 
 test("detects French tasks", () => {
@@ -32,7 +34,10 @@ test("accepts non-string input without throwing", () => {
 });
 
 test("detects common short Kinyarwanda acknowledgements and corrections", () => {
-  assert.equal(detectAgentLanguage("Yego"), "rw");\n  assert.equal(detectAgentLanguage("Nonese umeze ute?"), "rw");\n  assert.equal(detectAgentLanguage("None se umeze ute?"), "rw");\n  assert.equal(detectAgentLanguage("Umezute se"), "rw");
+  assert.equal(detectAgentLanguage("Yego"), "rw");
+  assert.equal(detectAgentLanguage("Nonese umeze ute?"), "rw");
+  assert.equal(detectAgentLanguage("None se umeze ute?"), "rw");
+  assert.equal(detectAgentLanguage("Umezute se"), "rw");
   assert.equal(detectAgentLanguage("Ntabisubizo"), "rw");
   assert.equal(detectAgentLanguage("Ntabwo"), "rw");
   assert.equal(detectAgentLanguage("Komeza"), "rw");
