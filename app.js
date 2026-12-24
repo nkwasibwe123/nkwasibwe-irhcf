@@ -12335,7 +12335,7 @@ function showAuthenticationDialog() {
 
   recoverySendButton.addEventListener("click", async () => {
     const email = String(recoveryEmailInput.value || "").trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       showRecoveryStatus("Andika email yemewe.", true);
       recoveryEmailInput.focus();
       return;
