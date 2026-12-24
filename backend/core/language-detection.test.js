@@ -32,7 +32,7 @@ test("accepts non-string input without throwing", () => {
 });
 
 test("detects common short Kinyarwanda acknowledgements and corrections", () => {
-  assert.equal(detectAgentLanguage("Yego"), "rw");
+  assert.equal(detectAgentLanguage("Yego"), "rw");\n  assert.equal(detectAgentLanguage("Nonese umeze ute?"), "rw");\n  assert.equal(detectAgentLanguage("None se umeze ute?"), "rw");\n  assert.equal(detectAgentLanguage("Umezute se"), "rw");
   assert.equal(detectAgentLanguage("Ntabisubizo"), "rw");
   assert.equal(detectAgentLanguage("Ntabwo"), "rw");
   assert.equal(detectAgentLanguage("Komeza"), "rw");

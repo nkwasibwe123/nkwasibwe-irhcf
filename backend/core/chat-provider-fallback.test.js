@@ -37,3 +37,18 @@ test("provider exhaustion is normalized with actionable status and sanitized dia
   assert.deepEqual(error.providerFailures, [{ provider: "groq", code: "RATE_LIMIT", status: 429 }]);
   assert.doesNotMatch(error.message, /secret details/);
 });
+
+
+test("offline small talk understands common informal Kinyarwanda variants", () => {
+  const reply = message => buildOfflineSmallTalkResponse([{ role: "user", content: message }])?.choices[0]?.message?.content;
+  assert.match(reply("Nonese umeze ute?"), /Ni meza/);
+  assert.match(reply("None se umeze ute?"), /Ni meza/);
+  assert.match(reply("Umezute se"), /Ni meza/);
+});
+
+test("offline fallback responds usefully to one-word clarification and affirmation", () => {
+  const reply = message => buildOfflineSmallTalkResponse([{ role: "user", content: message }])?.choices[0]?.message?.content;
+  assert.match(reply("What"), /What would you like to know/);
+  assert.match(reply("Yes"), /What would you like me to do next/);
+  assert.match(reply("Yego"), /Yego, ndabyumvise/);
+});
