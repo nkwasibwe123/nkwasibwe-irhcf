@@ -1584,6 +1584,9 @@ function loadSavedUser() {
 
 }
 // ============================================================
+    // Keep checking after initial startup so recovery does not require reloading.
+    startIRHCFHealthMonitor();
+
 // RESTORE AUTHENTICATION
 // ============================================================
 
@@ -11231,90 +11234,103 @@ document.addEventListener(
 
 
 // ============================================================
+// AUTOMATIC BACKEND RECONNECTION
+// ============================================================
+// A loaded frontend does not guarantee that the API is awake.
+// Retry health checks with bounded exponential backoff until it responds.
+// This reconnects the client; it does not restart the Render service.
+
+const IRHCF_RECONNECT_MIN_DELAY_MS = 5000;
+const IRHCF_RECONNECT_MAX_DELAY_MS = 60000;
+const IRHCF_RECONNECT_HEALTHY_INTERVAL_MS = 30000;
+let irhcfReconnectTimer = null;
+let irhcfReconnectInFlight = false;
+let irhcfReconnectDelayMs = IRHCF_RECONNECT_MIN_DELAY_MS;
+
+function scheduleIRHCFReconnectCheck(delayMs = IRHCF_RECONNECT_MIN_DELAY_MS) {
+  if (irhcfReconnectTimer !== null) clearTimeout(irhcfReconnectTimer);
+  irhcfReconnectTimer = window.setTimeout(() => {
+    irhcfReconnectTimer = null;
+    void runIRHCFReconnectCheck();
+  }, Math.max(0, Number(delayMs) || 0));
+}
+
+async function runIRHCFReconnectCheck() {
+  if (irhcfReconnectInFlight) {
+    scheduleIRHCFReconnectCheck(IRHCF_RECONNECT_MIN_DELAY_MS);
+    return;
+  }
+  if (document.visibilityState !== "visible") {
+    scheduleIRHCFReconnectCheck(IRHCF_RECONNECT_HEALTHY_INTERVAL_MS);
+    return;
+  }
+  if (navigator.onLine === false || isSending) {
+    scheduleIRHCFReconnectCheck(IRHCF_RECONNECT_MIN_DELAY_MS);
+    return;
+  }
+
+  irhcfReconnectInFlight = true;
+  const wasOnline = backendOnline;
+  let online = false;
+  try {
+    online = await checkBackendHealth();
+  } catch (error) {
+    console.warn("Automatic backend reconnection check failed:", error?.message || error);
+  } finally {
+    irhcfReconnectInFlight = false;
+  }
+
+  if (online) {
+    irhcfReconnectDelayMs = IRHCF_RECONNECT_MIN_DELAY_MS;
+    if (!wasOnline) setStatus("Server yongeye kuboneka. Connection restored.", "online");
+    scheduleIRHCFReconnectCheck(IRHCF_RECONNECT_HEALTHY_INTERVAL_MS);
+    return;
+  }
+
+  setStatus("Server ntiraboneka. IRHCF irongera kugerageza automatically...", "loading");
+  irhcfReconnectDelayMs = Math.min(
+    Math.max(IRHCF_RECONNECT_MIN_DELAY_MS, irhcfReconnectDelayMs * 2),
+    IRHCF_RECONNECT_MAX_DELAY_MS
+  );
+  scheduleIRHCFReconnectCheck(irhcfReconnectDelayMs);
+}
+
+function startIRHCFHealthMonitor() {
+  irhcfReconnectDelayMs = IRHCF_RECONNECT_MIN_DELAY_MS;
+  scheduleIRHCFReconnectCheck(IRHCF_RECONNECT_MIN_DELAY_MS);
+}
+
+// ============================================================
 // HANDLE ONLINE EVENT
 // ============================================================
 
-window.addEventListener(
-
-  "online",
-
-  async function () {
-
-    setStatus(
-
-      "Internet yagarutse. Kugenzura server...",
-
-      "loading"
-
-    );
-
-
-    await checkBackendHealth();
-
-  }
-
-);
-
+window.addEventListener("online", function () {
+  setStatus("Internet yagarutse. IRHCF iri kongera guhuza server...", "loading");
+  irhcfReconnectDelayMs = IRHCF_RECONNECT_MIN_DELAY_MS;
+  scheduleIRHCFReconnectCheck(1000);
+});
 
 // ============================================================
 // HANDLE OFFLINE EVENT
 // ============================================================
 
-window.addEventListener(
-
-  "offline",
-
-  function () {
-
-    backendOnline =
-      false;
-
-
-    setStatus(
-
-      "Internet ntabwo iriho.",
-
-      "error"
-
-    );
-
-  }
-
-);
-
+window.addEventListener("offline", function () {
+  updateBackendState(false);
+  setStatus("Internet ntabwo iriho. IRHCF izongera kugerageza internet niyagaruka.", "error");
+});
 
 // ============================================================
 // PAGE VISIBILITY
 // ============================================================
 
-document.addEventListener(
-
-  "visibilitychange",
-
-  function () {
-
-    if (
-
-      document.visibilityState ===
-      "visible"
-
-    ) {
-
-      if (
-        !isSending
-      ) {
-
-        checkBackendHealth();
-
-      }
-
-    }
-
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState === "visible" && !isSending) {
+    scheduleIRHCFReconnectCheck(500);
   }
+});
 
-);
 
-
+// ============================================================
 // ============================================================
 function updateWelcomeVisibility() {
   const welcomeElement =
