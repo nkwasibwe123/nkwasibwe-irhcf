@@ -224,7 +224,7 @@ class ExecutionEngine {
               failoverAvailable:
                 Math.max(0, candidates.length - index - 1)
             }
-          });
+          }), this.providerTimeoutMs, selected.name);
 
         let verification = {
           verified: true,
