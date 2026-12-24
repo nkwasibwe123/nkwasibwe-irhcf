@@ -11935,7 +11935,6 @@ function showAuthenticationDialog() {
           type="password"
           autocomplete="current-password"
           required
-          minlength="8"
           placeholder="Password"
           style="
             width:100%;
@@ -12044,6 +12043,14 @@ function showAuthenticationDialog() {
       registerMode
         ? "block"
         : "none";
+
+    const passwordInput = document.getElementById("nkwasibweAuthPassword");
+    if (passwordInput) {
+      if (registerMode) passwordInput.setAttribute("minlength", "8");
+      else passwordInput.removeAttribute("minlength");
+      passwordInput.maxLength = 256;
+      passwordInput.autocomplete = registerMode ? "new-password" : "current-password";
+    }
 
     submitButton.textContent =
       registerMode
