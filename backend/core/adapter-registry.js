@@ -13,14 +13,18 @@ const { validateExecutionRequest, createExecutionContext } = require("./executio
 // Cloud-provider preference for general text requests. Only adapters that
 // passed the zero-cost eligibility gate can appear in this ordered list.
 const PROVIDER_FAILOVER_ORDER = Object.freeze([
+  // Prefer an explicitly configured local model first, then the low-latency
+  // free-quota Groq route. Gemini remains an eligible fallback, not a
+  // mandatory first attempt that can delay every new chat turn.
+  "local",
+  "groq",
+  "gemini",
   "openrouter",
   "sambanova",
   "cloudflare",
   "cohere",
   "nvidia",
-  "gemini",
-  "groq",
-  "local"
+  "openai"
 ]);
 
 function getProviderOrder(provider) {
