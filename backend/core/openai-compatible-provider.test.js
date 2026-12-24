@@ -28,7 +28,7 @@ test("OpenAI-compatible free provider normalizes assistant content", async () =>
   assert.equal(result.provider, "openrouter");
 });
 
-test("provider is not configured when credentials or model are missing", () => {
+test("provider is not configured when credentials or model are missing", async () => {
   const generator = createOpenAICompatibleGenerator({
     name: "sambanova",
     baseURL: "https://api.sambanova.ai/v1",
@@ -36,7 +36,7 @@ test("provider is not configured when credentials or model are missing", () => {
     model: "some-model"
   });
   assert.equal(generator.configured, false);
-  assert.rejects(() => generator.generateText([{ role: "user", content: "Hi" }]), {
+  await assert.rejects(() => generator.generateText([{ role: "user", content: "Hi" }]), {
     code: "SAMBANOVA_NOT_CONFIGURED"
   });
 });
