@@ -30,3 +30,11 @@ test("defaults safely for empty, short, and unsupported text", () => {
 test("accepts non-string input without throwing", () => {
   assert.equal(detectAgentLanguage({ task: "Muraho" }), "en");
 });
+
+test("detects common short Kinyarwanda acknowledgements and corrections", () => {
+  assert.equal(detectAgentLanguage("Yego"), "rw");
+  assert.equal(detectAgentLanguage("Ntabisubizo"), "rw");
+  assert.equal(detectAgentLanguage("Ntabwo"), "rw");
+  assert.equal(detectAgentLanguage("Komeza"), "rw");
+  assert.equal(detectAgentLanguage("Ncaka ko ukomeza"), "rw");
+});

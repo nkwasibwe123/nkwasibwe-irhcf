@@ -1,0 +1,51 @@
+name: General Chat focused validation
+# Focused syntax and regression checks for the General Chat capability contract and frontend asset integration.
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "backend/core/local-llm-provider.js"
+      - "backend/core/local-llm-provider.test.js"
+      - "backend/core/office-text-extractor.js"
+      - "backend/core/office-text-extractor.test.js"
+      - "office-text-extractor.js"
+      - "backend/core/provider-log-redaction.test.js"
+      - "package.json"
+      - "backend/core/general-chat-profile.js"
+      - "backend/core/general-chat-profile.test.js"
+      - "backend/core/frontend-source.test.js"
+      - "backend/media/video-edit-route.test.js"
+      - "backend/media/audio-studio-route.test.js"
+      - "style.css"
+      - "backend/server.js"
+      - "app.js"
+      - "index.html"
+      - ".github/workflows/general-chat-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  general-chat-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check General Chat JavaScript syntax
+        run: |
+          node --check office-text-extractor.js
+          node --check backend/core/office-text-extractor.test.js
+          node --check backend/core/local-llm-provider.js
+          node --check backend/core/local-llm-provider.test.js
+          node --check backend/core/provider-log-redaction.test.js
+          node --check backend/core/general-chat-profile.js
+          node --check backend/core/general-chat-profile.test.js
+          node --check backend/server.js
+          node --check app.js
+      - name: Test General Chat mode, local streaming, and provider log safety
+        run: node --test backend/core/general-chat-profile.test.js backend/core/office-text-extractor.test.js backend/core/local-llm-provider.test.js backend/core/provider-log-redaction.test.js backend/core/frontend-source.test.js

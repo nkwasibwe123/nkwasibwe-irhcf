@@ -20,7 +20,7 @@
 
   <link
     rel="stylesheet"
-    href="style.css?v=2.0.35"
+    href="style.css?v=2.0.36"
   >
 
 </head>
@@ -865,6 +865,7 @@
         text/*,
         application/msword,
         application/vnd.openxmlformats-officedocument.wordprocessingml.document,
+        application/vnd.openxmlformats-officedocument.presentationml.presentation,
         application/vnd.ms-excel,
         application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
       "
@@ -893,6 +894,25 @@
     >
       🔊
     </button>
+
+    <!-- GENERAL CHAT MODE -->
+    <select id="generalChatMode" class="general-chat-mode" aria-label="General Chat mode" title="Choose how Nkwasibwe should work">
+      <option value="auto">Auto</option>
+      <option value="instant">Instant</option>
+      <option value="deep_think">Deep Think</option>
+      <option value="research">Research</option>
+      <option value="study">Study</option>
+      <option value="coding">Coding</option>
+      <option value="creative">Creative</option>
+      <option value="analysis">Analysis</option>
+      <option value="compare">Compare</option>
+      <option value="image">Image</option>
+      <option value="audio">Audio</option>
+      <option value="video">Video</option>
+      <option value="files">Files</option>
+      <option value="automation">Automation</option>
+      <option value="agent">Agent</option>
+    </select>
 
     <!-- MESSAGE -->
     <textarea
@@ -968,10 +988,13 @@ STATUS BAR
        ================================================ -->
 
   <script
-    src="app.js?v=2.0.47"
+    src="office-text-extractor.js?v=1.3.0"
   ></script>
   <script
-    src="voice-client.js?v=2.0.28"
+        src="app.js?v=2.0.55"
+  ></script>
+  <script
+    src="voice-client.js?v=2.0.29"
   ></script>
   <script src="camera-client.js?v=1.0.0"></script>
 

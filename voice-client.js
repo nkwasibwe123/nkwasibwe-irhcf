@@ -169,6 +169,32 @@
     });
   }
 
+  function waitForDataChannelOpen(channel, timeoutMs = 15000) {
+    if (channel?.readyState === "open") return Promise.resolve();
+    if (!channel || channel.readyState === "closed") return Promise.reject(new Error("Voice data channel closed before connecting."));
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        channel.removeEventListener("open", onOpen);
+        channel.removeEventListener("error", onError);
+        channel.removeEventListener("close", onClose);
+        if (error) reject(error);
+        else resolve();
+      };
+      const onOpen = () => finish();
+      const onError = () => finish(new Error("Voice data channel could not connect."));
+      const onClose = () => finish(new Error("Voice data channel closed before connecting."));
+      const timer = setTimeout(() => finish(new Error("Live voice connection timed out. Switch to browser voice fallback.")), timeoutMs);
+      channel.addEventListener("open", onOpen);
+      channel.addEventListener("error", onError);
+      channel.addEventListener("close", onClose);
+      if (channel.readyState === "open") finish();
+    });
+  }
+
   liveButton.addEventListener("click", async () => {
     // The button also controls browser fallback recording. Stop it on the
     // next tap rather than launching a second recognition session.
@@ -241,13 +267,15 @@
       const response = await fetch(API_BASE + "/api/voice/realtime", {
         method: "POST",
         headers: { "Content-Type": "application/sdp", ...authHeaders() },
-        body: localSdp
+        body: localSdp,
+        signal: AbortSignal.timeout(20000)
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
         throw new Error(error.error || "Could not create live voice session. Check provider access and billing.");
       }
       await peer.setRemoteDescription({ type: "answer", sdp: await response.text() });
+      await waitForDataChannelOpen(dataChannel, 15000);
     } catch (error) {
       const reason = error.message || "Live voice could not start.";
       cleanupLive(reason);

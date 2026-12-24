@@ -1807,11 +1807,14 @@ async function apiRequest(
 
   try {
 
+    const fetchOptions = { ...options };
+    delete fetchOptions.onStreamEvent;
+
     response =
       await fetch(
         `${API_BASE_URL}${endpoint}`,
         {
-          ...options,
+          ...fetchOptions,
           headers,
           signal:
             controller.signal
@@ -1874,43 +1877,87 @@ async function apiRequest(
     null;
 
 
-  if (
-    contentType.includes(
-      "application/json"
-    )
-  ) {
+  if (contentType.includes("text/event-stream")) {
+    const reader = response.body?.getReader?.();
+    if (reader) {
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let finalPayload = null;
+      let streamFailure = null;
 
-    try {
-
-      data =
-        await response.json();
-
-    } catch (error) {
-
-      data =
-        null;
-
-    }
-
-  } else {
-
-    try {
-
-      const text =
-        await response.text();
-
-      data = {
-        message:
-          text
+      const consumeFrame = frame => {
+        const raw = frame.split(/\r?\n/)
+          .filter(line => line.startsWith("data:"))
+          .map(line => line.slice(5).trimStart())
+          .join("\n");
+        if (!raw) return;
+        let event;
+        try { event = JSON.parse(raw); }
+        catch { return; }
+        if (event?.type === "final" && event.data) finalPayload = event.data;
+        if (event?.type === "error") {
+          streamFailure = event;
+          data = {
+            success: false,
+            streamError: true,
+            error: String(event.error || "Chat stream failed."),
+            code: String(event.code || "CHAT_STREAM_FAILED"),
+            requestId: event.requestId || null,
+            sessionId: event.sessionId || null,
+            conversation: event.conversation || null
+          };
+        }
+        if (typeof options.onStreamEvent === "function") {
+          try { options.onStreamEvent(event); } catch (_) {}
+        }
       };
 
-    } catch (error) {
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary;
+          while ((boundary = buffer.search(/\r?\n\r?\n/)) !== -1) {
+            const separator = buffer.slice(boundary).match(/^\r?\n\r?\n/)[0];
+            consumeFrame(buffer.slice(0, boundary));
+            buffer = buffer.slice(boundary + separator.length);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) consumeFrame(buffer);
+      } finally {
+        try { reader.releaseLock(); } catch (_) {}
+      }
 
-      data =
-        null;
-
+      if (!streamFailure) {
+        data = finalPayload || {
+          success: false,
+          streamError: true,
+          error: "Chat stream ended before a final response was received.",
+          code: "CHAT_STREAM_INCOMPLETE"
+        };
+      }
+    } else {
+      data = {
+        success: false,
+        streamError: true,
+        error: "This browser could not read the chat stream.",
+        code: "CHAT_STREAM_UNSUPPORTED"
+      };
     }
-
+  } else if (contentType.includes("application/json")) {
+    try {
+      data = await response.json();
+    } catch (_) {
+      data = null;
+    }
+  } else {
+    try {
+      data = { message: await response.text() };
+    } catch (_) {
+      data = null;
+    }
   }
 
 
@@ -1918,11 +1965,18 @@ async function apiRequest(
   // DEBUG SERVER RESPONSE
   // ----------------------------------------------------------
 
-  console.log(
+  // Log response metadata only. API bodies can contain private chat,
+  // account, or generated content and must never be copied into browser logs.
+  console.info(
     "API RESPONSE:",
-    endpoint,
-    response.status,
-    data
+    {
+      endpoint,
+      status: response.status,
+      contentType: contentType.split(";")[0].slice(0, 80),
+      hasData: data !== null,
+      success: typeof data?.success === "boolean" ? data.success : null,
+      errorCode: typeof data?.code === "string" ? data.code.slice(0, 80) : null
+    }
   );
 
 
@@ -2026,6 +2080,14 @@ async function apiRequest(
 
   }
 
+
+  if (data?.streamError) {
+    const error = new Error(data.error || "Chat stream failed.");
+    error.status = response.status;
+    error.code = data.code || "CHAT_STREAM_FAILED";
+    error.response = data;
+    throw error;
+  }
 
   // ----------------------------------------------------------
   // SUCCESS
@@ -5496,8 +5558,11 @@ function getFriendlyErrorMessage(
   const providerCode = String(error?.response?.code || error?.code || "").toLowerCase();
   const providerStatus = Number(error?.status || error?.response?.status || 0);
 
+  if (providerCode === "ai_provider_not_configured" || lowerError.includes("no ai provider is configured")) {
+    return "Ndumva ubutumwa bwawe. Ariko AI model isubiza ibibazo iracyakeneye guhuzwa na server. Sinshaka kuguhimbira igisubizo; gerageza nanone nyuma y’uko model ihujwe.";
+  }
   if (providerCode === "ai_providers_unavailable") {
-    return "Nkwasibwe IRHCF ntiyabonye AI model ibasha gusubiza ubu. Groq, Gemini na OpenAI byagaragaje ikibazo cya quota/credits. Ongera uhuze provider ifite quota cyangwa ushyireho local AI model; ubutumwa bwawe ntibuzahindurwa task itarangiye.";
+    return "Nagerageje kugera kuri AI model ariko nta n’imwe iri gusubiza ubu. Ongera ugerageze nyuma gato cyangwa nyuma yo kugenzura ihuriro rya model.";
   }
   if (providerCode.includes("credit_balance_exhausted") || providerCode.includes("insufficient_quota") || providerCode.includes("provider_credits_exhausted")) {
     return "Konti ya API y'um provider nta credits zisigaye. Iyi feature ntishobora gukora kugeza hongerwemo credits cyangwa hagashyizweho provider ifite balance; Nkwasibwe ntizigomba kubeshya ko yakoze dosiye.";
@@ -7287,7 +7352,7 @@ async function editAttachedImage(prompt, file) {
       "Make the visual intensity proportional to the requested percentage: low values subtle, 50% moderate, high values strong. Do not ignore this strength setting.",
       "Preserve the identity and natural facial features of any person, unless the user explicitly asks otherwise. Do not add text, watermarks, or unrelated objects.",
       "Original user request: " + userPrompt
-    ].join("\\n");
+    ].join("\n");
     panel.hidden = true;
     applyButton.disabled = true;
     updateSendingState(true);
@@ -7498,6 +7563,21 @@ async function sendMessage() {
 
   const selectedAttachments =
     [...composerState.attachments];
+  const selectedChatMode = String(document.getElementById("generalChatMode")?.value || "auto").toLowerCase();
+
+  // In Audio mode, an attached audio file is transcribed instead of being
+  // rejected as an unsupported binary chat attachment.
+  if (selectedChatMode === "audio" && selectedAttachments.length === 1) {
+    const audioFile = selectedAttachments[0];
+    const extension = String(audioFile.name || "").split(".").pop().toLowerCase();
+    if (String(audioFile.type || "").startsWith("audio/") ||
+        ["mp3", "wav", "m4a", "ogg", "flac", "webm", "mp4", "mpeg", "mpga"].includes(extension)) {
+      composerState.attachments = [];
+      renderAttachmentPreview();
+      void transcribeAudioFile(audioFile);
+      return;
+    }
+  }
 
   if (!text && selectedAttachments.length === 0) {
     userInput.focus();
@@ -7525,16 +7605,16 @@ async function sendMessage() {
   // refuse other file types instead of silently dropping them.
   const textAttachmentExtensions = new Set([
     "txt", "md", "markdown", "csv", "json", "xml", "yaml", "yml",
-    "html", "htm", "css", "js", "jsx", "ts", "tsx", "py", "java",
+    "html", "htm", "css", "js", "jsx", "ts", "tsx", "py", "java", "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff",
     "c", "h", "cpp", "hpp", "cs", "go", "rs", "php", "rb", "sql",
-    "sh", "toml", "ini", "log"
+    "sh", "toml", "ini", "log", "docx", "pptx", "xlsx", "pdf"
   ]);
   const unsupportedAttachments = selectedAttachments.filter(file => {
     const extension = String(file.name || "").split(".").pop().toLowerCase();
     return !textAttachmentExtensions.has(extension) &&
       !["text/plain", "text/markdown", "text/csv", "application/json",
-        "application/xml", "text/xml", "text/html", "text/css",
-        "text/javascript"].includes(String(file.type || "").toLowerCase());
+        "application/xml", "text/xml", "text/html", "text/css", "application/pdf",
+        "text/javascript", "image/png", "image/jpeg", "image/webp", "image/bmp", "image/tiff"].includes(String(file.type || "").toLowerCase());
   });
 
   const imageEditIntent = /background|back\s*ground|remove\s+background|change\s+background|edit\s+(the\s+)?photo|edit\s+(the\s+)?image|replace\s+(the\s+)?background|hindura|guhindura|inyuma|kuraho/i.test(text);
@@ -7582,7 +7662,7 @@ async function sendMessage() {
 
   if (unsupportedAttachments.length) {
     showToast(
-      "Chat ishyigikira dosiye z'inyandiko/code (TXT, MD, CSV, JSON, XML, HTML, CSS, JS, PY, SQL n'izindi text). Amafoto, PDF, audio na video bisaba workflow yabigenewe.",
+      "Chat ishyigikira inyandiko/code (TXT, MD, CSV, JSON, DOCX, PPTX, XLSX n'izindi text). Amafoto, audio na video bikoresha workflows zabyo.",
       "warning"
     );
     return;
@@ -7594,10 +7674,28 @@ async function sendMessage() {
       let totalCharacters = 0;
       const attachmentSections = [];
       for (const file of selectedAttachments) {
-        if (file.size > 1024 * 1024) {
-          throw new Error(`Dosiye ${file.name} irenze 1 MB kuri text attachment.`);
+        const extension = String(file.name || "").split(".").pop().toLowerCase();
+        let fileText;
+        if (extension === "pdf") {
+          const extractor = window.IRHCFOfficeTextExtractor;
+          if (!extractor || typeof extractor.extractPdfText !== "function") throw new Error("PDF reader ntiyabonetse. Ongera ufungure app.");
+          fileText = await extractor.extractPdfText(file, null, { language: "eng+fra" });
+        } else if (/^image\/(png|jpeg|webp|bmp|tiff?)$/i.test(String(file.type || ""))) {
+          const extractor = window.IRHCFOfficeTextExtractor;
+          if (!extractor || typeof extractor.extractImageText !== "function") throw new Error("OCR y'amafoto ntiyabonetse. Ongera uvugurure app.");
+          fileText = await extractor.extractImageText(file, { language: "eng+fra" });
+        } else if (extension === "docx" || extension === "pptx" || extension === "xlsx") {
+          const extractor = window.IRHCFOfficeTextExtractor;
+          if (!extractor || typeof extractor.extractOfficeText !== "function") {
+            throw new Error("Office document reader ntiyabonetse. Ongera ufungure app cyangwa uvugurure page.");
+          }
+          fileText = await extractor.extractOfficeText(file);
+        } else {
+          if (file.size > 1024 * 1024) {
+            throw new Error(`Dosiye ${file.name} irenze 1 MB kuri text attachment.`);
+          }
+          fileText = await file.text();
         }
-        const fileText = await file.text();
         totalCharacters += fileText.length;
         if (totalCharacters > 80000) {
           throw new Error("Inyandiko zose hamwe zirengeje inyuguti 80,000.");
@@ -7697,8 +7795,39 @@ async function sendMessage() {
     addTypingIndicator();
   setAgentTypingState(typingIndicator, "thinking", "Iri gusobanukirwa ibyo usabye no gutegura igisubizo…");
 
+  let streamingRow = null;
+  let streamedDraft = "";
 
   try {
+
+    // --------------------------------------------------------
+    // ROUTE MEDIA MODES TO THEIR REAL GENERATION SERVICES
+    // --------------------------------------------------------
+    // These paths return actual media only after the provider returns
+    // a usable file/image. Video and music retain their own credit and
+    // provider confirmation gates.
+    if (["image", "audio", "video"].includes(selectedChatMode)) {
+      await workflowPromise;
+      removeTypingIndicator(typingIndicator);
+
+      if (selectedChatMode === "image") {
+        const approved = window.confirm("Gukora ishusho bishobora gukoresha quota ya serivisi. Urashaka gukomeza?");
+        if (approved) await generateImageFromPrompt(taskText);
+      } else if (selectedChatMode === "audio") {
+        const musicIntent = /\b(song|music|indirimbo|umuziki)\b/i.test(taskText);
+        if (musicIntent) {
+          await generateMusicFromPrompt(taskText);
+        } else {
+          const approved = window.confirm("Gukora voice-over bishobora gukoresha quota ya speech provider. Urashaka gukomeza?");
+          if (approved) await generateSpeechFromText(taskText);
+        }
+      } else {
+        await generateVideoFromPrompt(taskText);
+      }
+
+      saveCurrentConversation();
+      return;
+    }
 
     // --------------------------------------------------------
     // SEND TO BACKEND
@@ -7706,7 +7835,7 @@ async function sendMessage() {
 
     // Explicit creation requests must enter the persistent task queue so
     // the agent builds and verifies deliverables rather than only describing steps.
-    if (isExplicitBuildTask(taskText)) {
+    if (isExplicitBuildTask(taskText) || selectedChatMode === "agent" || selectedChatMode === "automation") {
       const executableTask = [
         "Build and generate the actual requested deliverable; do not respond with instructions or a plan only.",
         "Create complete file contents, verify the result, and attach downloadable verified artifacts.",
@@ -7715,7 +7844,7 @@ async function sendMessage() {
         "For a school website, produce a complete responsive MVP with real HTML/CSS/JS files, working navigation, school profile, academics, admissions, news/events, FAQ, and contact form UI. Mark unknown school facts as editable placeholders; do not invent phone numbers, addresses, fees, staff, or history.",
         "User's requested work:",
         taskText
-      ].join("\\n\\n");
+      ].join("\\n\n");
       const queued = await apiRequest(API_ENDPOINTS.tasks, {
         method: "POST",
         body: JSON.stringify({
@@ -7758,12 +7887,33 @@ async function sendMessage() {
               session_id:
                 activeSessionId,
 
+              mode:
+                document.getElementById("generalChatMode")?.value || "auto",
+
               responseLanguage:
                 "auto",
 
               languagePreference:
-                "auto"
-            })
+                "auto",
+
+              stream:
+                true
+            }),
+
+          headers: {
+            Accept: "text/event-stream"
+          },
+
+          onStreamEvent: event => {
+            if (event?.type !== "delta" || typeof event.text !== "string" || !event.text) return;
+            streamedDraft += event.text;
+            if (!streamingRow) {
+              streamingRow = addMessage("Nkwasibwe IRHCF iri gusubiza…", "ai");
+            }
+            const messageNode = streamingRow?.querySelector(".message.ai");
+            if (messageNode) renderMessageContent(messageNode, streamedDraft);
+            setAgentTypingState(typingIndicator, "typing", "Iri kwandika igisubizo…");
+          }
         }
       );
 
@@ -7853,6 +8003,11 @@ async function sendMessage() {
     // DISPLAY AI RESPONSE
     // --------------------------------------------------------
 
+    if (streamingRow) {
+      streamingRow.remove();
+      streamingRow = null;
+    }
+
     addMessage(
       aiResponse,
       "ai"
@@ -7886,6 +8041,20 @@ async function sendMessage() {
 
 
   } catch (error) {
+
+    if (streamingRow) {
+      streamingRow.remove();
+      streamingRow = null;
+    }
+
+    const failedSessionId =
+      error?.response?.sessionId ||
+      error?.response?.conversation?.session_id ||
+      null;
+    if (failedSessionId) {
+      saveSessionId(failedSessionId);
+    }
+
 
     console.error(
       "Chat error:",
@@ -7971,10 +8140,17 @@ async function sendMessage() {
       );
 
 
+      const providerFailureCode = String(error?.response?.code || error?.code || "").toLowerCase();
+      const providerUnavailable = providerFailureCode === "ai_providers_unavailable";
+      const providerNotConfigured = providerFailureCode === "ai_provider_not_configured" ||
+        String(error?.message || "").toLowerCase().includes("no ai provider is configured");
+
       setStatus(
-        String(error?.code || error?.response?.code || "").toLowerCase() === "ai_providers_unavailable"
-          ? "AI ntiboneka ubu."
-          : "Habaye ikibazo mu gukora task.",
+        providerNotConfigured
+          ? "AI model ntirahuzwa na server."
+          : providerUnavailable
+            ? "AI ntiboneka ubu."
+            : "Ntibyagenze neza. Ongera ugerageze.",
         "error"
       );
 
@@ -8685,7 +8861,7 @@ if(workspaceChatForm)workspaceChatForm.addEventListener("submit",async event=>{
     "Keep all task metadata scoped to workspace: "+category+" ("+(workspace?.title||category)+").",
     "Use the current workspace conversation context when available. Never claim success without verification.",
     "User request:",message
-   ].join("\\n\\n");
+   ].join("\\n\n");
    const queued=await apiRequest(API_ENDPOINTS.tasks,{method:"POST",body:JSON.stringify({task:executableTask,sessionId,metadata:{source:category==="mainControl"?"irhcf_main_control_orchestration":"irhcf_chat_build_request",workspace:category,deliverableRequired:buildRequest,requestedTask:message}}),timeoutMs:30000});
    if(!queued?.success||!queued.task)throw new Error(queued?.error||"Ntibyashobotse gushyira igikorwa muri task queue.");
    items.push({role:"assistant",text:"Natangiye gukora igikorwa muri "+(workspace?.title||category)+". Task #"+queued.task.id+" yashyizwe ku murongo; si ukuvuga ko cyarangiye. Reba ibikorwa byo kuri iyi page kugira ngo ukurikirane progress n'ibimenyetso by'ibyagezweho.",at:new Date().toISOString()});
@@ -8704,7 +8880,7 @@ if(workspaceChatForm)workspaceChatForm.addEventListener("submit",async event=>{
     "Conversation scope: keep this department conversation separate from the general conversation.",
     "USER REQUEST:",
     message
-  ].join("\\n\\n");
+  ].join("\\n\n");
   const data=await apiRequest(API_ENDPOINTS.chat,{method:"POST",body:JSON.stringify({message:contextualMessage,sessionId,session_id:sessionId,responseLanguage:"auto",languagePreference:"auto"})});
   let answer=data?.response??data?.reply??data?.result??data?.answer??data?.output??data?.message?.content??data?.data?.response??data?.data?.reply??data?.data?.result??data?.data?.answer??data?.data?.output??data?.data?.message?.content??data?.message;
   if(answer&&typeof answer==="object")answer=answer.content??answer.text??JSON.stringify(answer,null,2);
@@ -10051,7 +10227,7 @@ async function requestTaskDeployment(taskId) {
           "Do not buy a domain, create paid resources, expose secrets, or change unrelated production systems.",
           "If no authorized deployment target or credentials are configured, do not pretend deployment succeeded; report exactly what is missing and provide the safest next step.",
           `Approved completed task ID: ${Number(taskId)}.`
-        ].join("\\n\\n"),
+        ].join("\\n\n"),
         sessionId: ensureSessionId(),
         metadata: {
           source: "task_progress_deploy_confirmation",

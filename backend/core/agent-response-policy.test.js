@@ -87,6 +87,15 @@ test("response quality instruction includes language and truthfulness rules", ()
   assert.match(instruction, /CURRENT TASK: Mfasha/);
 });
 
+test("Kinyarwanda response policy enforces natural native-style phrasing", () => {
+  const instruction = buildResponseQualityInstruction("rw", "Mfasha gusobanukirwa");
+  assert.match(instruction, /KINYARWANDA NATURALNESS STANDARD/);
+  assert.match(instruction, /do not translate English word-for-word/i);
+  assert.match(instruction, /noun-class agreement/i);
+  assert.match(instruction, /Match the user's register/i);
+  assert.doesNotMatch(buildResponseQualityInstruction("en", "Help me"), /KINYARWANDA NATURALNESS STANDARD/, "Kinyarwanda-specific rules must not override other response languages");
+});
+
 test("helpers safely handle empty or non-string inputs", () => {
   assert.equal(taskNeedsLiveResearch(null), false);
   assert.equal(buildResponseQualityInstruction("en", null).includes("CURRENT TASK: "), true);

@@ -17,6 +17,36 @@ test("Chat with Friends sends delayed uploads to the conversation selected when 
     "A delayed send must not clear a draft typed in a different conversation.");
 });
 
+test("General Chat streams local model deltas over authenticated SSE and renders them safely", () => {
+  const root = path.join(__dirname, "..", "..");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+
+  assert.ok(server.includes("req.body?.stream === true"));
+  assert.ok(server.includes('"Content-Type": "text/event-stream; charset=utf-8"'));
+  assert.ok(server.includes("onToken:"));
+  assert.ok(server.includes('typeof onToken === "function" ? onToken : undefined'));
+  assert.ok(server.includes('type: "delta"'));
+  assert.ok(server.includes('type: "final"'));
+  assert.ok(app.includes('contentType.includes("text/event-stream")'));
+  assert.ok(app.includes('Accept: "text/event-stream"'));
+  assert.ok(app.includes("stream:"));
+  assert.ok(app.includes("renderMessageContent(messageNode, streamedDraft)"));
+});
+
+test("browser API diagnostics never log private response bodies", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "..", "app.js"), "utf8");
+  const marker = source.indexOf('"API RESPONSE:"');
+  assert.ok(marker >= 0, "Response metadata diagnostic should remain available.");
+  const start = source.lastIndexOf("console.", marker);
+  const end = source.indexOf("\n  );", marker);
+  assert.ok(start >= 0 && end > marker, "Response diagnostic block must be bounded.");
+  const block = source.slice(start, end);
+  assert.doesNotMatch(block, /\bdata\s*[,)]/, "Do not log the response body.");
+  assert.match(block, /errorCode/);
+  assert.match(block, /contentType/);
+});
+
 test("frontend source has no standalone async tokens before section comments", () => {
   const appPath = path.join(__dirname, "..", "..", "app.js");
   const source = fs.readFileSync(appPath, "utf8");
@@ -71,6 +101,8 @@ test("voice note and live voice controls use the existing authenticated IRHCF AP
   assert.match(app, /API_ENDPOINTS\.audioTranscription/, "Voice notes must use the existing transcription endpoint.");
   assert.match(voice, /\/api\/voice\/realtime/, "Live voice must use the authenticated server-side SDP endpoint.");
   assert.match(voice, /waitForIceGathering\(peer\)/, "Live voice must wait for a complete local SDP offer before sending it.");
+  assert.match(voice, /waitForDataChannelOpen\(dataChannel, 15000\)/, "Live voice must fall back instead of remaining stuck while connecting.");
+  assert.match(voice, /AbortSignal\.timeout\(20000\)/, "Realtime negotiation must have a bounded network timeout.");
   assert.match(voice, /body: localSdp/, "Live voice must send the final local SDP description.");
   assert.match(voice, /nkwasibwe_auth_token/, "Live voice must use the existing authentication token.");
   assert.match(app, /async function toggleVoiceRecording\(/, "The existing composer must own voice-note recording.");
@@ -137,8 +169,8 @@ test("attached-photo background editing calls the authenticated real image-edit 
 
   assert.ok(app.includes('"/api/media/image/edit"'));
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
-  assert.match(html, /src="app\.js\?v=2\.0\.47"/, "Deploying a new frontend version must bypass stale cached app.js.");
-  assert.match(html, /href="style\.css\?v=2\.0\.35"/, "Deploying a new frontend version must refresh the related stylesheet.");
+  assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/, "Deploying a new frontend version must bypass stale cached app.js.");
+  assert.match(html, /href="style\.css\?v=2\.0\.36"/, "Deploying a new frontend version must refresh the related stylesheet.");
   assert.ok(app.includes("async function editAttachedImage(prompt, file)"));
   assert.ok(app.includes('[IRHCF IMAGE EDIT ROUTING v2.0.5]'), "The deployed frontend must expose a routing diagnostic so stale frontend code can be distinguished from a failed image-edit API.");
   assert.ok(app.includes("pendingImageEditPrompt"), "A background-edit request made before choosing a photo must be remembered.");
@@ -220,8 +252,8 @@ test("selected image attachments show thumbnails in the composer and refresh fro
   assert.match(app, /attachment-thumbnail/);
   assert.match(app, /Photo preview: /);
   assert.match(app, /URL\.createObjectURL\(file\)/);
-  assert.match(html, /src="app\.js\?v=2\.0\.47"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.35"/);
+  assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/);
+  assert.match(html, /href="style\.css\?v=2\.0\.36"/);
 });
 
 
@@ -241,8 +273,8 @@ test("live camera capture provides preview, still photo, and bounded video recor
   assert.match(camera, /irhcf-photo-/);
   assert.match(camera, /irhcf-video-/);
   assert.match(css, /irhcf-camera-modal/);
-  assert.match(html, /src="app\.js\?v=2\.0\.47"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.35"/);
+  assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/);
+  assert.match(html, /href="style\.css\?v=2\.0\.36"/);
 });
 
 
@@ -277,8 +309,8 @@ test("chat routes explicit build requests to the persistent task executor and an
   assert.match(app, /API_ENDPOINTS\.tasks/);
   assert.match(app, /deliverableRequired: true/);
   assert.match(app, /Build and generate the actual requested deliverable/);
-  assert.match(html, /src="app\.js\?v=2\.0\.47"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.35"/);
+  assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/);
+  assert.match(html, /href="style\.css\?v=2\.0\.36"/);
 });
 
 
@@ -336,7 +368,7 @@ test("live voice fallback follows the selected/device language and preserves rep
   assert.match(voice, /irhcf:assistant-speech-end/, "Recognition must resume after assistant audio ends.");
   assert.match(voice, /lastProcessedResultIndex/, "Speech results must be processed as individual final segments.");
   assert.match(voice, /irhcf_reply_in_voice/, "Voice-originated requests must enable spoken replies.");
-  assert.match(html, /voice-client\.js\?v=2\.0\.28/);
+  assert.match(html, /voice-client\.js\?v=2\.0\.29/);
 });
 
 test("live voice starts browser fallback when WebRTC is unavailable and can stop it", () => {
@@ -351,7 +383,7 @@ test("live voice starts browser fallback when WebRTC is unavailable and can stop
   assert.match(voice, /irhcf:assistant-speech-end/, "Recognition must resume after assistant audio ends.");
   assert.match(voice, /lastProcessedResultIndex/, "Speech results must be processed as individual final segments.");
   assert.match(voice, /irhcf_reply_in_voice/, "Voice-originated requests must enable spoken replies.");
-  assert.match(html, /voice-client\.js\?v=2\.0\.28/);
+  assert.match(html, /voice-client\.js\?v=2\.0\.29/);
 });
 
 
@@ -427,8 +459,8 @@ test("dashboard opens as a full-screen app workspace instead of a floating overl
   assert.match(css, /\.capability-dashboard\.open\s*\{\s*display:\s*flex/);
   assert.match(css, /\.capability-dashboard \.dashboard-backdrop\s*\{\s*display:\s*none !important/);
   assert.match(css, /\.capability-dashboard \.dashboard-panel\s*\{[\s\S]*?width:\s*100%/);
-  assert.ok(html.includes("style.css?v=2.0.35"));
-  assert.ok(html.includes("app.js?v=2.0.47"));
+  assert.ok(html.includes("style.css?v=2.0.36"));
+  assert.ok(html.includes("app.js?v=2.0.55"));
 });
 
 
@@ -1516,4 +1548,47 @@ test("Main Auto N Control routes explicit operations to persistent specialist-te
   assert.equal(isMainControlExecutionRequest("Yego"), false);
   assert.match(source, /category==="mainControl"&&isMainControlExecutionRequest\(message\)/);
   assert.match(source, /source:category==="mainControl"\?"irhcf_main_control_orchestration"/);
+});
+
+
+test("Realtime voice cannot incur provider charges while zero-cost mode is enabled", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const routeStart = source.indexOf('"/api/voice/realtime"');
+  const routeEnd = source.indexOf('\n);', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart, "Authenticated realtime voice route must exist.");
+  const route = source.slice(routeStart, routeEnd);
+  assert.match(route, /IRHCF_ZERO_COST_MODE\s*\?\?\s*"true"/,
+    "Zero-cost mode must default to enabled.");
+  assert.match(route, /VOICE_BLOCKED_BY_ZERO_COST_POLICY/,
+    "Metered realtime voice must be rejected in zero-cost mode.");
+  assert.ok(route.indexOf("VOICE_BLOCKED_BY_ZERO_COST_POLICY") < route.indexOf("https://api.openai.com/v1/realtime/calls"),
+    "The zero-cost guard must run before contacting the metered provider.");
+});
+
+test("paid media providers require explicit approval and zero-cost mode to be disabled", () => {
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  assert.match(server, /IRHCF_ZERO_COST_MODE \?\? "true"/);
+  assert.match(server, /function blockUnapprovedPaidProvider\(req, res, capability\)/);
+  for (const [route, capability, upstream] of [
+    ['"/api/media/image"', "Image generation", "openai.images.generate"],
+    ['"/api/media/speech"', "Speech generation", "openai.audio.speech.create"],
+    ['"/api/media/video"', "Video generation", "https://api.openai.com/v1/videos"],
+    ['"/api/media/music"', "Music generation", "https://api.elevenlabs.io/v1/music"],
+    ['"/api/media/transcribe"', "Cloud audio transcription", "openai.audio.transcriptions.create"]
+  ]) {
+    const start = server.indexOf(route);
+    const end = server.indexOf("\n});", start);
+    assert.ok(start >= 0 && end > start, "Missing media route " + route);
+    const body = server.slice(start, end);
+    assert.ok(body.includes(capability), "Missing explicit paid-provider guard for " + route);
+    assert.ok(body.indexOf("blockUnapprovedPaidProvider") < body.indexOf(upstream),
+      "Paid-provider guard must precede the upstream request for " + route);
+  }
+});
+
+test("zero-cost mode enables only a validated configured local model adapter", () => {
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  assert.match(server, /local:\s*\{\s*enabled:\s*localModelConfigured,\s*costClass:\s*"free_local"/);
+  assert.doesNotMatch(server, /enabled:\s*isProviderAllowedByBudget\("local"\)/,
+    "A provider-name string is not a provider cost record; local eligibility must come from validated model configuration.");
 });

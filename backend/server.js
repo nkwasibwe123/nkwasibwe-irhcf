@@ -77,6 +77,7 @@ const { AdapterRegistry } = require("./core/adapter-registry");
 const { ExecutionEngine } = require("./core/execution-engine");
 const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = require("./core/chat-provider-fallback");
 const { registerTextProviders } = require("./core/provider-adapters");
+const { readOpenAIAsyncIterable, readOpenAICompatibleSSE, readGeminiSSE } = require("./core/provider-streaming");
 const adapterRegistry = new AdapterRegistry();
 
 const executionEngine = new ExecutionEngine({
@@ -116,6 +117,7 @@ const {
   verifyAgentResponse
 } = require("./core/agent-response-policy");
 const { extractAIResponse } = require("./core/ai-response-normalizer");
+const { resolveGeneralChatProfile, listGeneralChatModes } = require("./core/general-chat-profile");
 const {
   createRecurringSchedule,
   listSchedules,
@@ -514,9 +516,11 @@ providerState.groq =
 providerState.local =
   createProviderState({
     name: "local",
-    configured: Boolean(process.env.IRHCF_LOCAL_LLM_BASE_URL && process.env.IRHCF_LOCAL_LLM_MODEL),
-    available: Boolean(process.env.IRHCF_LOCAL_LLM_BASE_URL && process.env.IRHCF_LOCAL_LLM_MODEL),
-    model: process.env.IRHCF_LOCAL_LLM_MODEL || null,
+    // Use the validated generator configuration, not raw environment-variable
+    // presence. Invalid URLs must never be reported as a configured provider.
+    configured: localModelConfigured,
+    available: localModelConfigured,
+    model: localModelConfigured ? localModelGenerator.model : null,
     priority: 1000
   });
 
@@ -3562,8 +3566,27 @@ app.delete("/api/integrations/accounts/:id", authenticateToken, async (req, res)
 // Uses the already-configured OpenAI client; no second client is created.
 // ============================================================
 
+function isZeroCostModeEnabled() {
+  const value = String(process.env.IRHCF_ZERO_COST_MODE ?? "true").trim().toLowerCase();
+  return ["1", "true", "yes", "on"].includes(value);
+}
+
+function blockUnapprovedPaidProvider(req, res, capability) {
+  if (isZeroCostModeEnabled() || req.body?.allowPaidProvider !== true) {
+    res.status(403).json({
+      success: false,
+      error: capability + " needs an explicitly approved paid provider. Zero-cost mode is enabled by default; no paid request was sent.",
+      code: "PAID_PROVIDER_NOT_APPROVED"
+    });
+    return true;
+  }
+  return false;
+}
+
 app.post("/api/media/image", authenticateToken, async (req, res) => {
   try {
+    if (blockUnapprovedPaidProvider(req, res, "Image generation")) return;
+
     if (!openai) {
       return res.status(503).json({
         success: false,
@@ -3756,15 +3779,7 @@ app.post("/api/media/image/edit", authenticateToken, async (req, res) => {
       }
     }
 
-    // Do not silently call a potentially billable provider. The default is free/local-only;
-    // a future UI must send allowPaidProvider=true after an explicit user choice.
-    if (req.body?.allowPaidProvider !== true) {
-      return res.status(422).json({
-        success: false,
-        error: "Iyi prompt cyangwa effect ntishyigikiwe n'ibikoresho by'ubuntu biriho. Nta serivisi yishyurwa yakoreshejwe. Hitamo Standard Tool ishyigikiwe cyangwa uhindure prompt.",
-        code: "FREE_IMAGE_EFFECT_UNSUPPORTED"
-      });
-    }
+    if (blockUnapprovedPaidProvider(req, res, "Generative image editing")) return;
 
     if (!openai) {
       return res.status(503).json({
@@ -4055,6 +4070,8 @@ app.post("/api/media/video/photo-animation", authenticateToken, async (req, res)
 
 app.post("/api/media/video", authenticateToken, async (req, res) => {
   try {
+    if (blockUnapprovedPaidProvider(req, res, "Video generation")) return;
+
     const videoProviderStatus = getVideoProviderStatus();
     if (!videoProviderStatus.available) {
       return res.status(503).json({
@@ -4349,6 +4366,7 @@ app.get("/api/media/video/:videoId/content", authenticateToken, async (req, res)
 // ============================================================
 
 app.post("/api/media/music", authenticateToken, async (req, res) => {
+  if (blockUnapprovedPaidProvider(req, res, "Music generation")) return;
   const apiKey = String(ELEVENLABS_API_KEY || "").trim();
   if (!apiKey) {
     return res.status(503).json({
@@ -4443,6 +4461,17 @@ app.post(
   express.text({ type: ["application/sdp", "text/plain"], limit: "1mb" }),
   async (req, res) => {
     try {
+      // Live Realtime sessions use a metered external provider. Respect the
+      // platform-wide zero-cost policy before making any upstream request.
+      const zeroCostMode = String(process.env.IRHCF_ZERO_COST_MODE ?? "true").trim().toLowerCase();
+      if (["1", "true", "yes", "on"].includes(zeroCostMode)) {
+        return res.status(403).json({
+          success: false,
+          error: "Live voice provider is disabled by zero-cost mode. Use the browser voice fallback or configure an explicitly approved free/local voice provider.",
+          code: "VOICE_BLOCKED_BY_ZERO_COST_POLICY"
+        });
+      }
+
       if (!OPENAI_API_KEY) {
         return res.status(503).json({
           success: false,
@@ -4596,6 +4625,8 @@ app.post("/api/media/transcribe", authenticateToken, async (req, res) => {
       });
     }
 
+    if (blockUnapprovedPaidProvider(req, res, "Cloud audio transcription")) return;
+
     if (!openai) {
       return res.status(503).json({
         success: false,
@@ -4651,6 +4682,8 @@ app.post("/api/media/transcribe", authenticateToken, async (req, res) => {
 
 app.post("/api/media/speech", authenticateToken, async (req, res) => {
   try {
+    if (blockUnapprovedPaidProvider(req, res, "Speech generation")) return;
+
     if (!openai) {
       return res.status(503).json({
         success: false,
@@ -12050,16 +12083,21 @@ async function callOpenAIWithTimeout(
 
   try {
 
+    const shouldStream =
+      typeof options.onToken === "function" &&
+      !(Array.isArray(options.tools) && options.tools.length > 0);
     const response =
       await openai.chat.completions.create(
-        request,
+        shouldStream ? { ...request, stream: true } : request,
         {
           signal:
             controller.signal
         }
       );
 
-    return response;
+    return shouldStream
+      ? await readOpenAIAsyncIterable(response, options.onToken)
+      : response;
 
   } catch (error) {
 
@@ -12452,11 +12490,14 @@ async function callGeminiWithTimeout(
     // REQUEST
     // --------------------------------------------------------
 
+    const shouldStream =
+      typeof options.onToken === "function" &&
+      geminiTools.length === 0;
     const response =
       await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
           model
-        )}:generateContent?key=${encodeURIComponent(
+        )}:${shouldStream ? "streamGenerateContent" : "generateContent"}${shouldStream ? "?alt=sse&key=" : "?key="}${encodeURIComponent(
           GEMINI_API_KEY
         )}`,
         {
@@ -12479,7 +12520,9 @@ async function callGeminiWithTimeout(
       );
 
     const data =
-      await response.json();
+      shouldStream && response.ok
+        ? await readGeminiSSE(response, options.onToken)
+        : await response.json();
 
     if (!response.ok) {
 
@@ -12718,7 +12761,9 @@ async function callGroqWithTimeout(
                 )
               : 3000,
 
-      stream: false,
+      stream:
+        typeof options.onToken === "function" &&
+        !(Array.isArray(options.tools) && options.tools.length > 0),
 
       reasoning_effort:
         options.reasoningEffort ||
@@ -12779,12 +12824,17 @@ async function callGroqWithTimeout(
       );
 
     const data =
-      await response.json();
+      requestBody.stream && response.ok
+        ? await readOpenAICompatibleSSE(response, options.onToken)
+        : await response.json();
 
-    console.log(
-      "[GROQ RAW RESPONSE]",
-      JSON.stringify(data)
-    );
+    // Provider payloads can contain private user prompts and generated content.
+    // Log only bounded operational metadata; never dump the raw response body.
+    console.info("[GROQ RESPONSE]", {
+      status: response.status,
+      choices: Array.isArray(data?.choices) ? data.choices.length : 0,
+      hasError: Boolean(data?.error)
+    });
 
     if (!response.ok) {
       const error =
@@ -13420,20 +13470,22 @@ async function executeAIProvider(
     groq: Boolean(GROQ_API_KEY)
   };
 
-  if (!Object.values(configured).some(Boolean)) {
+  const normalizedMessages = Array.isArray(messages) ? messages : [];
+
+  // Basic conversational turns must remain conversational even when no
+  // model endpoint is configured. Check this before the provider preflight:
+  // otherwise a simple "Hi" incorrectly becomes a technical 503 error.
+  const offlineSmallTalk = buildOfflineSmallTalkResponse(normalizedMessages);
+  if (offlineSmallTalk) return offlineSmallTalk;
+
+  // Substantive questions still require a real model. Never pretend that a
+  // greeting template is a substitute for full reasoning or factual answers.
+  if (!Object.values(configured).some(Boolean) && localModelGenerator?.configured !== true) {
     const error = new Error("No AI provider is configured");
     error.code = "AI_PROVIDER_NOT_CONFIGURED";
     error.status = 503;
     throw error;
   }
-
-  const normalizedMessages = Array.isArray(messages) ? messages : [];
-
-  // Keep basic social conversation available even during provider outages.
-  // Substantive questions still require a real model and are never answered
-  // with fabricated offline content.
-  const offlineSmallTalk = buildOfflineSmallTalkResponse(normalizedMessages);
-  if (offlineSmallTalk) return offlineSmallTalk;
 
   let result;
   try {
@@ -13531,7 +13583,10 @@ async function executeNkwasibweAgent(
       AGENT_CONFIG.DEFAULT_MODEL,
 
     temperature =
-      AGENT_CONFIG.TEMPERATURE
+      AGENT_CONFIG.TEMPERATURE,
+
+    chatProfile = null,
+    onToken = null
 
   } =
     options || {};
@@ -13628,6 +13683,15 @@ async function executeNkwasibweAgent(
   }
 
 
+  // Save the user's turn before any provider call. If AI generation fails,
+  // the conversation remains durable and can be resumed later.
+  const userMessage = await persistAgentMessage(
+    conversation,
+    "user",
+    validatedTask
+  );
+
+
   // ----------------------------------------------------------
   // LOAD MEMORY
   // ----------------------------------------------------------
@@ -13669,6 +13733,13 @@ async function executeNkwasibweAgent(
 
     );
 
+  if (chatProfile && Array.isArray(agentMessages)) {
+    agentMessages.unshift({
+      role: "system",
+      content: "General Chat mode: " + chatProfile.label + ". Task type: " + chatProfile.taskType + ". Requested capabilities: " + (chatProfile.capabilities.join(", ") || "general conversation") + ". Response language: " + chatProfile.responseLanguage + ". Use fluent idiomatic Kinyarwanda when appropriate. Respect all security, provider-budget, and evidence rules. Never claim media understanding unless the input was actually processed."
+    });
+  }
+
 
   // ----------------------------------------------------------
 // LIVE RESEARCH
@@ -13689,9 +13760,8 @@ let liveResearch = {
 };
 
 const researchRequired =
-  taskNeedsLiveResearch(
-    validatedTask
-  );
+  Boolean(chatProfile && chatProfile.requiresLiveResearch) ||
+  taskNeedsLiveResearch(validatedTask);
 
 liveResearch.required =
   researchRequired;
@@ -13925,6 +13995,14 @@ if (
   return {
     success: false,
 
+    sessionId: conversation?.session_id || null,
+
+    conversation: conversation ? {
+      id: conversation.id,
+      session_id: conversation.session_id,
+      title: conversation.title
+    } : null,
+
     answer:
       researchUnavailableMessage,
 
@@ -13968,20 +14046,23 @@ if (
 
           temperature,
 
-          // Keep provider requests small enough
-          // for free/on-demand provider limits.
+          // Mode-specific output budgets stay bounded to protect latency,
+          // memory, and provider quotas. The selected mode cannot raise this
+          // above the profile contract ceiling.
           maxTokens:
-            1500,
+            chatProfile?.maxResponseTokens || 1500,
 
-          // Explicit provider-specific limits.
           openaiMaxTokens:
-            1500,
+            chatProfile?.maxResponseTokens || 1500,
 
           geminiMaxTokens:
-            1500,
+            chatProfile?.maxResponseTokens || 1500,
 
           groqMaxTokens:
-            1500
+            chatProfile?.maxResponseTokens || 1500,
+
+          onToken:
+            typeof onToken === "function" ? onToken : undefined
 
         }
 
@@ -14266,18 +14347,6 @@ console.log(
     // PERSIST USER MESSAGE
     // --------------------------------------------------------
 
-    const userMessage =
-      await persistAgentMessage(
-
-        conversation,
-
-        "user",
-
-        validatedTask
-
-      );
-
-
     // --------------------------------------------------------
     // PERSIST QUALITY-CHECKED ASSISTANT MESSAGE
     // --------------------------------------------------------
@@ -14501,6 +14570,15 @@ console.log(
     );
 
 
+    if (error && typeof error === "object") {
+      error.sessionId = conversation?.session_id || null;
+      error.conversation = conversation ? {
+        id: conversation.id,
+        session_id: conversation.session_id,
+        title: conversation.title
+      } : null;
+    }
+
     throw error;
 
 
@@ -14636,6 +14714,13 @@ app.post(
       req.requestId ||
       crypto.randomUUID();
 
+    const wantsStream = req.body?.stream === true;
+    let streamStarted = false;
+    const writeStreamEvent = payload => {
+      if (!streamStarted || res.writableEnded || res.destroyed) return;
+      res.write("data: " + JSON.stringify(payload) + "\n\n");
+    };
+
     try {
 
       // --------------------------------------------------------
@@ -14706,6 +14791,14 @@ app.post(
       // 3. SESSION NORMALIZATION
       // --------------------------------------------------------
 
+      const generalChatProfile = resolveGeneralChatProfile({
+        mode: req.body?.mode || req.body?.chatMode || "auto",
+        taskType: req.body?.taskType || null,
+        capabilities: req.body?.capabilities,
+        mediaType: req.body?.mediaType || null,
+        responseLanguage: req.body?.responseLanguage || req.body?.language || "auto"
+      });
+
       const requestedSessionId =
         typeof req.body?.sessionId === "string"
           ? req.body.sessionId.trim()
@@ -14745,7 +14838,9 @@ app.post(
 
               sessionId,
 
-              requestId
+              requestId,
+
+              chatProfile: generalChatProfile
             }
           );
 
@@ -14793,6 +14888,7 @@ app.post(
       const longRunningRequested =
         Boolean(
           hasRequiredFileDeliverable ||
+          generalChatProfile?.requiresLongRunning === true ||
           taskAnalysis?.classification?.type === "project_autopilot" ||
           taskAnalysis?.classification?.type === "software_build" ||
           shouldBecomeLongRunning(detectedProjectPlan)
@@ -14811,7 +14907,8 @@ app.post(
               orchestration:
                 taskAnalysis?.classification || null,
               capabilities:
-                taskAnalysis?.capabilities || []
+                taskAnalysis?.capabilities || [],
+              generalChatProfile
             }
           });
 
@@ -14851,9 +14948,22 @@ app.post(
           userId:
             req.user?.id || null,
           sessionId,
-          task
+          taskLength: task.length
         }
       );
+
+      if (wantsStream) {
+        res.status(200);
+        res.set({
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          "Connection": "keep-alive",
+          "X-Accel-Buffering": "no"
+        });
+        res.flushHeaders?.();
+        streamStarted = true;
+        writeStreamEvent({ type: "ready", requestId });
+      }
 
       let result;
 
@@ -14861,7 +14971,9 @@ app.post(
         result = await executeNkwasibweAgent({
           userId: req.user.id,
           task,
-          sessionId
+          sessionId,
+          chatProfile: generalChatProfile,
+          onToken: wantsStream ? token => writeStreamEvent({ type: "delta", text: String(token) }) : null
         });
       } catch (agentError) {
         // A saved browser session can outlive its database conversation
@@ -14881,7 +14993,9 @@ app.post(
           result = await executeNkwasibweAgent({
             userId: req.user.id,
             task,
-            sessionId: null
+            sessionId: null,
+            chatProfile: generalChatProfile,
+            onToken: wantsStream ? token => writeStreamEvent({ type: "delta", text: String(token) }) : null
           });
         } else {
           throw agentError;
@@ -14896,9 +15010,14 @@ app.post(
 
         ...result,
 
-        success: true,
+        success: result?.success !== false,
 
         requestId,
+
+        generalChat: {
+          ...generalChatProfile,
+          availableModes: listGeneralChatModes()
+        },
 
         orchestration:
           taskAnalysis
@@ -14974,6 +15093,11 @@ app.post(
         }
       );
 
+      if (wantsStream) {
+        writeStreamEvent({ type: "final", data: response });
+        return res.end();
+      }
+
       return res
         .status(200)
         .json(response);
@@ -15023,6 +15147,18 @@ app.post(
                 "AGENT_EXECUTION_FAILED"
             };
 
+      if (streamStarted) {
+        writeStreamEvent({
+          type: "error",
+          error: normalized.message || "Agent execution failed",
+          code: normalized.code || "AGENT_EXECUTION_FAILED",
+          requestId,
+          sessionId: error?.sessionId || error?.conversation?.session_id || null,
+          conversation: error?.conversation || null
+        });
+        return res.end();
+      }
+
       return res
         .status(
           normalized.status || 500
@@ -15040,6 +15176,10 @@ app.post(
             "AGENT_EXECUTION_FAILED",
 
           requestId,
+
+          sessionId: error?.sessionId || error?.conversation?.session_id || null,
+
+          conversation: error?.conversation || null,
 
           requiredAction:
             buildRequiredAction({
@@ -18053,7 +18193,7 @@ registerAgentAction(
   {
 
     description:
-      "Create secure user memory",
+      "Save a user memory only after the user explicitly asks to remember or save it; set consent=true only for that explicit request.",
 
     requiresAuthentication:
       true,
@@ -18065,9 +18205,15 @@ registerAgentAction(
       context
     ) {
 
+      if (context.input?.consent !== true) {
+        throw createAgentActionError(
+          "Explicit user consent is required before saving memory.",
+          "MEMORY_CONSENT_REQUIRED"
+        );
+      }
+
       const validation =
         validateMemoryContent(
-
           context.input?.memory,
 
           false
@@ -18126,7 +18272,7 @@ registerAgentAction(
   {
 
     description:
-      "Create secure long-term user memory",
+      "Save long-term user memory only after the user explicitly asks to remember or save it; set consent=true only for that explicit request.",
 
     requiresAuthentication:
       true,
@@ -18138,9 +18284,15 @@ registerAgentAction(
       context
     ) {
 
+      if (context.input?.consent !== true) {
+        throw createAgentActionError(
+          "Explicit user consent is required before saving memory.",
+          "MEMORY_CONSENT_REQUIRED"
+        );
+      }
+
       const validation =
         validateMemoryContent(
-
           context.input?.memory,
 
           true
@@ -32302,7 +32454,7 @@ async function runFinalStartupDiagnostics() {
 
 registerTextProviders(adapterRegistry, {
   local: {
-    enabled: isProviderAllowedByBudget("local"),
+    enabled: localModelConfigured,
     costClass: "free_local",
     execute: async ({ messages, options }) => {
       if (!localModelGenerator?.configured) {

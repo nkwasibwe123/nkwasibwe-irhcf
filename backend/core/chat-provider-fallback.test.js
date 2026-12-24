@@ -9,6 +9,17 @@ test("offline small talk answers common greetings without an external provider",
   assert.match(buildOfflineSmallTalkResponse([{ role: "user", content: "Bonjour" }]).choices[0].message.content, /Comment puis-je/);
 });
 
+test("offline small talk handles common follow-up conversation in several languages", () => {
+  const reply = (message) => buildOfflineSmallTalkResponse([{ role: "user", content: message }])?.choices[0]?.message?.content;
+  assert.match(reply("How are you?"), /doing well/i);
+  assert.match(reply("Umeze ute?"), /Ni meza/);
+  assert.match(reply("Who are you?"), /AI assistant/i);
+  assert.match(reply("Uri nde?"), /Ndi Nkwasibwe IRHCF/);
+  assert.match(reply("What can you do?"), /explain topics/i);
+  assert.match(reply("Wafasha iki?"), /Nshobora kugufasha/);
+  assert.match(reply("Goodbye"), /Goodbye/i);
+});
+
 test("offline small talk does not pretend to answer substantive questions", () => {
   assert.equal(buildOfflineSmallTalkResponse([{ role: "user", content: "Explain photosynthesis" }]), null);
 });
