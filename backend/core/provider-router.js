@@ -179,7 +179,7 @@ function calculateProviderScore(
     return Number.NEGATIVE_INFINITY;
   }
 
-  let score = 0;
+  let score = normalize(provider.name) === "local" ? 1000 : 0;
 
   const capabilities =
     getProviderCapabilities(provider.name);
