@@ -30,9 +30,13 @@ test("slow provider times out and engine fails over to the next eligible adapter
     { name: "gemini-text", provider: "gemini" },
     { name: "groq-text", provider: "groq" }
   ];
+  let aborted = false;
   const engine = new ExecutionEngine({
-    adapterRegistry: registry(adapters, async ({ adapter }) => {
-      if (adapter === "gemini-text") return new Promise(() => {});
+    adapterRegistry: registry(adapters, async ({ adapter, metadata }) => {
+      if (adapter === "gemini-text") {
+        metadata.signal.addEventListener("abort", () => { aborted = true; }, { once: true });
+        return new Promise(() => {});
+      }
       return { provider: "groq", result: { choices: [{ message: { content: "A complete answer." } }] } };
     }),
     providerTimeoutMs: 1000
@@ -41,6 +45,7 @@ test("slow provider times out and engine fails over to the next eligible adapter
   assert.equal(result.provider, "groq");
   assert.equal(result.attempts, 2);
   assert.equal(result.attemptedAdapters[0], "gemini-text");
+  assert.equal(aborted, true, "timed-out upstream provider must receive an abort signal");
 });
 
 test("provider timeout is reported as a retryable adapter failure when all providers stall", async () => {
