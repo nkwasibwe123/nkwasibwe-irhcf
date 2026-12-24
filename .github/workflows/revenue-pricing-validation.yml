@@ -1,0 +1,36 @@
+name: Revenue pricing and wallet validation
+on:
+  pull_request:
+    paths:
+      - 'backend/core/revenue-pricing.js'
+      - 'backend/core/revenue-pricing.test.js'
+      - 'backend/routes/usage-billing.js'
+      - 'backend/routes/usage-billing.test.js'
+      - 'backend/server.js'
+      - '.github/workflows/revenue-pricing-validation.yml'
+  push:
+    branches:
+      - feature/zero-cost-monetization-foundation
+    paths:
+      - 'backend/core/revenue-pricing.js'
+      - 'backend/core/revenue-pricing.test.js'
+      - 'backend/routes/usage-billing.js'
+      - 'backend/routes/usage-billing.test.js'
+      - 'backend/server.js'
+      - '.github/workflows/revenue-pricing-validation.yml'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci --prefix backend --ignore-scripts --no-audit --no-fund
+      - run: node --check backend/core/revenue-pricing.js
+      - run: node --check backend/core/revenue-pricing.test.js
+      - run: node --test backend/core/revenue-pricing.test.js
+      - run: node --check backend/routes/usage-billing.js
+      - run: node --check backend/routes/usage-billing.test.js
+      - run: node --test backend/routes/usage-billing.test.js
+      - run: node --check backend/server.js
