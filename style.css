@@ -3018,3 +3018,46 @@ html[data-irhcf-theme="dark"] .general-chat-mode{background:#0f172a;color:#e5e7e
   .composer-tools #sendButton { width: 40px; min-width: 40px; height: 40px; }
   #userInput { min-height: 48px; max-height: min(32vh, 220px); font-size: 16px; }
 }
+
+
+/* Mobile composer alignment and non-obstructive notifications. */
+.input-area > .composer-heading {
+  display: block;
+  align-self: stretch;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 0 2px;
+  text-align: left !important;
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.input-area > #userInput {
+  align-self: stretch;
+  text-align: left;
+  direction: ltr;
+}
+@media (max-width: 560px) {
+  .input-area > .composer-heading {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  #toast-container {
+    top: calc(env(safe-area-inset-top, 0px) + 10px) !important;
+    right: 10px !important;
+    left: 10px !important;
+    bottom: auto !important;
+    width: auto !important;
+    max-width: 520px !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    z-index: 100000 !important;
+  }
+  #toast-container .nkwasibwe-toast {
+    width: 100%;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
