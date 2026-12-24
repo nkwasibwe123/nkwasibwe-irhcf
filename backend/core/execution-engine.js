@@ -28,16 +28,19 @@ function boundedProviderTimeout(value) {
 }
 
 function withProviderTimeout(operation, timeoutMs, adapterName) {
+  const controller = new AbortController();
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => {
+      controller.abort();
       const error = new Error(`Provider ${adapterName} exceeded its ${timeoutMs}ms execution deadline.`);
       error.code = "PROVIDER_EXECUTION_TIMEOUT";
       error.retryable = true;
       reject(error);
     }, timeoutMs);
   });
-  return Promise.race([Promise.resolve().then(operation), timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([Promise.resolve().then(() => operation(controller.signal)), timeout])
+    .finally(() => clearTimeout(timer));
 }
 
 function normalizeProvider(value) {
@@ -210,7 +213,7 @@ class ExecutionEngine {
 
       try {
         const execution =
-          await withProviderTimeout(() => this.adapterRegistry.execute({
+          await withProviderTimeout((signal) => this.adapterRegistry.execute({
             adapter: selected.name,
             action,
             capabilities,
@@ -223,7 +226,8 @@ class ExecutionEngine {
               ...metadata,
               failoverAttempt: index + 1,
               failoverAvailable:
-                Math.max(0, candidates.length - index - 1)
+                Math.max(0, candidates.length - index - 1),
+              signal
             }
           }), this.providerTimeoutMs, selected.name);
 
