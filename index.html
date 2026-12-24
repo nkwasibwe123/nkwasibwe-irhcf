@@ -897,8 +897,31 @@ STATUS BAR
   <script
     src="office-text-extractor.js?v=1.3.0"
   ></script>
+  <script>
+    // Capture frontend runtime failures before app.js loads so a broken
+    // initialization cannot leave every control silently unresponsive.
+    window.addEventListener("error", function (event) {
+      const message = String(event && (event.message || event.error && event.error.message) || "Unknown frontend error").slice(0, 180);
+      console.error("[IRHCF FRONTEND RUNTIME ERROR]", message);
+      const status = document.getElementById("status");
+      if (status) {
+        status.textContent = "Ikibazo cya frontend: " + message;
+        status.dataset.status = "error";
+      }
+    });
+    window.addEventListener("unhandledrejection", function (event) {
+      const reason = event && event.reason;
+      const message = String(reason && reason.message || reason || "Unhandled async error").slice(0, 180);
+      console.error("[IRHCF FRONTEND ASYNC ERROR]", message);
+      const status = document.getElementById("status");
+      if (status) {
+        status.textContent = "Ikibazo cya request: " + message;
+        status.dataset.status = "error";
+      }
+    });
+  </script>
   <script
-        src="app.js?v=2.0.58"
+        src="app.js?v=2.0.59"
   ></script>
   <script
     src="voice-client.js?v=2.0.29"
