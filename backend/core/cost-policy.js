@@ -26,7 +26,14 @@ function isProviderAllowedByBudget(provider, env = process.env) {
     if (!raw || !model) return false;
     try {
       const endpoint = new URL(raw);
-      return isPrivateOrLoopbackHost(endpoint.hostname);
+      if (isPrivateOrLoopbackHost(endpoint.hostname)) return true;
+      // A self-hosted model may be exposed through an authenticated HTTPS
+      // tunnel so Render can reach a device on the user's network. Require
+      // an explicit opt-in and a bearer token; never treat arbitrary HTTPS
+      // APIs as local/free by default.
+      return endpoint.protocol === "https:" &&
+        String(env.IRHCF_LOCAL_LLM_ALLOW_REMOTE_HTTPS || "").toLowerCase() === "true" &&
+        Boolean(String(env.IRHCF_LOCAL_LLM_API_KEY || "").trim());
     } catch {
       return false;
     }
