@@ -27,6 +27,16 @@ function createPasswordRecoveryRouter({ pool, jwtSecret, tokenExpiresIn = "7d" }
           ON password_reset_codes(user_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_password_reset_codes_expiry
           ON password_reset_codes(expires_at);
+        CREATE TABLE IF NOT EXISTS password_recovery_requests (
+          id BIGSERIAL PRIMARY KEY,
+          ip_hash TEXT NOT NULL,
+          email_hash TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_password_recovery_requests_ip_created
+          ON password_recovery_requests(ip_hash, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_password_recovery_requests_email_created
+          ON password_recovery_requests(email_hash, created_at DESC);
       `).then(() => { schemaReady = true; }).catch(error => {
         schemaPromise = null;
         throw error;
@@ -102,12 +112,30 @@ function createPasswordRecoveryRouter({ pool, jwtSecret, tokenExpiresIn = "7d" }
         });
       }
 
+      const ip = String(req.ip || "").slice(0, 100);
+      const ipHash = crypto.createHash("sha256").update(ip).digest("hex");
+      const emailHash = crypto.createHash("sha256").update(email).digest("hex");
+      await pool.query(
+        "INSERT INTO password_recovery_requests(ip_hash, email_hash) VALUES($1, $2)",
+        [ipHash, emailHash]
+      );
+      const limits = await pool.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE ip_hash = $1)::int AS ip_count,
+           COUNT(*) FILTER (WHERE email_hash = $2)::int AS email_count
+         FROM password_recovery_requests
+         WHERE created_at > NOW() - INTERVAL '15 minutes'`,
+        [ipHash, emailHash]
+      );
+      if (Number(limits.rows[0]?.ip_count || 0) > 10) {
+        return res.status(429).json({ success: false, error: "Ibisabwa byo kugarura konti ni byinshi. Ongera ugerageze nyuma.", code: "RESET_RATE_LIMITED" });
+      }
       const userResult = await pool.query(
         "SELECT id, email FROM users WHERE LOWER(email) = $1 LIMIT 1",
         [email]
       );
-      // Do not reveal whether an account exists.
-      if (!userResult.rows.length) {
+      // Keep the response identical for existing and unknown accounts.
+      if (!userResult.rows.length || Number(limits.rows[0]?.email_count || 0) > 3) {
         return res.json({ success: true, message: "Niba iyi email ifite konti, code yoherejwe kuri yo." });
       }
 
@@ -117,17 +145,8 @@ function createPasswordRecoveryRouter({ pool, jwtSecret, tokenExpiresIn = "7d" }
         [user.id]
       );
       if (recent.rows.length) {
-        return res.status(429).json({ success: false, error: "Tegereza umunota umwe mbere yo gusaba indi code.", code: "RESET_RATE_LIMITED" });
+        return res.json({ success: true, message: "Niba iyi email ifite konti, code yoherejwe kuri yo." });
       }
-      const ip = String(req.ip || "").slice(0, 100);
-      const ipCount = await pool.query(
-        "SELECT COUNT(*)::int AS count FROM password_reset_codes WHERE requested_ip = $1 AND created_at > NOW() - INTERVAL '15 minutes'",
-        [ip]
-      );
-      if (Number(ipCount.rows[0]?.count || 0) >= 10) {
-        return res.status(429).json({ success: false, error: "Ibisabwa byo kugarura konti ni byinshi. Ongera ugerageze nyuma.", code: "RESET_RATE_LIMITED" });
-      }
-
       const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
       await pool.query(
         "UPDATE password_reset_codes SET consumed_at = NOW() WHERE user_id = $1 AND consumed_at IS NULL",
