@@ -540,7 +540,8 @@ providerState.local =
     configured: localModelConfigured,
     available: localModelConfigured,
     model: localModelConfigured ? localModelGenerator.model : null,
-    priority: 1000
+    // Prefer the self-hosted model before optional free cloud quotas.
+    priority: 1
   });
 
 // ------------------------------------------------------------
