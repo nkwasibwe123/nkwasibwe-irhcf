@@ -24,9 +24,19 @@ test("local model is allowed only on loopback or private network endpoints", () 
   assert.equal(isPrivateOrLoopbackHost("8.8.8.8"), false);
 });
 
-test("free-quota provider requires explicit quota and terms confirmation", () => {
-  assert.equal(isProviderAllowedByBudget({ name: "provider", costClass: "free_quota", freeQuotaAvailable: true }, {}), false);
-  assert.equal(isProviderAllowedByBudget({ name: "provider", costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true }, {}), true);
+test("cloud providers require explicit free-tier class, remaining quota, and terms confirmation", () => {
+  assert.equal(isProviderAllowedByBudget({ name: "gemini", costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true }, {}), true);
+  assert.equal(isProviderAllowedByBudget({ name: "groq", costClass: "free_quota", freeQuotaAvailable: true, termsVerified: false }, {}), false);
+  assert.equal(isProviderAllowedByBudget("gemini", {
+    IRHCF_GEMINI_COST_CLASS: "free_quota",
+    IRHCF_GEMINI_FREE_QUOTA_AVAILABLE: "true",
+    IRHCF_GEMINI_TERMS_VERIFIED: "true"
+  }), true);
+  assert.equal(isProviderAllowedByBudget("openai", {
+    IRHCF_OPENAI_COST_CLASS: "paid",
+    IRHCF_OPENAI_FREE_QUOTA_AVAILABLE: "true",
+    IRHCF_OPENAI_TERMS_VERIFIED: "true"
+  }), false);
 });
 
 test("explicitly disabling zero-cost mode restores configured provider eligibility", () => {
