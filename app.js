@@ -19,7 +19,7 @@ console.log(
 // ============================================================
 // CONFIGURATION
 // ============================================================
-const MAX_INPUT_HEIGHT = 180;
+const MAX_INPUT_HEIGHT = 260;
 const MAX_CONVERSATION_TITLE_LENGTH = 80;
 const MAX_LOCAL_CONVERSATIONS = 50;
 const APP_CONFIG = Object.freeze({
@@ -6543,8 +6543,43 @@ function handleFileSelection(
 
   renderAttachmentPreview();
 
+  // Start OCR as soon as an image is attached, before the user presses Send.
+  for (const file of composerState.attachments) {
+    if (/^image\/(png|jpeg|webp|bmp|tiff?)$/i.test(String(file.type || ""))) {
+      void scanAttachedImage(file);
+    }
+  }
+
   event.target.value = "";
 
+}
+
+
+// ============================================================
+// PRE-SCAN ATTACHED IMAGES
+// ============================================================
+
+async function scanAttachedImage(file) {
+  if (!file || file._irhcfOcrStarted) return;
+  file._irhcfOcrStarted = true;
+  file._irhcfOcrStatus = "Scanning image text…";
+  renderAttachmentPreview();
+  try {
+    const extractor = window.IRHCFOfficeTextExtractor;
+    if (!extractor || typeof extractor.extractImageText !== "function") {
+      throw new Error("OCR reader is unavailable. The image will still be attached.");
+    }
+    const text = await extractor.extractImageText(file, { language: "eng+fra" });
+    file._irhcfOcrText = String(text || "").trim();
+    file._irhcfOcrStatus = file._irhcfOcrText
+      ? "Text scanned and ready"
+      : "No readable text found; image is still ready to send";
+  } catch (error) {
+    file._irhcfOcrText = "";
+    file._irhcfOcrStatus = "Could not scan now; image is still ready to send";
+    console.warn("[IRHCF IMAGE OCR] Pre-scan failed:", error?.message || error);
+  }
+  renderAttachmentPreview();
 }
 
 
@@ -6634,6 +6669,19 @@ function renderAttachmentPreview() {
         info.appendChild(
           name
         );
+
+        if (/^image\//i.test(String(file.type || ""))) {
+          const scanStatus = document.createElement("small");
+          scanStatus.className = "attachment-ocr-status";
+          scanStatus.textContent = file._irhcfOcrStatus || "Image attached";
+          info.appendChild(scanStatus);
+          if (file._irhcfOcrText) {
+            const extracted = document.createElement("small");
+            extracted.className = "attachment-ocr-text";
+            extracted.textContent = file._irhcfOcrText.slice(0, 500);
+            info.appendChild(extracted);
+          }
+        }
 
         const remove =
           document.createElement(
@@ -7683,7 +7731,7 @@ async function sendMessage() {
         } else if (/^image\/(png|jpeg|webp|bmp|tiff?)$/i.test(String(file.type || ""))) {
           const extractor = window.IRHCFOfficeTextExtractor;
           if (!extractor || typeof extractor.extractImageText !== "function") throw new Error("OCR y'amafoto ntiyabonetse. Ongera uvugurure app.");
-          fileText = await extractor.extractImageText(file, { language: "eng+fra" });
+          fileText = file._irhcfOcrText || await extractor.extractImageText(file, { language: "eng+fra" });
         } else if (extension === "docx" || extension === "pptx" || extension === "xlsx") {
           const extractor = window.IRHCFOfficeTextExtractor;
           if (!extractor || typeof extractor.extractOfficeText !== "function") {

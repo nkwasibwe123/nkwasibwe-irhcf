@@ -139,6 +139,14 @@ test("chat attachments are included as bounded text context and unsupported bina
     "Attachment content must be read before sending the chat request.");
   assert.match(app, /file\.size > 1024 \* 1024/,
     "Individual text attachments must have a size limit.");
+  assert.match(app, /void scanAttachedImage\(file\)/,
+    "Image OCR must start immediately when a photo is attached, before Send.");
+  assert.match(app, /async function scanAttachedImage\(file\)/,
+    "Image pre-scan must be handled asynchronously without blocking attachment.");
+  assert.match(app, /attachment-ocr-status/,
+    "The attachment preview must display the OCR progress/result.");
+  assert.match(app, /file\\._irhcfOcrText \\|\\| await extractor\\.extractImageText/,
+    "The send path should reuse the pre-scanned OCR text instead of scanning the image twice.");
   assert.match(app, /totalCharacters > 80000/,
     "Combined attachment content must have a total size limit.");
   assert.match(app, /message:\s*(?:buildLengthAwarePrompt\(taskText\)|taskText)/,
@@ -170,7 +178,7 @@ test("attached-photo background editing calls the authenticated real image-edit 
   assert.ok(app.includes('"/api/media/image/edit"'));
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/, "Deploying a new frontend version must bypass stale cached app.js.");
-  assert.match(html, /href="style\.css\?v=2\.0\.36"/, "Deploying a new frontend version must refresh the related stylesheet.");
+  assert.match(html, /href="style\.css\?v=2\.0\.37"/, "Deploying a new frontend version must refresh the related stylesheet.");
   assert.ok(app.includes("async function editAttachedImage(prompt, file)"));
   assert.ok(app.includes('[IRHCF IMAGE EDIT ROUTING v2.0.5]'), "The deployed frontend must expose a routing diagnostic so stale frontend code can be distinguished from a failed image-edit API.");
   assert.ok(app.includes("pendingImageEditPrompt"), "A background-edit request made before choosing a photo must be remembered.");
@@ -253,7 +261,7 @@ test("selected image attachments show thumbnails in the composer and refresh fro
   assert.match(app, /Photo preview: /);
   assert.match(app, /URL\.createObjectURL\(file\)/);
   assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.36"/);
+  assert.match(html, /href="style\.css\?v=2\.0\.37"/);
 });
 
 
@@ -274,7 +282,7 @@ test("live camera capture provides preview, still photo, and bounded video recor
   assert.match(camera, /irhcf-video-/);
   assert.match(css, /irhcf-camera-modal/);
   assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.36"/);
+  assert.match(html, /href="style\.css\?v=2\.0\.37"/);
 });
 
 
@@ -310,7 +318,7 @@ test("chat routes explicit build requests to the persistent task executor and an
   assert.match(app, /deliverableRequired: true/);
   assert.match(app, /Build and generate the actual requested deliverable/);
   assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.36"/);
+  assert.match(html, /href="style\.css\?v=2\.0\.37"/);
 });
 
 
@@ -459,8 +467,8 @@ test("dashboard opens as a full-screen app workspace instead of a floating overl
   assert.match(css, /\.capability-dashboard\.open\s*\{\s*display:\s*flex/);
   assert.match(css, /\.capability-dashboard \.dashboard-backdrop\s*\{\s*display:\s*none !important/);
   assert.match(css, /\.capability-dashboard \.dashboard-panel\s*\{[\s\S]*?width:\s*100%/);
-  assert.ok(html.includes("style.css?v=2.0.36"));
-  assert.ok(html.includes("app.js?v=2.0.55"));
+  assert.ok(html.includes("style.css?v=2.0.37"));
+  assert.ok(html.includes("app.js?v=2.0.57"));
 });
 
 

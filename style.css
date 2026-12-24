@@ -2923,3 +2923,98 @@ html[data-irhcf-custom-background="true"] .settings-ai-form textarea{background:
 .general-chat-mode{max-width:116px;min-width:88px;flex:0 0 auto;border:1px solid var(--border,#64748b);border-radius:10px;padding:8px 6px;background:var(--surface,#fff);color:inherit;font:inherit;font-size:.78rem}
 html[data-irhcf-theme="dark"] .general-chat-mode{background:#0f172a;color:#e5e7eb;border-color:#475569}
 @media(max-width:420px){.general-chat-mode{max-width:94px;min-width:78px;padding:7px 3px;font-size:.72rem}}
+
+
+/* ChatGPT-style composer: prompt title, expandable editor, compact tool row. */
+.input-container { padding: 12px 16px max(14px, env(safe-area-inset-bottom)); }
+.input-area {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 12px 14px 10px;
+  border-radius: 22px;
+  max-width: 850px;
+}
+.composer-heading {
+  display: block;
+  padding: 0 2px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+#userInput {
+  display: block;
+  flex: none;
+  width: 100%;
+  min-height: 44px;
+  max-height: min(34vh, 260px);
+  padding: 4px 2px 8px;
+  overflow-y: hidden;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.composer-tools .composer-button {
+  flex: 0 0 38px;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 12px;
+}
+.composer-tools .general-chat-mode {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 120px;
+}
+.composer-tools #sendButton {
+  flex: 0 0 auto;
+  min-width: 44px;
+  width: 44px;
+  height: 42px;
+  padding: 0;
+  border-radius: 14px;
+}
+.composer-tools #sendButton .send-text { display: none; }
+.composer-tools #sendButton .send-icon { display: inline; }
+.attachment-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  max-width: 850px;
+  margin: 0 auto 8px;
+}
+.attachment-preview:empty { display: none; }
+.attachment-item {
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px;
+  border: 1px solid var(--border-light);
+  border-radius: 13px;
+  background: var(--panel-light);
+}
+.attachment-thumbnail {
+  width: 84px !important;
+  height: 84px !important;
+  object-fit: cover;
+  border-radius: 9px;
+}
+@media (max-width: 560px) {
+  .input-container { padding: 9px 10px max(10px, env(safe-area-inset-bottom)); }
+  .input-area { padding: 10px 11px 9px; gap: 5px; border-radius: 20px; }
+  .composer-tools { gap: 5px; }
+  .composer-tools .composer-button { flex-basis: 34px; width: 34px; min-width: 34px; height: 36px; }
+  .composer-tools .general-chat-mode { max-width: 88px; font-size: 11px; }
+  .composer-tools #sendButton { width: 40px; min-width: 40px; height: 40px; }
+  #userInput { min-height: 48px; max-height: min(32vh, 220px); font-size: 16px; }
+}
