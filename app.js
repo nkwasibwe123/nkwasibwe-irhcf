@@ -12270,55 +12270,130 @@ function showAuthenticationDialog() {
   );
 
   const forgotPasswordButton = document.getElementById("nkwasibweForgotPassword");
+  const authTabs = loginTab.parentElement;
+  const recoveryPanel = document.createElement("section");
+  recoveryPanel.id = "nkwasibwePasswordRecoveryPanel";
+  recoveryPanel.style.cssText = "display:none;margin-top:16px;padding:16px;border:1px solid #e5e7eb;border-radius:14px;background:#fafafa;";
+  recoveryPanel.innerHTML = `
+    <h3 style="margin:0 0 8px;font-size:18px;">Garura konti yawe</h3>
+    <p style="margin:0 0 14px;color:#555;font-size:14px;">Tuzohereza code y'umutekano kuri email yawe.</p>
+    <div id="nkwasibweRecoveryEmailStep">
+      <label for="nkwasibweRecoveryEmail" style="display:block;margin-bottom:6px;font-weight:600;">Email ya konti</label>
+      <input id="nkwasibweRecoveryEmail" type="email" autocomplete="email" required placeholder="email@example.com" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:16px;">
+      <button id="nkwasibweRecoverySendCode" type="button" style="width:100%;margin-top:12px;padding:12px;border:0;border-radius:10px;background:#2457b8;color:white;font-weight:700;cursor:pointer;">Ohereza code</button>
+    </div>
+    <div id="nkwasibweRecoveryVerifyStep" style="display:none;">
+      <label for="nkwasibweRecoveryCode" style="display:block;margin:12px 0 6px;font-weight:600;">Code y'imibare 6</label>
+      <input id="nkwasibweRecoveryCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:18px;letter-spacing:5px;">
+      <label for="nkwasibweRecoveryPassword" style="display:block;margin:12px 0 6px;font-weight:600;">Password nshya</label>
+      <input id="nkwasibweRecoveryPassword" type="password" autocomplete="new-password" minlength="8" maxlength="256" placeholder="Nibura inyuguti 8" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:16px;">
+      <label for="nkwasibweRecoveryConfirm" style="display:block;margin:12px 0 6px;font-weight:600;">Emeza password nshya</label>
+      <input id="nkwasibweRecoveryConfirm" type="password" autocomplete="new-password" minlength="8" maxlength="256" placeholder="Ongera wandike password" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:16px;">
+      <button id="nkwasibweRecoveryConfirmButton" type="button" style="width:100%;margin-top:14px;padding:12px;border:0;border-radius:10px;background:#16794a;color:white;font-weight:700;cursor:pointer;">Hindura password</button>
+    </div>
+    <p id="nkwasibweRecoveryStatus" role="status" aria-live="polite" style="display:none;margin:12px 0 0;padding:10px;border-radius:8px;font-size:14px;"></p>
+    <button id="nkwasibweRecoveryBack" type="button" style="width:100%;margin-top:12px;padding:10px;border:0;background:transparent;color:#2457b8;cursor:pointer;">Subira kuri Log in</button>
+  `;
+  box.appendChild(recoveryPanel);
+
+  const recoveryEmailInput = recoveryPanel.querySelector("#nkwasibweRecoveryEmail");
+  const recoveryCodeInput = recoveryPanel.querySelector("#nkwasibweRecoveryCode");
+  const recoveryPasswordInput = recoveryPanel.querySelector("#nkwasibweRecoveryPassword");
+  const recoveryConfirmInput = recoveryPanel.querySelector("#nkwasibweRecoveryConfirm");
+  const recoveryEmailStep = recoveryPanel.querySelector("#nkwasibweRecoveryEmailStep");
+  const recoveryVerifyStep = recoveryPanel.querySelector("#nkwasibweRecoveryVerifyStep");
+  const recoveryStatus = recoveryPanel.querySelector("#nkwasibweRecoveryStatus");
+  const recoverySendButton = recoveryPanel.querySelector("#nkwasibweRecoverySendCode");
+  const recoveryConfirmButton = recoveryPanel.querySelector("#nkwasibweRecoveryConfirmButton");
+
+  function showRecoveryStatus(message, isError = false) {
+    recoveryStatus.textContent = message;
+    recoveryStatus.style.display = "block";
+    recoveryStatus.style.color = isError ? "#a61b1b" : "#14532d";
+    recoveryStatus.style.background = isError ? "#fee2e2" : "#dcfce7";
+  }
+
   if (forgotPasswordButton) {
-    forgotPasswordButton.addEventListener("click", async () => {
-      const emailInput = document.getElementById("nkwasibweAuthEmail");
-      const email = String(emailInput?.value || window.prompt("Andika email wakoresheje ufungura konti:") || "").trim().toLowerCase();
-      if (!email) return;
-      forgotPasswordButton.disabled = true;
-      const originalLabel = forgotPasswordButton.textContent;
-      forgotPasswordButton.textContent = "Turimo kohereza code...";
-      try {
-        const requestResponse = await fetch(API_BASE_URL + "/api/auth/password-recovery/request", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "Accept": "application/json" },
-          body: JSON.stringify({ email })
-        });
-        const requestData = await requestResponse.json().catch(() => ({}));
-        if (!requestResponse.ok || !requestData.success) {
-          throw new Error(requestData.error || "Ntibyashobotse kohereza code.");
-        }
-        showToast(requestData.message || "Reba email yawe niba ifite konti.", "success", 5000);
-        const code = window.prompt("Andika code y'imibare 6 woherejwe kuri email:");
-        if (code === null) return;
-        const password = window.prompt("Andika password nshya (inyuguti nibura 8):");
-        if (password === null) return;
-        const confirmation = window.prompt("Ongera wandike password nshya:");
-        if (confirmation === null) return;
-        if (password !== confirmation) throw new Error("Password zombi ntizihuye.");
-        if (password.length < 8) throw new Error("Password igomba kuba nibura inyuguti 8.");
-        forgotPasswordButton.textContent = "Turimo guhindura password...";
-        const confirmResponse = await fetch(API_BASE_URL + "/api/auth/password-recovery/confirm", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "Accept": "application/json" },
-          body: JSON.stringify({ email, code: String(code).trim(), password })
-        });
-        const confirmData = await confirmResponse.json().catch(() => ({}));
-        if (!confirmResponse.ok || !confirmData.success) {
-          throw new Error(confirmData.error || "Code cyangwa password ntibyemewe.");
-        }
-        document.getElementById("nkwasibweAuthEmail").value = email;
-        document.getElementById("nkwasibweAuthPassword").value = "";
-        setMode("login");
-        showToast("Password yahinduwe. Injira ukoresheje password nshya.", "success", 6000);
-      } catch (error) {
-        showToast(String(error?.message || "Password recovery yanze.").slice(0, 220), "warning", 6000);
-      } finally {
-        forgotPasswordButton.disabled = false;
-        forgotPasswordButton.textContent = originalLabel;
-      }
+    forgotPasswordButton.addEventListener("click", () => {
+      authTabs.style.display = "none";
+      form.style.display = "none";
+      recoveryPanel.style.display = "block";
+      recoveryEmailInput.value = document.getElementById("nkwasibweAuthEmail")?.value || "";
+      recoveryEmailStep.style.display = "block";
+      recoveryVerifyStep.style.display = "none";
+      recoveryStatus.style.display = "none";
+      recoveryEmailInput.focus();
     });
   }
+
+  recoveryPanel.querySelector("#nkwasibweRecoveryBack").addEventListener("click", () => {
+    recoveryPanel.style.display = "none";
+    form.style.display = "block";
+    authTabs.style.display = "flex";
+    setMode("login");
+  });
+
+  recoverySendButton.addEventListener("click", async () => {
+    const email = String(recoveryEmailInput.value || "").trim().toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      showRecoveryStatus("Andika email yemewe.", true);
+      recoveryEmailInput.focus();
+      return;
+    }
+    recoverySendButton.disabled = true;
+    recoverySendButton.textContent = "Turimo kohereza...";
+    try {
+      const response = await fetch(API_BASE_URL + "/api/auth/password-recovery/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ email })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) throw new Error(data.error || "Ntibyashobotse kohereza code.");
+      recoveryEmailStep.style.display = "none";
+      recoveryVerifyStep.style.display = "block";
+      showRecoveryStatus("Niba iyi email ifite konti, code yoherejwe kuri yo. Reba na Spam/Junk. Code irangira mu minota 10.");
+      recoveryCodeInput.focus();
+    } catch (error) {
+      showRecoveryStatus(String(error?.message || "Kohereza code byanze.").slice(0, 220), true);
+    } finally {
+      recoverySendButton.disabled = false;
+      recoverySendButton.textContent = "Ohereza code";
+    }
+  });
+
+  recoveryConfirmButton.addEventListener("click", async () => {
+    const email = String(recoveryEmailInput.value || "").trim().toLowerCase();
+    const code = String(recoveryCodeInput.value || "").trim();
+    const password = String(recoveryPasswordInput.value || "");
+    const confirmation = String(recoveryConfirmInput.value || "");
+    if (!/^\\d{6}$/.test(code)) return showRecoveryStatus("Code igomba kuba imibare 6.", true);
+    if (password.length < 8 || password.length > 256) return showRecoveryStatus("Password igomba kuba hagati y'inyuguti 8 na 256.", true);
+    if (password !== confirmation) return showRecoveryStatus("Password zombi ntizihuye.", true);
+    recoveryConfirmButton.disabled = true;
+    recoveryConfirmButton.textContent = "Turimo guhindura...";
+    try {
+      const response = await fetch(API_BASE_URL + "/api/auth/password-recovery/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ email, code, password })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) throw new Error(data.error || "Code cyangwa password ntibyemewe.");
+      document.getElementById("nkwasibweAuthEmail").value = email;
+      document.getElementById("nkwasibweAuthPassword").value = "";
+      recoveryPanel.style.display = "none";
+      form.style.display = "block";
+      authTabs.style.display = "flex";
+      setMode("login");
+      showToast("Password yahinduwe neza. Injira ukoresheje password nshya.", "success", 6000);
+    } catch (error) {
+      showRecoveryStatus(String(error?.message || "Ntibyashobotse guhindura password.").slice(0, 220), true);
+    } finally {
+      recoveryConfirmButton.disabled = false;
+      recoveryConfirmButton.textContent = "Hindura password";
+    }
+  });
 }
 // ============================================================
 // NKWASIBWE IRHCF - APPLICATION INITIALIZATION
