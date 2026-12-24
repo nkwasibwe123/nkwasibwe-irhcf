@@ -177,7 +177,7 @@ function createPasswordRecoveryRouter({ pool, jwtSecret, tokenExpiresIn = "7d" }
       await ensureSchema();
       await client.query("BEGIN");
       const found = await client.query(
-        \`SELECT pr.id, pr.user_id, pr.code_hash, pr.attempts, u.id, u.name, u.email
+        \`SELECT pr.id AS reset_id, pr.user_id, pr.code_hash, pr.attempts, u.name, u.email
          FROM password_reset_codes pr
          JOIN users u ON u.id = pr.user_id
          WHERE LOWER(u.email) = $1 AND pr.consumed_at IS NULL AND pr.expires_at > NOW()
@@ -191,12 +191,12 @@ function createPasswordRecoveryRouter({ pool, jwtSecret, tokenExpiresIn = "7d" }
       }
       const row = found.rows[0];
       if (Number(row.attempts) >= 5) {
-        await client.query("UPDATE password_reset_codes SET consumed_at = NOW() WHERE id = $1", [row.id]);
+        await client.query("UPDATE password_reset_codes SET consumed_at = NOW() WHERE id = $1", [row.reset_id]);
         await client.query("COMMIT");
         return res.status(429).json({ success: false, error: "Warengeje umubare w'igerageza. Saba indi code.", code: "RESET_ATTEMPTS_EXCEEDED" });
       }
       if (!sameDigest(row.code_hash, codeDigest(code))) {
-        await client.query("UPDATE password_reset_codes SET attempts = attempts + 1 WHERE id = $1", [row.id]);
+        await client.query("UPDATE password_reset_codes SET attempts = attempts + 1 WHERE id = $1", [row.reset_id]);
         await client.query("COMMIT");
         return res.status(400).json({ success: false, error: "Code wanditse si yo.", code: "RESET_CODE_INVALID" });
       }
