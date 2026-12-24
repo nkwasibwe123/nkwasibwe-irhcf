@@ -16,7 +16,7 @@ concurrency:
 jobs:
   health-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     env:
       HEALTH_URL: ${{ vars.IRHCF_HEALTH_URL || 'https://nkwasibwe-irhcf.onrender.com/api/health' }}
       RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
