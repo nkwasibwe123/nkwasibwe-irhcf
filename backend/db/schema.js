@@ -41,6 +41,12 @@ async function createSchema() {
     );
   `);
 
+  // Track password changes so previously issued JWTs can be rejected after recovery.
+  await pool.query(`
+    ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;
+  `);
+
   // ============================================================
   // 2. CONVERSATIONS
   // ============================================================
