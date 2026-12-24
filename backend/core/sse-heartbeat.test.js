@@ -24,7 +24,7 @@ test("SSE heartbeat writes comment frames and uses a bounded default interval", 
   });
   assert.equal(interval, DEFAULT_HEARTBEAT_INTERVAL_MS);
   tick();
-  assert.deepEqual(res.frames, [": keep-alive\\n\\n"]);
+  assert.deepEqual(res.frames, [": keep-alive\n\n"]);
   stop();
   stop();
 });

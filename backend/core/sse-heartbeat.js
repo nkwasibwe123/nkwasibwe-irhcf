@@ -34,7 +34,7 @@ function startSseHeartbeat(response, options = {}) {
       return;
     }
     try {
-      response.write(": keep-alive\\n\\n");
+      response.write(": keep-alive\n\n");
     } catch {
       stop();
     }
