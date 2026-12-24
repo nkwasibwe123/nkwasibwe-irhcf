@@ -7625,7 +7625,18 @@ async function sendMessage() {
 
   const selectedAttachments =
     [...composerState.attachments];
-  const selectedChatMode = String(document.getElementById("generalChatMode")?.value || "auto").toLowerCase();
+  let selectedChatMode = String(document.getElementById("generalChatMode")?.value || "auto").toLowerCase();
+
+  // General Chat should understand explicit media-creation requests even when
+  // the user leaves the composer in Auto mode. Only route clear create/show
+  // requests; ordinary questions mentioning photos or videos remain chat.
+  const imageNoun = /\b(?:image|photo|picture|portrait|illustration|ifoto|amafoto|ishusho)\b/i;
+  const imageVerb = /\b(?:create|generate|make|draw|produce|bring\s+me|show\s+me|find\s+me|nkorera|wankoreye|unkorere|shushanya|kora|fais-moi|crée|genere)\b/i;
+  const imageCreateIntent = selectedChatMode === "auto" &&
+    selectedAttachments.length === 0 &&
+    imageNoun.test(text) &&
+    imageVerb.test(text);
+  if (imageCreateIntent) selectedChatMode = "image";
 
   // In Audio mode, an attached audio file is transcribed instead of being
   // rejected as an unsupported binary chat attachment.
@@ -7873,7 +7884,7 @@ async function sendMessage() {
       removeTypingIndicator(typingIndicator);
 
       if (selectedChatMode === "image") {
-        const approved = window.confirm("Gukora ishusho bishobora gukoresha quota ya serivisi. Urashaka gukomeza?");
+        const approved = window.confirm("Nkwasibwe izagerageza gukora ishusho. Mu buryo bwa 0 RWF, request ihagarikwa niba nta provider y'ubuntu yemewe ihari; nta provider yishyurwa izakoreshwa. Urashaka kugerageza?");
         if (approved) await generateImageFromPrompt(taskText);
       } else if (selectedChatMode === "audio") {
         const musicIntent = /\b(song|music|indirimbo|umuziki)\b/i.test(taskText);
@@ -9055,9 +9066,21 @@ async function generateImageFromPrompt(prompt) {
     setDashboardStatus("Ishusho yakozwe. Niba utayibona, genzura internet n'ibyo serivisi yemerewe.");
   } catch (error) {
     console.error("[IRHCF IMAGE]", error);
-    setDashboardStatus(
-      "Ishusho ntiyakozwe: " + String(error?.message || "serivisi ntiboneka").slice(0, 180)
-    );
+    const code = String(error?.response?.code || error?.code || "");
+    const isKinyarwanda = /\b(?:ifoto|ishusho|nkorera|wankoreye|ndifuza|ndashaka|umuntu|ibice)\b/i.test(cleanPrompt);
+    const isFrench = /\b(?:photo|image|crée|fais|homme|dessine)\b/i.test(cleanPrompt) && !isKinyarwanda;
+    let userMessage;
+    if (code === "PAID_PROVIDER_NOT_APPROVED") {
+      userMessage = isKinyarwanda
+        ? "Ndasobanukiwe ko ushaka ifoto. Ariko generator y'amafoto ihari isaba provider yishyurwa, kandi Nkwasibwe iri mu buryo bwa 0 RWF. Sinakoze request yishyurwa kandi nta foto yakozwe. Tugomba kubanza guhuza model y'amafoto y'ubuntu yemewe."
+        : isFrench
+          ? "J’ai compris votre demande d’image. Le générateur disponible nécessite actuellement un fournisseur payant. Le mode 0 RWF l’a bloqué : aucun paiement n’a été effectué et aucune image n’a été créée. Il faut connecter un générateur gratuit autorisé."
+          : "I understood that you want an image. The currently available image generator requires a paid provider. Zero-cost mode blocked the request: no paid request was sent and no image was created. A verified free image model must be connected first.";
+    } else {
+      userMessage = "Ishusho ntiyakozwe: " + String(error?.message || "serivisi ntiboneka").slice(0, 180);
+    }
+    addMessage(userMessage, "ai");
+    setDashboardStatus(userMessage);
   }
 }
 
