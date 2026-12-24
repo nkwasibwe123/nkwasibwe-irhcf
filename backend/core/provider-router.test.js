@@ -49,3 +49,16 @@ test("provider matrix exposes cost class and budget decision", () => {
 test("zero-cost routing can only be disabled explicitly", () => {
   assert.equal(isProviderAllowedByBudget({ name: "openai" }, { IRHCF_ZERO_COST_MODE: "false" }), true);
 });
+
+
+test("self-hosted local model is preferred over eligible free cloud quotas", () => {
+  const result = selectProviders({
+    providers: [
+      { name: "gemini", configured: true, available: true, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true, priority: 1, successRate: 1 },
+      { name: "local", configured: true, available: true, priority: 100 }
+    ],
+    taskType: "general"
+  });
+  assert.equal(result.selected.provider, "local");
+  assert.equal(result.fallbacks[0].provider, "gemini");
+});
