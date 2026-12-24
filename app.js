@@ -11392,11 +11392,28 @@ function showToast(
       container.style.position =
         "fixed";
 
+      // Keep notifications at the top on mobile so they never cover
+      // the composer or the user's text while the keyboard is open.
       container.style.right =
-        "20px";
+        "12px";
+
+      container.style.left =
+        "12px";
+
+      container.style.top =
+        "calc(env(safe-area-inset-top, 0px) + 12px)";
 
       container.style.bottom =
-        "20px";
+        "auto";
+
+      container.style.width =
+        "min(520px, calc(100vw - 24px))";
+
+      container.style.marginLeft =
+        "auto";
+
+      container.style.marginRight =
+        "auto";
 
       container.style.zIndex =
         "99999";
