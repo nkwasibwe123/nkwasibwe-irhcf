@@ -181,3 +181,27 @@ test("response verifier preserves a supported detected language code", () => {
   const result = verifyAgentResponse("你好", "你好！有什么可以帮你？", "zh");
   assert.equal(result.language, "zh");
 });
+
+
+test("Kinyarwanda requests for current institutional leaders require live research", () => {
+  assert.equal(taskNeedsLiveResearch("Mbwira umuyobozi mukuru wa RDF, RNP na RCS"), true);
+  assert.equal(taskNeedsLiveResearch("Ni nde uyobora RDF ubu?"), true);
+  assert.equal(taskNeedsLiveResearch("Umugaba mukuru w'ingabo z'u Rwanda ni nde?"), true);
+  assert.equal(taskNeedsLiveResearch("Who is the current commissioner general of the police?"), true);
+  assert.equal(taskNeedsLiveResearch("Qui dirige actuellement cette institution ?"), true);
+});
+
+test("response policy prevents acronym substitution and unsupported office-holder claims", () => {
+  const instruction = buildResponseQualityInstruction("rw", "Mbwira umuyobozi mukuru wa RDF");
+  assert.match(instruction, /Treat acronyms as potentially ambiguous/);
+  assert.match(instruction, /RDF means Rwanda Defence Force and RDB means Rwanda Development Board/);
+  assert.match(instruction, /exact person-role relationship/);
+  assert.match(instruction, /official primary sources/);
+  assert.match(instruction, /rankings depend on criteria/);
+});
+
+test("response policy prevents incomplete software examples from being called complete", () => {
+  const instruction = buildResponseQualityInstruction("en", "Build a complete school website");
+  assert.match(instruction, /distinguish sketches, partial examples, MVPs, and complete deliverables/);
+  assert.match(instruction, /Never call a project complete/);
+});
