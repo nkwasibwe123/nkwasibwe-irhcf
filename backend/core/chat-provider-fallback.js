@@ -26,6 +26,10 @@ function buildOfflineSmallTalkResponse(messages) {
   const frenchGreeting = /^(bonjour|salut|bonsoir)$/i.test(normalized);
   const swahiliGreeting = /^(habari|hujambo|mambo)$/i.test(normalized);
   const thanks = /^(thanks|thank you|thx|urakoze|murakoze|merci|asante)$/i.test(normalized);
+  const asksHow = /^(how are you|how are you doing|you good|amakuru yawe|umeze ute|amakuru imeze|comment allez-vous|ça va|habari yako|uko aje)$/i.test(normalized);
+  const asksIdentity = /^(who are you|what are you|uri nde|witwa nde|tu es qui|qui êtes-vous|wewe ni nani)$/i.test(normalized);
+  const asksCapabilities = /^(what can you do|how can you help me|what do you do|ushobora gukora iki|wafasha iki|tu peux faire quoi|unaweza kufanya nini)$/i.test(normalized);
+  const farewell = /^(bye|goodbye|see you|good night|murabeho|urabeho|ijoro ryiza|au revoir|kwaheri)$/i.test(normalized);
 
   let content = null;
   if (thanks) {
@@ -33,6 +37,26 @@ function buildOfflineSmallTalkResponse(messages) {
     else if (normalized === "merci") content = "Avec plaisir ! Je suis là pour vous aider.";
     else if (normalized === "asante") content = "Karibu! Nipo hapa kukusaidia.";
     else content = "You're welcome! I'm here to help.";
+  } else if (asksHow) {
+    if (/amakuru yawe|umeze ute|amakuru imeze/.test(normalized)) content = "Ni meza, urakoze kubaza! Wowe se umeze ute? Nakugirira iki uyu munsi?";
+    else if (/comment|ça va/.test(normalized)) content = "Je vais bien, merci ! Et vous ? Comment puis-je vous aider ?";
+    else if (/habari yako|uko aje/.test(normalized)) content = "Nzuri, asante! Na wewe uko aje? Nikusaidie nini leo?";
+    else content = "I'm doing well, thanks for asking! What would you like to work on today?";
+  } else if (asksIdentity) {
+    if (/uri nde|witwa nde/.test(normalized)) content = "Ndi Nkwasibwe IRHCF, umufasha wa AI. Ushobora kumbwira icyo ushaka kugeraho, tugafatanya kugikora.";
+    else if (/tu es qui|qui êtes-vous/.test(normalized)) content = "Je suis Nkwasibwe IRHCF, un assistant IA. Dites-moi ce que vous souhaitez faire.";
+    else if (/wewe ni nani/.test(normalized)) content = "Mimi ni Nkwasibwe IRHCF, msaidizi wa AI. Niambie ungependa kufanya nini.";
+    else content = "I'm Nkwasibwe IRHCF, an AI assistant. Tell me what you'd like to understand or accomplish.";
+  } else if (asksCapabilities) {
+    if (/ushobora|wafasha/.test(normalized)) content = "Nshobora kugufasha gusobanukirwa ibibazo, kwandika, gutegura gahunda no kuganira nawe. Ibikorwa bisaba model cyangwa service itaboneka nzakubwira aho bigarukira aho kwigira nk'aho byakozwe.";
+    else if (/tu peux/.test(normalized)) content = "Je peux vous aider à comprendre, rédiger, organiser des idées et planifier. Pour les actions qui nécessitent un service indisponible, je vous l'indiquerai clairement.";
+    else if (/unaweza/.test(normalized)) content = "Naweza kusaidia kueleza, kuandika, kupanga mawazo na mipango. Nitaeleza wazi ikiwa huduma fulani haipatikani.";
+    else content = "I can help explain topics, write and revise content, organize ideas, plan work, and reason through problems. Some actions depend on connected tools or an available AI model.";
+  } else if (farewell) {
+    if (/murabeho|urabeho|ijoro ryiza/.test(normalized)) content = "Murabeho! Urakoze kuganira nanjye. Uzagaruke igihe cyose ushakiye ubufasha.";
+    else if (/au revoir/.test(normalized)) content = "Au revoir ! À bientôt.";
+    else if (/kwaheri/.test(normalized)) content = "Kwaheri! Karibu tena.";
+    else content = "Goodbye! It was nice chatting with you. Come back whenever you need help.";
   } else if (kinyarwandaGreeting) {
     content = "Muraho neza! Ndi Nkwasibwe IRHCF. Nakugirira iki uyu munsi?";
   } else if (frenchGreeting) {
