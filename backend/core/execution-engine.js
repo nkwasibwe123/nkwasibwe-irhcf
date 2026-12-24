@@ -16,6 +16,33 @@
 
 const { validateExecutionRequest } = require("./execution-gate");
 
+const DEFAULT_PROVIDER_TIMEOUT_MS = 25000;
+const MIN_PROVIDER_TIMEOUT_MS = 1000;
+const MAX_PROVIDER_TIMEOUT_MS = 120000;
+
+function boundedProviderTimeout(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed)
+    ? Math.max(MIN_PROVIDER_TIMEOUT_MS, Math.min(MAX_PROVIDER_TIMEOUT_MS, Math.trunc(parsed)))
+    : DEFAULT_PROVIDER_TIMEOUT_MS;
+}
+
+function withProviderTimeout(operation, timeoutMs, adapterName) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      const error = new Error(`Provider ${adapterName} exceeded its ${timeoutMs}ms execution deadline.`);
+      error.code = "PROVIDER_EXECUTION_TIMEOUT";
+      error.retryable = true;
+      reject(error);
+    }, timeoutMs);
+  });
+  return Promise.race([Promise.resolve().then(() => operation(controller.signal)), timeout])
+    .finally(() => clearTimeout(timer));
+}
+
 function normalizeProvider(value) {
   return String(value || "").trim().toLowerCase();
 }
@@ -34,7 +61,8 @@ class ExecutionEngine {
     adapterRegistry,
     providerSelector = null,
     verifier = null,
-    allowFailover = true
+    allowFailover = true,
+    providerTimeoutMs = process.env.IRHCF_PROVIDER_TIMEOUT_MS
   } = {}) {
     if (!adapterRegistry) {
       throw new Error(
@@ -46,6 +74,7 @@ class ExecutionEngine {
     this.providerSelector = providerSelector;
     this.verifier = verifier;
     this.allowFailover = allowFailover !== false;
+    this.providerTimeoutMs = boundedProviderTimeout(providerTimeoutMs);
   }
 
   listAdapters() {
@@ -184,7 +213,7 @@ class ExecutionEngine {
 
       try {
         const execution =
-          await this.adapterRegistry.execute({
+          await withProviderTimeout((signal) => this.adapterRegistry.execute({
             adapter: selected.name,
             action,
             capabilities,
@@ -197,9 +226,10 @@ class ExecutionEngine {
               ...metadata,
               failoverAttempt: index + 1,
               failoverAvailable:
-                Math.max(0, candidates.length - index - 1)
+                Math.max(0, candidates.length - index - 1),
+              signal
             }
-          });
+          }), this.providerTimeoutMs, selected.name);
 
         let verification = {
           verified: true,
@@ -268,5 +298,8 @@ class ExecutionEngine {
 }
 
 module.exports = {
+  DEFAULT_PROVIDER_TIMEOUT_MS,
+  boundedProviderTimeout,
+  withProviderTimeout,
   ExecutionEngine
 };

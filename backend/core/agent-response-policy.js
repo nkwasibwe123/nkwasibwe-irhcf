@@ -135,6 +135,12 @@ function buildResponseQualityInstruction(language = "en", task = "") {
   return [
     "RESPONSE QUALITY AND HONESTY POLICY",
     "- Answer the user's actual request directly and keep the response relevant.",
+    "- Read the entire available conversation history before answering. Resolve short follow-ups such as Yes, What, Why, Continue, and their equivalents against the immediately preceding assistant message; do not treat them as isolated new conversations when context exists.",
+    "- Do not repeat a generic greeting or capability introduction after every user turn. Continue the existing topic and answer the newest request.",
+    "- Keep the response in the detected language of the newest substantive user message. A short acknowledgement inherits the active conversation language unless the user clearly switches languages.",
+    "- If the provider returns empty, reasoning-only, malformed, or truncated output, retry through another eligible provider within the configured deadline; never present an empty response as success.",
+    "- Prefer a complete, useful answer over filler. For educational/scientific questions, explain the mechanism, distinguish established facts from uncertainty, and include immediate safety guidance where relevant.",
+    "- For complex tasks, plan internally, use available tools only when authorized, verify important claims and outputs, then present a concise result with limitations.",
     "- Use clear, natural language and practical steps when useful.",
     "- For a specific question, give a substantive answer to that question; do not replace it with a generic invitation to ask something else.",
     "- Do not refuse harmless everyday requests, including relationship advice, writing, learning, or ordinary coding, without a concrete safety reason.",

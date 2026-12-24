@@ -52,3 +52,23 @@ test("offline fallback responds usefully to one-word clarification and affirmati
   assert.match(reply("Yes"), /What would you like me to do next/);
   assert.match(reply("Yego"), /Yego, ndabyumvise/);
 });
+
+
+test("context-dependent one-word follow-ups are routed to the conversation model", () => {
+  const messages = [
+    { role: "user", content: "Can you explain why this happened?" },
+    { role: "assistant", content: "I can explain the scientific mechanism. Would you like a short or detailed explanation?" },
+    { role: "user", content: "Yes" }
+  ];
+  assert.equal(buildOfflineSmallTalkResponse(messages), null);
+  assert.equal(buildOfflineSmallTalkResponse([
+    { role: "assistant", content: "Here is the explanation." },
+    { role: "user", content: "What?" }
+  ]), null);
+});
+
+test("isolated one-word clarification and affirmation still receive offline prompts", () => {
+  const reply = message => buildOfflineSmallTalkResponse([{ role: "user", content: message }])?.choices[0]?.message?.content;
+  assert.match(reply("What"), /What would you like to know/);
+  assert.match(reply("Yes"), /What would you like me to do next/);
+});

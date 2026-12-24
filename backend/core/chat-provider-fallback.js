@@ -20,6 +20,19 @@ function buildOfflineSmallTalkResponse(messages) {
     .trim();
   if (!text || text.length > 80) return null;
 
+  // One-word follow-ups are context-dependent. Let the real chat model
+  // interpret them whenever an earlier assistant turn exists.
+  const lastUserIndex = Array.isArray(messages)
+    ? messages.map(item => item?.role).lastIndexOf("user")
+    : -1;
+  const hasPriorAssistantTurn = lastUserIndex > 0 &&
+    messages.slice(0, lastUserIndex).some(item =>
+      item?.role === "assistant" &&
+      (typeof item.content === "string"
+        ? item.content.trim().length > 0
+        : Array.isArray(item.content) && item.content.some(part => typeof part?.text === "string" && part.text.trim()))
+    );
+
   const normalized = text.toLowerCase().replace(/[.!?,。！？]+$/g, "").trim();
   const englishGreeting = /^(hi|hello|hey|good morning|good afternoon|good evening|howdy|yo)$/i.test(normalized);
   const kinyarwandaGreeting = /^(muraho|mwaramutse|mwiriwe|amakuru|bite)$/i.test(normalized);
@@ -32,6 +45,8 @@ function buildOfflineSmallTalkResponse(messages) {
   const farewell = /^(bye|goodbye|see you|good night|murabeho|urabeho|ijoro ryiza|au revoir|kwaheri)$/i.test(normalized);
   const asksClarification = /^(what|huh|sorry what|what\?)$/i.test(normalized);
   const affirmative = /^(yes|yeah|yep|yego|yee|ndabyemeye|sawa)$/i.test(normalized);
+
+  if (hasPriorAssistantTurn && (asksClarification || affirmative)) return null;
 
   let content = null;
   if (thanks) {

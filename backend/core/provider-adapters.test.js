@@ -121,3 +121,27 @@ test("verified Cohere trial and NVIDIA prototype adapters are registered only wi
   assert.equal(registry.get("cohere-text").provider, "cohere");
   assert.equal(registry.get("nvidia-text").provider, "nvidia");
 });
+
+
+test("execution deadline signal reaches the registered provider options", async () => {
+  const registry = new AdapterRegistry();
+  const controller = new AbortController();
+  let receivedSignal = null;
+  registerTextProviders(registry, {
+    local: {
+      execute: async ({ options }) => {
+        receivedSignal = options.signal;
+        return "ok";
+      }
+    }
+  }, { env: {} });
+  await registry.execute({
+    adapter: "local-text",
+    action: "generate_text",
+    capabilities: ["response_generation"],
+    authorized: false,
+    input: { messages: [{ role: "user", content: "Hello" }] },
+    metadata: { signal: controller.signal, providerOptions: {} }
+  });
+  assert.equal(receivedSignal, controller.signal);
+});
