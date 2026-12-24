@@ -20,6 +20,22 @@ test("local model is allowed only on loopback or private network endpoints", () 
   assert.equal(isProviderAllowedByBudget("local", { IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:1234/v1", IRHCF_LOCAL_LLM_MODEL: "small-model" }), true);
   assert.equal(isProviderAllowedByBudget("local", { IRHCF_LOCAL_LLM_BASE_URL: "http://192.168.1.10:1234/v1", IRHCF_LOCAL_LLM_MODEL: "small-model" }), true);
   assert.equal(isProviderAllowedByBudget("local", { IRHCF_LOCAL_LLM_BASE_URL: "https://api.vendor.example/v1", IRHCF_LOCAL_LLM_MODEL: "paid-model" }), false);
+  assert.equal(isProviderAllowedByBudget("local", {
+    IRHCF_LOCAL_LLM_BASE_URL: "https://my-tunnel.example/v1",
+    IRHCF_LOCAL_LLM_MODEL: "self-hosted-model",
+    IRHCF_LOCAL_LLM_ALLOW_REMOTE_HTTPS: "true",
+    IRHCF_LOCAL_LLM_API_KEY: "tunnel-secret"
+  }), true);
+  assert.equal(isProviderAllowedByBudget("local", {
+    IRHCF_LOCAL_LLM_BASE_URL: "https://my-tunnel.example/v1",
+    IRHCF_LOCAL_LLM_MODEL: "self-hosted-model",
+    IRHCF_LOCAL_LLM_ALLOW_REMOTE_HTTPS: "true"
+  }), false);
+  assert.equal(isProviderAllowedByBudget("local", {
+    IRHCF_LOCAL_LLM_BASE_URL: "https://my-tunnel.example/v1",
+    IRHCF_LOCAL_LLM_MODEL: "self-hosted-model",
+    IRHCF_LOCAL_LLM_API_KEY: "tunnel-secret"
+  }), false);
   assert.equal(isPrivateOrLoopbackHost("10.0.0.4"), true);
   assert.equal(isPrivateOrLoopbackHost("8.8.8.8"), false);
 });
