@@ -2354,11 +2354,12 @@ async function register(
 
 
   if (
-    cleanPassword.length < 6
+    cleanPassword.length < 8 ||
+    cleanPassword.length > 256
   ) {
 
     throw new Error(
-      "Password igomba kuba nibura inyuguti 8."
+      "Password igomba kuba hagati y'inyuguti 8 na 256."
     );
 
   }
@@ -12152,10 +12153,13 @@ function showAuthenticationDialog() {
         return;
       }
 
-      if (password.length < 8) {
+      // Enforce the new password policy only at registration.
+      // Existing accounts may have older, shorter passwords and must
+      // remain able to log in until they choose to change them.
+      if (mode === "register" && (password.length < 8 || password.length > 256)) {
 
         errorBox.textContent =
-          "Password igomba kuba nibura inyuguti 6.";
+          "Password igomba kuba hagati y'inyuguti 8 na 256.";
 
         errorBox.style.display =
           "block";
