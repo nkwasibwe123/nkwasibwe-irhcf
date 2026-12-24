@@ -12101,6 +12101,10 @@ async function callOpenAIWithTimeout(
       },
       AGENT_CONFIG.REQUEST_TIMEOUT_MS
     );
+  const externalSignal = options.signal;
+  const abortFromCaller = () => controller.abort();
+  if (externalSignal?.aborted) controller.abort();
+  else externalSignal?.addEventListener("abort", abortFromCaller, { once: true });
 
   try {
 
@@ -12146,6 +12150,7 @@ async function callOpenAIWithTimeout(
     clearTimeout(
       timeout
     );
+    externalSignal?.removeEventListener("abort", abortFromCaller);
 
   }
 
