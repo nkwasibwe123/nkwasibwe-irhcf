@@ -57,3 +57,16 @@ test("detects Kiswahili and common additional Latin-script languages", () => {
   assert.equal(detectAgentLanguage("Hola, por favor ayúdame"), "es");
   assert.equal(detectAgentLanguage("Olá, por favor preciso de ajuda"), "pt");
 });
+
+
+test("detects Kinyarwanda leadership and institutional questions from the user's real examples", () => {
+  assert.equal(detectAgentLanguage("Ninde muperezida wurwanda ikomeye kurusha abandi babaye abs president murwanda"), "rw");
+  assert.equal(detectAgentLanguage("Mbwira umuyobozi mukuru wa RDF, RNP na RCS"), "rw");
+  assert.equal(detectAgentLanguage("Ninde uyobora RNP?"), "rw");
+  assert.equal(detectAgentLanguage("Umugaba mukuru w'ingabo z'u Rwanda ni nde?"), "rw");
+});
+
+test("detects Kinyarwanda scientific and explanatory questions", () => {
+  assert.equal(detectAgentLanguage("Sobanura impamvu amazi ashobora gutuma umuntu aruka"), "rw");
+  assert.equal(detectAgentLanguage("Mbwira uko iki kibazo cyakemuka"), "rw");
+});
