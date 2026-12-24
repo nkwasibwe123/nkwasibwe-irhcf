@@ -104,6 +104,13 @@ function createPasswordRecoveryRouter({ pool, jwtSecret, tokenExpiresIn = "7d" }
       if (!validEmail(email)) {
         return res.status(400).json({ success: false, error: "Andika email yemewe.", code: "INVALID_EMAIL" });
       }
+      if (!jwtSecret) {
+        return res.status(503).json({
+          success: false,
+          error: "Authentication ntiyashyizweho neza kuri server.",
+          code: "AUTH_NOT_CONFIGURED"
+        });
+      }
       if (!process.env.RESEND_API_KEY || !process.env.AUTH_EMAIL_FROM) {
         return res.status(503).json({
           success: false,
