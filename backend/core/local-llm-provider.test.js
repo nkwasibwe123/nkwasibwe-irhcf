@@ -124,3 +124,23 @@ test("local generator rejects malformed SSE events", async () => {
     error => error.code === "LOCAL_LLM_INVALID_STREAM_EVENT"
   );
 });
+
+
+test("Qwen3 local alias automatically adds no-think suffix to the last user message", async () => {
+  let requestBody;
+  const generator = createLocalModelGenerator({
+    env: {
+      IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:8080/v1",
+      IRHCF_LOCAL_LLM_MODEL: "nkwasibwe-local"
+    },
+    fetchImpl: async (_url, options) => {
+      requestBody = JSON.parse(options.body);
+      return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: "Igisubizo" } }] }) };
+    }
+  });
+  await generator.generateText([
+    { role: "system", content: "You are helpful." },
+    { role: "user", content: "Sobanura AI." }
+  ]);
+  assert.equal(requestBody.messages[1].content, "Sobanura AI.\n/no_think");
+});

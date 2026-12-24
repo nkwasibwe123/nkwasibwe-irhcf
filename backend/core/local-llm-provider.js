@@ -133,6 +133,20 @@ function createLocalModelGenerator({
       if (typeof timer.unref === "function") timer.unref();
       try {
         const onToken = typeof options.onToken === "function" ? options.onToken : null;
+        const shouldDisableThinking = options.noThink !== undefined
+          ? options.noThink === true
+          : String(env.IRHCF_LOCAL_LLM_NO_THINK || "").toLowerCase() === "true" ||
+            /qwen3|nkwasibwe-local/i.test(config.model);
+        const requestMessages = messages.map(message => ({ ...message }));
+        if (shouldDisableThinking) {
+          const lastUserIndex = requestMessages.map(message => message.role).lastIndexOf("user");
+          if (lastUserIndex >= 0 && typeof requestMessages[lastUserIndex].content === "string") {
+            const content = requestMessages[lastUserIndex].content;
+            if (!/\/no_think\s*$/.test(content)) {
+              requestMessages[lastUserIndex].content = content.trimEnd() + "\n/no_think";
+            }
+          }
+        }
         const headers = {
           "content-type": "application/json",
           accept: onToken ? "text/event-stream" : "application/json"
@@ -145,7 +159,7 @@ function createLocalModelGenerator({
           signal: controller.signal,
           body: JSON.stringify({
             model: config.model,
-            messages,
+            messages: requestMessages,
             temperature: Number.isFinite(Number(options.temperature)) ? Number(options.temperature) : 0.1,
             max_tokens: Math.max(256, Math.min(12000, Math.trunc(Number(options.maxTokens) || 3500))),
             ...(onToken ? { stream: true } : {})
