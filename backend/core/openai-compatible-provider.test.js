@@ -54,3 +54,32 @@ test("provider HTTP 429 is surfaced as retryable for failover", async () => {
     error => error.status === 429 && error.retryable === true
   );
 });
+
+
+test("provider credentials and protocol headers cannot be overridden by extra headers", async () => {
+  let request;
+  const generator = createOpenAICompatibleGenerator({
+    name: "openrouter",
+    baseURL: "https://openrouter.ai/api/v1",
+    apiKey: "configured-key",
+    model: "openrouter/free",
+    headers: {
+      authorization: "Bearer attacker-controlled",
+      "content-type": "text/plain",
+      accept: "text/plain",
+      "x-client-id": "irhcf-test"
+    },
+    fetchImpl: async (url, options) => {
+      request = { url, options };
+      return new Response(JSON.stringify({
+        choices: [{ message: { role: "assistant", content: "OK" } }]
+      }), { status: 200 });
+    }
+  });
+
+  await generator.generateText([{ role: "user", content: "Hello" }]);
+  assert.equal(request.options.headers.authorization, "Bearer configured-key");
+  assert.equal(request.options.headers["content-type"], "application/json");
+  assert.equal(request.options.headers.accept, "application/json");
+  assert.equal(request.options.headers["x-client-id"], "irhcf-test");
+});
