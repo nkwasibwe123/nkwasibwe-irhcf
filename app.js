@@ -34,7 +34,7 @@ const APP_CONFIG = Object.freeze({
     30000,
 
   healthTimeout:
-    15000,
+    60000,
 
   maxConversations:
     50,
