@@ -3,12 +3,12 @@
 const LIVE_RESEARCH_PATTERNS = [
   /\b(current|currently|latest|recent|today|tonight|this week|this month|this year|right now|as of now|up to date|breaking news|live score|exchange rate|currency rate|weather forecast|price of|prices of|cost of|president of|prime minister of|minister of|election results|exam results|official results|new law|latest law|law in force|current law|current regulations|market price|stock price|who won|who is the current)\b/i,
   /\b(amakuru agezweho|amakuru mashya|uyu munsi|ubu|muri iki gihe|igiciro|ibiciro|igiciro cy|igiciro cya|ivunjisha|ivunjisha ry|ifaranga|amafaranga y'ivunjisha|itegeko rishya|amategeko mashya|amategeko ariho|amatora|ibyavuye mu matora|ibisubizo by'ibizamini|ibiciro by'isoko|uwatsinze|ubu ni nde|minisitiri wa|perezida wa)\b/i,
-  /\b(aujourd'hui|actuellement|dernières nouvelles|dernières informations|en ce moment|récemment|taux de change|cours de change|prix actuel|prix de|météo|résultats des élections|résultats d'examen|loi actuelle|loi récente|qui est le président actuel|qui a gagné)\b/i
+  /\b(aujourd'hui|actuellement|dernières nouvelles|dernières informations|en ce moment|récemment|taux de change|cours de change|prix actuel|prix de|météo|résultats des élections|résultats d'examen|loi actuelle|loi récente|qui est le président actuel|qui a gagné)\b/i,
   // Current public-office holders and institutional leadership must be researched,
   // including when the question is written in Kinyarwanda.
   /\b(who leads|who heads|head of|leader of|chief of|chief executive of|director general of|commissioner general of|commander of|who is in charge of|who is the head of)\b/i,
   /\b(umuyobozi mukuru wa|umuyobozi wa|uyobora|uyoboye|ninde uyobora|ni nde uyobora|umukuru wa|komiseri mukuru|umugaba mukuru|umugaba w'ingabo|umuyobozi w'ikigo|uyobora iki)\b/i,
-  /\\b(qui dirige|chef de|directeur général de|commandant de|qui est à la tête de)\\b/i
+  /\b(qui dirige|chef de|directeur général de|commandant de|qui est à la tête de)\b/i
 ];
 
 function taskNeedsLiveResearch(task) {
