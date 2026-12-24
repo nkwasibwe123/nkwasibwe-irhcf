@@ -66,11 +66,15 @@ function registerTextProviders(registry, providers = {}, options = {}) {
   if (!registry) throw new Error("Adapter registry is required.");
 
   const env = options.env || process.env;
+  const optionalFreeProviders = buildOptionalFreeProviders(env);
   const definitions = [
     ["local", providers.local],
     ["openai", providers.openai],
     ["gemini", providers.gemini],
-    ["groq", providers.groq]
+    ["groq", providers.groq],
+    ["openrouter", providers.openrouter || optionalFreeProviders.openrouter],
+    ["sambanova", providers.sambanova || optionalFreeProviders.sambanova],
+    ["cloudflare", providers.cloudflare || optionalFreeProviders.cloudflare]
   ];
 
   const registered = [];
