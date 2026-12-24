@@ -56,3 +56,28 @@ test("empty or malformed search output yields no AI context", () => {
   assert.equal(result.performed, false);
   assert.equal(result.context, "");
 });
+
+
+test("live web evidence fallback requires an external web result, safe URL, and substantive excerpt", () => {
+  const { hasUsableLiveWebEvidence } = require("./search-ai-context");
+  assert.equal(hasUsableLiveWebEvidence({
+    webSearchPerformed: true,
+    sources: [{ url: "https://www.gov.rw/leadership", snippet: "The official page identifies the current office holder and the exact public role." }]
+  }), true);
+  assert.equal(hasUsableLiveWebEvidence({
+    webSearchPerformed: false,
+    sources: [{ url: "https://www.gov.rw/leadership", snippet: "The official page identifies the current office holder and the exact public role." }]
+  }), false);
+  assert.equal(hasUsableLiveWebEvidence({
+    webSearchPerformed: true,
+    sources: [{ url: "https://www.gov.rw/leadership" }]
+  }), false);
+  assert.equal(hasUsableLiveWebEvidence({
+    webSearchPerformed: true,
+    sources: [{ url: "javascript:alert(1)", snippet: "The official page identifies the current office holder and the exact public role." }]
+  }), false);
+  assert.equal(hasUsableLiveWebEvidence({
+    webSearchPerformed: true,
+    sources: [{ url: "https://www.gov.rw/leadership", snippet: "Too short." }]
+  }), false);
+});
