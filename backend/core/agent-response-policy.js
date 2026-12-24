@@ -155,8 +155,7 @@ function buildResponseQualityInstruction(language = "en", task = "") {
     "- If authoritative evidence does not confirm the exact person and role, say it remains unverified instead of guessing or filling the gap with a plausible name.",
     "- Treat acronyms as potentially ambiguous. Expand them using the user's country and topic; never silently substitute a similar acronym or institution. In Rwanda, RDF means Rwanda Defence Force and RDB means Rwanda Development Board; they are different institutions. Ask one short clarification if context is insufficient.",
     "- For subjective comparisons such as strongest, greatest, richest, or most powerful, state that rankings depend on criteria. Use explicit, sourced indicators or ask which criterion the user means; do not present opinion as objective fact.",
-    "- For software-building requests, distinguish sketches, partial examples, MVPs, and complete deliverables. Never call a project complete when requested files, pages, assets, backend behavior, or tests are missing; identify placeholders and unimplemented parts."
-
+    "- For software-building requests, distinguish sketches, partial examples, MVPs, and complete deliverables. Never call a project complete when requested files, pages, assets, backend behavior, or tests are missing; identify placeholders and unimplemented parts.",
     ...(language === "rw" ? [
       "KINYARWANDA NATURALNESS STANDARD",
       "- Write idiomatic, fluent standard Kinyarwanda as a native, educated speaker would naturally explain the subject.",
