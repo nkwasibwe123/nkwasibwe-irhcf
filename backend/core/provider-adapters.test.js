@@ -49,7 +49,7 @@ test("explicit zero-cost mode blocks free-quota providers without quota evidence
   assert.deepEqual(registered, ["local-text"]);
 });
 
-test("eligible providers are ordered OpenRouter first, then free cloud fallbacks, then local", () => {
+test("eligible providers prefer local and Groq before Gemini, then other verified free providers", () => {
   const registry = new AdapterRegistry();
   const execute = async () => "ok";
   const env = { IRHCF_ZERO_COST_MODE: "true" };
@@ -79,7 +79,7 @@ test("eligible providers are ordered OpenRouter first, then free cloud fallbacks
 
   const candidates = registry.findForAction("generate_text");
   assert.deepEqual(candidates.map(item => item.provider), [
-    "openrouter", "sambanova", "cloudflare", "cohere", "nvidia", "gemini", "groq", "local"
+    "local", "groq", "gemini", "openrouter", "sambanova", "cloudflare", "cohere", "nvidia"
   ]);
 });
 
