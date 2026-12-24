@@ -1704,6 +1704,15 @@ async function apiRequest(
   endpoint,
   options = {}
 ) {
+  // Transport diagnostics are kept separate from the main app status.
+  const updateTransportStatus = (message, state = "info") => {
+    if (connectionStatus) {
+      connectionStatus.textContent = message;
+      connectionStatus.dataset.status = state;
+      connectionStatus.title = message;
+    }
+  };
+  updateTransportStatus("Request iri koherezwa kuri server...", "loading");
 
   const headers = {
     Accept:
@@ -1819,6 +1828,10 @@ async function apiRequest(
             controller.signal
         }
       );
+    updateTransportStatus(
+      `Request yageze kuri server • HTTP ${response.status}`,
+      response.ok ? "online" : "error"
+    );
 
 
   } catch (error) {
@@ -1835,6 +1848,8 @@ async function apiRequest(
 
     }
 
+
+    updateTransportStatus("Request ntiyabashije kugera kuri server", "error");
 
     throw new Error(
       "Ntibyashoboye kugera kuri server. Reba internet cyangwa server."
