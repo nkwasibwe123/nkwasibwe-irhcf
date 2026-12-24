@@ -48,3 +48,17 @@ test("explicit zero-cost mode blocks free-quota providers without quota evidence
 
   assert.deepEqual(registered, ["local-text"]);
 });
+
+
+test("action candidates put the local model first and keep eligible cloud adapters as fallbacks", () => {
+  const registry = new AdapterRegistry();
+  const execute = async () => "ok";
+  registerTextProviders(registry, {
+    local: { execute },
+    gemini: { execute, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true },
+    groq: { execute, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true }
+  }, { env: { IRHCF_ZERO_COST_MODE: "true" } });
+
+  const candidates = registry.findForAction("generate_text");
+  assert.deepEqual(candidates.map(item => item.provider), ["local", "gemini", "groq"]);
+});
