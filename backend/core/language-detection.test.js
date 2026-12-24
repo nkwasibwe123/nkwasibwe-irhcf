@@ -43,3 +43,19 @@ test("detects common short Kinyarwanda acknowledgements and corrections", () => 
   assert.equal(detectAgentLanguage("Komeza"), "rw");
   assert.equal(detectAgentLanguage("Ncaka ko ukomeza"), "rw");
 });
+
+
+test("detects supported scripts and keeps Japanese distinct from Chinese", () => {
+  assert.equal(detectAgentLanguage("你好，世界"), "zh");
+  assert.equal(detectAgentLanguage("こんにちは世界"), "ja");
+  assert.equal(detectAgentLanguage("안녕하세요"), "ko");
+  assert.equal(detectAgentLanguage("مرحبا"), "ar");
+  assert.equal(detectAgentLanguage("नमस्ते"), "hi");
+  assert.equal(detectAgentLanguage("Привет"), "ru");
+});
+
+test("detects Kiswahili and common additional Latin-script languages", () => {
+  assert.equal(detectAgentLanguage("Habari, naomba unisaidie tafadhali"), "sw");
+  assert.equal(detectAgentLanguage("Hola, por favor ayúdame"), "es");
+  assert.equal(detectAgentLanguage("Olá, por favor preciso de ajuda"), "pt");
+});
