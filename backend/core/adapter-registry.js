@@ -10,6 +10,25 @@
 
 const { validateExecutionRequest, createExecutionContext } = require("./execution-gate");
 
+// Cloud-provider preference for general text requests. Only adapters that
+// passed the zero-cost eligibility gate can appear in this ordered list.
+const PROVIDER_FAILOVER_ORDER = Object.freeze([
+  "openrouter",
+  "sambanova",
+  "cloudflare",
+  "cohere",
+  "nvidia",
+  "gemini",
+  "groq",
+  "local"
+]);
+
+function getProviderOrder(provider) {
+  const name = String(provider || "").trim().toLowerCase();
+  const index = PROVIDER_FAILOVER_ORDER.indexOf(name);
+  return index === -1 ? PROVIDER_FAILOVER_ORDER.length : index;
+}
+
 class AdapterRegistry {
   constructor() {
     this.adapters = new Map();
@@ -67,9 +86,8 @@ class AdapterRegistry {
     return [...this.adapters.values()]
       .filter((adapter) => adapter.enabled && adapter.actions.includes(normalized))
       .sort((a, b) => {
-        const aLocal = String(a.provider).toLowerCase() === "local";
-        const bLocal = String(b.provider).toLowerCase() === "local";
-        if (aLocal !== bLocal) return aLocal ? -1 : 1;
+        const orderDifference = getProviderOrder(a.provider) - getProviderOrder(b.provider);
+        if (orderDifference !== 0) return orderDifference;
         return String(a.provider).localeCompare(String(b.provider));
       });
   }
@@ -143,5 +161,6 @@ class AdapterRegistry {
 }
 
 module.exports = {
-  AdapterRegistry
+  AdapterRegistry,
+  PROVIDER_FAILOVER_ORDER
 };
