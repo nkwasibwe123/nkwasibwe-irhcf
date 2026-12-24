@@ -6545,7 +6545,7 @@ function handleFileSelection(
 
   // Start OCR as soon as an image is attached, before the user presses Send.
   for (const file of composerState.attachments) {
-    if (/^image\\/(png|jpeg|webp|bmp|tiff?)$/i.test(String(file.type || ""))) {
+    if (/^image\/(png|jpeg|webp|bmp|tiff?)$/i.test(String(file.type || ""))) {
       void scanAttachedImage(file);
     }
   }
@@ -6670,7 +6670,7 @@ function renderAttachmentPreview() {
           name
         );
 
-        if (/^image\\//i.test(String(file.type || ""))) {
+        if (/^image\//i.test(String(file.type || ""))) {
           const scanStatus = document.createElement("small");
           scanStatus.className = "attachment-ocr-status";
           scanStatus.textContent = file._irhcfOcrStatus || "Image attached";
