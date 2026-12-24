@@ -904,6 +904,38 @@ STATUS BAR
     src="voice-client.js?v=2.0.29"
   ></script>
   <script src="camera-client.js?v=1.0.0"></script>
+  <script>
+    // Dashboard visibility fallback: keep the main dashboard reachable even if
+    // an unrelated app.js initialization error prevents its normal click binding.
+    (() => {
+      if (window.__irhcfDashboardFallbackBound) return;
+      window.__irhcfDashboardFallbackBound = true;
+      document.addEventListener("click", (event) => {
+        const openButton = event.target.closest("#dashboardButton");
+        if (openButton) {
+          const dashboard = document.getElementById("capabilityDashboard");
+          if (dashboard) {
+            dashboard.classList.add("open");
+            dashboard.setAttribute("aria-hidden", "false");
+            const categories = document.getElementById("dashboardCategories");
+            if (categories) categories.hidden = false;
+            const grid = dashboard.querySelector(".dashboard-grid");
+            if (grid) grid.hidden = true;
+            const heading = document.getElementById("dashboardWorkspaceHeading");
+            if (heading) heading.hidden = true;
+          }
+          return;
+        }
+        if (event.target.closest("#dashboardCloseButton, [data-dashboard-close]")) {
+          const dashboard = document.getElementById("capabilityDashboard");
+          if (dashboard) {
+            dashboard.classList.remove("open");
+            dashboard.setAttribute("aria-hidden", "true");
+          }
+        }
+      }, true);
+    })();
+  </script>
 
 </body>
             </html>
