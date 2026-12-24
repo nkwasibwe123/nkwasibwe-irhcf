@@ -13470,21 +13470,22 @@ async function executeAIProvider(
     groq: Boolean(GROQ_API_KEY)
   };
 
-  // A configured local model is a valid zero-cost fallback even when every cloud provider is disabled.
+  const normalizedMessages = Array.isArray(messages) ? messages : [];
+
+  // Basic conversational turns must remain conversational even when no
+  // model endpoint is configured. Check this before the provider preflight:
+  // otherwise a simple "Hi" incorrectly becomes a technical 503 error.
+  const offlineSmallTalk = buildOfflineSmallTalkResponse(normalizedMessages);
+  if (offlineSmallTalk) return offlineSmallTalk;
+
+  // Substantive questions still require a real model. Never pretend that a
+  // greeting template is a substitute for full reasoning or factual answers.
   if (!Object.values(configured).some(Boolean) && localModelGenerator?.configured !== true) {
     const error = new Error("No AI provider is configured");
     error.code = "AI_PROVIDER_NOT_CONFIGURED";
     error.status = 503;
     throw error;
   }
-
-  const normalizedMessages = Array.isArray(messages) ? messages : [];
-
-  // Keep basic social conversation available even during provider outages.
-  // Substantive questions still require a real model and are never answered
-  // with fabricated offline content.
-  const offlineSmallTalk = buildOfflineSmallTalkResponse(normalizedMessages);
-  if (offlineSmallTalk) return offlineSmallTalk;
 
   let result;
   try {
