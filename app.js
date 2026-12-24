@@ -7532,7 +7532,7 @@ function isExplicitBuildTask(text) {
   // Questions asking for instructions stay in chat.
   if (/^(?:how\s+to|how\s+(?:do|can|should)\s+i|what\s+is\s+the\s+way|nigute|uko\s+n(?:a|i)kora|mbwira\s+uko)\b/i.test(value)) return false;
 
-  const target = "(?:website|web\\s*site|urubuga|site\\s+ya\\s+internet|application|app|software|program|code|script|html|javascript|dosiye|file|spreadsheet|report)";
+  const target = "(?:website|web\s*site|urubuga|site\s+ya\s+internet|application|app|software|program|code|script|html|javascript|dosiye|file|spreadsheet|report)";
   const englishCreation = new RegExp("\\b(?:create|build|make|write|generate|develop|implement|produce)\\b.{0,120}\\b" + target + "\\b", "i");
   const kinyarwandaCreation = /\b(?:nkorera|unkorera|unkorere|nkore|mukorere|kora|unyubakire|ubakire)\b.{0,120}\b(?:website|web\s*site|urubuga|site\s+ya\s+internet|application|app|software|program|code|script|html|dosiye|file)\b/i;
   const kinyarwandaIntent = /\b(?:ndashaka|nshaka|ncaka|ndifuza)\b.{0,60}\b(?:ko\s+)?(?:unkorera|unkorere|nkorera|unyubakire|ubakire|ukora)\b.{0,100}\b(?:website|web\s*site|urubuga|site\s+ya\s+internet|application|app|software|program|code|script|html|dosiye|file)\b/i;
@@ -12335,7 +12335,7 @@ function showAuthenticationDialog() {
 
   recoverySendButton.addEventListener("click", async () => {
     const email = String(recoveryEmailInput.value || "").trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)) {
       showRecoveryStatus("Andika email yemewe.", true);
       recoveryEmailInput.focus();
       return;
@@ -12367,7 +12367,7 @@ function showAuthenticationDialog() {
     const code = String(recoveryCodeInput.value || "").trim();
     const password = String(recoveryPasswordInput.value || "");
     const confirmation = String(recoveryConfirmInput.value || "");
-    if (!/^\\d{6}$/.test(code)) return showRecoveryStatus("Code igomba kuba imibare 6.", true);
+    if (!/^\d{6}$/.test(code)) return showRecoveryStatus("Code igomba kuba imibare 6.", true);
     if (password.length < 8 || password.length > 256) return showRecoveryStatus("Password igomba kuba hagati y'inyuguti 8 na 256.", true);
     if (password !== confirmation) return showRecoveryStatus("Password zombi ntizihuye.", true);
     recoveryConfirmButton.disabled = true;
