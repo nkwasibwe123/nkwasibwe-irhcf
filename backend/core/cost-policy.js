@@ -31,11 +31,22 @@ function isProviderAllowedByBudget(provider, env = process.env) {
       return false;
     }
   }
-  const costClass = String(provider?.costClass || provider?.cost_class || "").trim().toLowerCase();
-  if (costClass === "free_quota") {
-    return provider?.freeQuotaAvailable === true && provider?.termsVerified === true;
-  }
-  return false;
+
+  // Cloud providers are eligible only after an administrator explicitly
+  // confirms the provider's free-tier terms and remaining quota. API-key
+  // presence alone is never treated as proof of free usage.
+  const prefix = `IRHCF_${name.toUpperCase()}_`;
+  const declaredClass = String(
+    typeof provider === "object" ? (provider.costClass || provider.cost_class || "") : ""
+  ).trim().toLowerCase();
+  const costClass = declaredClass || String(env[prefix + "COST_CLASS"] || "").trim().toLowerCase();
+  const freeQuotaAvailable = typeof provider === "object"
+    ? provider.freeQuotaAvailable === true
+    : String(env[prefix + "FREE_QUOTA_AVAILABLE"] || "").toLowerCase() === "true";
+  const termsVerified = typeof provider === "object"
+    ? provider.termsVerified === true
+    : String(env[prefix + "TERMS_VERIFIED"] || "").toLowerCase() === "true";
+  return costClass === "free_quota" && freeQuotaAvailable && termsVerified;
 }
 
 module.exports = { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget };
