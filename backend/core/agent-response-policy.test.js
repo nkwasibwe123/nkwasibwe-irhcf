@@ -83,6 +83,9 @@ test("response quality instruction includes language and truthfulness rules", ()
   assert.match(instruction, /Kinyarwanda/);
   assert.match(instruction, /Do not invent facts/);
   assert.match(instruction, /substantive answer to that question/);
+  assert.match(instruction, /entire available conversation history/);
+  assert.match(instruction, /Do not repeat a generic greeting/);
+  assert.match(instruction, /short acknowledgement inherits the active conversation language/);
   assert.match(instruction, /Do not refuse harmless everyday requests/);
   assert.match(instruction, /CURRENT TASK: Mfasha/);
 });
