@@ -1,3 +1,5 @@
+const { applyProviderCooldown, clearProviderCooldown } = require("./core/provider-cooldown");
+
 // ============================================================
 // NKWASIBWE IRHCF
 // CORE SERVER FOUNDATION
@@ -13264,6 +13266,18 @@ const AI_PROVIDER_HEALTH = {
 
   }
 
+  // A provider that repeatedly times out should be temporarily removed
+  // from routing. Otherwise every new chat repeats the same slow timeout
+  // before reaching a healthy fallback provider.
+  if (
+    code.includes("timeout") ||
+    code.includes("timed_out") ||
+    code.includes("abort") ||
+    message.includes("timed out")
+  ) {
+    return Math.max(5 * 60 * 1000, providerRetryAfterMs);
+  }
+
   // ----------------------------------------------------------
   // UNKNOWN ERROR
   // ----------------------------------------------------------
@@ -13327,6 +13341,14 @@ function markProviderFailure(
       error
     );
 
+  // Keep the provider selector's state in sync with the health registry.
+  // getAvailableProviders() reads providerState.cooldownUntil, not the
+  // separate AI_PROVIDER_HEALTH object.
+  applyProviderCooldown(
+    providerState,
+    providerName,
+    health.cooldownUntil
+  );
 
   console.warn(
     `[AI HEALTH] ${providerName} marked unhealthy`,
@@ -13380,6 +13402,11 @@ function markProviderSuccess(
 
   health.lastCode =
     null;
+
+  clearProviderCooldown(
+    providerState,
+    providerName
+  );
 
 
   console.log(
