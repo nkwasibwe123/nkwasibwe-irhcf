@@ -2,6 +2,21 @@
 
 IRHCF keeps `IRHCF_ZERO_COST_MODE=true` by default. Cloud providers are never eligible because an API key exists; each provider also requires an explicit free-quota and terms confirmation.
 
+## Automatic provider order
+
+For general text generation, eligible adapters are tried in this order:
+
+1. OpenRouter using only `openrouter/free`
+2. SambaNova
+3. Cloudflare Workers AI
+4. Cohere trial
+5. NVIDIA API Catalog
+6. Gemini
+7. Groq
+8. Local model
+
+The execution engine tries the next eligible adapter after a provider error, timeout, rate limit, or quota failure. Providers that are not configured or have not passed the zero-cost eligibility gate are skipped. A successful provider ends the chain.
+
 ## Optional providers
 
 | Provider | Required secrets | Model setting | Default API endpoint |
@@ -24,7 +39,7 @@ Cloudflare requires a valid 32-character account ID and a Workers AI model ID av
 
 SambaNova's free tier has model-specific rate and token limits; models may be preview-only. Select a model listed as available to the account's current free tier.
 
-OpenRouter free models are rate limited. The `openrouter/free` router chooses an eligible free model, but free availability is not guaranteed.
+OpenRouter's free router chooses an eligible free model. Never add paid models to a fallback array and never replace `openrouter/free` with a paid model. Free endpoints are rate-limited and may be unavailable.
 
 ## Failover and billing safety
 
@@ -33,7 +48,6 @@ OpenRouter free models are rate limited. The `openrouter/free` router chooses an
 - No provider is automatically upgraded, topped up, or switched to paid usage.
 - Keep `IRHCF_ZERO_COST_MODE=true`; do not disable it to troubleshoot free-tier quota errors.
 - OpenAI remains blocked in zero-cost mode unless a separate explicitly verified free quota exists (do not assume one).
-
 
 ## Additional providers and exclusions
 
