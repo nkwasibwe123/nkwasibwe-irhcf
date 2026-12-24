@@ -16,6 +16,31 @@
 
 const { validateExecutionRequest } = require("./execution-gate");
 
+const DEFAULT_PROVIDER_TIMEOUT_MS = 25000;
+const MIN_PROVIDER_TIMEOUT_MS = 1000;
+const MAX_PROVIDER_TIMEOUT_MS = 120000;
+
+function boundedProviderTimeout(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed)
+    ? Math.max(MIN_PROVIDER_TIMEOUT_MS, Math.min(MAX_PROVIDER_TIMEOUT_MS, Math.trunc(parsed)))
+    : DEFAULT_PROVIDER_TIMEOUT_MS;
+}
+
+function withProviderTimeout(operation, timeoutMs, adapterName) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(`Provider ${adapterName} exceeded its ${timeoutMs}ms execution deadline.`);
+      error.code = "PROVIDER_EXECUTION_TIMEOUT";
+      error.retryable = true;
+      reject(error);
+    }, timeoutMs);
+    if (typeof timer.unref === "function") timer.unref();
+  });
+  return Promise.race([Promise.resolve().then(operation), timeout]).finally(() => clearTimeout(timer));
+}
+
 function normalizeProvider(value) {
   return String(value || "").trim().toLowerCase();
 }
@@ -45,7 +70,7 @@ class ExecutionEngine {
     this.adapterRegistry = adapterRegistry;
     this.providerSelector = providerSelector;
     this.verifier = verifier;
-    this.allowFailover = allowFailover !== false;
+    this.allowFailover = allowFailover !== false;\n    this.providerTimeoutMs = boundedProviderTimeout(providerTimeoutMs);
   }
 
   listAdapters() {
@@ -184,7 +209,7 @@ class ExecutionEngine {
 
       try {
         const execution =
-          await this.adapterRegistry.execute({
+          await withProviderTimeout(() => this.adapterRegistry.execute({
             adapter: selected.name,
             action,
             capabilities,
