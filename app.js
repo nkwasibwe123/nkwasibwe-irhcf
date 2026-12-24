@@ -1583,10 +1583,6 @@ function loadSavedUser() {
   return null;
 
 }
-// ============================================================
-    // Keep checking after initial startup so recovery does not require reloading.
-    startIRHCFHealthMonitor();
-
 // RESTORE AUTHENTICATION
 // ============================================================
 
@@ -11299,6 +11295,9 @@ function startIRHCFHealthMonitor() {
   irhcfReconnectDelayMs = IRHCF_RECONNECT_MIN_DELAY_MS;
   scheduleIRHCFReconnectCheck(IRHCF_RECONNECT_MIN_DELAY_MS);
 }
+
+// Start the monitor only after its constants and state are initialized.
+startIRHCFHealthMonitor();
 
 // ============================================================
 // HANDLE ONLINE EVENT
