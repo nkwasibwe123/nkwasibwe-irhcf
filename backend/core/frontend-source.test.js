@@ -1600,3 +1600,27 @@ test("zero-cost mode enables only a validated configured local model adapter", (
   assert.doesNotMatch(server, /enabled:\s*isProviderAllowedByBudget\("local"\)/,
     "A provider-name string is not a provider cost record; local eligibility must come from validated model configuration.");
 });
+
+
+test("General Chat converts interrupted SSE body reads into actionable transport errors", () => {
+  const root = path.join(__dirname, "..", "..");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const streamStart = app.indexOf('if (contentType.includes("text/event-stream"))');
+  const streamEnd = app.indexOf('} else if (contentType.includes("application/json"))', streamStart);
+  assert.ok(streamStart >= 0 && streamEnd > streamStart, "SSE response reader must exist.");
+  const streamReader = app.slice(streamStart, streamEnd);
+  assert.match(streamReader, /const streamTimeout = setTimeout/);
+  assert.match(streamReader, /catch \(error\) \{[\s\S]*CHAT_STREAM_DISCONNECTED/);
+  assert.match(streamReader, /CHAT_STREAM_TIMEOUT/);
+  assert.match(streamReader, /clearTimeout\(streamTimeout\)/);
+  assert.match(streamReader, /reader\.releaseLock\(\)/);
+});
+
+test("health endpoint distinguishes a configured local chat model from an available model", () => {
+  const root = path.join(__dirname, "..", "..");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  assert.match(server, /localAI:\s*\{[\s\S]*configured: Boolean\(localModelConfigured\)/);
+  assert.match(server, /configured_not_runtime_verified/);
+  assert.match(server, /Local chat model:/);
+  assert.doesNotMatch(server, /Local intelligence: Available/);
+});
