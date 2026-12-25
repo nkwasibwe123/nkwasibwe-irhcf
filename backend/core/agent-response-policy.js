@@ -8,7 +8,11 @@ const LIVE_RESEARCH_PATTERNS = [
   // including when the question is written in Kinyarwanda.
   /\b(who leads|who heads|head of|leader of|chief of|chief executive of|director general of|commissioner general of|commander of|who is in charge of|who is the head of)\b/i,
   /\b(umuyobozi mukuru wa|umuyobozi wa|uyobora|uyoboye|ninde uyobora|ni nde uyobora|umukuru wa|komiseri mukuru|umugaba mukuru|umugaba w'ingabo|umuyobozi w'ikigo|uyobora iki)\b/i,
-  /\b(qui dirige|chef de|directeur général de|commandant de|qui est à la tête de)\b/i
+  /\b(qui dirige|chef de|directeur général de|commandant de|qui est à la tête de)\b/i,
+  // Historical rulers, dynastic succession, and ordered lists need evidence.
+  /\b(list of kings|kings of|queens of|rulers of|monarchs of|royal succession|dynastic succession|succession of kings|who ruled|who reigned|historical rulers)\b/i,
+  /\b(abami|umwami|umwamikazi|amateka y\s*abami|urutonde rw\s*abami|bakurikiranye|uko bakurikiranye|ibisekuru by\s*abami|ubwami bwa kera|abategetsi ba kera)\b/i,
+  /\b(liste des rois|rois du|reines du|succession des rois|monarques de|qui a régné)\b/i
 ];
 
 function taskNeedsLiveResearch(task) {
@@ -152,6 +156,8 @@ function buildResponseQualityInstruction(language = "en", task = "") {
     "- Treat bracketed response-language metadata as a language instruction, not as part of the substantive question.",
     `- Respond in ${requestedLanguage}, unless the user explicitly requests another language.`,
     "- For current office-holders and institutional leadership, prioritize official primary sources and confirm the exact person-role relationship; never infer a current title from an old or unrelated source.",
+    "- For historical rulers, dynasties, and succession lists, verify the sequence and names against reliable historical or academic sources. Never invent monarchs, reign dates, achievements, or a numbered succession to fill gaps.",
+    "- Distinguish documented history from oral tradition and disputed chronology. If sources disagree or evidence is unavailable, explain the uncertainty and do not present a fabricated complete list.",
     "- If authoritative evidence does not confirm the exact person and role, say it remains unverified instead of guessing or filling the gap with a plausible name.",
     "- Treat acronyms as potentially ambiguous. Expand them using the user's country and topic; never silently substitute a similar acronym or institution. In Rwanda, RDF means Rwanda Defence Force and RDB means Rwanda Development Board; they are different institutions. Ask one short clarification if context is insufficient.",
     "- For subjective comparisons such as strongest, greatest, richest, or most powerful, state that rankings depend on criteria. Use explicit, sourced indicators or ask which criterion the user means; do not present opinion as objective fact.",
