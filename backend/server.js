@@ -809,7 +809,7 @@ console.log(
 );
 
 console.log(
-  `[CONFIG] Local intelligence: Available`
+  `[CONFIG] Local chat model: ${localModelConfigured ? "Configured (runtime reachability not yet verified)" : "Not configured"}`
 );
 
 console.log(
@@ -31017,6 +31017,14 @@ app.get(
           musicGeneration: false
         },
         localTranscription: getLocalTranscriberStatus(),
+        // Local chat AI readiness is distinct from local speech transcription.
+        // A configured endpoint is not proof that a model is reachable.
+        localAI: {
+          configured: Boolean(localModelConfigured),
+          model: localModelConfigured ? String(localModelGenerator?.model || "").slice(0, 120) : null,
+          status: localModelConfigured ? "configured_not_runtime_verified" : "not_configured",
+          budgetClass: "free_local"
+        },
         mediaProviderConfiguration: {
           openai: Boolean(OPENAI_API_KEY),
           elevenLabs: Boolean(ELEVENLABS_API_KEY),
