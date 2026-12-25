@@ -1898,6 +1898,13 @@ async function apiRequest(
       let buffer = "";
       let finalPayload = null;
       let streamFailure = null;
+      // Fetch resolves on headers; keep a separate deadline for the SSE body.
+      const streamTimeout = setTimeout(
+        () => controller.abort(),
+        Number(options.timeoutMs) > 0
+          ? Math.min(Number(options.timeoutMs), 300000)
+          : APP_CONFIG.apiTimeout
+      );
 
       const consumeFrame = frame => {
         const raw = frame.split(/\r?\n/)
@@ -1940,7 +1947,20 @@ async function apiRequest(
         }
         buffer += decoder.decode();
         if (buffer.trim()) consumeFrame(buffer);
+      } catch (error) {
+        data = {
+          success: false,
+          streamError: true,
+          error: controller.signal.aborted
+            ? "Igihe cyo kwakira igisubizo kirangiye. Ongera ugerageze."
+            : "Connection yacitse igisubizo kitararangira. Ongera ugerageze.",
+          code: controller.signal.aborted
+            ? "CHAT_STREAM_TIMEOUT"
+            : "CHAT_STREAM_DISCONNECTED"
+        };
+        streamFailure = data;
       } finally {
+        clearTimeout(streamTimeout);
         try { reader.releaseLock(); } catch (_) {}
       }
 
