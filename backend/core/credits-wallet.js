@@ -157,6 +157,24 @@ async function debitCredits(pool, input) {
       await client.query("COMMIT");
       return { applied: false, duplicate: true, currency, amountMinor, balanceAfterMinor: Number(row.balance_after_minor) };
     }
+    const walletLock = await client.query(
+      "SELECT balance_minor FROM irhcf_credit_wallets WHERE user_id=$1 AND currency=$2 FOR UPDATE",
+      [userId,currency]
+    );
+    const heldResult = await client.query(
+      "SELECT COALESCE(SUM(credit_minor),0)::text AS held_minor FROM irhcf_credit_refunds WHERE user_id=$1 AND currency=$2 AND status IN ('initiating','pending','processing','manual_review')",
+      [userId,currency]
+    );
+    const heldMinor = Number(heldResult.rows[0]?.held_minor || 0);
+    const availableMinor = Number(walletLock.rows[0]?.balance_minor || 0) - heldMinor;
+    if (!Number.isSafeInteger(heldMinor) || !Number.isSafeInteger(availableMinor) || availableMinor < amountMinor) {
+      throw Object.assign(new Error("Insufficient available service credits; some credits may be reserved for a refund."), {
+        code: "INSUFFICIENT_CREDITS",
+        availableMinor: Math.max(0,Number.isSafeInteger(availableMinor) ? availableMinor : 0),
+        requiredMinor: amountMinor,
+        currency
+      });
+    }
     const updated = await client.query(
       "UPDATE irhcf_credit_wallets SET balance_minor=balance_minor-$3,updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND currency=$2 AND balance_minor >= $3 RETURNING balance_minor",
       [userId,currency,amountMinor]
