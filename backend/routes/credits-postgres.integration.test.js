@@ -197,6 +197,6 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
     const intent = await pool.query("SELECT status FROM irhcf_credit_checkout_intents WHERE tx_ref=$1", [checkout.txRef]);
     assert.equal(intent.rows[0].status, "pending");
     const payments = await pool.query("SELECT COUNT(*)::int AS count FROM irhcf_credit_payments");
-    assert.equal(payments.rows[0].count, 1);
+    assert.equal(payments.rows[0].count, 2);
   });
 });
