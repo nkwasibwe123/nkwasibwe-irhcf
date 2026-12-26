@@ -12,7 +12,9 @@ describe("Credits checkout and settlement PostgreSQL integration", { skip: !data
   let adminPool, pool, server, baseUrl, userId, schemaName, lastCheckout, verifiedAmount = 10000;
   const secretHash = "integration-secret-hash";
   const env = {
-    FLW_SECRET_KEY: "integration-secret-key",
+    FLW_SECRET_KEY: "FLWSECK_TEST-integration-secret",
+    IRHCF_CREDITS_CHECKOUT_ENABLED: "true",
+    IRHCF_CREDITS_CHECKOUT_MODE: "sandbox",
     FLW_SECRET_HASH: secretHash,
     FLW_REDIRECT_URL: "https://example.test/credits/return"
   };
