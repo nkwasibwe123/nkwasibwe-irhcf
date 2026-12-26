@@ -12813,7 +12813,7 @@ window.NkwasibweIRHCF = {
       if (byId("creditsDeveloperShare")) byId("creditsDeveloperShare").textContent = "—";
       return;
     }
-    const user = Math.floor(amount * 2000 / 10000);
+    const user = Number((BigInt(amount) * 2000n) / 10000n);
     if (byId("creditsUserShare")) byId("creditsUserShare").textContent = fmt(user, code);
     if (byId("creditsDeveloperShare")) byId("creditsDeveloperShare").textContent = fmt(amount - user, code);
   };
@@ -12884,8 +12884,10 @@ window.NkwasibweIRHCF = {
   });
   byId("creditsCurrency")?.addEventListener("change", () => {
     const input = byId("creditsAmount");
-    input.step = decimals(currency()) === 0 ? "1" : "0.01";
-    input.min = decimals(currency()) === 0 ? "5" : "0.05";
+    const code = currency();
+    input.step = decimals(code) === 0 ? "1" : "0.01";
+    input.min = decimals(code) === 0 ? "5" : "0.05";
+    input.value = code === "RWF" ? "10000" : code === "UGX" ? "10000" : "10.00";
     updatePreview();
   });
   byId("creditsAmount")?.addEventListener("input", updatePreview);
