@@ -78,7 +78,7 @@ async function settleVerifiedCreditTransaction(pool, input) {
       audit: { providerStatus: data.status, verifiedTransactionId: providerTransactionId }
     });
     await pool.query("UPDATE irhcf_credit_checkout_intents SET status='paid',provider_transaction_id=$2,paid_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE tx_ref=$1 AND status='pending'", [txRef, providerTransactionId]);
-    return { duplicate: !settled.applied, paymentStatus: "paid", creditsAddedMinor: settled.creditMinor, developerRevenueMinor: settled.developerMinor, currency: settled.currency };
+    return { duplicate: !settled.applied, paymentStatus: "paid", creditsAddedMinor: settled.applied ? settled.creditMinor : 0, developerRevenueMinor: settled.applied ? settled.developerMinor : 0, currency: settled.currency };
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch {}
     throw error;
