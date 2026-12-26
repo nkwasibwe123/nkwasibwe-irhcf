@@ -165,6 +165,10 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     }
     try { allocatePaymentMinor(amountMinor, currency); }
     catch { return res.status(400).json({ success: false, code: "CREDIT_AMOUNT_TOO_SMALL", error: "The amount is too small to allocate a positive 20% credit share." }); }
+    const providerAmount = toProviderAmount(amountMinor, currency);
+    if (!Number.isSafeInteger(providerAmount) || providerAmount > 2147483647) {
+      return res.status(400).json({ success: false, code: "CREDIT_AMOUNT_TOO_LARGE", error: "The selected amount exceeds the payment provider limit." });
+    }
 
     const client = typeof pool.connect === "function" ? await pool.connect() : null;
     if (!client) return res.status(503).json({ success: false, code: "CREDIT_DB_TRANSACTION_REQUIRED", error: "Secure checkout requires database transactions." });
@@ -204,7 +208,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
         headers: { Authorization: "Bearer " + env.FLW_SECRET_KEY, "Content-Type": "application/json" },
         body: JSON.stringify({
           tx_ref: txRef,
-          amount: toProviderAmount(amountMinor,currency),
+          amount: providerAmount,
           currency,
           redirect_url: env.FLW_REDIRECT_URL,
           customer: { email },
