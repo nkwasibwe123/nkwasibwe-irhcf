@@ -6,6 +6,10 @@ function isZeroCostMode(env = process.env) {
   return ["1", "true", "yes", "on"].includes(String(raw).trim().toLowerCase());
 }
 
+function isExplicitTrue(value) {
+  return ["1", "true", "yes", "on"].includes(String(value || "").trim().toLowerCase());
+}
+
 function isPrivateOrLoopbackHost(hostname) {
   const host = String(hostname || "").toLowerCase().replace(/^\\[|\\]$/g, "");
   if (host === "localhost" || host === "::1" || host.endsWith(".localhost")) return true;
@@ -17,43 +21,71 @@ function isPrivateOrLoopbackHost(hostname) {
     (parts[0] === 192 && parts[1] === 168);
 }
 
-function isProviderAllowedByBudget(provider, env = process.env) {
-  if (!isZeroCostMode(env)) return true;
-  const name = String(typeof provider === "string" ? provider : provider?.name || "").trim().toLowerCase();
-  if (name === "local") {
-    const raw = String(env.IRHCF_LOCAL_LLM_BASE_URL || "").trim();
-    const model = String(env.IRHCF_LOCAL_LLM_MODEL || "").trim();
-    if (!raw || !model) return false;
-    try {
-      const endpoint = new URL(raw);
-      if (isPrivateOrLoopbackHost(endpoint.hostname)) return true;
-      // A self-hosted model may be exposed through an authenticated HTTPS
-      // tunnel so Render can reach a device on the user's network. Require
-      // an explicit opt-in and a bearer token; never treat arbitrary HTTPS
-      // APIs as local/free by default.
-      return endpoint.protocol === "https:" &&
-        String(env.IRHCF_LOCAL_LLM_ALLOW_REMOTE_HTTPS || "").toLowerCase() === "true" &&
-        Boolean(String(env.IRHCF_LOCAL_LLM_API_KEY || "").trim());
-    } catch {
-      return false;
-    }
-  }
-
-  // Cloud providers are eligible only after an administrator explicitly
-  // confirms the provider's free-tier terms and remaining quota. API-key
-  // presence alone is never treated as proof of free usage.
-  const prefix = `IRHCF_${name.toUpperCase()}_`;
-  const declaredClass = String(
-    typeof provider === "object" ? (provider.costClass || provider.cost_class || "") : ""
-  ).trim().toLowerCase();
-  const costClass = declaredClass || String(env[prefix + "COST_CLASS"] || "").trim().toLowerCase();
-  const freeQuotaAvailable = typeof provider === "object"
-    ? provider.freeQuotaAvailable === true
-    : String(env[prefix + "FREE_QUOTA_AVAILABLE"] || "").toLowerCase() === "true";
-  const termsVerified = typeof provider === "object"
-    ? provider.termsVerified === true
-    : String(env[prefix + "TERMS_VERIFIED"] || "").toLowerCase() === "true";
-  return costClass === "free_quota" && freeQuotaAvailable && termsVerified;
+function getProviderName(provider) {
+  return String(typeof provider === "string" ? provider : provider?.name || "").trim().toLowerCase();
 }
 
-module.exports = { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget };
+function getCostClass(provider, env) {
+  const name = getProviderName(provider);
+  const declared = typeof provider === "object"
+    ? String(provider.costClass || provider.cost_class || "").trim().toLowerCase()
+    : "";
+  return declared || String(env[`IRHCF_${name.toUpperCase()}_COST_CLASS`] || "").trim().toLowerCase();
+}
+
+function isLocalEndpointAllowed(env) {
+  const raw = String(env.IRHCF_LOCAL_LLM_BASE_URL || "").trim();
+  const model = String(env.IRHCF_LOCAL_LLM_MODEL || "").trim();
+  if (!raw || !model) return false;
+  try {
+    const endpoint = new URL(raw);
+    if (isPrivateOrLoopbackHost(endpoint.hostname)) return true;
+    return endpoint.protocol === "https:" &&
+      isExplicitTrue(env.IRHCF_LOCAL_LLM_ALLOW_REMOTE_HTTPS) &&
+      Boolean(String(env.IRHCF_LOCAL_LLM_API_KEY || "").trim());
+  } catch {
+    return false;
+  }
+}
+
+function isProviderAllowedByBudget(provider, env = process.env) {
+  const name = getProviderName(provider);
+  if (!name) return false;
+
+  // Local models never incur provider API charges, but their endpoint must
+  // still be explicitly configured and constrained to a private/authenticated route.
+  if (name === "local") return isLocalEndpointAllowed(env);
+
+  const costClass = getCostClass(provider, env);
+  const freeQuotaAvailable = typeof provider === "object"
+    ? provider.freeQuotaAvailable === true
+    : isExplicitTrue(env[`IRHCF_${name.toUpperCase()}_FREE_QUOTA_AVAILABLE`]);
+  const termsVerified = typeof provider === "object"
+    ? provider.termsVerified === true
+    : isExplicitTrue(env[`IRHCF_${name.toUpperCase()}_TERMS_VERIFIED`]);
+
+  // Free cloud quota remains eligible only with explicit quota and terms evidence.
+  if (costClass === "free_quota") return freeQuotaAvailable && termsVerified;
+
+  // Paid providers are fail-closed. Merely setting ZERO_COST_MODE=false or
+  // having an API key must never enable billable requests. Paid use additionally
+  // requires an explicit owner opt-in, a positive RWF cap, and a separately
+  // verified spend guard. The spend guard is intentionally not enabled by this PR.
+  if (costClass === "paid") {
+    const budgetRwf = Number(env.IRHCF_AI_MONTHLY_BUDGET_RWF);
+    return !isZeroCostMode(env) &&
+      isExplicitTrue(env.IRHCF_PAID_AI_ENABLED) &&
+      Number.isSafeInteger(budgetRwf) &&
+      budgetRwf > 0 &&
+      isExplicitTrue(env.IRHCF_AI_SPEND_GUARD_READY);
+  }
+
+  // Unknown and unverified providers are never eligible.
+  return false;
+}
+
+module.exports = {
+  isZeroCostMode,
+  isPrivateOrLoopbackHost,
+  isProviderAllowedByBudget
+};
