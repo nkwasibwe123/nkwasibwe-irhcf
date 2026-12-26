@@ -1,4 +1,5 @@
 const pool = require("./pool");
+const { ensureAiUsageLedgerSchema } = require("../core/ai-usage-ledger");
 
 /**
  * ============================================================
@@ -2207,6 +2208,9 @@ await pool.query(`
       ON self_improvement_proposals (build_status, created_at ASC);
   `);
 
+  // Additive AI usage accounting tables; existing financial records are untouched.
+  await ensureAiUsageLedgerSchema(pool);
+
   // ============================================================
   // SCHEMA VERIFICATION
   // ============================================================
@@ -2229,7 +2233,9 @@ await pool.query(`
     "system_settings",
     "schema_migrations",
     "system_logs",
-    "self_improvement_proposals"
+    "self_improvement_proposals",
+    "ai_usage_budgets",
+    "ai_usage_ledger"
   ];
 
   for (const tableName of requiredTables) {
