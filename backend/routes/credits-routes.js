@@ -10,7 +10,7 @@ function toProviderAmount(minor, currency) {
 }
 function fromProviderAmount(amount, currency) {
   const raw = String(amount ?? "").trim();
-  if (!/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(raw)) return null;
+  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(raw)) return null;
   const zeroDecimal = ZERO_DECIMAL.has(String(currency || "").toUpperCase());
   const [whole, fraction = ""] = raw.split(".");
   if (zeroDecimal && /[1-9]/.test(fraction)) return null;
@@ -121,7 +121,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["credit:" + req.user.id + ":" + key]);
       const existing = await client.query("SELECT id,tx_ref,currency,amount_minor,status,checkout_url FROM irhcf_credit_checkout_intents WHERE user_id=$1 AND idempotency_key=$2 FOR UPDATE", [req.user.id,key]);
       const email = String(req.user.email || "").trim();
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) { await client.query("ROLLBACK"); return res.status(400).json({ success: false, code: "VERIFIED_EMAIL_REQUIRED", error: "Add a valid email address before purchasing credits." }); }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { await client.query("ROLLBACK"); return res.status(400).json({ success: false, code: "VERIFIED_EMAIL_REQUIRED", error: "Add a valid email address before purchasing credits." }); }
       if (existing.rows.length) {
         const row = existing.rows[0];
         if (row.currency !== currency || Number(row.amount_minor) !== amountMinor) {
