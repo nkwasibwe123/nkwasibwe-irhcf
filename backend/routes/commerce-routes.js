@@ -1398,7 +1398,7 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
       if (txRef.startsWith("IRHCF-CREDIT-")) {
         if (!isSandboxCheckoutEnabled(env)) return res.status(503).json({ success: false, code: "CREDIT_WEBHOOK_DISABLED", error: "Credit settlement is disabled outside the explicitly enabled Flutterwave sandbox environment." });
         const providerTransactionId = String(transactionId);
-        if (!/^\\d{1,32}$/.test(providerTransactionId)) return res.status(400).json({ success: false, code: "CREDIT_WEBHOOK_DATA_INVALID", error: "Provider transaction ID is invalid." });
+        if (!/^\d{1,32}$/.test(providerTransactionId)) return res.status(400).json({ success: false, code: "CREDIT_WEBHOOK_DATA_INVALID", error: "Provider transaction ID is invalid." });
         try {
           const settled = await settleVerifiedCreditTransaction(pool, { txRef, providerTransactionId, data });
           return res.json({ success: true, ...settled });
