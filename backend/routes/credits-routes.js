@@ -96,14 +96,13 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       }
       const user = await client.query("SELECT email FROM users WHERE id=$1 LIMIT 1", [req.user.id]);
       const email = String(user.rows[0]?.email || "").trim();
-      if (!email) { await client.query("ROLLBACK"); return res.status(400).json({ success: false, code: "VERIFIED_EMAIL_REQUIRED", error: "Add a verified email address before purchasing credits." }); }
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) { await client.query("ROLLBACK"); return res.status(400).json({ success: false, code: "VERIFIED_EMAIL_REQUIRED", error: "Add a valid email address before purchasing credits." }); }
       txRef = "IRHCF-CREDIT-" + crypto.randomUUID();
       await client.query(
         "INSERT INTO irhcf_credit_checkout_intents (user_id,tx_ref,idempotency_key,currency,amount_minor) VALUES ($1,$2,$3,$4,$5)",
         [req.user.id,txRef,key,currency,amountMinor]
       );
       await client.query("COMMIT");
-      client.release();
       const response = await fetchImpl("https://api.flutterwave.com/v3/payments", {
         method: "POST",
         headers: { Authorization: "Bearer " + env.FLW_SECRET_KEY, "Content-Type": "application/json" },
