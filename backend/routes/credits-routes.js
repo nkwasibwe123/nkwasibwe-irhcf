@@ -524,7 +524,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
         ["failed","cancelled"].includes(providerStatus) ? "failed" : "manual_review";
       await pool.query(
         "UPDATE irhcf_credit_refunds SET provider_refund_id=$2,provider_flw_ref=$3,provider_status=$4,status=$5,provider_payload=$6::jsonb,updated_at=CURRENT_TIMESTAMP WHERE id=$1",
-        [refund.id,String(data.id),String(data.flw_ref || ""),providerStatus,mappedStatus,JSON.stringify(payload)]
+        [refund.id,String(data.id),String(data.flw_ref || ""),providerStatus,mappedStatus === "paid" ? "processing" : mappedStatus,JSON.stringify(payload)]
       );
       if (mappedStatus === "paid") await finalizeVerifiedCreditRefund(pool, { refundId: refund.id, providerData: data });
       if (mappedStatus === "failed") await pool.query("UPDATE irhcf_credit_refunds SET updated_at=CURRENT_TIMESTAMP WHERE id=$1", [refund.id]);
@@ -565,7 +565,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       const mappedStatus = ["completed-bank-transfer","completed-momo","completed-mpgs","completed-offline","completed-preauth"].includes(providerStatus) ? "paid" :
         providerStatus === "completed" || providerStatus === "processing" || providerStatus.startsWith("pending") ? "processing" :
         ["failed","cancelled"].includes(providerStatus) ? "failed" : "manual_review";
-      await pool.query("UPDATE irhcf_credit_refunds SET provider_status=$2,status=$3,provider_payload=$4::jsonb,updated_at=CURRENT_TIMESTAMP WHERE id=$1", [refundRow.id,providerStatus,mappedStatus,JSON.stringify(data)]);
+      await pool.query("UPDATE irhcf_credit_refunds SET provider_status=$2,status=$3,provider_payload=$4::jsonb,updated_at=CURRENT_TIMESTAMP WHERE id=$1", [refundRow.id,providerStatus,mappedStatus === "paid" ? "processing" : mappedStatus,JSON.stringify(data)]);
       if (mappedStatus === "paid") {
         const finalized = await finalizeVerifiedCreditRefund(pool, { refundId: refundRow.id, providerData: data });
         return res.json({ success: true, ...finalized });
