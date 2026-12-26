@@ -39,6 +39,7 @@ const { getLocalImageServiceStatus } = require("./core/media-provider-status");
 
 const config = require("./config");
 const { isZeroCostMode, isProviderAllowedByBudget, isPaidUsageAuthorized } = require("./core/cost-policy");
+const { createProviderUsageGuard } = require("./core/provider-usage-guard");
 const ZERO_COST_MODE = isZeroCostMode();
 const pool = require("./db/pool");
 const createSchema = require("./db/schema");
@@ -576,16 +577,7 @@ function getConfiguredProviders() {
   );
 }
 
-function assertProviderUsageAllowed(providerName) {
-  const name = String(providerName || "").trim().toLowerCase();
-  const provider = providerState[name];
-  if (!provider || !isProviderAllowedByBudget(provider)) {
-    const error = new Error("Provider is not eligible under the current verified usage and budget policy.");
-    error.code = "AI_PROVIDER_BLOCKED_BY_BUDGET";
-    error.provider = name || null;
-    throw error;
-  }
-}
+const assertProviderUsageAllowed = createProviderUsageGuard(providerState, isProviderAllowedByBudget);
 
 function getAvailableProviders() {
   const now =
