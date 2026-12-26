@@ -38,7 +38,7 @@ const { getLocalImageServiceStatus } = require("./core/media-provider-status");
 // ============================================================
 
 const config = require("./config");
-const { isZeroCostMode, isProviderAllowedByBudget } = require("./core/cost-policy");
+const { isZeroCostMode, isProviderAllowedByBudget, isPaidUsageAuthorized } = require("./core/cost-policy");
 const ZERO_COST_MODE = isZeroCostMode();
 const pool = require("./db/pool");
 const createSchema = require("./db/schema");
@@ -3595,10 +3595,10 @@ function isZeroCostModeEnabled() {
 }
 
 function blockUnapprovedPaidProvider(req, res, capability) {
-  if (isZeroCostModeEnabled() || req.body?.allowPaidProvider !== true) {
+  if (isZeroCostModeEnabled() || !isPaidUsageAuthorized() || req.body?.allowPaidProvider !== true) {
     res.status(403).json({
       success: false,
-      error: capability + " needs an explicitly approved paid provider. Zero-cost mode is enabled by default; no paid request was sent.",
+      error: capability + " needs explicit paid approval, a positive monthly RWF budget, and an active verified spend guard. No paid request was sent.",
       code: "PAID_PROVIDER_NOT_APPROVED"
     });
     return true;
