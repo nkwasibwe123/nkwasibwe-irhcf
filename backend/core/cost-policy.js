@@ -48,6 +48,15 @@ function isLocalEndpointAllowed(env) {
   }
 }
 
+function isPaidUsageAuthorized(env = process.env) {
+  const budgetRwf = Number(env.IRHCF_AI_MONTHLY_BUDGET_RWF);
+  return !isZeroCostMode(env) &&
+    isExplicitTrue(env.IRHCF_PAID_AI_ENABLED) &&
+    Number.isSafeInteger(budgetRwf) &&
+    budgetRwf > 0 &&
+    isExplicitTrue(env.IRHCF_AI_SPEND_GUARD_READY);
+}
+
 function isProviderAllowedByBudget(provider, env = process.env) {
   const name = getProviderName(provider);
   if (!name) return false;
@@ -71,14 +80,7 @@ function isProviderAllowedByBudget(provider, env = process.env) {
   // having an API key must never enable billable requests. Paid use additionally
   // requires an explicit owner opt-in, a positive RWF cap, and a separately
   // verified spend guard. The spend guard is intentionally not enabled by this PR.
-  if (costClass === "paid") {
-    const budgetRwf = Number(env.IRHCF_AI_MONTHLY_BUDGET_RWF);
-    return !isZeroCostMode(env) &&
-      isExplicitTrue(env.IRHCF_PAID_AI_ENABLED) &&
-      Number.isSafeInteger(budgetRwf) &&
-      budgetRwf > 0 &&
-      isExplicitTrue(env.IRHCF_AI_SPEND_GUARD_READY);
-  }
+  if (costClass === "paid") return isPaidUsageAuthorized(env);
 
   // Unknown and unverified providers are never eligible.
   return false;
@@ -87,5 +89,6 @@ function isProviderAllowedByBudget(provider, env = process.env) {
 module.exports = {
   isZeroCostMode,
   isPrivateOrLoopbackHost,
-  isProviderAllowedByBudget
+  isProviderAllowedByBudget,
+  isPaidUsageAuthorized
 };
