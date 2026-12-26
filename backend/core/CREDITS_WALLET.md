@@ -15,7 +15,7 @@ Payment processor charges, taxes, refunds and disputes are NOT silently deducted
 - Unique provider transaction ID, tx_ref, and ledger reference constraints make repeated webhook delivery idempotent. A conflicting replay fails closed.
 - Wallet update, payment record, user credit ledger entry, and developer revenue entry are one PostgreSQL transaction.
 - Never trust amount, currency, user ID, share percentages, or payment status supplied by the browser.
-- This foundation does not yet create a checkout route, credit spending endpoint, subscription catalogue, upgrade renewal/cancellation flow, provider FX conversion, automated developer payout, or production UI. Those must be implemented and tested before launch.
+- The current draft adds authenticated wallet and ledger read APIs plus Flutterwave hosted checkout and a server-verified webhook settlement path. Checkout and webhook settlement are hard-disabled by default and require BOTH `IRHCF_CREDITS_CHECKOUT_ENABLED=true` and `IRHCF_CREDITS_CHECKOUT_MODE=sandbox`. Only use those flags with a dedicated sandbox database and Flutterwave test credentials. Do not enable them in production. No production UI, subscription catalogue/upgrade lifecycle, refunds/disputes, payout, or wallet usage integration is complete. Real PostgreSQL and provider sandbox tests are still required before any live launch.
 - Do not enable paid AI provider calls from wallet balance alone. AI usage must separately reserve and settle verified provider costs through the AI usage ledger, with a hard spending cap.
 
 ## Currency
