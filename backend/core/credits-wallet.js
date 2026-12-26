@@ -144,6 +144,7 @@ async function debitCredits(pool, input) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["credit-debit:" + userId + ":" + referenceId]);
     const prior = await client.query(
       "SELECT user_id,currency,amount_minor,balance_after_minor FROM irhcf_credit_ledger WHERE reference_type='service_usage' AND reference_id=$1 AND entry_type='usage_debit' FOR UPDATE",
       [referenceId]
