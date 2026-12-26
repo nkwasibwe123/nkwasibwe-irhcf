@@ -35,7 +35,7 @@ describe("Credits checkout and settlement PostgreSQL integration", { skip: !data
   const auth = (req, res, next) => {
     const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     if (token !== "integration-user") return res.status(401).json({ success: false });
-    req.user = { id: userId };
+    req.user = { id: userId, email: "credits@example.test" };
     next();
   };
   const call = (path, options = {}) => fetch(baseUrl + path, {
@@ -123,6 +123,11 @@ describe("Credits checkout and settlement PostgreSQL integration", { skip: !data
     const ledger = await (await call("/api/credits/ledger", authed())).json();
     assert.equal(ledger.entries.length, 1);
     assert.equal(Number(ledger.entries[0].amount_minor), 2000);
+    const payments = await (await call("/api/credits/payments", authed())).json();
+    assert.equal(payments.payments.length, 1);
+    assert.equal(Number(payments.payments[0].gross_minor), 10000);
+    assert.equal(Number(payments.payments[0].credit_minor), 2000);
+    assert.equal(Number(payments.payments[0].developer_minor), 8000);
     const revenue = await pool.query("SELECT gross_minor,credit_minor,developer_minor FROM irhcf_developer_revenue_ledger");
     assert.equal(revenue.rows.length, 1);
     assert.equal(Number(revenue.rows[0].gross_minor), 10000);
