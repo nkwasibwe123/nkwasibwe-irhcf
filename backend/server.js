@@ -12120,7 +12120,9 @@ async function callOpenAIWithTimeout(
       !(Array.isArray(options.tools) && options.tools.length > 0);
     const response =
       await openai.chat.completions.create(
-        shouldStream ? { ...request, stream: true } : request,
+        shouldStream
+          ? { ...request, stream: true, stream_options: { include_usage: true } }
+          : request,
         {
           signal:
             controller.signal
