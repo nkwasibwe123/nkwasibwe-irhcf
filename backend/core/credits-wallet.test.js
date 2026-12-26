@@ -25,7 +25,7 @@ test("normalizes supported currency and rejects invalid payment inputs", () => {
 });
 
 function fakeWalletPool(initialBalance) {
-  const state = { balance: initialBalance, entries: [], committed: false, rolledBack: false };
+  const state = { balance: initialBalance, held: 0, entries: [], committed: false, rolledBack: false };
   const client = {
     async query(sql, params = []) {
       if (sql === "BEGIN") return { rows: [] };
@@ -36,6 +36,8 @@ function fakeWalletPool(initialBalance) {
         const row = state.entries.find(entry => entry.referenceId === params[0]);
         return { rows: row ? [row] : [] };
       }
+      if (sql.startsWith("SELECT balance_minor FROM irhcf_credit_wallets") && sql.includes("FOR UPDATE")) return { rows: [{ balance_minor: state.balance }] };
+      if (sql.includes("SELECT COALESCE(SUM(credit_minor),0)::text AS held_minor FROM irhcf_credit_refunds")) return { rows: [{ held_minor: String(state.held) }] };
       if (sql.startsWith("UPDATE irhcf_credit_wallets")) {
         if (state.balance < params[2]) return { rows: [] };
         state.balance -= params[2];
@@ -73,6 +75,18 @@ test("rejects insufficient credits and rolls back without changing balance", asy
   assert.equal(pool.state.balance, 100);
   assert.equal(pool.state.rolledBack, true);
   assert.equal(pool.state.entries.length, 0);
+});
+
+test("refund-reserved credits are excluded from spendable wallet balance", async () => {
+  const pool = fakeWalletPool(1000);
+  pool.state.held = 700;
+  const allowed = await debitCredits(pool, { userId: 7, currency: "RWF", amountMinor: 300, referenceId: "spend-available-credits" });
+  assert.equal(allowed.balanceAfterMinor, 700);
+  await assert.rejects(
+    debitCredits(pool, { userId: 7, currency: "RWF", amountMinor: 1, referenceId: "spend-held-refund-credits" }),
+    error => error.code === "INSUFFICIENT_CREDITS" && error.availableMinor === 0
+  );
+  assert.equal(pool.state.balance, 700);
 });
 
 test("debit references are idempotent and conflicting replays are rejected", async () => {
