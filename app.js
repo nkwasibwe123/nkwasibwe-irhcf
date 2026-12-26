@@ -12796,6 +12796,8 @@ window.NkwasibweIRHCF = {
     const amount = whole * (places === 0 ? 1 : 100) + fraction;
     return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
   };
+  let pendingCheckoutKey = null;
+  let pendingCheckoutFingerprint = null;
   const fmt = (minor, code) => new Intl.NumberFormat(undefined, {
     style: "currency", currency: code, minimumFractionDigits: decimals(code), maximumFractionDigits: decimals(code)
   }).format(Number(minor) / (decimals(code) === 0 ? 1 : 100));
@@ -12901,7 +12903,12 @@ window.NkwasibweIRHCF = {
     if (!button || button.dataset.available !== "true") { setNotice("Secure checkout ntiraboneka. Nta mafaranga yakuwe kuri konti yawe.", "warning"); return; }
     button.disabled = true; button.textContent = "Tegereza…";
     try {
-      const idempotencyKey = (crypto.randomUUID ? crypto.randomUUID() : "irhcf-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+      const fingerprint = code + ":" + amountMinor;
+      if (!pendingCheckoutKey || pendingCheckoutFingerprint !== fingerprint) {
+        pendingCheckoutKey = crypto.randomUUID ? crypto.randomUUID() : "irhcf-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+        pendingCheckoutFingerprint = fingerprint;
+      }
+      const idempotencyKey = pendingCheckoutKey;
       const result = await apiRequest("/api/credits/checkout", {
         method: "POST", headers: { "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({ amountMinor, currency: code }), timeoutMs: 30000
