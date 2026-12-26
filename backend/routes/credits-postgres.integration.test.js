@@ -36,11 +36,11 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
       checkoutPayload = JSON.parse(options.body);
       return { ok: true, async json() { return { status: "success", data: { link: "https://checkout.flutterwave.com/v3/hosted/pay/test-session" } }; } };
     }
-    const refundRequest = url.match(/\\/v3\\/transactions\\/(\\d+)\\/refund$/);
+    const refundRequest = url.match(/\/v3\/transactions\/(\\d+)\/refund$/);
     if (refundRequest && options.method === "POST") {
       return { ok: true, async json() { return { status: "success", data: { id: 88001, amount_refunded: 4000, status: "completed", transaction_id: Number(refundRequest[1]), flw_ref: "FLW-REFUND-88001" } }; } };
     }
-    const refundLookup = url.match(/\\/v3\\/refunds\\/(\\d+)$/);
+    const refundLookup = url.match(/\/v3\/refunds\/(\\d+)$/);
     if (refundLookup) {
       return { ok: true, async json() { return { status: "success", data: { id: Number(refundLookup[1]), amount_refunded: 4000, status: "completed-momo", transaction_id: 70004, flw_ref: "FLW-REFUND-88001" } }; } };
     }
