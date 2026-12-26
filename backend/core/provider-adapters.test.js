@@ -105,6 +105,8 @@ test("verified Cohere trial and NVIDIA prototype adapters are registered only wi
   const registry = new AdapterRegistry();
   const env = {
     IRHCF_ZERO_COST_MODE: "true",
+    IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:8080/v1",
+    IRHCF_LOCAL_LLM_MODEL: "test-local",
     COHERE_API_KEY: "cohere-test",
     COHERE_MODEL: "command-r7b-12-2024",
     IRHCF_COHERE_COST_CLASS: "free_quota",
