@@ -126,18 +126,23 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
           await client.query("ROLLBACK");
           return res.status(409).json({ success: false, code: "CREDIT_IDEMPOTENCY_CONFLICT", error: "This idempotency key was already used for a different amount or currency." });
         }
-        await client.query("COMMIT");
-        if (row.status === "pending" && row.checkout_url) return res.status(200).json({ success: true, duplicate: true, txRef: row.tx_ref, checkoutUrl: row.checkout_url, paymentStatus: row.status });
-        return res.status(409).json({ success: false, code: "CREDIT_CHECKOUT_ALREADY_EXISTS", txRef: row.tx_ref, paymentStatus: row.status });
+        if (row.status !== "pending") {
+          await client.query("COMMIT");
+          return res.status(409).json({ success: false, code: "CREDIT_CHECKOUT_ALREADY_EXISTS", txRef: row.tx_ref, paymentStatus: row.status });
+        }
+        if (row.checkout_url) {
+          await client.query("COMMIT");
+          return res.status(200).json({ success: true, duplicate: true, txRef: row.tx_ref, checkoutUrl: row.checkout_url, paymentStatus: row.status });
+        }
+        // Reuse the same reference when a prior provider call timed out.
+        txRef = row.tx_ref;
+      } else {
+        const user = await client.query("SELECT email FROM users WHERE id=$1 LIMIT 1", [req.user.id]);
+        const email = String(user.rows[0]?.email || "").trim();
+        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) { await client.query("ROLLBACK"); return res.status(400).json({ success: false, code: "VERIFIED_EMAIL_REQUIRED", error: "Add a valid email address before purchasing credits." }); }
+        txRef = "IRHCF-CREDIT-" + crypto.randomUUID();
+        await client.query("INSERT INTO irhcf_credit_checkout_intents (user_id,tx_ref,idempotency_key,currency,amount_minor) VALUES ($1,$2,$3,$4,$5)", [req.user.id,txRef,key,currency,amountMinor]);
       }
-      const user = await client.query("SELECT email FROM users WHERE id=$1 LIMIT 1", [req.user.id]);
-      const email = String(user.rows[0]?.email || "").trim();
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) { await client.query("ROLLBACK"); return res.status(400).json({ success: false, code: "VERIFIED_EMAIL_REQUIRED", error: "Add a valid email address before purchasing credits." }); }
-      txRef = "IRHCF-CREDIT-" + crypto.randomUUID();
-      await client.query(
-        "INSERT INTO irhcf_credit_checkout_intents (user_id,tx_ref,idempotency_key,currency,amount_minor) VALUES ($1,$2,$3,$4,$5)",
-        [req.user.id,txRef,key,currency,amountMinor]
-      );
       await client.query("COMMIT");
       const response = await fetchImpl("https://api.flutterwave.com/v3/payments", {
         method: "POST",
@@ -156,16 +161,12 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       const payload = await response.json();
       const checkoutUrl = payload?.data?.link;
       if (!response.ok || payload?.status !== "success" || typeof checkoutUrl !== "string" || !checkoutUrl.startsWith("https://")) {
-        await pool.query("UPDATE irhcf_credit_checkout_intents SET status='failed',updated_at=CURRENT_TIMESTAMP WHERE tx_ref=$1 AND status='pending'", [txRef]);
         return res.status(502).json({ success: false, code: "CREDIT_PROVIDER_CHECKOUT_FAILED", error: "Flutterwave did not return a valid hosted checkout URL." });
       }
       await pool.query("UPDATE irhcf_credit_checkout_intents SET checkout_url=$2,updated_at=CURRENT_TIMESTAMP WHERE tx_ref=$1 AND status='pending'", [txRef,checkoutUrl]);
       return res.status(201).json({ success: true, txRef, currency, amountMinor, allocation: allocatePaymentMinor(amountMinor,currency), checkoutUrl, paymentStatus: "pending" });
     } catch (error) {
       try { await client.query("ROLLBACK"); } catch {}
-      if (txRef) {
-        try { await pool.query("UPDATE irhcf_credit_checkout_intents SET status='failed',updated_at=CURRENT_TIMESTAMP WHERE tx_ref=$1 AND status='pending'", [txRef]); } catch {}
-      }
       return res.status(502).json({ success: false, code: "CREDIT_CHECKOUT_FAILED", error: "Could not create a hosted credit checkout." });
     } finally {
       try { client.release(); } catch {}
