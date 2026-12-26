@@ -23,7 +23,7 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
   };
   const authenticateToken = (req, res, next) => {
     if (req.headers.authorization !== "Bearer integration-user") return res.status(401).json({ success: false });
-    req.user = { id: userId };
+    req.user = { id: userId, email: "credits-integration@example.test" };
     next();
   };
   const fetchImpl = async (url, options = {}) => {
