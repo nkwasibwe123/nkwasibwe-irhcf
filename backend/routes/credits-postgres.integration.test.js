@@ -185,14 +185,13 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
         headers: { "Idempotency-Key": "credits-postgres-concurrent-key-0003" },
         body: JSON.stringify({ amountMinor: 7500, currency: "RWF" })
       });
-      const [first, retry] = await Promise.all([request(), request()]);
-      assert.equal(first.status, 201);
-      assert.equal(retry.status, 200);
-      const firstBody = await json(first);
-      const retryBody = await json(retry);
-      assert.equal(firstBody.txRef, retryBody.txRef);
-      assert.equal(firstBody.checkoutUrl, retryBody.checkoutUrl);
-      assert.equal(retryBody.duplicate, true);
+      const responses = await Promise.all([request(), request()]);
+      const statuses = responses.map(response => response.status).sort((a, b) => a - b);
+      assert.deepEqual(statuses, [200, 201]);
+      const bodies = await Promise.all(responses.map(json));
+      assert.equal(bodies[0].txRef, bodies[1].txRef);
+      assert.equal(bodies[0].checkoutUrl, bodies[1].checkoutUrl);
+      assert.equal(bodies.filter(body => body.duplicate === true).length, 1);
       assert.equal(checkoutProviderCalls - callsBefore, 1);
     } finally {
       checkoutProviderDelayMs = 0;
