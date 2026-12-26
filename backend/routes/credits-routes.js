@@ -166,7 +166,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     try { allocatePaymentMinor(amountMinor, currency); }
     catch { return res.status(400).json({ success: false, code: "CREDIT_AMOUNT_TOO_SMALL", error: "The amount is too small to allocate a positive 20% credit share." }); }
     const providerAmount = toProviderAmount(amountMinor, currency);
-    if (!Number.isSafeInteger(providerAmount) || providerAmount > 2147483647) {
+    if (!Number.isFinite(providerAmount) || providerAmount <= 0 || providerAmount > 2147483647) {
       return res.status(400).json({ success: false, code: "CREDIT_AMOUNT_TOO_LARGE", error: "The selected amount exceeds the payment provider limit." });
     }
 
