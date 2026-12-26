@@ -35,7 +35,7 @@ describe("Credits checkout and settlement PostgreSQL integration", { skip: !data
   const auth = (req, res, next) => {
     const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     if (token !== "integration-user") return res.status(401).json({ success: false });
-    req.user = { id: userId };
+    req.user = { id: userId, email: "credits@example.test" };
     next();
   };
   const call = (path, options = {}) => fetch(baseUrl + path, {
