@@ -190,13 +190,13 @@ describe("Credits wallet and shared Flutterwave webhook PostgreSQL integration",
     const [first, duplicate] = await Promise.all([debitCredits(pool, input), debitCredits(pool, input)]);
     assert.equal([first, duplicate].filter(result => result.applied).length, 1);
     assert.equal([first, duplicate].filter(result => result.duplicate).length, 1);
-    assert.equal(first.balanceAfterMinor, 1500);
-    assert.equal(duplicate.balanceAfterMinor, 1500);
+    assert.equal(first.balanceAfterMinor, 2100);
+    assert.equal(duplicate.balanceAfterMinor, 2100);
     await assert.rejects(
-      debitCredits(pool, { userId, currency: "RWF", amountMinor: 2000, referenceId: "credits-integration-too-expensive" }),
+      debitCredits(pool, { userId, currency: "RWF", amountMinor: 3000, referenceId: "credits-integration-too-expensive" }),
       error => error.code === "INSUFFICIENT_CREDITS"
     );
     const wallet = await pool.query("SELECT balance_minor FROM irhcf_credit_wallets WHERE user_id=$1 AND currency='RWF'", [userId]);
-    assert.equal(Number(wallet.rows[0].balance_minor), 1500);
+    assert.equal(Number(wallet.rows[0].balance_minor), 2100);
   });
 });
