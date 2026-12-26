@@ -68,6 +68,24 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     });
   });
 
+  router.get("/status", (req, res) => {
+    const missingConfiguration = [];
+    if (String(env.IRHCF_CREDITS_CHECKOUT_ENABLED || "").toLowerCase() !== "true") missingConfiguration.push("IRHCF_CREDITS_CHECKOUT_ENABLED=true");
+    if (String(env.IRHCF_CREDITS_CHECKOUT_MODE || "").toLowerCase() !== "sandbox") missingConfiguration.push("IRHCF_CREDITS_CHECKOUT_MODE=sandbox");
+    if (!String(env.FLW_SECRET_KEY || "").trim()) missingConfiguration.push("FLW_SECRET_KEY");
+    if (!String(env.FLW_SECRET_HASH || "").trim()) missingConfiguration.push("FLW_SECRET_HASH");
+    if (!/^https:\/\//i.test(String(env.FLW_REDIRECT_URL || ""))) missingConfiguration.push("FLW_REDIRECT_URL (HTTPS)");
+    const creditCheckoutAvailable = missingConfiguration.length === 0;
+    return res.json({
+      success: true,
+      provider: "Flutterwave",
+      mode: "sandbox-only",
+      creditCheckoutAvailable,
+      livePaymentsEnabled: false,
+      missingConfiguration
+    });
+  });
+
   router.get("/wallet", authenticateToken, async (req, res) => {
     try {
       const result = await pool.query(
