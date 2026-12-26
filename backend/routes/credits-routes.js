@@ -199,10 +199,14 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        const intentResult = await client.query("SELECT id,user_id,tx_ref,currency,amount_minor,status FROM irhcf_credit_checkout_intents WHERE tx_ref=$1 FOR UPDATE", [txRef]);
+        const intentResult = await client.query("SELECT id,user_id,tx_ref,currency,amount_minor,status,provider_transaction_id FROM irhcf_credit_checkout_intents WHERE tx_ref=$1 FOR UPDATE", [txRef]);
         const intent = intentResult.rows[0];
         if (!intent) { await client.query("ROLLBACK"); return res.status(404).json({ success: false, code: "CREDIT_INTENT_NOT_FOUND", error: "Credit purchase was not found." }); }
-        if (intent.status === "paid") { await client.query("COMMIT"); return res.json({ success: true, duplicate: true, paymentStatus: "paid" }); }
+        if (intent.status === "paid") {
+          if (String(intent.provider_transaction_id) !== String(transactionId)) { await client.query("ROLLBACK"); return res.status(409).json({ success: false, code: "CREDIT_PAYMENT_REFERENCE_CONFLICT", error: "This purchase reference was already settled by a different provider transaction." }); }
+          await client.query("COMMIT");
+          return res.json({ success: true, duplicate: true, paymentStatus: "paid" });
+        }
         if (intent.status !== "pending" || data.status !== "successful") { await client.query("ROLLBACK"); return res.status(409).json({ success: false, code: "CREDIT_PAYMENT_NOT_PENDING", error: "This credit purchase is not awaiting a successful payment." }); }
         const verifiedMinor = fromProviderAmount(data.amount,data.currency);
         if (String(data.currency) !== intent.currency || verifiedMinor !== Number(intent.amount_minor)) {
