@@ -12834,12 +12834,14 @@ window.NkwasibweIRHCF = {
     if (!authToken) {
       renderRows(byId("creditsWalletBalances"), [], () => "", "Injira muri konti yawe kugira ngo urebe wallet.");
       renderRows(byId("creditsLedgerEntries"), [], () => "", "Injira muri konti yawe kugira ngo urebe amateka.");
+      renderRows(byId("creditsPaymentHistory"), [], () => "", "Injira muri konti yawe kugira ngo urebe receipts.");
       return;
     }
     try {
-      const [wallet, ledger] = await Promise.all([
+      const [wallet, ledger, payments] = await Promise.all([
         apiRequest("/api/credits/wallet"),
-        apiRequest("/api/credits/ledger")
+        apiRequest("/api/credits/ledger"),
+        apiRequest("/api/credits/payments")
       ]);
       renderRows(byId("creditsWalletBalances"), wallet.wallets || [], row =>
         fmt(Number(row.balance_minor), row.currency) + "  •  " + row.currency,
@@ -12848,6 +12850,10 @@ window.NkwasibweIRHCF = {
         const label = row.entry_type === "purchase_credit" ? "Credits wongeyeho" : row.entry_type === "usage_debit" ? "Credits wakoresheje" : row.entry_type;
         return label + " · " + fmt(Math.abs(Number(row.amount_minor)), row.currency) + " · " + new Date(row.created_at).toLocaleString();
       }, "Nta bikorwa bya credits biraboneka.");
+      renderRows(byId("creditsPaymentHistory"), payments.payments || [], row => {
+        const date = new Date(row.created_at).toLocaleString();
+        return "Paid " + fmt(Number(row.gross_minor), row.currency) + " · Credits " + fmt(Number(row.credit_minor), row.currency) + " · Developer " + fmt(Number(row.developer_minor), row.currency) + " · " + String(row.tx_ref || "").slice(0, 34) + " · " + date;
+      }, "Nta bwishyu buraboneka.");
     } catch (error) {
       setNotice(error.message || "Ntibyashobotse gufungura wallet.", "error");
     }
