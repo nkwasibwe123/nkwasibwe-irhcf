@@ -104,6 +104,11 @@ describe("Credits checkout and settlement PostgreSQL integration", { skip: !data
     const duplicate = await call("/api/credits/webhook/flutterwave", webhookOptions);
     assert.equal(duplicate.status, 200);
     assert.equal((await duplicate.json()).duplicate, true);
+    const differentTransaction = await call("/api/credits/webhook/flutterwave", {
+      method: "POST", headers: { "verif-hash": secretHash },
+      body: JSON.stringify({ data: { id: 9003, tx_ref: checkout.txRef } })
+    });
+    assert.equal(differentTransaction.status, 409);
 
     const wallet = await (await call("/api/credits/wallet", authed())).json();
     assert.equal(Number(wallet.wallets[0].balance_minor), 2000);
