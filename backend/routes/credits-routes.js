@@ -56,8 +56,40 @@ async function ensureCreditsPurchaseSchema(pool) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS irhcf_credit_plans (
       id BIGSERIAL PRIMARY KEY,
-      code TEXT NOT NULL UNIQUE CHECK (code ~ '^[A-Z0-9_-]{3,40}
-
+      code TEXT NOT NULL UNIQUE CHECK (length(code) BETWEEN 3 AND 40),
+      name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 2 AND 100),
+      description TEXT NOT NULL DEFAULT '' CHECK (length(description) <= 2000),
+      currency TEXT NOT NULL CHECK (currency IN ('RWF','USD','EUR','GBP','UGX','KES','TZS','NGN','ZAR')),
+      price_minor BIGINT NOT NULL CHECK (price_minor > 0),
+      duration_days INTEGER NOT NULL CHECK (duration_days BETWEEN 1 AND 3650),
+      features JSONB NOT NULL DEFAULT '[]'::jsonb,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS irhcf_credit_subscriptions (
+      id BIGSERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      plan_id BIGINT NOT NULL REFERENCES irhcf_credit_plans(id) ON DELETE RESTRICT,
+      payment_id BIGINT NOT NULL UNIQUE REFERENCES irhcf_credit_payments(id) ON DELETE RESTRICT,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','expired','cancelled')),
+      renewal_opt_in BOOLEAN NOT NULL DEFAULT FALSE,
+      starts_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      expires_at TIMESTAMPTZ NOT NULL,
+      cancelled_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    ALTER TABLE irhcf_credit_checkout_intents
+      ADD COLUMN IF NOT EXISTS purchase_type TEXT NOT NULL DEFAULT 'credits' CHECK (purchase_type IN ('credits','plan')),
+      ADD COLUMN IF NOT EXISTS plan_id BIGINT REFERENCES irhcf_credit_plans(id) ON DELETE RESTRICT,
+      ADD COLUMN IF NOT EXISTS duration_days INTEGER,
+      ADD COLUMN IF NOT EXISTS renewal_opt_in BOOLEAN NOT NULL DEFAULT FALSE;
+    CREATE INDEX IF NOT EXISTS idx_irhcf_credit_plans_active ON irhcf_credit_plans(active,currency,price_minor);
+    CREATE INDEX IF NOT EXISTS idx_irhcf_credit_subscriptions_user ON irhcf_credit_subscriptions(user_id,status,expires_at DESC);
+  `);
+}
 
 async function settleVerifiedCreditTransaction(pool, input = {}) {
   const { txRef, providerTransactionId, data } = input;
