@@ -219,7 +219,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     const transactionId = req.body?.data?.id;
     const providerTransactionId = String(transactionId ?? "").trim();
     const txRef = String(req.body?.data?.tx_ref || "").trim();
-    if (!/^\\d{1,32}$/.test(providerTransactionId) || !txRef || txRef.length > 180 || !String(env.FLW_SECRET_KEY || "").trim() || typeof fetchImpl !== "function") {
+    if (!/^\d{1,32}$/.test(providerTransactionId) || !txRef || txRef.length > 180 || !String(env.FLW_SECRET_KEY || "").trim() || typeof fetchImpl !== "function") {
       return res.status(400).json({ success: false, code: "CREDIT_WEBHOOK_DATA_INVALID", error: "Payment notification is incomplete." });
     }
     try {
