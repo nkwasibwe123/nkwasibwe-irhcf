@@ -19,6 +19,9 @@ The same split applies to a plan purchase. A verified plan purchase also activat
 - `POST /api/credits/plans`: create a plan; requires an authenticated user ID in `COMMERCE_ADMIN_USER_IDS`.
 - `PATCH /api/credits/plans/:planId`: activate/deactivate a plan; same admin requirement.
 - `POST /api/credits/checkout`: authenticated service-credit or plan checkout. Credit purchases supply amount/currency; plan purchases supply only plan ID, and the server obtains price/currency/duration from the plan catalogue.
+- `GET /api/credits/refunds`: authenticated user's refund history.
+- `POST /api/credits/refunds`: admin-only, sandbox-only full refund. It reserves the original user-credit allocation before calling Flutterwave; partial refunds are intentionally unsupported.
+- `POST /api/credits/refunds/webhook/flutterwave`: refund notification endpoint. It checks the webhook hash and fetches the refund from Flutterwave before updating ledgers.
 - `GET /api/credits/subscriptions`: authenticated subscription history and active entitlements.
 - `POST /api/credits/subscriptions/:subscriptionId/cancel`: cancel an active subscription.
 - Flutterwave webhook: use the existing shared `POST /api/commerce/webhook/flutterwave`. It validates the webhook hash, verifies the transaction server-to-server, then dispatches Market orders and credit/plan purchases by server-generated transaction reference. Do not replace the existing Market webhook URL with a second endpoint.
@@ -30,8 +33,11 @@ The same split applies to a plan purchase. A verified plan purchase also activat
 - Never trust browser-supplied payment amount, currency, user ID, share percentages, provider status, or plan price. The checkout intent is written server-side before redirect and the webhook verifies exact transaction ID, tx_ref, amount, currency and success state.
 - Repeated webhooks are idempotent. A conflicting transaction replay fails closed.
 - Wallet settlement records payment, wallet credit, user ledger and developer revenue in a PostgreSQL transaction. Plan entitlement activation is idempotent by payment ID and only follows verified settlement.
+- A full credit refund is finalized only after a server-verified final disbursement status (completed-bank-transfer, completed-momo, completed-mpgs, completed-offline, completed-preauth). Flutterwave's completed status means refund initiated/pending disbursement, not proof the customer received funds.
+- Refund allocations are reserved against concurrent spending while status is initiating, pending, processing or manual review. Uncertain provider outcomes are not retried automatically. If the user already spent the original credit allocation, automatic refund is blocked for manual recovery; wallets never go negative.
 - Plan renewals are manual. Automatic renewal is NOT available; no recurring charge is made. Do not imply otherwise until provider mandates/tokenization, explicit user consent, cancellation and retry handling are implemented and tested.
-- The 80% developer share is an accrual only. It is not a bank or Mobile Money payout. Provider fee/tax, refund/chargeback and payout reconciliation remain required before production.
+- The 80% developer share is an accrual only. It is not a bank or Mobile Money payout. Provider fee/tax and payout reconciliation remain required before production.
+- Chargeback intake, evidence submission/acceptance, dispute deadline tracking and chargeback accounting are not implemented. Flutterwave chargeback webhooks require provider-side enablement/request; disputes need human review.
 
 ## Wallet spending and AI budget
 
@@ -49,4 +55,4 @@ Run `ensureCreditsSchema(pool)` after the `users` table exists, then `ensureCred
 
 ## Not production-ready yet
 
-Before production: complete a real Flutterwave sandbox round-trip and reconcile provider dashboard/webhook/database ledgers; implement refunds/chargebacks, processor fees/taxes and payout reconciliation; connect debits only to server-priced billable services; and complete Android/mobile browser payment-return tests. Keep the PR draft and do not merge or deploy until all evidence is complete.
+Before production: complete a real Flutterwave sandbox round-trip and reconcile provider dashboard/webhook/database ledgers; implement chargeback intake and accounting, processor fees/taxes and payout reconciliation; connect debits only to server-priced billable services; and complete Android/mobile browser payment-return tests. Keep the PR draft and do not merge or deploy until all evidence is complete.
