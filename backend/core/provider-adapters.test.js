@@ -13,7 +13,7 @@ test("local provider is registered while unknown and paid providers are blocked"
     openai: { execute, costClass: "paid" },
     gemini: { execute },
     groq: { execute, costClass: "unknown" }
-  }, { env: {} });
+  }, { env: { IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:8080/v1", IRHCF_LOCAL_LLM_MODEL: "test-local" } });
 
   assert.deepEqual(registered, ["local-text"]);
   assert.equal(registry.get("local-text").provider, "local");
@@ -33,7 +33,7 @@ test("free-quota provider requires explicit available quota and verified terms",
       freeQuotaAvailable: true,
       termsVerified: true
     }
-  }, { env: {} });
+  }, { env: { IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:8080/v1", IRHCF_LOCAL_LLM_MODEL: "test-local" } });
 
   assert.deepEqual(registered, ["local-text", "gemini-text"]);
 });
@@ -44,7 +44,7 @@ test("explicit zero-cost mode blocks free-quota providers without quota evidence
   const registered = registerTextProviders(registry, {
     local: { execute },
     gemini: { execute, costClass: "free_quota", freeQuotaAvailable: true }
-  }, { env: { IRHCF_ZERO_COST_MODE: "true" } });
+  }, { env: { IRHCF_ZERO_COST_MODE: "true", IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:8080/v1", IRHCF_LOCAL_LLM_MODEL: "test-local" } });
 
   assert.deepEqual(registered, ["local-text"]);
 });
@@ -52,7 +52,7 @@ test("explicit zero-cost mode blocks free-quota providers without quota evidence
 test("eligible providers prefer local and Groq before Gemini, then other verified free providers", () => {
   const registry = new AdapterRegistry();
   const execute = async () => "ok";
-  const env = { IRHCF_ZERO_COST_MODE: "true" };
+  const env = { IRHCF_ZERO_COST_MODE: "true", IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:8080/v1", IRHCF_LOCAL_LLM_MODEL: "test-local" };
   for (const provider of ["openrouter", "sambanova", "cloudflare", "cohere", "nvidia"]) {
     env[`IRHCF_${provider.toUpperCase()}_COST_CLASS`] = "free_quota";
     env[`IRHCF_${provider.toUpperCase()}_FREE_QUOTA_AVAILABLE`] = "true";
@@ -88,6 +88,8 @@ test("optional free providers stay blocked when quota or terms are not explicitl
   const registered = registerTextProviders(registry, {}, {
     env: {
       IRHCF_ZERO_COST_MODE: "true",
+      IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:8080/v1",
+      IRHCF_LOCAL_LLM_MODEL: "test-local",
       OPENROUTER_API_KEY: "or-test",
       OPENROUTER_MODEL: "openrouter/free",
       IRHCF_OPENROUTER_COST_CLASS: "free_quota",
@@ -134,7 +136,7 @@ test("execution deadline signal reaches the registered provider options", async 
         return "ok";
       }
     }
-  }, { env: {} });
+  }, { env: { IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:8080/v1", IRHCF_LOCAL_LLM_MODEL: "test-local" } });
   await registry.execute({
     adapter: "local-text",
     action: "generate_text",
