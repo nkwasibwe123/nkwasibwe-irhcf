@@ -139,8 +139,88 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     }
   });
 
+  function isCreditsAdmin(req) {
+    const allowed = String(env.COMMERCE_ADMIN_USER_IDS || "").split(",").map(value => value.trim()).filter(Boolean);
+    return allowed.includes(String(req.user?.id ?? ""));
+  }
+
   router.get("/plans", async (req, res) => {
-    return res.json({ success: true, plans: [], subscriptionsEnabled: false, message: "Subscription plans are not yet configured. Credit purchases are separate from plan upgrades." });
+    try {
+      const result = await pool.query(
+        "SELECT id,code,name,description,currency,price_minor,duration_days,features FROM irhcf_credit_plans WHERE active=TRUE ORDER BY price_minor ASC,id ASC"
+      );
+      return res.json({ success: true, plans: result.rows, subscriptionsEnabled: true, automaticRenewalAvailable: false });
+    } catch {
+      return res.status(500).json({ success: false, code: "CREDIT_PLANS_LOAD_FAILED", error: "Could not load available plans." });
+    }
+  });
+
+  router.post("/plans", authenticateToken, async (req, res) => {
+    if (!isCreditsAdmin(req)) return res.status(403).json({ success: false, code: "CREDIT_ADMIN_REQUIRED", error: "Only configured commerce administrators can create plans." });
+    const code = String(req.body?.code || "").trim().toUpperCase();
+    const name = String(req.body?.name || "").trim();
+    const description = String(req.body?.description || "").trim();
+    const currency = String(req.body?.currency || "").toUpperCase();
+    const priceMinor = safeMinor(req.body?.priceMinor);
+    const durationDays = Number(req.body?.durationDays);
+    const features = Array.isArray(req.body?.features) ? req.body.features : [];
+    if (!/^[A-Z0-9_-]{3,40}$/.test(code) || name.length < 2 || name.length > 100 ||
+        description.length > 2000 || !SUPPORTED_CURRENCIES.has(currency) || !priceMinor ||
+        !Number.isSafeInteger(durationDays) || durationDays < 1 || durationDays > 3650 ||
+        features.length > 20 || features.some(item => typeof item !== "string" || !item.trim() || item.length > 200)) {
+      return res.status(400).json({ success: false, code: "CREDIT_PLAN_INPUT_INVALID", error: "Provide a valid plan code, name, currency, price, duration and up to 20 text features." });
+    }
+    try {
+      const result = await pool.query(
+        "INSERT INTO irhcf_credit_plans (code,name,description,currency,price_minor,duration_days,features,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8) RETURNING id,code,name,description,currency,price_minor,duration_days,features,active",
+        [code,name,description,currency,priceMinor,durationDays,JSON.stringify(features),req.user.id]
+      );
+      return res.status(201).json({ success: true, plan: result.rows[0] });
+    } catch (error) {
+      if (error?.code === "23505") return res.status(409).json({ success: false, code: "CREDIT_PLAN_CODE_CONFLICT", error: "That plan code already exists." });
+      return res.status(500).json({ success: false, code: "CREDIT_PLAN_CREATE_FAILED", error: "Could not create the plan." });
+    }
+  });
+
+  router.patch("/plans/:planId", authenticateToken, async (req, res) => {
+    if (!isCreditsAdmin(req)) return res.status(403).json({ success: false, code: "CREDIT_ADMIN_REQUIRED", error: "Only configured commerce administrators can update plans." });
+    const planId = safeMinor(req.params.planId);
+    if (!planId || typeof req.body?.active !== "boolean") return res.status(400).json({ success: false, code: "CREDIT_PLAN_INPUT_INVALID", error: "A plan ID and active boolean are required." });
+    try {
+      const result = await pool.query("UPDATE irhcf_credit_plans SET active=$2,updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id,code,name,active", [planId,req.body.active]);
+      if (!result.rows.length) return res.status(404).json({ success: false, code: "CREDIT_PLAN_NOT_FOUND", error: "Plan not found." });
+      return res.json({ success: true, plan: result.rows[0] });
+    } catch {
+      return res.status(500).json({ success: false, code: "CREDIT_PLAN_UPDATE_FAILED", error: "Could not update the plan." });
+    }
+  });
+
+  router.get("/subscriptions", authenticateToken, async (req, res) => {
+    try {
+      await pool.query("UPDATE irhcf_credit_subscriptions SET status='expired',updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND status='active' AND expires_at<=CURRENT_TIMESTAMP", [req.user.id]);
+      const result = await pool.query(
+        "SELECT s.id,s.status,s.starts_at,s.expires_at,s.renewal_opt_in,p.code AS plan_code,p.name AS plan_name,p.currency,p.price_minor,p.features FROM irhcf_credit_subscriptions s JOIN irhcf_credit_plans p ON p.id=s.plan_id WHERE s.user_id=$1 ORDER BY s.created_at DESC LIMIT 50",
+        [req.user.id]
+      );
+      return res.json({ success: true, subscriptions: result.rows, automaticRenewalAvailable: false });
+    } catch {
+      return res.status(500).json({ success: false, code: "CREDIT_SUBSCRIPTIONS_LOAD_FAILED", error: "Could not load subscriptions." });
+    }
+  });
+
+  router.post("/subscriptions/:subscriptionId/cancel", authenticateToken, async (req, res) => {
+    const subscriptionId = safeMinor(req.params.subscriptionId);
+    if (!subscriptionId) return res.status(400).json({ success: false, code: "CREDIT_SUBSCRIPTION_ID_INVALID", error: "A valid subscription ID is required." });
+    try {
+      const result = await pool.query(
+        "UPDATE irhcf_credit_subscriptions SET status='cancelled',cancelled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND user_id=$2 AND status='active' AND expires_at>CURRENT_TIMESTAMP RETURNING id,status,expires_at",
+        [subscriptionId,req.user.id]
+      );
+      if (!result.rows.length) return res.status(404).json({ success: false, code: "CREDIT_SUBSCRIPTION_NOT_ACTIVE", error: "No active subscription was found to cancel." });
+      return res.json({ success: true, subscription: result.rows[0] });
+    } catch {
+      return res.status(500).json({ success: false, code: "CREDIT_SUBSCRIPTION_CANCEL_FAILED", error: "Could not cancel the subscription." });
+    }
   });
 
   router.post("/checkout", authenticateToken, async (req, res) => {
