@@ -36,6 +36,14 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
       checkoutPayload = JSON.parse(options.body);
       return { ok: true, async json() { return { status: "success", data: { link: "https://checkout.flutterwave.com/v3/hosted/pay/test-session" } }; } };
     }
+    const refundRequest = url.match(/\\/v3\\/transactions\\/(\\d+)\\/refund$/);
+    if (refundRequest && options.method === "POST") {
+      return { ok: true, async json() { return { status: "success", data: { id: 88001, amount_refunded: 4000, status: "completed", transaction_id: Number(refundRequest[1]), flw_ref: "FLW-REFUND-88001" } }; } };
+    }
+    const refundLookup = url.match(/\\/v3\\/refunds\\/(\\d+)$/);
+    if (refundLookup) {
+      return { ok: true, async json() { return { status: "success", data: { id: Number(refundLookup[1]), amount_refunded: 4000, status: "completed-momo", transaction_id: 70004, flw_ref: "FLW-REFUND-88001" } }; } };
+    }
     const match = url.match(/\/v3\/transactions\/([^/]+)\/verify$/);
     if (match) {
       const record = verificationById.get(String(match[1]));
@@ -174,6 +182,56 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
     assert.equal(subscriptions.subscriptions[0].plan_code, "STARTER30");
     assert.equal(subscriptions.subscriptions[0].status, "active");
     assert.equal(subscriptions.automaticRenewalAvailable, false);
+  });
+
+  it("reserves credits during a full refund and reverses both ledgers only after final provider disbursement", async () => {
+    const checkoutResponse = await call("/api/credits/checkout", {
+      method: "POST",
+      headers: { "Idempotency-Key": "credits-refund-test-key-0004" },
+      body: JSON.stringify({ amountMinor: 4000, currency: "RWF" })
+    });
+    assert.equal(checkoutResponse.status, 201);
+    const checkout = await json(checkoutResponse);
+    verificationById.set("70004", {
+      id: 70004, tx_ref: checkout.txRef, amount: 4000, currency: "RWF", status: "successful"
+    });
+    const paid = await call("/api/commerce/webhook/flutterwave", {
+      method: "POST", headers: { "verif-hash": secretHash },
+      body: JSON.stringify({ data: { id: 70004, tx_ref: checkout.txRef } })
+    });
+    assert.equal(paid.status, 200);
+    const payment = await pool.query("SELECT id FROM irhcf_credit_payments WHERE tx_ref=$1", [checkout.txRef]);
+    const beforeWallet = await pool.query("SELECT balance_minor FROM irhcf_credit_wallets WHERE user_id=$1 AND currency='RWF'", [userId]);
+    const beforeBalance = Number(beforeWallet.rows[0].balance_minor);
+    const refundResponse = await call("/api/credits/refunds", {
+      method: "POST",
+      body: JSON.stringify({ paymentId: Number(payment.rows[0].id), reason: "Customer requested a full refund." })
+    });
+    assert.equal(refundResponse.status, 202);
+    const refund = await json(refundResponse);
+    assert.equal(refund.status, "processing");
+    const heldDebit = await require("../core/credits-wallet").debitCredits(pool, {
+      userId, currency: "RWF", amountMinor: 1, referenceId: "refund-held-credit-debit-test"
+    }).catch(error => error);
+    assert.equal(heldDebit.code, "INSUFFICIENT_CREDITS");
+    const stillUnreversed = await pool.query("SELECT balance_minor FROM irhcf_credit_wallets WHERE user_id=$1 AND currency='RWF'", [userId]);
+    assert.equal(Number(stillUnreversed.rows[0].balance_minor), beforeBalance);
+
+    const completed = await call("/api/credits/refunds/webhook/flutterwave", {
+      method: "POST", headers: { "verif-hash": secretHash },
+      body: JSON.stringify({ type: "refund.completed", data: { id: 88001 } })
+    });
+    assert.equal(completed.status, 200);
+    const completedBody = await json(completed);
+    assert.equal(completedBody.status, "paid");
+    const afterWallet = await pool.query("SELECT balance_minor FROM irhcf_credit_wallets WHERE user_id=$1 AND currency='RWF'", [userId]);
+    assert.equal(Number(afterWallet.rows[0].balance_minor), beforeBalance - 800);
+    const paymentStatus = await pool.query("SELECT status FROM irhcf_credit_payments WHERE id=$1", [payment.rows[0].id]);
+    assert.equal(paymentStatus.rows[0].status, "refunded");
+    const revenueStatus = await pool.query("SELECT status FROM irhcf_developer_revenue_ledger WHERE payment_id=$1", [payment.rows[0].id]);
+    assert.equal(revenueStatus.rows[0].status, "reversed");
+    const ledger = await pool.query("SELECT COUNT(*)::int AS count FROM irhcf_credit_ledger WHERE reference_type='credit_refund' AND reference_id=$1 AND entry_type='refund_debit'", [String(refund.refundId)]);
+    assert.equal(ledger.rows[0].count, 1);
   });
 
   it("serializes concurrent retries using the same idempotency key into one provider checkout session", async () => {
