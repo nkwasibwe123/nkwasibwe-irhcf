@@ -184,7 +184,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
   });
 
   router.post("/webhook/flutterwave", async (req, res) => {
-    if (String(env.IRHCF_CREDITS_CHECKOUT_ENABLED || "").toLowerCase() !== "true" || String(env.IRHCF_CREDITS_CHECKOUT_MODE || "").toLowerCase() !== "sandbox") {
+    if (!isSandboxCheckoutEnabled(env)) {
       return res.status(503).json({ success: false, code: "CREDIT_WEBHOOK_DISABLED", error: "Credit settlement is disabled outside the explicitly enabled sandbox environment." });
     }
     const received = Buffer.from(String(req.get("verif-hash") || ""), "utf8");
