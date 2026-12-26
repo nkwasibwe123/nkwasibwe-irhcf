@@ -133,6 +133,18 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     }
   });
 
+  router.get("/payments", authenticateToken, async (req, res) => {
+    try {
+      const result = await pool.query(
+        "SELECT id,provider,provider_transaction_id,tx_ref,currency,gross_minor,credit_minor,developer_minor,status,created_at FROM irhcf_credit_payments WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100",
+        [req.user.id]
+      );
+      return res.json({ success: true, payments: result.rows });
+    } catch {
+      return res.status(500).json({ success: false, code: "CREDIT_PAYMENT_HISTORY_FAILED", error: "Could not load payment receipts." });
+    }
+  });
+
   router.get("/plans", async (req, res) => {
     return res.json({ success: true, plans: [], subscriptionsEnabled: false, message: "Subscription plans are not yet configured. Credit purchases are separate from plan upgrades." });
   });
