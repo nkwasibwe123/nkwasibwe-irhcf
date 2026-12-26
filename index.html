@@ -249,7 +249,14 @@
                 <div id="creditsLedgerEntries" class="credits-ledger-entries" aria-live="polite"><p>No activity loaded.</p></div>
               </section>
             </div>
-            <section class="credits-plans-card"><div><h4>Upgrade Plan</h4><p>Subscription plans, duration, renewal consent and cancellation are not available yet. They will appear here only after the complete subscription lifecycle is implemented and tested.</p></div><span class="credits-coming-soon">Not available yet</span></section>
+            <section class="credits-plans-card credits-plans-browser">
+              <div class="credits-section-heading"><div><h4>Upgrade Plan</h4><p>Choose an administrator-approved plan. Its price and duration are checked by the server before payment.</p></div><span class="credits-coming-soon">One-time purchase</span></div>
+              <p id="creditsPlansNotice" class="credits-notice" role="status">Loading available plans…</p>
+              <div id="creditsPlanList" class="credits-plan-list" aria-live="polite"><p>No plans loaded.</p></div>
+              <h4 class="credits-history-title">Your subscriptions</h4>
+              <div id="creditsSubscriptions" class="credits-subscriptions" aria-live="polite"><p>Sign in to view your subscriptions.</p></div>
+              <p class="credits-small-print">Automatic renewal is not available yet. Plans do not renew or charge you again automatically; renew manually when the current period ends. You can cancel an active plan at any time.</p>
+            </section>
           </section>
           <!-- Global activity lists live inside their owning workspace to keep the main dashboard focused. -->
           <div id="dashboardWorkspaceHeading" class="dashboard-workspace-heading" hidden>
