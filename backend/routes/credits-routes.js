@@ -23,6 +23,13 @@ function safeMinor(value) {
   const number = Number(value);
   return Number.isSafeInteger(number) && number > 0 ? number : null;
 }
+function isSandboxCheckoutEnabled(env = process.env) {
+  return String(env.IRHCF_CREDITS_CHECKOUT_ENABLED || "").toLowerCase() === "true" &&
+    String(env.IRHCF_CREDITS_CHECKOUT_MODE || "").toLowerCase() === "sandbox" &&
+    /^FLWSECK_TEST-/i.test(String(env.FLW_SECRET_KEY || "")) &&
+    Boolean(String(env.FLW_SECRET_HASH || "").trim()) &&
+    /^https:\/\//i.test(String(env.FLW_REDIRECT_URL || ""));
+}
 function providerTimeoutSignal(ms) {
   return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined;
 }
@@ -56,7 +63,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     const missingConfiguration = [];
     if (String(env.IRHCF_CREDITS_CHECKOUT_ENABLED || "").toLowerCase() !== "true") missingConfiguration.push("IRHCF_CREDITS_CHECKOUT_ENABLED=true");
     if (String(env.IRHCF_CREDITS_CHECKOUT_MODE || "").toLowerCase() !== "sandbox") missingConfiguration.push("IRHCF_CREDITS_CHECKOUT_MODE=sandbox");
-    if (!String(env.FLW_SECRET_KEY || "").trim()) missingConfiguration.push("FLW_SECRET_KEY");
+    if (!/^FLWSECK_TEST-/i.test(String(env.FLW_SECRET_KEY || ""))) missingConfiguration.push("FLW_SECRET_KEY (Flutterwave test key required)");
     if (!String(env.FLW_SECRET_HASH || "").trim()) missingConfiguration.push("FLW_SECRET_HASH");
     if (!/^https:\/\//i.test(String(env.FLW_REDIRECT_URL || ""))) missingConfiguration.push("FLW_REDIRECT_URL (HTTPS)");
     return res.json({
@@ -66,7 +73,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       currencyOptions: Array.from(SUPPORTED_CURRENCIES),
       allocation: { userCreditsBps: 2000, developerRevenueBps: 8000 },
       subscriptionsAvailable: false,
-      creditCheckoutAvailable: missingConfiguration.length === 0,
+      creditCheckoutAvailable: isSandboxCheckoutEnabled(env),
       livePaymentsEnabled: false,
       missingConfiguration
     });
@@ -101,7 +108,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
   });
 
   router.post("/checkout", authenticateToken, async (req, res) => {
-    if (String(env.IRHCF_CREDITS_CHECKOUT_ENABLED || "").toLowerCase() !== "true" || String(env.IRHCF_CREDITS_CHECKOUT_MODE || "").toLowerCase() !== "sandbox") {
+    if (!isSandboxCheckoutEnabled(env)) {
       return res.status(503).json({ success: false, code: "CREDIT_CHECKOUT_DISABLED", error: "Credit checkout is disabled. Enable only in a dedicated Flutterwave sandbox environment after configuration and tests." });
     }
     if (!String(env.FLW_SECRET_KEY || "").trim() || !String(env.FLW_SECRET_HASH || "").trim() ||
@@ -239,4 +246,4 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
   return router;
 }
 
-module.exports = { ensureCreditsPurchaseSchema, createCreditsRouter, toProviderAmount, fromProviderAmount };
+module.exports = { ensureCreditsPurchaseSchema, createCreditsRouter, toProviderAmount, fromProviderAmount, isSandboxCheckoutEnabled };
