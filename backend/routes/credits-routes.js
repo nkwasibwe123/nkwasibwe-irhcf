@@ -9,10 +9,15 @@ function toProviderAmount(minor, currency) {
   return ZERO_DECIMAL.has(currency) ? Number(minor) : Number(minor) / 100;
 }
 function fromProviderAmount(amount, currency) {
-  const value = Number(amount);
-  if (!Number.isFinite(value) || value <= 0) return null;
-  const minor = value * (ZERO_DECIMAL.has(currency) ? 1 : 100);
-  return Number.isSafeInteger(minor) ? minor : null;
+  const raw = String(amount ?? "").trim();
+  if (!/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(raw)) return null;
+  const zeroDecimal = ZERO_DECIMAL.has(String(currency || "").toUpperCase());
+  const [whole, fraction = ""] = raw.split(".");
+  if (zeroDecimal && /[1-9]/.test(fraction)) return null;
+  if (!zeroDecimal && fraction.length > 2 && /[1-9]/.test(fraction.slice(2))) return null;
+  const minorText = whole + (zeroDecimal ? "" : (fraction + "00").slice(0,2));
+  const minor = Number(minorText);
+  return Number.isSafeInteger(minor) && minor > 0 ? minor : null;
 }
 function safeMinor(value) {
   const number = Number(value);
