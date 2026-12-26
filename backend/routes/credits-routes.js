@@ -169,6 +169,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     const client = typeof pool.connect === "function" ? await pool.connect() : null;
     if (!client) return res.status(503).json({ success: false, code: "CREDIT_DB_TRANSACTION_REQUIRED", error: "Secure checkout requires database transactions." });
     let txRef;
+    let clientReleased = false;
     try {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["credit:" + req.user.id + ":" + key]);
@@ -196,6 +197,8 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
         await client.query("INSERT INTO irhcf_credit_checkout_intents (user_id,tx_ref,idempotency_key,currency,amount_minor) VALUES ($1,$2,$3,$4,$5)", [req.user.id,txRef,key,currency,amountMinor]);
       }
       await client.query("COMMIT");
+      client.release();
+      clientReleased = true;
       const response = await fetchImpl("https://api.flutterwave.com/v3/payments", {
         method: "POST",
         headers: { Authorization: "Bearer " + env.FLW_SECRET_KEY, "Content-Type": "application/json" },
@@ -218,10 +221,10 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       await pool.query("UPDATE irhcf_credit_checkout_intents SET checkout_url=$2,updated_at=CURRENT_TIMESTAMP WHERE tx_ref=$1 AND status='pending'", [txRef,checkoutUrl]);
       return res.status(201).json({ success: true, txRef, currency, amountMinor, allocation: allocatePaymentMinor(amountMinor,currency), checkoutUrl, paymentStatus: "pending" });
     } catch (error) {
-      try { await client.query("ROLLBACK"); } catch {}
+      if (!clientReleased) { try { await client.query("ROLLBACK"); } catch {} }
       return res.status(502).json({ success: false, code: "CREDIT_CHECKOUT_FAILED", error: "Could not create a hosted credit checkout." });
     } finally {
-      try { client.release(); } catch {}
+      if (!clientReleased) { try { client.release(); } catch {} }
     }
   });
 
