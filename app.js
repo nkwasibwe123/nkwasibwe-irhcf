@@ -13037,4 +13037,10 @@ window.NkwasibweIRHCF = {
     }
   });
   updatePreview();
+  const paymentReturnParams = new URLSearchParams(window.location.search);
+  if (paymentReturnParams.has("status") || paymentReturnParams.has("tx_ref") || paymentReturnParams.has("transaction_id")) {
+    open();
+    setNotice("Payment page returned to Nkwasibwe. Credits are added only after the server verifies Flutterwave's webhook; refresh the wallet if the balance has not updated yet.", "info");
+    setPlansNotice("Plan access is activated only after server-side payment verification.", "info");
+  }
 })();
