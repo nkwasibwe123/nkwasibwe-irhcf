@@ -161,8 +161,8 @@ describe("Credits wallet and shared Flutterwave webhook PostgreSQL integration",
   it("debits credits idempotently and rejects overspending", async () => {
     const input = { userId, currency: "RWF", amountMinor: 500, referenceId: "credits-integration-usage-1" };
     const [first, duplicate] = await Promise.all([debitCredits(pool, input), debitCredits(pool, input)]);
-    assert.equal(first.applied, true);
-    assert.equal(duplicate.duplicate, true);
+    assert.equal([first, duplicate].filter(result => result.applied).length, 1);
+    assert.equal([first, duplicate].filter(result => result.duplicate).length, 1);
     assert.equal(first.balanceAfterMinor, 1500);
     assert.equal(duplicate.balanceAfterMinor, 1500);
     await assert.rejects(
