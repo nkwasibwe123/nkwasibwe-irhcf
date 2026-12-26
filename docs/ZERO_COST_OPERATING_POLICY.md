@@ -6,7 +6,10 @@
 
 - `IRHCF_ZERO_COST_MODE=true` is the safe default.
 - Unknown, paid, and unverified external AI providers are not eligible in zero-cost mode.
-- External OpenAI, Gemini, Groq, and ElevenLabs API credentials are ignored by the backend while zero-cost mode is active.
+- OpenAI, Gemini, and Groq remain supported provider integrations; API-key presence alone never authorizes a paid request.
+- Free cloud quota is eligible only when the provider is explicitly classified as `free_quota`, quota is marked available, and current terms are verified.
+- Turning `IRHCF_ZERO_COST_MODE` off alone does not authorize paid requests. Paid calls require `IRHCF_PAID_AI_ENABLED=true`, a positive integer `IRHCF_AI_MONTHLY_BUDGET_RWF`, and `IRHCF_AI_SPEND_GUARD_READY=true`.
+- `IRHCF_AI_SPEND_GUARD_READY` must remain unset/false until persistent usage metering, atomic budget reservation, reconciliation, and hard-stop tests are implemented and production-verified. This change deliberately does not enable paid calls.
 - A local model is eligible only when both `IRHCF_LOCAL_LLM_BASE_URL` and `IRHCF_LOCAL_LLM_MODEL` are configured.
 - A provider advertised as `free_quota` is eligible only when remaining quota and provider terms have been explicitly verified by the runtime.
 - Sandbox execution and autonomous builds remain disabled; no Render microVM may be created.
@@ -29,7 +32,8 @@
 
 ## Operating rules
 
-1. Do not use a paid API, Render Sandbox, paid plan, or paid quota without explicit owner approval.
+1. Do not use a paid API, Render Sandbox, paid plan, or paid quota without explicit owner approval and an enforced spending limit.
+2. Provider support/configuration is separate from permission to incur charges. Never infer payment consent from an API key, provider registration, or disabling zero-cost mode.
 2. Do not treat a provider's advertised free tier as permanently free or unlimited. Verify current terms, quota, and billing behavior first.
 3. Keep user-visible status honest: distinguish configured, available, tested, and production-verified capabilities.
 4. When free capacity is exhausted, queue, degrade gracefully, or stop. Never silently fail over to paid infrastructure.

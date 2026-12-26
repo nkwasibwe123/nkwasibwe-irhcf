@@ -1568,7 +1568,9 @@ test("Realtime voice cannot incur provider charges while zero-cost mode is enabl
   assert.match(route, /IRHCF_ZERO_COST_MODE\s*\?\?\s*"true"/,
     "Zero-cost mode must default to enabled.");
   assert.match(route, /VOICE_BLOCKED_BY_ZERO_COST_POLICY/,
-    "Metered realtime voice must be rejected in zero-cost mode.");
+    "Metered realtime voice must be rejected when paid authorization is missing.");
+  assert.match(route, /!isPaidUsageAuthorized\(\)/,
+    "Metered realtime voice must require the shared paid spend-guard gate.");
   assert.ok(route.indexOf("VOICE_BLOCKED_BY_ZERO_COST_POLICY") < route.indexOf("https://api.openai.com/v1/realtime/calls"),
     "The zero-cost guard must run before contacting the metered provider.");
 });
@@ -1577,6 +1579,8 @@ test("paid media providers require explicit approval and zero-cost mode to be di
   const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
   assert.match(server, /IRHCF_ZERO_COST_MODE \?\? "true"/);
   assert.match(server, /function blockUnapprovedPaidProvider\(req, res, capability\)/);
+  assert.match(server, /!isPaidUsageAuthorized\(\)/,
+    "Paid media routes must require the shared positive-budget and verified-spend-guard gate.");
   for (const [route, capability, upstream] of [
     ['"/api/media/image"', "Image generation", "openai.images.generate"],
     ['"/api/media/speech"', "Speech generation", "openai.audio.speech.create"],

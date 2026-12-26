@@ -38,7 +38,7 @@ const { getLocalImageServiceStatus } = require("./core/media-provider-status");
 // ============================================================
 
 const config = require("./config");
-const { isZeroCostMode, isProviderAllowedByBudget } = require("./core/cost-policy");
+const { isZeroCostMode, isProviderAllowedByBudget, isPaidUsageAuthorized } = require("./core/cost-policy");
 const ZERO_COST_MODE = isZeroCostMode();
 const pool = require("./db/pool");
 const createSchema = require("./db/schema");
@@ -3595,10 +3595,10 @@ function isZeroCostModeEnabled() {
 }
 
 function blockUnapprovedPaidProvider(req, res, capability) {
-  if (isZeroCostModeEnabled() || req.body?.allowPaidProvider !== true) {
+  if (isZeroCostModeEnabled() || !isPaidUsageAuthorized() || req.body?.allowPaidProvider !== true) {
     res.status(403).json({
       success: false,
-      error: capability + " needs an explicitly approved paid provider. Zero-cost mode is enabled by default; no paid request was sent.",
+      error: capability + " needs explicit paid approval, a positive monthly RWF budget, and an active verified spend guard. No paid request was sent.",
       code: "PAID_PROVIDER_NOT_APPROVED"
     });
     return true;
@@ -4487,10 +4487,10 @@ app.post(
       // Live Realtime sessions use a metered external provider. Respect the
       // platform-wide zero-cost policy before making any upstream request.
       const zeroCostMode = String(process.env.IRHCF_ZERO_COST_MODE ?? "true").trim().toLowerCase();
-      if (["1", "true", "yes", "on"].includes(zeroCostMode)) {
+      if (["1", "true", "yes", "on"].includes(zeroCostMode) || !isPaidUsageAuthorized()) {
         return res.status(403).json({
           success: false,
-          error: "Live voice provider is disabled by zero-cost mode. Use the browser voice fallback or configure an explicitly approved free/local voice provider.",
+          error: "Live voice provider requires explicit paid approval, a positive monthly RWF budget, and an active verified spend guard. No paid request was sent.",
           code: "VOICE_BLOCKED_BY_ZERO_COST_POLICY"
         });
       }

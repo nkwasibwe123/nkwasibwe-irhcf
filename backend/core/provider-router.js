@@ -88,14 +88,7 @@ function normalizeCostClass(provider) {
   return normalize(provider?.name) === "local" ? "free_local" : "unknown";
 }
 
-function isProviderAllowedByBudget(provider, env = process.env) {
-  const mode = String(env.IRHCF_ZERO_COST_MODE || "true").trim().toLowerCase();
-  if (!["1", "true", "yes", "on"].includes(mode)) return true;
-  const costClass = normalizeCostClass(provider);
-  if (costClass === "free_local") return true;
-  if (costClass === "free_quota") return provider?.freeQuotaAvailable === true && provider?.termsVerified === true;
-  return false;
-}
+const { isProviderAllowedByBudget } = require("./cost-policy");
 
 function getProviderCapabilities(name) {
   return (
@@ -229,7 +222,8 @@ function selectProviders({
   providers = [],
   taskType = "general",
   capabilities = [],
-  mediaType = null
+  mediaType = null,
+  env = process.env
 } = {}) {
   const requirements = inferRequirements({
     taskType,
@@ -247,7 +241,7 @@ function selectProviders({
         provider &&
         provider.configured !== false &&
         provider.available !== false &&
-        isProviderAllowedByBudget(provider)
+        isProviderAllowedByBudget(provider, env)
     )
     .map((provider) => ({
       provider: provider.name,
@@ -283,7 +277,7 @@ function selectProviders({
   };
 }
 
-function buildProviderMatrix(providers = []) {
+function buildProviderMatrix(providers = [], { env = process.env } = {}) {
   return (
     Array.isArray(providers)
       ? providers
@@ -296,7 +290,7 @@ function buildProviderMatrix(providers = []) {
     available:
       Boolean(provider.available),
     costClass: normalizeCostClass(provider),
-    allowedByBudget: isProviderAllowedByBudget(provider),
+    allowedByBudget: isProviderAllowedByBudget(provider, env),
     capabilities:
       getProviderCapabilities(provider.name),
     priority:
