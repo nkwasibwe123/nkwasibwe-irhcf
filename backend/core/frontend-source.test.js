@@ -1628,3 +1628,15 @@ test("health endpoint distinguishes a configured local chat model from an availa
   assert.match(server, /Local chat model:/);
   assert.doesNotMatch(server, /Local intelligence: Available/);
 });
+
+
+test("Credits wallet exposes verified payment receipts and safe retry idempotency", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  assert.match(html, /id="creditsPaymentHistory"/);
+  assert.match(app, /apiRequest\("\/api\/credits\/payments"\)/);
+  assert.match(app, /pendingCheckoutFingerprint/);
+  assert.match(app, /pendingCheckoutKey/);
+  assert.match(app, /Developer /);
+});
