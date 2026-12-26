@@ -21,7 +21,7 @@ describe("Credits checkout and settlement PostgreSQL integration", { skip: !data
       lastCheckout = JSON.parse(options.body);
       return { ok: true, async json() { return { status: "success", data: { link: "https://checkout.flutterwave.com/pay/integration" } }; } };
     }
-    const match = String(url).match(/\\/transactions\\/(\\d+)\\/verify$/);
+    const match = String(url).match(/\/transactions\/(\d+)\/verify$/);
     if (match) {
       return { ok: true, async json() { return { status: "success", data: {
         id: Number(match[1]), tx_ref: lastCheckout.tx_ref, status: "successful",
@@ -31,7 +31,7 @@ describe("Credits checkout and settlement PostgreSQL integration", { skip: !data
     throw new Error("Unexpected provider request: " + url);
   };
   const auth = (req, res, next) => {
-    const token = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+    const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     if (token !== "integration-user") return res.status(401).json({ success: false });
     req.user = { id: userId };
     next();
