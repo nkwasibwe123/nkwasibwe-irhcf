@@ -92,6 +92,9 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
   });
 
   router.post("/checkout", authenticateToken, async (req, res) => {
+    if (String(env.IRHCF_CREDITS_CHECKOUT_ENABLED || "").toLowerCase() !== "true" || String(env.IRHCF_CREDITS_CHECKOUT_MODE || "").toLowerCase() !== "sandbox") {
+      return res.status(503).json({ success: false, code: "CREDIT_CHECKOUT_DISABLED", error: "Credit checkout is disabled. Enable only in a dedicated Flutterwave sandbox environment after configuration and tests." });
+    }
     if (!String(env.FLW_SECRET_KEY || "").trim() || !String(env.FLW_SECRET_HASH || "").trim() ||
         !/^https:\/\//i.test(String(env.FLW_REDIRECT_URL || "")) || typeof fetchImpl !== "function") {
       return res.status(503).json({ success: false, code: "CREDIT_CHECKOUT_NOT_CONFIGURED", error: "Credit checkout is disabled until Flutterwave sandbox settings are configured." });
@@ -165,6 +168,9 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
   });
 
   router.post("/webhook/flutterwave", async (req, res) => {
+    if (String(env.IRHCF_CREDITS_CHECKOUT_ENABLED || "").toLowerCase() !== "true" || String(env.IRHCF_CREDITS_CHECKOUT_MODE || "").toLowerCase() !== "sandbox") {
+      return res.status(503).json({ success: false, code: "CREDIT_WEBHOOK_DISABLED", error: "Credit settlement is disabled outside the explicitly enabled sandbox environment." });
+    }
     const received = Buffer.from(String(req.get("verif-hash") || ""), "utf8");
     const expected = Buffer.from(String(env.FLW_SECRET_HASH || ""), "utf8");
     if (!expected.length || received.length !== expected.length || !crypto.timingSafeEqual(received,expected)) {
