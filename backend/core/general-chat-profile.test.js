@@ -90,7 +90,7 @@ test("main composer exposes all General Chat modes and sends the selected mode",
   }
   assert.match(app, /document\.getElementById\("generalChatMode"\)\?\.value \|\| "auto"/);
   assert.match(html, /app\.js\?v=\d+\.\d+\.\d+/);
-  assert.match(html, /style\.css\?v=2\.0\.38/);
+  assert.match(html, /style\.css\?v=2\.0\.39/);
 });
 
 test("mode response budgets distinguish quick answers from deeper coding and reasoning", () => {
