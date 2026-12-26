@@ -211,7 +211,7 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
     const refund = await json(refundResponse);
     assert.equal(refund.status, "processing");
     const heldDebit = await require("../core/credits-wallet").debitCredits(pool, {
-      userId, currency: "RWF", amountMinor: 1, referenceId: "refund-held-credit-debit-test"
+      userId, currency: "RWF", amountMinor: 2501, referenceId: "refund-held-credit-debit-test"
     }).catch(error => error);
     assert.equal(heldDebit.code, "INSUFFICIENT_CREDITS");
     const stillUnreversed = await pool.query("SELECT balance_minor FROM irhcf_credit_wallets WHERE user_id=$1 AND currency='RWF'", [userId]);
