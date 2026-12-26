@@ -14,6 +14,8 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
   const secretHash = "test-webhook-secret";
   const verificationById = new Map();
   let checkoutPayload = null;
+  let checkoutProviderDelayMs = 0;
+  let checkoutProviderCalls = 0;
 
   const env = {
     IRHCF_CREDITS_CHECKOUT_ENABLED: "true",
@@ -29,6 +31,8 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
   };
   const fetchImpl = async (url, options = {}) => {
     if (url === "https://api.flutterwave.com/v3/payments") {
+      checkoutProviderCalls += 1;
+      if (checkoutProviderDelayMs) await new Promise(resolve => setTimeout(resolve, checkoutProviderDelayMs));
       checkoutPayload = JSON.parse(options.body);
       return { ok: true, async json() { return { status: "success", data: { link: "https://checkout.flutterwave.com/v3/hosted/pay/test-session" } }; } };
     }
@@ -170,6 +174,29 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
     assert.equal(subscriptions.subscriptions[0].plan_code, "STARTER30");
     assert.equal(subscriptions.subscriptions[0].status, "active");
     assert.equal(subscriptions.automaticRenewalAvailable, false);
+  });
+
+  it("serializes concurrent retries using the same idempotency key into one provider checkout session", async () => {
+    checkoutProviderDelayMs = 75;
+    const callsBefore = checkoutProviderCalls;
+    try {
+      const request = () => call("/api/credits/checkout", {
+        method: "POST",
+        headers: { "Idempotency-Key": "credits-postgres-concurrent-key-0003" },
+        body: JSON.stringify({ amountMinor: 7500, currency: "RWF" })
+      });
+      const [first, retry] = await Promise.all([request(), request()]);
+      assert.equal(first.status, 201);
+      assert.equal(retry.status, 200);
+      const firstBody = await json(first);
+      const retryBody = await json(retry);
+      assert.equal(firstBody.txRef, retryBody.txRef);
+      assert.equal(firstBody.checkoutUrl, retryBody.checkoutUrl);
+      assert.equal(retryBody.duplicate, true);
+      assert.equal(checkoutProviderCalls - callsBefore, 1);
+    } finally {
+      checkoutProviderDelayMs = 0;
+    }
   });
 
   it("rejects invalid webhook hashes and provider amount/currency mismatches without crediting", async () => {
