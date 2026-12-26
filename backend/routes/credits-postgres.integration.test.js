@@ -110,14 +110,17 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
     assert.equal(creditRows.rows[0].count, 1);
     assert.deepEqual(revenue.rows[0], { gross_minor: "10000", developer_minor: "8000", credit_minor: "2000" });
 
-    const debit = await debitCredits(pool, {
+    const debitInput = {
       userId, currency: "RWF", amountMinor: 500, referenceId: "credits-integration-usage-1"
-    });
+    };
+    const [debit, duplicateDebit] = await Promise.all([
+      debitCredits(pool, debitInput),
+      debitCredits(pool, debitInput)
+    ]);
+    assert.equal([debit, duplicateDebit].filter(result => result.applied).length, 1);
+    assert.equal([debit, duplicateDebit].filter(result => result.duplicate).length, 1);
     assert.equal(debit.balanceAfterMinor, 1500);
-    const duplicateDebit = await debitCredits(pool, {
-      userId, currency: "RWF", amountMinor: 500, referenceId: "credits-integration-usage-1"
-    });
-    assert.equal(duplicateDebit.duplicate, true);
+    assert.equal(duplicateDebit.balanceAfterMinor, 1500);
     const finalWallet = await json(await call("/api/credits/wallet"));
     assert.equal(Number(finalWallet.wallets[0].balance_minor), 1500);
   });
