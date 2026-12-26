@@ -52,22 +52,6 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
   if (!pool || typeof pool.query !== "function" || typeof authenticateToken !== "function") throw new Error("Credits router requires database and authentication.");
   const router = express.Router();
 
-  router.get("/status", async (req, res) => {
-    const missing = [];
-    if (!String(env.FLW_SECRET_KEY || "").trim()) missing.push("FLW_SECRET_KEY");
-    if (!String(env.FLW_SECRET_HASH || "").trim()) missing.push("FLW_SECRET_HASH");
-    if (!/^https:\/\//i.test(String(env.FLW_REDIRECT_URL || ""))) missing.push("FLW_REDIRECT_URL");
-    return res.json({
-      success: true,
-      creditCheckoutAvailable: missing.length === 0,
-      provider: "Flutterwave hosted checkout",
-      currencyOptions: Array.from(SUPPORTED_CURRENCIES),
-      allocation: { userCreditsBps: 2000, developerRevenueBps: 8000 },
-      subscriptionsAvailable: false,
-      missingConfiguration: missing
-    });
-  });
-
   router.get("/status", (req, res) => {
     const missingConfiguration = [];
     if (String(env.IRHCF_CREDITS_CHECKOUT_ENABLED || "").toLowerCase() !== "true") missingConfiguration.push("IRHCF_CREDITS_CHECKOUT_ENABLED=true");
@@ -75,30 +59,15 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     if (!String(env.FLW_SECRET_KEY || "").trim()) missingConfiguration.push("FLW_SECRET_KEY");
     if (!String(env.FLW_SECRET_HASH || "").trim()) missingConfiguration.push("FLW_SECRET_HASH");
     if (!/^https:\/\//i.test(String(env.FLW_REDIRECT_URL || ""))) missingConfiguration.push("FLW_REDIRECT_URL (HTTPS)");
-    const creditCheckoutAvailable = missingConfiguration.length === 0;
     return res.json({
       success: true,
-      provider: "Flutterwave",
+      provider: "Flutterwave hosted checkout",
       mode: "sandbox-only",
-      creditCheckoutAvailable,
-      livePaymentsEnabled: false,
-      missingConfiguration
-    });
-  });
-
-  router.get("/status", (req, res) => {
-    const enabled = String(env.IRHCF_CREDITS_CHECKOUT_ENABLED || "").toLowerCase() === "true";
-    const sandbox = String(env.IRHCF_CREDITS_CHECKOUT_MODE || "").toLowerCase() === "sandbox";
-    const missingConfiguration = [];
-    if (!enabled) missingConfiguration.push("IRHCF_CREDITS_CHECKOUT_ENABLED");
-    if (!sandbox) missingConfiguration.push("IRHCF_CREDITS_CHECKOUT_MODE=sandbox");
-    if (!String(env.FLW_SECRET_KEY || "").trim()) missingConfiguration.push("FLW_SECRET_KEY");
-    if (!String(env.FLW_SECRET_HASH || "").trim()) missingConfiguration.push("FLW_SECRET_HASH");
-    if (!/^https:\/\//i.test(String(env.FLW_REDIRECT_URL || ""))) missingConfiguration.push("FLW_REDIRECT_URL");
-    return res.json({
-      success: true,
+      currencyOptions: Array.from(SUPPORTED_CURRENCIES),
+      allocation: { userCreditsBps: 2000, developerRevenueBps: 8000 },
+      subscriptionsAvailable: false,
       creditCheckoutAvailable: missingConfiguration.length === 0,
-      checkoutMode: sandbox ? "sandbox" : "disabled",
+      livePaymentsEnabled: false,
       missingConfiguration
     });
   });
