@@ -12786,7 +12786,7 @@ window.NkwasibweIRHCF = {
   const decimals = code => zeroDecimal.has(code) ? 0 : 2;
   const minorFromInput = (raw, code) => {
     const value = String(raw || "").trim();
-    if (!/^\\d+(?:\\.\\d{1,2})?$/.test(value)) return null;
+    if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return null;
     const parts = value.split(".");
     const places = decimals(code);
     if (places === 0 && parts[1]) return null;
@@ -12906,7 +12906,7 @@ window.NkwasibweIRHCF = {
         method: "POST", headers: { "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({ amountMinor, currency: code }), timeoutMs: 30000
       });
-      if (!result.checkoutUrl || !/^https:\\/\\//i.test(result.checkoutUrl)) throw new Error("Provider ntiyatanze checkout link yizewe.");
+      if (!result.checkoutUrl || !/^https:\/\/i.test(result.checkoutUrl)) throw new Error("Provider ntiyatanze checkout link yizewe.");
       setNotice("Redirecting to Flutterwave secure checkout…", "success");
       window.location.assign(result.checkoutUrl);
     } catch (error) {
