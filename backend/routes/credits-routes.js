@@ -55,6 +55,39 @@ async function ensureCreditsPurchaseSchema(pool) {
   `);
 }
 
+
+async function settleVerifiedCreditTransaction(pool, input = {}) {
+  const { txRef, providerTransactionId, data } = input;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query("SELECT id,user_id,tx_ref,currency,amount_minor,status,provider_transaction_id FROM irhcf_credit_checkout_intents WHERE tx_ref=$1 FOR UPDATE", [txRef]);
+    const intent = result.rows[0];
+    if (!intent) throw Object.assign(new Error("Credit purchase not found."), { code: "CREDIT_INTENT_NOT_FOUND", status: 404 });
+    if (intent.status === "paid") {
+      if (String(intent.provider_transaction_id) !== String(providerTransactionId)) throw Object.assign(new Error("This purchase reference was already settled by a different provider transaction."), { code: "CREDIT_PAYMENT_REFERENCE_CONFLICT", status: 409 });
+      await client.query("COMMIT");
+      return { duplicate: true, paymentStatus: "paid", currency: intent.currency };
+    }
+    if (intent.status !== "pending" || data?.status !== "successful") throw Object.assign(new Error("This credit purchase is not awaiting a successful payment."), { code: "CREDIT_PAYMENT_NOT_PENDING", status: 409 });
+    const verifiedMinor = fromProviderAmount(data.amount, data.currency);
+    if (String(data.currency) !== intent.currency || verifiedMinor !== Number(intent.amount_minor)) throw Object.assign(new Error("Verified payment amount or currency mismatch."), { code: "CREDIT_PAYMENT_MISMATCH", status: 400 });
+    await client.query("COMMIT");
+    const settled = await applyVerifiedCreditPayment(pool, {
+      userId: Number(intent.user_id), txRef, provider: "flutterwave", providerTransactionId: String(providerTransactionId),
+      currency: intent.currency, amountMinor: Number(intent.amount_minor),
+      audit: { providerStatus: data.status, verifiedTransactionId: String(providerTransactionId) }
+    });
+    await pool.query("UPDATE irhcf_credit_checkout_intents SET status='paid',provider_transaction_id=$2,paid_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE tx_ref=$1 AND status='pending'", [txRef, String(providerTransactionId)]);
+    return { duplicate: !settled.applied, paymentStatus: "paid", creditsAddedMinor: settled.applied ? settled.creditMinor : 0, developerRevenueMinor: settled.applied ? settled.developerMinor : 0, currency: settled.currency };
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch {}
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.fetch, env = process.env } = {}) {
   if (!pool || typeof pool.query !== "function" || typeof authenticateToken !== "function") throw new Error("Credits router requires database and authentication.");
   const router = express.Router();
@@ -208,42 +241,18 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       if (!response.ok || payload?.status !== "success" || !data || String(data.id) !== providerTransactionId || String(data.tx_ref) !== txRef) {
         return res.status(400).json({ success: false, code: "CREDIT_PAYMENT_NOT_VERIFIED", error: "Flutterwave could not verify this payment." });
       }
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
-        const intentResult = await client.query("SELECT id,user_id,tx_ref,currency,amount_minor,status,provider_transaction_id FROM irhcf_credit_checkout_intents WHERE tx_ref=$1 FOR UPDATE", [txRef]);
-        const intent = intentResult.rows[0];
-        if (!intent) { await client.query("ROLLBACK"); return res.status(404).json({ success: false, code: "CREDIT_INTENT_NOT_FOUND", error: "Credit purchase was not found." }); }
-        if (intent.status === "paid") {
-          if (String(intent.provider_transaction_id) !== providerTransactionId) { await client.query("ROLLBACK"); return res.status(409).json({ success: false, code: "CREDIT_PAYMENT_REFERENCE_CONFLICT", error: "This purchase reference was already settled by a different provider transaction." }); }
-          await client.query("COMMIT");
-          return res.json({ success: true, duplicate: true, paymentStatus: "paid" });
-        }
-        if (intent.status !== "pending" || data.status !== "successful") { await client.query("ROLLBACK"); return res.status(409).json({ success: false, code: "CREDIT_PAYMENT_NOT_PENDING", error: "This credit purchase is not awaiting a successful payment." }); }
-        const verifiedMinor = fromProviderAmount(data.amount,data.currency);
-        if (String(data.currency) !== intent.currency || verifiedMinor !== Number(intent.amount_minor)) {
-          await client.query("ROLLBACK");
-          return res.status(400).json({ success: false, code: "CREDIT_PAYMENT_MISMATCH", error: "Verified payment amount or currency does not match the purchase." });
-        }
-        await client.query("COMMIT");
-        const settled = await applyVerifiedCreditPayment(pool, {
-          userId: Number(intent.user_id), txRef, provider: "flutterwave",
-          providerTransactionId, currency: intent.currency,
-          amountMinor: Number(intent.amount_minor),
-          audit: { providerStatus: data.status, verifiedTransactionId: String(transactionId) }
-        });
-        await pool.query("UPDATE irhcf_credit_checkout_intents SET status='paid',provider_transaction_id=$2,paid_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE tx_ref=$1 AND status='pending'", [txRef,providerTransactionId]);
-        return res.json({ success: true, duplicate: !settled.applied, paymentStatus: "paid", creditsAddedMinor: settled.applied ? settled.creditMinor : 0, developerRevenueMinor: settled.applied ? settled.developerMinor : 0, currency: settled.currency });
-      } catch (error) {
-        try { await client.query("ROLLBACK"); } catch {}
-        throw error;
-      } finally { client.release(); }
-    } catch {
-      return res.status(500).json({ success: false, code: "CREDIT_WEBHOOK_PROCESSING_FAILED", error: "Could not settle this credit purchase." });
+      const settled = await settleVerifiedCreditTransaction(pool, { txRef, providerTransactionId, data });
+      return res.json({ success: true, ...settled });
+    } catch (error) {
+      return res.status(Number(error?.status) || 500).json({
+        success: false,
+        code: error?.code || "CREDIT_WEBHOOK_PROCESSING_FAILED",
+        error: error?.message || "Could not settle this credit purchase."
+      });
     }
   });
 
   return router;
 }
 
-module.exports = { ensureCreditsPurchaseSchema, createCreditsRouter, toProviderAmount, fromProviderAmount, isSandboxCheckoutEnabled };
+module.exports = { ensureCreditsPurchaseSchema, createCreditsRouter, settleVerifiedCreditTransaction, toProviderAmount, fromProviderAmount, isSandboxCheckoutEnabled };
