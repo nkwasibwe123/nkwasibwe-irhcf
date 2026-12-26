@@ -64,7 +64,7 @@ async function settleVerifiedCreditTransaction(pool, input = {}) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const result = await client.query("SELECT id,user_id,tx_ref,currency,amount_minor,status,provider_transaction_id FROM irhcf_credit_checkout_intents WHERE tx_ref=$1 FOR UPDATE", [txRef]);
+    const result = await client.query("SELECT id,user_id,tx_ref,currency,amount_minor,status,provider_transaction_id,purchase_type,plan_id,duration_days FROM irhcf_credit_checkout_intents WHERE tx_ref=$1 FOR UPDATE", [txRef]);
     const intent = result.rows[0];
     if (!intent) throw Object.assign(new Error("Credit purchase not found."), { code: "CREDIT_INTENT_NOT_FOUND", status: 404 });
     if (intent.status === "paid") {
@@ -81,8 +81,29 @@ async function settleVerifiedCreditTransaction(pool, input = {}) {
       currency: intent.currency, amountMinor: Number(intent.amount_minor),
       audit: { providerStatus: data.status, verifiedTransactionId: String(providerTransactionId) }
     });
+    let subscription = null;
+    if (intent.purchase_type === "plan") {
+      const planId = Number(intent.plan_id);
+      const durationDays = Number(intent.duration_days);
+      if (!Number.isSafeInteger(planId) || planId <= 0 || !Number.isSafeInteger(durationDays) || durationDays < 1 || durationDays > 3650) {
+        throw Object.assign(new Error("The purchased plan snapshot is invalid."), { code: "CREDIT_PLAN_SNAPSHOT_INVALID", status: 500 });
+      }
+      const activated = await pool.query(
+        "INSERT INTO irhcf_credit_subscriptions (user_id,plan_id,payment_id,starts_at,expires_at) VALUES ($1,$2,$3,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + ($4 * INTERVAL '1 day')) ON CONFLICT (payment_id) DO NOTHING RETURNING id,status,starts_at,expires_at",
+        [Number(intent.user_id),planId,settled.paymentId,durationDays]
+      );
+      if (activated.rows.length) subscription = activated.rows[0];
+      else {
+        const existingSubscription = await pool.query("SELECT id,user_id,plan_id,status,starts_at,expires_at FROM irhcf_credit_subscriptions WHERE payment_id=$1", [settled.paymentId]);
+        const row = existingSubscription.rows[0];
+        if (!row || Number(row.user_id) !== Number(intent.user_id) || Number(row.plan_id) !== planId) {
+          throw Object.assign(new Error("The subscription payment reference conflicts with an existing entitlement."), { code: "CREDIT_SUBSCRIPTION_CONFLICT", status: 409 });
+        }
+        subscription = row;
+      }
+    }
     await pool.query("UPDATE irhcf_credit_checkout_intents SET status='paid',provider_transaction_id=$2,paid_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE tx_ref=$1 AND status='pending'", [txRef, String(providerTransactionId)]);
-    return { duplicate: !settled.applied, paymentStatus: "paid", creditsAddedMinor: settled.applied ? settled.creditMinor : 0, developerRevenueMinor: settled.applied ? settled.developerMinor : 0, currency: settled.currency };
+    return { duplicate: !settled.applied, paymentStatus: "paid", creditsAddedMinor: settled.applied ? settled.creditMinor : 0, developerRevenueMinor: settled.applied ? settled.developerMinor : 0, currency: settled.currency, subscription };
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch {}
     throw error;
