@@ -145,6 +145,23 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     }
   });
 
+  router.get("/developer-revenue", authenticateToken, async (req, res) => {
+    const configuredAdmins = String(env.IRHCF_BILLING_ADMIN_USER_IDS || env.COMMERCE_ADMIN_USER_IDS || "")
+      .split(",").map(value => value.trim()).filter(Boolean);
+    if (!configuredAdmins.includes(String(req.user.id))) {
+      return res.status(403).json({ success: false, code: "BILLING_ADMIN_REQUIRED", error: "Developer revenue records are restricted to configured billing administrators." });
+    }
+    try {
+      const [summary, entries] = await Promise.all([
+        pool.query("SELECT currency,COUNT(*)::int AS payment_count,SUM(gross_minor)::bigint AS gross_minor,SUM(credit_minor)::bigint AS credit_minor,SUM(developer_minor)::bigint AS developer_minor FROM irhcf_developer_revenue_ledger GROUP BY currency ORDER BY currency"),
+        pool.query("SELECT r.id,r.payment_id,r.currency,r.gross_minor,r.credit_minor,r.developer_minor,r.status,r.payout_reference,r.created_at,p.tx_ref,p.provider_transaction_id FROM irhcf_developer_revenue_ledger r JOIN irhcf_credit_payments p ON p.id=r.payment_id ORDER BY r.created_at DESC,r.id DESC LIMIT 200")
+      ]);
+      return res.json({ success: true, payoutAutomationEnabled: false, summary: summary.rows, entries: entries.rows });
+    } catch {
+      return res.status(500).json({ success: false, code: "DEVELOPER_REVENUE_LOAD_FAILED", error: "Could not load developer revenue records." });
+    }
+  });
+
   router.get("/plans", async (req, res) => {
     return res.json({ success: true, plans: [], subscriptionsEnabled: false, message: "Subscription plans are not yet configured. Credit purchases are separate from plan upgrades." });
   });
