@@ -158,6 +158,33 @@ describe("Credits wallet and shared Flutterwave webhook PostgreSQL integration",
     assert.equal(Number(wallet.rows[0].balance_minor), 2000);
   });
 
+  it("rejects a second provider transaction attempting to reuse the same purchase reference", async () => {
+    const response = await call("/api/credits/checkout", {
+      method: "POST",
+      headers: { "Idempotency-Key": "credits-integration-key-0003" },
+      body: JSON.stringify({ amountMinor: 3000, currency: "RWF" })
+    });
+    assert.equal(response.status, 201);
+    const checkout = await json(response);
+    verificationById.set("70003", { id: 70003, tx_ref: checkout.txRef, amount: 3000, currency: "RWF", status: "successful" });
+    verificationById.set("70004", { id: 70004, tx_ref: checkout.txRef, amount: 3000, currency: "RWF", status: "successful" });
+    const notify = id => call("/api/commerce/webhook/flutterwave", {
+      method: "POST",
+      headers: { "verif-hash": secretHash },
+      body: JSON.stringify({ data: { id, tx_ref: checkout.txRef } })
+    });
+    const results = await Promise.all([notify(70003), notify(70004)]);
+    assert.equal(results.filter(result => result.status === 200).length, 1);
+    assert.equal(results.filter(result => result.status === 409).length, 1);
+    const intent = await pool.query("SELECT provider_transaction_id,status FROM irhcf_credit_checkout_intents WHERE tx_ref=$1", [checkout.txRef]);
+    assert.equal(intent.rows[0].status, "paid");
+    assert.ok(["70003","70004"].includes(intent.rows[0].provider_transaction_id));
+    const payments = await pool.query("SELECT COUNT(*)::int AS count FROM irhcf_credit_payments");
+    assert.equal(payments.rows[0].count, 2);
+    const wallet = await pool.query("SELECT balance_minor FROM irhcf_credit_wallets WHERE user_id=$1 AND currency='RWF'", [userId]);
+    assert.equal(Number(wallet.rows[0].balance_minor), 2600);
+  });
+
   it("debits credits idempotently and rejects overspending", async () => {
     const input = { userId, currency: "RWF", amountMinor: 500, referenceId: "credits-integration-usage-1" };
     const [first, duplicate] = await Promise.all([debitCredits(pool, input), debitCredits(pool, input)]);
