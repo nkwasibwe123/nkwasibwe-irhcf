@@ -320,7 +320,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     let txRef;
     try {
       await client.query("BEGIN");
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["credit:" + req.user.id + ":" + key]);
+      await client.query("SELECT pg_advisory_lock(hashtextextended($1,0))", ["credit:" + req.user.id + ":" + key]);
       const existing = await client.query("SELECT id,tx_ref,currency,amount_minor,status,checkout_url,purchase_type,plan_id,duration_days FROM irhcf_credit_checkout_intents WHERE user_id=$1 AND idempotency_key=$2 FOR UPDATE", [req.user.id,key]);
       const email = String(req.user.email || "").trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { await client.query("ROLLBACK"); return res.status(400).json({ success: false, code: "VERIFIED_EMAIL_REQUIRED", error: "Add a valid email address before purchasing credits." }); }
@@ -370,6 +370,10 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       try { await client.query("ROLLBACK"); } catch {}
       return res.status(502).json({ success: false, code: "CREDIT_CHECKOUT_FAILED", error: "Could not create a hosted credit checkout." });
     } finally {
+      // Hold the per-user idempotency lock until the provider checkout URL is
+      // persisted. Transaction-scoped locks were released before the network
+      // request and allowed concurrent retries to create duplicate sessions.
+      try { await client.query("SELECT pg_advisory_unlock(hashtextextended($1,0))", ["credit:" + req.user.id + ":" + key]); } catch {}
       try { client.release(); } catch {}
     }
   });
