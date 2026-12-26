@@ -95,7 +95,7 @@ async function applyVerifiedCreditPayment(pool, verified) {
       const existing = await client.query("SELECT id,user_id,provider_transaction_id,tx_ref,currency,gross_minor,credit_minor,developer_minor FROM irhcf_credit_payments WHERE tx_ref=$1 OR (provider=$2 AND provider_transaction_id=$3) LIMIT 1", [txRef,provider,providerTransactionId]);
       const row = existing.rows[0];
       if (!row || Number(row.user_id) !== userId || row.provider_transaction_id !== providerTransactionId || row.tx_ref !== txRef || row.currency !== allocation.currency || Number(row.gross_minor) !== allocation.grossMinor) {
-        throw Object.assign(new Error("Payment identity conflicts with an existing transaction."), { code: "CREDIT_PAYMENT_CONFLICT" });
+        throw Object.assign(new Error("Payment identity conflicts with an existing transaction."), { code: "CREDIT_PAYMENT_CONFLICT", status: 409 });
       }
       await client.query("COMMIT");
       return { applied: false, duplicate: true, paymentId: Number(row.id), ...allocation };
