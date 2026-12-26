@@ -2,6 +2,7 @@
 
 const express = require("express");
 const crypto = require("node:crypto");
+const { settleVerifiedCreditTransaction, isSandboxCheckoutEnabled } = require("./credits-routes");
 
 const MAX_ITEMS = 50;
 const MAX_QUANTITY = 99;
@@ -1393,6 +1394,23 @@ function createCommerceRouter({ pool, authenticateToken, fetchImpl = globalThis.
       const data = verified?.data;
       if (!verifiedResponse.ok || verified?.status !== "success" || !data || String(data?.id) !== String(transactionId) || String(data?.tx_ref) !== txRef) {
         return res.status(400).json({ success: false, error: "Payment could not be verified with the provider.", code: "PAYMENT_NOT_VERIFIED" });
+      }
+      // Keep one Flutterwave webhook URL for both Market orders and IRHCF credits.
+      // Credit references are dispatched only after signature and provider verification.
+      if (txRef.startsWith("IRHCF-CREDIT-")) {
+        if (!isSandboxCheckoutEnabled(env)) return res.status(503).json({ success: false, code: "CREDIT_WEBHOOK_DISABLED", error: "Credit settlement is disabled outside the explicitly enabled Flutterwave sandbox environment." });
+        const providerTransactionId = String(transactionId);
+        if (!/^\d{1,32}$/.test(providerTransactionId)) return res.status(400).json({ success: false, code: "CREDIT_WEBHOOK_DATA_INVALID", error: "Provider transaction ID is invalid." });
+        try {
+          const settled = await settleVerifiedCreditTransaction(pool, { txRef, providerTransactionId, data });
+          return res.json({ success: true, ...settled });
+        } catch (error) {
+          return res.status(Number(error?.status) || 500).json({
+            success: false,
+            code: error?.code || "CREDIT_WEBHOOK_PROCESSING_FAILED",
+            error: error?.message || "Could not settle this credit purchase."
+          });
+        }
       }
       const orderResult = await pool.query("SELECT id, status, currency, total_minor, coupon_code, expires_at, subtotal_minor, discount_minor, platform_fee_bps FROM commerce_orders WHERE tx_ref=$1", [txRef]);
       const order = orderResult.rows[0];
