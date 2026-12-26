@@ -125,4 +125,64 @@ async function applyVerifiedCreditPayment(pool, verified) {
   }
 }
 
-module.exports = { SUPPORTED_CURRENCIES, CREDIT_SHARE_BPS, DEVELOPER_SHARE_BPS, allocatePaymentMinor, ensureCreditsSchema, applyVerifiedCreditPayment };
+
+/**
+ * Atomically debit credits for a billable service after its price has been
+ * calculated server-side. Never accept a client-supplied price as authority.
+ * The caller must pass a stable, unique service usage reference for retries.
+ */
+async function debitCredits(pool, input) {
+  if (!pool || typeof pool.connect !== "function") throw new TypeError("A transactional PostgreSQL pool is required.");
+  const userId = Number(input?.userId);
+  const currency = String(input?.currency || "").toUpperCase();
+  const amountMinor = Number(input?.amountMinor);
+  const referenceId = String(input?.referenceId || "").trim();
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !SUPPORTED_CURRENCIES.has(currency) ||
+      !Number.isSafeInteger(amountMinor) || amountMinor <= 0 || !referenceId || referenceId.length > 180) {
+    throw new TypeError("Credit debit identity, currency, amount or reference is invalid.");
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const prior = await client.query(
+      "SELECT user_id,currency,amount_minor,balance_after_minor FROM irhcf_credit_ledger WHERE reference_type='service_usage' AND reference_id=$1 AND entry_type='usage_debit' FOR UPDATE",
+      [referenceId]
+    );
+    if (prior.rows.length) {
+      const row = prior.rows[0];
+      if (Number(row.user_id) !== userId || row.currency !== currency || Math.abs(Number(row.amount_minor)) !== amountMinor) {
+        throw Object.assign(new Error("Credit debit reference conflicts with a previous usage."), { code: "CREDIT_DEBIT_CONFLICT" });
+      }
+      await client.query("COMMIT");
+      return { applied: false, duplicate: true, currency, amountMinor, balanceAfterMinor: Number(row.balance_after_minor) };
+    }
+    const updated = await client.query(
+      "UPDATE irhcf_credit_wallets SET balance_minor=balance_minor-$3,updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND currency=$2 AND balance_minor >= $3 RETURNING balance_minor",
+      [userId,currency,amountMinor]
+    );
+    if (!updated.rows.length) {
+      const available = await client.query("SELECT balance_minor FROM irhcf_credit_wallets WHERE user_id=$1 AND currency=$2", [userId,currency]);
+      throw Object.assign(new Error("Insufficient service credits."), {
+        code: "INSUFFICIENT_CREDITS",
+        availableMinor: Number(available.rows[0]?.balance_minor || 0),
+        requiredMinor: amountMinor,
+        currency
+      });
+    }
+    const balanceAfterMinor = Number(updated.rows[0].balance_minor);
+    if (!Number.isSafeInteger(balanceAfterMinor) || balanceAfterMinor < 0) throw new Error("Wallet balance returned an invalid value.");
+    await client.query(
+      "INSERT INTO irhcf_credit_ledger (user_id,currency,entry_type,amount_minor,balance_after_minor,reference_type,reference_id,metadata) VALUES ($1,$2,'usage_debit',$3,$4,'service_usage',$5,$6::jsonb)",
+      [userId,currency,-amountMinor,balanceAfterMinor,referenceId,JSON.stringify(input.metadata || {})]
+    );
+    await client.query("COMMIT");
+    return { applied: true, duplicate: false, currency, amountMinor, balanceAfterMinor };
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch {}
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = { SUPPORTED_CURRENCIES, CREDIT_SHARE_BPS, DEVELOPER_SHARE_BPS, allocatePaymentMinor, ensureCreditsSchema, applyVerifiedCreditPayment, debitCredits };
