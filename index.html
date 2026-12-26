@@ -20,7 +20,7 @@
 
   <link
     rel="stylesheet"
-    href="style.css?v=2.0.38"
+    href="style.css?v=2.0.39"
   >
 
 </head>
@@ -214,9 +214,45 @@
             <button class="dashboard-category-card" type="button" data-dashboard-category="research"><span class="dashboard-card-icon">🔎</span><strong>Research & Knowledge</strong><span>Research topics, search knowledge and verify sources.</span><span class="category-open">Open workspace →</span></button>
             <button class="dashboard-category-card" type="button" data-dashboard-category="agents"><span class="dashboard-card-icon">🤖</span><strong>Agents & Automation</strong><span>Long tasks, agent teams, capabilities and business research.</span><span class="category-open">Open workspace →</span></button>
             <button class="dashboard-category-card" type="button" data-dashboard-category="settings"><span class="dashboard-card-icon">⚙️</span><strong>Settings</strong><span>Language and interface preferences.</span><span class="category-open">Open settings →</span></button>
+            <button class="dashboard-category-card" type="button" id="creditsOpenButton"><span class="dashboard-card-icon">💳</span><strong>Credits & Plans</strong><span>Buy service credits, review your balance and payment history.</span><span class="category-open">Open wallet →</span></button>
             <a class="dashboard-category-card" href="friends.html" style="text-decoration:none;color:inherit"><span class="dashboard-card-icon">💬</span><strong>Chat with Friends</strong><span>Social feed, private chats, communities, creators and professional connections.</span><span class="category-open">Open social workspace →</span></a>
             <a class="dashboard-category-card" href="market.html" style="text-decoration:none;color:inherit"><span class="dashboard-card-icon">🛍️</span><strong>Nkwasibwe Market</strong><span>Manage products, keep a saved cart, and continue to hosted checkout.</span><span class="category-open">Open marketplace →</span></a>
           </div>
+          <section id="creditsPanel" class="credits-panel" hidden aria-labelledby="creditsTitle">
+            <header class="credits-panel-heading">
+              <div><p class="dashboard-eyebrow">NKWASIBWE IRHCF WALLET</p><h3 id="creditsTitle">Credits & Plans</h3><p>Choose a currency and amount. A verified payment allocates 20% to your service-credit wallet and 80% to developer revenue.</p></div>
+              <button class="task-secondary-button" id="creditsCloseButton" type="button">Close</button>
+            </header>
+            <div class="credits-panel-grid">
+              <section class="credits-card" aria-labelledby="creditsPurchaseTitle">
+                <h4 id="creditsPurchaseTitle">Buy service credits</h4>
+                <form id="creditsPurchaseForm">
+                  <label for="creditsCurrency">Currency</label>
+                  <select id="creditsCurrency" required>
+                    <option value="RWF">RWF – Rwanda Franc</option><option value="USD">USD – US Dollar</option><option value="EUR">EUR – Euro</option><option value="GBP">GBP – Pound Sterling</option><option value="UGX">UGX – Uganda Shilling</option><option value="KES">KES – Kenya Shilling</option><option value="TZS">TZS – Tanzania Shilling</option><option value="NGN">NGN – Nigeria Naira</option><option value="ZAR">ZAR – South African Rand</option>
+                  </select>
+                  <label for="creditsAmount">Amount to pay</label>
+                  <input id="creditsAmount" type="number" min="5" step="1" inputmode="decimal" value="10000" required>
+                  <div class="credits-allocation-preview" aria-live="polite">
+                    <div><span>You receive (20%)</span><strong id="creditsUserShare">2,000 RWF</strong></div>
+                    <div><span>Developer share (80%)</span><strong id="creditsDeveloperShare">8,000 RWF</strong></div>
+                  </div>
+                  <p id="creditsCheckoutNotice" class="credits-notice" role="status">Checking payment availability…</p>
+                  <button id="creditsBuyButton" class="task-primary-button" type="submit" disabled>Continue to sandbox checkout</button>
+                </form>
+                <p class="credits-small-print">The final allocation is calculated and verified on the server. Provider fees, taxes, refunds and disputes are handled separately. Do not pay if the checkout page does not show the correct amount and currency.</p>
+              </section>
+              <section class="credits-card" aria-labelledby="creditsBalanceTitle">
+                <div class="credits-section-heading"><h4 id="creditsBalanceTitle">Your wallet balances</h4><button id="creditsRefreshButton" class="task-secondary-button" type="button">Refresh</button></div>
+                <div id="creditsWalletBalances" class="credits-wallet-balances" aria-live="polite"><p>Sign in to load your wallet.</p></div>
+                <h4 class="credits-history-title">Recent credit activity</h4>
+                <div id="creditsLedgerEntries" class="credits-ledger-entries" aria-live="polite"><p>No activity loaded.</p></div>
+                <h4 class="credits-history-title">Payment receipts</h4>
+                <div id="creditsPaymentHistory" class="credits-ledger-entries" aria-live="polite"><p>No payments loaded.</p></div>
+              </section>
+            </div>
+            <section class="credits-plans-card"><div><h4>Upgrade Plan</h4><p>Subscription plans, duration, renewal consent and cancellation are not available yet. They will appear here only after the complete subscription lifecycle is implemented and tested.</p></div><span class="credits-coming-soon">Not available yet</span></section>
+          </section>
           <!-- Global activity lists live inside their owning workspace to keep the main dashboard focused. -->
           <div id="dashboardWorkspaceHeading" class="dashboard-workspace-heading" hidden>
             <h3 id="dashboardWorkspaceTitle">Workspace</h3>
@@ -921,7 +957,7 @@ STATUS BAR
     });
   </script>
   <script
-        src="app.js?v=2.0.63"
+        src="app.js?v=2.0.66"
   ></script>
   <script
     src="voice-client.js?v=2.0.29"
