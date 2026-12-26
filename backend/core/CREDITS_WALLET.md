@@ -1,29 +1,52 @@
-# IRHCF credits and payment foundation
+# IRHCF Credits wallet, plans and payment settlement
 
-This module provides the additive PostgreSQL foundation for the in-app **Buy Credits** wallet and the 20/80 payment allocation.
+## Payment allocation
 
-## Allocation contract
+For every server-verified successful purchase, the backend stores integer minor currency units and allocates:
+- 20% to the user's currency-specific service-credit wallet.
+- The exact remaining 80% to the developer revenue accrual ledger.
 
-For every server-verified successful payment, amounts are stored as integer minor currency units. 20% (2,000 basis points) is credited to the user's currency-specific service wallet; the remaining amount is accrued to the developer revenue ledger. Integer flooring is used for the credit share and the exact remainder goes to the developer, so the two entries always sum to the verified gross payment. For example, 10,000 RWF allocates 2,000 RWF of service value and 8,000 RWF developer revenue.
+The credit share is floored to an integer minor unit; the developer share receives the exact remainder. Example: 10,000 RWF -> 2,000 RWF in the user's wallet and 8,000 RWF accrued to developer revenue. Processor fees, taxes, refunds and disputes are separate and must be reconciled; they are not silently deducted from either share.
 
-Payment processor charges, taxes, refunds and disputes are NOT silently deducted or misrepresented as either share. The current ledger records gross allocation; net settlement must be reconciled separately before payouts or financial reporting.
+The same split applies to a plan purchase. A verified plan purchase also activates the time-limited subscription entitlement captured in the immutable checkout intent.
 
-## Safety boundary
+## Routes
 
-- `applyVerifiedCreditPayment` is a database settlement primitive, not a public endpoint.
-- It must only be called after the Flutterwave server-to-server verification flow validates provider status, transaction ID, transaction reference, exact amount, exact currency, and the pending order's user ownership.
-- Unique provider transaction ID, tx_ref, and ledger reference constraints make repeated webhook delivery idempotent. A conflicting replay fails closed.
-- Wallet update, payment record, user credit ledger entry, and developer revenue entry are one PostgreSQL transaction.
-- Never trust amount, currency, user ID, share percentages, or payment status supplied by the browser.
-- The current draft adds an authenticated wallet/ledger API, a dashboard Credits & Plans panel, Flutterwave hosted checkout and server-verified webhook settlement. Payment operations are disabled by default and require BOTH `IRHCF_CREDITS_CHECKOUT_ENABLED=true` and `IRHCF_CREDITS_CHECKOUT_MODE=sandbox`, plus a Flutterwave secret key beginning `FLWSECK_TEST-`, a webhook hash and an HTTPS redirect URL. The code rejects live-key checkout even if the flags are mistakenly enabled. Use only a dedicated sandbox database and Flutterwave test credentials. Never enable these sandbox flags in production.
-- The panel currently supports buying credits and viewing balances/history. Upgrade plans are explicitly unavailable; plan catalogue, admin plan management, subscription duration, explicit renewal consent, expiry, cancellation and entitlements are not implemented.
-- `debitCredits` is an atomic, idempotent wallet debit primitive for future server-priced service usage. It is not yet connected to AI/media/provider execution. Refund/dispute reversals, processor fee/tax reconciliation and developer payouts are not implemented. Real PostgreSQL and provider sandbox tests must pass before any live launch.
-- Do not enable paid AI provider calls from wallet balance alone. AI usage must separately reserve and settle verified provider costs through the AI usage ledger, with a hard spending cap.
+- `GET /api/credits/status`: readiness and safety state.
+- `GET /api/credits/wallet`: authenticated currency-specific balances.
+- `GET /api/credits/ledger`: authenticated credit activity history.
+- `GET /api/credits/plans`: active plan catalogue.
+- `POST /api/credits/plans`: create a plan; requires an authenticated user ID in `COMMERCE_ADMIN_USER_IDS`.
+- `PATCH /api/credits/plans/:planId`: activate/deactivate a plan; same admin requirement.
+- `POST /api/credits/checkout`: authenticated service-credit or plan checkout. Credit purchases supply amount/currency; plan purchases supply only plan ID, and the server obtains price/currency/duration from the plan catalogue.
+- `GET /api/credits/subscriptions`: authenticated subscription history and active entitlements.
+- `POST /api/credits/subscriptions/:subscriptionId/cancel`: cancel an active subscription.
+- Flutterwave webhook: use the existing shared `POST /api/commerce/webhook/flutterwave`. It validates the webhook hash, verifies the transaction server-to-server, then dispatches Market orders and credit/plan purchases by server-generated transaction reference. Do not replace the existing Market webhook URL with a second endpoint.
+
+## Safety requirements
+
+- Checkout is disabled by default. It requires BOTH `IRHCF_CREDITS_CHECKOUT_ENABLED=true` and `IRHCF_CREDITS_CHECKOUT_MODE=sandbox`, a Flutterwave test secret beginning `FLWSECK_TEST-`, `FLW_SECRET_HASH`, and an HTTPS `FLW_REDIRECT_URL`.
+- The code rejects live Flutterwave keys. Use only a dedicated sandbox database and test credentials. Do not enable sandbox flags in production and do not accept live payments from this draft.
+- Never trust browser-supplied payment amount, currency, user ID, share percentages, provider status, or plan price. The checkout intent is written server-side before redirect and the webhook verifies exact transaction ID, tx_ref, amount, currency and success state.
+- Repeated webhooks are idempotent. A conflicting transaction replay fails closed.
+- Wallet settlement records payment, wallet credit, user ledger and developer revenue in a PostgreSQL transaction. Plan entitlement activation is idempotent by payment ID and only follows verified settlement.
+- Plan renewals are manual. Automatic renewal is NOT available; no recurring charge is made. Do not imply otherwise until provider mandates/tokenization, explicit user consent, cancellation and retry handling are implemented and tested.
+- The 80% developer share is an accrual only. It is not a bank or Mobile Money payout. Provider fee/tax, refund/chargeback and payout reconciliation remain required before production.
+
+## Wallet spending and AI budget
+
+`debitCredits` is an atomic, idempotent debit primitive. It requires a stable service-usage reference and a server-calculated price; it must never accept a client-supplied price as authority. It is not yet wired to billable AI/media/provider execution, because service price schedules and usage metering must be completed first.
+
+The AI/API monthly budget remains 0 RWF. Wallet balance does not authorize paid OpenAI, Gemini, Groq or other provider calls and cannot bypass the separate AI provider spending guard and usage ledger.
 
 ## Currency
 
-The initial allowlist matches the existing commerce currencies: RWF, USD, EUR, GBP, UGX, KES, TZS, NGN and ZAR. Each wallet is denominated in exactly one currency. There is no implicit FX conversion. Checkout must charge and credit the same currency shown to the user.
+The allowlist is RWF, USD, EUR, GBP, UGX, KES, TZS, NGN and ZAR. Each wallet is denominated in exactly one currency. No implicit FX conversion is performed. RWF and UGX use zero decimal places in the checkout conversion; other supported currencies use two decimal places.
 
-## Schema
+## Database setup
 
-Call `ensureCreditsSchema(pool)` during database startup after the `users` table exists. It is additive and safe to run repeatedly.
+Run `ensureCreditsSchema(pool)` after the `users` table exists, then `ensureCreditsPurchaseSchema(pool)`. Both are additive and safe to run repeatedly. PostgreSQL integration tests cover the credit purchase, shared Flutterwave webhook, replay/mismatch handling, wallet debit concurrency, plan checkout and subscription activation.
+
+## Not production-ready yet
+
+Before production: complete a real Flutterwave sandbox round-trip and reconcile provider dashboard/webhook/database ledgers; implement refunds/chargebacks, processor fees/taxes and payout reconciliation; connect debits only to server-priced billable services; and complete Android/mobile browser payment-return tests. Keep the PR draft and do not merge or deploy until all evidence is complete.
