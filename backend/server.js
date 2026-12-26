@@ -576,6 +576,17 @@ function getConfiguredProviders() {
   );
 }
 
+function assertProviderUsageAllowed(providerName) {
+  const name = String(providerName || "").trim().toLowerCase();
+  const provider = providerState[name];
+  if (!provider || !isProviderAllowedByBudget(provider)) {
+    const error = new Error("Provider is not eligible under the current verified usage and budget policy.");
+    error.code = "AI_PROVIDER_BLOCKED_BY_BUDGET";
+    error.provider = name || null;
+    throw error;
+  }
+}
+
 function getAvailableProviders() {
   const now =
     Date.now();
@@ -12032,6 +12043,8 @@ async function callOpenAIWithTimeout(
   messages,
   options = {}
 ) {
+  assertProviderUsageAllowed("openai");
+
 
   if (
     typeof openai === "undefined" ||
@@ -12166,6 +12179,8 @@ async function callGeminiWithTimeout(
   messages,
   options = {}
 ) {
+  assertProviderUsageAllowed("gemini");
+
 
   if (!GEMINI_API_KEY) {
 
@@ -12743,6 +12758,8 @@ async function callGroqWithTimeout(
   messages,
   options = {}
 ) {
+  assertProviderUsageAllowed("groq");
+
   if (!GROQ_API_KEY) {
     const error =
       new Error(
