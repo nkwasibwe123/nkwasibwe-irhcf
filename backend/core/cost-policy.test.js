@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget } = require("./cost-policy");
+const { isZeroCostMode, isPrivateOrLoopbackHost, isProviderAllowedByBudget, isPaidUsageAuthorized } = require("./cost-policy");
 
 test("zero-cost mode is the safe default", () => {
   assert.equal(isZeroCostMode({}), true);
@@ -63,4 +63,16 @@ test("paid calls require explicit opt-in, positive RWF cap, and verified spend g
   assert.equal(isProviderAllowedByBudget({ name: "openai", costClass: "paid" }, { ...base, IRHCF_AI_MONTHLY_BUDGET_RWF: "0" }), false);
   assert.equal(isProviderAllowedByBudget({ name: "openai", costClass: "paid" }, { ...base, IRHCF_PAID_AI_ENABLED: "false" }), false);
   assert.equal(isProviderAllowedByBudget({ name: "openai", costClass: "paid" }, { ...base, IRHCF_ZERO_COST_MODE: "true" }), false);
+});
+
+test("shared paid usage authorization fails closed until spend guard is ready", () => {
+  assert.equal(isPaidUsageAuthorized({}), false);
+  const ready = {
+    IRHCF_ZERO_COST_MODE: "false",
+    IRHCF_PAID_AI_ENABLED: "true",
+    IRHCF_AI_MONTHLY_BUDGET_RWF: "1000",
+    IRHCF_AI_SPEND_GUARD_READY: "true"
+  };
+  assert.equal(isPaidUsageAuthorized(ready), true);
+  assert.equal(isPaidUsageAuthorized({ ...ready, IRHCF_AI_SPEND_GUARD_READY: "false" }), false);
 });
