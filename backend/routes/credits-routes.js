@@ -59,6 +59,18 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     }
   });
 
+  router.get("/ledger", authenticateToken, async (req, res) => {
+    try {
+      const result = await pool.query(
+        "SELECT id,currency,entry_type,amount_minor,balance_after_minor,reference_type,reference_id,metadata,created_at FROM irhcf_credit_ledger WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100",
+        [req.user.id]
+      );
+      return res.json({ success: true, entries: result.rows });
+    } catch {
+      return res.status(500).json({ success: false, code: "CREDIT_LEDGER_LOAD_FAILED", error: "Could not load credit history." });
+    }
+  });
+
   router.get("/plans", async (req, res) => {
     return res.json({ success: true, plans: [], subscriptionsEnabled: false, message: "Subscription plans are not yet configured. Credit purchases are separate from plan upgrades." });
   });
