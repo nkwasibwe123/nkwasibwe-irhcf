@@ -129,7 +129,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       mode: "sandbox-only",
       currencyOptions: Array.from(SUPPORTED_CURRENCIES),
       allocation: { userCreditsBps: 2000, developerRevenueBps: 8000 },
-      subscriptionsAvailable: false,
+      subscriptionsAvailable: true,
       creditCheckoutAvailable: isSandboxCheckoutEnabled(env),
       livePaymentsEnabled: false,
       missingConfiguration
