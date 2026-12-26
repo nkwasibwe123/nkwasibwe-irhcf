@@ -217,18 +217,19 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       return res.status(401).json({ success: false, code: "CREDIT_WEBHOOK_SIGNATURE_INVALID", error: "Invalid payment notification signature." });
     }
     const transactionId = req.body?.data?.id;
-    const txRef = String(req.body?.data?.tx_ref || "");
-    if (!transactionId || !txRef || !String(env.FLW_SECRET_KEY || "").trim() || typeof fetchImpl !== "function") {
+    const providerTransactionId = String(transactionId ?? "").trim();
+    const txRef = String(req.body?.data?.tx_ref || "").trim();
+    if (!/^\\d{1,32}$/.test(providerTransactionId) || !txRef || txRef.length > 180 || !String(env.FLW_SECRET_KEY || "").trim() || typeof fetchImpl !== "function") {
       return res.status(400).json({ success: false, code: "CREDIT_WEBHOOK_DATA_INVALID", error: "Payment notification is incomplete." });
     }
     try {
-      const response = await fetchImpl("https://api.flutterwave.com/v3/transactions/" + encodeURIComponent(String(transactionId)) + "/verify", {
+      const response = await fetchImpl("https://api.flutterwave.com/v3/transactions/" + encodeURIComponent(providerTransactionId) + "/verify", {
         headers: { Authorization: "Bearer " + env.FLW_SECRET_KEY },
         signal: providerTimeoutSignal(15000)
       });
       const payload = await response.json();
       const data = payload?.data;
-      if (!response.ok || payload?.status !== "success" || !data || String(data.id) !== String(transactionId) || String(data.tx_ref) !== txRef) {
+      if (!response.ok || payload?.status !== "success" || !data || String(data.id) !== providerTransactionId || String(data.tx_ref) !== txRef) {
         return res.status(400).json({ success: false, code: "CREDIT_PAYMENT_NOT_VERIFIED", error: "Flutterwave could not verify this payment." });
       }
       const client = await pool.connect();
@@ -238,7 +239,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
         const intent = intentResult.rows[0];
         if (!intent) { await client.query("ROLLBACK"); return res.status(404).json({ success: false, code: "CREDIT_INTENT_NOT_FOUND", error: "Credit purchase was not found." }); }
         if (intent.status === "paid") {
-          if (String(intent.provider_transaction_id) !== String(transactionId)) { await client.query("ROLLBACK"); return res.status(409).json({ success: false, code: "CREDIT_PAYMENT_REFERENCE_CONFLICT", error: "This purchase reference was already settled by a different provider transaction." }); }
+          if (String(intent.provider_transaction_id) !== providerTransactionId) { await client.query("ROLLBACK"); return res.status(409).json({ success: false, code: "CREDIT_PAYMENT_REFERENCE_CONFLICT", error: "This purchase reference was already settled by a different provider transaction." }); }
           await client.query("COMMIT");
           return res.json({ success: true, duplicate: true, paymentStatus: "paid" });
         }
@@ -251,11 +252,11 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
         await client.query("COMMIT");
         const settled = await applyVerifiedCreditPayment(pool, {
           userId: Number(intent.user_id), txRef, provider: "flutterwave",
-          providerTransactionId: String(transactionId), currency: intent.currency,
+          providerTransactionId, currency: intent.currency,
           amountMinor: Number(intent.amount_minor),
           audit: { providerStatus: data.status, verifiedTransactionId: String(transactionId) }
         });
-        await pool.query("UPDATE irhcf_credit_checkout_intents SET status='paid',provider_transaction_id=$2,paid_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE tx_ref=$1 AND status='pending'", [txRef,String(transactionId)]);
+        await pool.query("UPDATE irhcf_credit_checkout_intents SET status='paid',provider_transaction_id=$2,paid_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE tx_ref=$1 AND status='pending'", [txRef,providerTransactionId]);
         return res.json({ success: true, duplicate: !settled.applied, paymentStatus: "paid", creditsAddedMinor: settled.creditMinor, developerRevenueMinor: settled.developerMinor, currency: settled.currency });
       } catch (error) {
         try { await client.query("ROLLBACK"); } catch {}
