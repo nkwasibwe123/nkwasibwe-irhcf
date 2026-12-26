@@ -248,4 +248,4 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
   return router;
 }
 
-module.exports = { ensureCreditsPurchaseSchema, createCreditsRouter, toProviderAmount, fromProviderAmount, isSandboxCheckoutEnabled };
+module.exports = { ensureCreditsPurchaseSchema, createCreditsRouter, settleVerifiedCreditTransaction, toProviderAmount, fromProviderAmount, isSandboxCheckoutEnabled };
