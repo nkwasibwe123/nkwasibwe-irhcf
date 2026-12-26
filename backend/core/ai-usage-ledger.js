@@ -129,7 +129,7 @@ async function settleAiUsage(pool, {
       await client.query("ROLLBACK");
       return { settled: false, reason: "reservation_not_found_or_already_final" };
     }
-    if (!usageKnown || !Number.isFinite(Number(actualRwf)) || Number(actualRwf) < 0) {
+    if (!usageKnown || actualRwf == null || !Number.isFinite(Number(actualRwf)) || Number(actualRwf) < 0 || !Number.isSafeInteger(promptTokens) || promptTokens < 0 || !Number.isSafeInteger(completionTokens) || completionTokens < 0) {
       await client.query(
         "UPDATE ai_usage_ledger SET status='usage_unknown' WHERE request_id=$1",
         [String(requestId)]
