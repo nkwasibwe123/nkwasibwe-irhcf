@@ -6,6 +6,7 @@ const express = require("express");
 const { Pool } = require("pg");
 const { ensureCreditsSchema, debitCredits } = require("../core/credits-wallet");
 const { ensureCreditsPurchaseSchema, createCreditsRouter } = require("./credits-routes");
+const { ensureCommerceSchema, createCommerceRouter } = require("./commerce-routes");
 
 const databaseUrl = process.env.DATABASE_URL || process.env.TEST_DATABASE_URL;
 describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip: !databaseUrl }, () => {
@@ -51,10 +52,12 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
     userId = Number((await pool.query("INSERT INTO users(email) VALUES($1) RETURNING id", ["credits-integration@example.test"])).rows[0].id);
     await ensureCreditsSchema(pool);
     await ensureCreditsPurchaseSchema(pool);
+    await ensureCommerceSchema(pool);
 
     const app = express();
     app.use(express.json());
     app.use("/api/credits", createCreditsRouter({ pool, authenticateToken, fetchImpl, env }));
+    app.use("/api/commerce", createCommerceRouter({ pool, authenticateToken, fetchImpl, env }));
     server = app.listen(0, "127.0.0.1");
     await new Promise((resolve, reject) => {
       server.once("listening", resolve);
