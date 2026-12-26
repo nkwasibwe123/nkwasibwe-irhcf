@@ -231,11 +231,33 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
         !/^https:\/\//i.test(String(env.FLW_REDIRECT_URL || "")) || typeof fetchImpl !== "function") {
       return res.status(503).json({ success: false, code: "CREDIT_CHECKOUT_NOT_CONFIGURED", error: "Credit checkout is disabled until Flutterwave sandbox settings are configured." });
     }
-    const amountMinor = safeMinor(req.body?.amountMinor);
-    const currency = String(req.body?.currency || "").toUpperCase();
+    const purchaseType = String(req.body?.purchaseType || "credits").toLowerCase();
     const key = String(req.get("Idempotency-Key") || "").trim();
+    let amountMinor = null;
+    let currency = "";
+    let planId = null;
+    let durationDays = null;
+    if (purchaseType === "credits") {
+      amountMinor = safeMinor(req.body?.amountMinor);
+      currency = String(req.body?.currency || "").toUpperCase();
+    } else if (purchaseType === "plan") {
+      planId = safeMinor(req.body?.planId);
+      if (!planId) return res.status(400).json({ success: false, code: "CREDIT_PLAN_REQUIRED", error: "Choose an available upgrade plan." });
+      try {
+        const planResult = await pool.query("SELECT id,currency,price_minor,duration_days FROM irhcf_credit_plans WHERE id=$1 AND active=TRUE", [planId]);
+        const plan = planResult.rows[0];
+        if (!plan) return res.status(404).json({ success: false, code: "CREDIT_PLAN_NOT_FOUND", error: "That plan is not currently available." });
+        amountMinor = safeMinor(plan.price_minor);
+        currency = String(plan.currency || "").toUpperCase();
+        durationDays = Number(plan.duration_days);
+      } catch {
+        return res.status(500).json({ success: false, code: "CREDIT_PLAN_LOOKUP_FAILED", error: "Could not verify the selected plan price." });
+      }
+    } else {
+      return res.status(400).json({ success: false, code: "CREDIT_PURCHASE_TYPE_INVALID", error: "Choose credits or a plan purchase." });
+    }
     if (!amountMinor || !SUPPORTED_CURRENCIES.has(currency) || !/^[A-Za-z0-9._:-]{16,128}$/.test(key)) {
-      return res.status(400).json({ success: false, code: "CREDIT_CHECKOUT_INPUT_INVALID", error: "Provide a positive amountMinor, supported currency and a unique Idempotency-Key." });
+      return res.status(400).json({ success: false, code: "CREDIT_CHECKOUT_INPUT_INVALID", error: "Provide a valid purchase, supported currency and unique Idempotency-Key." });
     }
     try { allocatePaymentMinor(amountMinor, currency); }
     catch { return res.status(400).json({ success: false, code: "CREDIT_AMOUNT_TOO_SMALL", error: "The amount is too small to allocate a positive 20% credit share." }); }
@@ -246,12 +268,12 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     try {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["credit:" + req.user.id + ":" + key]);
-      const existing = await client.query("SELECT id,tx_ref,currency,amount_minor,status,checkout_url FROM irhcf_credit_checkout_intents WHERE user_id=$1 AND idempotency_key=$2 FOR UPDATE", [req.user.id,key]);
+      const existing = await client.query("SELECT id,tx_ref,currency,amount_minor,status,checkout_url,purchase_type,plan_id,duration_days FROM irhcf_credit_checkout_intents WHERE user_id=$1 AND idempotency_key=$2 FOR UPDATE", [req.user.id,key]);
       const email = String(req.user.email || "").trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { await client.query("ROLLBACK"); return res.status(400).json({ success: false, code: "VERIFIED_EMAIL_REQUIRED", error: "Add a valid email address before purchasing credits." }); }
       if (existing.rows.length) {
         const row = existing.rows[0];
-        if (row.currency !== currency || Number(row.amount_minor) !== amountMinor) {
+        if (row.currency !== currency || Number(row.amount_minor) !== amountMinor || row.purchase_type !== purchaseType || Number(row.plan_id || 0) !== Number(planId || 0) || Number(row.duration_days || 0) !== Number(durationDays || 0)) {
           await client.query("ROLLBACK");
           return res.status(409).json({ success: false, code: "CREDIT_IDEMPOTENCY_CONFLICT", error: "This idempotency key was already used for a different amount or currency." });
         }
@@ -267,7 +289,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
         txRef = row.tx_ref;
       } else {
         txRef = "IRHCF-CREDIT-" + crypto.randomUUID();
-        await client.query("INSERT INTO irhcf_credit_checkout_intents (user_id,tx_ref,idempotency_key,currency,amount_minor) VALUES ($1,$2,$3,$4,$5)", [req.user.id,txRef,key,currency,amountMinor]);
+        await client.query("INSERT INTO irhcf_credit_checkout_intents (user_id,tx_ref,idempotency_key,currency,amount_minor,purchase_type,plan_id,duration_days) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [req.user.id,txRef,key,currency,amountMinor,purchaseType,planId,durationDays]);
       }
       await client.query("COMMIT");
       const response = await fetchImpl("https://api.flutterwave.com/v3/payments", {
@@ -279,8 +301,8 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
           currency,
           redirect_url: env.FLW_REDIRECT_URL,
           customer: { email },
-          customizations: { title: "Nkwasibwe IRHCF Credits", description: "Purchase service credits" },
-          meta: { user_id: String(req.user.id), purchase_type: "service_credits" }
+          customizations: { title: purchaseType === "plan" ? "Nkwasibwe IRHCF Plan" : "Nkwasibwe IRHCF Credits", description: purchaseType === "plan" ? "Upgrade plan for " + durationDays + " days" : "Purchase service credits" },
+          meta: { user_id: String(req.user.id), purchase_type: purchaseType === "plan" ? "plan_upgrade" : "service_credits", plan_id: planId ? String(planId) : null }
         }),
         signal: providerTimeoutSignal(15000)
       });
