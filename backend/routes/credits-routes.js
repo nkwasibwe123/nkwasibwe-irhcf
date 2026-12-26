@@ -120,6 +120,8 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["credit:" + req.user.id + ":" + key]);
       const existing = await client.query("SELECT id,tx_ref,currency,amount_minor,status,checkout_url FROM irhcf_credit_checkout_intents WHERE user_id=$1 AND idempotency_key=$2 FOR UPDATE", [req.user.id,key]);
+      const email = String(req.user.email || "").trim();
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) { await client.query("ROLLBACK"); return res.status(400).json({ success: false, code: "VERIFIED_EMAIL_REQUIRED", error: "Add a valid email address before purchasing credits." }); }
       if (existing.rows.length) {
         const row = existing.rows[0];
         if (row.currency !== currency || Number(row.amount_minor) !== amountMinor) {
@@ -137,9 +139,6 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
         // Reuse the same reference when a prior provider call timed out.
         txRef = row.tx_ref;
       } else {
-        const user = await client.query("SELECT email FROM users WHERE id=$1 LIMIT 1", [req.user.id]);
-        const email = String(user.rows[0]?.email || "").trim();
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) { await client.query("ROLLBACK"); return res.status(400).json({ success: false, code: "VERIFIED_EMAIL_REQUIRED", error: "Add a valid email address before purchasing credits." }); }
         txRef = "IRHCF-CREDIT-" + crypto.randomUUID();
         await client.query("INSERT INTO irhcf_credit_checkout_intents (user_id,tx_ref,idempotency_key,currency,amount_minor) VALUES ($1,$2,$3,$4,$5)", [req.user.id,txRef,key,currency,amountMinor]);
       }
