@@ -133,6 +133,15 @@ describe("Credits checkout and settlement PostgreSQL integration", { skip: !data
     assert.equal(Number(revenue.rows[0].gross_minor), 10000);
     assert.equal(Number(revenue.rows[0].credit_minor), 2000);
     assert.equal(Number(revenue.rows[0].developer_minor), 8000);
+    const deniedRevenue = await call("/api/credits/developer-revenue", authed());
+    assert.equal(deniedRevenue.status, 403);
+    env.COMMERCE_ADMIN_USER_IDS = String(userId);
+    const developerRevenue = await call("/api/credits/developer-revenue", authed());
+    assert.equal(developerRevenue.status, 200);
+    const revenueBody = await developerRevenue.json();
+    assert.equal(revenueBody.payoutAutomationEnabled, false);
+    assert.equal(Number(revenueBody.summary[0].developer_minor), 8000);
+    delete env.COMMERCE_ADMIN_USER_IDS;
 
     const debit = await debitCredits(pool, { userId, currency: "RWF", amountMinor: 500, referenceId: "integration-media-job-1" });
     assert.equal(debit.applied, true);
