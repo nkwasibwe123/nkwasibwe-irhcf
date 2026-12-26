@@ -12863,7 +12863,7 @@ window.NkwasibweIRHCF = {
     try {
       const status = await apiRequest("/api/credits/status");
       if (buy) buy.dataset.available = status.creditCheckoutAvailable ? "true" : "false";
-      if (status.creditCheckoutAvailable) setNotice("Secure Flutterwave checkout is available. Verify amount and currency before confirming payment.", "success");
+      if (status.creditCheckoutAvailable) setNotice("Flutterwave sandbox checkout is ready for testing. No live payment can be processed.", "success");
       else setNotice("Checkout iracyafunze. Admin agomba kubanza gushyiraho Flutterwave settings: " + (status.missingConfiguration || []).join(", "), "warning");
     } catch {
       if (buy) buy.dataset.available = "false";
@@ -12920,13 +12920,13 @@ window.NkwasibweIRHCF = {
         body: JSON.stringify({ amountMinor, currency: code }), timeoutMs: 30000
       });
       if (!result.checkoutUrl || !/^https:\/\//i.test(result.checkoutUrl)) throw new Error("Provider ntiyatanze checkout link yizewe.");
-      setNotice("Redirecting to Flutterwave secure checkout…", "success");
+      setNotice("Redirecting to Flutterwave sandbox checkout (test only)…", "success");
       window.location.assign(result.checkoutUrl);
     } catch (error) {
       setNotice(error.message || "Checkout ntiyashoboye gutangira.", "error");
       button.disabled = false;
     } finally {
-      button.textContent = "Continue to secure payment";
+      button.textContent = "Continue to sandbox checkout";
       updatePreview();
     }
   });
