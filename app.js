@@ -12776,3 +12776,144 @@ window.NkwasibweIRHCF = {
   }
 
 };
+
+
+/* Account-scoped service credits wallet and hosted checkout. */
+(function initCreditsWalletUI() {
+  const byId = id => document.getElementById(id);
+  const zeroDecimal = new Set(["RWF", "UGX"]);
+  const currency = () => byId("creditsCurrency")?.value || "RWF";
+  const decimals = code => zeroDecimal.has(code) ? 0 : 2;
+  const minorFromInput = (raw, code) => {
+    const value = String(raw || "").trim();
+    if (!/^\\d+(?:\\.\\d{1,2})?$/.test(value)) return null;
+    const parts = value.split(".");
+    const places = decimals(code);
+    if (places === 0 && parts[1]) return null;
+    if (places === 2 && (parts[1] || "").length > 2) return null;
+    const whole = Number(parts[0]);
+    const fraction = places === 0 ? 0 : Number(((parts[1] || "") + "00").slice(0,2));
+    const amount = whole * (places === 0 ? 1 : 100) + fraction;
+    return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+  };
+  const fmt = (minor, code) => new Intl.NumberFormat(undefined, {
+    style: "currency", currency: code, minimumFractionDigits: decimals(code), maximumFractionDigits: decimals(code)
+  }).format(Number(minor) / (decimals(code) === 0 ? 1 : 100));
+  const setNotice = (message, kind = "info") => {
+    const node = byId("creditsCheckoutNotice");
+    if (node) { node.textContent = message; node.dataset.state = kind; }
+  };
+  const updatePreview = () => {
+    const code = currency();
+    const amount = minorFromInput(byId("creditsAmount")?.value, code);
+    const buy = byId("creditsBuyButton");
+    if (buy) buy.disabled = !amount || buy.dataset.available !== "true";
+    if (!amount) {
+      if (byId("creditsUserShare")) byId("creditsUserShare").textContent = "—";
+      if (byId("creditsDeveloperShare")) byId("creditsDeveloperShare").textContent = "—";
+      return;
+    }
+    const user = Math.floor(amount * 2000 / 10000);
+    if (byId("creditsUserShare")) byId("creditsUserShare").textContent = fmt(user, code);
+    if (byId("creditsDeveloperShare")) byId("creditsDeveloperShare").textContent = fmt(amount - user, code);
+  };
+  const renderRows = (target, rows, render, empty) => {
+    if (!target) return;
+    target.replaceChildren();
+    if (!rows?.length) {
+      const p = document.createElement("p"); p.textContent = empty; target.appendChild(p); return;
+    }
+    for (const row of rows) {
+      const item = document.createElement("div"); item.className = "credits-ledger-row";
+      item.textContent = render(row); target.appendChild(item);
+    }
+  };
+  const refreshWallet = async () => {
+    if (!authToken) {
+      renderRows(byId("creditsWalletBalances"), [], () => "", "Injira muri konti yawe kugira ngo urebe wallet.");
+      renderRows(byId("creditsLedgerEntries"), [], () => "", "Injira muri konti yawe kugira ngo urebe amateka.");
+      return;
+    }
+    try {
+      const [wallet, ledger] = await Promise.all([
+        apiRequest("/api/credits/wallet"),
+        apiRequest("/api/credits/ledger")
+      ]);
+      renderRows(byId("creditsWalletBalances"), wallet.wallets || [], row =>
+        fmt(Number(row.balance_minor), row.currency) + "  •  " + row.currency,
+        "Nta credits uragira. Iyo wishyuye, balance yawe izagaragara hano.");
+      renderRows(byId("creditsLedgerEntries"), ledger.entries || [], row => {
+        const label = row.entry_type === "purchase_credit" ? "Credits wongeyeho" : row.entry_type === "usage_debit" ? "Credits wakoresheje" : row.entry_type;
+        return label + " · " + fmt(Math.abs(Number(row.amount_minor)), row.currency) + " · " + new Date(row.created_at).toLocaleString();
+      }, "Nta bikorwa bya credits biraboneka.");
+    } catch (error) {
+      setNotice(error.message || "Ntibyashobotse gufungura wallet.", "error");
+    }
+  };
+  const refreshStatus = async () => {
+    const buy = byId("creditsBuyButton");
+    try {
+      const status = await apiRequest("/api/credits/status");
+      if (buy) buy.dataset.available = status.creditCheckoutAvailable ? "true" : "false";
+      if (status.creditCheckoutAvailable) setNotice("Secure Flutterwave checkout is available. Verify amount and currency before confirming payment.", "success");
+      else setNotice("Checkout iracyafunze. Admin agomba kubanza gushyiraho Flutterwave settings: " + (status.missingConfiguration || []).join(", "), "warning");
+    } catch {
+      if (buy) buy.dataset.available = "false";
+      setNotice("Ntibyashobotse kugenzura niba checkout iboneka. Nta bwishyu butangiye.", "error");
+    }
+    updatePreview();
+  };
+  const open = () => {
+    const panel = byId("creditsPanel");
+    if (!panel) return;
+    panel.hidden = false;
+    byId("dashboardCategories")?.setAttribute("hidden", "");
+    byId("dashboardWorkspaceHeading")?.setAttribute("hidden", "");
+    refreshStatus();
+    refreshWallet();
+  };
+  const close = () => {
+    const panel = byId("creditsPanel");
+    if (panel) panel.hidden = true;
+    byId("dashboardCategories")?.removeAttribute("hidden");
+  };
+  document.addEventListener("click", event => {
+    if (event.target.closest("#creditsOpenButton")) open();
+    if (event.target.closest("#creditsCloseButton")) close();
+    if (event.target.closest("#creditsRefreshButton")) refreshWallet();
+  });
+  byId("creditsCurrency")?.addEventListener("change", () => {
+    const input = byId("creditsAmount");
+    input.step = decimals(currency()) === 0 ? "1" : "0.01";
+    input.min = decimals(currency()) === 0 ? "5" : "0.05";
+    updatePreview();
+  });
+  byId("creditsAmount")?.addEventListener("input", updatePreview);
+  byId("creditsPurchaseForm")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const code = currency();
+    const amountMinor = minorFromInput(byId("creditsAmount")?.value, code);
+    if (!authToken) { showAuthenticationDialog(); return; }
+    if (!amountMinor) { setNotice("Andika amafaranga yemewe; ukoreshe decimals ebyiri gusa ku mafaranga azikoresha.", "warning"); return; }
+    const button = byId("creditsBuyButton");
+    if (!button || button.dataset.available !== "true") { setNotice("Secure checkout ntiraboneka. Nta mafaranga yakuwe kuri konti yawe.", "warning"); return; }
+    button.disabled = true; button.textContent = "Tegereza…";
+    try {
+      const idempotencyKey = (crypto.randomUUID ? crypto.randomUUID() : "irhcf-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+      const result = await apiRequest("/api/credits/checkout", {
+        method: "POST", headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({ amountMinor, currency: code }), timeoutMs: 30000
+      });
+      if (!result.checkoutUrl || !/^https:\\/\\//i.test(result.checkoutUrl)) throw new Error("Provider ntiyatanze checkout link yizewe.");
+      setNotice("Redirecting to Flutterwave secure checkout…", "success");
+      window.location.assign(result.checkoutUrl);
+    } catch (error) {
+      setNotice(error.message || "Checkout ntiyashoboye gutangira.", "error");
+      button.disabled = false;
+    } finally {
+      button.textContent = "Continue to secure payment";
+      updatePreview();
+    }
+  });
+  updatePreview();
+})();
