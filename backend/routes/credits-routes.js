@@ -536,6 +536,7 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
   });
 
   router.post("/refunds/webhook/flutterwave", async (req, res) => {
+    if (!isSandboxCheckoutEnabled(env)) return res.status(503).json({ success: false, code: "CREDIT_REFUND_WEBHOOK_DISABLED" });
     const received = Buffer.from(String(req.get("verif-hash") || ""), "utf8");
     const expected = Buffer.from(String(env.FLW_SECRET_HASH || ""), "utf8");
     if (!expected.length || received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) {
