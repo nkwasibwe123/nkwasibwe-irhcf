@@ -29,6 +29,7 @@ function fakeWalletPool(initialBalance) {
   const client = {
     async query(sql, params = []) {
       if (sql === "BEGIN") return { rows: [] };
+      if (sql.includes("pg_advisory_xact_lock")) return { rows: [] };
       if (sql === "COMMIT") { state.committed = true; return { rows: [] }; }
       if (sql === "ROLLBACK") { state.rolledBack = true; return { rows: [] }; }
       if (sql.includes("SELECT user_id,currency,amount_minor,balance_after_minor FROM irhcf_credit_ledger")) {
