@@ -44,6 +44,7 @@ test("plan catalogue does not advertise unconfigured subscriptions", async () =>
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.deepEqual(body.plans, []);
-    assert.equal(body.subscriptionsEnabled, false);
+    assert.equal(body.subscriptionsEnabled, true);
+    assert.equal(body.automaticRenewalAvailable, false);
   });
 });
