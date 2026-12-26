@@ -88,6 +88,25 @@ async function ensureCreditsPurchaseSchema(pool) {
       ADD COLUMN IF NOT EXISTS renewal_opt_in BOOLEAN NOT NULL DEFAULT FALSE;
     CREATE INDEX IF NOT EXISTS idx_irhcf_credit_plans_active ON irhcf_credit_plans(active,currency,price_minor);
     CREATE INDEX IF NOT EXISTS idx_irhcf_credit_subscriptions_user ON irhcf_credit_subscriptions(user_id,status,expires_at DESC);
+    CREATE TABLE IF NOT EXISTS irhcf_credit_refunds (
+      id BIGSERIAL PRIMARY KEY,
+      payment_id BIGINT NOT NULL UNIQUE REFERENCES irhcf_credit_payments(id) ON DELETE RESTRICT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      currency TEXT NOT NULL,
+      gross_minor BIGINT NOT NULL CHECK (gross_minor > 0),
+      credit_minor BIGINT NOT NULL CHECK (credit_minor > 0),
+      provider_transaction_id TEXT NOT NULL,
+      provider_refund_id TEXT UNIQUE,
+      provider_flw_ref TEXT,
+      provider_status TEXT NOT NULL DEFAULT 'not_requested',
+      status TEXT NOT NULL DEFAULT 'initiating' CHECK (status IN ('initiating','pending','processing','paid','failed','manual_review')),
+      reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 5 AND 1000),
+      provider_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      completed_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_irhcf_credit_refunds_user ON irhcf_credit_refunds(user_id,created_at DESC);
   `);
 }
 
@@ -136,6 +155,56 @@ async function settleVerifiedCreditTransaction(pool, input = {}) {
     }
     await pool.query("UPDATE irhcf_credit_checkout_intents SET status='paid',provider_transaction_id=$2,paid_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE tx_ref=$1 AND status='pending'", [txRef, String(providerTransactionId)]);
     return { duplicate: !settled.applied, paymentStatus: "paid", creditsAddedMinor: settled.applied ? settled.creditMinor : 0, developerRevenueMinor: settled.applied ? settled.developerMinor : 0, currency: settled.currency, subscription };
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch {}
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function finalizeVerifiedCreditRefund(pool, input = {}) {
+  const refundId = safeMinor(input.refundId);
+  if (!refundId) throw new TypeError("Refund identity is invalid.");
+  const providerStatus = String(input.providerData?.status || "").toLowerCase();
+  if (!["completed-bank-transfer","completed-momo","completed-mpgs","completed-offline","completed-preauth"].includes(providerStatus)) {
+    throw Object.assign(new Error("Provider has not confirmed final refund disbursement."), { code: "CREDIT_REFUND_NOT_FINAL", status: 409 });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      "SELECT r.*,p.status AS payment_status FROM irhcf_credit_refunds r JOIN irhcf_credit_payments p ON p.id=r.payment_id WHERE r.id=$1 FOR UPDATE OF r,p",
+      [refundId]
+    );
+    const refund = result.rows[0];
+    if (!refund) throw Object.assign(new Error("Refund record not found."), { code: "CREDIT_REFUND_NOT_FOUND", status: 404 });
+    if (refund.status === "paid") {
+      await client.query("COMMIT");
+      return { duplicate: true, refundId, status: "paid" };
+    }
+    if (refund.status === "failed") throw Object.assign(new Error("A failed refund cannot be finalized."), { code: "CREDIT_REFUND_FAILED", status: 409 });
+    const wallet = await client.query("SELECT balance_minor FROM irhcf_credit_wallets WHERE user_id=$1 AND currency=$2 FOR UPDATE", [refund.user_id,refund.currency]);
+    const balance = Number(wallet.rows[0]?.balance_minor ?? 0);
+    const creditMinor = Number(refund.credit_minor);
+    if (!Number.isSafeInteger(balance) || !Number.isSafeInteger(creditMinor) || balance < creditMinor) {
+      await client.query("UPDATE irhcf_credit_refunds SET status='manual_review',provider_status=$2,updated_at=CURRENT_TIMESTAMP WHERE id=$1", [refundId,providerStatus]);
+      await client.query("COMMIT");
+      return { refundId, status: "manual_review", reason: "Credit balance is insufficient to reverse the original allocation." };
+    }
+    const updated = await client.query("UPDATE irhcf_credit_wallets SET balance_minor=balance_minor-$3,updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND currency=$2 AND balance_minor >= $3 RETURNING balance_minor", [refund.user_id,refund.currency,creditMinor]);
+    if (!updated.rows.length) throw new Error("Wallet changed while refund was being finalized.");
+    await client.query(
+      "INSERT INTO irhcf_credit_ledger (user_id,currency,entry_type,amount_minor,balance_after_minor,reference_type,reference_id,metadata) VALUES ($1,$2,'refund_debit',$3,$4,'credit_refund',$5,$6::jsonb) ON CONFLICT (reference_type,reference_id,entry_type) DO NOTHING",
+      [refund.user_id,refund.currency,-creditMinor,Number(updated.rows[0].balance_minor),String(refundId),JSON.stringify({ paymentId:Number(refund.payment_id),providerRefundId:refund.provider_refund_id,providerStatus })]
+    );
+    await client.query("UPDATE irhcf_credit_payments SET status='refunded' WHERE id=$1 AND status IN ('verified','disputed')", [refund.payment_id]);
+    await client.query("UPDATE irhcf_developer_revenue_ledger SET status='reversed' WHERE payment_id=$1 AND status IN ('accrued','disputed')", [refund.payment_id]);
+    await client.query("UPDATE irhcf_credit_checkout_intents SET status='refunded',updated_at=CURRENT_TIMESTAMP WHERE provider_transaction_id=$1", [refund.provider_transaction_id]);
+    await client.query("UPDATE irhcf_credit_subscriptions SET status='cancelled',cancelled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE payment_id=$1 AND status='active'", [refund.payment_id]);
+    await client.query("UPDATE irhcf_credit_refunds SET status='paid',provider_status=$2,completed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=$1", [refundId,providerStatus]);
+    await client.query("COMMIT");
+    return { refundId, status: "paid", creditsReversedMinor: creditMinor, walletBalanceMinor: Number(updated.rows[0].balance_minor), developerRevenueReversed: true };
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch {}
     throw error;
@@ -378,6 +447,135 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
     }
   });
 
+  router.get("/refunds", authenticateToken, async (req, res) => {
+    try {
+      const result = await pool.query(
+        "SELECT id,payment_id,currency,gross_minor,credit_minor,provider_refund_id,provider_status,status,reason,created_at,updated_at,completed_at FROM irhcf_credit_refunds WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100",
+        [req.user.id]
+      );
+      return res.json({ success: true, refunds: result.rows });
+    } catch {
+      return res.status(500).json({ success: false, code: "CREDIT_REFUNDS_LOAD_FAILED", error: "Could not load refund history." });
+    }
+  });
+
+  router.post("/refunds", authenticateToken, async (req, res) => {
+    if (!isCreditsAdmin(req)) return res.status(403).json({ success: false, code: "CREDIT_ADMIN_REQUIRED", error: "Only configured commerce administrators can initiate refunds." });
+    if (!isSandboxCheckoutEnabled(env)) return res.status(503).json({ success: false, code: "CREDIT_REFUNDS_DISABLED", error: "Credit refunds are restricted to the explicitly enabled Flutterwave sandbox." });
+    const paymentId = safeMinor(req.body?.paymentId);
+    const reason = String(req.body?.reason || "").trim();
+    if (!paymentId || reason.length < 5 || reason.length > 1000) return res.status(400).json({ success: false, code: "CREDIT_REFUND_INPUT_INVALID", error: "A valid payment ID and refund reason are required." });
+
+    const client = await pool.connect();
+    let refund;
+    try {
+      await client.query("BEGIN");
+      const paymentResult = await client.query(
+        "SELECT p.id,p.user_id,p.provider_transaction_id,p.currency,p.gross_minor,p.credit_minor,p.status,w.balance_minor FROM irhcf_credit_payments p JOIN irhcf_credit_wallets w ON w.user_id=p.user_id AND w.currency=p.currency WHERE p.id=$1 FOR UPDATE OF p,w",
+        [paymentId]
+      );
+      const payment = paymentResult.rows[0];
+      if (!payment || payment.status !== "verified") {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ success: false, code: "CREDIT_REFUND_PAYMENT_UNAVAILABLE", error: "A verified, not-yet-refunded payment with a wallet balance is required." });
+      }
+      const existing = await client.query("SELECT id,status,provider_refund_id,provider_status FROM irhcf_credit_refunds WHERE payment_id=$1 FOR UPDATE", [paymentId]);
+      if (existing.rows.length) {
+        await client.query("COMMIT");
+        return res.status(409).json({ success: false, code: "CREDIT_REFUND_ALREADY_EXISTS", refund: existing.rows[0], error: "A refund attempt already exists. Reconcile its provider status; do not submit another refund." });
+      }
+      const creditMinor = Number(payment.credit_minor);
+      const balanceMinor = Number(payment.balance_minor);
+      if (!Number.isSafeInteger(creditMinor) || !Number.isSafeInteger(balanceMinor) || balanceMinor < creditMinor) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ success: false, code: "CREDIT_REFUND_CREDITS_ALREADY_USED", error: "The user's available credit balance is below the original credit allocation. Manual recovery is required before refunding." });
+      }
+      const inserted = await client.query(
+        "INSERT INTO irhcf_credit_refunds (payment_id,user_id,currency,gross_minor,credit_minor,provider_transaction_id,reason,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'initiating') RETURNING id,payment_id,status",
+        [paymentId,Number(payment.user_id),payment.currency,Number(payment.gross_minor),creditMinor,String(payment.provider_transaction_id),reason]
+      );
+      refund = inserted.rows[0];
+      await client.query("COMMIT");
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch {}
+      return res.status(500).json({ success: false, code: "CREDIT_REFUND_RESERVATION_FAILED", error: "Could not reserve the refund safely." });
+    } finally {
+      client.release();
+    }
+
+    try {
+      const payment = await pool.query("SELECT provider_transaction_id,gross_minor,currency FROM irhcf_credit_payments WHERE id=$1", [paymentId]);
+      const row = payment.rows[0];
+      const providerResponse = await fetchImpl("https://api.flutterwave.com/v3/transactions/" + encodeURIComponent(String(row.provider_transaction_id)) + "/refund", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + env.FLW_SECRET_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: toProviderAmount(Number(row.gross_minor), row.currency), comments: "IRHCF full credit refund #" + refund.id + ": " + reason }),
+        signal: providerTimeoutSignal(15000)
+      });
+      const payload = await providerResponse.json();
+      const data = payload?.data;
+      if (!providerResponse.ok || payload?.status !== "success" || !data?.id || Number(data.amount_refunded) !== toProviderAmount(Number(row.gross_minor), row.currency)) {
+        await pool.query("UPDATE irhcf_credit_refunds SET status='manual_review',provider_status=$2,provider_payload=$3::jsonb,updated_at=CURRENT_TIMESTAMP WHERE id=$1", [refund.id,String(data?.status || payload?.status || "unknown"),JSON.stringify(payload || {})]);
+        return res.status(502).json({ success: false, code: "CREDIT_REFUND_PROVIDER_UNCERTAIN", refundId: refund.id, error: "Flutterwave did not confirm an exact full refund. The reserved credits remain held; reconcile the provider dashboard before any retry." });
+      }
+      const providerStatus = String(data.status || "unknown").toLowerCase();
+      const mappedStatus = providerStatus === "processing" || providerStatus.startsWith("pending") || providerStatus === "completed" ? "processing" :
+        ["completed-bank-transfer","completed-momo","completed-mpgs","completed-offline","completed-preauth"].includes(providerStatus) ? "paid" :
+        ["failed","cancelled"].includes(providerStatus) ? "failed" : "manual_review";
+      await pool.query(
+        "UPDATE irhcf_credit_refunds SET provider_refund_id=$2,provider_flw_ref=$3,provider_status=$4,status=$5,provider_payload=$6::jsonb,updated_at=CURRENT_TIMESTAMP WHERE id=$1",
+        [refund.id,String(data.id),String(data.flw_ref || ""),providerStatus,mappedStatus,JSON.stringify(payload)]
+      );
+      if (mappedStatus === "paid") await finalizeVerifiedCreditRefund(pool, { refundId: refund.id, providerData: data });
+      if (mappedStatus === "failed") await pool.query("UPDATE irhcf_credit_refunds SET updated_at=CURRENT_TIMESTAMP WHERE id=$1", [refund.id]);
+      return res.status(202).json({ success: true, refundId: refund.id, status: mappedStatus, providerStatus, note: providerStatus === "completed" ? "Refund initiated; customer disbursement is not yet confirmed." : "Refund status recorded." });
+    } catch (error) {
+      await pool.query("UPDATE irhcf_credit_refunds SET status='manual_review',provider_status='unknown',updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='initiating'", [refund.id]);
+      return res.status(502).json({ success: false, code: "CREDIT_REFUND_PROVIDER_UNCERTAIN", refundId: refund.id, error: "Refund outcome is uncertain. Credits remain reserved; reconcile Flutterwave before retrying." });
+    }
+  });
+
+  router.post("/refunds/webhook/flutterwave", async (req, res) => {
+    const received = Buffer.from(String(req.get("verif-hash") || ""), "utf8");
+    const expected = Buffer.from(String(env.FLW_SECRET_HASH || ""), "utf8");
+    if (!expected.length || received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) {
+      return res.status(401).json({ success: false, code: "CREDIT_REFUND_WEBHOOK_SIGNATURE_INVALID" });
+    }
+    const providerRefundId = String(req.body?.data?.id || "");
+    if (!/^\d{1,32}$/.test(providerRefundId)) return res.status(400).json({ success: false, code: "CREDIT_REFUND_WEBHOOK_DATA_INVALID" });
+    try {
+      const verifyResponse = await fetchImpl("https://api.flutterwave.com/v3/refunds/" + encodeURIComponent(providerRefundId), {
+        headers: { Authorization: "Bearer " + env.FLW_SECRET_KEY },
+        signal: providerTimeoutSignal(15000)
+      });
+      const verified = await verifyResponse.json();
+      const data = verified?.data;
+      if (!verifyResponse.ok || verified?.status !== "success" || !data || String(data.id) !== providerRefundId) {
+        return res.status(400).json({ success: false, code: "CREDIT_REFUND_NOT_VERIFIED" });
+      }
+      const found = await pool.query("SELECT id,payment_id,provider_transaction_id,gross_minor,currency FROM irhcf_credit_refunds WHERE provider_refund_id=$1", [providerRefundId]);
+      const refundRow = found.rows[0];
+      if (!refundRow) return res.status(404).json({ success: false, code: "CREDIT_REFUND_NOT_FOUND" });
+      const originalTransactionId = String(data.transaction_id ?? data.TransactionId ?? data.tx_id ?? "");
+      const refundMinor = fromProviderAmount(data.amount_refunded ?? data.AmountRefunded, refundRow.currency);
+      if (originalTransactionId !== String(refundRow.provider_transaction_id) || refundMinor !== Number(refundRow.gross_minor)) {
+        return res.status(409).json({ success: false, code: "CREDIT_REFUND_PROVIDER_MISMATCH" });
+      }
+      const providerStatus = String(data.status || "").toLowerCase();
+      const mappedStatus = ["completed-bank-transfer","completed-momo","completed-mpgs","completed-offline","completed-preauth"].includes(providerStatus) ? "paid" :
+        providerStatus === "completed" || providerStatus === "processing" || providerStatus.startsWith("pending") ? "processing" :
+        ["failed","cancelled"].includes(providerStatus) ? "failed" : "manual_review";
+      await pool.query("UPDATE irhcf_credit_refunds SET provider_status=$2,status=$3,provider_payload=$4::jsonb,updated_at=CURRENT_TIMESTAMP WHERE id=$1", [refundRow.id,providerStatus,mappedStatus,JSON.stringify(data)]);
+      if (mappedStatus === "paid") {
+        const finalized = await finalizeVerifiedCreditRefund(pool, { refundId: refundRow.id, providerData: data });
+        return res.json({ success: true, ...finalized });
+      }
+      return res.json({ success: true, refundId: refundRow.id, status: mappedStatus, providerStatus });
+    } catch {
+      return res.status(500).json({ success: false, code: "CREDIT_REFUND_WEBHOOK_PROCESSING_FAILED" });
+    }
+  });
+
   router.post("/webhook/flutterwave", async (req, res) => {
     if (!isSandboxCheckoutEnabled(env)) {
       return res.status(503).json({ success: false, code: "CREDIT_WEBHOOK_DISABLED", error: "Credit settlement is disabled outside the explicitly enabled sandbox environment." });
@@ -417,4 +615,4 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
   return router;
 }
 
-module.exports = { ensureCreditsPurchaseSchema, createCreditsRouter, settleVerifiedCreditTransaction, toProviderAmount, fromProviderAmount, isSandboxCheckoutEnabled };
+module.exports = { ensureCreditsPurchaseSchema, createCreditsRouter, settleVerifiedCreditTransaction, finalizeVerifiedCreditRefund, toProviderAmount, fromProviderAmount, isSandboxCheckoutEnabled };
