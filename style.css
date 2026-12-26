@@ -3091,3 +3091,18 @@ html[data-irhcf-theme="dark"] .general-chat-mode{background:#0f172a;color:#e5e7e
 .credits-plans-card p { margin:0; color:var(--text-muted); font-size:12px; line-height:1.55; }
 .credits-coming-soon { flex:0 0 auto; padding:5px 8px; border-radius:8px; background:var(--panel-light); color:var(--text-muted); font-size:11px; font-weight:700; }
 @media(max-width:680px) { .credits-panel-grid { grid-template-columns:1fr; } .credits-panel { padding:12px; } .credits-panel-heading { align-items:flex-start; } .credits-plans-card { align-items:flex-start; flex-direction:column; } }
+
+
+/* Credits plan catalogue and subscription cards */
+.credits-plans-browser { display:block; }
+.credits-plan-list,.credits-subscriptions { display:grid; gap:10px; margin-top:10px; }
+.credits-plan-item,.credits-subscription-item { min-width:0; padding:13px; border:1px solid var(--border); border-radius:12px; background:var(--panel); }
+.credits-plan-item h5 { margin:0 0 6px; font-size:14px; }
+.credits-plan-item p,.credits-subscription-item p { margin:4px 0 9px; color:var(--text-muted); font-size:12px; line-height:1.5; }
+.credits-plan-item strong { display:block; margin:7px 0; font-size:13px; }
+.credits-plan-item ul { margin:8px 0 12px; padding-left:20px; color:var(--text-muted); font-size:12px; }
+.credits-plan-item button { width:100%; }
+.credits-subscription-item { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+.credits-subscription-item strong { font-size:13px; }
+.credits-subscription-item p { flex:1 1 100%; margin:0; }
+.credits-subscription-item button { flex:0 0 auto; }
