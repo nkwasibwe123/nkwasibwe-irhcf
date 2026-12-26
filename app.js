@@ -12850,6 +12850,113 @@ window.NkwasibweIRHCF = {
       setNotice(error.message || "Ntibyashobotse gufungura wallet.", "error");
     }
   };
+  const setPlansNotice = (message, kind = "info") => {
+    const node = byId("creditsPlansNotice");
+    if (node) { node.textContent = message; node.dataset.state = kind; }
+  };
+  const refreshPlans = async () => {
+    const target = byId("creditsPlanList");
+    if (!target) return;
+    try {
+      const result = await apiRequest("/api/credits/plans");
+      target.replaceChildren();
+      if (!result.plans?.length) {
+        const p = document.createElement("p");
+        p.textContent = "Nta Upgrade Plan yashyizweho n'ubuyobozi kugeza ubu.";
+        target.appendChild(p);
+        setPlansNotice("Plans zigaragara hano iyo admin amaze kuzishyiraho.", "warning");
+        return;
+      }
+      setPlansNotice("Hitamo plan; igiciro n'igihe byemezwa na server.", "success");
+      for (const plan of result.plans) {
+        const card = document.createElement("article");
+        card.className = "credits-plan-item";
+        const heading = document.createElement("h5");
+        heading.textContent = plan.name;
+        const description = document.createElement("p");
+        description.textContent = plan.description || "";
+        const price = document.createElement("strong");
+        price.textContent = fmt(Number(plan.price_minor), plan.currency) + " · " + Number(plan.duration_days) + " days";
+        const features = document.createElement("ul");
+        for (const feature of (Array.isArray(plan.features) ? plan.features : [])) {
+          const li = document.createElement("li");
+          li.textContent = String(feature);
+          features.appendChild(li);
+        }
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "task-primary-button";
+        button.textContent = "Upgrade to this plan";
+        button.dataset.creditPlanId = String(plan.id);
+        button.disabled = byId("creditsBuyButton")?.dataset.available !== "true";
+        card.append(heading, description, price, features, button);
+        target.appendChild(card);
+      }
+    } catch (error) {
+      setPlansNotice(error.message || "Ntibyashobotse kubona plans.", "error");
+    }
+  };
+  const refreshSubscriptions = async () => {
+    const target = byId("creditsSubscriptions");
+    if (!target) return;
+    if (!authToken) {
+      renderRows(target, [], () => "", "Injira muri konti yawe kugira ngo urebe subscriptions.");
+      return;
+    }
+    try {
+      const result = await apiRequest("/api/credits/subscriptions");
+      target.replaceChildren();
+      if (!result.subscriptions?.length) {
+        const p = document.createElement("p");
+        p.textContent = "Nta subscription ufite ubu.";
+        target.appendChild(p);
+        return;
+      }
+      for (const subscription of result.subscriptions) {
+        const card = document.createElement("div");
+        card.className = "credits-subscription-item";
+        const title = document.createElement("strong");
+        title.textContent = subscription.plan_name + " · " + subscription.status;
+        const expiry = document.createElement("p");
+        expiry.textContent = "Expires: " + new Date(subscription.expires_at).toLocaleString();
+        card.append(title, expiry);
+        if (subscription.status === "active") {
+          const cancel = document.createElement("button");
+          cancel.type = "button";
+          cancel.className = "task-secondary-button";
+          cancel.textContent = "Cancel plan";
+          cancel.dataset.cancelSubscriptionId = String(subscription.id);
+          card.appendChild(cancel);
+        }
+        target.appendChild(card);
+      }
+    } catch (error) {
+      const p = document.createElement("p");
+      p.textContent = error.message || "Ntibyashobotse kubona subscriptions.";
+      target.replaceChildren(p);
+    }
+  };
+  const startPlanCheckout = async planId => {
+    if (!authToken) { showAuthenticationDialog(); return; }
+    const statusButton = byId("creditsBuyButton");
+    if (statusButton?.dataset.available !== "true") {
+      setPlansNotice("Secure checkout ntiraboneka. Nta mafaranga yakuwe kuri konti yawe.", "warning");
+      return;
+    }
+    try {
+      const result = await apiRequest("/api/credits/checkout", {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID ? crypto.randomUUID() : "irhcf-plan-" + Date.now() + "-" + Math.random().toString(36).slice(2) },
+        body: JSON.stringify({ purchaseType: "plan", planId: Number(planId) }),
+        timeoutMs: 30000
+      });
+      if (!result.checkoutUrl || !/^https:\/\//i.test(result.checkoutUrl)) throw new Error("Provider ntiyatanze checkout link yizewe.");
+      setPlansNotice("Redirecting to Flutterwave secure checkout…", "success");
+      window.location.assign(result.checkoutUrl);
+    } catch (error) {
+      setPlansNotice(error.message || "Plan checkout ntiyashoboye gutangira.", "error");
+    }
+  };
   const refreshStatus = async () => {
     const buy = byId("creditsBuyButton");
     try {
@@ -12862,6 +12969,7 @@ window.NkwasibweIRHCF = {
       setNotice("Ntibyashobotse kugenzura niba checkout iboneka. Nta bwishyu butangiye.", "error");
     }
     updatePreview();
+    for (const button of document.querySelectorAll("[data-credit-plan-id]")) button.disabled = byId("creditsBuyButton")?.dataset.available !== "true";
   };
   const open = () => {
     const panel = byId("creditsPanel");
@@ -12871,6 +12979,8 @@ window.NkwasibweIRHCF = {
     byId("dashboardWorkspaceHeading")?.setAttribute("hidden", "");
     refreshStatus();
     refreshWallet();
+    refreshPlans();
+    refreshSubscriptions();
   };
   const close = () => {
     const panel = byId("creditsPanel");
@@ -12880,7 +12990,16 @@ window.NkwasibweIRHCF = {
   document.addEventListener("click", event => {
     if (event.target.closest("#creditsOpenButton")) open();
     if (event.target.closest("#creditsCloseButton")) close();
-    if (event.target.closest("#creditsRefreshButton")) refreshWallet();
+    if (event.target.closest("#creditsRefreshButton")) { refreshWallet(); refreshSubscriptions(); }
+    const planButton = event.target.closest("[data-credit-plan-id]");
+    if (planButton) startPlanCheckout(planButton.dataset.creditPlanId);
+    const cancelButton = event.target.closest("[data-cancel-subscription-id]");
+    if (cancelButton) {
+      cancelButton.disabled = true;
+      apiRequest("/api/credits/subscriptions/" + encodeURIComponent(cancelButton.dataset.cancelSubscriptionId) + "/cancel", { method: "POST" })
+        .then(() => refreshSubscriptions())
+        .catch(error => { setPlansNotice(error.message || "Ntibyashobotse guhagarika plan.", "error"); cancelButton.disabled = false; });
+    }
   });
   byId("creditsCurrency")?.addEventListener("change", () => {
     const input = byId("creditsAmount");
