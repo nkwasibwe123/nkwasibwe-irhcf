@@ -1,4 +1,5 @@
 const pool = require("./pool");
+const { ensureCreditsSchema } = require("../core/credits-wallet");
 
 /**
  * ============================================================
@@ -2208,6 +2209,11 @@ await pool.query(`
   `);
 
   // ============================================================
+  // CREDITS WALLET AND DEVELOPER REVENUE LEDGERS
+  // ============================================================
+  await ensureCreditsSchema(pool);
+
+  // ============================================================
   // SCHEMA VERIFICATION
   // ============================================================
 
@@ -2229,7 +2235,11 @@ await pool.query(`
     "system_settings",
     "schema_migrations",
     "system_logs",
-    "self_improvement_proposals"
+    "self_improvement_proposals",
+    "irhcf_credit_wallets",
+    "irhcf_credit_payments",
+    "irhcf_credit_ledger",
+    "irhcf_developer_revenue_ledger"
   ];
 
   for (const tableName of requiredTables) {
