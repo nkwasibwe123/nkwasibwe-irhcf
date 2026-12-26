@@ -4,7 +4,7 @@ const { after, before, describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const express = require("express");
 const { Pool } = require("pg");
-const { ensureCreditsSchema } = require("../core/credits-wallet");
+const { ensureCreditsSchema, debitCredits } = require("../core/credits-wallet");
 const { ensureCreditsPurchaseSchema, createCreditsRouter } = require("./credits-routes");
 
 const databaseUrl = process.env.DATABASE_URL || process.env.TEST_DATABASE_URL;
@@ -116,6 +116,18 @@ describe("Credits checkout and settlement PostgreSQL integration", { skip: !data
     assert.equal(Number(revenue.rows[0].credit_minor), 2000);
     assert.equal(Number(revenue.rows[0].developer_minor), 8000);
 
+    const debit = await debitCredits(pool, { userId, currency: "RWF", amountMinor: 500, referenceId: "integration-media-job-1" });
+    assert.equal(debit.applied, true);
+    assert.equal(debit.balanceAfterMinor, 1500);
+    const debitReplay = await debitCredits(pool, { userId, currency: "RWF", amountMinor: 500, referenceId: "integration-media-job-1" });
+    assert.equal(debitReplay.duplicate, true);
+    const concurrent = await Promise.allSettled([
+      debitCredits(pool, { userId, currency: "RWF", amountMinor: 1000, referenceId: "integration-race-a" }),
+      debitCredits(pool, { userId, currency: "RWF", amountMinor: 1000, referenceId: "integration-race-b" })
+    ]);
+    assert.equal(concurrent.filter(result => result.status === "fulfilled").length, 1);
+    assert.equal(concurrent.filter(result => result.status === "rejected" && result.reason.code === "INSUFFICIENT_CREDITS").length, 1);
+
     const secondCheckoutResponse = await call("/api/credits/checkout", authed({
       method: "POST",
       headers: { "Idempotency-Key": "credits-integration-002" },
@@ -130,6 +142,6 @@ describe("Credits checkout and settlement PostgreSQL integration", { skip: !data
     });
     assert.equal(mismatch.status, 400);
     const walletAfterMismatch = await (await call("/api/credits/wallet", authed())).json();
-    assert.equal(Number(walletAfterMismatch.wallets[0].balance_minor), 2000);
+    assert.equal(Number(walletAfterMismatch.wallets[0].balance_minor), 500);
   });
 });
