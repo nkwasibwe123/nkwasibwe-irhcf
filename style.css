@@ -3061,3 +3061,48 @@ html[data-irhcf-theme="dark"] .general-chat-mode{background:#0f172a;color:#e5e7e
     overflow-wrap: anywhere;
   }
 }
+
+
+/* Nkwasibwe IRHCF service credits wallet */
+.credits-panel { margin:18px 0; padding:16px; border:1px solid var(--border); border-radius:18px; background:var(--panel-light); color:var(--text); }
+.credits-panel-heading,.credits-section-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.credits-panel-heading h3 { margin:3px 0 6px; font-size:21px; }
+.credits-panel-heading p:not(.dashboard-eyebrow) { max-width:720px; margin:0; color:var(--text-muted); font-size:13px; line-height:1.55; }
+.credits-panel-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:16px; }
+.credits-card,.credits-plans-card { min-width:0; padding:15px; border:1px solid var(--border); border-radius:15px; background:var(--panel); }
+.credits-card h4,.credits-plans-card h4 { margin:0 0 12px; font-size:15px; }
+#creditsPurchaseForm { display:grid; gap:8px; }
+#creditsPurchaseForm label { margin-top:4px; font-size:12px; font-weight:700; }
+#creditsPurchaseForm select,#creditsPurchaseForm input { width:100%; min-height:43px; padding:9px 11px; border:1px solid var(--border); border-radius:10px; color:var(--text); background:var(--panel-light); font:inherit; }
+.credits-allocation-preview { display:grid; gap:8px; margin:8px 0; padding:12px; border-radius:12px; background:var(--panel-light); }
+.credits-allocation-preview div { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:12px; }
+.credits-allocation-preview span { color:var(--text-muted); }
+.credits-allocation-preview strong { text-align:right; overflow-wrap:anywhere; }
+.credits-notice { margin:4px 0; font-size:12px; line-height:1.5; color:var(--text-muted); }
+.credits-notice[data-state="warning"] { color:#9a6700; }
+.credits-notice[data-state="error"] { color:#c62828; }
+.credits-notice[data-state="success"] { color:#16834a; }
+.credits-small-print { margin:10px 0 0; color:var(--text-muted); font-size:11px; line-height:1.55; }
+.credits-wallet-balances,.credits-ledger-entries { display:grid; gap:8px; }
+.credits-wallet-balances p,.credits-ledger-entries p { margin:0; color:var(--text-muted); font-size:12px; }
+.credits-ledger-row { padding:9px 10px; border:1px solid var(--border); border-radius:9px; font-size:12px; overflow-wrap:anywhere; }
+.credits-history-title { margin-top:20px!important; }
+.credits-plans-card { display:flex; justify-content:space-between; align-items:center; gap:14px; margin-top:14px; }
+.credits-plans-card p { margin:0; color:var(--text-muted); font-size:12px; line-height:1.55; }
+.credits-coming-soon { flex:0 0 auto; padding:5px 8px; border-radius:8px; background:var(--panel-light); color:var(--text-muted); font-size:11px; font-weight:700; }
+@media(max-width:680px) { .credits-panel-grid { grid-template-columns:1fr; } .credits-panel { padding:12px; } .credits-panel-heading { align-items:flex-start; } .credits-plans-card { align-items:flex-start; flex-direction:column; } }
+
+
+/* Credits plan catalogue and subscription cards */
+.credits-plans-browser { display:block; }
+.credits-plan-list,.credits-subscriptions { display:grid; gap:10px; margin-top:10px; }
+.credits-plan-item,.credits-subscription-item { min-width:0; padding:13px; border:1px solid var(--border); border-radius:12px; background:var(--panel); }
+.credits-plan-item h5 { margin:0 0 6px; font-size:14px; }
+.credits-plan-item p,.credits-subscription-item p { margin:4px 0 9px; color:var(--text-muted); font-size:12px; line-height:1.5; }
+.credits-plan-item strong { display:block; margin:7px 0; font-size:13px; }
+.credits-plan-item ul { margin:8px 0 12px; padding-left:20px; color:var(--text-muted); font-size:12px; }
+.credits-plan-item button { width:100%; }
+.credits-subscription-item { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+.credits-subscription-item strong { font-size:13px; }
+.credits-subscription-item p { flex:1 1 100%; margin:0; }
+.credits-subscription-item button { flex:0 0 auto; }
