@@ -240,8 +240,8 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
       }
       const settled = await settleVerifiedCreditTransaction(pool, { txRef, providerTransactionId, data });
       return res.json({ success: true, ...settled });
-    } catch {
-      return res.status(500).json({ success: false, code: "CREDIT_WEBHOOK_PROCESSING_FAILED", error: "Could not settle this credit purchase." });
+    } catch (error) {
+      return res.status(Number(error?.status) || 500).json({ success: false, code: error?.code || "CREDIT_WEBHOOK_PROCESSING_FAILED", error: error?.message || "Could not settle this credit purchase." });
     }
   });
 
