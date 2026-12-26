@@ -97,11 +97,17 @@ describe("Credits checkout and settlement PostgreSQL integration", { skip: !data
       method: "POST", headers: { "verif-hash": secretHash },
       body: JSON.stringify({ data: { id: 9001, tx_ref: checkout.txRef } })
     };
-    const paid = await call("/api/credits/webhook/flutterwave", webhookOptions);
-    assert.equal(paid.status, 200);
-    const paidBody = await paid.json();
-    assert.equal(paidBody.creditsAddedMinor, 2000);
-    assert.equal(paidBody.developerRevenueMinor, 8000);
+    const concurrentPaid = await Promise.all([
+      call("/api/credits/webhook/flutterwave", webhookOptions),
+      call("/api/credits/webhook/flutterwave", webhookOptions)
+    ]);
+    assert.equal(concurrentPaid[0].status, 200);
+    assert.equal(concurrentPaid[1].status, 200);
+    const paidBodies = await Promise.all(concurrentPaid.map(response => response.json()));
+    assert.equal(paidBodies[0].paymentStatus, "paid");
+    assert.equal(paidBodies[1].paymentStatus, "paid");
+    assert.equal(paidBodies.filter(body => body.creditsAddedMinor === 2000).length, 1);
+    assert.equal(paidBodies.filter(body => body.duplicate === true).length, 1);
 
     const duplicate = await call("/api/credits/webhook/flutterwave", webhookOptions);
     assert.equal(duplicate.status, 200);
