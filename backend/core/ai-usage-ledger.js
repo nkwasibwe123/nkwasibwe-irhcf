@@ -139,6 +139,22 @@ async function settleAiUsage(pool, {
     }
     const actual = Number(actualRwf);
     const reserved = Number(entry.reserved_rwf);
+    if (actual > reserved) {
+      // Provider spend has already happened; record it conservatively and keep
+      // the reservation locked so no subsequent request can use this budget.
+      await client.query(
+        `UPDATE ai_usage_budgets SET spent_rwf=spent_rwf+$2,updated_at=CURRENT_TIMESTAMP
+         WHERE period_start=$1`,
+        [entry.period_start, actual]
+      );
+      await client.query(
+        `UPDATE ai_usage_ledger SET status='usage_unknown',actual_rwf=$2,prompt_tokens=$3,
+         completion_tokens=$4 WHERE request_id=$1`,
+        [String(requestId), actual, promptTokens, completionTokens]
+      );
+      await client.query("COMMIT");
+      return { settled: false, blocked: true, reason: "actual_cost_exceeded_reservation_budget_locked", reservedRwf: reserved, actualRwf: actual };
+    }
     await client.query(
       `UPDATE ai_usage_budgets SET reserved_rwf=GREATEST(0,reserved_rwf-$2),
        spent_rwf=spent_rwf+$3,updated_at=CURRENT_TIMESTAMP WHERE period_start=$1`,
