@@ -47,6 +47,22 @@ function createCreditsRouter({ pool, authenticateToken, fetchImpl = globalThis.f
   if (!pool || typeof pool.query !== "function" || typeof authenticateToken !== "function") throw new Error("Credits router requires database and authentication.");
   const router = express.Router();
 
+  router.get("/status", async (req, res) => {
+    const missing = [];
+    if (!String(env.FLW_SECRET_KEY || "").trim()) missing.push("FLW_SECRET_KEY");
+    if (!String(env.FLW_SECRET_HASH || "").trim()) missing.push("FLW_SECRET_HASH");
+    if (!/^https:\/\//i.test(String(env.FLW_REDIRECT_URL || ""))) missing.push("FLW_REDIRECT_URL");
+    return res.json({
+      success: true,
+      creditCheckoutAvailable: missing.length === 0,
+      provider: "Flutterwave hosted checkout",
+      currencyOptions: Array.from(SUPPORTED_CURRENCIES),
+      allocation: { userCreditsBps: 2000, developerRevenueBps: 8000 },
+      subscriptionsAvailable: false,
+      missingConfiguration: missing
+    });
+  });
+
   router.get("/wallet", authenticateToken, async (req, res) => {
     try {
       const result = await pool.query(
