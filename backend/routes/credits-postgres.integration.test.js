@@ -17,7 +17,7 @@ describe("Credits wallet and Flutterwave webhook PostgreSQL integration", { skip
   const env = {
     IRHCF_CREDITS_CHECKOUT_ENABLED: "true",
     IRHCF_CREDITS_CHECKOUT_MODE: "sandbox",
-    FLW_SECRET_KEY: "test-flw-secret",
+    FLW_SECRET_KEY: "FLWSECK_TEST-integration-secret",
     FLW_SECRET_HASH: secretHash,
     FLW_REDIRECT_URL: "https://example.test/credits/return"
   };
