@@ -1,5 +1,7 @@
 "use strict";
 
+const { authorizeProposalBuild } = require("./autonomy-control-enforcement");
+
 function asJson(value, maxBytes = 12000) {
   let encoded;
   try { encoded = JSON.stringify(value ?? null); } catch { encoded = "null"; }
@@ -65,6 +67,7 @@ class SelfImprovementBuildWorker {
     sandboxHealthCheck,
     pollIntervalMs = 60000,
     maxProposalsPerDay = 1,
+    emergencyStop = () => String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true",
     logger = console
   } = {}) {
     if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
@@ -84,6 +87,7 @@ class SelfImprovementBuildWorker {
       ? Math.max(0, Math.min(100, Math.trunc(Number(maxProposalsPerDay))))
       : 1;
     this.logger = logger;
+    this.emergencyStop = typeof emergencyStop === "function" ? emergencyStop : () => emergencyStop === true;
     this.running = false;
     this.active = false;
     this.timer = null;
@@ -196,9 +200,17 @@ class SelfImprovementBuildWorker {
     }
     return reconciled;
   }
+  isEmergencyStopActive() {
+    try { return this.emergencyStop() === true; }
+    catch { return true; }
+  }
+
   async tick() {
     if (!this.isAuthorized) {
       return { skipped: true, reason: this.disabledReason, started: 0 };
+    }
+    if (this.isEmergencyStopActive()) {
+      return { skipped: true, reason: "autonomy_emergency_stop_active", started: 0 };
     }
     if (this.active) return { skipped: true, reason: "build_queue_already_running" };
     this.active = true;
@@ -243,10 +255,12 @@ class SelfImprovementBuildWorker {
         return this.lastResult;
       }
       const selected = await client.query(
-        `SELECT id,user_id,target,reason,changes,evidence
+        `SELECT id,user_id,target,reason,changes,evidence,build_approval
          FROM self_improvement_proposals
          WHERE status IN ('PROPOSED','BLOCKED')
            AND build_status = 'NOT_REQUESTED'
+           AND build_approval->>'status' = 'approved'
+           AND (build_approval->>'expiresAt')::timestamptz > CURRENT_TIMESTAMP
          ORDER BY created_at ASC
          FOR UPDATE SKIP LOCKED
          LIMIT 1`
@@ -260,6 +274,27 @@ class SelfImprovementBuildWorker {
       }
 
       proposal = selected.rows[0];
+      const authorization = authorizeProposalBuild({
+        actorId: proposal.user_id,
+        capability: capabilityName(proposal.target),
+        approval: proposal.build_approval,
+        adapterAvailable: typeof this.lifecycleRuntime?.start === "function",
+        emergencyStop: this.isEmergencyStopActive(),
+        zeroCostMode: true
+      });
+      if (!authorization.allowed) {
+        await client.query(
+          `UPDATE self_improvement_proposals
+           SET build_status='BLOCKED', build_error=$2, updated_at=CURRENT_TIMESTAMP
+           WHERE id=$1 AND build_status='NOT_REQUESTED'`,
+          [proposal.id, String(authorization.reason || authorization.code).slice(0, 1000)]
+        );
+        await client.query("COMMIT");
+        this.lastRunAt = new Date().toISOString();
+        this.lastResult = { started: 0, reconciled, reason: "build_approval_invalid", proposalId: proposal.id, code: authorization.code };
+        this.lastError = null;
+        return this.lastResult;
+      }
       const started = await this.lifecycleRuntime.start({
         capability: capabilityName(proposal.target),
         goal: buildLifecycleGoal(proposal),
@@ -388,6 +423,7 @@ class SelfImprovementBuildWorker {
       allowBillableSandboxUsage: this.allowBillableSandboxUsage,
       pollIntervalMs: this.pollIntervalMs,
       maxProposalsPerDay: this.maxProposalsPerDay,
+      emergencyStopActive: this.isEmergencyStopActive(),
       active: this.active,
       lastRunAt: this.lastRunAt,
       lastResult: this.lastResult,
