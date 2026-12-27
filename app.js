@@ -12256,10 +12256,7 @@ function showAuthenticationDialog(options = {}) {
       submitButton.disabled =
         true;
 
-      submitButton.textContent =
-        mode === "register"
-          ? "Turafungura konti..."
-          : "Turinjiza...";
+      submitButton.textContent = mode === "register" ? "Creating account…" : mode === "forgot" ? "Sending link…" : mode === "reset" ? "Resetting password…" : "Signing in…";
 
       try {
 
@@ -12375,14 +12372,12 @@ function showAuthenticationDialog(options = {}) {
         submitButton.disabled =
           false;
 
-        submitButton.textContent =
-          mode === "register"
-            ? "Fungura Konti"
-            : "Injira";
+        submitButton.textContent = mode === "register" ? "Create account" : mode === "forgot" ? "Send recovery link" : mode === "reset" ? "Reset password" : "Sign in";
       }
 
     }
   );
+  setMode(resetToken ? "reset" : (options.initialMode || "login"));
 }
 // ============================================================
 // NKWASIBWE IRHCF - APPLICATION INITIALIZATION
