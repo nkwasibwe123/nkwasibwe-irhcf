@@ -165,8 +165,10 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
       const grantId = String(req.params.grantId || "").trim();
       const action = String(req.body?.action || "").trim().toLowerCase();
       const approvalId = String(req.body?.approvalId || "").trim();
+      const idempotencyKey = String(req.get("idempotency-key") || "").trim();
       const payload = req.body?.payload ?? {};
       if (!grantId || grantId.length > 80 || !ACTION_SCOPE[action] ||
+          (HIGH_IMPACT_ACTIONS.has(action) && !/^[A-Za-z0-9._:-]{12,160}$/.test(idempotencyKey)) ||
           !payload || typeof payload !== "object" || Array.isArray(payload) ||
           Buffer.byteLength(JSON.stringify(payload), "utf8") > 16384) {
         return res.status(400).json({ success: false, code: "EXTERNAL_ACTION_REQUEST_INVALID" });
@@ -216,10 +218,20 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
       if (!decision.allowed) {
         return res.status(403).json({ success: false, code: decision.code });
       }
+      await repository.recordActionEvent({
+        ownerUserId: Number(req.user.id), provider: grant.provider,
+        resourceId: grant.resourceId, action, status: "authorized",
+        metadata: { grantId, approvalId: approval?.approvalId || null, idempotencyKey: idempotencyKey || null }
+      });
       const result = await adapter.executeAction({
         account, grant, action, payload,
-        idempotencyKey: String(req.get("idempotency-key") || "").slice(0, 160),
+        idempotencyKey: idempotencyKey || null,
         actorUserId: Number(req.user.id)
+      });
+      await repository.recordActionEvent({
+        ownerUserId: Number(req.user.id), provider: grant.provider,
+        resourceId: grant.resourceId, action, status: "success",
+        metadata: { grantId, approvalId: approval?.approvalId || null }
       });
       return res.json({
         success: true, action, resourceId: grant.resourceId,
