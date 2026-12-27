@@ -134,6 +134,7 @@ function createHandOfGodServerIntegration(options = {}) {
       verifierRegistry: verifierRegistry ? "ready" : "disabled",
       sandboxWorkerAdapter: typeof trustedPrepareSandboxJob === "function" ? "planner_ready_runner_unverified" : "disabled",
       sandboxRunner: "not_probed",
+      parallelPlanPersistence: initialized && ownerVerified && stateRepository ? "ready" : "disabled",
       parallelTaskCoordinator: Boolean(consentRepository && verifierRegistry &&
         executionEvidenceRepository && collaborationService &&
         typeof trustedPrepareSandboxJob === "function" &&
@@ -168,6 +169,7 @@ function createHandOfGodServerIntegration(options = {}) {
 
   function getRuntimeServices() {
     if (!initialized) throw new Error("HAND OF GOD persistence is not initialized");
+    const planPersistenceReady = Boolean(ownerVerified && stateRepository);
     const sandboxReady = Boolean(executionEvidenceRepository &&
       typeof trustedPrepareSandboxJob === "function");
     const coordinatorReady = Boolean(
@@ -176,7 +178,7 @@ function createHandOfGodServerIntegration(options = {}) {
       typeof options.reviewSandboxResult === "function"
     );
     async function createParallelPlan(input = {}) {
-      if (!coordinatorReady) throw new Error("Trusted sandbox planner, consent and independent verifier services are required");
+      if (!planPersistenceReady) throw new Error("Verified owner identity and durable plan storage are required");
       const actorId = actorIdProvider();
       if (actorId !== configuredOwnerId) throw new Error("Only the authenticated platform owner may create parallel plans");
       const planId = typeof input.planId === "string" ? input.planId.trim() : "";
@@ -191,7 +193,9 @@ function createHandOfGodServerIntegration(options = {}) {
       return plan.createPlan({ ...input, createdBy:configuredOwnerId });
     }
     async function getParallelPlanStatus(planId) {
-      if (!coordinatorReady) throw new Error("Trusted sandbox planner, consent and independent verifier services are required");
+      if (!planPersistenceReady) throw new Error("Verified owner identity and durable plan storage are required");
+      const actorId = actorIdProvider();
+      if (actorId !== configuredOwnerId) throw new Error("Only the authenticated platform owner may read parallel plans");
       const plan = createDurableParallelPlan({
         repository:stateRepository,
         planId,
@@ -267,8 +271,8 @@ function createHandOfGodServerIntegration(options = {}) {
             evidenceRepository:executionEvidenceRepository
           })
         : null,
-      createParallelPlan: coordinatorReady ? createParallelPlan : null,
-      getParallelPlanStatus: coordinatorReady ? getParallelPlanStatus : null,
+      createParallelPlan: planPersistenceReady ? createParallelPlan : null,
+      getParallelPlanStatus: planPersistenceReady ? getParallelPlanStatus : null,
       executeParallelPlan: coordinatorReady ? executeParallelPlan : null
     });
   }
