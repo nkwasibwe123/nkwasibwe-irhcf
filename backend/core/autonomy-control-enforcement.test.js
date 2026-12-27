@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { authorizeCandidateBuild, authorizeSoftwareProjectTask } = require("./autonomy-control-enforcement");
+const { authorizeCandidateBuild, authorizeSoftwareProjectTask, revalidateCandidateBuildControl } = require("./autonomy-control-enforcement");
 
 const base = {
   actorId: 42,
@@ -89,4 +89,61 @@ test("software project task intake is gated while non-software task types are un
   });
   assert.equal(research.allowed, true);
   assert.equal(research.notApplicable, true);
+});
+
+ 
+test("queued candidate control is revalidated immediately before execution", () => {
+  const created = authorizeCandidateBuild({
+    actorId: 42, capability: "project_website", confirmed: true,
+    adapterAvailable: true, zeroCostMode: true, now: 1800000000000
+  });
+  const control = {
+    controlId: created.controlId,
+    action: created.action,
+    resource: created.resource,
+    projectType: "website",
+    scopes: ["candidate:build"]
+  };
+  const valid = revalidateCandidateBuildControl({
+    actorId: 42, control, adapterAvailable: true,
+    zeroCostMode: true, now: 1800000000000
+  });
+  assert.equal(valid.allowed, true);
+  assert.equal(valid.revalidated, true);
+  assert.equal(valid.controlId, created.controlId);
+
+  const stopped = revalidateCandidateBuildControl({
+    actorId: 42, control, adapterAvailable: true,
+    emergencyStop: true, zeroCostMode: true, now: 1800000000000
+  });
+  assert.equal(stopped.allowed, false);
+  assert.equal(stopped.code, "EMERGENCY_STOP_ACTIVE");
+});
+
+test("queued candidate authorization rejects altered owner, resource, action or scopes", () => {
+  const created = authorizeCandidateBuild({
+    actorId: 42, capability: "project_website", confirmed: true,
+    adapterAvailable: true, zeroCostMode: true, now: 1800000000000
+  });
+  const control = {
+    controlId: created.controlId, action: created.action,
+    resource: created.resource, projectType: "website", scopes: ["candidate:build"]
+  };
+  assert.equal(revalidateCandidateBuildControl({
+    actorId: 99, control, adapterAvailable: true, now: 1800000000000
+  }).code, "CONTROL_RECORD_INVALID");
+  assert.equal(revalidateCandidateBuildControl({
+    actorId: 42, control: { ...control, action: "authorized_write" },
+    adapterAvailable: true, now: 1800000000000
+  }).code, "CONTROL_RECORD_INVALID");
+  assert.equal(revalidateCandidateBuildControl({
+    actorId: 42, control: { ...control, scopes: ["candidate:build", "production:write"] },
+    adapterAvailable: true, now: 1800000000000
+  }).code, "CONTROL_RECORD_INVALID");
+});
+
+test("tasks without candidate-control metadata retain legacy execution behavior", () => {
+  assert.deepEqual(revalidateCandidateBuildControl({ actorId: 42, control: null }), {
+    allowed: true, legacy: true
+  });
 });
