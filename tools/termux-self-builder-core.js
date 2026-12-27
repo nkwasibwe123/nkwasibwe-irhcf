@@ -19,6 +19,7 @@ function validateCandidateFiles(files){
     if(BLOCKED_BASENAMES.has(basename)||BLOCKED_NAME_PATTERN.test(basename)||/(^|\/)\.git(\/|$)/.test(normalized)||/(^|\/)node_modules(\/|$)/.test(normalized))throw new Error("Candidate may not change protected project or dependency files.");
     if(seen.has(normalized))throw new Error("Candidate contains duplicate file paths.");
     if(!content.trim()||Buffer.byteLength(content,"utf8")>MAX_FILE_BYTES)throw new Error("Candidate file content is empty or too large.");
+    if(/^(<<<<<<<|=======|>>>>>>>)( |$)/m.test(content)||content.split("\n").some(line=>/[ \t]+$/.test(line)))throw new Error("Candidate contains conflict markers or trailing whitespace.");
     total+=Buffer.byteLength(content,"utf8");
     if(total>MAX_TOTAL_BYTES)throw new Error("Candidate exceeds the total content limit.");
     seen.add(normalized);
