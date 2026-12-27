@@ -86,7 +86,7 @@ function createParallelWorkRuntime(options = {}) {
         title: requiredText(raw.title, "part title", 180),
         instruction: requiredText(raw.instruction, "part instruction", 8000),
         dependencies: normalized,
-        requiredOutputs: Array.isArray(raw.requiredOutputs) ? raw.requiredOutputs.map((v) => identifier(v, "required output")) : [],
+        requiredOutputs: Array.isArray(raw.requiredOutputs) ? raw.requiredOutputs.map((v) => { if (typeof v !== "string" || !OUTPUT_KEY.test(v.trim())) throw new TypeError("required output must be a valid identifier"); return v.trim(); }) : [],
         state: normalized.length ? "blocked" : "ready",
         workerId: null,
         output: null,
