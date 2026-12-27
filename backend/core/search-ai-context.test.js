@@ -24,6 +24,25 @@ test("search results become bounded, source-labelled AI evidence", () => {
   assert.match(result.context, /Local index content/);
 });
 
+test("search context preserves source domains and available publication/retrieval dates", () => {
+  const result = buildAIResearchContext({
+    results: [{
+      title: "Official API documentation",
+      url: "https://www.docs.example/api",
+      snippet: "The official API documentation describes the supported endpoints and version policy.",
+      source: "federated-web",
+      publishedAt: "2026-12-20",
+      retrievedAt: "2026-12-27T12:00:00.000Z"
+    }]
+  });
+  assert.equal(result.sources[0].domain, "docs.example");
+  assert.equal(result.sources[0].publishedAt, "2026-12-20");
+  assert.equal(result.sources[0].retrievedAt, "2026-12-27T12:00:00.000Z");
+  assert.match(result.context, /Domain: docs\.example/);
+  assert.match(result.context, /Published: 2026-12-20/);
+  assert.match(result.context, /Retrieved: 2026-12-27T12:00:00\.000Z/);
+});
+
 test("unsafe and malformed URLs are never surfaced as sources", () => {
   assert.equal(safeHttpUrl("javascript:alert(1)"), "");
   assert.equal(safeHttpUrl("https://user:secret@example.com/path"), "");
