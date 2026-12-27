@@ -19,7 +19,8 @@ function createTaskExecutionCoordinator(options = {}) {
     grantIdForPart,
     getOwnerActorId,
     getVerifierPrincipalId,
-    getTaskCreatorPrincipalId
+    getTaskCreatorPrincipalId,
+    reviewSandboxResult
   } = options;
 
   if (!runtime || typeof runtime.getSnapshot !== "function") {
@@ -39,8 +40,9 @@ function createTaskExecutionCoordinator(options = {}) {
   }
   if (typeof getVerifierPrincipalId !== "function" ||
       typeof getTaskCreatorPrincipalId !== "function" ||
-      typeof getOwnerActorId !== "function") {
-    throw new TypeError("Trusted owner, verifier, and task-creator identity resolvers are required");
+      typeof getOwnerActorId !== "function" ||
+      typeof reviewSandboxResult !== "function") {
+    throw new TypeError("Trusted owner, verifier, task-creator identity resolvers and an independent result-review adapter are required");
   }
 
   const consentRuntime = Object.freeze({
@@ -67,10 +69,17 @@ function createTaskExecutionCoordinator(options = {}) {
       if (!evidence || evidence.verified !== true || evidence.verifierId !== verifierId) {
         throw new Error("Durable execution evidence did not pass independent verification");
       }
+      const decision = await reviewSandboxResult({
+        planId:input.planId,taskId:input.taskId,part:input.part,workerId:input.workerId,
+        output:input.output,evidence,verifierId
+      });
+      if (!decision || typeof decision.accepted !== "boolean") {
+        throw new Error("Independent result reviewer returned no explicit accept/reject decision");
+      }
       return {
-        accepted: true,
+        accepted: decision.accepted,
         verifierId,
-        reason: "Owner-managed verifier approved matching isolated-run evidence"
+        reason: String(decision.reason || "Independent result review").slice(0,400)
       };
     }
   });
