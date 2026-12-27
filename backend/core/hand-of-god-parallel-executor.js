@@ -45,28 +45,32 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
       let results;
       try {
         results = await Promise.all(batch.map(async ({ part, workerId }) => {
-        const grantId = grantIdForPart(part, workerId, planId);
-        const authorization = consentRuntime.authorize({
-          grantId, requesterId: workerId, resource: planId,
-          action: "run_authorized_test", targetId: part.partId
-        });
-        if (authorization.allowed !== true) throw new Error("Owner consent denied for part " + part.partId + ": " + authorization.reason);
-        const result = await workerAdapter.runPart({ planId, part, workerId, authorization });
-        if (!result || typeof result !== "object" || !result.output || typeof result.evidenceRef !== "string") {
-          throw new Error("Worker returned an invalid result for part " + part.partId);
-        }
-        runtime.submitResult(planId, part.partId, workerId, result.output, result.evidenceRef);
-        const review = await verifierAdapter.verifyPart({
-          planId, part, workerId, output: result.output,
-          evidenceRef: result.evidenceRef
-        });
-        if (!review || typeof review.accepted !== "boolean" || typeof review.verifierId !== "string") {
-          throw new Error("Independent verifier returned an invalid decision for part " + part.partId);
-        }
-        runtime.verifyResult(planId, part.partId, review.verifierId, review.accepted, review.reason || "Independent review");
-        if (!review.accepted) throw new Error("Independent review rejected part " + part.partId);
-        return { partId: part.partId, workerId, evidenceRef: result.evidenceRef, verifierId: review.verifierId };
-      }));
+          const grantId = grantIdForPart(part, workerId, planId);
+          const authorization = consentRuntime.authorize({
+            grantId, requesterId: workerId, resource: planId,
+            action: "run_authorized_test", targetId: part.partId
+          });
+          if (authorization.allowed !== true) throw new Error("Owner consent denied for part " + part.partId + ": " + authorization.reason);
+          const result = await workerAdapter.runPart({ planId, part, workerId, authorization });
+          if (!result || typeof result !== "object" || !result.output || typeof result.evidenceRef !== "string") {
+            throw new Error("Worker returned an invalid result for part " + part.partId);
+          }
+          runtime.submitResult(planId, part.partId, workerId, result.output, result.evidenceRef);
+          const review = await verifierAdapter.verifyPart({
+            planId, part, workerId, output: result.output,
+            evidenceRef: result.evidenceRef
+          });
+          if (!review || typeof review.accepted !== "boolean" || typeof review.verifierId !== "string") {
+            throw new Error("Independent verifier returned an invalid decision for part " + part.partId);
+          }
+          runtime.verifyResult(planId, part.partId, review.verifierId, review.accepted, review.reason || "Independent review");
+          if (!review.accepted) throw new Error("Independent review rejected part " + part.partId);
+          return { partId: part.partId, workerId, evidenceRef: result.evidenceRef, verifierId: review.verifierId };
+        }));
+      } catch (error) {
+        runtime.cancel(planId, mergeActorId, "Parallel execution stopped: " + String(error?.message || error).slice(0, 400));
+        throw error;
+      }
       if (results.length) progressed = true;
     }
     snapshot = runtime.getSnapshot(planId);
