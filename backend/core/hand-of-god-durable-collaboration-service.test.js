@@ -34,6 +34,7 @@ function make(repo,overrides={}){
   ownerActorId:"owner-1",actorIdProvider:()=>"owner-1",
   authorizeActivation:async()=>({allowed:true,grantId:"grant-1"}),
   verifyCompletion:async()=>({verified:true,verifierId:"independent-reviewer",evidenceRef:"evidence://verified"}),
+  resolveWorkerAgentId:async principalId=>principalId,
   ...overrides
  });
 }
@@ -132,4 +133,24 @@ test("reconciles a stale service instance after another coordinator commits",asy
  assert.equal(reconciled.agentCount,1);
  await first.registerAgent({agentId:"next-agent",roleId:"implementation_engineer"});
  assert.equal((await first.getStatus()).workforceRevision,3);
+});
+
+test("worker account must have an active owner-bound identity mapping to the assigned agent",async()=>{
+ const repo=fakeRepository();
+ let currentActor="worker-login";
+ const service=make(repo,{
+  actorIdProvider:()=>currentActor,
+  resolveWorkerAgentId:async principalId=>principalId==="worker-login"?"engineer-4":null
+ });
+ await service.initialize();
+ await service.registerAgent({agentId:"engineer-4",roleId:"implementation_engineer"});
+ await service.createTask({taskId:"task-identity",title:"Bound worker task",description:"Use an authenticated identity",departmentId:"software_systems",capabilities:["software"]});
+ await service.assign("task-identity","engineer-4");
+ await service.transition("task-identity","active");
+ await assert.rejects(service.transition("task-identity","review"),/assigned worker/);
+ currentActor="unbound-login";
+ await assert.rejects(service.transition("task-identity","review"),/No active worker identity/);
+ currentActor="worker-login";
+ await service.transition("task-identity","review");
+ assert.equal((await service.getTask("task-identity")).state,"review");
 });
