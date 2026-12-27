@@ -18,7 +18,8 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
   if (!verifierAdapter || typeof verifierAdapter.verifyPart !== "function") {
     throw new TypeError("An independent verifier adapter is required");
   }
-  if (typeof grantIdForPart !== "function") throw new TypeError("A per-part consent grant resolver is required");\n  if (typeof mergeActorId !== "string" || !mergeActorId.trim()) throw new TypeError("An authenticated merge actor is required");
+  if (typeof grantIdForPart !== "function") throw new TypeError("A per-part consent grant resolver is required");
+  if (typeof mergeActorId !== "string" || !mergeActorId.trim()) throw new TypeError("An authenticated merge actor is required");
 
   async function runPlan(planId, workerIds) {
     if (!Array.isArray(workerIds) || workerIds.length < 1 || workerIds.length > 256) {
@@ -41,7 +42,9 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
         }
       }
       if (!batch.length) break;
-      let results;\n      try {\n        results = await Promise.all(batch.map(async ({ part, workerId }) => {
+      let results;
+      try {
+        results = await Promise.all(batch.map(async ({ part, workerId }) => {
         const grantId = grantIdForPart(part, workerId, planId);
         const authorization = consentRuntime.authorize({
           grantId, requesterId: workerId, resource: planId,
