@@ -50,7 +50,8 @@ async function withApp(providerAdapters, run) {
   app.use(express.json());
   app.use("/api/external-access", createExternalAccessRouter({
     pool, providerAdapters,
-    authenticateToken(req, res, next) { req.user = { id: 7 }; next(); }
+    authenticateToken(req, res, next) { req.user = { id: 7 }; next(); },
+    requireStepUpAuth(req, res, next) { req.user.stepUpAuthenticated = true; next(); }
   }));
   const server = await new Promise(resolve => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
