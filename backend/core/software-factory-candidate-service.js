@@ -2,7 +2,7 @@
 
 const { cleanRelativePath } = require("./software-factory-repository-adapter");
 
-const MAX_PATCH_BYTES = 480000;
+const MAX_PATCH_BYTES = 350000;
 const MAX_PATCH_FILES = 100;
 const HASH = /^[a-f0-9]{64}$/i;
 
