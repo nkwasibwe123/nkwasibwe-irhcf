@@ -44,3 +44,15 @@ test("security monitor returns only safe alert fields and validates state transi
   assert.equal((await monitor.updateAlertStatus(1,"acknowledged")).status,"acknowledged");
   await assert.rejects(()=>monitor.updateAlertStatus(1,"deleted"));
 });
+
+test("security event retention removes old raw hashes and only old acknowledged alerts",async()=>{
+  const statements=[];
+  const pool={async query(sql,params=[]){statements.push({sql,params});if(sql.includes("COUNT(*)::int AS count"))return {rows:[{count:1}]};return {rows:[]};}};
+  const fixedNow=Date.parse("2026-12-27T08:00:00Z");
+  const monitor=createSecurityMonitor({pool,secret:"r".repeat(48),now:()=>fixedNow});
+  await monitor.ensureSchema();
+  await monitor.record({type:"auth_failure",source:"192.0.2.4",actor:"person@example.invalid"});
+  assert.equal(statements[0].sql.includes("DELETE FROM irhcf_security_events"),true);
+  assert.equal(statements[1].sql.includes("status IN ('acknowledged','resolved')"),true);
+  assert.equal(statements[0].params[0],new Date(fixedNow-30*24*60*60*1000).toISOString());
+});
