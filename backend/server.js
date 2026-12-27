@@ -38,6 +38,31 @@ const { getLocalImageServiceStatus } = require("./core/media-provider-status");
 // ============================================================
 
 const config = require("./config");
+
+const AUTH_CONFIG = Object.freeze({
+
+  TOKEN_EXPIRES_IN:
+    config.jwtExpiresIn ||
+    "7d",
+
+  BCRYPT_ROUNDS:
+    Number(config.bcryptRounds) >= 10
+      ? Number(config.bcryptRounds)
+      : 12,
+
+  MAX_NAME_LENGTH:
+    100,
+
+  MAX_EMAIL_LENGTH:
+    255,
+
+  MIN_PASSWORD_LENGTH:
+    8,
+
+  MAX_PASSWORD_LENGTH:
+    256
+
+});
 const { isZeroCostMode, isProviderAllowedByBudget, isPaidUsageAuthorized } = require("./core/cost-policy");
 const ZERO_COST_MODE = isZeroCostMode();
 const pool = require("./db/pool");
@@ -266,6 +291,20 @@ const LIMITS = Object.freeze({
 
 const { registerSearchRoutes, searchIRHCF } = require("./routes/search-routes");
 const { createCapabilityLifecycleRouter } = require("./routes/capability-lifecycle-routes");
+const { createExternalAccessRouter } = require("./routes/external-access-routes");
+const { createGoogleDriveAccessAdapter } = require("./integrations/google-drive-access-adapter");
+const { createGitHubAccessAdapter } = require("./integrations/github-access-adapter");
+const {
+  buildAuthorizationUrl: buildGitHubAuthorizationUrl,
+  exchangeAuthorizationCode: exchangeGitHubAuthorizationCode,
+  fetchGitHubUser
+} = require("./integrations/github-oauth");
+const { createExternalAccessStepUpMiddleware } = require("./core/external-access-step-up");
+const { createExternalAccessStepUpIssuer } = require("./core/external-access-step-up-issuer");
+const { createPlatformOwnerBootstrapHandler } = require("./core/platform-owner-bootstrap");
+const { requirePlatformOwner } = require("./core/platform-owner-access");
+const { createPlatformOwnerRecoveryHandler } = require("./core/platform-owner-recovery");
+const { createPlatformOwnerRecoveryCodesIssuer } = require("./core/platform-owner-recovery-codes-issuer");
 const { buildAIResearchContext, hasUsableLiveWebEvidence } = require("./core/search-ai-context");
 const {
   buildClaimVerificationPrompt,
@@ -326,7 +365,8 @@ app.use(
       "Authorization",
       "Idempotency-Key",
       "X-Request-ID",
-      "X-Session-ID"
+      "X-Session-ID",
+      "X-IRHCF-Step-Up"
     ]
   })
 );
@@ -372,6 +412,127 @@ app.use(
 // ============================================================
 
 registerSearchRoutes(app, authenticateToken);
+
+// Password re-authentication issues a server-signed, database-backed, one-use proof.
+// Passwords are never returned, persisted in plaintext, or logged.
+const requireExternalAccessStepUp = JWT_SECRET
+  ? createExternalAccessStepUpMiddleware({ pool, jwt, secret: JWT_SECRET })
+  : (req, res) => res.status(503).json({
+      success: false, code: "STEP_UP_AUTH_NOT_CONFIGURED",
+      error: "Secure re-authentication is not configured."
+    });
+
+app.post("/api/security/step-up", authenticateToken, createExternalAccessStepUpIssuer({
+  pool, bcrypt, jwt, secret: JWT_SECRET,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
+}));
+
+// Platform owner status and one-time bootstrap. The environment proof is never returned or logged.
+app.get("/api/owner/status", authenticateToken, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT owner_user_id, created_at
+         FROM platform_owners
+        WHERE singleton_key = 'primary'
+        LIMIT 1`
+    );
+    const owner = result.rows[0] || null;
+    return res.json({
+      success: true,
+      ownerConfigured: Boolean(owner),
+      isOwner: Boolean(owner && Number(owner.owner_user_id) === Number(req.user.id)),
+      ownerSince: owner?.created_at ? new Date(owner.created_at).toISOString() : null
+    });
+  } catch {
+    return res.status(503).json({
+      success: false, code: "OWNER_STATUS_UNAVAILABLE",
+      error: "Platform owner status is temporarily unavailable."
+    });
+  }
+});
+
+app.post("/api/owner/bootstrap", authenticateToken, createPlatformOwnerBootstrapHandler({
+  pool,
+  bcrypt,
+  rounds: AUTH_CONFIG.BCRYPT_ROUNDS,
+  bootstrapToken: process.env.IRHCF_OWNER_BOOTSTRAP_TOKEN,
+  bootstrapEmail: process.env.IRHCF_OWNER_BOOTSTRAP_EMAIL,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
+}));
+
+app.post("/api/owner/recovery-codes", authenticateToken, requirePlatformOwner, createPlatformOwnerRecoveryCodesIssuer({
+  pool,
+  bcrypt,
+  rounds: AUTH_CONFIG.BCRYPT_ROUNDS,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
+}));
+
+app.post("/api/owner/recover", createPlatformOwnerRecoveryHandler({
+  pool,
+  bcrypt,
+  rounds: AUTH_CONFIG.BCRYPT_ROUNDS,
+  validatePassword,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
+}));
+
+
+app.get("/api/owner/security/audit", authenticateToken, requirePlatformOwner, async (req, res) => {
+  try {
+    const parsedLimit = Number.parseInt(req.query?.limit, 10);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(100, Math.max(1, parsedLimit)) : 50;
+    const result = await pool.query(
+      `SELECT id, user_id, action, platform, resource, status, risk, metadata, created_at
+         FROM audit_events
+        WHERE action LIKE 'external_access_%'
+           OR action = 'platform_owner_bootstrapped'
+        ORDER BY created_at DESC, id DESC
+        LIMIT $1`,
+      [limit]
+    );
+    return res.json({
+      success: true,
+      events: result.rows.map(row => ({
+        id: Number(row.id),
+        userId: row.user_id == null ? null : Number(row.user_id),
+        action: row.action,
+        platform: row.platform,
+        resource: row.resource,
+        status: row.status,
+        risk: row.risk,
+        metadata: row.metadata || {},
+        createdAt: new Date(row.created_at).toISOString()
+      }))
+    });
+  } catch {
+    return res.status(503).json({
+      success: false, code: "OWNER_SECURITY_AUDIT_UNAVAILABLE",
+      error: "Owner security audit is temporarily unavailable."
+    });
+  }
+});
+
+// Public recovery is protected by a high-entropy one-time code; success revokes every existing JWT session.
+app.post("/api/owner/recover", createPlatformOwnerRecoveryHandler({
+  pool,
+  bcrypt,
+  rounds: AUTH_CONFIG.BCRYPT_ROUNDS,
+  validatePassword,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
+}));
+
+
+
+
+// HAND OF GOD external access: list and revoke are available; new grants fail closed until a trusted provider adapter is configured.
+app.use("/api/external-access", createExternalAccessRouter({
+  pool,
+  authenticateToken,
+  providerAdapters: {
+    drive: createGoogleDriveAccessAdapter({ pool }),
+    github: createGitHubAccessAdapter({ pool })
+  },
+  requireStepUpAuth: requireExternalAccessStepUp
+}));
 
 // Capability lifecycle: authenticated, persisted, and fail-closed when the isolated runner is not configured.
 app.use("/api/capabilities/lifecycle", createCapabilityLifecycleRouter({
@@ -2201,30 +2362,7 @@ app.use(
 // AUTH CONFIGURATION
 // ============================================================
 
-const AUTH_CONFIG = Object.freeze({
 
-  TOKEN_EXPIRES_IN:
-    config.jwtExpiresIn ||
-    "7d",
-
-  BCRYPT_ROUNDS:
-    Number(config.bcryptRounds) >= 10
-      ? Number(config.bcryptRounds)
-      : 12,
-
-  MAX_NAME_LENGTH:
-    100,
-
-  MAX_EMAIL_LENGTH:
-    255,
-
-  MIN_PASSWORD_LENGTH:
-    8,
-
-  MAX_PASSWORD_LENGTH:
-    256
-
-});
 
 
 // ============================================================
@@ -2355,7 +2493,10 @@ function safeUser(user) {
       user.created_at,
 
     updated_at:
-      user.updated_at
+      user.updated_at,
+
+    is_owner:
+      user.is_owner === true
 
   };
 
@@ -2395,7 +2536,10 @@ function createToken(user) {
         user.id,
 
       email:
-        user.email
+        user.email,
+
+      auth_version:
+        Number(user.auth_version || 0)
 
     },
 
@@ -2658,13 +2802,17 @@ async function authenticateToken(
       await pool.query(
 
         `SELECT
-           id,
-           name,
-           email,
-           created_at,
-           updated_at
-         FROM users
-         WHERE id = $1
+           u.id,
+           u.name,
+           u.email,
+           u.created_at,
+           u.updated_at,
+           u.auth_version,
+           EXISTS (
+             SELECT 1 FROM platform_owners po WHERE po.owner_user_id = u.id
+           ) AS is_owner
+         FROM users u
+         WHERE u.id = $1
          LIMIT 1`,
 
         [
@@ -2703,6 +2851,14 @@ async function authenticateToken(
     //
     // The email in the JWT must still belong to the same user.
     // --------------------------------------------------------
+
+    if (Number(decoded.auth_version || 0) !== Number(user.auth_version || 0)) {
+      return res.status(401).json({
+        success: false,
+        error: "Session expired after a password or security change. Please sign in again.",
+        code: "AUTH_SESSION_REVOKED"
+      });
+    }
 
     if (
       normalizeEmail(
@@ -2996,7 +3152,8 @@ app.post(
              name,
              email,
              created_at,
-             updated_at`,
+             updated_at,
+             auth_version`,
 
           [
             name,
@@ -3219,14 +3376,18 @@ app.post(
         await pool.query(
 
           `SELECT
-             id,
-             name,
-             email,
-             password_hash,
-             created_at,
-             updated_at
-           FROM users
-           WHERE LOWER(email) = LOWER($1)
+             u.id,
+             u.name,
+             u.email,
+             u.password_hash,
+             u.created_at,
+             u.updated_at,
+             u.auth_version,
+             EXISTS (
+               SELECT 1 FROM platform_owners po WHERE po.owner_user_id = u.id
+             ) AS is_owner
+           FROM users u
+           WHERE LOWER(u.email) = LOWER($1)
            LIMIT 1`,
 
           [
@@ -3322,7 +3483,7 @@ if (!validPassword) {
 
       const token =
         createToken(
-          userSafe
+          user
         );
 
 
@@ -3399,7 +3560,8 @@ return res.json({
 
 const GOOGLE_INTEGRATION_SCOPES = Object.freeze({
   youtube: ["https://www.googleapis.com/auth/youtube.upload"],
-  meet: ["https://www.googleapis.com/auth/meetings.space.created"]
+  meet: ["https://www.googleapis.com/auth/meetings.space.created"],
+  drive: ["https://www.googleapis.com/auth/drive.file"]
 });
 
 app.get("/api/integrations/google/authorize", authenticateToken, async (req, res) => {
@@ -3526,6 +3688,96 @@ app.get("/api/integrations/google/callback", async (req, res) => {
   }
 });
 
+app.get("/api/integrations/github/authorize", authenticateToken, async (req, res) => {
+  try {
+    const clientId = String(process.env.GITHUB_CLIENT_ID || "").trim();
+    const redirectUri = String(process.env.GITHUB_OAUTH_REDIRECT_URI || "").trim();
+    if (!clientId || !redirectUri) {
+      return res.status(503).json({
+        success: false,
+        code: "GITHUB_OAUTH_NOT_CONFIGURED",
+        error: "GitHub OAuth requires GITHUB_CLIENT_ID and GITHUB_OAUTH_REDIRECT_URI."
+      });
+    }
+    const scopes = ["public_repo"];
+    const state = crypto.randomBytes(32).toString("hex");
+    const stateHash = crypto.createHash("sha256").update(state).digest("hex");
+    await pool.query(
+      `INSERT INTO oauth_states
+        (user_id, platform, state_hash, scopes, redirect_uri, expires_at)
+       VALUES ($1, 'github', $2, $3::jsonb, $4, CURRENT_TIMESTAMP + INTERVAL '10 minutes')`,
+      [req.user.id, stateHash, JSON.stringify(scopes), redirectUri]
+    );
+    const authorization = buildGitHubAuthorizationUrl({ clientId, redirectUri, scopes, state });
+    return res.json({
+      success: true, platform: "github",
+      authorizationUrl: authorization.url, expiresInSeconds: 600,
+      requestedScopes: scopes
+    });
+  } catch {
+    return res.status(503).json({
+      success: false, code: "GITHUB_OAUTH_AUTHORIZE_FAILED",
+      error: "Could not start GitHub account authorization."
+    });
+  }
+});
+
+app.get("/api/integrations/github/callback", async (req, res) => {
+  try {
+    if (req.query?.error) return res.status(400).send("GitHub authorization was cancelled or denied.");
+    const code = String(req.query?.code || "").trim();
+    const state = String(req.query?.state || "").trim();
+    if (!code || !state || state.length > 256) {
+      return res.status(400).send("Missing or invalid GitHub authorization response.");
+    }
+    const stateHash = crypto.createHash("sha256").update(state).digest("hex");
+    const claimed = await pool.query(
+      `UPDATE oauth_states
+          SET consumed_at = CURRENT_TIMESTAMP
+        WHERE platform = 'github' AND state_hash = $1
+          AND consumed_at IS NULL AND expires_at > CURRENT_TIMESTAMP
+        RETURNING *`,
+      [stateHash]
+    );
+    const oauthState = claimed.rows[0];
+    if (!oauthState) return res.status(400).send("GitHub authorization state is invalid, expired or already used.");
+
+    const tokens = await exchangeGitHubAuthorizationCode({
+      code, redirectUri: oauthState.redirect_uri
+    });
+    const identity = await fetchGitHubUser({ accessToken: tokens.access_token });
+    const actualScopes = String(tokens.scope || (oauthState.scopes || []).join(" "))
+      .split(/[ ,]+/).map(scope => scope.trim()).filter(Boolean);
+    await pool.query(
+      `INSERT INTO connected_accounts
+        (user_id, platform, provider_type, external_account_id, display_name,
+         scopes, status, encrypted_credentials, metadata)
+       VALUES ($1, 'github', 'oauth', $2, $3, $4::jsonb, 'active', $5, $6::jsonb)
+       ON CONFLICT (user_id, platform, external_account_id)
+       DO UPDATE SET
+         provider_type = 'oauth',
+         display_name = EXCLUDED.display_name,
+         scopes = EXCLUDED.scopes,
+         status = 'active',
+         encrypted_credentials = EXCLUDED.encrypted_credentials,
+         metadata = EXCLUDED.metadata,
+         updated_at = CURRENT_TIMESTAMP`,
+      [
+        oauthState.user_id,
+        identity.id,
+        identity.login,
+        JSON.stringify(actualScopes),
+        encryptJson(tokens),
+        JSON.stringify({ connectedAt: new Date().toISOString(), providerLogin: identity.login })
+      ]
+    );
+    return res.send("GitHub connected successfully. Return to NKWASIBWE IRHCF and refresh connected accounts.");
+  } catch (error) {
+    console.error("[GITHUB_OAUTH] Callback failed:", String(error?.code || "unknown"));
+    return res.status(500).send("GitHub authorization failed. Return to NKWASIBWE IRHCF and try again.");
+  }
+});
+
 app.get("/api/integrations/accounts", authenticateToken, async (req, res) => {
   try {
     const result = await pool.query(
@@ -3568,6 +3820,17 @@ app.delete("/api/integrations/accounts/:id", authenticateToken, async (req, res)
         code: "INTEGRATION_ACCOUNT_NOT_FOUND"
       });
     }
+
+    // Revoking a provider connection also revokes every dependent HAND OF GOD grant.
+    await pool.query(
+      `UPDATE external_access_grants
+       SET status = 'revoked',
+           revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+       WHERE connected_account_id = $1
+         AND owner_user_id = $2
+         AND status = 'active'`,
+      [Number(req.params.id), req.user.id]
+    );
 
     return res.json({ success: true, account: result.rows[0] });
   } catch (error) {

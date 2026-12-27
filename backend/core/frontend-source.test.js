@@ -178,7 +178,7 @@ test("attached-photo background editing calls the authenticated real image-edit 
   assert.ok(app.includes('"/api/media/image/edit"'));
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/, "Deploying a new frontend version must bypass stale cached app.js.");
-  assert.match(html, /href="style\.css\?v=2\.0\.38"/, "Deploying a new frontend version must refresh the related stylesheet.");
+  assert.match(html, /href="style\.css\?v=\d+\.\d+\.\d+"/, "Deploying a new frontend version must refresh the related stylesheet.");
   assert.ok(app.includes("async function editAttachedImage(prompt, file)"));
   assert.ok(app.includes('[IRHCF IMAGE EDIT ROUTING v2.0.5]'), "The deployed frontend must expose a routing diagnostic so stale frontend code can be distinguished from a failed image-edit API.");
   assert.ok(app.includes("pendingImageEditPrompt"), "A background-edit request made before choosing a photo must be remembered.");
@@ -261,7 +261,7 @@ test("selected image attachments show thumbnails in the composer and refresh fro
   assert.match(app, /Photo preview: /);
   assert.match(app, /URL\.createObjectURL\(file\)/);
   assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.38"/);
+  assert.match(html, /href="style\.css\?v=\d+\.\d+\.\d+"/);
 });
 
 
@@ -282,7 +282,7 @@ test("live camera capture provides preview, still photo, and bounded video recor
   assert.match(camera, /irhcf-video-/);
   assert.match(css, /irhcf-camera-modal/);
   assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.38"/);
+  assert.match(html, /href="style\.css\?v=\d+\.\d+\.\d+"/);
 });
 
 
@@ -318,7 +318,7 @@ test("chat routes explicit build requests to the persistent task executor and an
   assert.match(app, /deliverableRequired: true/);
   assert.match(app, /Build and generate the actual requested deliverable/);
   assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.38"/);
+  assert.match(html, /href="style\.css\?v=\d+\.\d+\.\d+"/);
 });
 
 
@@ -467,7 +467,7 @@ test("dashboard opens as a full-screen app workspace instead of a floating overl
   assert.match(css, /\.capability-dashboard\.open\s*\{\s*display:\s*flex/);
   assert.match(css, /\.capability-dashboard \.dashboard-backdrop\s*\{\s*display:\s*none !important/);
   assert.match(css, /\.capability-dashboard \.dashboard-panel\s*\{[\s\S]*?width:\s*100%/);
-  assert.ok(html.includes("style.css?v=2.0.38"));
+  assert.ok(/style\.css\?v=\d+\.\d+\.\d+/.test(html));
   assert.match(html, /app\.js\?v=\d+\.\d+\.\d+/);
 });
 
@@ -1627,4 +1627,115 @@ test("health endpoint distinguishes a configured local chat model from an availa
   assert.match(server, /configured_not_runtime_verified/);
   assert.match(server, /Local chat model:/);
   assert.doesNotMatch(server, /Local intelligence: Available/);
+});
+
+test("HAND OF GOD external access settings are connected to owner-scoped grant controls", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  assert.match(html, /data-settings-category="externalAccess"/);
+  assert.match(html, /data-settings-group="externalAccess"/);
+  assert.match(html, /id="externalAccessGrantForm"/);
+  assert.match(html, /name="confirmAccess"/);
+  assert.match(html, /id="externalAccessGrantList"/);
+  assert.match(html, /id="connectGoogleDriveButton"/);
+  assert.ok(app.includes('"/api/external-access/grants?limit=100&includeRevoked=true"'));
+  assert.ok(app.includes('"/api/integrations/accounts"'));
+  assert.ok(app.includes('method: "DELETE"'));
+  assert.ok(app.includes("PROVIDER_RESOURCE_VERIFICATION_UNAVAILABLE"));
+  assert.ok(app.includes("function renderExternalAccessGrants(grants)"));
+  assert.ok(app.includes("loadConnectedAccountsForGrantForm"));
+  assert.match(server, /createGoogleDriveAccessAdapter\(\{ pool \}\)/);
+  assert.match(server, /requireStepUpAuth: requireExternalAccessStepUp/);
+});
+
+test("platform owner bootstrap is mounted behind authentication and environment-bound proof", () => {
+  const root = path.join(__dirname, "..", "..");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  const bootstrap = fs.readFileSync(path.join(root, "backend", "core", "platform-owner-bootstrap.js"), "utf8");
+  assert.match(server, /\/api\/owner\/bootstrap/);
+  assert.match(server, /IRHCF_OWNER_BOOTSTRAP_TOKEN/);
+  assert.match(server, /IRHCF_OWNER_BOOTSTRAP_EMAIL/);
+  assert.match(bootstrap, /ON CONFLICT \(singleton_key\) DO NOTHING/);
+  assert.match(bootstrap, /timingSafeEqual/);
+  assert.match(bootstrap, /bcrypt\.compare/);
+  assert.match(bootstrap, /platform_owner_bootstrapped/);
+});
+
+test("platform owner settings use a one-time server-side bootstrap proof", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  const schema = fs.readFileSync(path.join(root, "backend", "db", "schema.js"), "utf8");
+  assert.match(html, /data-settings-category="owner"/);
+  assert.match(html, /id="platformOwnerBootstrapForm"/);
+  assert.match(html, /IRHCF_OWNER_BOOTSTRAP_TOKEN/);
+  assert.match(app, /\/api\/owner\/status/);
+  assert.match(app, /\/api\/owner\/bootstrap/);
+  assert.match(server, /createPlatformOwnerBootstrapHandler/);
+  assert.match(server, /IRHCF_OWNER_BOOTSTRAP_EMAIL/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS platform_owners/);
+  assert.match(html, /id="platformOwnerRecoveryCodesLabel"/);
+  assert.match(html, /id="platformOwnerRecoveryCodesForm"/);
+  assert.match(app, /\/api\/owner\/recovery-codes/);
+  assert.match(app, /nkwasibweOwnerRecoveryForm/);
+  assert.match(app, /\/api\/owner\/recover/);
+  assert.match(app, /nkwasibwe-owner-recovery-codes\.txt/);
+  assert.match(server, /createPlatformOwnerRecoveryHandler/);
+  assert.match(server, /createPlatformOwnerRecoveryCodesIssuer/);
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS auth_version/);
+  assert.match(server, /AUTH_SESSION_REVOKED/);
+  assert.ok(server.indexOf("const AUTH_CONFIG =") < server.indexOf('app.post("/api/owner/bootstrap"'));
+  assert.match(app, /confirmRotation/);
+  assert.match(html, /id="platformOwnerAuditRefresh"/);
+  assert.match(app, /\/api\/owner\/security\/audit/);
+  assert.match(server, /requirePlatformOwner/);
+});
+
+test("platform owner bootstrap UI sends credentials only to the protected owner endpoint", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  assert.equal((html.match(/id="platformOwnerStatus"/g) || []).length, 1);
+  assert.equal((html.match(/id="platformOwnerBootstrapForm"/g) || []).length, 1);
+  assert.match(html, /name="bootstrapToken" type="password"/);
+  assert.match(html, /name="password" type="password"/);
+  assert.match(app, /\/api\/owner\/status/);
+  assert.match(app, /\/api\/owner\/bootstrap/);
+  assert.match(app, /tokenInput\.value = ""/);
+  assert.match(app, /passwordInput\.value = ""/);
+});
+
+test("platform owner recovery codes are owner-only, one-time and not stored in browser storage", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  assert.match(html, /id="platformOwnerRecoveryCodesOpen"/);
+  assert.match(html, /id="platformOwnerRecoveryCodesForm"/);
+  assert.match(html, /id="platformOwnerRecoveryCodesOutput"/);
+  assert.ok(app.includes("/api/owner/recovery-codes"));
+  assert.ok(app.includes("platformOwnerRecoveryCodesOutput"));
+  assert.ok(server.includes("/api/owner/recover"));
+  assert.ok(server.includes("requirePlatformOwner, createPlatformOwnerRecoveryCodesIssuer"));
+});
+
+test("HAND OF GOD settings use official Google OAuth and a fresh owner approval for external writes", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  assert.match(html, /id="connectGoogleDriveButton"/);
+  assert.match(html, /name="connectedAccountId"/);
+  assert.match(app, /\/api\/integrations\/google\/authorize\?platform=drive/);
+  assert.match(app, /authorizationUrl\.hostname !== "accounts\.google\.com"/);
+  assert.match(app, /\/api\/security\/step-up/);
+  assert.match(app, /X-IRHCF-Step-Up/);
+  assert.match(app, /\/approvals/);
+  assert.match(app, /crypto\.randomUUID\(\)/);
+  assert.match(app, /\/actions/);
+  assert.match(server, /drive: \["https:\/\/www\.googleapis\.com\/auth\/drive\.file"\]/);
+  assert.match(server, /createGoogleDriveAccessAdapter\(\{ pool \}\)/);
 });

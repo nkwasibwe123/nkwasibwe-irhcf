@@ -20,7 +20,7 @@
 
   <link
     rel="stylesheet"
-    href="style.css?v=2.0.38"
+    href="style.css?v=2.0.41"
   >
 
 </head>
@@ -300,6 +300,8 @@
                 <button type="button" class="settings-category-button" data-settings-category="accessibility">♿ Accessibility</button>
                 <button type="button" class="settings-category-button" data-settings-category="account">👤 Account & session</button>
                 <button type="button" class="settings-category-button" data-settings-category="advanced">⚙️ Advanced</button>
+                <button type="button" class="settings-category-button" data-settings-category="externalAccess">🔐 HAND OF GOD access</button>
+                <button type="button" class="settings-category-button" data-settings-category="owner">👑 Platform owner</button>
               </nav>
               <div class="settings-category-content">
                 <section class="settings-group" data-settings-group="appearance"><h4>Appearance</h4>
@@ -336,6 +338,70 @@
                 <section class="settings-group" data-settings-group="account" hidden><h4>Account & session</h4>
                   <div class="settings-account-summary" id="settingsAccountSummary">Sign in to manage account-scoped preferences.</div>
                   <p>These preferences are stored separately for the currently signed-in account on this browser. Cross-device sync requires a secure server-side account settings service.</p>
+                </section>
+                <section class="settings-group" data-settings-group="externalAccess" hidden>
+                  <h4>HAND OF GOD · External access</h4>
+                  <p>Manage permissions granted to NKWASIBWE IRHCF for connected external accounts. Each grant is limited to one exact resource, explicit permissions and an expiry. You can revoke a grant at any time.</p>
+                  <div class="settings-ai-card">
+                    <div><strong>Provider verification status</strong><p>Every grant requires explicit consent, fresh password re-authentication and provider verification of the exact resource. External writes and sensitive actions require a separate one-time approval. Providers without a trusted adapter remain blocked.</p></div>
+                    <button type="button" class="task-secondary-button" id="externalAccessRefresh">Refresh access grants</button>
+                  </div>
+                  <p id="externalAccessStatus" class="settings-ai-status" role="status" aria-live="polite">Sign in to view connected-system permissions.</p>
+                  <div id="externalAccessGrantList" class="settings-actions" aria-live="polite"></div>
+                  <div class="settings-row">
+                    <span><strong>Connect Google Drive</strong><small>Authorize access using Google's official consent screen. The selected file or folder will still require a separate IRHCF grant.</small></span>
+                    <button type="button" class="task-primary-button" id="connectGoogleDriveButton">Connect Google Drive</button>
+                  </div>
+                  <form id="externalAccessGrantForm" class="settings-ai-form">
+                    <h5>Request a new scoped grant</h5>
+                    <label>Connected account<select name="connectedAccountId" required><option value="">Load your connected accounts first</option></select></label>
+                    <label>Resource type<select name="resourceType" required><option value="drive_folder">Google Drive folder</option><option value="drive_file">Google Drive file</option></select></label>
+                    <label>Exact Google Drive resource ID<input name="resourceId" required maxlength="180" placeholder="Paste the Google Drive file/folder ID or URL"></label>
+                    <p class="settings-ai-status">For My Drive root, use ID <strong>root</strong> with type <strong>drive_folder</strong>. Folder grants can create files inside that folder; file grants can read, analyze, update or delete that exact file.</p>
+                    <label>Permissions<select name="scopes" multiple required size="5">
+                      <option value="read">Read metadata</option><option value="analyze">Analyze metadata</option><option value="create">Create files in this folder</option><option value="update">Rename/change description</option><option value="delete">Delete this file</option>
+                    </select></label>
+                    <label>Grant expiry<input name="expiresAt" type="datetime-local" required></label>
+                    <label>Confirm your password for this one-time permission grant<input name="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
+                    <label class="settings-row"><span><strong>I understand and approve these exact permissions</strong><small>Only select this after reviewing the resource, permissions and expiry above.</small></span><input name="confirmAccess" type="checkbox" required></label>
+                    <button type="submit" class="task-primary-button">Request access grant</button>
+                  </form>
+                </section>
+                <section class="settings-group" data-settings-group="owner" hidden>
+                  <h4>Platform owner account</h4>
+                  <p>The platform has one protected owner identity. Bootstrap is allowed only once, requires the registered owner email, current account password and a high-entropy environment token. It cannot be claimed by an ordinary user.</p>
+                  <p id="platformOwnerStatus" class="settings-ai-status" role="status" aria-live="polite">Checking platform owner status...</p>
+                  <form id="platformOwnerBootstrapForm" class="settings-ai-form">
+                    <h5>Establish the platform owner</h5>
+                    <p>Before using this form, configure <strong>IRHCF_OWNER_BOOTSTRAP_EMAIL</strong> and <strong>IRHCF_OWNER_BOOTSTRAP_TOKEN</strong> in the server environment. Use a unique random token of at least 32 characters. Never paste it into ChatGPT or commit it to GitHub.</p>
+                    <label>Owner bootstrap token<input name="bootstrapToken" type="password" autocomplete="off" maxlength="256" required></label>
+                    <label>Confirm your account password<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+                    <button type="submit" class="task-primary-button">Establish owner account</button>
+                  </form>
+
+                  <div class="settings-actions">
+                    <button type="button" class="task-secondary-button" id="platformOwnerAuditRefresh" hidden>Load owner security audit</button>
+                  </div>
+                  <div id="platformOwnerAuditList" class="settings-actions" aria-live="polite"></div>
+                  <div class="settings-actions">
+                    <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesOpen">Generate / rotate recovery codes</button>
+                  </div>
+                  <form id="platformOwnerRecoveryCodesForm" class="settings-ai-form" hidden>
+                    <p>Generate ten one-time recovery codes. Rotating invalidates every previously unused code. Save the returned codes offline; they are displayed only once.</p>
+                    <label>Current owner password<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+                    <label class="settings-row"><span><strong>I have saved my previous codes or accept invalidating them</strong></span><input name="confirmRotation" type="checkbox" required></label>
+                    <button type="submit" class="task-primary-button">Generate recovery codes</button>
+                  </form>
+                  <section id="platformOwnerRecoveryCodesLabel" hidden class="settings-ai-card">
+                    <strong>New recovery codes (shown once)</strong>
+                    <p>Store these codes offline. Each code can be used once; rotating them invalidates the previous set.</p>
+                    <textarea id="platformOwnerRecoveryCodesOutput" readonly rows="10" autocomplete="off"></textarea>
+                    <div class="settings-actions">
+                      <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesCopy">Copy codes</button>
+                      <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesDownload">Download codes</button>
+                      <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesClose">I saved them</button>
+                    </div>
+                  </section>
                 </section>
                 <section class="settings-group" data-settings-group="advanced" hidden><h4>Advanced</h4>
                   <label class="settings-row"><span><strong>Confirm before risky actions</strong><small>Keep confirmation prompts enabled for sensitive operations.</small></span><input type="checkbox" data-account-setting="confirmRiskyActions" checked></label>
@@ -849,6 +915,7 @@
       <button id="sendButton" type="button" aria-label="Send message" title="Send message"><span class="send-text">Send</span><span class="send-icon">➤</span></button>
     </div>
   </div>
+</div>
 
 <!--
 STATUS BAR
@@ -889,6 +956,8 @@ STATUS BAR
 
 </div>
 
+</div>
+</div>
 
   <!-- ================================================
        JAVASCRIPT
@@ -921,7 +990,7 @@ STATUS BAR
     });
   </script>
   <script
-        src="app.js?v=2.0.63"
+        src="app.js?v=2.0.74"
   ></script>
   <script
     src="voice-client.js?v=2.0.29"

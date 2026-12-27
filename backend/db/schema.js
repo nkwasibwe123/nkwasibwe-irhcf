@@ -41,6 +41,36 @@ async function createSchema() {
     );
   `);
 
+  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_version INTEGER NOT NULL DEFAULT 0");
+
+  // ------------------------------------------------------------
+  // HAND OF GOD — one explicitly bootstrapped platform owner
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS platform_owners (
+      singleton_key TEXT PRIMARY KEY CHECK (singleton_key = 'primary'),
+      owner_user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE RESTRICT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT
+    );
+  `);
+
+  // ------------------------------------------------------------
+  // HAND OF GOD — hashed, one-time owner recovery codes
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS platform_owner_recovery_codes (
+      id BIGSERIAL PRIMARY KEY,
+      owner_user_id INTEGER NOT NULL REFERENCES platform_owners(owner_user_id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      used_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_platform_owner_recovery_unused
+      ON platform_owner_recovery_codes (owner_user_id, created_at DESC)
+      WHERE used_at IS NULL;
+  `);
+
   // ============================================================
   // 2. CONVERSATIONS
   // ============================================================
@@ -2207,6 +2237,92 @@ await pool.query(`
       ON self_improvement_proposals (build_status, created_at ASC);
   `);
 
+  // ------------------------------------------------------------
+  // HAND OF GOD — persisted, owner-scoped external access grants
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS external_access_grants (
+      grant_id TEXT PRIMARY KEY,
+      owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      connected_account_id INTEGER NOT NULL REFERENCES connected_accounts(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      resource_type TEXT NOT NULL,
+      resource_id TEXT NOT NULL,
+      scopes JSONB NOT NULL,
+      policy_version TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'revoked', 'expired')),
+      created_at TIMESTAMPTZ NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      revoked_at TIMESTAMPTZ,
+      CHECK (expires_at > created_at),
+      UNIQUE (owner_user_id, connected_account_id, resource_type, resource_id, grant_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_external_access_grants_owner_status
+      ON external_access_grants (owner_user_id, status, expires_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_external_access_grants_resource
+      ON external_access_grants (connected_account_id, resource_type, resource_id, status);
+  `);
+
+  // ------------------------------------------------------------
+  // HAND OF GOD — short-lived, single-use owner approvals
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS external_access_approvals (
+      approval_id TEXT PRIMARY KEY,
+      grant_id TEXT NOT NULL REFERENCES external_access_grants(grant_id) ON DELETE CASCADE,
+      owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      action TEXT NOT NULL,
+      resource_id TEXT NOT NULL,
+      approved_at TIMESTAMPTZ NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      consumed_at TIMESTAMPTZ,
+      CHECK (expires_at > approved_at)
+    );
+    CREATE INDEX IF NOT EXISTS idx_external_access_approvals_pending
+      ON external_access_approvals (grant_id, owner_user_id, action, expires_at)
+      WHERE consumed_at IS NULL;
+  `);
+
+  // ------------------------------------------------------------
+  // HAND OF GOD — replay-safe action request keys
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS external_access_action_requests (
+      request_id BIGSERIAL PRIMARY KEY,
+      owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      grant_id TEXT NOT NULL REFERENCES external_access_grants(grant_id) ON DELETE CASCADE,
+      idempotency_key TEXT NOT NULL,
+      action TEXT NOT NULL,
+      resource_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'succeeded', 'failed')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (owner_user_id, grant_id, idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_external_access_action_requests_owner
+      ON external_access_action_requests (owner_user_id, created_at DESC);
+  `);
+
+  // ------------------------------------------------------------
+  // HAND OF GOD — one-time step-up authentication proofs
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS external_access_step_up_tokens (
+      token_id TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      purpose TEXT NOT NULL CHECK (purpose = 'external_access'),
+      created_at TIMESTAMPTZ NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      consumed_at TIMESTAMPTZ,
+      CHECK (expires_at > created_at)
+    );
+    CREATE INDEX IF NOT EXISTS idx_external_access_step_up_pending
+      ON external_access_step_up_tokens (user_id, purpose, expires_at)
+      WHERE consumed_at IS NULL;
+  `);
+
   // ============================================================
   // SCHEMA VERIFICATION
   // ============================================================
@@ -2229,7 +2345,13 @@ await pool.query(`
     "system_settings",
     "schema_migrations",
     "system_logs",
-    "self_improvement_proposals"
+    "self_improvement_proposals",
+    "external_access_grants",
+    "external_access_approvals",
+    "external_access_action_requests",
+    "external_access_step_up_tokens",
+    "platform_owners",
+    "platform_owner_recovery_codes"
   ];
 
   for (const tableName of requiredTables) {

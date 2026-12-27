@@ -638,7 +638,7 @@ const STORAGE_KEYS = Object.freeze({
 // ============================================================
 
 const APP_VERSION =
-  "2.0.6";
+  "2.0.65";
 
 
 
@@ -1590,7 +1590,30 @@ function loadSavedUser() {
 // CLEAR AUTHENTICATION
 // ============================================================
 
+function clearOwnerRecoverySecrets() {
+  const secretInputs = document.querySelectorAll(
+    '[name="bootstrapToken"], [name="password"], [name="recoveryCode"], [name="newPassword"], [name="confirmPassword"]'
+  );
+  secretInputs.forEach(input => { input.value = ""; });
+  [
+    "platformOwnerRecoveryCodesOutput",
+    "nkwasibweOwnerRecoveryCodesText"
+  ].forEach(id => {
+    const element = document.getElementById(id);
+    if (element) element.value = "";
+  });
+  [
+    "platformOwnerRecoveryCodesLabel",
+    "nkwasibweOwnerRecoveryCodes"
+  ].forEach(id => {
+    const element = document.getElementById(id);
+    if (element) element.hidden = true;
+  });
+}
+
 function clearAuth() {
+
+  clearOwnerRecoverySecrets();
 
   updateAuthState(
     null
@@ -8513,7 +8536,7 @@ function renderActionCenter(actions = []) {
         let link = "";
         if (action.actionUrl) {
           const service = action?.metadata?.service;
-          if (service === "youtube" || service === "google_meet") {
+          if (service === "youtube" || service === "google_meet" || service === "google_drive") {
             link =
               '<button class="action-center-link action-center-action" type="button" data-oauth-service="' +
               escapeHtml(service) +
@@ -8555,7 +8578,9 @@ async function startGoogleOAuth(service) {
   const platform =
     service === "google_meet"
       ? "meet"
-      : "youtube";
+      : service === "google_drive"
+        ? "drive"
+        : "youtube";
 
   try {
     const data = await apiRequest(
@@ -8818,8 +8843,499 @@ function applySettingsRequest(request) {
   const label = match.key.replace(/([A-Z])/g," $1").toLowerCase();
   return {ok:true,message:"Applied and saved: " + label + " = " + String(match.value) + ". I updated this account's settings profile on this browser."};
 }
+const externalAccessStatus = document.getElementById("externalAccessStatus");
+const externalAccessGrantList = document.getElementById("externalAccessGrantList");
+const externalAccessGrantForm = document.getElementById("externalAccessGrantForm");
+
+function setExternalAccessStatus(message) {
+  if (externalAccessStatus) externalAccessStatus.textContent = String(message || "");
+}
+
+function renderExternalAccessGrants(grants) {
+  if (!externalAccessGrantList) return;
+  externalAccessGrantList.replaceChildren();
+  if (!Array.isArray(grants) || grants.length === 0) {
+    const empty = document.createElement("p");
+    empty.textContent = "No external access grants were found for this account.";
+    externalAccessGrantList.appendChild(empty);
+    return;
+  }
+  grants.forEach(grant => {
+    const card = document.createElement("article");
+    card.className = "settings-ai-card";
+    const details = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = String(grant.provider || "Provider") + " · " + String(grant.resourceType || "resource");
+    const resource = document.createElement("p");
+    resource.textContent = String(grant.resourceId || "Unknown resource");
+    const permissions = document.createElement("p");
+    permissions.textContent = "Permissions: " + (Array.isArray(grant.scopes) ? grant.scopes.join(", ") : "none");
+    const expiry = document.createElement("small");
+    expiry.textContent = "Status: " + String(grant.status || "unknown") + " · Expires: " +
+      (grant.expiresAt ? new Date(grant.expiresAt).toLocaleString() : "unknown");
+    details.append(title, resource, permissions, expiry);
+    card.appendChild(details);
+    if (grant.status === "active") {
+      const availableActions = Array.isArray(grant.scopes) ? grant.scopes.filter(scope =>
+        ["read", "analyze", "create", "update", "publish", "deploy", "delete", "security_test", "device_control", "financial_action", "message_send", "camera_view", "network_admin"].includes(scope)
+      ) : [];
+      if (availableActions.length) {
+        const actionPanel = document.createElement("div");
+        actionPanel.className = "settings-ai-form";
+        const actionLabel = document.createElement("label");
+        actionLabel.textContent = "Authorized action";
+        const actionSelect = document.createElement("select");
+        actionSelect.setAttribute("aria-label", "Authorized action");
+        for (const scope of availableActions) {
+          const option = document.createElement("option");
+          option.value = scope;
+          option.textContent = scope.replaceAll("_", " ");
+          actionSelect.appendChild(option);
+        }
+        actionLabel.appendChild(actionSelect);
+        const payloadLabel = document.createElement("label");
+        payloadLabel.textContent = "Action data (JSON)";
+        const payloadInput = document.createElement("textarea");
+        payloadInput.rows = 3;
+        payloadInput.value = "{}";
+        payloadInput.setAttribute("aria-label", "Action data JSON");
+        payloadLabel.appendChild(payloadInput);
+        const passwordLabel = document.createElement("label");
+        passwordLabel.textContent = "Re-enter your password for this one-time action";
+        const passwordInput = document.createElement("input");
+        passwordInput.type = "password";
+        passwordInput.autocomplete = "current-password";
+        passwordInput.maxLength = 256;
+        passwordInput.placeholder = "Password required for changes or sensitive actions";
+        passwordLabel.appendChild(passwordInput);
+        const actionButton = document.createElement("button");
+        actionButton.type = "button";
+        actionButton.className = "task-primary-button";
+        actionButton.textContent = "Run authorized action";
+        const actionStatus = document.createElement("p");
+        actionStatus.setAttribute("role", "status");
+        actionStatus.setAttribute("aria-live", "polite");
+        const highImpact = new Set(["create", "update", "publish", "deploy", "delete", "security_test", "device_control", "financial_action", "message_send", "camera_view", "network_admin"]);
+        const updatePasswordVisibility = () => {
+          const needsStepUp = highImpact.has(actionSelect.value);
+          passwordLabel.hidden = !needsStepUp;
+          passwordInput.required = needsStepUp;
+          if (!needsStepUp) passwordInput.value = "";
+        };
+        actionSelect.addEventListener("change", updatePasswordVisibility);
+        updatePasswordVisibility();
+        actionButton.addEventListener("click", async () => {
+          if (!authToken) {
+            actionStatus.textContent = "Sign in before running an external action.";
+            showAuthenticationDialog();
+            return;
+          }
+          const action = actionSelect.value;
+          let payload;
+          try {
+            payload = JSON.parse(payloadInput.value || "{}");
+            if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Action data must be a JSON object.");
+          } catch (error) {
+            actionStatus.textContent = error?.message || "Action data must be valid JSON.";
+            return;
+          }
+          actionButton.disabled = true;
+          actionStatus.textContent = "Checking the grant, provider permissions and exact resource...";
+          let approvalId = "";
+          try {
+            if (highImpact.has(action)) {
+              const password = passwordInput.value;
+              if (!password) throw new Error("Re-enter your password to authorize this one-time action.");
+              const stepUp = await apiRequest("/api/security/step-up", {
+                method: "POST",
+                body: JSON.stringify({ password })
+              });
+              passwordInput.value = "";
+              if (stepUp?.success !== true || !stepUp.stepUpToken) throw new Error("Fresh owner authentication was not accepted.");
+              const approvalResult = await apiRequest("/api/external-access/grants/" + encodeURIComponent(grant.grantId) + "/approvals", {
+                method: "POST",
+                headers: { "X-IRHCF-Step-Up": stepUp.stepUpToken },
+                body: JSON.stringify({ action, confirmAction: true })
+              });
+              approvalId = String(approvalResult?.approval?.approvalId || "");
+              if (!approvalId) throw new Error("The one-time owner approval was not issued.");
+            }
+            const headers = highImpact.has(action) ? { "idempotency-key": crypto.randomUUID() } : {};
+            const result = await apiRequest("/api/external-access/grants/" + encodeURIComponent(grant.grantId) + "/actions", {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ action, payload, approvalId: approvalId || undefined })
+            });
+            actionStatus.textContent = "Action completed: " + JSON.stringify(result?.result || result).slice(0, 1200);
+            if (action === "delete") {
+              actionStatus.textContent += " · The external file was deleted; this grant remains listed until you revoke it.";
+            }
+          } catch (error) {
+            passwordInput.value = "";
+            actionStatus.textContent = String(error?.message || "The external action was not completed.");
+          } finally {
+            actionButton.disabled = false;
+          }
+        });
+        actionPanel.append(actionLabel, payloadLabel, passwordLabel, actionButton, actionStatus);
+        card.appendChild(actionPanel);
+      }
+      const revoke = document.createElement("button");
+      revoke.type = "button";
+      revoke.className = "task-secondary-button";
+      revoke.textContent = "Revoke access";
+      revoke.addEventListener("click", async () => {
+        if (!window.confirm("Revoke this grant? Future actions using it will be denied.")) return;
+        revoke.disabled = true;
+        try {
+          await apiRequest("/api/external-access/grants/" + encodeURIComponent(grant.grantId), { method: "DELETE" });
+          setExternalAccessStatus("Access grant revoked. Refreshing the permission list...");
+          await loadExternalAccessGrants();
+        } catch (error) {
+          setExternalAccessStatus(error?.message || "Could not revoke this grant.");
+          revoke.disabled = false;
+        }
+      });
+      card.appendChild(revoke);
+    }
+    externalAccessGrantList.appendChild(card);
+  });
+}
+
+function normalizeGoogleDriveResourceId(value) {
+  const raw = String(value || "").trim();
+  if (raw === "root" || /^[A-Za-z0-9_-]{8,180}$/.test(raw)) return raw;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || !["drive.google.com", "docs.google.com"].includes(url.hostname.toLowerCase())) return raw;
+    const path = url.pathname;
+    const match = path.match(/\/(?:file\/d|drive\/folders|folders|document\/d|spreadsheets\/d|presentation\/d)\/([A-Za-z0-9_-]{8,180})(?:\/|$)/i);
+    const queryId = url.hostname === "drive.google.com" ? url.searchParams.get("id") : "";
+    return match?.[1] || (/^[A-Za-z0-9_-]{8,180}$/.test(queryId) ? queryId : raw);
+  } catch {
+    return raw;
+  }
+}
+
+async function loadConnectedAccountsForGrantForm() {
+  const select = externalAccessGrantForm?.querySelector('[name="connectedAccountId"]');
+  if (!select) return;
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = authToken ? "Loading connected accounts..." : "Sign in to load connected accounts";
+  select.appendChild(placeholder);
+  if (!authToken) return;
+  try {
+    const result = await apiRequest("/api/integrations/accounts", { method: "GET" });
+    const accounts = Array.isArray(result?.accounts) ? result.accounts : [];
+    const active = accounts.filter(account => account?.status === "active" && Number.isSafeInteger(Number(account.id)) && Number(account.id) > 0);
+    if (!active.length) {
+      placeholder.textContent = "No active connected accounts";
+      return;
+    }
+    placeholder.textContent = "Choose a connected account";
+    for (const account of active) {
+      const option = document.createElement("option");
+      option.value = String(account.id);
+      const provider = String(account.platform || "provider");
+      const identity = String(account.display_name || account.external_account_id || ("Account " + account.id));
+      const grantedScopes = Array.isArray(account.scopes) ? account.scopes.length + " provider scope(s)" : "provider scopes unknown";
+      option.textContent = provider + " · " + identity + " · " + grantedScopes;
+      select.appendChild(option);
+    }
+  } catch (error) {
+    placeholder.textContent = "Could not load connected accounts";
+    setExternalAccessStatus(error?.message || "Could not load connected accounts.");
+  }
+}
+
+async function loadExternalAccessGrants() {
+  if (!authToken) {
+    setExternalAccessStatus("Sign in to view and manage external access grants.");
+    renderExternalAccessGrants([]);
+    return;
+  }
+  setExternalAccessStatus("Loading permissions for this signed-in account...");
+  try {
+    const result = await apiRequest("/api/external-access/grants?limit=100&includeRevoked=true", { method: "GET" });
+    renderExternalAccessGrants(result?.grants || []);
+    setExternalAccessStatus("Loaded " + (result?.grants?.length || 0) + " access grant(s). Only this account's grants are shown.");
+  } catch (error) {
+    setExternalAccessStatus(error?.message || "Could not load external access grants.");
+  }
+}
+
+function initializeExternalAccessSettings() {
+  document.getElementById("connectGoogleDriveButton")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    setExternalAccessStatus("Opening Google's official Google Drive permission screen...");
+    try {
+      const result = await apiRequest("/api/integrations/google/authorize?platform=drive", { method: "GET" });
+      const authorizationUrl = new URL(String(result?.authorizationUrl || ""));
+      if (authorizationUrl.protocol !== "https:" || authorizationUrl.hostname !== "accounts.google.com") {
+        throw new Error("The Google authorization destination could not be verified.");
+      }
+      window.location.assign(authorizationUrl.toString());
+    } catch (error) {
+      setExternalAccessStatus(error?.message || "Could not start Google Drive authorization.");
+      button.disabled = false;
+    }
+  });
+  document.getElementById("externalAccessRefresh")?.addEventListener("click", async () => {
+    await loadConnectedAccountsForGrantForm();
+    await loadExternalAccessGrants();
+  });
+  loadConnectedAccountsForGrantForm();
+  externalAccessGrantForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!authToken) {
+      setExternalAccessStatus("Sign in before requesting external access.");
+      showAuthenticationDialog();
+      return;
+    }
+    const form = new FormData(externalAccessGrantForm);
+    const passwordInput = externalAccessGrantForm.querySelector('[name="currentPassword"]');
+    let currentPassword = String(form.get("currentPassword") || "");
+    if (!currentPassword) {
+      setExternalAccessStatus("Enter your password to confirm this one-time permission grant.");
+      return;
+    }
+    const selectedScopes = Array.from(externalAccessGrantForm.querySelector('[name="scopes"]').selectedOptions).map(option => option.value);
+    const expiryValue = String(form.get("expiresAt") || "");
+    let expiresAt = "";
+    try { expiresAt = expiryValue ? new Date(expiryValue).toISOString() : ""; }
+    catch {
+      setExternalAccessStatus("Choose a valid grant expiry date and time.");
+      return;
+    }
+    const payload = {
+      connectedAccountId: Number(form.get("connectedAccountId")),
+      resourceType: String(form.get("resourceType") || "").trim(),
+      resourceId: normalizeGoogleDriveResourceId(form.get("resourceId")),
+      scopes: selectedScopes,
+      expiresAt,
+      confirmAccess: form.get("confirmAccess") === "on"
+    };
+    const submit = externalAccessGrantForm.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    setExternalAccessStatus("Verifying your password for a one-time owner authorization...");
+    try {
+      const proof = await apiRequest("/api/security/step-up", {
+        method: "POST", body: JSON.stringify({ password: currentPassword })
+      });
+      currentPassword = "";
+      if (passwordInput) passwordInput.value = "";
+      if (!proof?.stepUpToken) throw new Error("Fresh owner authentication was not issued.");
+      setExternalAccessStatus("Checking the connected account and requesting provider verification...");
+      const result = await apiRequest("/api/external-access/grants", {
+        method: "POST",
+        headers: { "X-IRHCF-Step-Up": proof.stepUpToken },
+        body: JSON.stringify(payload)
+      });
+      setExternalAccessStatus("Access grant created for " + String(result?.grant?.resourceId || payload.resourceId) + ".");
+      externalAccessGrantForm.reset();
+      await loadExternalAccessGrants();
+    } catch (error) {
+      const message = String(error?.message || "Access grant could not be created.");
+      const code = String(error?.response?.code || error?.code || "");
+      setExternalAccessStatus(code === "PROVIDER_RESOURCE_VERIFICATION_UNAVAILABLE"
+        ? "Not activated: this provider does not yet have a trusted resource-verification adapter. No permissions were granted."
+        : message);
+    } finally {
+      currentPassword = "";
+      if (passwordInput) passwordInput.value = "";
+      if (submit) submit.disabled = false;
+    }
+  });
+  document.querySelector('[data-settings-category="externalAccess"]')?.addEventListener("click", async () => {
+    await loadConnectedAccountsForGrantForm();
+    await loadExternalAccessGrants();
+  });
+}
+
+async function loadPlatformOwnerAudit() {
+  const list = document.getElementById("platformOwnerAuditList");
+  if (!list) return;
+  list.replaceChildren();
+  if (!authToken) {
+    list.textContent = "Sign in as the verified platform owner to view security events.";
+    return;
+  }
+  list.textContent = "Loading owner security audit...";
+  try {
+    const result = await apiRequest("/api/owner/security/audit?limit=100", { method: "GET" });
+    list.replaceChildren();
+    const events = Array.isArray(result?.events) ? result.events : [];
+    if (!events.length) {
+      list.textContent = "No HAND OF GOD external-access audit events have been recorded yet.";
+      return;
+    }
+    for (const event of events) {
+      const item = document.createElement("article");
+      item.className = "settings-ai-card";
+      const title = document.createElement("strong");
+      title.textContent = String(event.action || "Security event") + " · " + String(event.status || "unknown");
+      const detail = document.createElement("p");
+      detail.textContent = [
+        event.platform || "IRHCF",
+        event.resource || "platform",
+        event.risk ? "Risk: " + event.risk : "",
+        event.createdAt ? new Date(event.createdAt).toLocaleString() : ""
+      ].filter(Boolean).join(" · ");
+      item.append(title, detail);
+      list.appendChild(item);
+    }
+  } catch (error) {
+    list.textContent = String(error?.message || "Owner security audit could not be loaded.");
+  }
+}
+
+async function loadPlatformOwnerStatus() {
+  const status = document.getElementById("platformOwnerStatus");
+  const form = document.getElementById("platformOwnerBootstrapForm");
+  const recoveryButton = document.getElementById("platformOwnerRecoveryCodesOpen");
+  if (!status || !form) return;
+  if (!authToken) {
+    if (recoveryButton) recoveryButton.hidden = true;
+    status.textContent = "Sign in to check platform owner status.";
+    form.hidden = true;
+    const auditButton = document.getElementById("platformOwnerAuditRefresh");
+    if (auditButton) auditButton.hidden = true;
+    return;
+  }
+  status.textContent = "Checking the verified platform owner record...";
+  try {
+    const result = await apiRequest("/api/owner/status", { method: "GET" });
+    const auditButton = document.getElementById("platformOwnerAuditRefresh");
+    if (result?.ownerConfigured) {
+      form.hidden = true;
+      if (auditButton) auditButton.hidden = !result.isOwner;
+      if (recoveryButton) recoveryButton.hidden = !result.isOwner;
+      status.textContent = result.isOwner
+        ? "This account is the verified NKWASIBWE IRHCF platform owner."
+        : "A platform owner has already been established. New owner claims are permanently closed.";
+    } else {
+      form.hidden = false;
+      if (auditButton) auditButton.hidden = true;
+      if (recoveryButton) recoveryButton.hidden = true;
+      status.textContent = "No platform owner is registered. Bootstrap requires the two server environment values shown below and the matching registered account.";
+    }
+  } catch (error) {
+    status.textContent = String(error?.message || "Platform owner status is unavailable.");
+    form.hidden = true;
+    const auditButton = document.getElementById("platformOwnerAuditRefresh");
+    if (auditButton) auditButton.hidden = true;
+    if (recoveryButton) recoveryButton.hidden = true;
+  }
+}
+
+function initializePlatformOwnerRecoveryCodes() {
+  const openButton = document.getElementById("platformOwnerRecoveryCodesOpen");
+  const form = document.getElementById("platformOwnerRecoveryCodesForm");
+  const outputLabel = document.getElementById("platformOwnerRecoveryCodesLabel");
+  const output = document.getElementById("platformOwnerRecoveryCodesOutput");
+  if (!openButton || !form || !outputLabel || !output) return;
+  openButton.addEventListener("click", () => {
+    form.hidden = !form.hidden;
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!authToken) {
+      setExternalAccessStatus("Sign in as the verified owner to rotate recovery codes.");
+      showAuthenticationDialog();
+      return;
+    }
+    const data = new FormData(form);
+    const passwordInput = form.querySelector('[name="password"]');
+    let password = String(data.get("password") || "");
+    const confirmRotation = data.get("confirmRotation") === "on";
+    if (!password || !confirmRotation) return;
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    try {
+      const result = await apiRequest("/api/owner/recovery-codes", {
+        method: "POST",
+        body: JSON.stringify({ password, confirmRotation: true })
+      });
+      const codes = Array.isArray(result?.recoveryCodes) ? result.recoveryCodes : [];
+      if (result?.success !== true || codes.length !== 10) {
+        throw new Error("The server did not return the expected one-time recovery codes.");
+      }
+      output.value = codes.join("\\n");
+      outputLabel.hidden = false;
+      form.reset();
+      form.hidden = true;
+      setExternalAccessStatus("Ten recovery codes generated. Save them offline now; they will not be shown again.");
+    } catch (error) {
+      setExternalAccessStatus(error?.message || "Recovery-code rotation failed.");
+    } finally {
+      password = "";
+      if (passwordInput) passwordInput.value = "";
+      if (submit) submit.disabled = false;
+    }
+  });
+}
+
+function initializePlatformOwnerSettings() {
+  const form = document.getElementById("platformOwnerBootstrapForm");
+  const status = document.getElementById("platformOwnerStatus");
+  const codesLabel = document.getElementById("platformOwnerRecoveryCodesLabel");
+  const codesOutput = document.getElementById("platformOwnerRecoveryCodesOutput");
+  if (!form || !status) return;
+  initializePlatformOwnerRecoveryCodes();
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!authToken) {
+      status.textContent = "Sign in before establishing the platform owner.";
+      showAuthenticationDialog();
+      return;
+    }
+    const formData = new FormData(form);
+    const tokenInput = form.querySelector('[name="bootstrapToken"]');
+    const passwordInput = form.querySelector('[name="password"]');
+    let bootstrapToken = String(formData.get("bootstrapToken") || "");
+    let password = String(formData.get("password") || "");
+    if (!bootstrapToken || !password) {
+      status.textContent = "Both the bootstrap token and current account password are required.";
+      return;
+    }
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    status.textContent = "Verifying the one-time owner bootstrap proof...";
+    try {
+      const result = await apiRequest("/api/owner/bootstrap", {
+        method: "POST",
+        body: JSON.stringify({ bootstrapToken, password })
+      });
+      status.textContent = result?.success === true
+        ? "Platform owner established. Save the recovery codes offline now."
+        : "Owner bootstrap was not confirmed.";
+      if (Array.isArray(result?.recoveryCodes) && result.recoveryCodes.length === 10) {
+        codesOutput.value = result.recoveryCodes.join("\n");
+        codesLabel.hidden = false;
+      }
+      form.reset();
+      await loadPlatformOwnerStatus();
+    } catch (error) {
+      status.textContent = String(error?.message || "Platform owner bootstrap failed.");
+    } finally {
+      bootstrapToken = "";
+      password = "";
+      if (tokenInput) tokenInput.value = "";
+      if (passwordInput) passwordInput.value = "";
+      if (submit) submit.disabled = false;
+    }
+  });
+  document.querySelector('[data-settings-category="owner"]')?.addEventListener("click", loadPlatformOwnerStatus);
+  document.getElementById("platformOwnerAuditRefresh")?.addEventListener("click", loadPlatformOwnerAudit);
+  loadPlatformOwnerStatus();
+}
+
 function initializeGeneralSettings() {
   if (!generalSettingsPanel) return;
+  initializePlatformOwnerSettings();
   renderAccountSettings();
   showSettingsCategory("appearance");
   generalSettingsPanel.querySelectorAll("[data-account-setting]").forEach(control => {
@@ -8832,7 +9348,9 @@ function initializeGeneralSettings() {
     });
   });
   generalSettingsPanel.querySelectorAll("[data-settings-category]").forEach(button => {
-    button.addEventListener("click", () => showSettingsCategory(button.dataset.settingsCategory));
+    button.addEventListener("click", () => {
+      showSettingsCategory(button.dataset.settingsCategory);
+    });
   });
   settingsAiForm?.addEventListener("submit", async event => {
     event.preventDefault();
@@ -8899,6 +9417,7 @@ function initializeGeneralSettings() {
     if (settingsAiStatus) settingsAiStatus.textContent = "Settings export prepared.";
   });
 }
+initializeExternalAccessSettings();
 initializeGeneralSettings();
 
 function showDashboardHome() {
@@ -12042,6 +12561,35 @@ function showAuthenticationDialog() {
       </button>
 
     </form>
+
+    <button id="nkwasibweOwnerRecoveryToggle" type="button" style="width:100%;margin-top:12px;padding:10px;border:1px solid #ccc;border-radius:10px;background:#fff;color:#333;cursor:pointer;">
+      Wibagiwe password ya owner? Koresha recovery code
+    </button>
+
+    <form id="nkwasibweOwnerRecoveryForm" hidden style="margin-top:16px;">
+      <h3 style="margin:0 0 8px;">Kugarura konti ya owner</h3>
+      <p style="font-size:13px;color:#555;">Andika email ya owner, recovery code imwe utarakoresha, na password nshya. Ibyo bizahagarika sessions zose zari zarafunguwe.</p>
+      <label style="display:block;margin:10px 0 5px;font-weight:600;">Email</label>
+      <input name="email" type="email" autocomplete="email" required style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;">
+      <label style="display:block;margin:10px 0 5px;font-weight:600;">Recovery code (40 characters)</label>
+      <input name="recoveryCode" type="text" autocomplete="off" maxlength="40" required style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;">
+      <label style="display:block;margin:10px 0 5px;font-weight:600;">Password nshya</label>
+      <input name="newPassword" type="password" autocomplete="new-password" required style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;">
+      <label style="display:block;margin:10px 0 5px;font-weight:600;">Subiramo password nshya</label>
+      <input name="confirmPassword" type="password" autocomplete="new-password" required style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;">
+      <div id="nkwasibweOwnerRecoveryError" style="display:none;margin:10px 0;padding:10px;border-radius:8px;background:#ffecec;color:#b00020;font-size:13px;"></div>
+      <button type="submit" style="width:100%;margin-top:8px;padding:12px;border:0;border-radius:10px;background:#1b4d89;color:#fff;font-weight:700;">Kugarura konti</button>
+      <button id="nkwasibweOwnerRecoveryBack" type="button" style="width:100%;margin-top:8px;padding:10px;border:1px solid #ccc;border-radius:10px;background:#fff;color:#333;">Subira ku kwinjira</button>
+    </form>
+
+    <div id="nkwasibweOwnerRecoveryCodes" hidden style="margin-top:16px;">
+      <h3 style="margin:0 0 8px;">Recovery codes nshya</h3>
+      <p style="font-size:13px;color:#a33;font-weight:600;">Zibike hanze ya telefone cyangwa ahantu hizewe. Buri code ikoreshwa rimwe gusa. Ntuzongera kuzibona nyuma yo gufunga aka kadirishya.</p>
+      <textarea id="nkwasibweOwnerRecoveryCodesText" readonly rows="8" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font-family:monospace;"></textarea>
+      <button id="nkwasibweOwnerRecoveryCopy" type="button" style="width:100%;margin-top:8px;padding:10px;border:1px solid #ccc;border-radius:8px;background:#fff;">Copy recovery codes</button>
+      <button id="nkwasibweOwnerRecoveryDownload" type="button" style="width:100%;margin-top:8px;padding:10px;border:0;border-radius:8px;background:#1b4d89;color:#fff;">Download recovery codes</button>
+      <button id="nkwasibweOwnerRecoveryFinish" type="button" style="width:100%;margin-top:8px;padding:10px;border:1px solid #ccc;border-radius:8px;background:#fff;">Nasomye codes, subira ku kwinjira</button>
+    </div>
   `;
 
   overlay.appendChild(
@@ -12081,6 +12629,108 @@ function showAuthenticationDialog() {
     document.getElementById(
       "nkwasibweAuthError"
     );
+
+  const recoveryToggle = document.getElementById("nkwasibweOwnerRecoveryToggle");
+  const recoveryForm = document.getElementById("nkwasibweOwnerRecoveryForm");
+  const recoveryError = document.getElementById("nkwasibweOwnerRecoveryError");
+  const recoveryCodesPanel = document.getElementById("nkwasibweOwnerRecoveryCodes");
+  const recoveryCodesText = document.getElementById("nkwasibweOwnerRecoveryCodesText");
+  const authTabs = loginTab.parentElement;
+
+  recoveryToggle?.addEventListener("click", () => {
+    form.hidden = true;
+    authTabs.hidden = true;
+    recoveryToggle.hidden = true;
+    recoveryForm.hidden = false;
+    recoveryError.style.display = "none";
+  });
+
+  document.getElementById("nkwasibweOwnerRecoveryBack")?.addEventListener("click", () => {
+    recoveryForm.hidden = true;
+    form.hidden = false;
+    authTabs.hidden = false;
+    recoveryToggle.hidden = false;
+    recoveryError.style.display = "none";
+  });
+
+  recoveryForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const data = new FormData(recoveryForm);
+    const codeInput = recoveryForm.querySelector('[name="recoveryCode"]');
+    const passwordInput = recoveryForm.querySelector('[name="newPassword"]');
+    const confirmInput = recoveryForm.querySelector('[name="confirmPassword"]');
+    let recoveryCode = String(data.get("recoveryCode") || "");
+    let newPassword = String(data.get("newPassword") || "");
+    const confirmPassword = String(data.get("confirmPassword") || "");
+    const email = String(data.get("email") || "").trim();
+    const submit = recoveryForm.querySelector('button[type="submit"]');
+    recoveryError.style.display = "none";
+    if (newPassword !== confirmPassword) {
+      recoveryError.textContent = "Password nshya ntihuye n'iyo wasubiyemo.";
+      recoveryError.style.display = "block";
+      return;
+    }
+    if (submit) submit.disabled = true;
+    try {
+      const result = await apiRequest("/api/owner/recover", {
+        method: "POST",
+        body: JSON.stringify({ email, recoveryCode, newPassword })
+      });
+      if (!Array.isArray(result?.recoveryCodes) || result.recoveryCodes.length !== 10) {
+        throw new Error("Recovery codes ntizagaruwe neza. Ongera ugerageze.");
+      }
+      recoveryCodesText.value = result.recoveryCodes.join("\n");
+      recoveryForm.hidden = true;
+      form.hidden = true;
+      authTabs.hidden = true;
+      recoveryToggle.hidden = true;
+      recoveryCodesPanel.hidden = false;
+      showToast("Password yahinduwe. Bika recovery codes nshya mbere yo gukomeza.", "success");
+    } catch (error) {
+      recoveryError.textContent = String(error?.response?.error || error?.message || "Owner recovery yanze.");
+      recoveryError.style.display = "block";
+    } finally {
+      recoveryCode = "";
+      newPassword = "";
+      if (codeInput) codeInput.value = "";
+      if (passwordInput) passwordInput.value = "";
+      if (confirmInput) confirmInput.value = "";
+      if (submit) submit.disabled = false;
+    }
+  });
+
+  document.getElementById("nkwasibweOwnerRecoveryCopy")?.addEventListener("click", async () => {
+    const value = recoveryCodesText.value;
+    try {
+      await navigator.clipboard.writeText(value);
+      showToast("Recovery codes copied.", "success");
+    } catch {
+      recoveryCodesText.focus();
+      recoveryCodesText.select();
+      showToast("Hitamo codes hanyuma uzikopiye.", "info");
+    }
+  });
+
+  document.getElementById("nkwasibweOwnerRecoveryDownload")?.addEventListener("click", () => {
+    const blob = new Blob([recoveryCodesText.value + "\n"], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "nkwasibwe-owner-recovery-codes.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  document.getElementById("nkwasibweOwnerRecoveryFinish")?.addEventListener("click", () => {
+    recoveryCodesText.value = "";
+    recoveryCodesPanel.hidden = true;
+    form.hidden = false;
+    authTabs.hidden = false;
+    recoveryToggle.hidden = false;
+    setMode("login");
+  });
 
   let mode =
     "login";
