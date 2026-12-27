@@ -19,6 +19,7 @@ const OpenAI = require("openai");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
+const { createPasswordResetService } = require("./core/password-reset-service");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -2402,7 +2403,10 @@ function createToken(user) {
         user.id,
 
       email:
-        user.email
+        user.email,
+
+      tokenVersion:
+        Number(user.token_version || 0)
 
     },
 
@@ -2669,7 +2673,8 @@ async function authenticateToken(
            name,
            email,
            created_at,
-           updated_at
+           updated_at,
+           token_version
          FROM users
          WHERE id = $1
          LIMIT 1`,
@@ -2704,6 +2709,13 @@ async function authenticateToken(
     const user =
       result.rows[0];
 
+    if (Number(decoded.tokenVersion ?? 0) !== Number(user.token_version ?? 0)) {
+      return res.status(401).json({
+        success: false,
+        error: "Your session was revoked. Please sign in again.",
+        code: "AUTH_SESSION_REVOKED"
+      });
+    }
 
     // --------------------------------------------------------
     // Identity protection.
@@ -3003,7 +3015,8 @@ app.post(
              name,
              email,
              created_at,
-             updated_at`,
+             updated_at,
+             token_version`,
 
           [
             name,
@@ -3231,7 +3244,8 @@ app.post(
              email,
              password_hash,
              created_at,
-             updated_at
+             updated_at,
+             token_version
            FROM users
            WHERE LOWER(email) = LOWER($1)
            LIMIT 1`,
@@ -3328,9 +3342,10 @@ if (!validPassword) {
       // ------------------------------------------------------
 
       const token =
-        createToken(
-          userSafe
-        );
+        createToken({
+          ...userSafe,
+          token_version: user.token_version
+        });
 
 
       // ------------------------------------------------------
@@ -3398,6 +3413,87 @@ return res.json({
 }
 );
       
+
+// ============================================================
+// PASSWORD RECOVERY — one-time, hashed, expiring tokens
+// ============================================================
+
+const passwordResetDeliveryConfigured = Boolean(
+  process.env.RESEND_API_KEY &&
+  process.env.RESEND_FROM_EMAIL &&
+  String(process.env.RESEND_FREE_TIER_CONFIRMED || "").toLowerCase() === "true"
+);
+
+const passwordResetService = createPasswordResetService({
+  pool,
+  hashPassword: password => bcrypt.hash(password, AUTH_CONFIG.BCRYPT_ROUNDS),
+  validatePassword,
+  sendEmail: async ({ to, resetUrl, expiresAt }) => {
+    if (!passwordResetDeliveryConfigured) {
+      throw Object.assign(new Error("Password recovery email is not configured on this server."), { code: "RESET_DELIVERY_NOT_CONFIGURED" });
+    }
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + process.env.RESEND_API_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        from: process.env.RESEND_FROM_EMAIL,
+        to: [to],
+        subject: "Reset your Nkwasibwe IRHCF password",
+        text: "Use this one-time link to reset your Nkwasibwe IRHCF password. It expires at " + expiresAt + ". If you did not request this, ignore this email.\n\n" + resetUrl,
+        html: "<p>You requested a password reset for Nkwasibwe IRHCF.</p><p><a href=\"" + resetUrl + "\">Reset password</a></p><p>This one-time link expires in 30 minutes. If you did not request it, ignore this email.</p>"
+      })
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw Object.assign(new Error("Password recovery email could not be delivered."), { code: "RESET_DELIVERY_FAILED", detail: detail.slice(0, 300) });
+    }
+  }
+});
+
+app.post("/api/password/forgot", async (req, res) => {
+  if (!passwordResetDeliveryConfigured) {
+    return res.status(503).json({
+      success: false,
+      code: "RESET_DELIVERY_NOT_CONFIGURED",
+      error: "Password recovery email is not configured yet. Sign-in and account creation remain available."
+    });
+  }
+  try {
+    const publicUrl = process.env.PUBLIC_APP_URL || process.env.FRONTEND_URL || "https://nkwasibwe-irhcf.onrender.com";
+    await passwordResetService.requestReset(req.body?.email, publicUrl);
+    return res.status(202).json({
+      success: true,
+      message: "If an account matches that address, a one-time recovery link will be sent."
+    });
+  } catch (error) {
+    console.error("[AUTH] Password recovery request failed:", { code: error?.code || "RESET_FAILED" });
+    return res.status(503).json({
+      success: false,
+      code: error?.code || "RESET_DELIVERY_FAILED",
+      error: "Password recovery is temporarily unavailable. Please try again later."
+    });
+  }
+});
+
+app.post("/api/password/reset", async (req, res) => {
+  try {
+    await passwordResetService.resetPassword(req.body?.token, req.body?.password);
+    return res.json({
+      success: true,
+      message: "Password updated. All previous sessions have been revoked; sign in again."
+    });
+  } catch (error) {
+    const invalid = ["RESET_TOKEN_INVALID", "RESET_PASSWORD_INVALID"].includes(error?.code);
+    return res.status(invalid ? 400 : 503).json({
+      success: false,
+      code: error?.code || "RESET_FAILED",
+      error: invalid ? error.message : "Password could not be updated. Please try again."
+    });
+  }
+});
 
 // ============================================================
 // ============================================================
