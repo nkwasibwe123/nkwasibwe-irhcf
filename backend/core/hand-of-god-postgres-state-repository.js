@@ -161,6 +161,80 @@ function createPostgresStateRepository(pool, options = {}) {
       throw error;
     } finally { client.release(); }
   }
+  async function saveMany(inputs, authenticatedActorId) {
+    if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 32) {
+      throw new TypeError("saveMany requires 1 to 32 aggregate snapshots");
+    }
+    const actorId = identifier(authenticatedActorId, "authenticatedActorId");
+    const prepared = inputs.map((input = {}) => {
+      const type = validateType(input.aggregateType);
+      const aggregateId = identifier(input.aggregateId, "aggregateId");
+      const expectedRevision = input.expectedRevision ?? 0;
+      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+        throw new RangeError("expectedRevision must be a non-negative integer");
+      }
+      return {
+        type, aggregateId, expectedRevision,
+        eventType: identifier(input.eventType || "snapshot_saved", "eventType"),
+        normalized: normalizeSnapshot(input.snapshot),
+        details: normalizeSnapshot(input.details === undefined ? {} : input.details).json
+      };
+    });
+    const keys = prepared.map(item => item.type + ":" + item.aggregateId);
+    if (new Set(keys).size !== keys.length) throw new Error("saveMany cannot contain duplicate aggregate identities");
+    // Stable lock ordering prevents two multi-aggregate transactions deadlocking.
+    prepared.sort((a,b) => (a.type + ":" + a.aggregateId).localeCompare(b.type + ":" + b.aggregateId));
+    await ensureSchema();
+    const client = await pool.connect();
+    const results = [];
+    try {
+      await client.query("BEGIN");
+      for (const item of prepared) {
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [item.type + ":" + item.aggregateId]);
+      }
+      for (const item of prepared) {
+        const current = await client.query(
+          "SELECT revision FROM hand_of_god_state_snapshots WHERE aggregate_type=$1 AND aggregate_id=$2 FOR UPDATE",
+          [item.type,item.aggregateId]
+        );
+        const actual = current.rows?.[0] ? Number(current.rows[0].revision) : 0;
+        if (actual !== item.expectedRevision) {
+          const error = new Error("HAND OF GOD snapshot revision conflict");
+          error.code = "STATE_REVISION_CONFLICT";
+          error.expectedRevision = item.expectedRevision;
+          error.actualRevision = actual;
+          error.aggregateType = item.type;
+          error.aggregateId = item.aggregateId;
+          throw error;
+        }
+        const revision = actual + 1;
+        await client.query(
+          `INSERT INTO hand_of_god_state_snapshots
+           (aggregate_type,aggregate_id,revision,schema_version,snapshot,snapshot_hash,updated_by)
+           VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)
+           ON CONFLICT (aggregate_type,aggregate_id) DO UPDATE SET
+            revision=EXCLUDED.revision,schema_version=EXCLUDED.schema_version,snapshot=EXCLUDED.snapshot,
+            snapshot_hash=EXCLUDED.snapshot_hash,updated_at=CURRENT_TIMESTAMP,updated_by=EXCLUDED.updated_by`,
+          [item.type,item.aggregateId,revision,schemaVersion,item.normalized.json,item.normalized.hash,actorId]
+        );
+        await client.query(
+          "INSERT INTO hand_of_god_state_events (aggregate_type,aggregate_id,revision,event_type,actor_id,details) VALUES ($1,$2,$3,$4,$5,$6::jsonb)",
+          [item.type,item.aggregateId,revision,item.eventType,actorId,item.details]
+        );
+        results.push(Object.freeze({
+          aggregateType:item.type,aggregateId:item.aggregateId,revision,schemaVersion,
+          snapshotHash:item.normalized.hash,updatedBy:actorId
+        }));
+      }
+      await client.query("COMMIT");
+      return Object.freeze(results);
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
   async function listEvents(type, aggregateId, afterRevision = 0) {
     validateType(type); identifier(aggregateId,"aggregateId");
     if (!Number.isSafeInteger(afterRevision) || afterRevision < 0) throw new RangeError("afterRevision must be non-negative");
@@ -171,6 +245,6 @@ function createPostgresStateRepository(pool, options = {}) {
     );
     return result.rows || [];
   }
-  return Object.freeze({ ensureSchema, load, save, listEvents, supportedTypes:TYPES });
+  return Object.freeze({ ensureSchema, load, save, saveMany, listEvents, supportedTypes:TYPES });
 }
 module.exports = { TYPES, MAX_BYTES, createPostgresStateRepository };
