@@ -178,7 +178,7 @@ test("attached-photo background editing calls the authenticated real image-edit 
   assert.ok(app.includes('"/api/media/image/edit"'));
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/, "Deploying a new frontend version must bypass stale cached app.js.");
-  assert.match(html, /href="style\.css\?v=2\.0\.38"/, "Deploying a new frontend version must refresh the related stylesheet.");
+  assert.match(html, /href="style\.css\?v=\d+\.\d+\.\d+"/, "Deploying a new frontend version must refresh the related stylesheet.");
   assert.ok(app.includes("async function editAttachedImage(prompt, file)"));
   assert.ok(app.includes('[IRHCF IMAGE EDIT ROUTING v2.0.5]'), "The deployed frontend must expose a routing diagnostic so stale frontend code can be distinguished from a failed image-edit API.");
   assert.ok(app.includes("pendingImageEditPrompt"), "A background-edit request made before choosing a photo must be remembered.");
