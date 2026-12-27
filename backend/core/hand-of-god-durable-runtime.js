@@ -19,6 +19,8 @@ function createDurableRuntime(options={}){
  const actorIdProvider=options.actorIdProvider;
  if(typeof actorIdProvider!=="function")throw new TypeError("A trusted authenticated actorIdProvider is required");
  const mutatingMethods=[...new Set(options.mutatingMethods||[])];
+ const exposedMethods=options.exposedMethods===undefined?null:new Set(options.exposedMethods);
+ if(exposedMethods&&[...mutatingMethods].some(name=>!exposedMethods.has(name)))throw new Error("Every mutating method must be explicitly exposed");
  if(!mutatingMethods.length||mutatingMethods.some(name=>typeof name!=="string"||!/^([a-z][A-Za-z0-9]*)$/.test(name)))throw new TypeError("Explicit mutatingMethods are required");
  const eventTypePrefix=options.eventTypePrefix||"runtime";
  let runtime=null,revision=0,quarantined=false,closed=false,queue=Promise.resolve(),lastError=null;
@@ -103,6 +105,7 @@ function createDurableRuntime(options={}){
    if(Reflect.has(target,property))return Reflect.get(target,property,receiver);
    if(typeof property!=="string")return undefined;
    if(mutatingMethods.includes(property))return (...args)=>invokeMutation(property,args);
+   if(exposedMethods&&!exposedMethods.has(property))return undefined;
    if(!runtime||quarantined||closed)return undefined;
    const value=runtime[property];
    // Reads also enter the same queue, so callers never observe an uncommitted mutation.
