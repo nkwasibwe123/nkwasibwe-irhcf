@@ -25,7 +25,7 @@ function createHandOfGodServerIntegration(options = {}) {
   if (options.prepareSandboxJob && options.sandboxTemplateResolver) {
     throw new TypeError("Configure either prepareSandboxJob or sandboxTemplateResolver, not both");
   }
-  const trustedPrepareSandboxJob = typeof trustedPrepareSandboxJob === "function"
+  const trustedPrepareSandboxJob = typeof options.prepareSandboxJob === "function"
     ? options.prepareSandboxJob
     : typeof options.sandboxTemplateResolver === "function"
       ? createManifestSandboxPlanner({ resolveTemplate: options.sandboxTemplateResolver })
