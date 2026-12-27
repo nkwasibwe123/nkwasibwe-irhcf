@@ -528,7 +528,8 @@ app.use("/api/external-access", createExternalAccessRouter({
   pool,
   authenticateToken,
   providerAdapters: {
-    drive: createGoogleDriveAccessAdapter({ pool })
+    drive: createGoogleDriveAccessAdapter({ pool }),
+    github: createGitHubAccessAdapter({ pool })
   },
   requireStepUpAuth: requireExternalAccessStepUp
 }));
