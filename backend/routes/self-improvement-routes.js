@@ -9,6 +9,10 @@ const { capabilityName } = require("../core/self-improvement-build-worker");
 function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, selfImprovementWorker, selfImprovementBuildWorker, zeroCostMode = true, emergencyStop = false } = {}) {
   if (!pool?.query || typeof authenticateToken !== "function" || !taskEngine?.getRuntimeState) throw new Error("Self-improvement routes require pool, authentication and task engine.");
   const router = express.Router();
+  const emergencyStopActive = () => {
+    try { return typeof emergencyStop === "function" ? emergencyStop() === true : emergencyStop === true; }
+    catch { return true; }
+  };
 
   router.get("/status", authenticateToken, async (req,res) => {
     try {
@@ -116,7 +120,7 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
         capability:capabilityName(proposal.target),
         confirmed:true,
         adapterAvailable:typeof selfImprovementBuildWorker?.lifecycleRuntime?.start==="function",
-        emergencyStop,
+        emergencyStop:emergencyStopActive(),
         zeroCostMode,
         approvalTtlMs:60*60*1000
       });
