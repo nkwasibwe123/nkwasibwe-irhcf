@@ -14051,6 +14051,7 @@ if (
     performed: true,
     reason: "IRHCF_LIVE_WEB_SEARCH_FALLBACK",
     sources: irhcfSearchContext.sources.filter(source =>
+      source?.source !== "irhcf_local_index" &&
       source?.url && String(source.snippet || "").trim().length >= 40
     ),
     context: ""
