@@ -91,7 +91,10 @@ function createPostgresAgentIdentityRepository(pool, options = {}) {
       await client.query("BEGIN");
       const principal = await client.query("SELECT id FROM users WHERE id=$1 LIMIT 1", [principalId]);
       if (!principal.rows?.length) throw new Error("Worker principal does not exist");
-      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["hand_of_god_agent_identity:" + principalId + ":" + agentId]);
+      const lockKeys = ["principal:" + principalId, "agent:" + agentId].sort();
+      for (const lockKey of lockKeys) {
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["hand_of_god_agent_identity:" + lockKey]);
+      }
       const prior = await client.query(
         "SELECT mapping_id FROM hand_of_god_agent_identities WHERE revoked_at IS NULL AND (principal_id=$1 OR agent_id=$2) FOR UPDATE",
         [principalId, agentId]
