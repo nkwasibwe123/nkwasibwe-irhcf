@@ -87,7 +87,25 @@ function createSecurityMonitor({pool,secret,now=()=>Date.now(),logger=console}={
   async function recordAuthFailure({source,accountIdentifier}={}){return record({type:"auth_failure",source,actor:accountIdentifier});}
   async function recordPermissionDenied({source,actor,action}={}){return record({type:"permission_denied",source,actor,metadata:{action}});}
   async function recordIntegrityFailure({source,component}={}){return record({type:"integrity_failure",source,metadata:{component}});}
+  async function listAlerts(limit=50){
+    if(!ready)throw new Error("Security event schema is not ready.");
+    const safeLimit=Math.max(1,Math.min(100,Math.trunc(Number(limit)||50)));
+    const r=await pool.query(
+      "SELECT id,alert_code,severity,event_count,status,window_started_at,created_at FROM irhcf_security_alerts ORDER BY created_at DESC LIMIT $1",
+      [safeLimit]
+    );
+    return r.rows;
+  }
+  async function updateAlertStatus(alertId,status){
+    if(!ready)throw new Error("Security event schema is not ready.");
+    if(!["acknowledged","resolved"].includes(status))throw new Error("Security alert status is invalid.");
+    const r=await pool.query(
+      "UPDATE irhcf_security_alerts SET status=$2 WHERE id=$1 RETURNING id,alert_code,severity,event_count,status,window_started_at,created_at",
+      [Number(alertId),status]
+    );
+    return r.rows[0]||null;
+  }
   function getRuntimeState(){return {ready,hasHmacSecret:Boolean(key&&key.length>=32),lastEventAt,lastAlertAt,lastError};}
-  return {ensureSchema,record,recordAuthFailure,recordPermissionDenied,recordIntegrityFailure,getRuntimeState,hashIdentifier};
+  return {ensureSchema,record,recordAuthFailure,recordPermissionDenied,recordIntegrityFailure,listAlerts,updateAlertStatus,getRuntimeState,hashIdentifier};
 }
 module.exports={createSecurityMonitor};
