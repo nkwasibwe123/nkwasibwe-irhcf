@@ -273,6 +273,35 @@ function createCollaborationRuntime(options = {}) {
       });
     });
 
+    const auditByTask = new Map([...nextTasks.keys()].map(taskId => [taskId, []]));
+    for (const entry of nextAudit) auditByTask.get(entry.taskId).push(entry);
+    for (const task of nextTasks.values()) {
+      const history = auditByTask.get(task.taskId);
+      const created = history.filter(entry => entry.type === "task_created");
+      if (created.length !== 1 || created[0].actorId !== task.createdBy) {
+        throw new Error("Collaboration task must have exactly one matching creation audit event");
+      }
+      const stateEvents = history.filter(entry => entry.type === "task_state_changed");
+      const lastStateEvent = stateEvents[stateEvents.length - 1];
+      if (lastStateEvent && lastStateEvent.details.to !== task.state) {
+        throw new Error("Collaboration task state does not match its audit history");
+      }
+      if (["active", "review", "completed"].includes(task.state) && !task.assigneeId) {
+        throw new Error("Active, review and completed tasks must retain an assignee identity");
+      }
+      if (["active", "review", "completed"].includes(task.state) &&
+          task.dependencies.some(dependency => nextTasks.get(dependency).state !== "completed")) {
+        throw new Error("Task state is inconsistent with incomplete dependencies");
+      }
+      if (task.state === "completed") {
+        if (!lastStateEvent || lastStateEvent.details.to !== "completed" ||
+            !lastStateEvent.details.verifierId || !lastStateEvent.details.evidenceRef ||
+            lastStateEvent.details.verifierId === task.assigneeId) {
+          throw new Error("Completed task lacks independent verification evidence in its audit history");
+        }
+      }
+    }
+
     if (workforce) {
       for (const task of nextTasks.values()) {
         const needsAssignment = task.assigneeId && !TERMINAL.has(task.state);
