@@ -28,8 +28,8 @@ The server initializes PostgreSQL state and consent schemas before opening the H
 - `GET /api/hand-of-god/verifiers` (owner only)
 - `POST /api/hand-of-god/verifiers` (owner only; registers an existing non-owner user as an independent verifier)
 - `DELETE /api/hand-of-god/verifiers/:principalId` (owner only)
-- `POST /api/hand-of-god/plans` (owner only; only when trusted planner, consent, and reviewer identity services are configured)
-- `GET /api/hand-of-god/plans/:planId` (owner only)
+- `POST /api/hand-of-god/plans` (owner only; requires a verified owner and durable PostgreSQL plan storage, but does not enable execution)
+- `GET /api/hand-of-god/plans/:planId` (owner only; reads the persisted snapshot and audit trail even while sandbox execution is disabled)
 - `POST /api/hand-of-god/plans/:planId/execute` (owner only; execution remains disabled unless all trusted adapters are configured)
 - `GET /api/hand-of-god/consent/grants` (owner only)
 - `POST /api/hand-of-god/consent/grants` (owner only)
@@ -39,6 +39,7 @@ A consent grant must name the exact requester, resource, action, explicit target
 
 ## Current operational limits
 
+- `parallelPlanPersistence` becomes `ready` only after the configured owner is verified; plan creation and status/audit reads are available independently of sandbox readiness.
 - `executionEnabled` remains false. The task API coordinates tasks; it does not execute arbitrary code.
 - `executionEnabled` remains false. The production server does not yet inject the trusted sandbox template planner, separate reviewer-session resolver, or an independent output-quality review adapter. A registry entry alone is not accepted as proof that output passed review. No dedicated sandbox runner has been deployed or live-probed.
 - Owner-managed worker identity mappings and reviewer registrations are durable PostgreSQL records, but remain unavailable until the exact owner `users.id` is configured and verified. Worker mappings expire within 30 days; verifier registrations expire within one year and can be revoked by the owner.
