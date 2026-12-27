@@ -31,6 +31,7 @@ For General Chat and task API intake:
 - The server creates a short-lived approval bound to the exact candidate-build action, owner, workspace resource and scope.
 - The policy control ID, action, resource, project type and scope are stored in task metadata for traceability.
 - If the emergency stop is active or the executor is unavailable, the task is not queued.
+- Immediately before background execution, the worker revalidates the persisted control ID, owner, exact workspace resource, action and scope. If the emergency stop is activated after queueing, the task is paused in `WAITING_FOR_USER` without invoking the executor or retrying automatically.
 - Submitting a software build task authorizes an unpublished candidate only. It does not authorize deployment, merge, publication, production writes, credential changes or paid usage.
 
 For the capability lifecycle API:
