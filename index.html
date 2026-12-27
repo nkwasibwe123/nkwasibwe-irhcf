@@ -356,6 +356,7 @@
                       <option value="read">Read</option><option value="analyze">Analyze</option><option value="create">Create</option><option value="update">Update</option><option value="publish">Publish</option><option value="deploy">Deploy</option><option value="delete">Delete</option><option value="security_test">Authorized security testing</option><option value="device_control">Device control</option><option value="financial_action">Financial action</option><option value="message_send">Send messages</option><option value="network_admin">Network administration</option>
                     </select></label>
                     <label>Grant expiry<input name="expiresAt" type="datetime-local" required></label>
+                    <label>Confirm your password for this one-time permission grant<input name="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
                     <label class="settings-row"><span><strong>I understand and approve these exact permissions</strong><small>Only select this after reviewing the resource, permissions and expiry above.</small></span><input name="confirmAccess" type="checkbox" required></label>
                     <button type="submit" class="task-primary-button">Request access grant</button>
                   </form>
