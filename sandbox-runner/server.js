@@ -214,7 +214,9 @@ const server = http.createServer(async (req, res) => {
   try {
     const payload = validate(await readBody(req));
     const result = await runDocker(payload);
-    return send(res, 200, result);
+    // Sign successful and failed executions alike; the client must verify the
+    // exact bounded output before treating any test result as evidence.
+    return send(res, 200, signResult(result));
   } catch (error) {
     const failure = { protocolVersion: 1, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null };
     return send(res, error.status || 500, ATTESTATION_SECRET.length >= 32 ? signResult(failure) : failure);
