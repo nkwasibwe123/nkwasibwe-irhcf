@@ -100,22 +100,39 @@ function createConsentRuntime(options = {}) {
 
   function authorize(input = {}) {
     const grant = getGrant(input.grantId);
-    if (!grant) return Object.freeze({ allowed: false, reason: "grant_not_found" });
+    const requesterId = typeof input.requesterId === "string" && ID.test(input.requesterId.trim())
+      ? input.requesterId.trim() : "unknown";
+    if (!grant) {
+      log("authorization_denied", "unknown", requesterId, { reason: "grant_not_found" });
+      return Object.freeze({ allowed: false, reason: "grant_not_found" });
+    }
     const time = currentTime();
-    if (grant.state !== "active") return Object.freeze({ allowed: false, reason: "grant_not_active" });
+    if (grant.state !== "active") {
+      log("authorization_denied", grant.grantId, requesterId, { reason: "grant_not_active" });
+      return Object.freeze({ allowed: false, reason: "grant_not_active" });
+    }
     if (new Date(grant.expiresAt).getTime() <= time) {
       const expired = Object.freeze({ ...grant, state: "expired" });
       grants.set(grant.grantId, expired);
       log("grant_expired", grant.grantId, ownerId);
+      log("authorization_denied", grant.grantId, requesterId, { reason: "grant_expired" });
       return Object.freeze({ allowed: false, reason: "grant_expired" });
     }
-    const requesterId = identifier(input.requesterId, "requesterId");
     const resource = identifier(input.resource, "resource");
     const targetId = identifier(input.targetId, "targetId");
     if (grant.requesterId !== requesterId || grant.resource !== resource ||
         !grant.actions.includes(input.action) || !grant.targetIds.includes(targetId)) {
+      log("authorization_denied", grant.grantId, requesterId, {
+        reason: "scope_mismatch",
+        resource,
+        action: typeof input.action === "string" ? input.action.slice(0, 80) : "invalid",
+        targetId
+      });
       return Object.freeze({ allowed: false, reason: "scope_mismatch" });
     }
+    log("authorization_granted", grant.grantId, requesterId, {
+      resource, action: input.action, targetId
+    });
     return Object.freeze({ allowed: true, grantId: grant.grantId, expiresAt: grant.expiresAt });
   }
 
