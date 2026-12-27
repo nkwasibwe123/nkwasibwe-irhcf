@@ -7,7 +7,7 @@ test("connection descriptor preserves each least-privilege scope",()=>{
   assert.deepEqual(connection.scopes,["repo:read","repo:write","pull_request:write"]);
 });
 test("connected actions enforce scopes and high-risk explicit approval",async()=>{
-  const connection=createConnectionDescriptor({id:3,userId:9,platform:"github",scopes:["repo:read","pull_request:write"],status:"active"});
+  const connection=createConnectionDescriptor({id:3,userId:9,platform:"github",scopes:["repo:read","repo:write","pull_request:write"],status:"active"});
   const provider={execute:async()=>({ok:true})};
   const read=await executeConnectedAction({connection,operation:"read",scope:"repo:read",provider});
   assert.deepEqual(read.result,{ok:true});
