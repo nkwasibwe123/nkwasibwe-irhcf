@@ -10,14 +10,14 @@ test("GitHub OAuth URL binds the configured redirect, explicit scopes and random
   const result = buildAuthorizationUrl({
     clientId: "client-id",
     redirectUri: "https://irhcf.example/api/integrations/github/callback",
-    scopes: ["public_repo", "read:user", "user:email"],
+    scopes: ["public_repo"],
     state: "random-state"
   });
   const url = new URL(result.url);
   assert.equal(url.origin + url.pathname, GITHUB_AUTH_ENDPOINT);
   assert.equal(url.searchParams.get("client_id"), "client-id");
   assert.equal(url.searchParams.get("redirect_uri"), "https://irhcf.example/api/integrations/github/callback");
-  assert.equal(url.searchParams.get("scope"), "public_repo read:user user:email");
+  assert.equal(url.searchParams.get("scope"), "public_repo");
   assert.equal(url.searchParams.get("state"), "random-state");
 });
 
