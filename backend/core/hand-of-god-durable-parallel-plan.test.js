@@ -50,3 +50,18 @@ test("durable parallel plan refuses a snapshot for a different plan identity",as
  await assert.rejects(wrong.initialize(),/identity does not match/);
  assert.equal(wrong.getStatus().initialized,false);
 });
+
+
+test("durable facade hides restore internals and binds every operation to its plan ID",async()=>{
+ const plan=createDurableParallelPlan(options(repository()));
+ await plan.initialize();
+ assert.equal(plan.restorePlanState,undefined);
+ assert.throws(()=>plan.createPlan({planId:"different-plan",title:"Wrong",description:"Wrong",createdBy:"owner-1",parts:[
+  {partId:"x",title:"X",instruction:"X"}
+ ]}),/does not match/);
+ await plan.createPlan({planId:"plan-durable",title:"Bound",description:"Bound",createdBy:"owner-1",parts:[
+  {partId:"x",title:"X",instruction:"X"}
+ ]});
+ assert.throws(()=>plan.getSnapshot("different-plan"),/does not match/);
+ assert.throws(()=>plan.claimReady("different-plan","worker",1),/does not match/);
+});
