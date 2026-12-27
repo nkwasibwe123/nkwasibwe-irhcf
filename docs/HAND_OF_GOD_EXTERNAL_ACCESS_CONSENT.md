@@ -1,20 +1,28 @@
 # HAND OF GOD — External access consent boundary
 
-This document describes the first runtime-neutral code foundation for user-approved control of connected technology systems.
+This is the first code foundation for user-approved control of connected technology systems inside NKWASIBWE IRHCF. HAND OF GOD is the central intelligence/governance layer; NKWASIBWE IRHCF is the single platform.
 
 ## Security model
 
 - A grant is created only by the authenticated owner of the connected account and resource.
-- Each grant is bound to one provider connection, one resource type, one exact resource identifier, a finite set of supported scopes and an expiry no longer than 30 days.
+- Each grant is bound to one provider connection, one exact resource type and identifier, a finite set of supported scopes and an expiry no longer than 30 days.
+- The provider must verify access to the exact resource before a grant can be activated. Merely owning a connected account is not enough to prove access to every resource on that provider.
 - Wildcard scopes and wildcard resources are rejected. A user-facing grant-access action must present the exact permissions before consent.
-- The effective permission is the intersection of the user grant and the provider token's actual permissions. IRHCF cannot grant itself permissions that the provider has not issued.
-- Every operation requires a live grant and a verified resource-ownership check. Revocation denies later actions.
-- High-impact operations (publishing, deployment, deletion, device control, financial actions and network administration) require a fresh, one-operation owner approval.
-- Security testing is limited to verified authorized targets. This module does not provide authentication bypass, credential theft, covert surveillance, malware, or access to third-party systems without authorization.
+- Effective permission is the intersection of the user grant and the provider token's actual permissions. IRHCF cannot grant itself permissions the provider has not issued.
+- Every operation requires a live grant and a fresh resource-ownership verification from a trusted provider adapter. Revocation denies later actions.
+- High-impact operations (publishing, deployment, deletion, device control, financial actions, outbound messages and network administration) require a fresh one-operation owner approval.
+- Security testing is limited to verified authorized targets. No authentication bypass, credential theft, covert surveillance, malware or unauthorized third-party access is implemented.
 
-## Current implementation boundary
+## Code included
 
-backend/core/external-access-consent.js provides grant creation, revocation and action evaluation. Its tests are included in the root CI test script. It is a policy foundation, not yet a complete end-user permission UI or a universal connector. Provider adapters, persistent grant storage, audit-event persistence, OAuth scopes, per-provider resource discovery and the Settings consent dialog must be integrated and independently tested before enabling real external actions.
+- `backend/core/external-access-consent.js`: grant validation, revocation semantics and action evaluation.
+- `backend/integrations/external-access-grant-repository.js`: PostgreSQL persistence, connected-account ownership/status check, owner-scoped reads, revocation and audit events.
+- `backend/db/schema.js`: additive `external_access_grants` table and indexes; existing data is preserved.
+- Unit tests are included in the root CI command.
+
+## Current integration boundary
+
+This is not yet a complete end-user feature. The Settings consent dialog/button, authenticated grant/list/revoke API routes, provider-specific resource verification adapters, provider scope mapping, short-lived approval issuance, and runtime action-execution middleware remain to be implemented and tested before any connected-system action is enabled. The repository stores grants; it does not execute provider actions. A client must never be allowed to assert that resource ownership is verified or manufacture an owner approval.
 
 ## Owner account
 
