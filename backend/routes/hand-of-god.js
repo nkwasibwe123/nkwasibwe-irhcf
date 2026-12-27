@@ -210,9 +210,18 @@ function createHandOfGodRouter(options = {}) {
     return res.json({ success:true, task });
   }));
 
+  router.post("/plans", ownerOnly, asyncRoute(async (req,res) => {
+    const createPlan = services().createParallelPlan;
+    if (typeof createPlan !== "function") {
+      throw new Error("HAND OF GOD parallel plan creation is not configured");
+    }
+    const plan = await createPlan(req.body || {});
+    return res.status(201).json({ success:true, plan });
+  }));
+
   router.post("/plans/:planId/execute", ownerOnly, asyncRoute(async (req,res) => {
-    const coordinator = services().taskExecutionCoordinator;
-    if (typeof coordinator !== "function") {
+    const executePlan = services().executeParallelPlan;
+    if (typeof executePlan !== "function") {
       throw new Error("HAND OF GOD parallel task execution is not configured");
     }
     const workerIds = req.body?.workerIds;
@@ -224,7 +233,7 @@ function createHandOfGodRouter(options = {}) {
     if (typeof taskId !== "string" || !taskId.trim()) {
       throw new TypeError("An exact collaboration taskId is required");
     }
-    const result = await coordinator().runPlan(req.params.planId, workerIds, taskId);
+    const result = await executePlan(req.params.planId, workerIds, taskId);
     return res.json({ success:true, result });
   }));
 
