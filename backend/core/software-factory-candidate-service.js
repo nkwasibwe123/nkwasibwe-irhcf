@@ -181,8 +181,8 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
     }
     try {
       const files = await repositoryAdapter.readCandidateFiles(candidate.candidateId, candidate.files || []);
-      const jsTests = files.some(file => /\\.(?:test|spec)\\.(?:c|m)?js$/i.test(file.name));
-      const pythonTests = files.some(file => /(^|\\/)test_[^/]+\\.py$/i.test(file.name) || /_test\\.py$/i.test(file.name));
+      const jsTests = files.some(file => /\.(?:test|spec)\.(?:c|m)?js$/i.test(file.name));
+      const pythonTests = files.some(file => /(^|\/)test_[^/]+\.py$/i.test(file.name) || /_test\.py$/i.test(file.name));
       const commands = [];
       if (jsTests) commands.push("node --test");
       if (pythonTests) commands.push("python -m unittest");
