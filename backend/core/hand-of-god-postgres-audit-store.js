@@ -65,36 +65,57 @@ function createPostgresAuditStore(pool) {
   async function ensureSchema() {
     if (!schemaPromise) {
       schemaPromise = (async () => {
-        await pool.query(`
-          CREATE TABLE IF NOT EXISTS hand_of_god_audit_events (
-            event_id TEXT PRIMARY KEY,
-            plan_id TEXT NOT NULL,
-            sequence BIGINT NOT NULL,
-            event_type VARCHAR(80) NOT NULL,
-            actor_id TEXT NOT NULL,
-            occurred_at TIMESTAMPTZ NOT NULL,
-            details JSONB NOT NULL,
-            previous_hash CHAR(64) NOT NULL,
-            event_hash CHAR(64) NOT NULL,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            CONSTRAINT hand_of_god_audit_plan_sequence_unique UNIQUE (plan_id, sequence)
-          )
-        `);
-        await pool.query("CREATE INDEX IF NOT EXISTS idx_hog_audit_plan_sequence ON hand_of_god_audit_events (plan_id, sequence DESC)");
-        await pool.query(`
-          CREATE OR REPLACE FUNCTION hand_of_god_reject_audit_mutation()
-          RETURNS trigger AS $$
-          BEGIN
-            RAISE EXCEPTION 'HAND OF GOD audit events are append-only';
-          END;
-          $$ LANGUAGE plpgsql
-        `);
-        await pool.query("DROP TRIGGER IF EXISTS trg_hog_audit_immutable ON hand_of_god_audit_events");
-        await pool.query(`
-          CREATE TRIGGER trg_hog_audit_immutable
-          BEFORE UPDATE OR DELETE ON hand_of_god_audit_events
-          FOR EACH ROW EXECUTE FUNCTION hand_of_god_reject_audit_mutation()
-        `);
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["hand_of_god_audit_schema_v1"]);
+          await client.query(`
+            CREATE TABLE IF NOT EXISTS hand_of_god_audit_events (
+              event_id TEXT PRIMARY KEY,
+              plan_id TEXT NOT NULL,
+              sequence BIGINT NOT NULL,
+              event_type VARCHAR(80) NOT NULL,
+              actor_id TEXT NOT NULL,
+              occurred_at TIMESTAMPTZ NOT NULL,
+              details JSONB NOT NULL,
+              previous_hash CHAR(64) NOT NULL,
+              event_hash CHAR(64) NOT NULL,
+              created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              CONSTRAINT hand_of_god_audit_plan_sequence_unique UNIQUE (plan_id, sequence)
+            )
+          `);
+          await client.query("CREATE INDEX IF NOT EXISTS idx_hog_audit_plan_sequence ON hand_of_god_audit_events (plan_id, sequence DESC)");
+          await client.query(`
+            CREATE OR REPLACE FUNCTION hand_of_god_reject_audit_mutation()
+            RETURNS trigger AS $$
+            BEGIN
+              RAISE EXCEPTION 'HAND OF GOD audit events are append-only';
+            END;
+            $$ LANGUAGE plpgsql
+          `);
+          await client.query(`
+            DO $$
+            BEGIN
+              IF NOT EXISTS (
+                SELECT 1 FROM pg_trigger
+                WHERE tgname = 'trg_hog_audit_immutable'
+                  AND tgrelid = 'hand_of_god_audit_events'::regclass
+                  AND NOT tgisinternal
+              ) THEN
+                CREATE TRIGGER trg_hog_audit_immutable
+                BEFORE UPDATE OR DELETE ON hand_of_god_audit_events
+                FOR EACH ROW EXECUTE FUNCTION hand_of_god_reject_audit_mutation();
+              END IF;
+            END
+            $$;
+          `);
+          await client.query("COMMIT");
+        } catch (error) {
+          try { await client.query("ROLLBACK"); } catch {}
+          throw error;
+        } finally {
+          client.release();
+        }
       })().catch(error => { schemaPromise = null; throw error; });
     }
     return schemaPromise;
