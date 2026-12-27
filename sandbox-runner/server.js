@@ -72,6 +72,36 @@ function validate(payload) {
   const timeoutMs = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(payload.timeoutMs) || 30000));
   return { files: payload.files, command: payload.command, timeoutMs };
 }
+
+function probeDocker(args, timeoutMs = 2500) {
+  return new Promise(resolve => {
+    let settled = false;
+    let output = "";
+    const child = spawn("docker", args, { stdio: ["ignore", "pipe", "ignore"], env: { PATH: process.env.PATH || "/usr/bin:/bin" } });
+    const finish = ready => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ready && output.trim().length > 0);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(false);
+    }, timeoutMs);
+    child.stdout.on("data", chunk => {
+      if (output.length < 1000) output += chunk.toString("utf8").slice(0, 1000 - output.length);
+    });
+    child.on("error", () => finish(false));
+    child.on("close", code => finish(code === 0));
+  });
+}
+async function checkDockerReady() {
+  if (!RUNNER_EXECUTION_ENABLED) return false;
+  const engine = await probeDocker(["info", "--format", "{{.ServerVersion}}"]);
+  if (!engine) return false;
+  return probeDocker(["image", "inspect", IMAGE, "--format", "{{.Id}}"]);
+}
+
 async function runDocker(payload) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-run-"));
   const runnerId = crypto.randomUUID();
@@ -123,12 +153,18 @@ async function runDocker(payload) {
 }
 const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/health") {
-    const ready = Boolean(TOKEN && ATTESTATION_SECRET.length >= 32 && RUNNER_EXECUTION_ENABLED);
-    return send(res, 200, { ok: true, ready, executionEnabled: ready, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1", reason: ready ? null : "Runner token and separate 32-character attestation secret are required." });
+    const credentialsReady = Boolean(TOKEN && ATTESTATION_SECRET.length >= 32 && RUNNER_EXECUTION_ENABLED);
+    const dockerReady = credentialsReady ? await checkDockerReady() : false;
+    const ready = credentialsReady && dockerReady;
+    const reason = !credentialsReady
+      ? "Runner token, separate 32-character attestation secret and explicit execution enablement are required."
+      : !dockerReady ? "Docker engine or the configured sandbox image is unavailable." : null;
+    return send(res, 200, { ok: true, ready, executionEnabled: ready, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1", reason });
   }
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
   if (!TOKEN || ATTESTATION_SECRET.length < 32) return send(res, 503, { error: "runner_authentication_or_attestation_not_configured" });
   if (!RUNNER_EXECUTION_ENABLED) return send(res, 403, { error: "sandbox_execution_disabled" });
+  if (!await checkDockerReady()) return send(res, 503, { error: "sandbox_engine_or_image_unavailable" });
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
   if (activeRuns >= MAX_CONCURRENT_RUNS) return send(res, 429, { error: "runner_at_capacity", retryAfterSeconds: 5 });
   activeRuns += 1;
