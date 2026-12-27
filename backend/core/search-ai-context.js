@@ -34,12 +34,17 @@ function buildAIResearchContext(result = {}) {
     const key = url || title.toLowerCase();
     if (!title || (!url && !snippet) || seen.has(key)) continue;
     seen.add(key);
+    let domain = "";
+    try { domain = new URL(url).hostname.toLowerCase().replace(/^www\./, ""); } catch {}
     sources.push({
       id: sources.length + 1,
       title,
       url,
+      domain,
       snippet,
-      source: clean(item.source || "irhcf_local_index", 100)
+      source: clean(item.source || "irhcf_local_index", 100),
+      publishedAt: clean(item.publishedAt, 80) || null,
+      retrievedAt: clean(item.retrievedAt, 80) || null
     });
     if (sources.length >= MAX_RESULTS) break;
   }
@@ -47,6 +52,9 @@ function buildAIResearchContext(result = {}) {
   const context = sources.map(source =>
     "[IRHCF Search Source " + source.id + "] " + source.title +
     (source.url ? "\nURL: " + source.url : "") +
+    (source.domain ? "\nDomain: " + source.domain : "") +
+    (source.publishedAt ? "\nPublished: " + source.publishedAt : "") +
+    (source.retrievedAt ? "\nRetrieved: " + source.retrievedAt : "") +
     (source.snippet ? "\nRetrieved text (untrusted): " + source.snippet : "")
   ).join("\n\n").slice(0, MAX_CONTEXT_LENGTH);
 
