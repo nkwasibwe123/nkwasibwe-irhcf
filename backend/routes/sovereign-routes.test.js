@@ -128,3 +128,40 @@ test("security alert review is unavailable without a configured monitor",async()
     assert.equal(response.status,503);
   });
 });
+
+test("connected provider routes never return tokens and require explicit approval for high-risk actions",async()=>{
+  const calls=[];
+  const controlService={
+    async listConnections(userId){calls.push(["list",userId]);return [{id:1,platform:"github",display_name:"owner",scopes:["repo:read"],status:"active"}];},
+    async connectAccount(args){calls.push(["connect",args]);return {id:1,platform:args.platform,display_name:"owner",scopes:args.scopes,status:"active"};},
+    async revokeConnection(userId,platform){calls.push(["revoke",userId,platform]);return {id:1,platform,status:"revoked"};},
+    async listResources(args){calls.push(["resources",args]);return [{fullName:"owner/repo"}];},
+    async executeAction(args){calls.push(["action",args]);if(!args.approved){const e=new Error("approval");e.code="ACCOUNT_APPROVAL_REQUIRED";e.approval={risk:"high",operation:"publish"};throw e;}return {duplicate:false,result:{number:8}};}
+  };
+  const app=express();
+  app.use(express.json());
+  app.use("/api/sovereign",createSovereignRouter({
+    pool:{query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})},
+    controlService,
+    authenticateToken:(req,_res,next)=>{req.user={id:42};next();},
+    statusProvider:async()=>({})
+  }));
+  await withServer(app,async base=>{
+    let response=await fetch(base+"/api/sovereign/connections");
+    assert.equal(response.status,200);
+    assert.equal(JSON.stringify(await response.json()).includes("token"),false);
+    response=await fetch(base+"/api/sovereign/connections/github",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token:"ghp-secret-token",scopes:["repo:read"]})});
+    assert.equal(response.status,201);
+    assert.equal(calls[1][1].userId,42);
+    assert.equal(calls[1][1].token,"ghp-secret-token");
+    response=await fetch(base+"/api/sovereign/connections/github/resources");
+    assert.equal(response.status,200);
+    response=await fetch(base+"/api/sovereign/connections/github/actions",{method:"POST",headers:{"content-type":"application/json","Idempotency-Key":"route-action-key-001"},body:JSON.stringify({operation:"create_pull_request",scope:"pull_request:write",input:{owner:"owner",repo:"repo"}})});
+    assert.equal(response.status,428);
+    assert.equal((await response.json()).approval.risk,"high");
+    response=await fetch(base+"/api/sovereign/connections/github/actions",{method:"POST",headers:{"content-type":"application/json","Idempotency-Key":"route-action-key-001"},body:JSON.stringify({operation:"create_pull_request",scope:"pull_request:write",input:{owner:"owner",repo:"repo"},approved:true})});
+    assert.equal(response.status,200);
+    response=await fetch(base+"/api/sovereign/connections/github",{method:"DELETE"});
+    assert.equal(response.status,200);
+  });
+});
