@@ -10,6 +10,10 @@ function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=
   if(!pool?.query || !pool?.connect)throw new Error("Sovereign router requires PostgreSQL for private node enrollment.");
   const adminIds=new Set((Array.isArray(securityAdminUserIds)?securityAdminUserIds:[]).map(Number).filter(id=>Number.isSafeInteger(id)&&id>0));
   const router=express.Router();
+  const recordSecuritySignal=(method,args)=>{
+    if(typeof securityMonitor?.[method]!=="function")return;
+    Promise.resolve(securityMonitor[method](args)).catch(error=>console.error("[SOVEREIGN_CONTROL] Security signal failed:",String(error?.message||error).slice(0,160)));
+  };
   const requireSecurityAdmin=(req,res)=>{
     if(!adminIds.has(Number(req.user?.id))){
       res.status(403).json({success:false,code:"SECURITY_ADMIN_REQUIRED",error:"Security administrator permission is required."});
@@ -85,6 +89,7 @@ function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=
       });
       return res.json({success:true,...result});
     }catch(error){
+      if(["ACCOUNT_SCOPE_REQUIRED","RESOURCE_OWNERSHIP_NOT_VERIFIED"].includes(error?.code))recordSecuritySignal("recordPermissionDenied",{source:req.ip,actor:req.user.id,action:"connected_control:"+String(req.body?.operation||"unknown")});
       if(error?.code==="ACCOUNT_APPROVAL_REQUIRED")return res.status(428).json({success:false,code:error.code,approval:error.approval,error:"Confirm this action explicitly before it is executed."});
       const status=error?.code==="ACCOUNT_CONNECTION_REQUIRED"?404:
         ["ACCOUNT_SCOPE_REQUIRED","CONTROL_SCOPE_MISMATCH","RESOURCE_OWNERSHIP_NOT_VERIFIED"].includes(error?.code)?403:
@@ -146,6 +151,7 @@ function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=
       });
       return res.json({success:true,heartbeat:result});
     }catch(error){
+      if(["MESH_HEARTBEAT_SIGNATURE_INVALID","MESH_HEARTBEAT_REPLAY"].includes(error?.code))recordSecuritySignal("recordIntegrityFailure",{source:req.ip,component:"mesh_heartbeat"});
       const status=error?.code==="MESH_NODE_NOT_FOUND"?404:
         ["MESH_NODE_NOT_ACTIVE","MESH_NODE_LEASE_EXPIRED"].includes(error?.code)?403:
         error?.code==="MESH_HEARTBEAT_SIGNATURE_INVALID"?401:
