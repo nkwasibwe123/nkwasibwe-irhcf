@@ -54,10 +54,21 @@ test("stores redacted review output and returns it only with a matching integrit
  const review=await repo.getReviewPackage(record.evidence_ref);
  assert.equal(review.taskId,"task-review");
  assert.equal(review.partId,"part-review");
- assert.match(review.output.stdout,/\\[REDACTED\\]/);
+ assert.match(review.output.stdout,/\[REDACTED\]/);
  assert.doesNotMatch(review.output.stdout,/sk-abcdefghijklmnopqrstu|abcdefghijklmnop/);
- assert.match(review.output.stderr,/\\[REDACTED\\]/);
+ assert.match(review.output.stderr,/\[REDACTED\]/);
  assert.equal(review.outputDigest,record.output_digest);
+});
+
+test("rejects modified persisted review output",async()=>{
+ const pool=fakePool(),repo=createPostgresExecutionEvidenceRepository(pool);
+ const record=await repo.recordSandboxResult({
+  taskId:"task-tamper",partId:"part-tamper",workerId:"agent-tamper",grantId:"grant-tamper",
+  runnerId:"123e4567-e89b-12d3-a456-426614174056",passed:true,exitCode:0,
+  isolation:"microvm",stdout:"original output",stderr:"",durationMs:1
+ });
+ pool.rows.get(record.evidence_ref).review_output.stdout="changed output";
+ await assert.rejects(repo.getReviewPackage(record.evidence_ref),/integrity check/);
 });
 
 test("rejects self-verification, unauthorized reviewers and failed or unisolated runs",async()=>{
