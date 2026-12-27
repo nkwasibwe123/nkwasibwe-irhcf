@@ -62,10 +62,22 @@ test("grant cannot be replayed against another account or resource", () => {
   assert.equal(evaluateConsentAction(input(g, { resourceId: "owner/other" })).code, "CONSENT_RESOURCE_MISMATCH");
 });
 
-test("security testing requires verified ownership of the target", () => {
+test("security testing requires verified ownership and a fresh one-action owner approval", () => {
   const g = grant();
-  assert.equal(evaluateConsentAction(input(g, { action: "security_test", resourceOwnershipVerified: false })).code, "VERIFIED_RESOURCE_OWNERSHIP_REQUIRED");
-  assert.equal(evaluateConsentAction(input(g, { action: "security_test" })).allowed, true);
+  assert.equal(evaluateConsentAction(input(g, {
+    action: "security_test", resourceOwnershipVerified: false
+  })).code, "VERIFIED_RESOURCE_OWNERSHIP_REQUIRED");
+  assert.equal(evaluateConsentAction(input(g, { action: "security_test" })).code, "FRESH_OWNER_APPROVAL_REQUIRED");
+  const approvedAt = new Date(NOW - 2000).toISOString();
+  const approval = {
+    approved: true, approverUserId: 7, grantId: g.grantId,
+    action: "security_test", resourceId: g.resourceId,
+    approvedAt, consumedAt: new Date(NOW - 1000).toISOString(),
+    expiresAt: new Date(NOW + 60_000).toISOString()
+  };
+  assert.equal(evaluateConsentAction(input(g, {
+    action: "security_test", approval
+  })).allowed, true);
 });
 
 test("high-impact actions require a fresh one-action owner approval", () => {
