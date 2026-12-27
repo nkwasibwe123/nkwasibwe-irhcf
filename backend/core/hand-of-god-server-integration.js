@@ -128,7 +128,8 @@ function createHandOfGodServerIntegration(options = {}) {
       sandboxRunner: "not_probed",
       parallelTaskCoordinator: Boolean(consentRepository && verifierRegistry &&
         executionEvidenceRepository && collaborationService &&
-        typeof trustedPrepareSandboxJob === "function") ? "configured_execution_disabled" : "disabled",
+        typeof trustedPrepareSandboxJob === "function" &&
+        typeof options.resolveIndependentVerifierPrincipalId === "function") ? "configured_execution_disabled" : "disabled",
       independentCompletionVerifier: typeof options.verifyCompletion === "function" ? "custom_ready" : verifierRegistry ? "owner_managed_registry" : "disabled",
       consentApprovalApi: options.apiMounted === true ? "mounted" : "not_mounted",
       executionEnabled: false,
@@ -159,7 +160,8 @@ function createHandOfGodServerIntegration(options = {}) {
     const sandboxReady = Boolean(executionEvidenceRepository &&
       typeof trustedPrepareSandboxJob === "function");
     const coordinatorReady = Boolean(
-      sandboxReady && consentRepository && verifierRegistry && collaborationService
+      sandboxReady && consentRepository && verifierRegistry && collaborationService &&
+      typeof options.resolveIndependentVerifierPrincipalId === "function"
     );
     async function createParallelPlan(input = {}) {
       if (!coordinatorReady) throw new Error("Trusted sandbox planner, consent and independent verifier services are required");
