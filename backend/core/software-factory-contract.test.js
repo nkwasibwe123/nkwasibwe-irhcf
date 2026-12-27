@@ -2,7 +2,12 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildSoftwareFactoryInstruction } = require("./software-factory-contract");
+const {
+  MAX_PROJECT_FILES,
+  MAX_FILE_BYTES,
+  MAX_PROJECT_BYTES,
+  buildSoftwareFactoryInstruction
+} = require("./software-factory-contract");
 
 test("Software Factory contract requests complete implementation and real verification", () => {
   const prompt = buildSoftwareFactoryInstruction({
@@ -17,6 +22,25 @@ test("Software Factory contract requests complete implementation and real verifi
   assert.match(prompt, /BUILT_NOT_EXECUTED/);
   assert.match(prompt, /Create sign-in/);
   assert.match(prompt, /task-17/);
+});
+
+test("Software Factory output contract requires complete bounded multi-file projects", () => {
+  const prompt = buildSoftwareFactoryInstruction({ projectPlan: { type: "web_app" } });
+  assert.match(prompt, /entry points, UI assets, backend modules, schemas\/migrations, tests/);
+  assert.match(prompt, new RegExp(String(MAX_PROJECT_FILES) + " files"));
+  assert.match(prompt, new RegExp(String(MAX_FILE_BYTES) + " bytes per file"));
+  assert.match(prompt, new RegExp(String(MAX_PROJECT_BYTES) + " bytes total"));
+  assert.match(prompt, /dependency-aware deliverable parts/);
+  assert.match(prompt, /safe example environment file/);
+  assert.match(prompt, /avoid account enumeration/);
+});
+
+test("Software Factory never treats model-suggested commands as executable authority", () => {
+  const prompt = buildSoftwareFactoryInstruction({});
+  assert.match(prompt, /model-generated test command is only a proposed verification step/);
+  assert.match(prompt, /fixed command allowlist/);
+  assert.match(prompt, /Do not use destructive commands, arbitrary shell execution/);
+  assert.match(prompt, /Never push to the default branch, merge, publish, deploy/);
 });
 
 test("Software Factory contract bounds and sanitizes untrusted metadata", () => {
