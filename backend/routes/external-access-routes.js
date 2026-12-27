@@ -5,6 +5,21 @@ const express = require("express");
 const { createConsentGrant, evaluateConsentAction, ACTION_SCOPE, HIGH_IMPACT_ACTIONS, MAX_APPROVAL_TTL_MS } = require("../core/external-access-consent");
 const { createExternalAccessGrantRepository } = require("../integrations/external-access-grant-repository");
 
+function sanitizeProviderResult(value, depth = 0) {
+  if (depth > 5 || value == null) return value == null ? null : "[omitted]";
+  if (typeof value === "string") return value.slice(0, 8000);
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (Array.isArray(value)) return value.slice(0, 50).map(item => sanitizeProviderResult(item, depth + 1));
+  if (typeof value !== "object") return "[omitted]";
+  const output = {};
+  const blocked = /token|secret|password|authorization|cookie|private.?key|credential|session/i;
+  for (const [key, child] of Object.entries(value).slice(0, 60)) {
+    if (blocked.test(key)) continue;
+    output[String(key).slice(0, 100)] = sanitizeProviderResult(child, depth + 1);
+  }
+  return output;
+}
+
 function createExternalAccessRouter({ pool, authenticateToken, providerAdapters = {} } = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
     throw new TypeError("A PostgreSQL pool is required.");
@@ -208,7 +223,7 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
       });
       return res.json({
         success: true, action, resourceId: grant.resourceId,
-        result: result ?? null, audit: decision.audit
+        result: sanitizeProviderResult(result), audit: decision.audit
       });
     } catch (error) {
       return res.status(500).json({
