@@ -33092,7 +33092,6 @@ app.use(
           buildWorkerEnabled: autonomousBuildEnabled
         },
         security: { monitoringReady: (() => { const state = securityMonitor.getRuntimeState(); return state.ready && state.hasHmacSecret; })(), alertDeliveryReady: false },
-        network: { meshReady: false, ownedNodeCount: 0 },
         camera: { verifiedOwnerCameraCount: 0 },
         satellite: { licensedFeedReady: false }
       };
