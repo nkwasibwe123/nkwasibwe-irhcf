@@ -66,3 +66,33 @@ test("persists sandbox output through the configured execution evidence reposito
  assert.equal(recorded.grantId,"grant-1");
  assert.equal(result.evidenceRef,"sandbox-runner:123e4567-e89b-12d3-a456-426614174000");
 });
+
+test("revalidates custom planner output before invoking even an injected runner", async () => {
+  let executed = false;
+  const adapter = createSandboxWorkerAdapter({
+    async prepareSandboxJob() {
+      return { files: [{ name: "test.js", content: "ok" }], command: "sh -c id" };
+    },
+    async runCommand() { executed = true; throw new Error("must not run"); }
+  });
+  await assert.rejects(adapter.runPart(input), { code: "SANDBOX_COMMAND_NOT_ALLOWED" });
+  assert.equal(executed, false);
+});
+
+test("rejects extra manifest fields, path traversal and invalid timeouts before execution", async () => {
+  let executed = false;
+  const make = prepareSandboxJob => createSandboxWorkerAdapter({
+    prepareSandboxJob,
+    async runCommand() { executed = true; throw new Error("must not run"); }
+  });
+  await assert.rejects(make(async () => ({
+    files: [{ name: "test.js", content: "ok" }], command: "node --test", env: { SECRET: "x" }
+  })).runPart(input), /unsupported job fields/);
+  await assert.rejects(make(async () => ({
+    files: [{ name: "../escape.js", content: "ok" }], command: "node --test"
+  })).runPart(input), /Unsafe sandbox file name/);
+  await assert.rejects(make(async () => ({
+    files: [{ name: "test.js", content: "ok" }], command: "node --test", timeoutMs: 999999
+  })).runPart(input), /timeout/i);
+  assert.equal(executed, false);
+});
