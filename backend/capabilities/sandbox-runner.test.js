@@ -16,7 +16,8 @@ const configuredEnv = {
   IRHCF_SANDBOX_RUNNER_URL: "https://sandbox.example.test",
   IRHCF_SANDBOX_RUNNER_TOKEN: "test-token",
   IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: secret,
-  IRHCF_SANDBOX_EXECUTION_ENABLED: "true"
+  IRHCF_SANDBOX_EXECUTION_ENABLED: "true",
+  IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true"
 };
 
 function signedResult(overrides = {}) {
@@ -31,6 +32,20 @@ function signedResult(overrides = {}) {
     .digest("hex");
   return result;
 }
+
+test("execution enablement alone is insufficient without explicit zero-cost confirmation", async () => {
+  assert.equal(isSandboxExecutionEnabled({ IRHCF_SANDBOX_EXECUTION_ENABLED: "true" }), false);
+  let called = false;
+  await assert.rejects(
+    runIsolatedCommand({
+      files, command: "node --test",
+      env: { ...configuredEnv, IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "false" },
+      fetchImpl: async () => { called = true; }
+    }),
+    error => error.code === "SANDBOX_EXECUTION_DISABLED"
+  );
+  assert.equal(called, false);
+});
 
 test("zero-spend policy disables execution by default and prevents outbound calls", async () => {
   assert.equal(isSandboxExecutionEnabled({}), false);
