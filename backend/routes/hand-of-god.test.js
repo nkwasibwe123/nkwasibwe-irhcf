@@ -59,3 +59,13 @@ test("owner-only route rejects non-owner and unconfigured owner",()=>{
  unconfigured.find(route=>route.method==="POST"&&route.path==="/agents").handlers[0]({user:{id:"owner-1"}},unavailable,()=>{});
  assert.equal(unavailable.statusCode,503);
 });
+
+test("worker identity management routes are owner-only",()=>{
+ const {routes}=setup();
+ const bind=routes.find(route=>route.method==="POST"&&route.path==="/agents/:agentId/identity");
+ const list=routes.find(route=>route.method==="GET"&&route.path==="/agents/identities");
+ const revoke=routes.find(route=>route.method==="DELETE"&&route.path==="/agents/identities/:principalId");
+ for(const route of [bind,list,revoke]){
+  assert.equal(route.handlers[0].name,"ownerOnly");
+ }
+});
