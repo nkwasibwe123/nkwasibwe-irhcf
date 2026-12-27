@@ -184,6 +184,7 @@ const JWT_SECRET =
   "";
 
 const securityMonitor = createSecurityMonitor({ pool, secret: JWT_SECRET });
+const securityAdminUserIds = String(process.env.IRHCF_SECURITY_ADMIN_USER_IDS || "").split(",").map(value => Number(value.trim())).filter(value => Number.isSafeInteger(value) && value > 0);
 function captureAuthFailure(req, accountIdentifier) {
   securityMonitor.recordAuthFailure({
     source: getTrustedClientIP(req),
@@ -33062,6 +33063,8 @@ app.use(
   createSovereignRouter({
     pool,
     authenticateToken,
+    securityMonitor,
+    securityAdminUserIds,
     statusProvider: async () => {
       let sandbox = { configured: false, ready: false, zeroCostVerified: false };
       try {
