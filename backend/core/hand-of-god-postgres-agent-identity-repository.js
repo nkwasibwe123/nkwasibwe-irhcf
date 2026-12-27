@@ -143,7 +143,8 @@ function createPostgresAgentIdentityRepository(pool, options = {}) {
     const actorId = String(authenticatedActorId || "");
     if (!USER_ID.test(actorId)) throw new TypeError("authenticatedActorId must be a positive IRHCF user ID");
     if (actorId !== ownerId) throw new Error("Only the authenticated owner may revoke worker identities");
-    const principalId = validId(principalIdValue, "principalId");
+    const principalId = String(principalIdValue || "");
+    if (!USER_ID.test(principalId)) throw new TypeError("principalId must be a positive IRHCF user ID");
     await ensureSchema();
     const client = await pool.connect();
     try {
