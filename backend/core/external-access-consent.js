@@ -170,6 +170,7 @@ module.exports = {
   MAX_APPROVAL_TTL_MS,
   SCOPES: SUPPORTED_SCOPES,
   ACTION_SCOPE,
+  HIGH_IMPACT_ACTIONS,
   createConsentGrant,
   revokeConsentGrant,
   evaluateConsentAction
