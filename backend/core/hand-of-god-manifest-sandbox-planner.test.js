@@ -27,6 +27,8 @@ test("passes only structured identifiers and capabilities to trusted resolver", 
   });
   const job = await planner(input);
   assert.equal(Object.hasOwn(received, "instruction"), false);
+  assert.equal(received.taskBrief, input.part.instruction);
+  assert.equal(received.title, "");
   assert.equal(job.command, "node --test");
   assert.equal(job.timeoutMs, 5000);
   assert.equal(job.files.length, 1);
