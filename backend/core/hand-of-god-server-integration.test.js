@@ -113,3 +113,24 @@ test("sandbox worker factory wires the durable execution evidence repository",as
   authorization:{allowed:true,grantId:"grant-1"}
  }),/Execution evidence was not persisted/);
 });
+
+test("wires a trusted structured template resolver through the manifest planner", async () => {
+ const integration=createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"123",
+  sandboxTemplateResolver:async context=>({
+   files:[{name:"smoke.test.js",content:"require('node:assert').ok(true);"}],
+   command:"node --test",timeoutMs:5000
+  })
+ });
+ await integration.initialize();
+ assert.equal(integration.getStatus().sandboxWorkerAdapter,"ready");
+ assert.equal(typeof integration.getRuntimeServices().createSandboxWorkerAdapter,"function");
+});
+
+test("rejects ambiguous direct planner and template resolver configuration", () => {
+ assert.throws(()=>createHandOfGodServerIntegration({
+  pool:fakePool(true),
+  prepareSandboxJob:async()=>({}),
+  sandboxTemplateResolver:async()=>({})
+ }),/either prepareSandboxJob or sandboxTemplateResolver/);
+});
