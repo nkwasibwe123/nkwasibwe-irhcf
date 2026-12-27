@@ -32736,6 +32736,11 @@ let server = null;
 const persistentTaskEngine =
   new TaskEngine({
     pool,
+    // Only permit candidate test execution after an explicit owner-confirmed
+    // zero-cost sandbox declaration. The runner still enforces its own enablement,
+    // authentication, attestation and health checks.
+    softwareFactorySandboxRunner:
+      autonomousSandboxZeroCostConfirmed ? runIsolatedCommand : null,
 
     executor:
       async ({
@@ -33064,6 +33069,8 @@ const autonomousBuildUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE || "").toLowerCase() === "true";
 const autonomousSandboxUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE || "").toLowerCase() === "true";
+const autonomousSandboxZeroCostConfirmed =
+  String(process.env.IRHCF_SANDBOX_ZERO_COST_CONFIRMED || "").toLowerCase() === "true";
 
 const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
   search: searchIRHCF,
@@ -33093,6 +33100,7 @@ const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
   enabled: autonomousBuildEnabled,
   allowBillableProviderUsage: autonomousBuildUsageApproved,
   allowBillableSandboxUsage: autonomousSandboxUsageApproved,
+  allowZeroCostSandboxUsage: autonomousSandboxZeroCostConfirmed,
   providerConfigured: Boolean(localModelConfigured),
   localProviderConfigured: localModelConfigured,
   sandboxConfigured: autonomousSandboxConfigured,
