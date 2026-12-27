@@ -8984,6 +8984,8 @@ function initializeExternalAccessSettings() {
         ? "Not activated: this provider does not yet have a trusted resource-verification adapter. No permissions were granted."
         : message);
     } finally {
+      currentPassword = "";
+      if (passwordInput) passwordInput.value = "";
       if (submit) submit.disabled = false;
     }
   });
