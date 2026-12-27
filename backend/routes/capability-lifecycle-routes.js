@@ -17,8 +17,12 @@ function createCapabilityLifecycleRouter({
 } = {}) {
   if (typeof authenticateToken !== "function") throw new TypeError("Authentication middleware is required.");
   const router = express.Router();
+  const emergencyStopActive = () => {
+    try { return typeof emergencyStop === "function" ? emergencyStop() === true : emergencyStop === true; }
+    catch { return true; }
+  };
   const adapters = createCapabilityLifecycleAdapters({ search, generateText, runner });
-  const runtime = createCapabilityLifecycleRuntime({ pool, adapters, shouldStop: () => emergencyStop === true });
+  const runtime = createCapabilityLifecycleRuntime({ pool, adapters, shouldStop: emergencyStopActive });
   const adapterAvailable = typeof search === "function" &&
     typeof generateText === "function" && typeof runner === "function";
 
@@ -34,7 +38,7 @@ function createCapabilityLifecycleRouter({
       capability,
       confirmed: req.body?.confirmCandidateBuild === true,
       adapterAvailable,
-      emergencyStop,
+      emergencyStop: emergencyStopActive(),
       zeroCostMode
     });
     if (!control.allowed) {
