@@ -63,6 +63,13 @@ test("Software Factory contract keeps self-improvement least-privileged and appr
   assert.match(prompt, /durable task state, checkpoints, leases/);
 });
 
+test("Software Factory patch contract requires dependency and test snapshots with inspected hashes", () => {
+  const prompt = buildSoftwareFactoryInstruction({});
+  assert.match(prompt, /Include all relevant dependency and test files in baseFiles/);
+  assert.match(prompt, /inspected repository inventory or source excerpt/);
+  assert.match(prompt, /inspected=false or sha256=null/);
+});
+
 test("Software Factory never treats model-suggested commands as executable authority", () => {
   const prompt = buildSoftwareFactoryInstruction({});
   assert.match(prompt, /model-generated test command is only a proposed verification step/);
