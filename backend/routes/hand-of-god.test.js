@@ -33,7 +33,7 @@ test("mounts authenticated HAND OF GOD task and owner consent routes",()=>{
  assert.equal(routes[0].method,"USE");
  assert.equal(routes[0].handlers[0].name,"authenticateToken");
  const keys=routes.map(route=>route.method+" "+route.path);
- for(const key of ["GET /status","GET /tasks","GET /departments/proposals","POST /departments/proposals","POST /departments/proposals/:proposalId/transition","POST /agents","POST /tasks","POST /tasks/:taskId/assign","POST /tasks/:taskId/transition","POST /tasks/:taskId/handoff","POST /plans","GET /plans/:planId","POST /plans/:planId/execute","GET /consent/grants","POST /consent/grants","DELETE /consent/grants/:grantId"]) {
+ for(const key of ["GET /me","GET /status","GET /tasks","GET /departments/proposals","POST /departments/proposals","POST /departments/proposals/:proposalId/transition","POST /agents","POST /tasks","POST /tasks/:taskId/assign","POST /tasks/:taskId/transition","POST /tasks/:taskId/handoff","POST /plans","GET /plans/:planId","POST /plans/:planId/execute","GET /consent/grants","POST /consent/grants","DELETE /consent/grants/:grantId"]) {
   assert.ok(keys.includes(key),key);
  }
 });
@@ -130,4 +130,23 @@ test("parallel plan status is owner-only and returns durable snapshot plus audit
  assert.equal(res.statusCode,200);
  assert.equal(res.body.snapshot.state,"running");
  assert.equal(res.body.audit.length,1);
+});
+
+test("authenticated identity self-check exposes only the caller principal and owner readiness flags",async()=>{
+ const {routes,integration}=setup("42");
+ integration.getStatus=()=>({ownerConfigured:true,ownerVerified:true,runtimePersistence:"ready"});
+ const route=routes.find(item=>item.method==="GET"&&item.path==="/me");
+ const res=response();
+ await route.handlers[0]({user:{id:42}},res);
+ assert.equal(res.statusCode,200);
+ assert.equal(res.body.principalId,"42");
+ assert.equal(res.body.ownerConfigured,true);
+ assert.equal(res.body.ownerVerified,true);
+ assert.equal(res.body.currentUserIsOwner,true);
+ assert.equal(Object.hasOwn(res.body,"ownerUserId"),false);
+
+ const other=response();
+ await route.handlers[0]({user:{id:99}},other);
+ assert.equal(other.body.currentUserIsOwner,false);
+ assert.equal(Object.hasOwn(other.body,"ownerUserId"),false);
 });
