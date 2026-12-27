@@ -1,15 +1,6 @@
 "use strict";
 
-/**
- * Remote isolated execution adapter.
- *
- * This module is deliberately only a client contract: it does not pretend
- * that a temporary directory or Node syntax check is a security boundary.
- * A separately deployed runner MUST enforce OS/container/microVM isolation,
- * no host mounts/secrets, network policy, CPU/memory/PID limits and hard
- * deadlines. If no runner is configured, execution fails closed.
- */
-
+const crypto = require("node:crypto");
 const { validateFiles } = require("./sandbox");
 
 const MAX_TIMEOUT_MS = 120000;
@@ -29,13 +20,14 @@ function isSandboxExecutionEnabled(env = process.env) {
 }
 
 function cleanText(value, max = 2000) {
-  return String(value ?? "").replace(/\u0000/g, "").trim().slice(0, max);
+  return String(value ?? "").replace(/\\u0000/g, "").trim().slice(0, max);
 }
 
 function getRunnerConfig(env = process.env) {
   const endpoint = cleanText(env.IRHCF_SANDBOX_RUNNER_URL, 1000);
   const token = cleanText(env.IRHCF_SANDBOX_RUNNER_TOKEN, 4000);
-  if (!endpoint || !token) {
+  const attestationSecret = cleanText(env.IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET, 4000);
+  if (!endpoint || !token || attestationSecret.length < 32) {
     return { configured: false, endpoint: null };
   }
 
@@ -43,58 +35,67 @@ function getRunnerConfig(env = process.env) {
   try {
     parsed = new URL(endpoint);
   } catch {
-    throw Object.assign(new Error("Sandbox runner URL is invalid."), {
-      code: "SANDBOX_RUNNER_URL_INVALID"
-    });
+    throw Object.assign(new Error("Sandbox runner URL is invalid."), { code: "SANDBOX_RUNNER_URL_INVALID" });
   }
 
   const localDevelopment = env.NODE_ENV !== "production" &&
     ["localhost", "127.0.0.1", "::1"].includes(parsed.hostname);
   if (parsed.protocol !== "https:" && !localDevelopment) {
-    throw Object.assign(new Error("Sandbox runner must use HTTPS outside local development."), {
-      code: "SANDBOX_RUNNER_HTTPS_REQUIRED"
-    });
+    throw Object.assign(new Error("Sandbox runner must use HTTPS outside local development."), { code: "SANDBOX_RUNNER_HTTPS_REQUIRED" });
   }
   if (parsed.username || parsed.password || parsed.hash) {
-    throw Object.assign(new Error("Sandbox runner URL must not contain credentials or a fragment."), {
-      code: "SANDBOX_RUNNER_URL_INVALID"
-    });
+    throw Object.assign(new Error("Sandbox runner URL must not contain credentials or a fragment."), { code: "SANDBOX_RUNNER_URL_INVALID" });
   }
-  return { configured: true, endpoint: parsed.toString().replace(/\/$/, ""), token };
+  return {
+    configured: true,
+    endpoint: parsed.toString().replace(/\\/$/, ""),
+    token,
+    attestationSecret
+  };
 }
 
-async function checkSandboxRunner({
-  env = process.env,
-  fetchImpl = globalThis.fetch,
-  timeoutMs = 4000
-} = {}) {
+function buildAttestationPayload(result) {
+  return {
+    protocolVersion: 1,
+    passed: result.passed,
+    exitCode: result.exitCode,
+    stdout: cleanText(result.stdout, 20000),
+    stderr: cleanText(result.stderr, 20000),
+    durationMs: Number.isFinite(Number(result.durationMs)) ? Math.max(0, Number(result.durationMs)) : null,
+    timedOut: result.timedOut === true,
+    isolation: result.isolation === "microvm" || result.isolation === "hardened_container"
+      ? result.isolation : "unverified",
+    runnerId: cleanText(result.runnerId, 200) || null
+  };
+}
+
+function verifyRunnerAttestation(result, secret) {
+  if (typeof result?.attestation !== "string" || !/^[a-f0-9]{64}$/i.test(result.attestation)) return false;
+  const expected = crypto.createHmac("sha256", secret)
+    .update(JSON.stringify(buildAttestationPayload(result)))
+    .digest();
+  const supplied = Buffer.from(result.attestation, "hex");
+  return supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
+}
+
+async function checkSandboxRunner({ env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 4000 } = {}) {
   const config = getRunnerConfig(env);
-  if (!config.configured) return { configured: false, ready: false, reason: "Sandbox runner is not configured." };
-  if (!isSandboxExecutionEnabled(env)) {
-    return { configured: true, ready: false, reason: "Sandbox execution is disabled by the zero-spend budget policy." };
-  }
+  if (!config.configured) return { configured: false, ready: false, reason: "Sandbox runner URL, bearer token and 32-character attestation secret are required." };
+  if (!isSandboxExecutionEnabled(env)) return { configured: true, ready: false, reason: "Sandbox execution is disabled by the zero-spend budget policy." };
   if (typeof fetchImpl !== "function") return { configured: true, ready: false, reason: "Fetch is unavailable." };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(500, Math.min(10000, Number(timeoutMs) || 4000)));
   if (typeof timer.unref === "function") timer.unref();
   try {
     const response = await fetchImpl(config.endpoint + "/health", {
-      method: "GET",
-      headers: { accept: "application/json" },
-      redirect: "error",
-      signal: controller.signal
+      method: "GET", headers: { accept: "application/json" }, redirect: "error", signal: controller.signal
     });
     if (!response?.ok) return { configured: true, ready: false, reason: "Sandbox health endpoint returned HTTP " + (response?.status || "unknown") + "." };
     const payload = await response.json();
-    const ready = payload?.ok === true &&
-      payload?.ready === true &&
-      payload?.executionEnabled === true &&
-      payload?.runner === "irhcf-sandbox-runner";
-    return {
-      configured: true,
-      ready,
-      reason: ready ? null : cleanText(payload?.reason, 300) || "Sandbox runner is live but not execution-ready."
-    };
+    const ready = payload?.ok === true && payload?.ready === true &&
+      payload?.executionEnabled === true && payload?.runner === "irhcf-sandbox-runner" &&
+      payload?.attestationProtocol === "hmac-sha256-v1";
+    return { configured: true, ready, reason: ready ? null : cleanText(payload?.reason, 300) || "Sandbox runner is live but not execution-ready." };
   } catch (error) {
     return { configured: true, ready: false, reason: String(error?.message || error).slice(0, 300) };
   } finally {
@@ -102,119 +103,71 @@ async function checkSandboxRunner({
   }
 }
 
-async function runIsolatedCommand({
-  files,
-  command,
-  entry = null,
-  timeoutMs = 30000,
-  env = process.env,
-  fetchImpl = globalThis.fetch
-} = {}) {
+async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30000, env = process.env, fetchImpl = globalThis.fetch } = {}) {
   validateFiles(files, entry);
   const normalizedCommand = cleanText(command, 100);
   if (!ALLOWED_COMMANDS.includes(normalizedCommand)) {
-    throw Object.assign(new Error("Sandbox command is not in the approved command allowlist."), {
-      code: "SANDBOX_COMMAND_NOT_ALLOWED"
-    });
+    throw Object.assign(new Error("Sandbox command is not in the approved command allowlist."), { code: "SANDBOX_COMMAND_NOT_ALLOWED" });
   }
-
   const config = getRunnerConfig(env);
   if (!config.configured) {
-    throw Object.assign(new Error("Isolated execution is disabled: configure IRHCF_SANDBOX_RUNNER_URL and IRHCF_SANDBOX_RUNNER_TOKEN."), {
-      code: "SANDBOX_RUNNER_NOT_CONFIGURED"
-    });
+    throw Object.assign(new Error("Isolated execution requires runner URL, bearer token and a separate 32-character attestation secret."), { code: "SANDBOX_RUNNER_NOT_CONFIGURED" });
   }
-
-  // Configuration validation is local-only; check the zero-spend gate before
-  // any network request so missing configuration retains its precise error.
   if (!isSandboxExecutionEnabled(env)) {
-    throw Object.assign(new Error("Sandbox execution is disabled by the zero-spend budget policy."), {
-      code: "SANDBOX_EXECUTION_DISABLED"
-    });
+    throw Object.assign(new Error("Sandbox execution is disabled by the zero-spend budget policy."), { code: "SANDBOX_EXECUTION_DISABLED" });
   }
   if (typeof fetchImpl !== "function") {
-    throw Object.assign(new Error("Fetch is unavailable for the sandbox runner."), {
-      code: "SANDBOX_RUNNER_FETCH_UNAVAILABLE"
-    });
+    throw Object.assign(new Error("Fetch is unavailable for the sandbox runner."), { code: "SANDBOX_RUNNER_FETCH_UNAVAILABLE" });
   }
 
   const boundedTimeout = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(timeoutMs) || 30000));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), boundedTimeout);
   if (typeof timer.unref === "function") timer.unref();
-
   try {
     const response = await fetchImpl(config.endpoint + "/v1/execute", {
       method: "POST",
       headers: {
-        "authorization": "Bearer " + config.token,
+        authorization: "Bearer " + config.token,
         "content-type": "application/json",
-        "accept": "application/json"
+        accept: "application/json"
       },
       body: JSON.stringify({
-        protocolVersion: 1,
-        command: normalizedCommand,
-        entry: entry || null,
+        protocolVersion: 1, command: normalizedCommand, entry: entry || null,
         timeoutMs: boundedTimeout,
-        files: files.map(file => ({
-          name: file.name,
-          content: String(file.content || "")
-        }))
+        files: files.map(file => ({ name: file.name, content: String(file.content || "") }))
       }),
       signal: controller.signal,
       redirect: "error"
     });
-
     if (!response || !response.ok) {
       throw Object.assign(new Error("Isolated runner returned HTTP " + (response?.status || "unknown") + "."), {
-        code: "SANDBOX_RUNNER_HTTP_ERROR",
-        status: response?.status || null
+        code: "SANDBOX_RUNNER_HTTP_ERROR", status: response?.status || null
       });
     }
-
     const raw = await response.text();
     if (Buffer.byteLength(raw, "utf8") > MAX_RESPONSE_BYTES) {
-      throw Object.assign(new Error("Isolated runner response exceeded the size limit."), {
-        code: "SANDBOX_RUNNER_RESPONSE_TOO_LARGE"
-      });
+      throw Object.assign(new Error("Isolated runner response exceeded the size limit."), { code: "SANDBOX_RUNNER_RESPONSE_TOO_LARGE" });
     }
-
     let result;
-    try {
-      result = JSON.parse(raw);
-    } catch {
-      throw Object.assign(new Error("Isolated runner returned invalid JSON."), {
-        code: "SANDBOX_RUNNER_INVALID_RESPONSE"
-      });
-    }
-
+    try { result = JSON.parse(raw); }
+    catch { throw Object.assign(new Error("Isolated runner returned invalid JSON."), { code: "SANDBOX_RUNNER_INVALID_RESPONSE" }); }
     if (result?.protocolVersion !== 1 || typeof result?.passed !== "boolean") {
-      throw Object.assign(new Error("Isolated runner response did not match protocol version 1."), {
-        code: "SANDBOX_RUNNER_INVALID_RESPONSE"
+      throw Object.assign(new Error("Isolated runner response did not match protocol version 1."), { code: "SANDBOX_RUNNER_INVALID_RESPONSE" });
+    }
+    if (!verifyRunnerAttestation(result, config.attestationSecret)) {
+      throw Object.assign(new Error("Sandbox runner attestation is missing or invalid; isolation and output are not trusted."), {
+        code: "SANDBOX_RUNNER_ATTESTATION_INVALID"
       });
     }
-
+    const payload = buildAttestationPayload(result);
     return {
-      passed: result.passed,
-      exitCode: Number.isInteger(result.exitCode) ? result.exitCode : null,
-      stdout: cleanText(result.stdout, 20000),
-      stderr: cleanText(result.stderr, 20000),
-      durationMs: Number.isFinite(Number(result.durationMs)) ? Math.max(0, Number(result.durationMs)) : null,
-      timedOut: result.timedOut === true,
-      isolation: result.isolation === "microvm" || result.isolation === "hardened_container"
-        ? result.isolation
-        : "unverified",
-      runnerId: cleanText(result.runnerId, 200) || null,
-      verification: {
-        runnerReportedPass: result.passed,
-        isolationVerifiedByClient: false
-      }
+      ...payload,
+      verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" }
     };
   } catch (error) {
     if (error?.name === "AbortError") {
-      throw Object.assign(new Error("Isolated execution exceeded its deadline."), {
-        code: "SANDBOX_RUNNER_TIMEOUT"
-      });
+      throw Object.assign(new Error("Isolated execution exceeded its deadline."), { code: "SANDBOX_RUNNER_TIMEOUT" });
     }
     throw error;
   } finally {
@@ -223,11 +176,7 @@ async function runIsolatedCommand({
 }
 
 module.exports = {
-  MAX_TIMEOUT_MS,
-  MAX_RESPONSE_BYTES,
-  ALLOWED_COMMANDS,
-  isSandboxExecutionEnabled,
-  getRunnerConfig,
-  checkSandboxRunner,
-  runIsolatedCommand
+  MAX_TIMEOUT_MS, MAX_RESPONSE_BYTES, ALLOWED_COMMANDS,
+  isSandboxExecutionEnabled, getRunnerConfig, checkSandboxRunner,
+  buildAttestationPayload, verifyRunnerAttestation, runIsolatedCommand
 };
