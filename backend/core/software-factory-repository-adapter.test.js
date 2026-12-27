@@ -82,3 +82,54 @@ test("candidate staging rejects unsafe paths and oversized manifests", async t =
     files: Array.from({ length: 101 }, (_, i) => ({ path: "backend/core/f" + i + ".js", content: "" }))
   }));
 });
+
+test("candidate patch stages verified base files and edits without touching repository", async t => {
+  const { root, candidates, adapter } = await fixture(t);
+  const base = await adapter.readFile("backend/core/engine.js");
+  const original = base.content;
+  const changed = "module.exports = { run() { return 'candidate'; } };";
+  const staged = await adapter.stageCandidatePatch({
+    taskId: "patch-1",
+    baseFiles: [{ path: base.path, sha256: base.sha256 }],
+    changes: [{ path: base.path, expectedSha256: base.sha256, content: changed },
+      { path: "backend/core/new-module.js", expectedSha256: null, content: "module.exports = true;" }]
+  });
+  assert.equal(staged.isolated, true);
+  assert.equal(staged.productionRepositoryModified, false);
+  assert.equal(staged.baseFileCount, 1);
+  assert.equal(staged.changedFileCount, 2);
+  assert.ok(staged.workspacePath.startsWith(candidates));
+  assert.equal(await fs.readFile(path.join(staged.workspacePath, base.path), "utf8"), changed);
+  assert.equal(await fs.readFile(path.join(staged.workspacePath, "backend/core/new-module.js"), "utf8"), "module.exports = true;");
+  assert.equal(await fs.readFile(path.join(root, base.path), "utf8"), original);
+});
+
+test("candidate patch refuses stale hashes and files changed since inspection", async t => {
+  const { root, adapter } = await fixture(t);
+  const base = await adapter.readFile("backend/core/engine.js");
+  await assert.rejects(() => adapter.stageCandidatePatch({
+    taskId: "stale",
+    baseFiles: [{ path: base.path, sha256: "0".repeat(64) }],
+    changes: [{ path: base.path, expectedSha256: base.sha256, content: "unsafe" }]
+  }), error => error.code === "SF_PATCH_STALE_BASE");
+  await fs.writeFile(path.join(root, base.path), "externally changed");
+  await assert.rejects(() => adapter.stageCandidatePatch({
+    taskId: "stale-change",
+    baseFiles: [{ path: base.path, sha256: base.sha256 }],
+    changes: [{ path: base.path, expectedSha256: base.sha256, content: "unsafe" }]
+  }), error => error.code === "SF_PATCH_STALE_BASE");
+});
+
+test("candidate patch requires explicit null hash for new files and rejects overwrite", async t => {
+  const { adapter } = await fixture(t);
+  await assert.rejects(() => adapter.stageCandidatePatch({
+    taskId: "new-file",
+    baseFiles: [],
+    changes: [{ path: "backend/core/new-module.js", content: "module.exports = 1;" }]
+  }), error => error.code === "SF_PATCH_NEW_FILE_EXPECTATION_REQUIRED");
+  await assert.rejects(() => adapter.stageCandidatePatch({
+    taskId: "overwrite",
+    baseFiles: [],
+    changes: [{ path: "backend/core/engine.js", expectedSha256: null, content: "overwrite" }]
+  }), error => error.code === "SF_PATCH_FILE_EXISTS");
+});
