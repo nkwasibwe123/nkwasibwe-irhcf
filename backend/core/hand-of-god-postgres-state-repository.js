@@ -25,7 +25,18 @@ function normalizeSnapshot(snapshot) {
     seen.delete(value);
   }
   inspect(snapshot, 0);
-  const json = JSON.stringify(snapshot);
+  // PostgreSQL JSONB may reorder object keys; canonicalize recursively so the
+  // digest remains stable across save/load and different JS object insertion orders.
+  function canonical(value) {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value && typeof value === "object") {
+      const result = {};
+      for (const key of Object.keys(value).sort()) result[key] = canonical(value[key]);
+      return result;
+    }
+    return value;
+  }
+  const json = JSON.stringify(canonical(snapshot));
   if (Buffer.byteLength(json, "utf8") > MAX_BYTES) throw new RangeError("snapshot exceeds 2 MiB");
   return { json, hash: crypto.createHash("sha256").update(json).digest("hex") };
 }
