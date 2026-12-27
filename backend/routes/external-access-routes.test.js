@@ -1,0 +1,139 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const express = require("express");
+const { createExternalAccessRouter } = require("./external-access-routes");
+
+function makePool() {
+  const calls = [];
+  const account = {
+    id: 12, user_id: 7, platform: "github", status: "active",
+    scopes: ["repo"], external_account_id: "acct-1"
+  };
+  const grantRow = {
+    grant_id: "grant-1", owner_user_id: 7, connected_account_id: 12,
+    provider: "github", resource_type: "repository", resource_id: "org/repo",
+    scopes: ["read"], policy_version: "1.0.0", status: "active",
+    created_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + 86400000).toISOString(), revoked_at: null
+  };
+  const handler = async (sql, params = []) => {
+    calls.push({ sql: String(sql).trim(), params });
+    if (sql.includes("FROM connected_accounts") && sql.includes("SELECT id, user_id")) return { rows: [account] };
+    if (sql.includes("FROM connected_accounts") && sql.includes("SELECT id, platform")) return { rows: [{ id: 12, platform: "github", status: "active" }] };
+    if (sql.includes("INSERT INTO external_access_grants")) return { rows: [grantRow] };
+    if (sql.includes("UPDATE external_access_grants")) return { rows: [{ ...grantRow, status: "revoked", revoked_at: new Date().toISOString() }] };
+    if (sql.includes("SELECT * FROM external_access_grants")) return { rows: [] };
+    return { rows: [] };
+  };
+  return {
+    calls,
+    pool: {
+      query: handler,
+      async connect() {
+        return { query: handler, release() { calls.push({ sql: "RELEASE", params: [] }); } };
+      }
+    }
+  };
+}
+
+async function withApp(providerAdapters, run) {
+  const { pool, calls } = makePool();
+  const app = express();
+  app.use(express.json());
+  app.use("/api/external-access", createExternalAccessRouter({
+    pool, providerAdapters,
+    authenticateToken(req, res, next) { req.user = { id: 7 }; next(); }
+  }));
+  const server = await new Promise(resolve => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/api/external-access`;
+    await run(base, calls);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
+test("router requires authentication middleware and a PostgreSQL pool", () => {
+  assert.throws(() => createExternalAccessRouter({}), /PostgreSQL pool/);
+  assert.throws(() => createExternalAccessRouter({ pool: { query() {}, connect() {} } }), /Authentication middleware/);
+});
+
+test("grant request fails closed when provider resource verification is unavailable", async () => {
+  await withApp({}, async base => {
+    const response = await fetch(base + "/grants", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        connectedAccountId: 12, resourceType: "repository", resourceId: "org/repo",
+        scopes: ["read"], confirmAccess: true
+      })
+    });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, "PROVIDER_RESOURCE_VERIFICATION_UNAVAILABLE");
+  });
+});
+
+test("grant request persists only after exact provider resource verification and explicit consent", async base => {
+  await withApp({
+    github: {
+      async verifyResourceAccess({ resourceType, resourceId }) {
+        return {
+          verified: resourceType === "repository" && resourceId === "org/repo",
+          providerScopes: ["read"]
+        };
+      }
+    }
+  }, async (base, calls) => {
+    const response = await fetch(base + "/grants", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        connectedAccountId: 12, resourceType: "repository", resourceId: "org/repo",
+        scopes: ["read"], confirmAccess: true
+      })
+    });
+    assert.equal(response.status, 201);
+    assert.equal((await response.json()).grant.grantId, "grant-1");
+    assert.ok(calls.some(c => c.sql.includes("INSERT INTO external_access_grants")));
+    assert.ok(calls.some(c => c.sql.includes("INSERT INTO audit_events")));
+  });
+});
+
+test("grant request rejects unverified resource and never persists", async () => {
+  await withApp({
+    github: { async verifyResourceAccess() { return { verified: false, providerScopes: ["read"] }; } }
+  }, async (base, calls) => {
+    const response = await fetch(base + "/grants", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        connectedAccountId: 12, resourceType: "repository", resourceId: "someone-elses/repo",
+        scopes: ["read"], confirmAccess: true
+      })
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, "PROVIDER_RESOURCE_ACCESS_NOT_VERIFIED");
+    assert.ok(!calls.some(c => c.sql.includes("INSERT INTO external_access_grants")));
+  });
+});
+
+test("grant request requires explicit consent and exact resource identity", async () => {
+  await withApp({}, async base => {
+    const response = await fetch(base + "/grants", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        connectedAccountId: 12, resourceType: "repository", resourceId: "*",
+        scopes: ["read"], confirmAccess: false
+      })
+    });
+    assert.equal(response.status, 400);
+  });
+});
+
+test("grant listing is scoped to the authenticated owner", async () => {
+  await withApp({}, async (base, calls) => {
+    const response = await fetch(base + "/grants");
+    assert.equal(response.status, 200);
+    assert.ok(calls.some(c => c.sql.includes("owner_user_id = $1") && c.params[0] === 7));
+  });
+});
