@@ -3,6 +3,7 @@ const path=require("node:path");
 const fs=require("node:fs");
 const ALLOWED_PREFIXES=["backend/core/","backend/routes/","backend/capabilities/","backend/agents/","docs/"];
 const BLOCKED_BASENAMES=new Set(["server.js","config.js","package.json","package-lock.json",".env",".env.local",".npmrc"]);
+const BLOCKED_NAME_PATTERN=/(^\\.env(?:\\.|$)|secret|credential|private[-_]?key|\\.(?:pem|key|p12|pfx))/i;
 const MAX_FILES=8,MAX_FILE_BYTES=50000,MAX_TOTAL_BYTES=180000;
 function validateCandidateFiles(files){
   if(!Array.isArray(files)||files.length<1||files.length>MAX_FILES)throw new Error("Candidate must contain 1 to "+MAX_FILES+" files.");
@@ -74,7 +75,16 @@ function buildLocalContext(root,goal,fileList){
   for(const name of paths){
     if(selected.length>=6||total>=30000)break;
     const full=path.resolve(root,name);
-    if(!full.startsWith(path.resolve(root)+path.sep))continue;
+    const base=path.resolve(root);
+    if(!full.startsWith(base+path.sep))continue;
+    const segments=name.split("/");
+    let cursor=base,unsafe=false;
+    for(const segment of segments){
+      cursor=path.join(cursor,segment);
+      try{const part=fs.lstatSync(cursor);if(part.isSymbolicLink()){unsafe=true;break;}}
+      catch{unsafe=true;break;}
+    }
+    if(unsafe)continue;
     let stat;try{stat=fs.lstatSync(full);}catch{continue;}
     if(!stat.isFile()||stat.isSymbolicLink()||stat.size>12000)continue;
     let content=fs.readFileSync(full,"utf8");
