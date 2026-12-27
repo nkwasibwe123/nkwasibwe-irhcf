@@ -2,7 +2,7 @@
 
 const crypto = require("node:crypto");
 const express = require("express");
-const { createConsentGrant, ACTION_SCOPE, HIGH_IMPACT_ACTIONS, MAX_APPROVAL_TTL_MS } = require("../core/external-access-consent");
+const { createConsentGrant, evaluateConsentAction, ACTION_SCOPE, HIGH_IMPACT_ACTIONS, MAX_APPROVAL_TTL_MS } = require("../core/external-access-consent");
 const { createExternalAccessGrantRepository } = require("../integrations/external-access-grant-repository");
 
 function createExternalAccessRouter({ pool, authenticateToken, providerAdapters = {} } = {}) {
@@ -141,6 +141,79 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
         success: false,
         code: error?.code || "OWNER_APPROVAL_CREATE_FAILED",
         error: status === 403 ? "The active grant does not authorize this exact action." : "Could not issue the owner approval."
+      });
+    }
+  });
+
+  router.post("/grants/:grantId/actions", authenticateToken, async (req, res) => {
+    try {
+      const grantId = String(req.params.grantId || "").trim();
+      const action = String(req.body?.action || "").trim().toLowerCase();
+      const approvalId = String(req.body?.approvalId || "").trim();
+      const payload = req.body?.payload ?? {};
+      if (!grantId || grantId.length > 80 || !ACTION_SCOPE[action] ||
+          !payload || typeof payload !== "object" || Array.isArray(payload) ||
+          Buffer.byteLength(JSON.stringify(payload), "utf8") > 16384) {
+        return res.status(400).json({ success: false, code: "EXTERNAL_ACTION_REQUEST_INVALID" });
+      }
+      const grant = await repository.get(grantId, req.user?.id);
+      if (!grant) return res.status(404).json({ success: false, code: "EXTERNAL_ACCESS_GRANT_NOT_FOUND" });
+      const accountResult = await pool.query(
+        `SELECT id, user_id, platform, status, scopes, external_account_id
+           FROM connected_accounts
+          WHERE id = $1 AND user_id = $2 AND status = 'active'`,
+        [Number(grant.connectedAccountId), Number(req.user?.id)]
+      );
+      const account = accountResult.rows[0];
+      if (!account || String(account.platform).toLowerCase() !== grant.provider) {
+        return res.status(403).json({ success: false, code: "CONNECTED_ACCOUNT_NOT_ACTIVE" });
+      }
+      const adapter = providerAdapters[grant.provider];
+      if (!adapter || typeof adapter.verifyResourceAccess !== "function" ||
+          typeof adapter.executeAction !== "function") {
+        return res.status(503).json({
+          success: false, code: "PROVIDER_ACTION_ADAPTER_UNAVAILABLE",
+          error: "This provider has no verified action adapter. No action was executed."
+        });
+      }
+      const verification = await adapter.verifyResourceAccess({
+        account, userId: Number(req.user.id),
+        resourceType: grant.resourceType, resourceId: grant.resourceId
+      });
+      if (verification?.verified !== true || !Array.isArray(verification.providerScopes)) {
+        return res.status(403).json({ success: false, code: "PROVIDER_RESOURCE_ACCESS_NOT_VERIFIED" });
+      }
+      let approval = null;
+      if (HIGH_IMPACT_ACTIONS.has(action)) {
+        if (!approvalId) return res.status(403).json({ success: false, code: "FRESH_OWNER_APPROVAL_REQUIRED" });
+        approval = await repository.consumeApproval({
+          approvalId, grantId, ownerUserId: req.user.id, action, resourceId: grant.resourceId
+        });
+        if (!approval) return res.status(403).json({ success: false, code: "FRESH_OWNER_APPROVAL_REQUIRED" });
+      }
+      const decision = evaluateConsentAction({
+        grant, actorUserId: req.user.id, provider: grant.provider,
+        connectedAccountId: grant.connectedAccountId,
+        resourceType: grant.resourceType, resourceId: grant.resourceId,
+        action, providerScopes: verification.providerScopes,
+        resourceOwnershipVerified: true, approval
+      });
+      if (!decision.allowed) {
+        return res.status(403).json({ success: false, code: decision.code });
+      }
+      const result = await adapter.executeAction({
+        account, grant, action, payload,
+        idempotencyKey: String(req.get("idempotency-key") || "").slice(0, 160),
+        actorUserId: Number(req.user.id)
+      });
+      return res.json({
+        success: true, action, resourceId: grant.resourceId,
+        result: result ?? null, audit: decision.audit
+      });
+    } catch (error) {
+      return res.status(500).json({
+        success: false, code: "EXTERNAL_ACTION_FAILED",
+        error: "The provider action did not complete successfully."
       });
     }
   });
