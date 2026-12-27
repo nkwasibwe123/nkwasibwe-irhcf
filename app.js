@@ -9202,6 +9202,7 @@ function initializePlatformOwnerSettings() {
       if (submit) submit.disabled = false;
     }
   });
+  document.querySelector('[data-settings-category="owner"]')?.addEventListener("click", loadPlatformOwnerStatus);
   loadPlatformOwnerStatus();
 }
 
