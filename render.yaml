@@ -30,5 +30,7 @@ services:
         value: tea-da05gdtbedkc739v3frg
       - key: IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET
         generateValue: true
+      - key: IRHCF_SANDBOX_EXECUTION_ENABLED
+        value: "false"
       - key: IRHCF_SANDBOX_ZERO_COST_CONFIRMED
         value: "false"
