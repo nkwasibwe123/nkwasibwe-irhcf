@@ -56,6 +56,9 @@ test("capability matrix reports unavailable global network and cameras honestly"
   const partial=buildCapabilityMatrix({security:{monitoringReady:true,alertDeliveryReady:false}});
   assert.equal(partial.defensiveSecurity.status,"PARTIAL");
   assert.equal(matrix.externalSystems.bypassAvailable,false);
+  const connected=buildCapabilityMatrix({externalSystems:{connectedPlatforms:["github","render","github","unknown"]}});
+  assert.equal(connected.externalSystems.status,"CONNECTED");
+  assert.deepEqual(connected.externalSystems.connectedPlatforms,["github","render"]);
 });
 
 test("detects brute-force, credential-stuffing and integrity signals",()=>{
