@@ -2498,7 +2498,10 @@ function createToken(user) {
         user.id,
 
       email:
-        user.email
+        user.email,
+
+      auth_version:
+        Number(user.auth_version || 0)
 
     },
 
@@ -2766,6 +2769,7 @@ async function authenticateToken(
            u.email,
            u.created_at,
            u.updated_at,
+           u.auth_version,
            EXISTS (
              SELECT 1 FROM platform_owners po WHERE po.owner_user_id = u.id
            ) AS is_owner
@@ -2809,6 +2813,14 @@ async function authenticateToken(
     //
     // The email in the JWT must still belong to the same user.
     // --------------------------------------------------------
+
+    if (Number(decoded.auth_version || 0) !== Number(user.auth_version || 0)) {
+      return res.status(401).json({
+        success: false,
+        error: "Session expired after a password or security change. Please sign in again.",
+        code: "AUTH_SESSION_REVOKED"
+      });
+    }
 
     if (
       normalizeEmail(
@@ -3102,7 +3114,8 @@ app.post(
              name,
              email,
              created_at,
-             updated_at`,
+             updated_at,
+             auth_version`,
 
           [
             name,
@@ -3331,6 +3344,7 @@ app.post(
              u.password_hash,
              u.created_at,
              u.updated_at,
+             u.auth_version,
              EXISTS (
                SELECT 1 FROM platform_owners po WHERE po.owner_user_id = u.id
              ) AS is_owner
@@ -3431,7 +3445,7 @@ if (!validPassword) {
 
       const token =
         createToken(
-          userSafe
+          user
         );
 
 
