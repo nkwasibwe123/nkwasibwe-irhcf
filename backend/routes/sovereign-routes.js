@@ -58,7 +58,8 @@ function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=
       return res.status(201).json({success:true,connection});
     }catch(error){
       const status=error?.code==="CONTROL_PLATFORM_NOT_SUPPORTED"||error?.code==="CONTROL_SCOPES_INVALID"||error?.code==="CONTROL_TOKEN_INVALID"?400: error?.code==="CONNECTED_PROVIDER_REQUEST_FAILED"?401:503;
-      return res.status(status).json({success:false,code:error?.code||"CONTROL_CONNECTION_FAILED",error:"Provider connection could not be verified. Check the token and requested scopes."});
+      const message=error?.code==="CREDENTIAL_KEY_MISSING"?"Server-side credential encryption is not configured; no provider token was stored.":"Provider connection could not be verified. Check the token and requested scopes.";
+      return res.status(status).json({success:false,code:error?.code||"CONTROL_CONNECTION_FAILED",error:message});
     }
   });
   router.delete("/connections/:platform",authenticateToken,async(req,res)=>{
