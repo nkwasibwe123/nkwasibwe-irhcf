@@ -224,7 +224,9 @@ function createDurableCollaborationService(options = {}) {
         const verification = await verifyCompletion({
           actorId, taskId: task.taskId, assigneeId: task.assigneeId,
           taskCreatorId: task.createdBy || null,
-          submittedEvidenceRef: evidence.evidenceRef || null
+          submittedEvidenceRef: evidence.evidenceRef || null,
+          submittedEvidencePartId: evidence.partId || null,
+          submittedEvidenceGrantId: evidence.grantId || null
         });
         if (!verification || verification.verified !== true ||
             !verification.verifierId || verification.verifierId !== actorId ||
