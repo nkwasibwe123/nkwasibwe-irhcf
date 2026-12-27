@@ -184,7 +184,7 @@ test("low-impact action executes only after live grant and provider resource ver
         assert.equal(action, "read");
         assert.equal(actorUserId, 7);
         assert.deepEqual(payload, { path: "README.md" });
-        return { status: "read_complete" };
+        return { status: "read_complete", accessToken: "must-not-leak", nested: { refreshToken: "also-secret", note: "safe" } };
       }
     }
   }, async base => {
@@ -196,6 +196,9 @@ test("low-impact action executes only after live grant and provider resource ver
     const payload = await response.json();
     assert.equal(payload.success, true);
     assert.equal(payload.result.status, "read_complete");
+    assert.equal(Object.hasOwn(payload.result, "accessToken"), false);
+    assert.equal(Object.hasOwn(payload.result.nested, "refreshToken"), false);
+    assert.equal(payload.result.nested.note, "safe");
   });
   assert.equal(executed, true);
 });
