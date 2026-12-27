@@ -75,6 +75,7 @@ def test_health_checks_render_sandbox_api(monkeypatch):
     assert response.json()["runner"] == "irhcf-sandbox-runner"
     assert response.json()["ready"] is True
     assert response.json()["executionEnabled"] is True
+    assert response.json()["attestationProtocol"] == "hmac-sha256-v1"
     assert client.calls == [("list_groups",)]
 
 
@@ -105,6 +106,7 @@ def test_health_is_not_ready_when_zero_spend_policy_disables_execution(monkeypat
     assert response.json()["ok"] is True
     assert response.json()["ready"] is False
     assert response.json()["executionEnabled"] is False
+    assert response.json()["attestationProtocol"] == "hmac-sha256-v1"
     assert "zero-spend" in response.json()["reason"]
 
 
