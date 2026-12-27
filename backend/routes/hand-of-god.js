@@ -211,7 +211,7 @@ function createHandOfGodRouter(options = {}) {
   router.post("/tasks/:taskId/transition", asyncRoute(async (req,res) => {
     const task = await services().collaborationService.transition(
       req.params.taskId, req.body?.nextState,
-      { evidenceRef: req.body?.evidenceRef }
+      { evidenceRef: req.body?.evidenceRef, partId:req.body?.evidencePartId, grantId:req.body?.evidenceGrantId }
     );
     return res.json({ success:true, task });
   }));
