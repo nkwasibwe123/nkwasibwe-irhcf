@@ -72,3 +72,12 @@ The script:
 - stores node metadata without the private key.
 
 Keep the private key directory backed up securely. If the device is lost, revoke its node under the authenticated IRHCF account. Do not copy the private key into chat or a public repository.
+
+
+After enrollment, send signed liveness heartbeats:
+
+```sh
+node tools/termux-mesh-heartbeat.js --watch
+```
+
+The heartbeat is signed by the node's Ed25519 private key, uses a fresh nonce, and is rejected if replayed, stale, expired or revoked. It only updates the node's last-seen time; it does not execute remote commands or route mesh traffic.
