@@ -13,7 +13,7 @@ docker build -f sandbox-runner/Dockerfile -t irhcf-sandbox-runner:latest sandbox
 
 ## Run on a dedicated VM
 
-Generate a long random token and configure it as `IRHCF_SANDBOX_RUNNER_TOKEN` on both this service and the main IRHCF service. Keep the token in a secret manager; never commit it. Run the service with access to the Docker Engine socket on this dedicated host:
+Generate a long random bearer token and a separate high-entropy attestation secret (at least 32 characters). Configure `IRHCF_SANDBOX_RUNNER_TOKEN` on both services and `IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET` on both services. Keep both in a secret manager; never commit or reuse either secret. The runner signs the bounded result fields with HMAC-SHA256; the main app rejects missing, invalid or tampered attestations before recording evidence. The health endpoint reports ready only when both secrets are present. Run the service with access to the Docker Engine socket on this dedicated host:
 
 ```sh
 docker run -d --name irhcf-sandbox-runner --restart unless-stopped \
@@ -23,7 +23,7 @@ docker run -d --name irhcf-sandbox-runner --restart unless-stopped \
   irhcf-sandbox-runner:latest
 ```
 
-Place it behind a TLS reverse proxy or private network. Do not expose port 8080 directly to the public internet. Configure the main app's `IRHCF_SANDBOX_RUNNER_URL=https://<private-or-TLS-host>` and `IRHCF_SANDBOX_RUNNER_TOKEN` in Render's secret environment settings.
+Place it behind a TLS reverse proxy or private network. Do not expose port 8080 directly to the public internet. Configure the main app's `IRHCF_SANDBOX_RUNNER_URL=https://<private-or-TLS-host>`, `IRHCF_SANDBOX_RUNNER_TOKEN` and `IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET` in its secret environment settings. Keep execution disabled unless the owner explicitly authorizes a tested zero-cost runner.
 
 ## Security model and limitations
 
