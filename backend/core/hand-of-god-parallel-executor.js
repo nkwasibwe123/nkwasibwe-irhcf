@@ -58,7 +58,7 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
           }
           runtime.submitResult(planId, part.partId, workerId, result.output, result.evidenceRef);
           const review = await verifierAdapter.verifyPart({
-            planId, part, workerId, output: result.output,
+            planId, taskId, part, workerId, output: result.output,
             evidenceRef: result.evidenceRef
           });
           if (!review || typeof review.accepted !== "boolean" || typeof review.verifierId !== "string") {
