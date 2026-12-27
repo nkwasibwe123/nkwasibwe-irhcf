@@ -89,3 +89,42 @@ test("private mesh enrollment rejects malformed IDs and missing labels before st
     assert.equal(called,false);
   });
 });
+
+test("security alerts are visible and manageable only by configured security administrators",async()=>{
+  const calls=[];
+  const app=express();
+  app.use(express.json());
+  app.use("/api/sovereign",createSovereignRouter({
+    pool:{query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})},
+    securityAdminUserIds:[42],
+    securityMonitor:{
+      async listAlerts(limit){calls.push(["list",limit]);return [{id:9,alert_code:"POSSIBLE_BRUTE_FORCE",severity:"high",status:"open"}];},
+      async updateAlertStatus(id,status){calls.push(["update",id,status]);return {id,alert_code:"POSSIBLE_BRUTE_FORCE",severity:"high",status};}
+    },
+    authenticateToken:(req,_res,next)=>{req.user={id:Number(req.headers["x-test-user"]||7)};next();},
+    statusProvider:async()=>({})
+  }));
+  await withServer(app,async base=>{
+    let response=await fetch(base+"/api/sovereign/security/alerts");
+    assert.equal(response.status,403);
+    response=await fetch(base+"/api/sovereign/security/alerts",{headers:{"x-test-user":"42"}});
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).alerts[0].id,9);
+    response=await fetch(base+"/api/sovereign/security/alerts/9",{method:"PATCH",headers:{"content-type":"application/json","x-test-user":"42"},body:JSON.stringify({status:"acknowledged"})});
+    assert.equal(response.status,200);
+    assert.deepEqual(calls,[["list",undefined],["update",9,"acknowledged"]]);
+  });
+});
+test("security alert review is unavailable without a configured monitor",async()=>{
+  const app=express();
+  app.use("/api/sovereign",createSovereignRouter({
+    pool:{query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})},
+    securityAdminUserIds:[42],
+    authenticateToken:(req,_res,next)=>{req.user={id:42};next();},
+    statusProvider:async()=>({})
+  }));
+  await withServer(app,async base=>{
+    const response=await fetch(base+"/api/sovereign/security/alerts");
+    assert.equal(response.status,503);
+  });
+});
