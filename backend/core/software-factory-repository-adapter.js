@@ -251,6 +251,7 @@ function createSoftwareFactoryRepositoryAdapter({
       throw Object.assign(new Error("Candidate patch manifest is invalid or exceeds limits."), { code: "SF_PATCH_MANIFEST_INVALID" });
     }
     const base = new Map();
+    let baseBytes = 0;
     for (const item of baseFiles) {
       const relative = cleanRelativePath(item?.path);
       if (base.has(relative)) throw new Error("Duplicate base file: " + relative);
@@ -258,10 +259,14 @@ function createSoftwareFactoryRepositoryAdapter({
       if (!item.sha256 || current.sha256 !== item.sha256) {
         throw Object.assign(new Error("Base file changed after inspection: " + relative), { code: "SF_PATCH_STALE_BASE" });
       }
+      baseBytes += current.size;
+      if (baseBytes > caps.maxCandidateBytes) {
+        throw Object.assign(new Error("Candidate base snapshot exceeds total size limit."), { code: "SF_PATCH_BASE_TOO_LARGE" });
+      }
       base.set(relative, current);
     }
     const changed = new Map();
-    let total = 0;
+    let total = baseBytes;
     for (const item of changes) {
       const relative = cleanCandidatePath(item?.path);
       if (changed.has(relative)) throw new Error("Duplicate candidate change: " + relative);
