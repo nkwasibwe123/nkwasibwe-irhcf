@@ -75,8 +75,8 @@ test("high-impact actions require a fresh one-action owner approval", () => {
   const approval = {
     approved: true, approverUserId: 7, grantId: g.grantId,
     action: "deploy", resourceId: g.resourceId,
-    approvedAt: new Date(NOW).toISOString(),
-    consumedAt: new Date(NOW + 1000).toISOString(),
+    approvedAt: new Date(NOW - 2000).toISOString(),
+    consumedAt: new Date(NOW - 1000).toISOString(),
     expiresAt: new Date(NOW + 60_000).toISOString()
   };
   assert.equal(evaluateConsentAction(input(g, { action: "deploy", approval })).allowed, true);
