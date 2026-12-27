@@ -52,6 +52,9 @@ test("capability matrix reports unavailable global network and cameras honestly"
   const matrix=buildCapabilityMatrix({autonomy:{},network:{},camera:{},satellite:{},security:{}});
   assert.equal(matrix.privateNetwork.status,"NOT_CONFIGURED");
   assert.equal(matrix.cameras.status,"NOT_CONFIGURED");
+  assert.equal(matrix.defensiveSecurity.status,"NOT_CONFIGURED");
+  const partial=buildCapabilityMatrix({security:{monitoringReady:true,alertDeliveryReady:false}});
+  assert.equal(partial.defensiveSecurity.status,"PARTIAL");
   assert.equal(matrix.externalSystems.bypassAvailable,false);
 });
 
