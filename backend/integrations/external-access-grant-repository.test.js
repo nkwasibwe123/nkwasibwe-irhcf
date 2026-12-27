@@ -146,6 +146,46 @@ test("consumeApproval returns null when the approval is missing or already consu
   }), null);
 });
 
+test("claimActionRequest reserves a single idempotency key for an active scoped grant", async () => {
+  const claimed = new Set();
+  const { pool, calls } = mockPool(sql => {
+    if (sql.startsWith("SELECT scopes, status")) return { rows: [{
+      scopes: ["deploy"], status: "active", resource_id: "org/repo",
+      expires_at: new Date(Date.now() + 60000).toISOString()
+    }] };
+    if (sql.startsWith("INSERT INTO external_access_action_requests")) {
+      const key = calls.find(call => call.sql === sql)?.params?.[2];
+      if (claimed.has(key)) return { rows: [] };
+      claimed.add(key);
+      return { rows: [{ request_id: 41 }] };
+    }
+    if (sql.startsWith("UPDATE external_access_action_requests")) return { rows: [{ request_id: 41, status: "succeeded" }] };
+    return { rows: [] };
+  });
+  const repository = createExternalAccessGrantRepository(pool);
+  const args = {
+    ownerUserId: 9, grantId: "grant-1", idempotencyKey: "deploy-request-0001",
+    action: "deploy", resourceId: "org/repo"
+  };
+  assert.deepEqual(await repository.claimActionRequest(args), { claimed: true, requestId: 41 });
+  assert.deepEqual(await repository.claimActionRequest(args), { claimed: false, requestId: null });
+  assert.equal((await repository.finishActionRequest({
+    requestId: 41, ownerUserId: 9, status: "succeeded"
+  })).status, "succeeded");
+});
+
+test("claimActionRequest refuses expired, revoked or out-of-scope grants", async () => {
+  const { pool } = mockPool(() => ({ rows: [{
+    scopes: ["read"], status: "revoked", resource_id: "other/repo",
+    expires_at: new Date(Date.now() - 1000).toISOString()
+  }] }));
+  const repository = createExternalAccessGrantRepository(pool);
+  await assert.rejects(() => repository.claimActionRequest({
+    ownerUserId: 9, grantId: "grant-1", idempotencyKey: "deploy-request-0002",
+    action: "deploy", resourceId: "org/repo"
+  }), { code: "ACTIVE_GRANT_REQUIRED" });
+});
+
 test("get and list are owner-scoped and list caps results", async () => {
   const { pool, calls } = mockPool(sql => ({ rows: sql.startsWith("SELECT *") ? [row] : [] }));
   const repository = createExternalAccessGrantRepository(pool);
