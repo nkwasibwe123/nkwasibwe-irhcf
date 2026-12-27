@@ -2234,6 +2234,26 @@ await pool.query(`
       ON external_access_grants (connected_account_id, resource_type, resource_id, status);
   `);
 
+  // ------------------------------------------------------------
+  // HAND OF GOD — short-lived, single-use owner approvals
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS external_access_approvals (
+      approval_id TEXT PRIMARY KEY,
+      grant_id TEXT NOT NULL REFERENCES external_access_grants(grant_id) ON DELETE CASCADE,
+      owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      action TEXT NOT NULL,
+      resource_id TEXT NOT NULL,
+      approved_at TIMESTAMPTZ NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      consumed_at TIMESTAMPTZ,
+      CHECK (expires_at > approved_at)
+    );
+    CREATE INDEX IF NOT EXISTS idx_external_access_approvals_pending
+      ON external_access_approvals (grant_id, owner_user_id, action, expires_at)
+      WHERE consumed_at IS NULL;
+  `);
+
   // ============================================================
   // SCHEMA VERIFICATION
   // ============================================================
@@ -2257,7 +2277,8 @@ await pool.query(`
     "schema_migrations",
     "system_logs",
     "self_improvement_proposals",
-    "external_access_grants"
+    "external_access_grants",
+    "external_access_approvals"
   ];
 
   for (const tableName of requiredTables) {
