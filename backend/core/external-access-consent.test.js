@@ -75,9 +75,10 @@ test("security testing requires verified ownership and a fresh one-action owner 
     approvedAt, consumedAt: new Date(NOW - 1000).toISOString(),
     expiresAt: new Date(NOW + 60_000).toISOString()
   };
-  assert.equal(evaluateConsentAction(input(g, {
+  const decision = evaluateConsentAction(input(g, {
     action: "security_test", approval
-  })).allowed, true);
+  }));
+  assert.equal(decision.allowed, true, JSON.stringify(decision));
 });
 
 test("high-impact actions require a fresh one-action owner approval", () => {
