@@ -31,7 +31,7 @@ before(async () => {
   await fs.chmod(dockerPath, 0o755);
   baseUrl = `http://127.0.0.1:${port}`;
   child = spawn(process.execPath, [path.join(__dirname, "server.js")], {
-    env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN, IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET, IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_IMAGE: "irhcf-sandbox:test", PATH: fakeDockerDir + path.delimiter + (process.env.PATH || ""), NODE_ENV: "test" },
+    env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN, IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET, IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true", IRHCF_SANDBOX_IMAGE: "irhcf-sandbox:test", PATH: fakeDockerDir + path.delimiter + (process.env.PATH || ""), NODE_ENV: "test" },
     stdio: ["ignore", "ignore", "pipe"]
   });
   child.stderr.on("data", chunk => { startupError += chunk.toString("utf8").slice(0, 2000); });
@@ -161,7 +161,7 @@ test("health endpoint refuses readiness when Docker image is unavailable", async
   const probe = spawn(process.execPath, [path.join(__dirname, "server.js")], {
     env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN,
       IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET,
-      IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_IMAGE: "missing-image:test",
+      IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true", IRHCF_SANDBOX_IMAGE: "missing-image:test",
       PATH: failingDockerDir + path.delimiter + (process.env.PATH || ""), NODE_ENV: "test" },
     stdio: ["ignore", "ignore", "ignore"]
   });
