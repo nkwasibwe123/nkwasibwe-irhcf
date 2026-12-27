@@ -5,10 +5,14 @@ function clean(v,max=500){return String(v??"").replace(/[\u0000-\u001f\u007f]/g,
 function safeRepoPart(v){const value=clean(v,100);if(!/^[A-Za-z0-9_.-]+$/.test(value)||value==="."||value==="..")throw new Error("Repository owner/name is invalid.");return value;}
 function requireScope(scope,expected){if(scope!==expected)throw Object.assign(new Error("Connected account scope does not match the requested operation."),{code:"CONTROL_SCOPE_MISMATCH"});}
 async function requestJson(fetchImpl,url,{token,method="GET",body=null,headers={}}={}){
-  const response=await fetchImpl(url,{method,headers:{accept:"application/vnd.github+json",authorization:"Bearer "+token,"x-github-api-version":"2022-11-28",...(body?{"content-type":"application/json"}:{}),...headers},...(body?{body:JSON.stringify(body)}:{}),redirect:"error"});
-  const payload=await response.json().catch(()=>({}));
-  if(!response.ok){const error=new Error("External provider request failed with HTTP "+response.status+".");error.code="CONNECTED_PROVIDER_REQUEST_FAILED";error.status=response.status;throw error;}
-  return {payload,response};
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),15000);
+  try{
+    const response=await fetchImpl(url,{method,headers:{accept:"application/vnd.github+json",authorization:"Bearer "+token,"x-github-api-version":"2022-11-28",...(body?{"content-type":"application/json"}:{}),...headers},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",signal:controller.signal});
+    const payload=await response.json().catch(()=>({}));
+    if(!response.ok){const error=new Error("External provider request failed with HTTP "+response.status+".");error.code="CONNECTED_PROVIDER_REQUEST_FAILED";error.status=response.status;throw error;}
+    return {payload,response};
+  }finally{clearTimeout(timer);}
 }
 function createGitHubControlProvider({token,fetchImpl=globalThis.fetch}={}){
   if(!clean(token,8000)||typeof fetchImpl!=="function")throw new Error("GitHub token and fetch implementation are required.");
@@ -92,7 +96,7 @@ function createRenderControlProvider({token,fetchImpl=globalThis.fetch}={}){
     const data=input&&typeof input==="object"?input:{};
     if(operation==="list_services"){
       requireScope(scope,"render:read");
-      return (await listRawServices()).map(unwrapService).map(s=>({id:s.id,name:s.name,type:s.type,region:s.region,suspended:s.suspended,updatedAt:s.updatedAt||s.updatedAt}));
+      return (await listRawServices()).map(unwrapService).map(s=>({id:s.id,name:s.name,type:s.type,region:s.region,suspended:s.suspended,updatedAt:s.updatedAt||s.updated_at||null}));
     }
     const service=await findOwnedService(data.serviceId);
     if(operation==="get_service"){
