@@ -144,3 +144,24 @@ test("candidate workspace cleanup is constrained to generated workspace identifi
   await assert.rejects(() => adapter.discardCandidate("../escape"), error => error.code === "SF_CANDIDATE_ID_INVALID");
   assert.equal((await fs.readdir(candidates)).length, 0);
 });
+
+
+test("reads only bounded manifest files from an isolated candidate workspace", async t => {
+  const { adapter, root, candidates } = await fixture(t);
+  const original = await adapter.readFile("backend/core/engine.js");
+  const staged = await adapter.stageCandidatePatch({
+    taskId: "read",
+    baseFiles: [{ path: original.path, sha256: original.sha256 }],
+    changes: [
+      { path: original.path, expectedSha256: original.sha256, content: "module.exports = 2;" },
+      { path: "backend/core/new.test.js", expectedSha256: null, content: "require('./engine');" }
+    ]
+  });
+  const files = await adapter.readCandidateFiles(staged.workspaceId, staged.files);
+  assert.equal(files.length, 2);
+  assert.equal(files.find(file => file.name === "backend/core/engine.js").content, "module.exports = 2;");
+  assert.equal(files.find(file => file.name === "backend/core/new.test.js").content, "require('./engine');");
+  assert.equal(await fs.readFile(path.join(root, "backend/core/engine.js"), "utf8"), "module.exports = { run() { return 'safe'; } };");
+  await assert.rejects(() => adapter.readCandidateFiles("../escape", staged.files), error => error.code === "SF_CANDIDATE_ID_INVALID");
+  assert.equal((await fs.readdir(candidates)).length, 1);
+});
