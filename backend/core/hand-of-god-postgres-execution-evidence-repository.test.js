@@ -54,12 +54,12 @@ test("rejects self-verification, unauthorized reviewers and failed or unisolated
   runnerId:"123e4567-e89b-12d3-a456-426614174001",passed:true,exitCode:0,isolation:"unverified"
  }),/Verified sandbox isolation/);
  await assert.rejects(repo.verifyTaskEvidence({
-  taskId:"task-2",assigneeId:"agent-2",verifierId:"agent-2",grantId:"grant-2",
+  taskId:"task-2",partId:"part-2",assigneeId:"agent-2",verifierId:"agent-2",grantId:"grant-2",
   evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174001",
   isIndependentVerifier:async()=>true
  }),/cannot verify their own/);
  await assert.rejects(repo.verifyTaskEvidence({
-  taskId:"task-2",assigneeId:"agent-2",verifierId:"reviewer-2",grantId:"grant-2",
+  taskId:"task-2",partId:"part-2",assigneeId:"agent-2",verifierId:"reviewer-2",grantId:"grant-2",
   evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174001",
   isIndependentVerifier:async()=>false
  }),/independent verifier authorization/);
