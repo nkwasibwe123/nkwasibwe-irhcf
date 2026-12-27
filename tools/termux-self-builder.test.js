@@ -13,6 +13,8 @@ test("candidate parser accepts only bounded allowlisted source and docs paths",(
 test("candidate parser rejects traversal, protected files, duplicates and oversized payloads",()=>{
   assert.throws(()=>validateCandidateFiles([{path:"../../.env",content:"x"}]));
   assert.throws(()=>validateCandidateFiles([{path:"backend/server.js",content:"x"}]));
+  assert.throws(()=>validateCandidateFiles([{path:"docs/private-key.pem",content:"x"}]));
+  assert.throws(()=>validateCandidateFiles([{path:"backend/core/secrets.js",content:"x"}]));
   assert.throws(()=>validateCandidateFiles([{path:"backend/core/a.js",content:"x"},{path:"backend/core/a.js",content:"y"}]));
   assert.throws(()=>validateCandidateFiles([{path:"docs/a.md",content:"x".repeat(50001)}]));
   assert.throws(()=>parseCandidate("not json"));
@@ -44,4 +46,15 @@ test("local context builder selects bounded source files and redacts credential 
     assert.equal(context[0].content.includes("do-not-share"),false);
     assert.equal(context[0].content.includes("module.exports"),true);
   }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test("local context builder refuses symlinked source directories",()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),"irhcf-context-link-"));
+  const outside=fs.mkdtempSync(path.join(os.tmpdir(),"irhcf-context-outside-"));
+  try{
+    fs.writeFileSync(path.join(outside,"hidden.js"),"const secret = \"private\";");
+    fs.symlinkSync(outside,path.join(root,"backend"),"dir");
+    const context=buildLocalContext(root,"hidden",["backend/hidden.js"]);
+    assert.equal(context.length,0);
+  }finally{fs.rmSync(root,{recursive:true,force:true});fs.rmSync(outside,{recursive:true,force:true});}
 });
