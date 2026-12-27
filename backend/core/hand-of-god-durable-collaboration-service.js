@@ -95,14 +95,46 @@ function createDurableCollaborationService(options = {}) {
       lastError: lastError ? String(lastError.message || lastError).slice(0, 300) : null
     });
   }
+  async function recoverInternal() {
+    const [storedWorkforce, storedCollaboration] = await Promise.all([
+      repository.load("workforce_registry", workforceId),
+      repository.load("collaboration_runtime", collaborationId)
+    ]);
+    if (!storedWorkforce || !storedCollaboration) {
+      throw new Error("Cannot recover a partial workforce/collaboration aggregate pair");
+    }
+    const rebuilt = build(storedWorkforce.snapshot, storedCollaboration.snapshot);
+    workforce = rebuilt.workforce;
+    collaboration = rebuilt.collaboration;
+    workforceRevision = storedWorkforce.revision;
+    collaborationRevision = storedCollaboration.revision;
+    initialized = true;
+    lastError = null;
+    return statusSnapshot();
+  }
+
   async function mutate(eventName, operation) {
     return enqueue(async () => {
       assertReady();
       const actorId = await actor();
       const beforeWorkforce = workforce.exportState();
       const beforeCollaboration = collaboration.exportState();
+      let value;
       try {
-        const value = await operation(actorId);
+        value = await operation(actorId);
+      } catch (error) {
+        lastError = error;
+        try { restoreCommitted(beforeWorkforce, beforeCollaboration); }
+        catch (restoreError) {
+          initialized = false;
+          workforce = null;
+          collaboration = null;
+          lastError = restoreError;
+          throw new Error("Command failed and in-memory rollback failed; service is unavailable pending recovery");
+        }
+        throw error;
+      }
+      try {
         const saved = await repository.saveMany([
           { aggregateType: "workforce_registry", aggregateId: workforceId, expectedRevision: workforceRevision, snapshot: workforce.exportState(), eventType: "workforce_" + eventName, details: { operation: eventName } },
           { aggregateType: "collaboration_runtime", aggregateId: collaborationId, expectedRevision: collaborationRevision, snapshot: collaboration.exportState(), eventType: "collaboration_" + eventName, details: { operation: eventName } }
@@ -115,13 +147,13 @@ function createDurableCollaborationService(options = {}) {
         return value;
       } catch (error) {
         lastError = error;
-        try { restoreCommitted(beforeWorkforce, beforeCollaboration); }
-        catch (restoreError) {
+        try { await recoverInternal(); }
+        catch (recoveryError) {
           initialized = false;
           workforce = null;
           collaboration = null;
-          lastError = restoreError;
-          throw new Error("Mutation failed and in-memory rollback failed; service is unavailable pending restart");
+          lastError = recoveryError;
+          throw new Error("Persistence outcome could not be reconciled; service is unavailable pending recovery");
         }
         throw error;
       }
