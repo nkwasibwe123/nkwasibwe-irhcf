@@ -41,14 +41,14 @@ test("initializes, persists each mutation before resolving and restores after re
  assert.equal(first.getStatus().revision,2);
  const restarted=base(repo);
  assert.deepEqual(await restarted.initialize(),{initialized:true,revision:2,restored:true});
- assert.equal(restarted.read(),5);
+ assert.equal(await restarted.read(),5);
 });
 test("serializes concurrent mutations and assigns monotonically increasing revisions",async()=>{
  const repo=memoryRepository(),runtime=base(repo);
  await runtime.initialize();
  const values=await Promise.all(Array.from({length:25},()=>runtime.increment()));
  assert.equal(values.length,25);
- assert.equal(runtime.read(),25);
+ assert.equal(await runtime.read(),25);
  assert.equal(runtime.getStatus().revision,25);
  assert.deepEqual(repo.events.map(e=>e.revision),Array.from({length:25},(_,i)=>i+1));
 });
@@ -59,7 +59,7 @@ test("quarantines after persistence failure and rebuilds from last committed sna
  repo.failNextSave();
  await assert.rejects(runtime.increment(100),/database unavailable/);
  assert.equal(runtime.getStatus().quarantined,false);
- assert.equal(runtime.read(),4);
+ assert.equal(await runtime.read(),4);
  assert.equal(runtime.getStatus().revision,1);
 });
 test("fails closed if recovery itself fails",async()=>{
