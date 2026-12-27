@@ -2318,7 +2318,8 @@ await pool.query(`
     "self_improvement_proposals",
     "external_access_grants",
     "external_access_approvals",
-    "external_access_action_requests"
+    "external_access_action_requests",
+    "external_access_step_up_tokens"
   ];
 
   for (const tableName of requiredTables) {
