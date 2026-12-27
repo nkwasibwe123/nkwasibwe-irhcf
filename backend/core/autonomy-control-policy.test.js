@@ -46,6 +46,7 @@ test("zero-cost mode blocks billable actions", () => {
   assert.equal(evaluateControlRequest(request, { zeroCostMode: true }).code, "COST_POLICY_BLOCKED");
   assert.equal(evaluateControlRequest(request, { zeroCostMode: false }).code, "COST_POLICY_BLOCKED");
   assert.equal(evaluateControlRequest({ ...request, estimatedCostRwf: 0, availableBudgetRwf: 0 }, { zeroCostMode: true }).allowed, true);
+  assert.equal(evaluateControlRequest(request, { zeroCostMode: false, paidSpendGuardReady: true }).allowed, true);
 });
 test("successful decision returns a bounded permission record", () => {
   const result = evaluateControlRequest({ ...base, action: SAFE_ACTIONS.AUTHORIZED_READ, ownerAuthorization: { status: "approved", resource: base.resource, approvedBy: base.actorId, ownerId: "owner-1", expiresAt: new Date(Date.now() + 60000).toISOString() },
