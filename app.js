@@ -12210,14 +12210,21 @@ function showAuthenticationDialog(options = {}) {
       errorBox.textContent =
         "";
 
-      if (!email || !password) {
+      if (mode !== "reset" && !email) {
+        errorBox.textContent = "Andika email yawe.";
+        errorBox.style.display = "block";
+        return;
+      }
 
-        errorBox.textContent =
-          "Email na password birakenewe.";
+      if ((mode === "login" || mode === "register" || mode === "reset") && !password) {
+        errorBox.textContent = "Andika password yawe.";
+        errorBox.style.display = "block";
+        return;
+      }
 
-        errorBox.style.display =
-          "block";
-
+      if (mode === "reset" && password !== confirmInput.value) {
+        errorBox.textContent = "Password nshya n'iyo wasubiyemo ntibihura.";
+        errorBox.style.display = "block";
         return;
       }
 
