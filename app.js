@@ -12242,7 +12242,7 @@ function showAuthenticationDialog(options = {}) {
         return;
       }
 
-      if (password.length < 6) {
+      if ((mode === "login" || mode === "register") && password.length < 6) {
 
         errorBox.textContent =
           "Password igomba kuba nibura inyuguti 6.";
@@ -12264,6 +12264,31 @@ function showAuthenticationDialog(options = {}) {
       try {
 
         let data;
+
+        if (mode === "forgot") {
+          await requestPasswordReset(email);
+          errorBox.style.display = "block";
+          errorBox.style.background = "#e9f7ef";
+          errorBox.style.color = "#17663a";
+          errorBox.textContent = "Niba email ihuye na konti kandi recovery email ikora, link yo guhindura password izoherezwa. Reba inbox na spam.";
+          return;
+        }
+
+        if (mode === "reset") {
+          await resetPasswordWithToken(resetToken, password);
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete("resetToken");
+          window.history.replaceState({}, "", cleanUrl.toString());
+          passwordInput.value = "";
+          confirmInput.value = "";
+          emailInput.value = "";
+          setMode("login");
+          errorBox.style.display = "block";
+          errorBox.style.background = "#e9f7ef";
+          errorBox.style.color = "#17663a";
+          errorBox.textContent = "Password yahinduwe neza. Ongera winjire ukoresheje password nshya.";
+          return;
+        }
 
         if (mode === "register") {
 
