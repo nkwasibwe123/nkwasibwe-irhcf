@@ -5,12 +5,19 @@ const {createPostgresExecutionEvidenceRepository}=require("./hand-of-god-postgre
 
 function fakePool(){
  const rows=new Map();
+ const accessRows=[];
  return {
-  rows,
+  rows,accessRows,
   async query(sql,values=[]){
    if(sql.includes("INSERT INTO hand_of_god_execution_evidence")){
     const row={evidence_id:values[0],evidence_ref:values[1],task_id:values[2],part_id:values[3],worker_id:values[4],grant_id:values[5],runner_id:values[6],isolation:values[7],exit_code:values[8],output_digest:values[9],review_output:JSON.parse(values[10]),duration_ms:values[11],created_at:values[12]};
     rows.set(values[1],row);return {rows:[row]};
+   }
+   if(sql.includes("INSERT INTO hand_of_god_execution_evidence_access")){
+    const row=rows.get(values[1]);
+    if(!row||row.task_id!==values[2]||!row.review_output)return {rows:[]};
+    const access={access_id:values[0],evidence_ref:values[1],task_id:values[2],reviewer_id:values[3],accessed_at:values[4]};
+    accessRows.push(access);return {rows:[access]};
    }
    if(sql.includes("FROM hand_of_god_execution_evidence WHERE evidence_ref=$1")){
     const row=rows.get(values[0]);return {rows:row?[row]:[]};
@@ -58,6 +65,20 @@ test("stores redacted review output and returns it only with a matching integrit
  assert.doesNotMatch(review.output.stdout,/sk-abcdefghijklmnopqrstu|abcdefghijklmnop/);
  assert.match(review.output.stderr,/\[REDACTED\]/);
  assert.equal(review.outputDigest,record.output_digest);
+});
+
+test("persists reviewer access as an append-only audit event bound to exact task",async()=>{
+ const pool=fakePool(),repo=createPostgresExecutionEvidenceRepository(pool);
+ const record=await repo.recordSandboxResult({
+  taskId:"task-access",partId:"part-access",workerId:"agent-access",grantId:"grant-access",
+  runnerId:"123e4567-e89b-12d3-a456-426614174057",passed:true,exitCode:0,
+  isolation:"hardened_container",stdout:"review me",stderr:"",durationMs:3
+ });
+ const access=await repo.recordReviewAccess({taskId:"task-access",reviewerId:"reviewer-9",evidenceRef:record.evidence_ref});
+ assert.equal(access.reviewer_id,"reviewer-9");
+ assert.equal(pool.accessRows.length,1);
+ await assert.rejects(repo.recordReviewAccess({taskId:"another-task",reviewerId:"reviewer-9",evidenceRef:record.evidence_ref}),/could not be persisted/);
+ assert.equal(pool.accessRows.length,1);
 });
 
 test("rejects modified persisted review output",async()=>{
