@@ -3,6 +3,21 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { SelfImprovementBuildWorker, capabilityName, candidateOutcome } = require("./self-improvement-build-worker");
 
+function approvedBuild(target, userId) {
+  const capability = capabilityName(target);
+  const resource = "workspace:" + userId + "/capability:" + capability;
+  return {
+    status: "approved",
+    controlId: "ctl_0123456789abcdef",
+    action: "build_candidate",
+    resource,
+    ownerId: String(userId),
+    approvedBy: String(userId),
+    scopes: ["candidate:build"],
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString()
+  };
+}
+
 function proposalClient(calls) {
   return {
     async query(sql, params = []) {
@@ -11,7 +26,8 @@ function proposalClient(calls) {
         return { rows: [{
           id: "proposal-1", user_id: 7, target: "task reliability",
           reason: "Repeated worker crash", changes: [{ action: "add retry" }],
-          evidence: [{ taskId: 42 }]
+          evidence: [{ taskId: 42 }],
+          build_approval: approvedBuild("task reliability", 7)
         }] };
       }
       return { rows: [] };
