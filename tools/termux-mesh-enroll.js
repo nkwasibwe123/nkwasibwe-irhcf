@@ -15,12 +15,14 @@ function loadOrCreateNodeKeys(nodeDir){
   fs.mkdirSync(nodeDir,{recursive:true,mode:0o700});
   const dirStat=fs.lstatSync(nodeDir);
   if(dirStat.isSymbolicLink()||!dirStat.isDirectory())throw new Error("Mesh node key directory must be a real directory.");
+  fs.chmodSync(nodeDir,0o700);
   const privatePath=path.join(nodeDir,"private-key.pem");
   let privateKey;
   try{
     const stat=fs.lstatSync(privatePath);
     if(stat.isSymbolicLink()||!stat.isFile())throw new Error("Mesh private key path is not a regular file.");
     privateKey=crypto.createPrivateKey(fs.readFileSync(privatePath,"utf8"));
+    fs.chmodSync(privatePath,0o600);
     if(privateKey.asymmetricKeyType!=="ed25519")throw new Error("Existing mesh key is not Ed25519.");
   }catch(error){
     if(error.code!=="ENOENT")throw error;
@@ -57,7 +59,9 @@ async function enrollMeshNode({apiBase,token,nodeLabel,nodeDir,fetchImpl=globalT
   if(!enrolled.node?.nodeId)throw new Error("IRHCF did not confirm private mesh node enrollment.");
   const metadata={nodeId:enrolled.node.nodeId,nodeLabel:String(nodeLabel).trim(),scopes:enrolled.node.scopes||[],status:enrolled.node.status,expiresAt:enrolled.node.expiresAt,apiBase:base,privateKeyFile:keys.privatePath,createdAt:new Date().toISOString()};
   const metadataPath=path.join(nodeDir||path.join(os.homedir(),".config","nkwasibwe-irhcf","mesh-node"),"node.json");
+  try{const stat=fs.lstatSync(metadataPath);if(stat.isSymbolicLink()||!stat.isFile())throw new Error("Mesh metadata path is not a regular file.");}catch(error){if(error.code!=="ENOENT")throw error;}
   fs.writeFileSync(metadataPath,JSON.stringify(metadata,null,2)+"\n",{encoding:"utf8",mode:0o600});
+  fs.chmodSync(metadataPath,0o600);
   return {nodeId:metadata.nodeId,nodeLabel:metadata.nodeLabel,scopes:metadata.scopes,status:metadata.status,expiresAt:metadata.expiresAt,metadataPath,privateKeyFile:keys.privatePath};
 }
 async function main(){
