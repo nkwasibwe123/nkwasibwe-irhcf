@@ -11,6 +11,7 @@ function makePool() {
     scopes: ["repo"], external_account_id: "acct-1"
   };
   let approvalConsumed = false;
+  const claimedActionKeys = new Set();
   const grantRow = {
     grant_id: "grant-1", owner_user_id: 7, connected_account_id: 12,
     provider: "github", resource_type: "repository", resource_id: "org/repo",
@@ -26,6 +27,17 @@ function makePool() {
     if (sql.includes("UPDATE external_access_grants")) return { rows: [{ ...grantRow, status: "revoked", revoked_at: new Date().toISOString() }] };
     if (sql.includes("SELECT * FROM external_access_grants")) return { rows: [grantRow] };
     if (sql.includes("SELECT grant_id, provider, resource_id")) return { rows: [grantRow] };
+    if (sql.includes("SELECT scopes, status, resource_id, expires_at")) return { rows: [{
+      scopes: ["read", "deploy"], status: "active", resource_id: "org/repo",
+      expires_at: new Date(Date.now() + 86400000).toISOString()
+    }] };
+    if (sql.includes("INSERT INTO external_access_action_requests")) {
+      const key = String(params[2]);
+      if (claimedActionKeys.has(key)) return { rows: [] };
+      claimedActionKeys.add(key);
+      return { rows: [{ request_id: 41 }] };
+    }
+    if (sql.includes("UPDATE external_access_action_requests")) return { rows: [{ request_id: params[1], status: params[0] }] };
     if (sql.includes("SELECT a.*")) return { rows: approvalConsumed ? [] : [{
       approval_id: "approval-1", grant_id: "grant-1", owner_user_id: 7,
       action: "deploy", resource_id: "org/repo",
@@ -292,8 +304,8 @@ test("high-impact action executes only after provider verification and one-time 
     assert.equal(first.status, 200);
     assert.equal((await first.json()).result.status, "deployment_queued");
     const replay = await request();
-    assert.equal(replay.status, 403);
-    assert.equal((await replay.json()).code, "FRESH_OWNER_APPROVAL_REQUIRED");
+    assert.equal(replay.status, 409);
+    assert.equal((await replay.json()).code, "EXTERNAL_ACTION_DUPLICATE_REQUEST");
   });
   assert.equal(executed, 1);
 });
