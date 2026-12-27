@@ -1683,8 +1683,8 @@ test("platform owner bootstrap UI sends credentials only to the protected owner 
   const root = path.join(__dirname, "..", "..");
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
-  assert.match(html, /id="platformOwnerStatus"/);
-  assert.match(html, /id="platformOwnerBootstrapForm"/);
+  assert.equal((html.match(/id="platformOwnerStatus"/g) || []).length, 1);
+  assert.equal((html.match(/id="platformOwnerBootstrapForm"/g) || []).length, 1);
   assert.match(html, /name="bootstrapToken" type="password"/);
   assert.match(html, /name="password" type="password"/);
   assert.match(app, /\/api\/owner\/status/);
