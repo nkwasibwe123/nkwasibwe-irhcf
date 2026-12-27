@@ -60,6 +60,7 @@ function createTaskExecutionCoordinator(options = {}) {
         verifierId,
         taskCreatorId,
         evidenceRef: input.evidenceRef,
+        grantId:input.grantId,
         isIndependentVerifier: details => verifierRegistry.isAuthorizedVerifier(details)
       });
       if (!evidence || evidence.verified !== true || evidence.verifierId !== verifierId) {
