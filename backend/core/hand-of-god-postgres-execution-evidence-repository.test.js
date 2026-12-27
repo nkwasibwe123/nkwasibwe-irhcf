@@ -32,13 +32,13 @@ test("records only successful hardened sandbox output and verifies exact task an
  });
  assert.equal(record.evidence_ref,"sandbox-runner:123e4567-e89b-12d3-a456-426614174000");
  const verified=await repo.verifyTaskEvidence({
-  taskId:"task-1",assigneeId:"agent-1",verifierId:"reviewer-1",
+  taskId:"task-1",assigneeId:"agent-1",verifierId:"reviewer-1",grantId:"grant-1",
   evidenceRef:record.evidence_ref,isIndependentVerifier:async()=>true
  });
  assert.equal(verified.verified,true);
  assert.equal(verified.grantId,"grant-1");
  await assert.rejects(repo.verifyTaskEvidence({
-  taskId:"other-task",assigneeId:"agent-1",verifierId:"reviewer-1",
+  taskId:"other-task",assigneeId:"agent-1",verifierId:"reviewer-1",grantId:"grant-1",
   evidenceRef:record.evidence_ref,isIndependentVerifier:async()=>true
  }),/No matching successful sandbox evidence/);
 });
@@ -54,13 +54,27 @@ test("rejects self-verification, unauthorized reviewers and failed or unisolated
   runnerId:"123e4567-e89b-12d3-a456-426614174001",passed:true,exitCode:0,isolation:"unverified"
  }),/Verified sandbox isolation/);
  await assert.rejects(repo.verifyTaskEvidence({
-  taskId:"task-2",assigneeId:"agent-2",verifierId:"agent-2",
+  taskId:"task-2",assigneeId:"agent-2",verifierId:"agent-2",grantId:"grant-2",
   evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174001",
   isIndependentVerifier:async()=>true
  }),/cannot verify their own/);
  await assert.rejects(repo.verifyTaskEvidence({
-  taskId:"task-2",assigneeId:"agent-2",verifierId:"reviewer-2",
+  taskId:"task-2",assigneeId:"agent-2",verifierId:"reviewer-2",grantId:"grant-2",
   evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174001",
   isIndependentVerifier:async()=>false
  }),/independent verifier authorization/);
+});
+
+
+test("rejects valid evidence when reviewer supplies a different owner-consent grant",async()=>{
+ const pool=fakePool(),repo=createPostgresExecutionEvidenceRepository(pool);
+ const record=await repo.recordSandboxResult({
+  taskId:"task-grant",partId:"part-grant",workerId:"agent-grant",grantId:"grant-original",
+  runnerId:"123e4567-e89b-12d3-a456-426614174099",passed:true,exitCode:0,
+  isolation:"microvm",stdout:"ok",stderr:"",durationMs:5
+ });
+ await assert.rejects(repo.verifyTaskEvidence({
+  taskId:"task-grant",assigneeId:"agent-grant",verifierId:"reviewer-grant",
+  grantId:"grant-other",evidenceRef:record.evidence_ref,isIndependentVerifier:async()=>true
+ }),/No matching successful sandbox evidence/);
 });
