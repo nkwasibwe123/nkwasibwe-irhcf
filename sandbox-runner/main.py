@@ -33,6 +33,7 @@ MAX_TOTAL_FILE_BYTES = 5_000_000
 MAX_OUTPUT_BYTES = 1_000_000
 MAX_TIMEOUT_MS = 120_000
 SAFE_FILENAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+SENSITIVE_PATH_PARTS = frozenset({"node_modules", ".git", ".env", ".secrets", "secrets", "credentials", "private", "coverage", "dist", "build"})
 ALLOWED_COMMANDS = frozenset({
     "node --test",
     "npm test",
@@ -50,7 +51,14 @@ class CandidateFile(BaseModel):
     @field_validator("name")
     @classmethod
     def validate_name(cls, value: str) -> str:
-        if not SAFE_FILENAME.fullmatch(value) or value.startswith(".") or value in {".", ".."}:
+        parts = value.split("/")
+        if (
+            not value
+            or "\\" in value
+            or any(not part or part in {".", ".."} or part.startswith(".") or not SAFE_FILENAME.fullmatch(part) for part in parts)
+            or any(part.lower() in SENSITIVE_PATH_PARTS for part in parts)
+            or re.search(r"(^|/)(id_rsa|[^/]+\\.(pem|key|p12|pfx))$", value, re.IGNORECASE)
+        ):
             raise ValueError("Unsafe candidate filename.")
         return value
 
@@ -254,8 +262,13 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
             root = Path(directory).resolve()
             for candidate in payload.files:
                 destination = (root / candidate.name).resolve()
-                if destination.parent != root:
-                    raise ValueError("Candidate path escaped the temporary workspace.")
+                try:
+                    destination.relative_to(root)
+                except ValueError as error:
+                    raise ValueError("Candidate path escaped the temporary workspace.") from error
+                if destination == root:
+                    raise ValueError("Candidate path must name a file.")
+                destination.parent.mkdir(parents=True, exist_ok=True)
                 with destination.open("x", encoding="utf-8", newline="") as handle:
                     handle.write(candidate.content)
             await sandboxes.copy_to(sandbox_id, str(root), "/workspace")
