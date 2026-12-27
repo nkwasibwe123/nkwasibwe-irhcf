@@ -10,6 +10,7 @@ const { createPostgresAgentIdentityRepository } = require("./hand-of-god-postgre
 const { createPostgresExecutionEvidenceRepository } = require("./hand-of-god-postgres-execution-evidence-repository");
 const { createPostgresVerifierRegistry } = require("./hand-of-god-postgres-verifier-registry");
 const { createSandboxWorkerAdapter } = require("./hand-of-god-sandbox-worker-adapter");
+const { createManifestSandboxPlanner } = require("./hand-of-god-manifest-sandbox-planner");
 const { createDurableWorkforceWorkerAdapter } = require("./hand-of-god-durable-workforce-worker-adapter");
 const { createTaskExecutionCoordinator } = require("./hand-of-god-task-execution-coordinator");
 const { createDurableParallelPlan } = require("./hand-of-god-durable-parallel-plan");
@@ -21,6 +22,14 @@ function createHandOfGodServerIntegration(options = {}) {
     throw new TypeError("A PostgreSQL pool is required");
   }
   const stateRepository = createPostgresStateRepository(pool);
+  if (options.prepareSandboxJob && options.sandboxTemplateResolver) {
+    throw new TypeError("Configure either prepareSandboxJob or sandboxTemplateResolver, not both");
+  }
+  const trustedPrepareSandboxJob = typeof trustedPrepareSandboxJob === "function"
+    ? options.prepareSandboxJob
+    : typeof options.sandboxTemplateResolver === "function"
+      ? createManifestSandboxPlanner({ resolveTemplate: options.sandboxTemplateResolver })
+      : null;
   const configuredOwnerId = typeof options.ownerUserId === "string" ? options.ownerUserId.trim() : "";
   if (configuredOwnerId && !OWNER_ID.test(configuredOwnerId)) {
     throw new TypeError("HAND_OF_GOD_OWNER_USER_ID must be a valid user ID");
@@ -195,7 +204,7 @@ function createHandOfGodServerIntegration(options = {}) {
       });
       await plan.initialize();
       const sandboxWorker = createSandboxWorkerAdapter({
-        prepareSandboxJob:options.prepareSandboxJob,
+        prepareSandboxJob:trustedPrepareSandboxJob,
         runCommand:options.runSandboxCommand,
         evidenceRepository:executionEvidenceRepository
       });
