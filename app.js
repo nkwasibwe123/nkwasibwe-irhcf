@@ -12170,6 +12170,10 @@ function showAuthenticationDialog(options = {}) {
   );
 
 
+  forgotButton.addEventListener("click", () => setMode("forgot"));
+  backButton.addEventListener("click", () => setMode("login"));
+  if (resetToken) setMode("reset");
+
   form.addEventListener(
     "submit",
     async function (event) {
