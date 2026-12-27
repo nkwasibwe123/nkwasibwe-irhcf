@@ -9,15 +9,15 @@ function fakePool(){
  return {
   rows,accessRows,
   async query(sql,values=[]){
-   if(sql.includes("INSERT INTO hand_of_god_execution_evidence")){
-    const row={evidence_id:values[0],evidence_ref:values[1],task_id:values[2],part_id:values[3],worker_id:values[4],grant_id:values[5],runner_id:values[6],isolation:values[7],exit_code:values[8],output_digest:values[9],review_output:JSON.parse(values[10]),duration_ms:values[11],created_at:values[12]};
-    rows.set(values[1],row);return {rows:[row]};
-   }
    if(sql.includes("INSERT INTO hand_of_god_execution_evidence_access")){
     const row=rows.get(values[1]);
     if(!row||row.task_id!==values[2]||!row.review_output)return {rows:[]};
     const access={access_id:values[0],evidence_ref:values[1],task_id:values[2],reviewer_id:values[3],accessed_at:values[4]};
     accessRows.push(access);return {rows:[access]};
+   }
+   if(sql.includes("INSERT INTO hand_of_god_execution_evidence")){
+    const row={evidence_id:values[0],evidence_ref:values[1],task_id:values[2],part_id:values[3],worker_id:values[4],grant_id:values[5],runner_id:values[6],isolation:values[7],exit_code:values[8],output_digest:values[9],review_output:JSON.parse(values[10]),duration_ms:values[11],created_at:values[12]};
+    rows.set(values[1],row);return {rows:[row]};
    }
    if(sql.includes("FROM hand_of_god_execution_evidence WHERE evidence_ref=$1")){
     const row=rows.get(values[0]);return {rows:row?[row]:[]};
