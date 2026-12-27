@@ -24,6 +24,10 @@ function createPostgresLifecycleStore(pool) {
       `).then(() => pool.query(`
         CREATE INDEX IF NOT EXISTS idx_capability_lifecycle_status_updated
         ON capability_lifecycle_runs (status, updated_at DESC)
+      `)).then(() => pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_capability_lifecycle_source_proposal
+        ON capability_lifecycle_runs ((record->>'sourceProposalId'))
+        WHERE record->>'sourceProposalId' IS NOT NULL
       `)).catch(error => {
         schemaPromise = null;
         throw error;
