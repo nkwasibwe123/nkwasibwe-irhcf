@@ -208,6 +208,14 @@ function createHandOfGodRouter(options = {}) {
     return res.json({ success:true, task });
   }));
 
+  router.get("/tasks/:taskId/review-evidence", asyncRoute(async (req,res) => {
+    const readReviewEvidence = services().getTaskReviewEvidence;
+    if (typeof readReviewEvidence !== "function") throw new Error("Authenticated independent evidence review is not configured");
+    const evidenceRef = typeof req.query?.evidenceRef === "string" ? req.query.evidenceRef : "";
+    const result = await readReviewEvidence({ taskId:req.params.taskId, evidenceRef });
+    return res.json({ success:true, review:result });
+  }));
+
   router.post("/tasks/:taskId/transition", asyncRoute(async (req,res) => {
     const task = await services().collaborationService.transition(
       req.params.taskId, req.body?.nextState,
