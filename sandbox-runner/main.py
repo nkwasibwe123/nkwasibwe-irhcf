@@ -57,7 +57,7 @@ class CandidateFile(BaseModel):
             or "\\" in value
             or any(not part or part in {".", ".."} or part.startswith(".") or not SAFE_FILENAME.fullmatch(part) for part in parts)
             or any(part.lower() in SENSITIVE_PATH_PARTS for part in parts)
-            or re.search(r"(^|/)(id_rsa|[^/]+\\.(pem|key|p12|pfx))$", value, re.IGNORECASE)
+            or re.search(r"(^|/)(id_rsa|[^/]+\.(pem|key|p12|pfx))$", value, re.IGNORECASE)
         ):
             raise ValueError("Unsafe candidate filename.")
         return value
