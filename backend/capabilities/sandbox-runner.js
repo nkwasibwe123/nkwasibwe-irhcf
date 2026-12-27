@@ -14,9 +14,13 @@ const ALLOWED_COMMANDS = Object.freeze([
 ]);
 
 function isSandboxExecutionEnabled(env = process.env) {
-  return ["1", "true", "yes", "on"].includes(
+  const explicitlyEnabled = ["1", "true", "yes", "on"].includes(
     String(env.IRHCF_SANDBOX_EXECUTION_ENABLED || "false").trim().toLowerCase()
   );
+  const zeroCostConfirmed = String(env.IRHCF_SANDBOX_ZERO_COST_CONFIRMED || "false").trim().toLowerCase() === "true";
+  // The current platform spend ceiling is zero. A runner must not execute
+  // merely because an endpoint/token exists or an enable flag was toggled.
+  return explicitlyEnabled && zeroCostConfirmed;
 }
 
 function cleanText(value, max = 2000) {
