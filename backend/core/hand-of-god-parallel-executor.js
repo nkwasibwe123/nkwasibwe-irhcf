@@ -67,6 +67,9 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
           if (!review.accepted) throw new Error("Independent review rejected part " + part.partId);
           return { partId: part.partId, workerId, evidenceRef: result.evidenceRef, verifierId: review.verifierId };
         }));
+        const failed = settled.find((item) => item.status === "rejected");
+        if (failed) throw failed.reason;
+        results = settled.map((item) => item.value);
       } catch (error) {
         runtime.cancel(planId, mergeActorId, "Parallel execution stopped: " + String(error?.message || error).slice(0, 400));
         throw error;
