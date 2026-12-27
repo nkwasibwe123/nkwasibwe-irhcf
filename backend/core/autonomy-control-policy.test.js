@@ -15,14 +15,14 @@ test("control requests require authenticated actor, resource and adapter", () =>
   assert.equal(evaluateControlRequest({ ...base, adapterAvailable: false }).code, "ADAPTER_UNAVAILABLE");
 });
 test("least privilege rejects scopes not granted by resource owner", () => {
-  const result = evaluateControlRequest({ ...base, action: SAFE_ACTIONS.AUTHORIZED_READ, ownerAuthorized: true,
+  const result = evaluateControlRequest({ ...base, action: SAFE_ACTIONS.AUTHORIZED_READ, ownerAuthorization: { status: "approved", resource: base.resource, approvedBy: base.actorId, ownerId: "owner-1", expiresAt: new Date(Date.now() + 60000).toISOString() },
     requestedScopes: ["files:read", "files:write"], grantedScopes: ["files:read"] });
   assert.equal(result.code, "SCOPE_NOT_GRANTED");
 });
 test("external reads and camera streams require explicit owner authorization", () => {
   assert.equal(evaluateControlRequest({ ...base, action: SAFE_ACTIONS.AUTHORIZED_READ,
     requestedScopes: ["files:read"], grantedScopes: ["files:read"] }).code, "OWNER_AUTHORIZATION_REQUIRED");
-  assert.equal(evaluateControlRequest({ ...base, action: SAFE_ACTIONS.AUTHORIZED_CAMERA_READ, ownerAuthorized: true,
+  assert.equal(evaluateControlRequest({ ...base, action: SAFE_ACTIONS.AUTHORIZED_CAMERA_READ, ownerAuthorization: { status: "approved", resource: base.resource, approvedBy: base.actorId, ownerId: "owner-1", expiresAt: new Date(Date.now() + 60000).toISOString() },
     requestedScopes: ["camera:read"], grantedScopes: ["camera:read"] }).allowed, true);
 });
 test("public satellite imagery requires verified source licensing", () => {
@@ -33,7 +33,7 @@ test("public satellite imagery requires verified source licensing", () => {
 });
 test("writes and candidate builds need a fresh approval tied to exact action and resource", () => {
   const now = 1800000000000;
-  const request = { ...base, action: SAFE_ACTIONS.AUTHORIZED_WRITE, ownerAuthorized: true,
+  const request = { ...base, action: SAFE_ACTIONS.AUTHORIZED_WRITE, ownerAuthorization: { status: "approved", resource: base.resource, approvedBy: base.actorId, ownerId: "owner-1", expiresAt: new Date(now + 60000).toISOString() },
     requestedScopes: ["files:write"], grantedScopes: ["files:write"],
     approval: { status: "approved", action: SAFE_ACTIONS.AUTHORIZED_WRITE, resource: base.resource,
       approvedBy: base.actorId, scopes: ["files:write"], expiresAt: new Date(now + 60000).toISOString() } };
@@ -48,7 +48,7 @@ test("zero-cost mode blocks billable actions", () => {
   assert.equal(evaluateControlRequest({ ...request, estimatedCostRwf: 0, availableBudgetRwf: 0 }, { zeroCostMode: true }).allowed, true);
 });
 test("successful decision returns a bounded permission record", () => {
-  const result = evaluateControlRequest({ ...base, action: SAFE_ACTIONS.AUTHORIZED_READ, ownerAuthorized: true,
+  const result = evaluateControlRequest({ ...base, action: SAFE_ACTIONS.AUTHORIZED_READ, ownerAuthorization: { status: "approved", resource: base.resource, approvedBy: base.actorId, ownerId: "owner-1", expiresAt: new Date(Date.now() + 60000).toISOString() },
     requestedScopes: ["files:read"], grantedScopes: ["files:read"] });
   assert.equal(result.allowed, true);
   assert.match(result.controlId, /^ctl_[a-f0-9]{16}$/);
