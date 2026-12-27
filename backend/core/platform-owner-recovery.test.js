@@ -148,7 +148,7 @@ test("only the verified owner can rotate recovery codes after password confirmat
   assert.equal(calls.filter(call => call.sql.includes("INSERT INTO platform_owner_recovery_codes")).length, 10);
   assert.ok(calls.some(call => call.sql.includes("platform_owner_recovery_codes_rotated")));
   assert.ok(calls.some(call => call.sql === "COMMIT"));
-  assert.ok(!calls.some(call => JSON.stringify(call.params).includes(res.body.recoveryCodes[0])));
+  assert.ok(!calls.some(call => String(JSON.stringify(call.params) || "").includes(res.body.recoveryCodes[0])));
 });
 
 test("recovery-code rotation denies non-owners, missing confirmation and wrong passwords", async () => {
