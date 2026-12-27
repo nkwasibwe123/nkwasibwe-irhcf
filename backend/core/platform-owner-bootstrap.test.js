@@ -33,7 +33,7 @@ function fixture({ passwordValid = true, ownerExists = false, rate = { allowed: 
       };
     }
   };
-  const bcrypt = { async compare(password, hash) {
+  const bcrypt = { async hash(value, rounds) { assert.equal(rounds, 12); return "recovery-hash:" + value; }, async compare(password, hash) {
     assert.equal(password, "correct-horse");
     assert.equal(hash, "hash");
     return passwordValid;
@@ -83,6 +83,8 @@ test("owner bootstrap atomically establishes one owner and writes a critical aud
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.owner.userId, 7);
   assert.equal(res.body.owner.isOwner, true);
+  assert.equal(res.body.recoveryCodes.length, 10);
+  assert.ok(calls.filter(c => c.sql.includes("INSERT INTO platform_owner_recovery_codes")).length === 10);
   assert.ok(calls.some(c => c.sql === "BEGIN"));
   assert.ok(calls.some(c => c.sql.includes("ON CONFLICT (singleton_key) DO NOTHING")));
   assert.ok(calls.some(c => c.sql.includes("platform_owner_bootstrapped")));
