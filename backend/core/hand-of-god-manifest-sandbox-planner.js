@@ -29,6 +29,8 @@ function createManifestSandboxPlanner({ resolveTemplate } = {}) {
     const templateContext = Object.freeze({
       planId: String(planId || ""),
       partId: String(part.partId || ""),
+      title: String(part.title || "").slice(0, 180),
+      taskBrief: typeof part.instruction === "string" ? part.instruction.slice(0, 8000) : "",
       departmentId: part.departmentId || null,
       requiredCapabilities: Object.freeze([...part.requiredCapabilities]),
       requiredOutputs: Object.freeze([...(part.requiredOutputs || [])]),
