@@ -40,10 +40,12 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
               isolation TEXT NOT NULL CHECK (isolation IN ('hardened_container','microvm')),
               exit_code INTEGER NOT NULL CHECK (exit_code=0),
               output_digest TEXT NOT NULL,
+              review_output JSONB,
               duration_ms INTEGER,
               created_at TIMESTAMPTZ NOT NULL
             )
           `);
+          await client.query("ALTER TABLE hand_of_god_execution_evidence ADD COLUMN IF NOT EXISTS review_output JSONB");
           await client.query("CREATE INDEX IF NOT EXISTS idx_hog_execution_evidence_task ON hand_of_god_execution_evidence(task_id,worker_id,created_at)");
           await client.query(`
             CREATE OR REPLACE FUNCTION hand_of_god_execution_evidence_immutable()
@@ -69,6 +71,13 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     return schemaPromise;
   }
 
+  function redactReviewText(value) {
+    return String(value || "").slice(0,20000)
+      .replace(/(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+/gi, "$1[REDACTED]")
+      .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret)\\s*[:=]\\s*)[^\\s,;]+/gi, "$1[REDACTED]")
+      .replace(/\\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{20,})\\b/g, "[REDACTED_TOKEN]");
+  }
+
   async function recordSandboxResult(input = {}) {
     const taskId = id(input.taskId, "taskId");
     const partId = id(input.partId, "partId");
@@ -79,8 +88,8 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     if (input.passed !== true || input.exitCode !== 0) throw new Error("Only successful sandbox runs can become evidence");
     if (!["hardened_container","microvm"].includes(input.isolation)) throw new Error("Verified sandbox isolation is required");
     const output = {
-      stdout:String(input.stdout || "").slice(0,20000),
-      stderr:String(input.stderr || "").slice(0,20000),
+      stdout:redactReviewText(input.stdout),
+      stderr:redactReviewText(input.stderr),
       exitCode:input.exitCode,
       durationMs:Number.isSafeInteger(input.durationMs) && input.durationMs >= 0 ? input.durationMs : null,
       isolation:input.isolation,
@@ -92,13 +101,38 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     await ensureSchema();
     const result = await pool.query(
       `INSERT INTO hand_of_god_execution_evidence
-       (evidence_id,evidence_ref,task_id,part_id,worker_id,grant_id,runner_id,isolation,exit_code,output_digest,duration_ms,created_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+       (evidence_id,evidence_ref,task_id,part_id,worker_id,grant_id,runner_id,isolation,exit_code,output_digest,review_output,duration_ms,created_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13)
        RETURNING evidence_id,evidence_ref,task_id,part_id,worker_id,grant_id,runner_id,isolation,exit_code,output_digest,duration_ms,created_at`,
-      [runnerId,evidenceRef,taskId,partId,workerId,grantId,runnerId,input.isolation,0,outputDigest,output.durationMs,createdAt]
+      [runnerId,evidenceRef,taskId,partId,workerId,grantId,runnerId,input.isolation,0,outputDigest,JSON.stringify(output),output.durationMs,createdAt]
     );
     if (!result.rows?.[0]) throw new Error("Execution evidence was not persisted");
     return result.rows[0];
+  }
+
+  async function getReviewPackage(evidenceRefValue) {
+    const evidenceRef = String(evidenceRefValue || "");
+    if (!/^sandbox-runner:[A-Za-z0-9-]{16,80}$/.test(evidenceRef)) throw new Error("A recognized sandbox evidence reference is required");
+    await ensureSchema();
+    const result = await pool.query(
+      `SELECT evidence_id,evidence_ref,task_id,part_id,worker_id,grant_id,runner_id,isolation,exit_code,output_digest,review_output,duration_ms,created_at
+       FROM hand_of_god_execution_evidence WHERE evidence_ref=$1 LIMIT 1`,
+      [evidenceRef]
+    );
+    const row = result.rows?.[0];
+    if (!row || !row.review_output || row.exit_code !== 0 || !["hardened_container","microvm"].includes(row.isolation) || !/^[a-f0-9]{64}$/.test(row.output_digest || "")) {
+      throw new Error("Reviewable sandbox output is unavailable for this evidence");
+    }
+    const output = typeof row.review_output === "string" ? JSON.parse(row.review_output) : row.review_output;
+    const digest = crypto.createHash("sha256").update(canonical(output)).digest("hex");
+    if (digest !== row.output_digest) throw new Error("Stored review output failed its integrity check");
+    return Object.freeze({
+      evidenceId:row.evidence_id,evidenceRef:row.evidence_ref,taskId:row.task_id,
+      partId:row.part_id,workerId:row.worker_id,grantId:row.grant_id,
+      runnerId:row.runner_id,isolation:row.isolation,exitCode:row.exit_code,
+      outputDigest:row.output_digest,durationMs:row.duration_ms,createdAt:row.created_at,
+      output:Object.freeze({stdout:String(output.stdout || ""),stderr:String(output.stderr || "")})
+    });
   }
 
   async function verifyTaskEvidence(input = {}) {
@@ -139,6 +173,6 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     });
   }
 
-  return Object.freeze({ ensureSchema, recordSandboxResult, verifyTaskEvidence });
+  return Object.freeze({ ensureSchema, recordSandboxResult, getReviewPackage, verifyTaskEvidence });
 }
 module.exports = { createPostgresExecutionEvidenceRepository };
