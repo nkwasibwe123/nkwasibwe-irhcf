@@ -22,7 +22,7 @@ function createPlatformOwnerRecoveryCodesIssuer({ pool, bcrypt, rounds = 12, che
       return res.status(429).json({ success: false, code: "OWNER_RECOVERY_ROTATION_RATE_LIMITED" });
     }
     const password = typeof req.body?.password === "string" ? req.body.password : "";
-    if (!password || password.length > 256) {
+    if (req.body?.confirmRotation !== true || !password || password.length > 256) {
       return res.status(400).json({ success: false, code: "OWNER_RECOVERY_ROTATION_INPUT_INVALID" });
     }
 
