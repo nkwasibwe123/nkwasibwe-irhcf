@@ -83,9 +83,11 @@ function createHandOfGodServerIntegration(options = {}) {
       consentRepository: consentRepository ? "ready" : "disabled",
       ownerConfigured,
       ownerVerified,
-      runtimePersistence: "not_connected",
-      runtimeSerializers: "not_implemented",
-      consentApprovalApi: "not_implemented",
+      runtimePersistence: collaborationService && departmentRegistry ? "ready" : "disabled",
+      runtimeSerializers: collaborationService && departmentRegistry ? "ready" : "not_connected",
+      taskConsentAdapter: consentRepository ? "ready" : "disabled",
+      independentCompletionVerifier: typeof options.verifyCompletion === "function" ? "ready" : "disabled",
+      consentApprovalApi: "not_mounted",
       executionEnabled: false,
       error: initializationError
     });
@@ -99,7 +101,23 @@ function createHandOfGodServerIntegration(options = {}) {
     });
   }
 
-  return Object.freeze({ initialize, getStatus, getRepositories });
+  function runWithActor(actorId, callback) {
+    if (typeof callback !== "function") throw new TypeError("callback is required");
+    const value = typeof actorId === "string" ? actorId.trim() : "";
+    if (!OWNER_ID.test(value)) throw new TypeError("Authenticated actor ID is invalid");
+    return actorContext.run({ actorId: value }, callback);
+  }
+
+  function getRuntimeServices() {
+    if (!initialized) throw new Error("HAND OF GOD persistence is not initialized");
+    return Object.freeze({ departmentRegistry, collaborationService });
+  }
+
+  function getOwnerUserId() {
+    return initialized && ownerVerified ? configuredOwnerId : null;
+  }
+
+  return Object.freeze({ initialize, getStatus, getRepositories, getRuntimeServices, getOwnerUserId, runWithActor });
 }
 
 module.exports = { createHandOfGodServerIntegration };
