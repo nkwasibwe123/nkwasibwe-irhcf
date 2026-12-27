@@ -32740,7 +32740,9 @@ const persistentTaskEngine =
     // zero-cost sandbox declaration. The runner still enforces its own enablement,
     // authentication, attestation and health checks.
     softwareFactorySandboxRunner:
-      autonomousSandboxZeroCostConfirmed ? runIsolatedCommand : null,
+      String(process.env.IRHCF_SANDBOX_ZERO_COST_CONFIRMED || "").toLowerCase() === "true"
+        ? runIsolatedCommand
+        : null,
 
     executor:
       async ({
