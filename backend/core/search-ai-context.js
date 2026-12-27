@@ -1,7 +1,7 @@
 "use strict";
 
-const MAX_RESULTS = 5;
-const MAX_CONTEXT_LENGTH = 12000;
+const MAX_RESULTS = 15;
+const MAX_CONTEXT_LENGTH = 30000;
 
 function clean(value, max) {
   return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
