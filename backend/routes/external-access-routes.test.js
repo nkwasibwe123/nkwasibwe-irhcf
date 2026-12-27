@@ -130,6 +130,16 @@ test("grant request requires explicit consent and exact resource identity", asyn
   });
 });
 
+test("owner can revoke a stored grant through the authenticated API", async () => {
+  await withApp({}, async base => {
+    const response = await fetch(base + "/grants/grant-1", { method: "DELETE" });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.success, true);
+    assert.equal(payload.grant.status, "revoked");
+  });
+});
+
 test("grant listing is scoped to the authenticated owner", async () => {
   await withApp({}, async (base, calls) => {
     const response = await fetch(base + "/grants");
