@@ -139,6 +139,11 @@ jobs:
           node --check backend/core/hand-of-god-consent-runtime.js
           node --check backend/core/hand-of-god-consent-runtime.test.js
           node --test backend/core/hand-of-god-consent-runtime.test.js
+      - name: Run HAND OF GOD PostgreSQL audit store tests
+        run: |
+          node --check backend/core/hand-of-god-postgres-audit-store.js
+          node --check backend/core/hand-of-god-postgres-audit-store.test.js
+          node --test backend/core/hand-of-god-postgres-audit-store.test.js
       - name: Run syntax checks and automated tests
         run: npm test
 
