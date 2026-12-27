@@ -357,6 +357,7 @@
                     <label>Connected account<select name="connectedAccountId" required><option value="">Load your connected accounts first</option></select></label>
                     <label>Resource type<input name="resourceType" required maxlength="64" placeholder="e.g. repository"></label>
                     <label>Exact resource ID<input name="resourceId" required maxlength="180" placeholder="e.g. organization/project"></label>
+                    <p class="settings-ai-status">Google Drive: use resource type <strong>drive_folder</strong> and resource ID <strong>root</strong> to start in My Drive, or provide the exact file/folder ID.</p>
                     <label>Permissions<select name="scopes" multiple required size="5">
                       <option value="read">Read</option><option value="analyze">Analyze</option><option value="create">Create</option><option value="update">Update</option><option value="publish">Publish</option><option value="deploy">Deploy</option><option value="delete">Delete</option><option value="security_test">Authorized security testing</option><option value="device_control">Device control</option><option value="financial_action">Financial action</option><option value="message_send">Send messages</option><option value="network_admin">Network administration</option>
                     </select></label>
