@@ -5,7 +5,7 @@
  * It never runs code itself: workerAdapter and verifierAdapter must be trusted
  * host integrations (normally authenticated agents plus the isolated runner).
  */
-function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, verifierAdapter, grantIdForPart } = {}) {
+function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, verifierAdapter, grantIdForPart, mergeActorId } = {}) {
   if (!runtime || typeof runtime.getSnapshot !== "function" || typeof runtime.claimReady !== "function") {
     throw new TypeError("A parallel work runtime is required");
   }
@@ -18,7 +18,7 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
   if (!verifierAdapter || typeof verifierAdapter.verifyPart !== "function") {
     throw new TypeError("An independent verifier adapter is required");
   }
-  if (typeof grantIdForPart !== "function") throw new TypeError("A per-part consent grant resolver is required");
+  if (typeof grantIdForPart !== "function") throw new TypeError("A per-part consent grant resolver is required");\n  if (typeof mergeActorId !== "string" || !mergeActorId.trim()) throw new TypeError("An authenticated merge actor is required");
 
   async function runPlan(planId, workerIds) {
     if (!Array.isArray(workerIds) || workerIds.length < 1 || workerIds.length > 256) {
@@ -41,7 +41,7 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
         }
       }
       if (!batch.length) break;
-      const results = await Promise.all(batch.map(async ({ part, workerId }) => {
+      let results;\n      try {\n        results = await Promise.all(batch.map(async ({ part, workerId }) => {
         const grantId = grantIdForPart(part, workerId, planId);
         const authorization = consentRuntime.authorize({
           grantId, requesterId: workerId, resource: planId,
@@ -70,7 +70,7 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
     if (snapshot.state !== "review") {
       throw new Error("Plan is not merge-ready; remaining parts may be blocked or failed");
     }
-    return runtime.merge(planId, "parallel-executor");
+    return runtime.merge(planId, mergeActorId);
   }
 
   return Object.freeze({ runPlan });
