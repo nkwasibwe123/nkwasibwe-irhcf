@@ -85,8 +85,11 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter } = {}) {
     throw new Error("Software Factory candidate service requires a repository adapter.");
   }
 
-  async function prepare({ taskId, metadata = {}, result = {} } = {}) {
+  async function prepare({ taskId, metadata = {}, result = {}, signal = null } = {}) {
     if (!isSoftwareFactoryMetadata(metadata)) return null;
+    if (signal?.aborted) {
+      return { status: "cancelled", reason: "Task was cancelled before candidate staging.", productionRepositoryModified: false };
+    }
     if (result?.success === false || result?.error || result?.result?.success === false) {
       return {
         status: "rejected",
@@ -113,11 +116,20 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter } = {}) {
       if (artifactBytes > MAX_PATCH_BYTES) {
         throw Object.assign(new Error("Structured candidate patch exceeds the durable artifact size limit."), { code: "SF_PATCH_ARTIFACT_TOO_LARGE" });
       }
+      if (signal?.aborted) {
+        return { status: "cancelled", reason: "Task was cancelled before candidate staging.", productionRepositoryModified: false };
+      }
       const staged = await repositoryAdapter.stageCandidatePatch({
         taskId: String(taskId),
         baseFiles: normalized.baseFiles,
         changes: normalized.changes
       });
+      if (signal?.aborted) {
+        if (typeof repositoryAdapter.discardCandidate === "function") {
+          await repositoryAdapter.discardCandidate(staged.workspaceId);
+        }
+        return { status: "cancelled", reason: "Task was cancelled during candidate staging; the temporary workspace was discarded.", productionRepositoryModified: false };
+      }
       return {
         status: "staged_for_review",
         candidateId: staged.workspaceId,
