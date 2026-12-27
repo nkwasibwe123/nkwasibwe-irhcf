@@ -8979,6 +8979,21 @@ function renderExternalAccessGrants(grants) {
   });
 }
 
+function normalizeGoogleDriveResourceId(value) {
+  const raw = String(value || "").trim();
+  if (raw === "root" || /^[A-Za-z0-9_-]{8,180}$/.test(raw)) return raw;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || !["drive.google.com", "docs.google.com"].includes(url.hostname.toLowerCase())) return raw;
+    const path = url.pathname;
+    const match = path.match(/\/(?:file\/d|drive\/folders|folders|document\/d|spreadsheets\/d|presentation\/d)\/([A-Za-z0-9_-]{8,180})(?:\/|$)/i);
+    const queryId = url.hostname === "drive.google.com" ? url.searchParams.get("id") : "";
+    return match?.[1] || (/^[A-Za-z0-9_-]{8,180}$/.test(queryId) ? queryId : raw);
+  } catch {
+    return raw;
+  }
+}
+
 async function loadConnectedAccountsForGrantForm() {
   const select = externalAccessGrantForm?.querySelector('[name="connectedAccountId"]');
   if (!select) return;
@@ -9075,7 +9090,7 @@ function initializeExternalAccessSettings() {
     const payload = {
       connectedAccountId: Number(form.get("connectedAccountId")),
       resourceType: String(form.get("resourceType") || "").trim(),
-      resourceId: String(form.get("resourceId") || "").trim(),
+      resourceId: normalizeGoogleDriveResourceId(form.get("resourceId")),
       scopes: selectedScopes,
       expiresAt,
       confirmAccess: form.get("confirmAccess") === "on"
