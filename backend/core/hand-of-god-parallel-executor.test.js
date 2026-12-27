@@ -39,7 +39,7 @@ test("runs bounded parallel waves, checks consent, independently verifies and me
       active++; peak = Math.max(peak, active);
       await new Promise(resolve => setTimeout(resolve, 5));
       active--;
-      return { output: { [part.partId]: "done" }, evidenceRef: "artifact://" + part.partId };
+      return { output: { [part.partId]: "done" }, evidenceRef: "artifact://" + part.partId, grantId:authorization.grantId };
     }},
     verifierAdapter: { async verifyPart({ part }) { return { accepted: true, verifierId: "reviewer-" + part.partId, reason: "Evidence checked" }; }}
   });
@@ -66,7 +66,7 @@ test("rejects invalid worker pool and malformed verifier response", async () => 
   const executor = createParallelWorkExecutor({
     runtime, consentRuntime, mergeActorId: "owner",
     grantIdForPart: (part, workerId) => workerId + "-" + part.partId,
-    workerAdapter: { async runPart({ part }) { return { output: { [part.partId]: true }, evidenceRef: "evidence://" + part.partId }; }},
+    workerAdapter: { async runPart({ part, authorization }) { return { output: { [part.partId]: true }, evidenceRef: "evidence://" + part.partId, grantId:authorization.grantId }; }},
     verifierAdapter: { async verifyPart() { return { accepted: true }; }}
   });
   await assert.rejects(executor.runPlan("plan", ["worker-1", "worker-1"]), /unique/);
