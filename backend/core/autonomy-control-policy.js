@@ -28,6 +28,14 @@ function normalizeScopeList(values) {
   if (!Array.isArray(values)) return [];
   return [...new Set(values.map(value => clean(value, 120).toLowerCase()).filter(Boolean))].sort();
 }
+function hasOwnerAuthorization(authorization, { resource, actorId, now }) {
+  if (!authorization || authorization.status !== "approved") return false;
+  if (clean(authorization.resource, 240) !== resource) return false;
+  if (String(authorization.approvedBy) !== String(actorId)) return false;
+  if (!clean(authorization.ownerId, 120)) return false;
+  const expiry = Date.parse(authorization.expiresAt);
+  return Number.isFinite(expiry) && expiry > now;
+}
 function hasExactApproval(approval, { action, resource, actorId, scopes, now }) {
   if (!approval || approval.status !== "approved") return false;
   if (clean(approval.action, 100).toLowerCase() !== action) return false;
@@ -60,11 +68,17 @@ function evaluateControlRequest(request = {}, options = {}) {
   }
 
   if ([SAFE_ACTIONS.AUTHORIZED_READ, SAFE_ACTIONS.AUTHORIZED_WRITE, SAFE_ACTIONS.AUTHORIZED_CAMERA_READ].includes(action) &&
-      request.ownerAuthorized !== true) {
-    return deny("OWNER_AUTHORIZATION_REQUIRED", "The resource owner has not authorized this connection.");
+      !hasOwnerAuthorization(request.ownerAuthorization, { resource, actorId, now })) {
+    return deny("OWNER_AUTHORIZATION_REQUIRED", "A current owner authorization bound to this exact resource is required.");
+  }
+  if ([SAFE_ACTIONS.AUTHORIZED_READ, SAFE_ACTIONS.AUTHORIZED_WRITE].includes(action) && requestedScopes.length === 0) {
+    return deny("SCOPES_REQUIRED", "External resource operations must request at least one explicit scope.");
   }
   if (action === SAFE_ACTIONS.PUBLIC_SATELLITE_READ && request.dataLicenseVerified !== true) {
     return deny("DATA_LICENSE_NOT_VERIFIED", "Public satellite data source and usage terms must be verified.");
+  }
+  if (action === SAFE_ACTIONS.PUBLIC_SATELLITE_READ && !requestedScopes.includes("public:geospatial")) {
+    return deny("GEOSPATIAL_SCOPE_REQUIRED", "Public satellite access requires an explicit public:geospatial scope.");
   }
   if (action === SAFE_ACTIONS.AUTHORIZED_CAMERA_READ && !requestedScopes.includes("camera:read")) {
     return deny("CAMERA_SCOPE_REQUIRED", "Camera access requires an explicit camera:read scope.");
@@ -101,4 +115,4 @@ function evaluateControlRequest(request = {}, options = {}) {
   };
 }
 
-module.exports = { SAFE_ACTIONS, evaluateControlRequest, hasExactApproval, normalizeScopeList };
+module.exports = { SAFE_ACTIONS, evaluateControlRequest, hasExactApproval, hasOwnerAuthorization, normalizeScopeList };
