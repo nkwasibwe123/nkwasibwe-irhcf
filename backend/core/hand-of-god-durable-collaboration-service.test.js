@@ -119,3 +119,17 @@ test("non-owner cannot register specialists or create and assign tasks",async()=
  assert.equal((await service.listAgents()).length,0);
  assert.equal((await service.listTasks()).length,0);
 });
+
+
+test("reconciles a stale service instance after another coordinator commits",async()=>{
+ const repo=fakeRepository(),first=make(repo),second=make(repo);
+ await first.initialize();
+ await second.initialize();
+ await second.registerAgent({agentId:"external-agent",roleId:"implementation_engineer"});
+ await assert.rejects(first.registerAgent({agentId:"stale-agent",roleId:"implementation_engineer"}),error=>error.code==="STATE_REVISION_CONFLICT");
+ const reconciled=await first.getStatus();
+ assert.equal(reconciled.workforceRevision,2);
+ assert.equal(reconciled.agentCount,1);
+ await first.registerAgent({agentId:"next-agent",roleId:"implementation_engineer"});
+ assert.equal((await first.getStatus()).workforceRevision,3);
+});
