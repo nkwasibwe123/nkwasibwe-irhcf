@@ -6,7 +6,7 @@ const net = require("node:net");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 
-const TOKEN = "test-only-runner-token";
+const TOKEN = "test-only-runner-token";\nconst ATTESTATION_SECRET = "test-attestation-secret-with-at-least-32-characters";
 let child;
 let baseUrl;
 let startupError = "";
@@ -23,7 +23,7 @@ before(async () => {
   const port = await unusedPort();
   baseUrl = `http://127.0.0.1:${port}`;
   child = spawn(process.execPath, [path.join(__dirname, "server.js")], {
-    env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN, NODE_ENV: "test" },
+    env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN, IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET, NODE_ENV: "test" },
     stdio: ["ignore", "ignore", "pipe"]
   });
   child.stderr.on("data", chunk => { startupError += chunk.toString("utf8").slice(0, 2000); });
@@ -50,7 +50,7 @@ after(() => {
 test("health endpoint reports runner identity without exposing secrets", async () => {
   const response = await fetch(baseUrl + "/health");
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, runner: "irhcf-sandbox-runner" });
+  assert.deepEqual(await response.json(), { ok: true, ready: true, executionEnabled: true, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1", reason: null });
 });
 
 test("execution endpoint rejects missing credentials", async () => {
@@ -73,7 +73,7 @@ test("execution endpoint rejects commands outside the strict allowlist before Do
   const body = await response.json();
   assert.equal(body.passed, false);
   assert.match(body.stderr, /Invalid protocol or command/);
-  assert.equal(body.isolation, "unverified");
+  assert.equal(body.isolation, "unverified");\n  assert.match(body.attestation, /^[a-f0-9]{64}$/);
 });
 
 test("execution endpoint rejects path traversal and non-string file contents", async () => {
