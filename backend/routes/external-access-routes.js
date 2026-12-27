@@ -167,6 +167,7 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
   });
 
   router.post("/grants/:grantId/actions", authenticateToken, async (req, res) => {
+    let actionRequest = null;
     try {
       const grantId = String(req.params.grantId || "").trim();
       const action = String(req.body?.action || "").trim().toLowerCase();
@@ -211,13 +212,28 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
           !verification.providerScopes.includes(ACTION_SCOPE[action])) {
         return res.status(403).json({ success: false, code: "PROVIDER_SCOPE_NOT_AUTHORIZED" });
       }
+      if (HIGH_IMPACT_ACTIONS.has(action)) {
+        actionRequest = await repository.claimActionRequest({
+          ownerUserId: Number(req.user.id),
+          grantId,
+          idempotencyKey,
+          action,
+          resourceId: grant.resourceId
+        });
+        if (!actionRequest.claimed) {
+          return res.status(409).json({ success: false, code: "EXTERNAL_ACTION_DUPLICATE_REQUEST" });
+        }
+      }
       let approval = null;
       if (HIGH_IMPACT_ACTIONS.has(action)) {
         if (!approvalId) return res.status(403).json({ success: false, code: "FRESH_OWNER_APPROVAL_REQUIRED" });
         approval = await repository.consumeApproval({
           approvalId, grantId, ownerUserId: req.user.id, action, resourceId: grant.resourceId
         });
-        if (!approval) return res.status(403).json({ success: false, code: "FRESH_OWNER_APPROVAL_REQUIRED" });
+        if (!approval) {
+          await repository.finishActionRequest({ requestId: actionRequest.requestId, ownerUserId: req.user.id, status: "failed" });
+          return res.status(403).json({ success: false, code: "FRESH_OWNER_APPROVAL_REQUIRED" });
+        }
       }
       const decision = evaluateConsentAction({
         grant, actorUserId: req.user.id, provider: grant.provider,
@@ -227,6 +243,9 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
         resourceOwnershipVerified: true, approval
       });
       if (!decision.allowed) {
+        if (actionRequest?.claimed) {
+          await repository.finishActionRequest({ requestId: actionRequest.requestId, ownerUserId: req.user.id, status: "failed" });
+        }
         return res.status(403).json({ success: false, code: decision.code });
       }
       await repository.recordActionEvent({
@@ -244,14 +263,24 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
         resourceId: grant.resourceId, action, status: "success",
         metadata: { grantId, approvalId: approval?.approvalId || null }
       });
+      if (actionRequest?.claimed) {
+        await repository.finishActionRequest({ requestId: actionRequest.requestId, ownerUserId: req.user.id, status: "succeeded" });
+      }
       return res.json({
         success: true, action, resourceId: grant.resourceId,
         result: sanitizeProviderResult(result), audit: decision.audit
       });
     } catch (error) {
-      return res.status(500).json({
-        success: false, code: "EXTERNAL_ACTION_FAILED",
-        error: "The provider action did not complete successfully."
+      if (actionRequest?.claimed) {
+        try {
+          await repository.finishActionRequest({ requestId: actionRequest.requestId, ownerUserId: req.user.id, status: "failed" });
+        } catch {}
+      }
+      const status = error?.code === "ACTIVE_GRANT_REQUIRED" ? 403 : 500;
+      return res.status(status).json({
+        success: false,
+        code: status === 403 ? error.code : "EXTERNAL_ACTION_FAILED",
+        error: status === 403 ? "The active grant does not authorize this exact action." : "The provider action did not complete successfully."
       });
     }
   });
