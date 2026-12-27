@@ -1679,6 +1679,20 @@ test("platform owner settings use a one-time server-side bootstrap proof", () =>
   assert.match(schema, /CREATE TABLE IF NOT EXISTS platform_owners/);
 });
 
+test("platform owner bootstrap UI sends credentials only to the protected owner endpoint", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  assert.match(html, /id="platformOwnerStatus"/);
+  assert.match(html, /id="platformOwnerBootstrapForm"/);
+  assert.match(html, /name="bootstrapToken" type="password"/);
+  assert.match(html, /name="password" type="password"/);
+  assert.match(app, /\/api\/owner\/status/);
+  assert.match(app, /\/api\/owner\/bootstrap/);
+  assert.match(app, /tokenInput\.value = ""/);
+  assert.match(app, /passwordInput\.value = ""/);
+});
+
 test("HAND OF GOD settings use official Google OAuth and a fresh owner approval for external writes", () => {
   const root = path.join(__dirname, "..", "..");
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
