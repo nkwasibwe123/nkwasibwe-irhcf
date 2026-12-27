@@ -9172,8 +9172,10 @@ async function loadPlatformOwnerAudit() {
 async function loadPlatformOwnerStatus() {
   const status = document.getElementById("platformOwnerStatus");
   const form = document.getElementById("platformOwnerBootstrapForm");
+  const recoveryButton = document.getElementById("platformOwnerRecoveryCodesOpen");
   if (!status || !form) return;
   if (!authToken) {
+    if (recoveryButton) recoveryButton.hidden = true;
     status.textContent = "Sign in to check platform owner status.";
     form.hidden = true;
     const auditButton = document.getElementById("platformOwnerAuditRefresh");
@@ -9187,12 +9189,14 @@ async function loadPlatformOwnerStatus() {
     if (result?.ownerConfigured) {
       form.hidden = true;
       if (auditButton) auditButton.hidden = !result.isOwner;
+      if (recoveryButton) recoveryButton.hidden = !result.isOwner;
       status.textContent = result.isOwner
         ? "This account is the verified NKWASIBWE IRHCF platform owner."
         : "A platform owner has already been established. New owner claims are permanently closed.";
     } else {
       form.hidden = false;
       if (auditButton) auditButton.hidden = true;
+      if (recoveryButton) recoveryButton.hidden = true;
       status.textContent = "No platform owner is registered. Bootstrap requires the two server environment values shown below and the matching registered account.";
     }
   } catch (error) {
@@ -9200,6 +9204,7 @@ async function loadPlatformOwnerStatus() {
     form.hidden = true;
     const auditButton = document.getElementById("platformOwnerAuditRefresh");
     if (auditButton) auditButton.hidden = true;
+    if (recoveryButton) recoveryButton.hidden = true;
   }
 }
 
