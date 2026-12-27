@@ -33,7 +33,7 @@ test("mounts authenticated HAND OF GOD task and owner consent routes",()=>{
  assert.equal(routes[0].method,"USE");
  assert.equal(routes[0].handlers[0].name,"authenticateToken");
  const keys=routes.map(route=>route.method+" "+route.path);
- for(const key of ["GET /status","GET /tasks","GET /departments/proposals","POST /departments/proposals","POST /departments/proposals/:proposalId/transition","POST /agents","POST /tasks","POST /tasks/:taskId/assign","POST /tasks/:taskId/transition","POST /tasks/:taskId/handoff","GET /consent/grants","POST /consent/grants","DELETE /consent/grants/:grantId"]) {
+ for(const key of ["GET /status","GET /tasks","GET /departments/proposals","POST /departments/proposals","POST /departments/proposals/:proposalId/transition","POST /agents","POST /tasks","POST /tasks/:taskId/assign","POST /tasks/:taskId/transition","POST /tasks/:taskId/handoff","POST /plans/:planId/execute","GET /consent/grants","POST /consent/grants","DELETE /consent/grants/:grantId"]) {
   assert.ok(keys.includes(key),key);
  }
 });
@@ -82,4 +82,36 @@ test("normalizes numeric authenticated user IDs from the users SERIAL primary ke
  middleware({user:{id:42}},response(),()=>{nextCalled=true;});
  assert.equal(nextCalled,true);
  assert.equal(seen,"42");
+});
+
+
+test("parallel plan dispatch is owner-only and forwards exact task and worker IDs",async()=>{
+ const {routes,integration}=setup();
+ let received=null;
+ integration.getRuntimeServices=()=>({
+  collaborationService:{},departmentRegistry:{},
+  taskExecutionCoordinator:()=>({runPlan:async(...args)=>{received=args;return{completed:true};}})
+ });
+ const route=routes.find(item=>item.method==="POST"&&item.path==="/plans/:planId/execute");
+ assert.equal(route.handlers[0].name,"ownerOnly");
+ const res=response();
+ await route.handlers[1](
+  {user:{id:"owner-1"},params:{planId:"plan-4"},body:{taskId:"task-8",workerIds:["agent-1","agent-2"]}},
+  res
+ );
+ assert.equal(res.statusCode,200);
+ assert.deepEqual(received,["plan-4",["agent-1","agent-2"],"task-8"]);
+});
+
+test("parallel plan dispatch rejects missing task binding",async()=>{
+ const {routes,integration}=setup();
+ integration.getRuntimeServices=()=>({collaborationService:{},departmentRegistry:{},taskExecutionCoordinator:()=>({runPlan:async()=>({})})});
+ const route=routes.find(item=>item.method==="POST"&&item.path==="/plans/:planId/execute");
+ const res=response();
+ await route.handlers[1](
+  {user:{id:"owner-1"},params:{planId:"plan-4"},body:{workerIds:["agent-1"]}},
+  res
+ );
+ assert.equal(res.statusCode,400);
+ assert.match(res.body.error,/taskId/);
 });
