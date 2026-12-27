@@ -10,6 +10,7 @@ The server initializes PostgreSQL state and consent schemas before opening the H
 
 ## Endpoints
 
+- `GET /api/hand-of-god/me` (returns only the authenticated caller's principal ID and owner readiness flags)
 - `GET /api/hand-of-god/status`
 - `GET /api/hand-of-god/departments/proposals`
 - `POST /api/hand-of-god/departments/proposals` (owner only)
@@ -17,20 +18,30 @@ The server initializes PostgreSQL state and consent schemas before opening the H
 - `GET /api/hand-of-god/tasks`
 - `GET /api/hand-of-god/agents` (owner only)
 - `POST /api/hand-of-god/agents` (owner only)
+- `GET /api/hand-of-god/agents/identities` (owner only)
+- `POST /api/hand-of-god/agents/:agentId/identity` (owner only; binds an existing authenticated user to one logical worker for at most 30 days)
+- `DELETE /api/hand-of-god/agents/identities/:principalId` (owner only)
 - `POST /api/hand-of-god/tasks` (owner only)
 - `POST /api/hand-of-god/tasks/:taskId/assign` (owner only)
 - `POST /api/hand-of-god/tasks/:taskId/transition`
 - `POST /api/hand-of-god/tasks/:taskId/handoff` (owner only)
+- `GET /api/hand-of-god/verifiers` (owner only)
+- `POST /api/hand-of-god/verifiers` (owner only; registers an existing non-owner user as an independent verifier)
+- `DELETE /api/hand-of-god/verifiers/:principalId` (owner only)
+- `POST /api/hand-of-god/plans` (owner only; only when trusted planner, consent, and reviewer identity services are configured)
+- `GET /api/hand-of-god/plans/:planId` (owner only)
+- `POST /api/hand-of-god/plans/:planId/execute` (owner only; execution remains disabled unless all trusted adapters are configured)
 - `GET /api/hand-of-god/consent/grants` (owner only)
 - `POST /api/hand-of-god/consent/grants` (owner only)
 - `DELETE /api/hand-of-god/consent/grants/:grantId` (owner only)
 
-A consent grant must name the exact requester, resource `hand_of_god_task`, action `run_authorized_test`, explicit target task ID and expiry. Wildcard target IDs are rejected. The owner can revoke grants; activation rechecks the grant against PostgreSQL immediately before the state transition.
+A consent grant must name the exact requester, resource, action, explicit target IDs and expiry. Wildcard target IDs are rejected. The owner can revoke grants; authorization is rechecked against PostgreSQL immediately before each sandbox dispatch. Each sandbox evidence record is bound to the exact collaboration task, plan part, worker, and consent grant. To submit a task for completion review, the authenticated independent reviewer sends `evidenceRef`, `evidencePartId`, and `evidenceGrantId`; the server checks all three against the immutable PostgreSQL evidence row. The reviewer must differ from both the assigned worker and task creator.
 
 ## Current operational limits
 
 - `executionEnabled` remains false. The task API coordinates tasks; it does not execute arbitrary code.
-- A trusted independent completion verifier is not yet configured in the production server. Therefore task completion is intentionally blocked until that verifier is supplied. Client-supplied `verified: true` is ignored.
-- Agent identities are logical workforce IDs. A production worker-authentication bridge mapping real worker identities to these IDs is still required before specialist agents can independently call the API.
+- `executionEnabled` remains false. The production server does not yet inject the trusted sandbox template planner or separate reviewer-session resolver, and no dedicated sandbox runner has been deployed or live-probed.
+- Owner-managed worker identity mappings and reviewer registrations are durable PostgreSQL records, but remain unavailable until the exact owner `users.id` is configured and verified. Worker mappings expire within 30 days; verifier registrations expire within one year and can be revoked by the owner.
+- A verifier registry entry is an eligibility check, not proof that a person actually inspected the work. A real reviewer-session workflow and review UI remain required before production task execution is enabled.
 - The service queue serializes a single server instance; PostgreSQL optimistic revisions prevent silent overwrites across instances. Production multi-instance deployment should use one active coordinator/leader or a database-backed command lock.
 - No production owner environment variable has been set by this change, and no deployment or paid infrastructure was started.
