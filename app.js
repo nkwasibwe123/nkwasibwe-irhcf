@@ -9216,8 +9216,6 @@ function initializePlatformOwnerRecoveryCodes() {
   if (!openButton || !form || !outputLabel || !output) return;
   openButton.addEventListener("click", () => {
     form.hidden = !form.hidden;
-    outputLabel.hidden = true;
-    output.value = "";
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
