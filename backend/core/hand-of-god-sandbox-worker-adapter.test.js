@@ -21,7 +21,7 @@ test("prepares and runs a bounded isolated job and returns traceable evidence", 
     async runCommand(job) {
       executed++;
       assert.equal(job.command, "node --test");
-      return { passed: true, exitCode: 0, stdout: "ok", stderr: "", durationMs: 15, isolation: "hardened_container", runnerId: "run-123" };
+      return { passed: true, exitCode: 0, stdout: "ok", stderr: "", durationMs: 15, isolation: "hardened_container", runnerId: "run-123", verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" } };
     }
   });
   const result = await adapter.runPart(input);
@@ -48,15 +48,15 @@ test("rejects failed, unverified-isolation or untraceable sandbox results", asyn
     async runCommand() { return result; }
   });
   await assert.rejects(make({ passed: false, exitCode: 1, stderr: "test failed" }).runPart(input), /did not pass/);
-  await assert.rejects(make({ passed: true, exitCode: 0, isolation: "unverified", runnerId: "run-1" }).runPart(input), /isolation was not reported/);
-  await assert.rejects(make({ passed: true, exitCode: 0, isolation: "hardened_container", runnerId: "" }).runPart(input), /traceable run identifier/);
+  await assert.rejects(make({ passed: true, exitCode: 0, isolation: "unverified", runnerId: "run-1", verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" } }).runPart(input), /isolation was not reported/);
+  await assert.rejects(make({ passed: true, exitCode: 0, isolation: "hardened_container", runnerId: "", verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" } }).runPart(input), /traceable run identifier/);
 });
 
 test("persists sandbox output through the configured execution evidence repository",async()=>{
  let recorded=null;
  const adapter=createSandboxWorkerAdapter({
   async prepareSandboxJob(){return {files:[{name:"test.js",content:"ok"}],command:"node --test"};},
-  async runCommand(){return {passed:true,exitCode:0,stdout:"ok",stderr:"",durationMs:9,isolation:"hardened_container",runnerId:"123e4567-e89b-12d3-a456-426614174000"};},
+  async runCommand(){return {passed:true,exitCode:0,stdout:"ok",stderr:"",durationMs:9,isolation:"hardened_container",runnerId:"123e4567-e89b-12d3-a456-426614174000",verification:{attestationVerifiedByClient:true,attestationProtocol:"hmac-sha256-v1"}};},
   evidenceRepository:{async recordSandboxResult(value){recorded=value;return {evidence_ref:"sandbox-runner:"+value.runnerId};}}
  });
  const result=await adapter.runPart(input);
@@ -95,4 +95,22 @@ test("rejects extra manifest fields, path traversal and invalid timeouts before 
     files: [{ name: "test.js", content: "ok" }], command: "node --test", timeoutMs: 999999
   })).runPart(input), /timeout/i);
   assert.equal(executed, false);
+});
+
+
+test("rejects unsigned runner claims before persisting execution evidence", async () => {
+  let recorded = false;
+  const adapter = createSandboxWorkerAdapter({
+    async prepareSandboxJob() {
+      return { files: [{ name: "test.js", content: "ok" }], command: "node --test" };
+    },
+    async runCommand() {
+      return { passed: true, exitCode: 0, isolation: "microvm", runnerId: "forged-runner-id" };
+    },
+    evidenceRepository: {
+      async recordSandboxResult() { recorded = true; return { evidence_ref: "sandbox-runner:forged-runner-id" }; }
+    }
+  });
+  await assert.rejects(adapter.runPart(input), /verified cryptographic attestation/);
+  assert.equal(recorded, false);
 });
