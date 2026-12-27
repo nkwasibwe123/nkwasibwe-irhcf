@@ -877,6 +877,7 @@ class TaskEngine {
     let taskRun = null;
     let agentRun = null;
     let executionStep = null;
+    let stagedCandidateId = null;
 
     try {
       // Persist visible progress before creating run/agent records. If the
@@ -1068,6 +1069,9 @@ class TaskEngine {
           signal: controller.signal
         });
         if (candidate) {
+          if (candidate.status === "staged_for_review" && candidate.candidateId) {
+            stagedCandidateId = candidate.candidateId;
+          }
           executionResult.softwareFactoryCandidate = {
             status: candidate.status,
             candidateId: candidate.candidateId || null,
@@ -1208,7 +1212,15 @@ class TaskEngine {
       );
 
       // Persist verified files independently of the task JSON payload before committing completion.
-      await this.saveTaskArtifacts(task, executionResult);
+      const savedArtifactCount = await this.saveTaskArtifacts(task, executionResult);
+      if (stagedCandidateId && savedArtifactCount > 0) {
+        try {
+          await this.softwareFactoryCandidateService.discard(stagedCandidateId);
+          stagedCandidateId = null;
+        } catch (cleanupError) {
+          console.warn("[SOFTWARE FACTORY] Could not clean a persisted candidate workspace:", cleanupError?.code || "CANDIDATE_CLEANUP_FAILED");
+        }
+      }
 
       const completed = await this.pool.query(
         `UPDATE tasks
@@ -1270,6 +1282,14 @@ class TaskEngine {
 
       return completed.rows[0];
     } catch (error) {
+      if (stagedCandidateId) {
+        try {
+          await this.softwareFactoryCandidateService.discard(stagedCandidateId);
+        } catch (cleanupError) {
+          console.warn("[SOFTWARE FACTORY] Candidate workspace cleanup failed:", cleanupError?.code || "CANDIDATE_CLEANUP_FAILED");
+        }
+        stagedCandidateId = null;
+      }
       const message = safeText(
         error?.message || String(error),
         4000
