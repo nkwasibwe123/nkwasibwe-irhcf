@@ -9209,15 +9209,13 @@ async function loadPlatformOwnerStatus() {
 }
 
 function initializePlatformOwnerRecoveryCodes() {
-  const openButton = document.getElementById("platformOwnerRecoveryCodesOpen");
-  const form = document.getElementById("platformOwnerRecoveryCodesForm");
-  const outputLabel = document.getElementById("platformOwnerRecoveryCodesLabel");
-  const output = document.getElementById("platformOwnerRecoveryCodesOutput");
-  if (!openButton || !form || !outputLabel || !output) return;
+  const openButton = document.getElementById("platformOwnerRecoveryCodesRotateOpen");
+  const form = document.getElementById("platformOwnerRecoveryCodesRotateForm");
+  const panel = document.getElementById("platformOwnerRecoveryCodesPanel");
+  const output = document.getElementById("platformOwnerRecoveryCodesText");
+  if (!openButton || !form || !panel || !output) return;
   openButton.addEventListener("click", () => {
     form.hidden = !form.hidden;
-    outputLabel.hidden = true;
-    output.value = "";
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -9229,8 +9227,7 @@ function initializePlatformOwnerRecoveryCodes() {
     const data = new FormData(form);
     const passwordInput = form.querySelector('[name="password"]');
     let password = String(data.get("password") || "");
-    const confirmRotation = data.get("confirmRotation") === "on";
-    if (!password || !confirmRotation) return;
+    if (!password) return;
     const submit = form.querySelector('button[type="submit"]');
     if (submit) submit.disabled = true;
     try {
@@ -9242,8 +9239,8 @@ function initializePlatformOwnerRecoveryCodes() {
       if (result?.success !== true || codes.length !== 10) {
         throw new Error("The server did not return the expected one-time recovery codes.");
       }
-      output.value = codes.join("\n");
-      outputLabel.hidden = false;
+      output.value = codes.join("\\n");
+      panel.hidden = false;
       form.reset();
       form.hidden = true;
       setExternalAccessStatus("Ten recovery codes generated. Save them offline now; they will not be shown again.");
