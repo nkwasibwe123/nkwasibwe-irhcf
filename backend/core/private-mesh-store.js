@@ -92,6 +92,6 @@ async function authorizeEnrolledNode(pool,{nodeId,ownerUserId,scope,now=Date.now
     [String(nodeId),Number(ownerUserId)]
   );
   if(!r.rows.length)return {allowed:false,code:"NODE_NOT_FOUND"};
-  return evaluatePeerAuthorization({...r.rows[0],ownerUserId:Number(r.rows[0].owner_user_id),nodeId:String(r.rows[0].node_id),expiresAt:new Date(r.rows[0].expires_at).toISOString()}, {ownerUserId,scope,now});
+  return evaluatePeerAuthorization({node:{...r.rows[0],ownerUserId:Number(r.rows[0].owner_user_id),nodeId:String(r.rows[0].node_id),expiresAt:new Date(r.rows[0].expires_at).toISOString()},ownerUserId,scope,now});
 }
 module.exports={ensurePrivateMeshSchema,createNodeChallenge,enrollNode,listOwnedNodes,revokeOwnedNode,authorizeEnrolledNode};
