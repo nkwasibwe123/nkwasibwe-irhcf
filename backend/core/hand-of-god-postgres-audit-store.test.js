@@ -33,6 +33,10 @@ function fakePool() {
     },
     async query(sql, params = []) {
       calls.push({ sql, params });
+      if (sql.includes("SELECT sequence, event_hash")) {
+        const row = rows.filter(x => x.plan_id === params[0]).sort((a,b) => Number(b.sequence)-Number(a.sequence))[0];
+        return { rows: row ? [{ sequence: row.sequence, event_hash: row.event_hash }] : [] };
+      }
       if (sql.includes("SELECT event_id, plan_id")) {
         return { rows: rows.filter(x => x.plan_id === params[0] && Number(x.sequence) > params[1]).sort((a,b) => Number(a.sequence)-Number(b.sequence)).slice(0, params[2]) };
       }
@@ -50,6 +54,7 @@ test("persists ordered events with a verifiable per-plan hash chain", async () =
   assert.equal(first.details.apiToken, "[REDACTED]");
   const events = await store.list("plan-1");
   assert.equal(events.length, 2);
+  assert.deepEqual(await store.getCheckpoint("plan-1"), { sequence: 2, hash: second.event_hash });
   assert.equal(store.verifyChain(events), true);
   assert.equal(store.verifyChain(events.slice(1), { previousSequence: 1, previousHash: first.event_hash }), true);
   events[1].details.partId = "tampered";
