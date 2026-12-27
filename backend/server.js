@@ -428,6 +428,21 @@ app.post("/api/owner/bootstrap", authenticateToken, createPlatformOwnerBootstrap
   checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
 }));
 
+app.post("/api/owner/recovery-codes", authenticateToken, requirePlatformOwner, createPlatformOwnerRecoveryCodesIssuer({
+  pool,
+  bcrypt,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
+}));
+
+app.post("/api/owner/recover", createPlatformOwnerRecoveryHandler({
+  pool,
+  bcrypt,
+  rounds: 12,
+  validatePassword,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
+}));
+
+
 app.get("/api/owner/security/audit", authenticateToken, requirePlatformOwner, async (req, res) => {
   try {
     const parsedLimit = Number.parseInt(req.query?.limit, 10);
