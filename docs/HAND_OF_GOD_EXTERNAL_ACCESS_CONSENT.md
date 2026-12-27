@@ -1,6 +1,6 @@
 # HAND OF GOD — External access consent boundary
 
-This is the first isolated foundation for user-approved control of connected external systems inside NKWASIBWE IRHCF. HAND OF GOD is the central intelligence and governance layer; NKWASIBWE IRHCF is the platform.
+This is the first working foundation for user-approved control of connected external systems inside NKWASIBWE IRHCF. HAND OF GOD is the central intelligence and governance layer; NKWASIBWE IRHCF is the platform.
 
 ## Security model
 
@@ -8,30 +8,39 @@ This is the first isolated foundation for user-approved control of connected ext
 - A trusted provider adapter must verify access to the exact resource before a grant can be activated. An account connection alone does not prove access to every resource on that provider.
 - Effective permission is the intersection of the user grant and the provider token's live permissions. Wildcards are rejected.
 - Every action rechecks the active connected account, exact resource, current provider scopes and grant status. Revocation and provider disconnection deny future actions.
-- High-impact actions require a short-lived, single-use owner approval and an idempotency key. The approval endpoint is fail-closed unless fresh owner re-authentication middleware is configured.
-- Provider output is sanitized to remove token, credential, password, cookie and secret-like fields before returning to the browser. Action attempts are recorded in audit events.
+- High-impact actions require fresh password re-authentication, a short-lived single-use owner approval and an idempotency key. The proof is signed by the server, stored in PostgreSQL, bound to one user, expires within five minutes and is consumed atomically once.
+- Provider output is sanitized to remove token, credential, password, cookie and secret-like fields before returning to the browser. Action attempts and approvals are recorded in audit events.
 - Security testing is limited to verified authorized targets. No authentication bypass, credential theft, covert surveillance, malware or unauthorized third-party access is implemented.
 
-## Code included
+## Implemented code
 
 - `backend/core/external-access-consent.js`: scope policy, grant validation, revocation semantics and action evaluation.
-- `backend/integrations/external-access-grant-repository.js`: PostgreSQL persistence, owner-scoped reads, revocation, one-time approvals and audit events.
-- `backend/routes/external-access-routes.js`: authenticated grant/list/revoke, approval and action routes. Actions fail closed if provider verification or execution adapters are unavailable.
-- `backend/db/schema.js`: additive grant and one-time approval tables with indexes; existing data is preserved.
-- `backend/server.js`: mounts the authenticated routes. Provider adapters and step-up authentication are intentionally not configured yet, so real external actions and approval issuance remain disabled.
-- `index.html` and `app.js`: Settings panel to list/revoke grants and request a scoped grant. The UI explains when provider verification is unavailable.
-- Unit and route tests are included in root CI.
+- `backend/core/external-access-step-up-issuer.js` and `external-access-step-up.js`: password verification, rate-limited one-use proof issuance and server-side proof consumption.
+- `backend/integrations/external-access-grant-repository.js`: PostgreSQL persistence, owner-scoped reads, revocation, one-time approvals, idempotency claims and audit events.
+- `backend/integrations/google-drive-access-adapter.js`: Google Drive resource verification and bounded read/analyze/create/update/delete actions using encrypted OAuth credentials and live provider scopes. Create is restricted to a specifically granted folder; update/delete are restricted to a specifically granted file. Create payloads are limited to a safe file name and allowlisted MIME types; update only changes file name/description.
+- `backend/routes/external-access-routes.js`: authenticated grant/list/revoke/approval/action routes. Unsupported providers or operations fail closed.
+- `backend/server.js`: mounts the API, password step-up endpoint and Google Drive adapter.
+- `backend/db/schema.js`: additive grant, approval, action-request and step-up-token tables with indexes; existing data is preserved.
+- `index.html` and `app.js`: Settings panel for Google Drive connection, scoped grant requests, action execution, password re-authentication and revocation.
+- Unit and route tests cover consent, step-up, Google Drive scope/resource checks, idempotency, revocation and fail-closed behavior.
 
-## Remaining before external control is enabled
+## Current provider coverage and limits
 
-1. Implement and security-review provider-specific OAuth scope mapping, resource verification and action adapters.
-2. Configure fresh owner re-authentication using the platform's secure MFA/step-up flow; never accept a client-created approval flag.
-3. Add provider-specific integration tests with mocked responses and no production side effects.
-4. Add a real authenticated owner account bootstrap and secure recovery flow before owner-only administrative operations.
-5. Run production DB migration and deploy only after explicit approval and a verified backup/rollback plan.
+Google Drive is the first connected provider adapter. It uses Google's `drive.file` OAuth scope, so it can only operate on files/folders the user has made available to the app under Google's rules. It does not have unrestricted access to the user's entire Drive. The UI requires the user to select one exact Drive file or folder ID and separately approve its scopes and expiry.
 
-The current server deliberately passes an empty provider-adapter map and no step-up middleware. Consequently, it cannot yet modify an external system. This is intentional fail-closed behavior, not a claim of full external control.
+Other providers (GitHub, Google Meet, YouTube publishing, devices, messaging, financial services and network administration) do not become controllable merely because they appear in the scope catalogue. They remain unavailable until a dedicated provider adapter verifies the resource and enforces the provider's actual permissions.
+
+## Remaining work before broad external control
+
+1. Add a Google Drive Picker or another verified resource-selection flow so users do not need to manually copy IDs; preserve exact-resource consent.
+2. Add MFA/passkey step-up in addition to password re-authentication.
+3. Implement and security-review more provider adapters, beginning with the providers the platform already connects.
+4. Add end-to-end tests against provider test environments and browser UI tests; current adapter tests use mocked provider responses.
+5. Complete verified owner bootstrap, MFA enrollment, recovery codes and secure recovery before owner-only administrative operations.
+6. Run production schema/deployment only after explicit approval and a verified backup/rollback plan.
+
+No external action is claimed complete until the provider reports success and the action audit is written. The server never fabricates a success result.
 
 ## Zero-cost rule
 
-The IRHCF AI/API spending cap remains 0 RWF. This foundation does not authorize paid APIs, hosting, deployment, telecom, satellite access or other billable services.
+The IRHCF AI/API spending cap remains 0 RWF. This code does not authorize paid AI APIs, hosting upgrades, deployments, telecom, satellite access or other billable services. Google OAuth is used only after the user explicitly connects their account; any Google usage or terms must be reviewed before broader use.
