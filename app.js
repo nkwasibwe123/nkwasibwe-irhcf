@@ -8873,6 +8873,39 @@ function renderExternalAccessGrants(grants) {
   });
 }
 
+async function loadConnectedAccountsForGrantForm() {
+  const select = externalAccessGrantForm?.querySelector('[name="connectedAccountId"]');
+  if (!select) return;
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = authToken ? "Loading connected accounts..." : "Sign in to load connected accounts";
+  select.appendChild(placeholder);
+  if (!authToken) return;
+  try {
+    const result = await apiRequest("/api/integrations/accounts", { method: "GET" });
+    const accounts = Array.isArray(result?.accounts) ? result.accounts : [];
+    const active = accounts.filter(account => account?.status === "active" && Number.isSafeInteger(Number(account.id)) && Number(account.id) > 0);
+    if (!active.length) {
+      placeholder.textContent = "No active connected accounts";
+      return;
+    }
+    placeholder.textContent = "Choose a connected account";
+    for (const account of active) {
+      const option = document.createElement("option");
+      option.value = String(account.id);
+      const provider = String(account.platform || "provider");
+      const identity = String(account.display_name || account.external_account_id || ("Account " + account.id));
+      const grantedScopes = Array.isArray(account.scopes) ? account.scopes.length + " provider scope(s)" : "provider scopes unknown";
+      option.textContent = provider + " · " + identity + " · " + grantedScopes;
+      select.appendChild(option);
+    }
+  } catch (error) {
+    placeholder.textContent = "Could not load connected accounts";
+    setExternalAccessStatus(error?.message || "Could not load connected accounts.");
+  }
+}
+
 async function loadExternalAccessGrants() {
   if (!authToken) {
     setExternalAccessStatus("Sign in to view and manage external access grants.");
@@ -8890,7 +8923,11 @@ async function loadExternalAccessGrants() {
 }
 
 function initializeExternalAccessSettings() {
-  document.getElementById("externalAccessRefresh")?.addEventListener("click", loadExternalAccessGrants);
+  document.getElementById("externalAccessRefresh")?.addEventListener("click", async () => {
+    await loadConnectedAccountsForGrantForm();
+    await loadExternalAccessGrants();
+  });
+  loadConnectedAccountsForGrantForm();
   externalAccessGrantForm?.addEventListener("submit", async event => {
     event.preventDefault();
     if (!authToken) {
@@ -8930,7 +8967,10 @@ function initializeExternalAccessSettings() {
       if (submit) submit.disabled = false;
     }
   });
-  document.querySelector('[data-settings-category="externalAccess"]')?.addEventListener("click", loadExternalAccessGrants);
+  document.querySelector('[data-settings-category="externalAccess"]')?.addEventListener("click", async () => {
+    await loadConnectedAccountsForGrantForm();
+    await loadExternalAccessGrants();
+  });
 }
 
 function initializeGeneralSettings() {
