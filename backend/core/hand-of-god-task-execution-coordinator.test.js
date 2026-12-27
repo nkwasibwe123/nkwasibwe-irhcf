@@ -51,7 +51,8 @@ test("fails closed without an authenticated independent verifier identity",async
   evidenceRepository:{verifyTaskEvidence:async()=>({verified:true,verifierId:"42"})},
   verifierRegistry:{isAuthorizedVerifier:async()=>true},
   grantIdForPart:()=>"grant-1",getOwnerActorId:async()=>"7",
-  getVerifierPrincipalId:async()=>null,getTaskCreatorPrincipalId:async()=>"7"
+  getVerifierPrincipalId:async()=>null,getTaskCreatorPrincipalId:async()=>"7",
+  reviewSandboxResult:async()=>({accepted:true})
  });
  await assert.rejects(coordinator.runPlan("plan-1",["agent-1"],"task-9"),/authenticated independent verifier/);
 });
