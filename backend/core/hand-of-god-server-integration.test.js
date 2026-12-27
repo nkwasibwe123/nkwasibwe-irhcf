@@ -38,6 +38,8 @@ test("enables consent repository only after configured owner ID resolves to a re
  assert.equal(status.consentRepository,"ready");
  assert.ok(integration.getRepositories().consentRepository);
  assert.ok(integration.getRepositories().agentIdentityRepository);
+ assert.ok(integration.getRepositories().executionEvidenceRepository);
+ assert.equal(status.executionEvidenceRepository,"ready");
  assert.equal(status.workerIdentityRepository,"ready");
  const runtimes=integration.getRuntimeServices();
  assert.ok(runtimes.departmentRegistry);
@@ -64,4 +66,14 @@ test("rejects malformed configured owner identifiers",()=>{
 test("does not expose repositories before successful initialization",()=>{
  const integration=createHandOfGodServerIntegration({pool:fakePool()});
  assert.throws(()=>integration.getRepositories(),/not initialized/);
+});
+
+test("only enables independent task completion verification when trusted verifier policy is injected",async()=>{
+ const integration=createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"123",
+  isIndependentVerifier:async({verifierId,assigneeId})=>verifierId==="reviewer-9"&&verifierId!==assigneeId
+ });
+ const status=await integration.initialize();
+ assert.equal(status.executionEvidenceRepository,"ready");
+ assert.equal(status.independentCompletionVerifier,"ready");
 });
