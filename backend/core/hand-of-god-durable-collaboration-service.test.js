@@ -85,3 +85,37 @@ test("rejects mismatched workforce and collaboration durable snapshots on startu
  await assert.rejects(make(repo).initialize(),/must either both exist or both be absent/);
  assert.ok(collaboration);
 });
+
+
+test("only owner manages assignments and the assigned worker plus independent verifier advance completion",async()=>{
+ const repo=fakeRepository();
+ let currentActor="owner-1";
+ const service=make(repo,{
+  actorIdProvider:()=>currentActor,
+  verifyCompletion:async({actorId})=>({verified:true,verifierId:actorId,evidenceRef:"evidence://reviewed"})
+ });
+ await service.initialize();
+ await service.registerAgent({agentId:"engineer-3",roleId:"implementation_engineer"});
+ await service.createTask({taskId:"task-3",title:"Reviewable task",description:"Complete and review",departmentId:"software_systems",capabilities:["software"]});
+ await service.assign("task-3","engineer-3");
+ await service.transition("task-3","active");
+ currentActor="not-the-assignee";
+ await assert.rejects(service.transition("task-3","review"),/assigned worker/);
+ currentActor="engineer-3";
+ await service.transition("task-3","review");
+ currentActor="independent-reviewer";
+ await service.transition("task-3","completed");
+ assert.equal((await service.getTask("task-3")).state,"completed");
+ assert.equal((await service.getStatus()).assignmentCount,0);
+});
+
+test("non-owner cannot register specialists or create and assign tasks",async()=>{
+ const repo=fakeRepository();
+ let currentActor="intruder";
+ const service=make(repo,{actorIdProvider:()=>currentActor});
+ await service.initialize();
+ await assert.rejects(service.registerAgent({agentId:"intruder-agent",roleId:"implementation_engineer"}),/Only the authenticated platform owner/);
+ await assert.rejects(service.createTask({taskId:"intruder-task",title:"No",description:"No",departmentId:"software_systems",capabilities:["software"]}),/Only the authenticated platform owner/);
+ assert.equal((await service.listAgents()).length,0);
+ assert.equal((await service.listTasks()).length,0);
+});
