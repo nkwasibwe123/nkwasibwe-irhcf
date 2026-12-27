@@ -24,7 +24,7 @@ before(async () => {
   const port = await unusedPort();
   baseUrl = `http://127.0.0.1:${port}`;
   child = spawn(process.execPath, [path.join(__dirname, "server.js")], {
-    env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN, IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET, NODE_ENV: "test" },
+    env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN, IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET, IRHCF_SANDBOX_EXECUTION_ENABLED: "true", NODE_ENV: "test" },
     stdio: ["ignore", "ignore", "pipe"]
   });
   child.stderr.on("data", chunk => { startupError += chunk.toString("utf8").slice(0, 2000); });
