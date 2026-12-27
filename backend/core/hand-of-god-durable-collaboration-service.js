@@ -223,6 +223,7 @@ function createDurableCollaborationService(options = {}) {
         if (typeof verifyCompletion !== "function") throw new Error("Independent completion verifier is not configured");
         const verification = await verifyCompletion({
           actorId, taskId: task.taskId, assigneeId: task.assigneeId,
+          taskCreatorId: task.createdBy || null,
           submittedEvidenceRef: evidence.evidenceRef || null
         });
         if (!verification || verification.verified !== true ||
