@@ -45,6 +45,11 @@ function createHandOfGodRouter(options = {}) {
     if (!result.agentIdentityRepository) throw new Error("HAND OF GOD worker identity repository is not configured");
     return result.agentIdentityRepository;
   }
+  function verifierRegistry() {
+    const result = integration.getRepositories();
+    if (!result.verifierRegistry) throw new Error("HAND OF GOD independent verifier registry is not configured");
+    return result.verifierRegistry;
+  }
 
   router.use(authenticateToken);
   router.use((req,res,next) => {
@@ -162,6 +167,21 @@ function createHandOfGodRouter(options = {}) {
     const revoked = await agentIdentityRepository().revoke(
       req.params.principalId, actorId(req), req.body?.reason || "Owner revoked"
     );
+    return res.json({ success:true, revoked });
+  }));
+
+  router.get("/verifiers", ownerOnly, asyncRoute(async (_req,res) => {
+    const verifiers = await verifierRegistry().listActive();
+    return res.json({ success:true, verifiers });
+  }));
+
+  router.post("/verifiers", ownerOnly, asyncRoute(async (req,res) => {
+    const verifier = await verifierRegistry().add(req.body?.principalId, actorId(req));
+    return res.status(201).json({ success:true, verifier });
+  }));
+
+  router.delete("/verifiers/:principalId", ownerOnly, asyncRoute(async (req,res) => {
+    const revoked = await verifierRegistry().revoke(req.params.principalId, actorId(req));
     return res.json({ success:true, revoked });
   }));
 
