@@ -9,12 +9,12 @@ function constantTimeEqual(left, right) {
 }
 
 function createPlatformOwnerBootstrapHandler({
-  pool, bcrypt, bootstrapToken, bootstrapEmail, checkRateLimit
+  pool, bcrypt, rounds = 12, bootstrapToken, bootstrapEmail, checkRateLimit
 } = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
     throw new TypeError("PostgreSQL pool is required.");
   }
-  if (!bcrypt || typeof bcrypt.compare !== "function") throw new TypeError("Password verifier is required.");
+  if (!bcrypt || typeof bcrypt.compare !== "function" || typeof bcrypt.hash !== "function") throw new TypeError("Password hashing and verification are required.");
   if (typeof checkRateLimit !== "function") throw new TypeError("Rate-limit function is required.");
 
   return async function bootstrapPlatformOwner(req, res) {
@@ -85,10 +85,19 @@ function createPlatformOwnerBootstrapHandler({
             error: "A platform owner has already been established."
           });
         }
+        const recoveryCodes = Array.from({ length: 10 }, () => crypto.randomBytes(20).toString("hex"));
+        for (const code of recoveryCodes) {
+          const codeHash = await bcrypt.hash(code, rounds);
+          await client.query(
+            `INSERT INTO platform_owner_recovery_codes (owner_user_id, code_hash)
+             VALUES ($1, $2)`,
+            [userId, codeHash]
+          );
+        }
         await client.query(
           `INSERT INTO audit_events (user_id, action, platform, resource, status, risk, metadata)
            VALUES ($1, 'platform_owner_bootstrapped', 'irhcf', 'platform_owner', 'success', 'critical', $2::jsonb)`,
-          [userId, JSON.stringify({ ownerUserId: userId, bootstrapMethod: "environment-bound-one-time-proof" })]
+          [userId, JSON.stringify({ ownerUserId: userId, bootstrapMethod: "environment-bound-one-time-proof", recoveryCodesIssued: recoveryCodes.length })]
         );
         await client.query("COMMIT");
         return res.status(201).json({
@@ -97,7 +106,8 @@ function createPlatformOwnerBootstrapHandler({
             userId,
             isOwner: true,
             createdAt: new Date(inserted.rows[0].created_at).toISOString()
-          }
+          },
+          recoveryCodes
         });
       } catch (error) {
         try { await client.query("ROLLBACK"); } catch {}
