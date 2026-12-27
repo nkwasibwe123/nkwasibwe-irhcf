@@ -138,6 +138,7 @@ function createConsentRuntime(options = {}) {
       if (grant.state === "active" && new Date(grant.expiresAt).getTime() <= time) {
         const expired = Object.freeze({ ...grant, state: "expired" });
         grants.set(grant.grantId, expired);
+        log("grant_expired", grant.grantId, ownerId);
         return expired;
       }
       return grant;
