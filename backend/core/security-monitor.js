@@ -6,7 +6,7 @@ function clean(v,max=300){return String(v??"").replace(/[\u0000-\u001f\u007f]/g,
 function createSecurityMonitor({pool,secret,now=()=>Date.now(),logger=console}={}){
   if(!pool||typeof pool.query!=="function")throw new Error("Security monitor requires PostgreSQL.");
   const key=clean(secret,4096);
-  let ready=false,lastError=null,lastEventAt=null,lastAlertAt=null;
+  let ready=false,lastError=null,lastEventAt=null,lastAlertAt=null,lastCleanupAt=0;
   function hashIdentifier(value){
     if(!key||key.length<32)return null;
     const normalized=clean(value,500).toLowerCase();
@@ -49,6 +49,11 @@ function createSecurityMonitor({pool,secret,now=()=>Date.now(),logger=console}={
     const actorHash=actor?hashIdentifier(actor):null;
     if(!sourceHash)return {recorded:false,reason:"HMAC_SECRET_NOT_CONFIGURED"};
     const timestamp=now();
+    if(timestamp-lastCleanupAt>=6*60*60*1000){
+      await pool.query("DELETE FROM irhcf_security_events WHERE occurred_at < $1",[new Date(timestamp-30*24*60*60*1000).toISOString()]);
+      await pool.query("DELETE FROM irhcf_security_alerts WHERE status IN ('acknowledged','resolved') AND created_at < $1",[new Date(timestamp-180*24*60*60*1000).toISOString()]);
+      lastCleanupAt=timestamp;
+    }
     const windowStart=Math.floor(timestamp/WINDOW_MS)*WINDOW_MS;
     const occurredAt=new Date(timestamp).toISOString();
     const safeMetadata={};
