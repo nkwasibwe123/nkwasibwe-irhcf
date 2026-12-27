@@ -375,7 +375,7 @@ test("local model still requires explicit approval before billable sandbox execu
     enabled: true, providerConfigured: true, localProviderConfigured: true, sandboxConfigured: true,
     sandboxHealthCheck: async () => { healthChecks += 1; return { ready: true }; }
   });
-  assert.match(worker.getRuntimeState().disabledReason, /billable sandbox usage approval/);
+  assert.match(worker.getRuntimeState().disabledReason, /zero-cost sandbox confirmation or billable sandbox approval/);
   assert.equal((await worker.tick()).skipped, true);
   assert.equal(healthChecks, 0);
 });
