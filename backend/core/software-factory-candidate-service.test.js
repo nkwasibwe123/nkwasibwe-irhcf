@@ -217,8 +217,10 @@ test("never claims tests passed when no zero-cost runner or no test files are av
   const noRunner = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
   const candidate = await noRunner.prepare({ taskId: 50, metadata: { workspace: "build" }, result: { softwareFactoryPatch: manifest(original) } });
   const blocked = await noRunner.validate(candidate);
-  assert.equal(blocked.status, "blocked");
+  assert.equal(blocked.status, "static_checks_passed_sandbox_blocked");
+  assert.equal(blocked.staticChecksExecuted, true);
   assert.equal(blocked.testsExecuted, false);
+  assert.ok(blocked.syntaxChecked.includes("backend/core/sample.js"));
   await noRunner.discard(candidate.candidateId);
 
   const withRunner = createSoftwareFactoryCandidateService({
@@ -270,5 +272,40 @@ test("reports failed isolated tests without treating the candidate as verified",
   assert.equal(validation.status, "failed");
   assert.equal(validation.code, "SF_SANDBOX_TESTS_FAILED");
   assert.equal(validation.testsExecuted, true);
+  await service.discard(candidate.candidateId);
+});
+
+
+test("static candidate validation parses JavaScript without executing candidate code", async t => {
+  const { adapter, original, candidates } = await fixture(t);
+  const service = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
+  const candidate = await service.prepare({
+    taskId: 54, metadata: { workspace: "build" },
+    result: { softwareFactoryPatch: manifest(original, [
+      { path: "backend/core/sample.js", expectedSha256: hash(original), content: "process.exit(77);" }
+    ]) }
+  });
+  const validation = await service.validate(candidate);
+  assert.equal(validation.status, "static_checks_passed_sandbox_blocked");
+  assert.equal(validation.staticChecksExecuted, true);
+  assert.equal(validation.testsExecuted, false);
+  assert.ok(validation.syntaxChecked.includes("backend/core/sample.js"));
+  await service.discard(candidate.candidateId);
+  assert.equal((await fs.readdir(candidates)).length, 0);
+});
+
+test("static candidate validation rejects JavaScript syntax errors", async t => {
+  const { adapter, original } = await fixture(t);
+  const service = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
+  const candidate = await service.prepare({
+    taskId: 55, metadata: { workspace: "build" },
+    result: { softwareFactoryPatch: manifest(original, [
+      { path: "backend/core/sample.js", expectedSha256: hash(original), content: "function broken( {" }
+    ]) }
+  });
+  const validation = await service.validate(candidate);
+  assert.equal(validation.status, "static_failed");
+  assert.equal(validation.testsExecuted, false);
+  assert.match(validation.reason, /SyntaxError|Unexpected token|missing/);
   await service.discard(candidate.candidateId);
 });
