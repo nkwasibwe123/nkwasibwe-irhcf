@@ -166,7 +166,12 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter } = {}) {
     }
   }
 
-  return Object.freeze({ prepare });
+  async function discard(candidateId) {
+    if (!candidateId || typeof repositoryAdapter.discardCandidate !== "function") return false;
+    return repositoryAdapter.discardCandidate(candidateId);
+  }
+
+  return Object.freeze({ prepare, discard });
 }
 
 module.exports = {
