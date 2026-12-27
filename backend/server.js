@@ -13754,6 +13754,10 @@ async function executeNkwasibweAgent(
     validatedTask
   );
 
+  // Track whether this turn already has a durable assistant response. Failure
+  // paths below save a safe status message without exposing provider details.
+  let assistantResponsePersisted = false;
+
 
   // ----------------------------------------------------------
   // LOAD MEMORY
@@ -14080,6 +14084,15 @@ if (
       : userLanguage === "fr"
         ? "Je ne peux pas vérifier les informations actuelles pour le moment, car le service de recherche n'est pas disponible. Je préfère ne pas fournir une information non vérifiée."
         : "I cannot verify the current information right now because the live research service is unavailable. I do not want to present an unverified guess as fact.";
+
+  // Save the blocked response as part of the same conversation so reopening
+  // the session shows both the user's question and the reason it was blocked.
+  await persistAgentMessage(
+    conversation,
+    "assistant",
+    researchUnavailableMessage
+  );
+  assistantResponsePersisted = true;
 
   return {
     success: false,
@@ -14451,6 +14464,8 @@ console.log(
 
       );
 
+    assistantResponsePersisted = true;
+
 
     // --------------------------------------------------------
     // SUCCESS METRICS
@@ -14616,6 +14631,26 @@ console.log(
             }
     };
   } catch (error) { 
+
+    // A provider/tool failure must not leave a conversation ending silently
+    // after the user's saved turn. Persist a safe, non-sensitive assistant
+    // status message; never store raw provider errors or credentials.
+    if (conversation && !assistantResponsePersisted) {
+      const failureMessage =
+        userLanguage === "rw"
+          ? "Ubutumwa bwawe bwabitswe, ariko sinabashije kurangiza igisubizo kubera ikibazo cya serivisi. Ongera ugerageze nyuma."
+          : userLanguage === "fr"
+            ? "Votre message a été enregistré, mais le service n'a pas pu terminer la réponse. Veuillez réessayer."
+            : "Your message was saved, but the service could not complete the response. Please try again.";
+      try {
+        await persistAgentMessage(conversation, "assistant", failureMessage);
+        assistantResponsePersisted = true;
+      } catch (persistenceError) {
+        console.error("[AGENT] Could not persist safe failure response:", {
+          code: persistenceError?.code || "MESSAGE_PERSIST_FAILED"
+        });
+      }
+    }
 
     // --------------------------------------------------------
     // FAILURE METRICS
