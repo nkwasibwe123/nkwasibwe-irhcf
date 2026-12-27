@@ -76,6 +76,16 @@ def test_health_checks_render_sandbox_api(monkeypatch):
     assert client.calls == [("list_groups",)]
 
 
+def test_health_is_not_ready_when_attestation_secret_is_missing(monkeypatch):
+    monkeypatch.delenv("IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET")
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: (_ for _ in ()).throw(AssertionError("must not contact Render")))
+    response = TestClient(main.app).get("/health")
+    assert response.status_code == 200
+    assert response.json()["ready"] is False
+    assert response.json()["executionEnabled"] is True
+    assert response.json()["reason"] == "Render Sandboxes API is not ready."
+
+
 def test_health_fails_closed_when_render_credentials_missing(monkeypatch):
     monkeypatch.delenv("RENDER_API_KEY")
     response = TestClient(main.app).get("/health")
