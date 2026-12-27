@@ -65,7 +65,10 @@ test("worker identity management routes are owner-only",()=>{
  const bind=routes.find(route=>route.method==="POST"&&route.path==="/agents/:agentId/identity");
  const list=routes.find(route=>route.method==="GET"&&route.path==="/agents/identities");
  const revoke=routes.find(route=>route.method==="DELETE"&&route.path==="/agents/identities/:principalId");
- for(const route of [bind,list,revoke]){
+ const verifierList=routes.find(route=>route.method==="GET"&&route.path==="/verifiers");
+ const verifierAdd=routes.find(route=>route.method==="POST"&&route.path==="/verifiers");
+ const verifierRevoke=routes.find(route=>route.method==="DELETE"&&route.path==="/verifiers/:principalId");
+ for(const route of [bind,list,revoke,verifierList,verifierAdd,verifierRevoke]){
   assert.equal(route.handlers[0].name,"ownerOnly");
  }
 });
