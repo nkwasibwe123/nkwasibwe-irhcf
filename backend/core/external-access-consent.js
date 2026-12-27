@@ -35,7 +35,7 @@ const ACTION_SCOPE = Object.freeze({
 });
 
 const HIGH_IMPACT_ACTIONS = new Set([
-  "publish", "deploy", "delete", "device_control", "financial_action", "message_send", "network_admin"
+  "create", "update", "publish", "deploy", "delete", "security_test", "device_control", "financial_action", "message_send", "camera_view", "network_admin"
 ]);
 
 function clean(value, max = 256) {
