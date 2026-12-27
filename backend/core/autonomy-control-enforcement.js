@@ -1,6 +1,13 @@
 "use strict";
 
 const { SAFE_ACTIONS, evaluateControlRequest } = require("./autonomy-control-policy");
+const { inferProjectType } = require("./project-autopilot");
+
+const SOFTWARE_BUILD_TYPES = new Set([
+  "software", "website", "web_app", "mobile_app", "desktop_app",
+  "api_service", "browser_extension", "game", "ai_model",
+  "data_pipeline", "plugin"
+]);
 
 /**
  * Authorize a candidate build inside the authenticated user's own IRHCF
@@ -33,7 +40,7 @@ function authorizeCandidateBuild({
   const resource = "workspace:" + actor + "/capability:" + name;
   const expiresAt = new Date(now + 60_000).toISOString();
   const scopes = ["candidate:build"];
-  const decision = evaluateControlRequest({
+  return evaluateControlRequest({
     action: SAFE_ACTIONS.BUILD_CANDIDATE,
     resource,
     actorId: actor,
@@ -65,8 +72,37 @@ function authorizeCandidateBuild({
     zeroCostMode: zeroCostMode !== false,
     paidSpendGuardReady: false
   });
-
-  return decision;
 }
 
-module.exports = { authorizeCandidateBuild };
+/**
+ * Gate the software-project intake paths (General Chat handoff and the
+ * authenticated task API). Non-software tasks are deliberately unaffected.
+ * Submitting a software build task is the user's explicit request for an
+ * unpublished candidate; it never authorizes deployment or external writes.
+ */
+function authorizeSoftwareProjectTask({
+  actorId,
+  task,
+  adapterAvailable = false,
+  emergencyStop = false,
+  zeroCostMode = true,
+  now = Date.now()
+} = {}) {
+  const projectType = inferProjectType(task);
+  if (!SOFTWARE_BUILD_TYPES.has(projectType)) {
+    return { allowed: true, notApplicable: true, projectType };
+  }
+  const capability = "project_" + projectType;
+  const decision = authorizeCandidateBuild({
+    actorId,
+    capability,
+    confirmed: true,
+    adapterAvailable,
+    emergencyStop,
+    zeroCostMode,
+    now
+  });
+  return { ...decision, projectType };
+}
+
+module.exports = { authorizeCandidateBuild, authorizeSoftwareProjectTask, SOFTWARE_BUILD_TYPES };
