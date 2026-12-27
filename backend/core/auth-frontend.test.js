@@ -1,0 +1,43 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "../..");
+const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+const server = fs.readFileSync(path.join(root, "backend/server.js"), "utf8");
+const schema = fs.readFileSync(path.join(root, "backend/db/schema.js"), "utf8");
+
+test("account UI exposes sign in, sign up and password recovery modes", () => {
+  for (const marker of [
+    'id="nkwasibweLoginTab"',
+    'id="nkwasibweRegisterTab"',
+    'id="nkwasibweForgotButton"',
+    'id="nkwasibweAuthConfirm"',
+    'id="nkwasibweAuthBack"',
+    'setMode(resetToken ? "reset"',
+    'API_ENDPOINTS.passwordForgot',
+    'API_ENDPOINTS.passwordReset'
+  ]) assert.ok(app.includes(marker), "Missing account UI marker: " + marker);
+});
+
+test("password recovery routes use a one-time token service and revoke sessions", () => {
+  assert.match(server, /app\.post\("\/api\/password\/forgot"/);
+  assert.match(server, /app\.post\("\/api\/password\/reset"/);
+  assert.match(server, /createPasswordResetService\(/);
+  assert.match(server, /RESEND_FREE_TIER_CONFIRMED/);
+  assert.match(server, /tokenVersion/);
+  assert.match(server, /AUTH_SESSION_REVOKED/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS password_reset_tokens/);
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0/);
+});
+
+test("Software Factory workspace always queues build requests with a coding mandate", () => {
+  assert.match(app, /build: \{ title: "Software Factory"/);
+  assert.match(app, /senior software-engineering intelligence inside Nkwasibwe IRHCF/);
+  assert.match(app, /category==="build"\|\|/);
+  assert.match(app, /SOFTWARE FACTORY EXECUTION CONTRACT/);
+  assert.match(app, /ZERO-COST AND RELEASE GATE/);
+});
