@@ -27,6 +27,7 @@ test("sovereign status is authenticated and reports real blocked capabilities",a
 test("sovereign status fails closed when status provider fails",async()=>{
   const app=express();
   app.use("/api/sovereign",createSovereignRouter({
+    pool:{query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})},
     authenticateToken:(req,_res,next)=>{req.user={id:7};next();},
     statusProvider:async()=>{throw new Error("private diagnostic");}
   }));
