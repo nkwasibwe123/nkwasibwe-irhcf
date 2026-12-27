@@ -61,7 +61,7 @@ function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=
       const connection=await controlService.connectAccount({userId:req.user.id,platform:req.params.platform,token:req.body?.token,scopes:req.body?.scopes});
       return res.status(201).json({success:true,connection});
     }catch(error){
-      const status=error?.code==="CONTROL_PLATFORM_NOT_SUPPORTED"||error?.code==="CONTROL_SCOPES_INVALID"||error?.code==="CONTROL_TOKEN_INVALID"?400: error?.code==="CONNECTED_PROVIDER_REQUEST_FAILED"?401:503;
+      const status=error?.code==="CONTROL_PLATFORM_NOT_SUPPORTED"||error?.code==="CONTROL_SCOPES_INVALID"||error?.code==="CONTROL_TOKEN_INVALID"?400: error?.code==="CONNECTED_PROVIDER_REQUEST_FAILED"?401:error?.code==="CONNECTED_PROVIDER_PERMISSION_DENIED"?403:503;
       const message=error?.code==="CREDENTIAL_KEY_MISSING"?"Server-side credential encryption is not configured; no provider token was stored.":"Provider connection could not be verified. Check the token and requested scopes.";
       return res.status(status).json({success:false,code:error?.code||"CONTROL_CONNECTION_FAILED",error:message});
     }
@@ -89,10 +89,10 @@ function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=
       });
       return res.json({success:true,...result});
     }catch(error){
-      if(["ACCOUNT_SCOPE_REQUIRED","RESOURCE_OWNERSHIP_NOT_VERIFIED"].includes(error?.code))recordSecuritySignal("recordPermissionDenied",{source:req.ip,actor:req.user.id,action:"connected_control:"+String(req.body?.operation||"unknown")});
+      if(["ACCOUNT_SCOPE_REQUIRED","RESOURCE_OWNERSHIP_NOT_VERIFIED","CONNECTED_PROVIDER_PERMISSION_DENIED"].includes(error?.code))recordSecuritySignal("recordPermissionDenied",{source:req.ip,actor:req.user.id,action:"connected_control:"+String(req.body?.operation||"unknown")});
       if(error?.code==="ACCOUNT_APPROVAL_REQUIRED")return res.status(428).json({success:false,code:error.code,approval:error.approval,error:"Confirm this action explicitly before it is executed."});
       const status=error?.code==="ACCOUNT_CONNECTION_REQUIRED"?404:
-        ["ACCOUNT_SCOPE_REQUIRED","CONTROL_SCOPE_MISMATCH","RESOURCE_OWNERSHIP_NOT_VERIFIED"].includes(error?.code)?403:
+        ["ACCOUNT_SCOPE_REQUIRED","CONTROL_SCOPE_MISMATCH","RESOURCE_OWNERSHIP_NOT_VERIFIED","CONNECTED_PROVIDER_PERMISSION_DENIED"].includes(error?.code)?403:
         ["CONTROL_IDEMPOTENCY_KEY_REQUIRED","CONTROL_IDEMPOTENCY_CONFLICT","CONTROL_ACTION_NOT_REPLAYED"].includes(error?.code)?409:
         ["CONTROL_OPERATION_NOT_ALLOWED","CONTROL_PLATFORM_NOT_SUPPORTED"].includes(error?.code)?400:502;
       return res.status(status).json({success:false,code:error?.code||"CONTROL_ACTION_FAILED",error:"The connected-system action was not completed."});
