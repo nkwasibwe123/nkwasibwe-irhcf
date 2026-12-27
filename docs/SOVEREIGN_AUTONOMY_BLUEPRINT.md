@@ -27,10 +27,10 @@ The repository already has task orchestration, failure scanning, capability life
 - `backend/core/private-mesh-identity.js` and `backend/core/private-mesh-store.js`: Ed25519 challenge-response enrollment, PostgreSQL owner-scoped node registry, one-time challenge consumption, scoped peer checks and revocation. New routes allow authenticated owners to enroll/list/revoke nodes; newly enrolled nodes receive only `health_read` scope.
 - A real PostgreSQL CI integration test covers enrollment, owner isolation, replay rejection and revocation.
 - The API reports missing infrastructure as unavailable instead of pretending it is connected.
-- Current detection covers repeated login failures (brute-force/credential-stuffing signals). Alert delivery, permission-denial instrumentation and integrity-monitor integrations still need to be completed.
+- Current detection covers repeated login failures (brute-force/credential-stuffing signals). Alerts can be reviewed/acknowledged through owner-admin-only endpoints after configuring `IRHCF_SECURITY_ADMIN_USER_IDS`. Push/SMS/email alert delivery, permission-denial instrumentation and integrity-monitor integrations still need to be completed.
 - CI includes focused governance and route tests.
 
-## Permission model for connected systems
+## Security alert administration\n\nConfigure `IRHCF_SECURITY_ADMIN_USER_IDS` as a comma-separated allowlist of numeric IRHCF account IDs. Only those accounts can use `GET /api/sovereign/security/alerts` and `PATCH /api/sovereign/security/alerts/:id` to review and acknowledge/resolve stored alerts. If the allowlist or monitor is unavailable, the routes fail closed.\n\n## Permission model for connected systems
 
 Every controllable target must be registered and have verified ownership or a documented delegated administrator. Every grant is resource-specific, least-privilege, expiring and revocable. Sensitive operations require fresh approval and an immutable audit event. No global master credential, hidden backdoor, credential theft, authentication bypass or unapproved remote access is part of the design.
 
