@@ -22,8 +22,9 @@ This is the first working foundation for user-approved control of connected exte
 - `backend/server.js`: mounts the API, password step-up endpoint, Google Drive adapter and owner status/bootstrap endpoints.
 - `backend/core/platform-owner-bootstrap.js`: one-time bootstrap restricted by a high-entropy server environment token, matching configured owner email and current account password. It atomically claims the singleton owner slot and writes a critical audit event.
 - `backend/core/platform-owner-access.js`: reusable database-verified owner-only authorization middleware, used to protect the owner security-audit endpoint.
+- `backend/core/platform-owner-recovery.js`: one-use offline recovery codes are stored as password hashes; successful recovery changes the password, increments `auth_version` to revoke all existing JWT sessions, invalidates the old code set and issues ten new codes once.
 - `backend/db/schema.js`: includes a singleton `platform_owners` table; the owner account is never selected automatically from registration order.
-- `backend/db/schema.js`: additive grant, approval, action-request and step-up-token tables with indexes; existing data is preserved.
+- `backend/db/schema.js`: additive grant, approval, action-request, step-up-token, owner and hashed recovery-code tables with indexes; existing data is preserved. Existing user tables receive an additive `auth_version` column.
 - `index.html` and `app.js`: Settings panels for Google Drive connection, scoped grant requests, action execution, password re-authentication, revocation, one-time owner bootstrap and owner-only security audit viewing.
 - Unit and route tests cover consent, step-up, Google Drive scope/resource checks, idempotency, revocation and fail-closed behavior.
 
@@ -39,7 +40,7 @@ Other providers (GitHub, Google Meet, YouTube publishing, devices, messaging, fi
 2. Add MFA/passkey step-up in addition to password re-authentication.
 3. Implement and security-review more provider adapters, beginning with the providers the platform already connects.
 4. Add end-to-end tests against provider test environments and browser UI tests; current adapter tests use mocked provider responses.
-5. Configure the owner bootstrap environment values through the hosting dashboard (never in chat or source), then establish the owner once. Add MFA/passkey enrollment, recovery codes and secure owner recovery before high-impact owner-only administration.
+5. Configure the owner bootstrap environment values through the hosting dashboard (never in chat or source), then establish the owner once and save the recovery codes offline. Add MFA/passkey enrollment and a secure recovery-code rotation flow before high-impact owner-only administration.
 6. Run production schema/deployment only after explicit approval and a verified backup/rollback plan.
 
 No external action is claimed complete until the provider reports success and the action audit is written. The server never fabricates a success result.
