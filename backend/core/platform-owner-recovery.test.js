@@ -125,9 +125,15 @@ test("only the verified owner can rotate recovery codes after password confirmat
       };
     }
   };
+  let hashCount = 0;
   const bcrypt = {
     async compare(password, hash) { return password === "CurrentPassword!234" && hash === "owner-hash"; },
-    async hash(value, rounds) { assert.equal(rounds, 12); return "hashed:" + value; }
+    async hash(value, rounds) {
+      assert.equal(rounds, 12);
+      assert.match(value, /^[a-f0-9]{40}$/);
+      hashCount += 1;
+      return "opaque-bcrypt-hash-" + hashCount;
+    }
   };
   const issuer = createPlatformOwnerRecoveryCodesIssuer({
     pool, bcrypt, rounds: 12,
