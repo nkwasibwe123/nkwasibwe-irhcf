@@ -179,3 +179,23 @@ test("repository context supplies hashes for inspected inventory files and marks
   assert.equal(context.limits.maxContextFiles, 12);
   assert.equal(context.limits.maxContextBytes, 96 * 1024);
 });
+
+
+test("staged candidate manifest lists each final workspace path exactly once", async t => {
+  const { adapter, root } = await fixture(t);
+  const original = await adapter.readFile("backend/core/engine.js");
+  const staged = await adapter.stageCandidatePatch({
+    taskId: "unique-manifest",
+    baseFiles: [{ path: original.path, sha256: original.sha256 }],
+    changes: [
+      { path: original.path, expectedSha256: original.sha256, content: "module.exports = 'updated';" },
+      { path: "backend/core/new.test.js", expectedSha256: null, content: "require('node:assert');" }
+    ]
+  });
+  assert.equal(staged.files.length, 2);
+  assert.equal(new Set(staged.files.map(file => file.path)).size, 2);
+  const finalFiles = await adapter.readCandidateFiles(staged.workspaceId, staged.files);
+  assert.equal(finalFiles.length, 2);
+  assert.equal(finalFiles.find(file => file.name === original.path).content, "module.exports = 'updated';");
+  assert.equal(await fs.readFile(path.join(root, original.path), "utf8"), original.content);
+});
