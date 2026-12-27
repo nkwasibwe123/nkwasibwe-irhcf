@@ -86,6 +86,18 @@ function createParallelWorkRuntime(options = {}) {
         partId,
         title: requiredText(raw.title, "part title", 180),
         instruction: requiredText(raw.instruction, "part instruction", 8000),
+        departmentId: raw.departmentId === undefined ? null : identifier(raw.departmentId, "departmentId"),
+        requiredCapabilities: raw.requiredCapabilities === undefined ? [] : (() => {
+          if (!Array.isArray(raw.requiredCapabilities) || raw.requiredCapabilities.length < 1 || raw.requiredCapabilities.length > 20) {
+            throw new TypeError("requiredCapabilities must contain 1..20 capability identifiers");
+          }
+          const values = raw.requiredCapabilities.map((value) => {
+            if (typeof value !== "string" || !/^[a-z][a-z0-9_]{1,63}$/.test(value.trim())) throw new TypeError("Invalid required capability");
+            return value.trim();
+          });
+          if (new Set(values).size !== values.length) throw new Error("Duplicate required capability");
+          return values;
+        })(),
         dependencies: normalized,
         requiredOutputs: Array.isArray(raw.requiredOutputs) ? raw.requiredOutputs.map((v) => { if (typeof v !== "string" || !OUTPUT_KEY.test(v.trim())) throw new TypeError("required output must be a valid identifier"); return v.trim(); }) : [],
         state: normalized.length ? "blocked" : "ready",
