@@ -253,7 +253,8 @@ test("zero daily proposal budget disables autonomous candidate building", async 
 test("durable lifecycle is relinked when proposal transaction fails after lifecycle creation", async () => {
   const proposal = {
     id: "proposal-recovery", user_id: 9, target: "recovery",
-    reason: "Recover a crash window", changes: [], evidence: []
+    reason: "Recover a crash window", changes: [], evidence: [],
+    build_approval: approvedBuild("recovery", 9)
   };
   const calls = [];
   const client = {
@@ -300,7 +301,8 @@ test("lifecycle created before an error is recovered from the durable proposal i
     async query(sql) {
       if (sql.includes("SELECT id,user_id,target")) return { rows: [{
         id: "proposal-created-before-error", user_id: 4, target: "retry",
-        reason: "test", changes: [], evidence: []
+        reason: "test", changes: [], evidence: [],
+        build_approval: approvedBuild("retry", 4)
       }] };
       return { rows: [] };
     },
