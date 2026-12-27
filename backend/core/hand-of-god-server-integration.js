@@ -87,7 +87,7 @@ function createHandOfGodServerIntegration(options = {}) {
       runtimeSerializers: collaborationService && departmentRegistry ? "ready" : "not_connected",
       taskConsentAdapter: consentRepository ? "ready" : "disabled",
       independentCompletionVerifier: typeof options.verifyCompletion === "function" ? "ready" : "disabled",
-      consentApprovalApi: "not_mounted",
+      consentApprovalApi: options.apiMounted === true ? "mounted" : "not_mounted",
       executionEnabled: false,
       error: initializationError
     });
