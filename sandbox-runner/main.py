@@ -45,7 +45,7 @@ ALLOWED_COMMANDS = frozenset({
 
 class CandidateFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    name: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=240)
     content: str = Field(max_length=MAX_FILE_BYTES)
 
     @field_validator("name")
@@ -74,7 +74,7 @@ class ExecuteRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     protocolVersion: int
     command: str = Field(min_length=1, max_length=100)
-    entry: str | None = Field(default=None, max_length=100)
+    entry: str | None = Field(default=None, max_length=240)
     timeoutMs: int = Field(default=30_000, ge=1_000, le=MAX_TIMEOUT_MS)
     files: list[CandidateFile] = Field(min_length=1, max_length=MAX_FILES)
 
