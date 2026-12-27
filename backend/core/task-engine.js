@@ -1084,7 +1084,7 @@ class TaskEngine {
                 ? "Structured manifest and source hashes passed; all included test suites passed in an attested isolated sandbox. Human review, security review and explicit promotion are still required."
                 : "Structured manifest and source hashes passed; isolated test status: " + String(candidateValidation.status || "unknown") + ". " + String(candidateValidation.reason || "No test pass is claimed.").slice(0, 300);
             }
-            if (candidateValidation.status === "failed") {
+            if (candidateValidation.status === "failed" || candidateValidation.status === "static_failed") {
               executionResult.success = false;
               executionResult.error = {
                 code: candidateValidation.code || "SF_SANDBOX_TESTS_FAILED",
@@ -1096,13 +1096,19 @@ class TaskEngine {
             ? "tests_passed_review_required"
             : candidateValidation?.status === "failed"
               ? "tests_failed"
-              : candidate.status;
+              : candidateValidation?.status === "static_checks_passed_sandbox_blocked"
+                ? "static_checks_passed_review_required"
+                : candidateValidation?.status === "static_failed"
+                  ? "static_checks_failed"
+                  : candidate.status;
           executionResult.softwareFactoryCandidate = {
             status: visibleCandidateStatus,
             validation: candidateValidation ? {
               status: candidateValidation.status,
               code: candidateValidation.code || null,
               reason: candidateValidation.reason || null,
+              staticChecksExecuted: candidateValidation.staticChecksExecuted === true,
+              syntaxChecked: candidateValidation.syntaxChecked || [],
               sandboxAttempted: candidateValidation.sandboxAttempted === true,
               sandboxExecuted: candidateValidation.sandboxExecuted === true,
               testsExecuted: candidateValidation.testsExecuted === true,
@@ -1138,6 +1144,8 @@ class TaskEngine {
                 sandboxAttempted: candidateValidation.sandboxAttempted === true,
                 sandboxExecuted: candidateValidation.sandboxExecuted === true,
                 testsExecuted: candidateValidation.testsExecuted === true,
+                staticChecksExecuted: candidateValidation.staticChecksExecuted === true,
+                syntaxChecked: candidateValidation.syntaxChecked || [],
                 sourceFileCount: candidateValidation.sourceFileCount || candidate.files?.length || 0,
                 results: (candidateValidation.results || []).map(item => ({
                   command: item.command, passed: item.passed === true, exitCode: item.exitCode,
@@ -1162,9 +1170,13 @@ class TaskEngine {
               ? "Software Factory candidate tests passed in an attested isolated sandbox; human review is still required."
               : candidateValidation?.status === "failed"
                 ? "Software Factory candidate tests failed; the task will enter the bounded repair and re-test flow."
-                : candidateValidation?.status === "blocked"
-                  ? "Software Factory staged a candidate, but sandbox validation is blocked; no test pass is claimed."
-                  : candidateValidation?.status === "not_run"
+                : candidateValidation?.status === "static_checks_passed_sandbox_blocked"
+                  ? "Software Factory static checks passed, but isolated tests remain disabled because no zero-cost sandbox is available."
+                  : candidateValidation?.status === "static_failed"
+                    ? "Software Factory static syntax validation failed; the task will enter the bounded repair and re-check flow."
+                    : candidateValidation?.status === "blocked"
+                      ? "Software Factory staged a candidate, but sandbox validation is blocked; no test pass is claimed."
+                      : candidateValidation?.status === "not_run"
                     ? "Software Factory staged a candidate, but no recognized test files were included; no test pass is claimed."
                     : candidate.status === "staged_for_review"
                       ? "Software Factory created an isolated, hash-verified candidate patch; execution and tests are still pending."
@@ -1176,6 +1188,8 @@ class TaskEngine {
               candidateStatus: visibleCandidateStatus,
               candidateId: candidate.candidateId || null,
               validationStatus: candidateValidation?.status || "not_run",
+              staticChecksExecuted: candidateValidation?.staticChecksExecuted === true,
+              syntaxChecked: candidateValidation?.syntaxChecked || [],
               productionRepositoryModified: false,
               sandboxExecuted: candidateValidation?.sandboxExecuted === true,
               testsExecuted: candidateValidation?.testsExecuted === true
