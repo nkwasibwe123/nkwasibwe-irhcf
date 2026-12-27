@@ -21,6 +21,8 @@ function stable(value, seen = new Set(), depth = 0) {
     return result;
   }
   if (value && typeof value === "object") {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) throw new TypeError("Audit details must use plain JSON objects");
     if (seen.has(value)) throw new TypeError("Audit details must not contain cycles");
     seen.add(value);
     const result = Object.create(null);
