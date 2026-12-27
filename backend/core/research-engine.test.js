@@ -18,6 +18,9 @@ test("deep research plan defines staged work and explicit verification rules", (
   });
 
   assert.equal(plan.targetSourceCount, 12);
+  assert.equal(plan.targetUniqueDomainCount, 6);
+  assert.equal(plan.verification.requireDomainDiversity, true);
+  assert.equal(plan.verification.minimumUniqueDomains, 6);
   assert.deepEqual(plan.stages.map((stage) => stage.stage), [...RESEARCH_STAGES]);
   assert.equal(plan.verification.requireSourceAttribution, true);
   assert.equal(plan.verification.requireCrossCheck, true);
@@ -58,7 +61,20 @@ test("source evaluation counts unique, normalized sources and describes evidence
 
   assert.equal(evaluation.sourceCount, 5);
   assert.equal(evaluation.uniqueUrlCount, 5);
+  assert.equal(evaluation.uniqueDomainCount, 5);
   assert.equal(evaluation.primarySourceCount, 3);
   assert.equal(evaluation.qualitySignal, "moderate");
   assert.ok(evaluation.diversityScore > 0);
+});
+
+test("research quality cannot be rated strong when results come from too few domains", () => {
+  const sources = Array.from({ length: 10 }, (_, index) => ({
+    title: "Official page " + index,
+    url: "https://docs.example/page-" + index,
+    type: index < 4 ? "official" : "industry"
+  }));
+  const evaluation = evaluateResearchSources(sources);
+  assert.equal(evaluation.sourceCount, 10);
+  assert.equal(evaluation.uniqueDomainCount, 1);
+  assert.equal(evaluation.qualitySignal, "weak");
 });
