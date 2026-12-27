@@ -57,3 +57,28 @@ test("quarantines runtime and rejects future commands when audit persistence fai
 test("requires actor and plan identity resolvers", () => {
   assert.throws(() => createHandOfGodAuditBridge(fakeRuntime(), { store: { append() {} }, mutatingMethods: [] }), /actorIdForEvent/);
 });
+
+
+test("restores independent per-partition audit cursors", async () => {
+  const events = [{ sequence: 1, type: "already_saved", actorId: "owner", at: "2026-12-27T00:00:00.000Z", details: {} }];
+  const saved = [];
+  const runtime = {
+    increment() {
+      events.push({ sequence: 2, type: "new_event", actorId: "owner", at: "2026-12-27T00:00:01.000Z", details: {} });
+      return true;
+    },
+    getAuditLog(after = 0) { return events.filter(event => event.sequence > after); }
+  };
+  const bridge = createHandOfGodAuditBridge(runtime, {
+    store: { async append(event) { saved.push(event); } },
+    mutatingMethods: ["increment"],
+    initialSequences: { "plan-2": 1 },
+    partitionForCall: () => "plan-2",
+    actorIdForEvent: event => event.actorId,
+    planIdForEvent: () => "plan-2",
+    readEvents: (r, method, args, cursor) => r.getAuditLog(cursor)
+  });
+  await bridge.runtime.increment();
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].eventType, "new_event");
+});
