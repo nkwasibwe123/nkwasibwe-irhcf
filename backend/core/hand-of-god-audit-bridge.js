@@ -15,6 +15,8 @@ function createHandOfGodAuditBridge(runtime, options = {}) {
   if (typeof options.actorIdForEvent !== "function") throw new TypeError("actorIdForEvent is required");
   if (typeof options.planIdForEvent !== "function") throw new TypeError("planIdForEvent is required");
   if (typeof options.readEvents !== "function") throw new TypeError("readEvents is required");
+  if (!Array.isArray(options.mutatingMethods) || options.mutatingMethods.some(name => typeof name !== "string")) throw new TypeError("mutatingMethods must explicitly list mutating runtime methods");
+  const mutatingMethods = new Set(options.mutatingMethods);
 
   const cursors = new Map();
   const initialCursor = Number.isSafeInteger(options.initialSequence) && options.initialSequence >= 0 ? options.initialSequence : 0;
@@ -66,7 +68,7 @@ function createHandOfGodAuditBridge(runtime, options = {}) {
       wrapped[key] = value;
       continue;
     }
-    if (["getAuditLog", "getStates", "getActions"].includes(key)) {
+    if (!mutatingMethods.has(key)) {
       wrapped[key] = value.bind(runtime);
       continue;
     }
