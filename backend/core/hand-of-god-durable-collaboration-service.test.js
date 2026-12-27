@@ -137,10 +137,10 @@ test("reconciles a stale service instance after another coordinator commits",asy
 
 test("worker account must have an active owner-bound identity mapping to the assigned agent",async()=>{
  const repo=fakeRepository();
- let currentActor="worker-login";
+ let currentActor="wrong-login";
  const service=make(repo,{
   actorIdProvider:()=>currentActor,
-  resolveWorkerAgentId:async principalId=>principalId==="worker-login"?"engineer-4":null
+  resolveWorkerAgentId:async principalId=>principalId==="worker-login"?"engineer-4":principalId==="wrong-login"?"other-agent":null
  });
  await service.initialize();
  await service.registerAgent({agentId:"engineer-4",roleId:"implementation_engineer"});
