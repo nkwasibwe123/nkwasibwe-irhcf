@@ -277,7 +277,6 @@ class SelfImprovementBuildWorker {
          WHERE status IN ('PROPOSED','BLOCKED')
            AND build_status = 'NOT_REQUESTED'
            AND build_approval->>'status' = 'approved'
-           AND (build_approval->>'expiresAt')::timestamptz > CURRENT_TIMESTAMP
          ORDER BY created_at ASC
          FOR UPDATE SKIP LOCKED
          LIMIT 1`
