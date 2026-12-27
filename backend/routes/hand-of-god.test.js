@@ -33,7 +33,7 @@ test("mounts authenticated HAND OF GOD task and owner consent routes",()=>{
  assert.equal(routes[0].method,"USE");
  assert.equal(routes[0].handlers[0].name,"authenticateToken");
  const keys=routes.map(route=>route.method+" "+route.path);
- for(const key of ["GET /status","GET /tasks","GET /departments/proposals","POST /departments/proposals","POST /departments/proposals/:proposalId/transition","POST /agents","POST /tasks","POST /tasks/:taskId/assign","POST /tasks/:taskId/transition","POST /tasks/:taskId/handoff","POST /plans/:planId/execute","GET /consent/grants","POST /consent/grants","DELETE /consent/grants/:grantId"]) {
+ for(const key of ["GET /status","GET /tasks","GET /departments/proposals","POST /departments/proposals","POST /departments/proposals/:proposalId/transition","POST /agents","POST /tasks","POST /tasks/:taskId/assign","POST /tasks/:taskId/transition","POST /tasks/:taskId/handoff","POST /plans","POST /plans/:planId/execute","GET /consent/grants","POST /consent/grants","DELETE /consent/grants/:grantId"]) {
   assert.ok(keys.includes(key),key);
  }
 });
@@ -90,7 +90,7 @@ test("parallel plan dispatch is owner-only and forwards exact task and worker ID
  let received=null;
  integration.getRuntimeServices=()=>({
   collaborationService:{},departmentRegistry:{},
-  taskExecutionCoordinator:()=>({runPlan:async(...args)=>{received=args;return{completed:true};}})
+  executeParallelPlan:async(...args)=>{received=args;return{completed:true};}
  });
  const route=routes.find(item=>item.method==="POST"&&item.path==="/plans/:planId/execute");
  assert.equal(route.handlers[0].name,"ownerOnly");
@@ -105,7 +105,7 @@ test("parallel plan dispatch is owner-only and forwards exact task and worker ID
 
 test("parallel plan dispatch rejects missing task binding",async()=>{
  const {routes,integration}=setup();
- integration.getRuntimeServices=()=>({collaborationService:{},departmentRegistry:{},taskExecutionCoordinator:()=>({runPlan:async()=>({})})});
+ integration.getRuntimeServices=()=>({collaborationService:{},departmentRegistry:{},executeParallelPlan:async()=>({})});
  const route=routes.find(item=>item.method==="POST"&&item.path==="/plans/:planId/execute");
  const res=response();
  await route.handlers[1](
