@@ -24,7 +24,7 @@ This is the first working foundation for user-approved control of connected exte
 - `backend/core/platform-owner-access.js`: reusable database-verified owner-only authorization middleware, used to protect the owner security-audit endpoint.
 - `backend/core/platform-owner-recovery.js` and `platform-owner-recovery-codes-issuer.js`: one-use offline recovery codes are stored as password hashes; successful recovery changes the password, increments `auth_version` to revoke all existing JWT sessions, invalidates the old code set and issues ten new codes once. A signed-in owner can also rotate codes after password confirmation.
 - `backend/db/schema.js`: additive grant, approval, action-request, step-up-token, owner and hashed recovery-code tables with indexes; existing data is preserved. Existing user tables receive an additive `auth_version` column.
-- `index.html` and `app.js`: Settings panels for Google Drive connection, scoped grant requests, action execution, password re-authentication, revocation, one-time owner bootstrap, owner-only security audit and recovery-code rotation. The login dialog includes a public owner-recovery flow.
+- `index.html` and `app.js`: Settings panels for Google Drive connection, scoped grant requests, action execution, password re-authentication, revocation, one-time owner bootstrap, owner-only security audit and recovery-code rotation. The login dialog includes a public owner-recovery flow. Recovery-code displays are one-time, are not persisted in browser storage and are cleared when the user signs out.
 - Unit and route tests cover consent, step-up, Google Drive scope/resource checks, idempotency, revocation, owner bootstrap/recovery and fail-closed behavior.
 
 ## Current provider coverage and limits
