@@ -1,0 +1,32 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {createSecurityMonitor}=require("./security-monitor");
+test("security monitor HMAC-hashes source and account identifiers before persistence",async()=>{
+  const calls=[];
+  const pool={async query(sql,params=[]){calls.push({sql,params});if(sql.startsWith("SELECT COUNT"))return {rows:[{auth_failures:1,distinct_accounts:1,permission_denials:0,integrity_failures:0}]};return {rows:[]};}};
+  const monitor=createSecurityMonitor({pool,secret:"x".repeat(48),now:()=>Date.parse("2026-12-27T08:00:00Z")});
+  await monitor.ensureSchema();
+  const result=await monitor.recordAuthFailure({source:"203.0.113.10",accountIdentifier:"person@example.test"});
+  assert.equal(result.recorded,true);
+  const insert=calls.find(x=>x.sql.startsWith("INSERT INTO irhcf_security_events"));
+  assert.equal(insert.params.includes("203.0.113.10"),false);
+  assert.equal(insert.params.includes("person@example.test"),false);
+  assert.match(insert.params[1],/^[a-f0-9]{64}$/);
+  assert.match(insert.params[2],/^[a-f0-9]{64}$/);
+});
+test("security monitor creates brute-force and credential-stuffing alerts at thresholds",async()=>{
+  const calls=[];
+  const pool={async query(sql,params=[]){calls.push({sql,params});if(sql.startsWith("SELECT COUNT"))return {rows:[{auth_failures:8,distinct_accounts:8,permission_denials:0,integrity_failures:0}]};if(sql.startsWith("INSERT INTO irhcf_security_alerts"))return {rows:[{id:1,alert_code:params[1],severity:params[2],event_count:params[4]}]};return {rows:[]};}};
+  const monitor=createSecurityMonitor({pool,secret:"s".repeat(48),now:()=>Date.parse("2026-12-27T08:00:00Z")});
+  await monitor.ensureSchema();
+  const result=await monitor.recordAuthFailure({source:"198.51.100.8",accountIdentifier:"user-8"});
+  assert.deepEqual(result.alerts.map(a=>a.code).sort(),["POSSIBLE_BRUTE_FORCE","POSSIBLE_CREDENTIAL_STUFFING"].sort());
+});
+test("security monitor fails closed before schema setup or without a strong HMAC secret",async()=>{
+  const pool={async query(){return {rows:[]};}};
+  const monitor=createSecurityMonitor({pool,secret:"short"});
+  assert.equal((await monitor.recordAuthFailure({source:"1.2.3.4",accountIdentifier:"x"})).reason,"SECURITY_SCHEMA_NOT_READY");
+  await monitor.ensureSchema();
+  assert.equal((await monitor.recordAuthFailure({source:"1.2.3.4",accountIdentifier:"x"})).reason,"HMAC_SECRET_NOT_CONFIGURED");
+});
