@@ -26,6 +26,7 @@ function authorizeCandidateBuild({
   adapterAvailable = false,
   emergencyStop = false,
   zeroCostMode = true,
+  approvalTtlMs = 60_000,
   now = Date.now()
 } = {}) {
   const actor = actorId == null ? "" : String(actorId).trim();
@@ -38,7 +39,8 @@ function authorizeCandidateBuild({
   }
 
   const resource = "workspace:" + actor + "/capability:" + name;
-  const expiresAt = new Date(now + 60_000).toISOString();
+  const ttlMs = Math.max(1_000, Math.min(24 * 60 * 60 * 1000, Number(approvalTtlMs) || 60_000));
+  const expiresAt = new Date(now + ttlMs).toISOString();
   const scopes = ["candidate:build"];
   const decision = evaluateControlRequest({
     action: SAFE_ACTIONS.BUILD_CANDIDATE,
