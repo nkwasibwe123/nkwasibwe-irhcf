@@ -12,6 +12,7 @@ const { createPostgresVerifierRegistry } = require("./hand-of-god-postgres-verif
 const { createSandboxWorkerAdapter } = require("./hand-of-god-sandbox-worker-adapter");
 const { createDurableWorkforceWorkerAdapter } = require("./hand-of-god-durable-workforce-worker-adapter");
 const { createTaskExecutionCoordinator } = require("./hand-of-god-task-execution-coordinator");
+const { createDurableParallelPlan } = require("./hand-of-god-durable-parallel-plan");
 const OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
 
 function createHandOfGodServerIntegration(options = {}) {
@@ -116,10 +117,8 @@ function createHandOfGodServerIntegration(options = {}) {
       verifierRegistry: verifierRegistry ? "ready" : "disabled",
       sandboxWorkerAdapter: typeof options.prepareSandboxJob === "function" ? "ready" : "disabled",
       parallelTaskCoordinator: Boolean(consentRepository && verifierRegistry &&
-        executionEvidenceRepository && options.parallelPlanRuntime && collaborationService &&
-        typeof options.prepareSandboxJob === "function" &&
-        typeof options.grantIdForPart === "function" &&
-        typeof options.getTaskCreatorPrincipalId === "function") ? "ready" : "disabled",
+        executionEvidenceRepository && collaborationService &&
+        typeof options.prepareSandboxJob === "function") ? "ready" : "disabled",
       independentCompletionVerifier: typeof options.verifyCompletion === "function" ? "custom_ready" : verifierRegistry ? "owner_managed_registry" : "disabled",
       consentApprovalApi: options.apiMounted === true ? "mounted" : "not_mounted",
       executionEnabled: false,
@@ -150,14 +149,35 @@ function createHandOfGodServerIntegration(options = {}) {
     const sandboxReady = Boolean(executionEvidenceRepository &&
       typeof options.prepareSandboxJob === "function");
     const coordinatorReady = Boolean(
-      sandboxReady && consentRepository && verifierRegistry &&
-      options.parallelPlanRuntime &&
-      collaborationService &&
-      typeof options.grantIdForPart === "function" &&
-      typeof options.getTaskCreatorPrincipalId === "function"
+      sandboxReady && consentRepository && verifierRegistry && collaborationService
     );
-    function createTaskExecutionCoordinatorService() {
-      if (!coordinatorReady) throw new Error("Trusted parallel plan, workforce, sandbox planner, consent and task identity adapters are required");
+    async function createParallelPlan(input = {}) {
+      if (!coordinatorReady) throw new Error("Trusted sandbox planner, consent and independent verifier services are required");
+      const actorId = actorIdProvider();
+      if (actorId !== configuredOwnerId) throw new Error("Only the authenticated platform owner may create parallel plans");
+      const planId = typeof input.planId === "string" ? input.planId.trim() : "";
+      const plan = createDurableParallelPlan({
+        repository:stateRepository,
+        planId,
+        actorIdProvider,
+        maxConcurrency:32,
+        maxParts:256
+      });
+      await plan.initialize();
+      return plan.createPlan({ ...input, createdBy:configuredOwnerId });
+    }
+    async function executeParallelPlan(planId, workerIds, taskId) {
+      if (!coordinatorReady) throw new Error("Trusted sandbox planner, consent and independent verifier services are required");
+      const actorId = actorIdProvider();
+      if (actorId !== configuredOwnerId) throw new Error("Only the authenticated platform owner may dispatch parallel plans");
+      const plan = createDurableParallelPlan({
+        repository:stateRepository,
+        planId,
+        actorIdProvider,
+        maxConcurrency:32,
+        maxParts:256
+      });
+      await plan.initialize();
       const sandboxWorker = createSandboxWorkerAdapter({
         prepareSandboxJob:options.prepareSandboxJob,
         runCommand:options.runSandboxCommand,
@@ -167,17 +187,32 @@ function createHandOfGodServerIntegration(options = {}) {
         collaborationService,
         workerAdapter:sandboxWorker
       });
-      return createTaskExecutionCoordinator({
-        runtime:options.parallelPlanRuntime,
+      const grantIdForPart = async (part, workerId, requestedPlanId) => {
+        const grants = await consentRepository.listGrants();
+        const grant = grants.find(item => item && item.state === "active" &&
+          item.requester_id === workerId &&
+          item.resource === requestedPlanId &&
+          Array.isArray(item.actions) && item.actions.includes("run_authorized_test") &&
+          Array.isArray(item.target_ids) && item.target_ids.includes(part.partId));
+        if (!grant) throw new Error("No exact owner-consent grant exists for this worker and plan part");
+        return grant.grant_id;
+      };
+      const coordinator = createTaskExecutionCoordinator({
+        runtime:plan,
         consentRepository,
         workerAdapter:workforceWorker,
         evidenceRepository:executionEvidenceRepository,
         verifierRegistry,
-        grantIdForPart:options.grantIdForPart,
+        grantIdForPart,
         getOwnerActorId:()=>configuredOwnerId,
         getVerifierPrincipalId:()=>actorContext.getStore()?.actorId || null,
-        getTaskCreatorPrincipalId:options.getTaskCreatorPrincipalId
+        getTaskCreatorPrincipalId:async requestedTaskId=>{
+          const task=await collaborationService.getTask(requestedTaskId);
+          if(!task)throw new Error("Collaboration task does not exist");
+          return task.createdBy;
+        }
       });
+      return coordinator.runPlan(planId,workerIds,taskId);
     }
     return Object.freeze({
       departmentRegistry, collaborationService, authorizeDepartmentProposal,
@@ -189,7 +224,8 @@ function createHandOfGodServerIntegration(options = {}) {
             evidenceRepository:executionEvidenceRepository
           })
         : null,
-      taskExecutionCoordinator: coordinatorReady ? createTaskExecutionCoordinatorService : null
+      createParallelPlan: coordinatorReady ? createParallelPlan : null,
+      executeParallelPlan: coordinatorReady ? executeParallelPlan : null
     });
   }
 
