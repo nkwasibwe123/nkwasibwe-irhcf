@@ -271,6 +271,7 @@ const { createGoogleDriveAccessAdapter } = require("./integrations/google-drive-
 const { createExternalAccessStepUpMiddleware } = require("./core/external-access-step-up");
 const { createExternalAccessStepUpIssuer } = require("./core/external-access-step-up-issuer");
 const { createPlatformOwnerBootstrapHandler } = require("./core/platform-owner-bootstrap");
+const { requirePlatformOwner } = require("./core/platform-owner-access");
 const { buildAIResearchContext, hasUsableLiveWebEvidence } = require("./core/search-ai-context");
 const {
   buildClaimVerificationPrompt,
@@ -424,6 +425,42 @@ app.post("/api/owner/bootstrap", authenticateToken, createPlatformOwnerBootstrap
   bootstrapEmail: process.env.IRHCF_OWNER_BOOTSTRAP_EMAIL,
   checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
 }));
+
+app.get("/api/owner/security/audit", authenticateToken, requirePlatformOwner, async (req, res) => {
+  try {
+    const parsedLimit = Number.parseInt(req.query?.limit, 10);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(100, Math.max(1, parsedLimit)) : 50;
+    const result = await pool.query(
+      `SELECT id, user_id, action, platform, resource, status, risk, metadata, created_at
+         FROM audit_events
+        WHERE action LIKE 'external_access_%'
+           OR action = 'platform_owner_bootstrapped'
+        ORDER BY created_at DESC, id DESC
+        LIMIT $1`,
+      [limit]
+    );
+    return res.json({
+      success: true,
+      events: result.rows.map(row => ({
+        id: Number(row.id),
+        userId: row.user_id == null ? null : Number(row.user_id),
+        action: row.action,
+        platform: row.platform,
+        resource: row.resource,
+        status: row.status,
+        risk: row.risk,
+        metadata: row.metadata || {},
+        createdAt: new Date(row.created_at).toISOString()
+      }))
+    });
+  } catch {
+    return res.status(503).json({
+      success: false, code: "OWNER_SECURITY_AUDIT_UNAVAILABLE",
+      error: "Owner security audit is temporarily unavailable."
+    });
+  }
+});
+
 
 
 // HAND OF GOD external access: list and revoke are available; new grants fail closed until a trusted provider adapter is configured.
