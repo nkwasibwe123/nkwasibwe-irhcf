@@ -71,10 +71,12 @@ test("security testing requires verified ownership of the target", () => {
 test("high-impact actions require a fresh one-action owner approval", () => {
   const g = grant();
   assert.equal(evaluateConsentAction(input(g, { action: "deploy" })).code, "FRESH_OWNER_APPROVAL_REQUIRED");
+  assert.equal(evaluateConsentAction(input(g, { action: "deploy", approval: { ...approval, consumedAt: undefined } })).code, "FRESH_OWNER_APPROVAL_REQUIRED");
   const approval = {
     approved: true, approverUserId: 7, grantId: g.grantId,
     action: "deploy", resourceId: g.resourceId,
     approvedAt: new Date(NOW).toISOString(),
+    consumedAt: new Date(NOW + 1000).toISOString(),
     expiresAt: new Date(NOW + 60_000).toISOString()
   };
   assert.equal(evaluateConsentAction(input(g, { action: "deploy", approval })).allowed, true);
