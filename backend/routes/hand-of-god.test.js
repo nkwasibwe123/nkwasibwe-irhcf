@@ -69,3 +69,14 @@ test("worker identity management routes are owner-only",()=>{
   assert.equal(route.handlers[0].name,"ownerOnly");
  }
 });
+
+test("normalizes numeric authenticated user IDs from the users SERIAL primary key",()=>{
+ const {routes,integration}=setup();
+ let seen=null;
+ integration.runWithActor=(actorId,callback)=>{seen=actorId;return callback();};
+ const middleware=routes[1].handlers[0];
+ let nextCalled=false;
+ middleware({user:{id:42}},response(),()=>{nextCalled=true;});
+ assert.equal(nextCalled,true);
+ assert.equal(seen,"42");
+});
