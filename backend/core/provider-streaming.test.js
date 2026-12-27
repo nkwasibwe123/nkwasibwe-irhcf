@@ -34,6 +34,7 @@ test("OpenAI-compatible cloud stream emits tokens and returns normalized respons
     'data: {"choices":[{"delta":{"role":"assistant","content":"Muraho "}}]}\n\n',
     'data: {"choices":[{"delta":{"content":"Isi"}}]}\n\n',
     'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+    'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}\n\n',
     "data: [DONE]\n\n"
   ];
   const tokens = [];
@@ -41,6 +42,7 @@ test("OpenAI-compatible cloud stream emits tokens and returns normalized respons
   assert.deepEqual(tokens, ["Muraho ", "Isi"]);
   assert.equal(result.choices[0].message.content, "Muraho Isi");
   assert.equal(result.choices[0].finish_reason, "stop");
+  assert.deepEqual(result.usage, { prompt_tokens: 12, completion_tokens: 4, total_tokens: 16 });
 });
 
 test("OpenAI-compatible stream reconstructs fragmented tool calls", async () => {
@@ -57,24 +59,28 @@ test("OpenAI-compatible stream reconstructs fragmented tool calls", async () => 
 test("Gemini stream preserves text and grounding metadata", async () => {
   const chunks = [
     'data: {"candidates":[{"content":{"parts":[{"text":"Amakuru "}]}}]}\n\n',
-    'data: {"candidates":[{"content":{"parts":[{"text":"meza"}]},"groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://example.org"}}]}}]}\n\n'
+    'data: {"candidates":[{"content":{"parts":[{"text":"meza"}]},"groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://example.org"}}]}}]}\n\n',
+    'data: {"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":3,"totalTokenCount":12}}\n\n'
   ];
   const tokens = [];
   const result = await readGeminiSSE(responseFromChunks(chunks), token => tokens.push(token));
   assert.deepEqual(tokens, ["Amakuru ", "meza"]);
   assert.equal(result.candidates[0].content.parts.map(part => part.text).join(""), "Amakuru meza");
   assert.equal(result.candidates[0].groundingMetadata.groundingChunks.length, 1);
+  assert.deepEqual(result.usageMetadata, { promptTokenCount: 9, candidatesTokenCount: 3, totalTokenCount: 12 });
 });
 
 test("OpenAI SDK async iterable is streamed without losing the final message", async () => {
   async function* chunks() {
     yield { choices: [{ delta: { content: "Hello" } }] };
     yield { choices: [{ delta: { content: " there" }, finish_reason: "stop" }] };
+    yield { choices: [], usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 } };
   }
   const tokens = [];
   const result = await readOpenAIAsyncIterable(chunks(), token => tokens.push(token));
   assert.deepEqual(tokens, ["Hello", " there"]);
   assert.equal(result.choices[0].message.content, "Hello there");
+  assert.deepEqual(result.usage, { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 });
 });
 
 test("provider stream errors are explicit and empty streams are rejected", async () => {

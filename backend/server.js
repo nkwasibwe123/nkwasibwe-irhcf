@@ -39,6 +39,7 @@ const { getLocalImageServiceStatus } = require("./core/media-provider-status");
 
 const config = require("./config");
 const { isZeroCostMode, isProviderAllowedByBudget, isPaidUsageAuthorized } = require("./core/cost-policy");
+const { createProviderUsageGuard } = require("./core/provider-usage-guard");
 const ZERO_COST_MODE = isZeroCostMode();
 const pool = require("./db/pool");
 const createSchema = require("./db/schema");
@@ -575,6 +576,8 @@ function getConfiguredProviders() {
       provider.configured
   );
 }
+
+const assertProviderUsageAllowed = createProviderUsageGuard(providerState, isProviderAllowedByBudget);
 
 function getAvailableProviders() {
   const now =
@@ -12032,6 +12035,8 @@ async function callOpenAIWithTimeout(
   messages,
   options = {}
 ) {
+  assertProviderUsageAllowed("openai");
+
 
   if (
     typeof openai === "undefined" ||
@@ -12115,7 +12120,9 @@ async function callOpenAIWithTimeout(
       !(Array.isArray(options.tools) && options.tools.length > 0);
     const response =
       await openai.chat.completions.create(
-        shouldStream ? { ...request, stream: true } : request,
+        shouldStream
+          ? { ...request, stream: true, stream_options: { include_usage: true } }
+          : request,
         {
           signal:
             controller.signal
@@ -12166,6 +12173,8 @@ async function callGeminiWithTimeout(
   messages,
   options = {}
 ) {
+  assertProviderUsageAllowed("gemini");
+
 
   if (!GEMINI_API_KEY) {
 
@@ -12743,6 +12752,8 @@ async function callGroqWithTimeout(
   messages,
   options = {}
 ) {
+  assertProviderUsageAllowed("groq");
+
   if (!GROQ_API_KEY) {
     const error =
       new Error(

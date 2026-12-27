@@ -59,12 +59,14 @@ async function readOpenAICompatibleSSE(response, onToken) {
   let content = "";
   const toolCalls = new Map();
   let finishReason = null;
+  let usage = null;
   for await (const event of readSSEEvents(response.body)) {
     if (event.done) break;
     let chunk;
     try { chunk = JSON.parse(event.data); }
     catch { throw providerStreamError("PROVIDER_STREAM_INVALID_EVENT", "Provider returned an invalid streaming event."); }
     if (chunk?.error) throw providerStreamError("PROVIDER_STREAM_ERROR", String(chunk.error.message || "Provider stream failed."));
+    if (chunk?.usage && typeof chunk.usage === "object") usage = chunk.usage;
     const choice = chunk?.choices?.[0];
     const delta = choice?.delta || {};
     if (typeof delta.content === "string" && delta.content) {
@@ -94,7 +96,8 @@ async function readOpenAICompatibleSSE(response, onToken) {
         ...(calls.length ? { tool_calls: calls } : {})
       },
       finish_reason: finishReason
-    }]
+    }],
+    ...(usage ? { usage } : {})
   };
 }
 
@@ -104,12 +107,14 @@ async function readGeminiSSE(response, onToken) {
   }
   const parts = [];
   let groundingMetadata = null;
+  let usageMetadata = null;
   let text = "";
   for await (const event of readSSEEvents(response.body)) {
     if (event.done) break;
     let chunk;
     try { chunk = JSON.parse(event.data); }
     catch { throw providerStreamError("PROVIDER_STREAM_INVALID_EVENT", "Gemini returned an invalid streaming event."); }
+    if (chunk?.usageMetadata && typeof chunk.usageMetadata === "object") usageMetadata = chunk.usageMetadata;
     const candidate = chunk?.candidates?.[0];
     if (!candidate) continue;
     if (candidate.groundingMetadata) groundingMetadata = candidate.groundingMetadata;
@@ -129,7 +134,8 @@ async function readGeminiSSE(response, onToken) {
     candidates: [{
       content: { role: "model", parts },
       ...(groundingMetadata ? { groundingMetadata } : {})
-    }]
+    }],
+    ...(usageMetadata ? { usageMetadata } : {})
   };
 }
 
@@ -140,7 +146,9 @@ async function readOpenAIAsyncIterable(stream, onToken) {
   let content = "";
   const toolCalls = new Map();
   let finishReason = null;
+  let usage = null;
   for await (const chunk of stream) {
+    if (chunk?.usage && typeof chunk.usage === "object") usage = chunk.usage;
     const choice = chunk?.choices?.[0];
     const delta = choice?.delta || {};
     if (typeof delta.content === "string" && delta.content) {
@@ -166,7 +174,8 @@ async function readOpenAIAsyncIterable(stream, onToken) {
     choices: [{
       message: { role: "assistant", content, ...(calls.length ? { tool_calls: calls } : {}) },
       finish_reason: finishReason
-    }]
+    }],
+    ...(usage ? { usage } : {})
   };
 }
 
