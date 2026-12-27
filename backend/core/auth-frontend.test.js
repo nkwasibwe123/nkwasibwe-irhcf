@@ -13,6 +13,8 @@ const schema = fs.readFileSync(path.join(root, "backend/db/schema.js"), "utf8");
 test("account UI exposes sign in, sign up and password recovery modes", () => {
   for (const marker of [
     'id="nkwasibweLoginTab"',
+    "Sign in",
+    "Sign up",
     'id="nkwasibweRegisterTab"',
     'id="nkwasibweForgotButton"',
     'id="nkwasibweAuthConfirm"',
