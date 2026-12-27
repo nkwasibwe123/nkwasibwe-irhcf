@@ -1644,3 +1644,21 @@ test("HAND OF GOD external access settings are connected to owner-scoped grant c
   assert.ok(app.includes("PROVIDER_RESOURCE_VERIFICATION_UNAVAILABLE"));
   assert.ok(app.includes("function renderExternalAccessGrants(grants)"));
 });
+
+test("HAND OF GOD settings use official Google OAuth and a fresh owner approval for external writes", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  assert.match(html, /id="connectGoogleDriveButton"/);
+  assert.match(html, /name="connectedAccountId"/);
+  assert.match(app, /\/api\/integrations\/google\/authorize\?platform=drive/);
+  assert.match(app, /authorizationUrl\.hostname !== "accounts\.google\.com"/);
+  assert.match(app, /\/api\/security\/step-up/);
+  assert.match(app, /X-IRHCF-Step-Up/);
+  assert.match(app, /\/approvals/);
+  assert.match(app, /crypto\.randomUUID\(\)/);
+  assert.match(app, /\/actions/);
+  assert.match(server, /drive: \["https:\/\/www\.googleapis\.com\/auth\/drive\.file"\]/);
+  assert.match(server, /createGoogleDriveAccessAdapter\(\{ pool \}\)/);
+});
