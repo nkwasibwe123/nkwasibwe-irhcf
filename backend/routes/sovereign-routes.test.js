@@ -168,3 +168,39 @@ test("connected provider routes never return tokens and require explicit approva
     assert.equal(response.status,200);
   });
 });
+
+test("private mesh heartbeat is authenticated by node proof, not a user bearer session",async()=>{
+  const calls=[];
+  const app=express();
+  app.use(express.json());
+  app.use("/api/sovereign",createSovereignRouter({
+    pool:{query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})},
+    meshStore:{
+      async recordNodeHeartbeat(_pool,args){calls.push(args);return {nodeId:args.nodeId,lastSeenAt:args.timestamp};}
+    },
+    authenticateToken:(_req,_res,next)=>next(),
+    statusProvider:async()=>({})
+  }));
+  await withServer(app,async base=>{
+    const nodeId="c".repeat(64),body={timestamp:"2026-12-27T08:00:00.000Z",nonce:"a".repeat(32),signature:"b".repeat(88)};
+    const response=await fetch(base+"/api/sovereign/nodes/"+nodeId+"/heartbeat",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+    assert.equal(response.status,200);
+    assert.equal(calls[0].nodeId,nodeId);
+    assert.equal(calls[0].nonce,body.nonce);
+  });
+});
+test("private mesh heartbeat returns a safe authentication failure for invalid node signatures",async()=>{
+  const app=express();
+  app.use(express.json());
+  app.use("/api/sovereign",createSovereignRouter({
+    pool:{query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})},
+    meshStore:{async recordNodeHeartbeat(){const e=new Error("signature invalid");e.code="MESH_HEARTBEAT_SIGNATURE_INVALID";throw e;}},
+    authenticateToken:(_req,_res,next)=>next(),
+    statusProvider:async()=>({})
+  }));
+  await withServer(app,async base=>{
+    const response=await fetch(base+"/api/sovereign/nodes/"+("d".repeat(64))+"/heartbeat",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({timestamp:new Date().toISOString(),nonce:"a".repeat(32),signature:"b".repeat(88)})});
+    assert.equal(response.status,401);
+    assert.equal((await response.json()).code,"MESH_HEARTBEAT_SIGNATURE_INVALID");
+  });
+});
