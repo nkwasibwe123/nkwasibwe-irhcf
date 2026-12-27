@@ -202,6 +202,10 @@ function createWorkforceRegistry(options = {}) {
       .sort((a, b) => a.departmentId.localeCompare(b.departmentId) || a.agentId.localeCompare(b.agentId));
   }
 
+  function getAgent(agentIdValue) {
+    return agents.get(validateId(agentIdValue, "agentId")) || null;
+  }
+
   function getAssignment(taskIdValue) {
     return assignments.get(validateId(taskIdValue, "taskId")) || null;
   }
@@ -212,6 +216,7 @@ function createWorkforceRegistry(options = {}) {
     releaseTask,
     setAgentState,
     listAgents,
+    getAgent,
     getAssignment,
     listRoleTemplates: () => ROLE_TEMPLATES,
     getAgentStates: () => AGENT_STATES
