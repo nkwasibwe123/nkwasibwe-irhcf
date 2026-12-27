@@ -388,7 +388,7 @@ app.use("/api/capabilities/lifecycle", createCapabilityLifecycleRouter({
   },
   authenticateToken,
   zeroCostMode: ZERO_COST_MODE,
-  emergencyStop: String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true"
+  emergencyStop: () => String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true"
 }));
 
 // Request context is initialized by the canonical
