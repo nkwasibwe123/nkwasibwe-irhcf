@@ -342,7 +342,7 @@
                   <h4>HAND OF GOD · External access</h4>
                   <p>Manage permissions granted to NKWASIBWE IRHCF for connected external accounts. Each grant is limited to one exact resource, explicit permissions and an expiry. You can revoke a grant at any time.</p>
                   <div class="settings-ai-card">
-                    <div><strong>Provider verification status</strong><p>Every grant requires fresh password re-authentication and provider verification of the exact resource. Providers without a trusted verification adapter remain blocked; the platform never assumes permission or bypasses provider controls.</p></div>
+                    <div><strong>Provider verification status</strong><p>Every grant requires explicit consent and provider verification of the exact resource. External writes and sensitive actions also require fresh password re-authentication and one-time approval. Providers without a trusted adapter remain blocked.</p></div>
                     <button type="button" class="task-secondary-button" id="externalAccessRefresh">Refresh access grants</button>
                   </div>
                   <p id="externalAccessStatus" class="settings-ai-status" role="status" aria-live="polite">Sign in to view connected-system permissions.</p>
@@ -355,7 +355,7 @@
                     <h5>Request a new scoped grant</h5>
                     <label>Connected account<select name="connectedAccountId" required><option value="">Load your connected accounts first</option></select></label>
                     <label>Resource type<select name="resourceType" required><option value="drive_folder">Google Drive folder</option><option value="drive_file">Google Drive file</option></select></label>
-                    <label>Exact Google Drive resource ID<input name="resourceId" required maxlength="180" placeholder="Paste the exact file/folder ID or Google Drive URL"></label>
+                    <label>Exact Google Drive resource ID<input name="resourceId" required maxlength="180" placeholder="Paste the exact Google Drive file/folder ID (not its URL)"></label>
                     <p class="settings-ai-status">For My Drive root, use ID <strong>root</strong> with type <strong>drive_folder</strong>. Folder grants can create files inside that folder; file grants can read, analyze, update or delete that exact file.</p>
                     <label>Permissions<select name="scopes" multiple required size="5">
                       <option value="read">Read metadata</option><option value="analyze">Analyze metadata</option><option value="create">Create files in this folder</option><option value="update">Rename/change description</option><option value="delete">Delete this file</option>
