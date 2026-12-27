@@ -18,7 +18,7 @@ test("executes a task only through exact consent, durable evidence and independe
   runtime,
   consentRepository:{authorize:async input=>{calls.push({consent:input});return{allowed:true,grantId:input.grantId};}},
   workerAdapter:{runPart:async input=>{calls.push({workerTaskId:input.taskId});return{output:{passed:true},evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174000",grantId:input.authorization.grantId};}},
-  evidenceRepository:{verifyTaskEvidence:async input=>{calls.push({evidenceTaskId:input.taskId,evidenceRef:input.evidenceRef,grantId:input.grantId});assert.equal(await input.isIndependentVerifier({verifierId:input.verifierId,assigneeId:input.assigneeId,taskCreatorId:input.taskCreatorId}),true);return{verified:true,verifierId:input.verifierId};}},
+  evidenceRepository:{verifyTaskEvidence:async input=>{calls.push({evidenceTaskId:input.taskId,evidencePartId:input.partId,evidenceRef:input.evidenceRef,grantId:input.grantId});assert.equal(await input.isIndependentVerifier({verifierId:input.verifierId,assigneeId:input.assigneeId,taskCreatorId:input.taskCreatorId}),true);return{verified:true,verifierId:input.verifierId};}},
   verifierRegistry:{isAuthorizedVerifier:async input=>{calls.push({registry:input});return input.verifierId==="42"&&input.assigneeId==="agent-1"&&input.taskCreatorId==="7";}},
   grantIdForPart:()=> "grant-1",
   getOwnerActorId:async()=>"7",
@@ -29,7 +29,7 @@ test("executes a task only through exact consent, durable evidence and independe
  assert.equal(result.merged,true);
  assert.equal(result.actorId,"7");
  assert.ok(calls.some(x=>x.workerTaskId==="task-9"));
- assert.ok(calls.some(x=>x.evidenceTaskId==="task-9"&&x.grantId==="grant-1"));
+ assert.ok(calls.some(x=>x.evidenceTaskId==="task-9"&&x.evidencePartId==="part-1"&&x.grantId==="grant-1"));
  assert.ok(calls.some(x=>x.registry?.verifierId==="42"));
 });
 
