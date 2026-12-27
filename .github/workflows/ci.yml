@@ -154,6 +154,11 @@ jobs:
           node --check backend/core/hand-of-god-postgres-consent-repository.js
           node --check backend/core/hand-of-god-postgres-consent-repository.test.js
           node --test backend/core/hand-of-god-postgres-consent-repository.test.js
+      - name: Run HAND OF GOD PostgreSQL state repository unit tests
+        run: |
+          node --check backend/core/hand-of-god-postgres-state-repository.js
+          node --check backend/core/hand-of-god-postgres-state-repository.test.js
+          node --test backend/core/hand-of-god-postgres-state-repository.test.js
       - name: Run syntax checks and automated tests
         run: npm test
 
@@ -194,6 +199,8 @@ jobs:
         run: node --test backend/core/hand-of-god-postgres-audit-store.integration.test.js
       - name: Run real PostgreSQL HAND OF GOD consent integration test
         run: node --test backend/core/hand-of-god-postgres-consent-repository.integration.test.js
+      - name: Run real PostgreSQL HAND OF GOD state repository integration test
+        run: node --test backend/core/hand-of-god-postgres-state-repository.integration.test.js
 
   sandbox-runner-tests:
     name: Python isolated sandbox runner tests
