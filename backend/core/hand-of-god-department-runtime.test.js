@@ -82,9 +82,11 @@ test("scores departments only with independently verified bounded evidence", () 
 
 test("annual election requires all departments and cannot transfer owner authority", () => {
   const scores = DEPARTMENTS.map((item, index) => ({
-    departmentId: item.id, score: 100 - index
+    departmentId: item.id, score: 100 - index,
+    verifierId: "reviewer-" + index, evidenceRef: "audit://department/" + item.id
   }));
   assert.throws(() => electAnnualLeader(scores.slice(1), { year: 2026 }), /every department/);
+  assert.throws(() => electAnnualLeader(scores.map(({ departmentId, score }) => ({ departmentId, score })), { year: 2026 }), /independently verified evidence/);
   const election = electAnnualLeader(scores, { year: 2026 });
   assert.equal(election.winnerDepartmentId, DEPARTMENTS[0].id);
   assert.equal(election.ranking.length, 14);
