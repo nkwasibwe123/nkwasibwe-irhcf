@@ -40,7 +40,7 @@ A consent grant must name the exact requester, resource, action, explicit target
 ## Current operational limits
 
 - `executionEnabled` remains false. The task API coordinates tasks; it does not execute arbitrary code.
-- `executionEnabled` remains false. The production server does not yet inject the trusted sandbox template planner or separate reviewer-session resolver, and no dedicated sandbox runner has been deployed or live-probed.
+- `executionEnabled` remains false. The production server does not yet inject the trusted sandbox template planner, separate reviewer-session resolver, or an independent output-quality review adapter. A registry entry alone is not accepted as proof that output passed review. No dedicated sandbox runner has been deployed or live-probed.
 - Owner-managed worker identity mappings and reviewer registrations are durable PostgreSQL records, but remain unavailable until the exact owner `users.id` is configured and verified. Worker mappings expire within 30 days; verifier registrations expire within one year and can be revoked by the owner.
 - A verifier registry entry is an eligibility check, not proof that a person actually inspected the work. A real reviewer-session workflow and review UI remain required before production task execution is enabled.
 - The service queue serializes a single server instance; PostgreSQL optimistic revisions prevent silent overwrites across instances. Production multi-instance deployment should use one active coordinator/leader or a database-backed command lock.
