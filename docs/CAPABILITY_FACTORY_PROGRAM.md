@@ -142,3 +142,28 @@ P8: Google/Cloud/Render integration registry and operations console.
 P9: full cross-workspace integration, accessibility, load/security testing, staged deployment and restore drills.
 
 Each phase must be split into small PRs with measurable acceptance criteria. Maintain a public-facing capability matrix distinguishing **implemented**, **tested**, **provider-configured**, and **production-verified**. No claim of "everything" until every row has evidence.
+
+
+## Implementation update — Software Factory and account access
+
+The HAND OF GOD / Software Factory workspace routes its requests into the persistent task engine with a dedicated software-engineering execution contract. The task is expected to inspect the project, define acceptance criteria, create complete source files and required configuration/tests, preserve existing work, and report real verification evidence. Specialist analysis is delegated through the configured task-team path; unavailable adapters must be reported rather than simulated.
+
+### Software project artifacts
+- Web projects request the standard HTML/CSS/JavaScript/README bundle.
+- General Node.js projects request README, package manifest, entry point and test file.
+- Python projects request README, requirements file, main module and test module.
+- API/backend projects request README, package manifest, server entry point and test file.
+- Additional explicitly named files are included in the expected artifact set.
+- JavaScript, JSON, HTML and CSS receive bounded static checks; project bundles are checked for required files and package-manifest JSON validity.
+- Static checks are not runtime tests. The production sandbox runner remains separately gated and unverified; generated code must not be described as executed or production-ready until an approved isolated runner actually executes it and its tests pass.
+
+### AI and spending policy
+The Software Factory uses the AI and specialist-task adapters already configured by IRHCF; this change does not embed or reproduce OpenAI's proprietary ChatGPT model. Quality and coding depth depend on the currently available local model or genuinely free, verified provider quota. The spending cap remains 0 RWF. No paid model, paid sandbox or billable compute may be invoked.
+
+### Account access and recovery
+- The public entry screen exposes Sign in and Sign up; account creation uses the existing registration endpoint and password hashing.
+- Forgot password creates a cryptographically random, single-use token, stores only its SHA-256 hash, expires the token after 30 minutes by default, and limits each account to three requests per hour.
+- Recovery responses do not reveal whether an email address has an account.
+- Successful password reset increments the account token version and invalidates previously issued sessions.
+- Email delivery is intentionally fail-closed. It requires a Resend API key, a verified sender address, and an explicit operator confirmation that the selected mail plan is free: `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `RESEND_FREE_TIER_CONFIRMED=true`. Without those settings, the recovery endpoint returns a clear unavailable status; it does not pretend an email was sent.
+- No production secrets, mail-provider account, database, or deployment settings are changed by this code change.
