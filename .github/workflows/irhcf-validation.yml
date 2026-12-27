@@ -112,11 +112,16 @@ jobs:
             "/api/agent/task" \
             "/api/tasks" \
             "/api/tasks/1/activity" \
+            "/api/credits/wallet" \
+            "/api/credits/ledger" \
+            "/api/credits/payments" \
+            "/api/credits/developer-revenue" \
+            "/api/credits/checkout" \
             "/api/self-improvement/status" \
             "/api/conversations/test-session/messages/1/prepare-edit" \
             "/api/media/video/video_test" \
             "/api/media/video/video_test/content"; do
-            if [[ "$route" == "/api/media/video/video_test"* || "$route" == "/api/conversations/"* || "$route" == "/api/self-improvement/status" || "$route" == "/api/media/video/status" || "$route" == "/api/tasks/1/activity" ]]; then
+            if [[ "$route" == "/api/media/video/video_test"* || "$route" == "/api/conversations/"* || "$route" == "/api/self-improvement/status" || "$route" == "/api/media/video/status" || "$route" == "/api/tasks/1/activity" || "$route" == "/api/credits/wallet" || "$route" == "/api/credits/ledger" || "$route" == "/api/credits/payments" || "$route" == "/api/credits/developer-revenue" ]]; then
               method="GET"
               [[ "$route" == *"/prepare-edit" ]] && method="POST"
               code=$(curl --silent --show-error --max-time 15 -o /tmp/irhcf-smoke.json -w "%{http_code}" -X "$method" -H "Content-Type: application/json" -d '{}' "$base_url$route")

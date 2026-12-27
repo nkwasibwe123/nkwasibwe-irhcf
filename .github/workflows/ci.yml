@@ -135,6 +135,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run real PostgreSQL buyer/seller integration test
         run: npm run test:marketplace-chat-integration
+      - name: Run real PostgreSQL credits checkout and webhook integration test
+        run: npm run test:credits-postgres-integration
 
   sandbox-runner-tests:
     name: Python isolated sandbox runner tests
