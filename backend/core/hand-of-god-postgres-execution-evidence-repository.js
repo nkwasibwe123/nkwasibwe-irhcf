@@ -73,7 +73,7 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     const taskId = id(input.taskId, "taskId");
     const partId = id(input.partId, "partId");
     const workerId = id(input.workerId, "workerId");
-    const grantId = id(input.grantId, "grantId");
+    const grantId = input.grantId == null ? null : id(input.grantId, "grantId");
     const runnerId = String(input.runnerId || "");
     if (!RUNNER_ID.test(runnerId)) throw new TypeError("runnerId must be a traceable runner identifier");
     if (input.passed !== true || input.exitCode !== 0) throw new Error("Only successful sandbox runs can become evidence");
@@ -123,7 +123,7 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     );
     const row = result.rows?.[0];
     if (!row || row.task_id !== taskId || row.worker_id !== assigneeId ||
-        row.exit_code !== 0 || row.grant_id !== grantId || !["hardened_container","microvm"].includes(row.isolation) ||
+        row.exit_code !== 0 || (grantId && row.grant_id !== grantId) || !["hardened_container","microvm"].includes(row.isolation) ||
         !/^[a-f0-9]{64}$/.test(row.output_digest || "")) {
       throw new Error("No matching successful sandbox evidence exists for this assigned task");
     }
