@@ -129,6 +129,11 @@ jobs:
           node --check backend/core/hand-of-god-workforce-worker-adapter.js
           node --check backend/core/hand-of-god-workforce-worker-adapter.test.js
           node --test backend/core/hand-of-god-workforce-worker-adapter.test.js
+      - name: Run HAND OF GOD sandbox worker adapter tests
+        run: |
+          node --check backend/core/hand-of-god-sandbox-worker-adapter.js
+          node --check backend/core/hand-of-god-sandbox-worker-adapter.test.js
+          node --test backend/core/hand-of-god-sandbox-worker-adapter.test.js
       - name: Run HAND OF GOD owner consent tests
         run: |
           node --check backend/core/hand-of-god-consent-runtime.js
