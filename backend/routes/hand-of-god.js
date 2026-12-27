@@ -56,6 +56,24 @@ function createHandOfGodRouter(options = {}) {
     return res.json({ success:true, handOfGod:{ ...current, collaboration } });
   }));
 
+  router.get("/departments/proposals", asyncRoute(async (req,res) => {
+    const { departmentRegistry } = services();
+    const proposals = await departmentRegistry.listProposals({
+      departmentId: typeof req.query.departmentId === "string" ? req.query.departmentId : undefined,
+      state: typeof req.query.state === "string" ? req.query.state : undefined
+    });
+    return res.json({ success:true, proposals });
+  }));
+
+  router.post("/departments/proposals", ownerOnly, asyncRoute(async (req,res) => {
+    const { departmentRegistry } = services();
+    const proposal = await departmentRegistry.createProposal({
+      ...(req.body || {}),
+      requestedBy: actorId(req)
+    });
+    return res.status(201).json({ success:true, proposal });
+  }));
+
   router.get("/tasks", asyncRoute(async (req,res) => {
     const { collaborationService } = services();
     const tasks = await collaborationService.listTasks({
