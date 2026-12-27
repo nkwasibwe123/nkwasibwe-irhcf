@@ -6,7 +6,8 @@ const net = require("node:net");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 
-const TOKEN = "test-only-runner-token";\nconst ATTESTATION_SECRET = "test-attestation-secret-with-at-least-32-characters";
+const TOKEN = "test-only-runner-token";
+const ATTESTATION_SECRET = "test-attestation-secret-with-at-least-32-characters";
 let child;
 let baseUrl;
 let startupError = "";
@@ -73,7 +74,8 @@ test("execution endpoint rejects commands outside the strict allowlist before Do
   const body = await response.json();
   assert.equal(body.passed, false);
   assert.match(body.stderr, /Invalid protocol or command/);
-  assert.equal(body.isolation, "unverified");\n  assert.match(body.attestation, /^[a-f0-9]{64}$/);
+  assert.equal(body.isolation, "unverified");
+  assert.match(body.attestation, /^[a-f0-9]{64}$/);
 });
 
 test("execution endpoint rejects path traversal and non-string file contents", async () => {
