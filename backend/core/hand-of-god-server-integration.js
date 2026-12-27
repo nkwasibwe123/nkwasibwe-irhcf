@@ -22,6 +22,7 @@ function createHandOfGodServerIntegration(options = {}) {
   let consentRepository = null;
   let departmentRegistry = null;
   let collaborationService = null;
+  let authorizeDepartmentProposal = null;
   let initialized = false;
   let ownerConfigured = false;
   let ownerVerified = false;
@@ -46,6 +47,10 @@ function createHandOfGodServerIntegration(options = {}) {
             ownerId: String(result.rows[0].id)
           });
           await consentRepository.ensureSchema();
+          authorizeDepartmentProposal = createTaskActivationConsentAdapter({
+            consentRepository,
+            resource: "hand_of_god_proposal"
+          });
           departmentRegistry = createDurableDepartmentRegistry({
             repository: stateRepository,
             aggregateId: "hand-of-god-departments",
@@ -110,7 +115,7 @@ function createHandOfGodServerIntegration(options = {}) {
 
   function getRuntimeServices() {
     if (!initialized) throw new Error("HAND OF GOD persistence is not initialized");
-    return Object.freeze({ departmentRegistry, collaborationService });
+    return Object.freeze({ departmentRegistry, collaborationService, authorizeDepartmentProposal });
   }
 
   function getOwnerUserId() {
