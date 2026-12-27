@@ -94,7 +94,7 @@ test("exposes sandbox worker factory only when trusted job planning is configure
   runSandboxCommand:async()=>({passed:true,exitCode:0,isolation:"hardened_container",runnerId:"123e4567-e89b-12d3-a456-426614174000"})
  });
  await withPlanner.initialize();
- assert.equal(withPlanner.getStatus().sandboxWorkerAdapter,"ready");
+ assert.equal(withPlanner.getStatus().sandboxWorkerAdapter,"planner_ready_runner_unverified");
  assert.equal(typeof withPlanner.getRuntimeServices().createSandboxWorkerAdapter,"function");
 });
 
