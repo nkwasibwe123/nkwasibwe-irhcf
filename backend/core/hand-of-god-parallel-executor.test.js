@@ -21,8 +21,9 @@ function fixture() {
   const consentRuntime = {
     authorize(input) {
       const grant = grants.get(input.grantId);
-      return { allowed: !!grant && grant.requesterId === input.requesterId && grant.resource === input.resource &&
-        grant.actions.includes(input.action) && grant.targetIds.includes(input.targetId), reason: "scope_mismatch" };
+      const allowed = !!grant && grant.requesterId === input.requesterId && grant.resource === input.resource &&
+        grant.actions.includes(input.action) && grant.targetIds.includes(input.targetId);
+      return { allowed, grantId:allowed ? input.grantId : null, reason: "scope_mismatch" };
     }
   };
   return { runtime, consentRuntime };
@@ -34,7 +35,7 @@ test("runs bounded parallel waves, checks consent, independently verifies and me
   const executor = createParallelWorkExecutor({
     runtime, consentRuntime, mergeActorId: "owner",
     grantIdForPart: (part, workerId) => workerId + "-" + part.partId,
-    workerAdapter: { async runPart({ part, taskId }) {
+    workerAdapter: { async runPart({ part, taskId, authorization }) {
       receivedTaskId = taskId;
       active++; peak = Math.max(peak, active);
       await new Promise(resolve => setTimeout(resolve, 5));
