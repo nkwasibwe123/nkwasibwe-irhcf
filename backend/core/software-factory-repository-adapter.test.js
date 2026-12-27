@@ -165,3 +165,17 @@ test("reads only bounded manifest files from an isolated candidate workspace", a
   await assert.rejects(() => adapter.readCandidateFiles("../escape", staged.files), error => error.code === "SF_CANDIDATE_ID_INVALID");
   assert.equal((await fs.readdir(candidates)).length, 1);
 });
+
+
+test("repository context supplies hashes for inspected inventory files and marks uninspected files", async t => {
+  const { adapter } = await fixture(t);
+  const context = await adapter.getContext({ task: "engine test" });
+  const engine = context.inventory.find(item => item.path === "backend/core/engine.js");
+  const hidden = context.inventory.find(item => item.path.includes(".env"));
+  assert.equal(engine.inspected, true);
+  assert.match(engine.sha256, /^[a-f0-9]{64}$/);
+  assert.equal(hidden, undefined);
+  assert.ok(context.excerpts.some(item => item.path === "backend/core/engine.js"));
+  assert.equal(context.limits.maxContextFiles, 12);
+  assert.equal(context.limits.maxContextBytes, 96 * 1024);
+});
