@@ -8874,6 +8874,120 @@ async function refreshExternalAccessGrants() {
   }
 }
 
+const externalAccessStatus = document.getElementById("externalAccessStatus");
+const externalAccessGrantList = document.getElementById("externalAccessGrantList");
+const externalAccessGrantForm = document.getElementById("externalAccessGrantForm");
+
+function setExternalAccessStatus(message) {
+  if (externalAccessStatus) externalAccessStatus.textContent = String(message || "");
+}
+
+function renderExternalAccessGrants(grants) {
+  if (!externalAccessGrantList) return;
+  externalAccessGrantList.replaceChildren();
+  if (!Array.isArray(grants) || grants.length === 0) {
+    const empty = document.createElement("p");
+    empty.textContent = "No external access grants were found for this account.";
+    externalAccessGrantList.appendChild(empty);
+    return;
+  }
+  grants.forEach(grant => {
+    const card = document.createElement("article");
+    card.className = "settings-ai-card";
+    const details = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = String(grant.provider || "Provider") + " · " + String(grant.resourceType || "resource");
+    const resource = document.createElement("p");
+    resource.textContent = String(grant.resourceId || "Unknown resource");
+    const permissions = document.createElement("p");
+    permissions.textContent = "Permissions: " + (Array.isArray(grant.scopes) ? grant.scopes.join(", ") : "none");
+    const expiry = document.createElement("small");
+    expiry.textContent = "Status: " + String(grant.status || "unknown") + " · Expires: " +
+      (grant.expiresAt ? new Date(grant.expiresAt).toLocaleString() : "unknown");
+    details.append(title, resource, permissions, expiry);
+    card.appendChild(details);
+    if (grant.status === "active") {
+      const revoke = document.createElement("button");
+      revoke.type = "button";
+      revoke.className = "task-secondary-button";
+      revoke.textContent = "Revoke access";
+      revoke.addEventListener("click", async () => {
+        if (!window.confirm("Revoke this grant? Future actions using it will be denied.")) return;
+        revoke.disabled = true;
+        try {
+          await apiRequest("/api/external-access/grants/" + encodeURIComponent(grant.grantId), { method: "DELETE" });
+          setExternalAccessStatus("Access grant revoked. Refreshing the permission list...");
+          await loadExternalAccessGrants();
+        } catch (error) {
+          setExternalAccessStatus(error?.message || "Could not revoke this grant.");
+          revoke.disabled = false;
+        }
+      });
+      card.appendChild(revoke);
+    }
+    externalAccessGrantList.appendChild(card);
+  });
+}
+
+async function loadExternalAccessGrants() {
+  if (!authToken) {
+    setExternalAccessStatus("Sign in to view and manage external access grants.");
+    renderExternalAccessGrants([]);
+    return;
+  }
+  setExternalAccessStatus("Loading permissions for this signed-in account...");
+  try {
+    const result = await apiRequest("/api/external-access/grants?limit=100&includeRevoked=true", { method: "GET" });
+    renderExternalAccessGrants(result?.grants || []);
+    setExternalAccessStatus("Loaded " + (result?.grants?.length || 0) + " access grant(s). Only this account's grants are shown.");
+  } catch (error) {
+    setExternalAccessStatus(error?.message || "Could not load external access grants.");
+  }
+}
+
+function initializeExternalAccessSettings() {
+  document.getElementById("externalAccessRefresh")?.addEventListener("click", loadExternalAccessGrants);
+  externalAccessGrantForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!authToken) {
+      setExternalAccessStatus("Sign in before requesting external access.");
+      showAuthenticationDialog();
+      return;
+    }
+    const form = new FormData(externalAccessGrantForm);
+    const selectedScopes = Array.from(externalAccessGrantForm.querySelector('[name="scopes"]').selectedOptions).map(option => option.value);
+    const expiryValue = String(form.get("expiresAt") || "");
+    const expiresAt = expiryValue ? new Date(expiryValue).toISOString() : "";
+    const payload = {
+      connectedAccountId: Number(form.get("connectedAccountId")),
+      resourceType: String(form.get("resourceType") || "").trim(),
+      resourceId: String(form.get("resourceId") || "").trim(),
+      scopes: selectedScopes,
+      expiresAt,
+      confirmAccess: form.get("confirmAccess") === "on"
+    };
+    const submit = externalAccessGrantForm.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    setExternalAccessStatus("Checking the connected account and requesting provider verification...");
+    try {
+      const result = await apiRequest("/api/external-access/grants", {
+        method: "POST", body: JSON.stringify(payload)
+      });
+      setExternalAccessStatus("Access grant created for " + String(result?.grant?.resourceId || payload.resourceId) + ".");
+      externalAccessGrantForm.reset();
+      await loadExternalAccessGrants();
+    } catch (error) {
+      const message = String(error?.message || "Access grant could not be created.");
+      setExternalAccessStatus(message.includes("PROVIDER_RESOURCE_VERIFICATION_UNAVAILABLE")
+        ? "Not activated: this provider does not yet have a trusted resource-verification adapter. No permissions were granted."
+        : message);
+    } finally {
+      if (submit) submit.disabled = false;
+    }
+  });
+  document.querySelector('[data-settings-category="externalAccess"]')?.addEventListener("click", loadExternalAccessGrants);
+}
+
 function initializeGeneralSettings() {
   if (!generalSettingsPanel) return;
   renderAccountSettings();
@@ -8959,6 +9073,7 @@ function initializeGeneralSettings() {
     if (settingsAiStatus) settingsAiStatus.textContent = "Settings export prepared.";
   });
 }
+initializeExternalAccessSettings();
 initializeGeneralSettings();
 
 function showDashboardHome() {
