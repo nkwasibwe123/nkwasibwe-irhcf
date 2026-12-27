@@ -103,7 +103,8 @@ test("sandbox worker factory wires the durable execution evidence repository",as
   runSandboxCommand:async()=>({
    passed:true,exitCode:0,isolation:"hardened_container",
    runnerId:"123e4567-e89b-12d3-a456-426614174000",
-   stdout:"ok",stderr:"",durationMs:1
+   stdout:"ok",stderr:"",durationMs:1,
+   verification:{attestationVerifiedByClient:true,attestationProtocol:"hmac-sha256-v1"}
   })
  });
  await integration.initialize();
