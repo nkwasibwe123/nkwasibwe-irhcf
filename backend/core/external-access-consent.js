@@ -136,7 +136,9 @@ function evaluateConsentAction({
   if (HIGH_IMPACT_ACTIONS.has(normalizedAction)) {
     const approvalIssuedAt = Date.parse(approval?.approvedAt);
     const approvalExpiry = Date.parse(approval?.expiresAt);
+    const approvalConsumedAt = Date.parse(approval?.consumedAt);
     if (approval?.approved !== true ||
+        !Number.isFinite(approvalConsumedAt) || approvalConsumedAt < approvalIssuedAt || approvalConsumedAt > now ||
         !Number.isFinite(approvalIssuedAt) || approvalIssuedAt > now || now - approvalIssuedAt > MAX_APPROVAL_TTL_MS ||
         validUserId(approval?.approverUserId) !== actor ||
         clean(approval?.grantId, 80) !== grant.grantId ||
