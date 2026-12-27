@@ -8818,6 +8818,62 @@ function applySettingsRequest(request) {
   const label = match.key.replace(/([A-Z])/g," $1").toLowerCase();
   return {ok:true,message:"Applied and saved: " + label + " = " + String(match.value) + ". I updated this account's settings profile on this browser."};
 }
+async function refreshExternalAccessGrants() {
+  const list = document.getElementById("externalAccessGrantList");
+  const status = document.getElementById("externalAccessProviderStatus");
+  if (!list) return;
+  if (!authToken) {
+    list.textContent = "Sign in to review your access grants.";
+    if (status) status.textContent = "Sign in is required. No access is granted by viewing this panel.";
+    return;
+  }
+  list.textContent = "Loading access grants…";
+  try {
+    const response = await apiRequest("/external-access/grants?includeRevoked=true");
+    if (response?.success !== true || !Array.isArray(response.grants)) throw new Error(response?.error || "Could not load access grants.");
+    list.replaceChildren();
+    if (!response.grants.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "No external access grants have been created for this account.";
+      list.appendChild(empty);
+      return;
+    }
+    for (const grant of response.grants) {
+      const item = document.createElement("article");
+      item.className = "settings-ai-card";
+      const title = document.createElement("strong");
+      title.textContent = String(grant.provider || "Provider") + " · " + String(grant.resourceType || "resource") + " · " + String(grant.resourceId || "");
+      const details = document.createElement("p");
+      details.textContent = "Permissions: " + (Array.isArray(grant.scopes) ? grant.scopes.join(", ") : "not listed") +
+        " · Status: " + String(grant.status || "unknown") +
+        " · Expires: " + (grant.expiresAt ? new Date(grant.expiresAt).toLocaleString() : "not listed");
+      item.append(title, details);
+      if (grant.status === "active" && grant.grantId) {
+        const revoke = document.createElement("button");
+        revoke.type = "button";
+        revoke.className = "task-secondary-button";
+        revoke.textContent = "Revoke this access";
+        revoke.addEventListener("click", async () => {
+          if (!window.confirm("Revoke this exact provider/resource grant? Future actions using it will be denied.")) return;
+          revoke.disabled = true;
+          try {
+            const result = await apiRequest("/external-access/grants/" + encodeURIComponent(grant.grantId), { method: "DELETE" });
+            if (result?.success !== true) throw new Error(result?.error || "Revocation failed.");
+            await refreshExternalAccessGrants();
+          } catch (error) {
+            revoke.disabled = false;
+            if (status) status.textContent = String(error?.message || "Could not revoke access.");
+          }
+        });
+        item.appendChild(revoke);
+      }
+      list.appendChild(item);
+    }
+  } catch (error) {
+    list.textContent = String(error?.message || "Could not load access grants.");
+  }
+}
+
 function initializeGeneralSettings() {
   if (!generalSettingsPanel) return;
   renderAccountSettings();
@@ -8832,8 +8888,12 @@ function initializeGeneralSettings() {
     });
   });
   generalSettingsPanel.querySelectorAll("[data-settings-category]").forEach(button => {
-    button.addEventListener("click", () => showSettingsCategory(button.dataset.settingsCategory));
+    button.addEventListener("click", () => {
+      showSettingsCategory(button.dataset.settingsCategory);
+      if (button.dataset.settingsCategory === "externalAccess") refreshExternalAccessGrants();
+    });
   });
+  document.getElementById("externalAccessRefresh")?.addEventListener("click", refreshExternalAccessGrants);
   settingsAiForm?.addEventListener("submit", async event => {
     event.preventDefault();
     const request = String(settingsAiInput?.value || "").trim();
