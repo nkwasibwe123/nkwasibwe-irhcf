@@ -57,6 +57,7 @@ function createTaskExecutionCoordinator(options = {}) {
       const evidence = await evidenceRepository.verifyTaskEvidence({
         taskId: input.taskId,
         assigneeId: input.workerId,
+        partId:input.part.partId,
         verifierId,
         taskCreatorId,
         evidenceRef: input.evidenceRef,
