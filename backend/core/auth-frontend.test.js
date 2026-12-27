@@ -43,3 +43,18 @@ test("Software Factory workspace always queues build requests with a coding mand
   assert.match(app, /SOFTWARE FACTORY EXECUTION CONTRACT/);
   assert.match(app, /ZERO-COST AND RELEASE GATE/);
 });
+
+
+test("account password UI matches the backend minimum of eight characters", () => {
+  assert.match(app, /minlength="8"/);
+  assert.match(app, /passwordInput\.minLength = 8/);
+  assert.match(app, /passwordInput\.autocomplete = \(registerMode \|\| resetMode\) \? "new-password" : "current-password"/);
+  assert.match(app, /password\.length < 8/);
+  assert.match(app, /Password igomba kuba nibura inyuguti 8/);
+  assert.doesNotMatch(app, /minlength="6"|password\.length < 6|Password igomba kuba nibura inyuguti 6/);
+});
+
+test("new visitors are shown the account dialog and recovery links take priority", () => {
+  assert.match(app, /if \(pendingPasswordResetToken\) \{[\s\S]{0,180}showAuthenticationDialog\(\{ resetToken: pendingPasswordResetToken \}\)/);
+  assert.match(app, /else if \([\s\S]{0,100}!authenticated[\s\S]{0,240}showAuthenticationDialog\(\)/);
+});
