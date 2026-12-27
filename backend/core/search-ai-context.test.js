@@ -72,6 +72,29 @@ test("search context caps source count and total context length", () => {
   assert.ok(result.context.length <= MAX_CONTEXT_LENGTH);
 });
 
+test("research context reports real external-source and hostname coverage", () => {
+  const result = buildAIResearchContext({
+    webSearchPerformed: true,
+    providerCount: 2,
+    successfulProviderCount: 1,
+    results: [
+      { title: "Official A", url: "https://a.example/docs", snippet: "A substantive external web excerpt long enough to count as source evidence.", source: "SearXNG" },
+      { title: "Official B", url: "https://b.example/docs", snippet: "Another substantive external web excerpt long enough to count as source evidence.", source: "SearXNG" },
+      { title: "Cached note", url: "https://cache.example/local", snippet: "This is a local-index record and is not live web evidence.", source: "irhcf_local_index" }
+    ]
+  });
+  assert.deepEqual(result.sourceCoverage, {
+    totalSources: 3,
+    externalWebSources: 2,
+    localIndexSources: 1,
+    uniqueExternalDomains: 2,
+    providerCount: 2,
+    successfulProviderCount: 1
+  });
+  assert.match(result.context, /SOURCE COVERAGE: 2 external web URLs across 2 distinct hostnames/);
+  assert.match(result.context, /Configured providers: 1\/2 successful/);
+});
+
 test("empty or malformed search output yields no AI context", () => {
   const result = buildAIResearchContext({ results: "not-an-array" });
   assert.equal(result.performed, false);
