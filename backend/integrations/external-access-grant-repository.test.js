@@ -64,6 +64,68 @@ test("create rolls back when connected account is not owned and active", async (
   assert.ok(!calls.some(c => c.sql.startsWith("INSERT INTO external_access_grants")));
 });
 
+test("issueApproval persists only a scoped high-impact approval with a five-minute limit", async () => {
+  const approvalRow = {
+    approval_id: "approval-1", grant_id: "grant-1", owner_user_id: 9,
+    action: "deploy", resource_id: "org/repo",
+    approved_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + 240000).toISOString(),
+    consumed_at: null
+  };
+  const { pool, calls } = mockPool(sql => {
+    if (sql.startsWith("SELECT grant_id, provider")) return { rows: [{ ...row, scopes: ["deploy"] }] };
+    if (sql.startsWith("INSERT INTO external_access_approvals")) return { rows: [approvalRow] };
+    return { rows: [] };
+  });
+  const repository = createExternalAccessGrantRepository(pool);
+  const approval = await repository.issueApproval({
+    approvalId: "approval-1", grantId: "grant-1", ownerUserId: 9,
+    action: "deploy", resourceId: "org/repo",
+    approvedAt: approvalRow.approved_at, expiresAt: approvalRow.expires_at
+  });
+  assert.equal(approval.action, "deploy");
+  assert.ok(calls.some(c => c.sql.startsWith("INSERT INTO audit_events")));
+  await assert.rejects(() => repository.issueApproval({
+    approvalId: "approval-2", grantId: "grant-1", ownerUserId: 9,
+    action: "deploy", resourceId: "org/repo",
+    approvedAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 600000).toISOString()
+  }), { code: "INVALID_OWNER_APPROVAL" });
+});
+
+test("consumeApproval atomically consumes one valid approval and writes an audit event", async () => {
+  const approvalRow = {
+    ...row, approval_id: "approval-1", grant_id: "grant-1",
+    owner_user_id: 9, action: "deploy", resource_id: "org/repo",
+    approved_at: "2026-12-27T10:00:00.000Z",
+    expires_at: "2026-12-27T10:04:00.000Z",
+    provider: "github"
+  };
+  const { pool, calls } = mockPool(sql => {
+    if (sql.startsWith("SELECT a.*")) return { rows: [approvalRow] };
+    if (sql.startsWith("UPDATE external_access_approvals")) return { rows: [{ consumed_at: "2026-12-27T10:01:00.000Z" }] };
+    return { rows: [] };
+  });
+  const repository = createExternalAccessGrantRepository(pool);
+  const approval = await repository.consumeApproval({
+    approvalId: "approval-1", grantId: "grant-1", ownerUserId: 9,
+    action: "deploy", resourceId: "org/repo"
+  });
+  assert.equal(approval.approved, true);
+  assert.equal(approval.consumedAt, "2026-12-27T10:01:00.000Z");
+  assert.ok(calls.some(c => c.sql.startsWith("UPDATE external_access_approvals")));
+  assert.ok(calls.some(c => c.sql.startsWith("INSERT INTO audit_events")));
+});
+
+test("consumeApproval returns null when the approval is missing or already consumed", async () => {
+  const { pool } = mockPool(() => ({ rows: [] }));
+  const repository = createExternalAccessGrantRepository(pool);
+  assert.equal(await repository.consumeApproval({
+    approvalId: "missing", grantId: "grant-1", ownerUserId: 9,
+    action: "deploy", resourceId: "org/repo"
+  }), null);
+});
+
 test("get and list are owner-scoped and list caps results", async () => {
   const { pool, calls } = mockPool(sql => ({ rows: sql.startsWith("SELECT *") ? [row] : [] }));
   const repository = createExternalAccessGrantRepository(pool);
