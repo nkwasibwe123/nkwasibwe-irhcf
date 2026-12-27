@@ -33053,12 +33053,21 @@ const persistentTaskEngine =
         const manifest = task?.metadata?.userRequirementManifest || null;
         const coverage = verifyRequirementCoverage(manifest, result);
 
+        const candidateValidation = result?.softwareFactoryCandidate?.validation;
+        const candidateTestFailure = candidateValidation?.status === "failed"
+          ? "Software Factory isolated candidate tests failed: " + String(candidateValidation.reason || "test failure").slice(0, 500)
+          : null;
         return {
           verified: usable && coverage.verified,
           reason: !usable
-            ? "Agent output is empty, explicitly failed, or failed response-quality verification."
+            ? candidateTestFailure || "Agent output is empty, explicitly failed, or failed response-quality verification."
             : coverage.reason,
-          requirementCoverage: coverage
+          requirementCoverage: coverage,
+          candidateValidation: candidateValidation ? {
+            status: candidateValidation.status,
+            testsExecuted: candidateValidation.testsExecuted === true,
+            sandboxExecuted: candidateValidation.sandboxExecuted === true
+          } : null
         };
 
       }
