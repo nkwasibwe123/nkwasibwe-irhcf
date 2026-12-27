@@ -244,7 +244,86 @@ function createSoftwareFactoryRepositoryAdapter({
     }
   }
 
-  return Object.freeze({ listFiles, readFile, searchText, getContext, stageCandidateFiles });
+
+  async function stageCandidatePatch({ taskId, baseFiles, changes } = {}) {
+    if (!Array.isArray(baseFiles) || !Array.isArray(changes) || changes.length === 0 ||
+        baseFiles.length > caps.maxFiles || changes.length > caps.maxCandidateFiles) {
+      throw Object.assign(new Error("Candidate patch manifest is invalid or exceeds limits."), { code: "SF_PATCH_MANIFEST_INVALID" });
+    }
+    const base = new Map();
+    for (const item of baseFiles) {
+      const relative = cleanRelativePath(item?.path);
+      if (base.has(relative)) throw new Error("Duplicate base file: " + relative);
+      const current = await readFile(relative);
+      if (!item.sha256 || current.sha256 !== item.sha256) {
+        throw Object.assign(new Error("Base file changed after inspection: " + relative), { code: "SF_PATCH_STALE_BASE" });
+      }
+      base.set(relative, current);
+    }
+    const changed = new Map();
+    let total = 0;
+    for (const item of changes) {
+      const relative = cleanCandidatePath(item?.path);
+      if (changed.has(relative)) throw new Error("Duplicate candidate change: " + relative);
+      const content = String(item?.content ?? "");
+      const bytes = Buffer.byteLength(content);
+      if (bytes > caps.maxCandidateFileBytes) throw new Error("Candidate file exceeds per-file limit: " + relative);
+      total += bytes;
+      if (total > caps.maxCandidateBytes) throw new Error("Candidate patch exceeds total size limit.");
+      const prior = base.get(relative);
+      if (prior) {
+        if (item.expectedSha256 !== prior.sha256) {
+          throw Object.assign(new Error("Expected file fingerprint does not match inspected base: " + relative), { code: "SF_PATCH_HASH_MISMATCH" });
+        }
+      } else {
+        if (item.expectedSha256 !== null) {
+          throw Object.assign(new Error("New candidate files must explicitly declare expectedSha256: null."), { code: "SF_PATCH_NEW_FILE_EXPECTATION_REQUIRED" });
+        }
+        try {
+          await readFile(relative);
+          throw Object.assign(new Error("Cannot add a file that already exists in the repository: " + relative), { code: "SF_PATCH_FILE_EXISTS" });
+        } catch (error) {
+          if (error.code === "SF_PATCH_FILE_EXISTS") throw error;
+          if (!["ENOENT", "SF_PATH_OUTSIDE_ROOT", "SF_PATH_INVALID"].includes(error.code)) throw error;
+        }
+      }
+      changed.set(relative, { content, sha256: digest(content), size: bytes });
+    }
+
+    const safeTask = String(taskId || "task").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "task";
+    const workspaceId = safeTask + "_" + crypto.randomUUID();
+    const workspace = path.join(stagingRoot, workspaceId);
+    await fs.mkdir(workspace, { recursive: true, mode: 0o700 });
+    const written = [];
+    try {
+      for (const [relative, file] of base) {
+        const target = path.resolve(workspace, relative);
+        if (!within(workspace, target)) throw new Error("Base path escaped candidate workspace.");
+        await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+        await fs.writeFile(target, file.content, { encoding: "utf8", flag: "wx", mode: 0o600 });
+        written.push({ path: relative, role: "base", sha256: file.sha256, size: file.size });
+      }
+      for (const [relative, file] of changed) {
+        const target = path.resolve(workspace, relative);
+        if (!within(workspace, target)) throw new Error("Change path escaped candidate workspace.");
+        await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+        const temp = target + "." + crypto.randomUUID() + ".tmp";
+        await fs.writeFile(temp, file.content, { encoding: "utf8", flag: "wx", mode: 0o600 });
+        await fs.rename(temp, target);
+        written.push({ path: relative, role: "change", sha256: file.sha256, size: file.size });
+      }
+      return {
+        workspaceId, workspacePath: workspace, isolated: true,
+        productionRepositoryModified: false, baseFileCount: base.size,
+        changedFileCount: changed.size, files: written, totalBytes: written.reduce((sum, file) => sum + file.size, 0)
+      };
+    } catch (error) {
+      await fs.rm(workspace, { recursive: true, force: true });
+      throw error;
+    }
+  }
+
+  return Object.freeze({ listFiles, readFile, searchText, getContext, stageCandidateFiles, stageCandidatePatch });
 }
 
 module.exports = {
