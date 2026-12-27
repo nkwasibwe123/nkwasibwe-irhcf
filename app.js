@@ -8922,7 +8922,8 @@ function initializeExternalAccessSettings() {
       await loadExternalAccessGrants();
     } catch (error) {
       const message = String(error?.message || "Access grant could not be created.");
-      setExternalAccessStatus(message.includes("PROVIDER_RESOURCE_VERIFICATION_UNAVAILABLE")
+      const code = String(error?.response?.code || error?.code || "");
+      setExternalAccessStatus(code === "PROVIDER_RESOURCE_VERIFICATION_UNAVAILABLE"
         ? "Not activated: this provider does not yet have a trusted resource-verification adapter. No permissions were granted."
         : message);
     } finally {
