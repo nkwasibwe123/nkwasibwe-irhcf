@@ -24,7 +24,9 @@ PostgreSQL optimistic revisions protect against stale writers from another serve
 ## Authorization contracts
 
 - Every operation obtains actor identity from the trusted server-side `actorIdProvider`.
-- Only the configured `ownerActorId` can register specialist agents.
+- Only the configured `ownerActorId` can register specialist agents, create tasks, assign workers, hand off tasks, activate tasks, or cancel tasks.
+- Only the assigned worker may submit a task for review. The owner or assigned worker may block/resume a task.
+- A completion verifier must be a separate authenticated actor; the injected verifier's returned `verifierId` must exactly match that actor and must differ from the assignee.
 - Task creator identity is injected by the service; client-supplied `createdBy`, `assigneeId`, state and execution flags are not trusted.
 - Activating a task requires an injected `authorizeActivation` callback to confirm a live owner-consent grant. Client-supplied `approved: true` is ignored.
 - Completing a task requires an injected independent `verifyCompletion` callback. The verifier must differ from the assignee and return a traceable evidence reference. Client-supplied verification flags are ignored.
