@@ -61,6 +61,16 @@ test("software project task intake is gated while non-software task types are un
   assert.equal(allowed.projectType, "website");
   assert.equal(allowed.action, "build_candidate");
 
+  const storefront = authorizeSoftwareProjectTask({
+    actorId: 42,
+    task: "Build an e-commerce storefront with a shopping cart.",
+    adapterAvailable: true,
+    zeroCostMode: true,
+    now: 1800000000000
+  });
+  assert.equal(storefront.allowed, true);
+  assert.equal(storefront.projectType, "web_app");
+
   const blocked = authorizeSoftwareProjectTask({
     actorId: 42,
     task: "Build a website for my school.",
