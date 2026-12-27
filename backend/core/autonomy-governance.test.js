@@ -59,6 +59,7 @@ test("capability matrix reports unavailable global network and cameras honestly"
   const connected=buildCapabilityMatrix({externalSystems:{connectedPlatforms:["github","render","github","unknown"]}});
   assert.equal(connected.externalSystems.status,"CONNECTED");
   assert.deepEqual(connected.externalSystems.connectedPlatforms,["github","render"]);
+  assert.equal(buildCapabilityMatrix({externalSystems:{connectedPlatforms:["unknown"]}}).externalSystems.status,"NOT_CONFIGURED");
   const enrolled=buildCapabilityMatrix({network:{meshReady:false,ownedNodeCount:2}});
   assert.equal(enrolled.privateNetwork.status,"ENROLLED_NO_TRANSPORT");
   assert.equal(enrolled.privateNetwork.ownedNodes,2);
