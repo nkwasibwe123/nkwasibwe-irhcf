@@ -52,7 +52,8 @@ test("security event retention removes old raw hashes and only old acknowledged 
   const monitor=createSecurityMonitor({pool,secret:"r".repeat(48),now:()=>fixedNow});
   await monitor.ensureSchema();
   await monitor.record({type:"auth_failure",source:"192.0.2.4",actor:"person@example.invalid"});
-  assert.equal(statements[0].sql.includes("DELETE FROM irhcf_security_events"),true);
-  assert.equal(statements[1].sql.includes("status IN ('acknowledged','resolved')"),true);
-  assert.equal(statements[0].params[0],new Date(fixedNow-30*24*60*60*1000).toISOString());
+  const deletes=statements.filter(item=>item.sql.includes("DELETE FROM"));
+  assert.equal(deletes[0].sql.includes("DELETE FROM irhcf_security_events"),true);
+  assert.equal(deletes[1].sql.includes("status IN ('acknowledged','resolved')"),true);
+  assert.equal(deletes[0].params[0],new Date(fixedNow-30*24*60*60*1000).toISOString());
 });
