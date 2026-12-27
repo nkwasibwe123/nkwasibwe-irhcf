@@ -300,8 +300,23 @@
                 <button type="button" class="settings-category-button" data-settings-category="accessibility">♿ Accessibility</button>
                 <button type="button" class="settings-category-button" data-settings-category="account">👤 Account & session</button>
                 <button type="button" class="settings-category-button" data-settings-category="advanced">⚙️ Advanced</button>
+                <button type="button" class="settings-category-button" data-settings-category="externalAccess">🔐 HAND OF GOD access</button>
               </nav>
               <div class="settings-category-content">
+                <section class="settings-group" data-settings-group="externalAccess" hidden>
+                  <h4>HAND OF GOD · Connected-system access</h4>
+                  <p>Grant access only to an exact account and resource. Permissions are limited to what the connected provider actually allows. Access expires and can be revoked here.</p>
+                  <div class="settings-ai-card">
+                    <strong>Access safety</strong>
+                    <p>HAND OF GOD cannot give itself permissions that a provider has not granted. Each connected provider must verify the exact resource. High-impact actions require a separate, short-lived owner approval. Your master account remains protected by platform security.</p>
+                    <p id="externalAccessProviderStatus" role="status">Provider verification adapters are not yet enabled. New external grants are blocked until a provider can verify the selected resource.</p>
+                  </div>
+                  <div class="settings-row">
+                    <span><strong>Your access grants</strong><small>Review active and revoked permissions linked to your account.</small></span>
+                    <button type="button" class="task-primary-button" id="externalAccessRefresh">Refresh grants</button>
+                  </div>
+                  <div id="externalAccessGrantList" aria-live="polite"><p>Sign in to review your access grants.</p></div>
+                </section>
                 <section class="settings-group" data-settings-group="appearance"><h4>Appearance</h4>
                   <label class="settings-row"><span><strong>Theme</strong><small>Choose the app color mode.</small></span><select data-account-setting="theme"><option value="system">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
                   <label class="settings-row"><span><strong>Display density</strong><small>Adjust spacing for phone or desktop.</small></span><select data-account-setting="density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label>
