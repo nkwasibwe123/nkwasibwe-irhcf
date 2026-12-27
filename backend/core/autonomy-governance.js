@@ -109,7 +109,7 @@ function buildCapabilityMatrix(input = {}) {
     generatedAt:new Date().toISOString(),
     autonomy:{...autonomy, mode:autonomy.ready ? "LOCAL_SANDBOX_CANDIDATE_BUILD" : "GUARDED_OR_BLOCKED"},
     defensiveSecurity:{
-      status:security.monitoringReady ? "READY" : "PARTIAL",
+      status:security.alertDeliveryReady ? "READY" : security.monitoringReady ? "PARTIAL" : "NOT_CONFIGURED",
       capabilities:["deny-by-default authorization","owner-scoped grants","audit-ready action decisions","threat-event classification"],
       limitations:security.monitoringReady ? [] : ["Live event ingestion and alert delivery are not yet verified."]
     },
