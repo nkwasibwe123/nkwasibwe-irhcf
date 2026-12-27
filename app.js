@@ -9172,7 +9172,7 @@ function initializePlatformOwnerSettings() {
       return;
     }
     const formData = new FormData(form);
-    const bootstrapTokenInput = form.querySelector('[name="bootstrapToken"]');
+    const tokenInput = form.querySelector('[name="bootstrapToken"]');
     const passwordInput = form.querySelector('[name="password"]');
     let bootstrapToken = String(formData.get("bootstrapToken") || "");
     let password = String(formData.get("password") || "");
@@ -9198,7 +9198,7 @@ function initializePlatformOwnerSettings() {
     } finally {
       bootstrapToken = "";
       password = "";
-      if (bootstrapTokenInput) bootstrapTokenInput.value = "";
+      if (tokenInput) tokenInput.value = "";
       if (passwordInput) passwordInput.value = "";
       if (submit) submit.disabled = false;
     }
