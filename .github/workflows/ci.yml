@@ -137,7 +137,7 @@ jobs:
         run: npm run test:marketplace-chat-integration
 
   sovereign-private-mesh-postgres-integration:
-    name: Sovereign private mesh PostgreSQL integration
+    name: Sovereign mesh and connected-control PostgreSQL integration
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -167,7 +167,7 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: Verify private mesh enrollment, ownership, replay and revocation
+      - name: Verify mesh enrollment and connected-account control, ownership, approval, replay and revocation
         run: npm run test:sovereign-postgres-integration
 
   sandbox-runner-tests:
