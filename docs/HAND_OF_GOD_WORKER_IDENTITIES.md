@@ -39,3 +39,12 @@ The agent ID is taken from the URL and must already exist in the workforce regis
 The mapping is not an API key, password, session token, or general-purpose role. It grants no shell access, arbitrary code execution, provider credentials, network access, external account access, or ability to bypass owner consent. It does not enable sandbox execution. All external operations remain disabled until separate scoped consent, worker execution, sandbox isolation, and independent evidence verification are configured.
 
 The configured `HAND_OF_GOD_OWNER_USER_ID` must be the actual numeric `users.id` value. Do not infer it from a display name or email. No production environment variable is changed by this feature branch.
+
+
+## Durable execution evidence and independent completion
+
+The server initializes `hand_of_god_execution_evidence` in PostgreSQL when the owner identity is verified. Successful sandbox results can be appended through the trusted sandbox worker adapter when it is constructed with the server's `executionEvidenceRepository`. The adapter binds each record to the collaboration task ID, part ID, logical worker ID, owner-consent grant ID and isolated runner ID. It stores a SHA-256 digest of the bounded output and accepts only exit code zero plus a recognized hardened-container or microVM isolation report.
+
+Evidence rows are protected by a database trigger against UPDATE and DELETE. The task completion verifier checks that the evidence reference exists, belongs to the exact task and assigned agent, records a successful isolated run, and is reviewed by a different authenticated verifier. A trusted `isIndependentVerifier` policy must be injected by the host before the completion verifier reports ready. Without that policy, task completion stays disabled.
+
+For parallel work, pass the collaboration task ID as the third argument to `runPlan(planId, workerIds, taskId)`; the executor forwards it to the sandbox adapter so evidence is attached to the task, not merely to a plan label. Configure the sandbox adapter with the same `executionEvidenceRepository` returned by the server integration. No sandbox run is automatically started by enabling this repository.
