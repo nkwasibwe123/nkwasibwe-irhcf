@@ -29,10 +29,30 @@ function createDurableParallelPlan(options = {}) {
     restore,
     serialize: async (runtime) => runtime.exportPlanState(planId),
     mutatingMethods: ["createPlan", "claimReady", "submitResult", "verifyResult", "merge", "cancel"],
+    exposedMethods: ["createPlan", "claimReady", "submitResult", "verifyResult", "merge", "cancel", "getSnapshot", "getAuditLog", "exportPlanState"],
     actorIdProvider: options.actorIdProvider,
     eventTypePrefix: "parallel_plan"
   });
-  return durable;
+  const planScopedMethods = new Set([
+    "claimReady", "submitResult", "verifyResult", "merge", "cancel",
+    "getSnapshot", "getAuditLog", "exportPlanState"
+  ]);
+  return new Proxy(durable, {
+    get(target, property, receiver) {
+      const method = Reflect.get(target, property, receiver);
+      if (typeof property !== "string" || typeof method !== "function") return method;
+      if (property === "createPlan") return (input = {}) => {
+        if (!input || input.planId !== planId) throw new Error("Plan creation ID does not match durable aggregate ID");
+        return method(input);
+      };
+      if (planScopedMethods.has(property)) return (requestedPlanId, ...args) => {
+        if (requestedPlanId !== planId) throw new Error("Requested plan ID does not match durable aggregate ID");
+        return method(requestedPlanId, ...args);
+      };
+      return method;
+    },
+    set() { throw new TypeError("Durable parallel plan facade is read-only"); }
+  });
 }
 
 module.exports = { createDurableParallelPlan };
