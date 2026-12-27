@@ -280,6 +280,7 @@ function createWorkforceRegistry(options = {}) {
         throw new Error("Invalid workforce assignment capabilities");
       }
       const capabilities = normalizeCapabilities(raw.capabilities);
+      if (capabilities.length !== raw.capabilities.length) throw new Error("Duplicate workforce assignment capability in snapshot");
       if (capabilities.some((capability) => !agent.capabilities.includes(capability))) {
         throw new Error("Workforce assignment exceeds agent capabilities");
       }
@@ -299,6 +300,7 @@ function createWorkforceRegistry(options = {}) {
       if (agent.state === "assigned" && (count < 1 || count >= agent.capacity)) throw new Error("Assigned agent has inconsistent capacity state");
       if (agent.state === "available" && count !== 0) throw new Error("Available agent cannot have active assignments");
       if (agent.state === "registered" && count !== 0) throw new Error("Registered agent cannot have active assignments");
+      if (agent.state === "retired" && count !== 0) throw new Error("Retired agent cannot have active assignments");
     }
     for (const [agentId, agent] of nextAgents) agents.set(agentId, agent);
     for (const [taskId, assignment] of nextAssignments) assignments.set(taskId, assignment);
