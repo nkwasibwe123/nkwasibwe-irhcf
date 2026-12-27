@@ -166,6 +166,22 @@ function createHandOfGodServerIntegration(options = {}) {
       await plan.initialize();
       return plan.createPlan({ ...input, createdBy:configuredOwnerId });
     }
+    async function getParallelPlanStatus(planId) {
+      if (!coordinatorReady) throw new Error("Trusted sandbox planner, consent and independent verifier services are required");
+      const plan = createDurableParallelPlan({
+        repository:stateRepository,
+        planId,
+        actorIdProvider,
+        maxConcurrency:32,
+        maxParts:256
+      });
+      await plan.initialize();
+      const [snapshot,audit] = await Promise.all([
+        plan.getSnapshot(planId),
+        plan.getAuditLog(planId)
+      ]);
+      return { snapshot, audit };
+    }
     async function executeParallelPlan(planId, workerIds, taskId) {
       if (!coordinatorReady) throw new Error("Trusted sandbox planner, consent and independent verifier services are required");
       const actorId = actorIdProvider();
@@ -209,6 +225,8 @@ function createHandOfGodServerIntegration(options = {}) {
         getTaskCreatorPrincipalId:async requestedTaskId=>{
           const task=await collaborationService.getTask(requestedTaskId);
           if(!task)throw new Error("Collaboration task does not exist");
+          if(task.state!=="active")throw new Error("Collaboration task must be owner-approved and active before parallel dispatch");
+          if(!task.createdBy)throw new Error("Collaboration task creator identity is missing");
           return task.createdBy;
         }
       });
@@ -225,6 +243,7 @@ function createHandOfGodServerIntegration(options = {}) {
           })
         : null,
       createParallelPlan: coordinatorReady ? createParallelPlan : null,
+      getParallelPlanStatus: coordinatorReady ? getParallelPlanStatus : null,
       executeParallelPlan: coordinatorReady ? executeParallelPlan : null
     });
   }
