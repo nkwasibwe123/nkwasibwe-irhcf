@@ -12274,6 +12274,7 @@ function showAuthenticationDialog(options = {}) {
 
         if (mode === "reset") {
           await resetPasswordWithToken(resetToken, password);
+          if (typeof clearAuth === "function") clearAuth();
           const cleanUrl = new URL(window.location.href);
           cleanUrl.searchParams.delete("resetToken");
           window.history.replaceState({}, "", cleanUrl.toString());
@@ -12605,12 +12606,13 @@ async function initializeApp() {
     const authenticated =
       await restoreAuthentication();
 
+    const pendingPasswordResetToken = new URLSearchParams(window.location.search).get("resetToken");
 
-    // ----------------------------------------------------------
-    // SHOW LOGIN WHEN NECESSARY
-    // ----------------------------------------------------------
-
-    if (
+    // A recovery link must take precedence over an already-restored browser session.
+    if (pendingPasswordResetToken) {
+      showAuthenticationDialog({ resetToken: pendingPasswordResetToken });
+      setStatus("Shyiramo password nshya kugira ngo usubirane konti yawe.", "normal");
+    } else if (
       !authenticated
     ) {
 
