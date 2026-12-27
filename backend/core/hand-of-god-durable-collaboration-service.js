@@ -141,6 +141,7 @@ function createDurableCollaborationService(options = {}) {
   }
   async function createTask(input = {}) {
     return mutate("task_created", async (actorId) => {
+      requireOwner(actorId);
       const taskInput = { ...input, createdBy: actorId };
       delete taskInput.assigneeId;
       delete taskInput.state;
@@ -149,14 +150,28 @@ function createDurableCollaborationService(options = {}) {
     });
   }
   async function assign(taskId, agentId) {
-    return mutate("task_assigned", async (actorId) => collaboration.assign(taskId, agentId, actorId));
+    return mutate("task_assigned", async (actorId) => {
+      requireOwner(actorId);
+      return collaboration.assign(taskId, agentId, actorId);
+    });
   }
   async function transition(taskId, nextState, evidence = {}) {
     return mutate("task_transitioned", async (actorId) => {
       const task = collaboration.getTask(taskId);
       if (!task) throw new Error("Collaboration task not found");
       const trustedEvidence = {};
+      if (nextState === "active" || nextState === "cancelled") requireOwner(actorId);
+      if (nextState === "review" && actorId !== task.assigneeId) {
+        throw new Error("Only the assigned worker may submit a task for review");
+      }
+      if (nextState === "blocked" && actorId !== ownerActorId && actorId !== task.assigneeId) {
+        throw new Error("Only the owner or assigned worker may block a task");
+      }
+      if (nextState === "ready" && actorId !== ownerActorId && actorId !== task.assigneeId) {
+        throw new Error("Only the owner or assigned worker may resume a task");
+      }
       if (nextState === "active") {
+        requireOwner(actorId);
         if (typeof authorizeActivation !== "function") throw new Error("Trusted owner-consent approval adapter is not configured");
         const approval = await authorizeActivation({ actorId, taskId: task.taskId, departmentId: task.departmentId });
         if (!approval || approval.allowed !== true || typeof approval.grantId !== "string" || !approval.grantId.trim()) {
@@ -172,8 +187,8 @@ function createDurableCollaborationService(options = {}) {
           submittedEvidenceRef: evidence.evidenceRef || null
         });
         if (!verification || verification.verified !== true ||
-            !verification.verifierId || verification.verifierId === task.assigneeId ||
-            !verification.evidenceRef) {
+            !verification.verifierId || verification.verifierId !== actorId ||
+            verification.verifierId === task.assigneeId || !verification.evidenceRef) {
           throw new Error("Independent verification and traceable evidence are required");
         }
         trustedEvidence.verified = true;
@@ -184,7 +199,10 @@ function createDurableCollaborationService(options = {}) {
     });
   }
   async function handoff(taskId, nextAgentId, reason) {
-    return mutate("task_handed_off", async (actorId) => collaboration.handoff(taskId, nextAgentId, actorId, reason));
+    return mutate("task_handed_off", async (actorId) => {
+      requireOwner(actorId);
+      return collaboration.handoff(taskId, nextAgentId, actorId, reason);
+    });
   }
   async function getTask(taskId) {
     return enqueue(async () => { assertReady(); return collaboration.getTask(taskId); });
