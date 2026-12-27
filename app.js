@@ -9172,7 +9172,7 @@ async function loadPlatformOwnerAudit() {
 async function loadPlatformOwnerStatus() {
   const status = document.getElementById("platformOwnerStatus");
   const form = document.getElementById("platformOwnerBootstrapForm");
-  const recoveryButton = document.getElementById("platformOwnerRecoveryCodesRotateOpen");
+  const recoveryButton = document.getElementById("platformOwnerRecoveryCodesOpen");
   if (!status || !form) return;
   if (!authToken) {
     if (recoveryButton) recoveryButton.hidden = true;
@@ -9219,36 +9219,10 @@ function initializePlatformOwnerRecoveryCodes() {
     outputLabel.hidden = true;
     output.value = "";
   });
-  document.getElementById("platformOwnerRecoveryCodesCopy")?.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(output.value);
-      showToast("Owner recovery codes copied.", "success");
-    } catch {
-      output.focus();
-      output.select();
-      showToast("Hitamo codes uzikopiye.", "info");
-    }
-  });
-  document.getElementById("platformOwnerRecoveryCodesDownload")?.addEventListener("click", () => {
-    const blob = new Blob([output.value + "\n"], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "nkwasibwe-owner-recovery-codes.txt";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-  });
-  document.getElementById("platformOwnerRecoveryCodesClose")?.addEventListener("click", () => {
-    output.value = "";
-    outputLabel.hidden = true;
-  });
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    const status = document.getElementById("platformOwnerStatus");
     if (!authToken) {
-      if (status) status.textContent = "Sign in as the verified owner to rotate recovery codes.";
+      setExternalAccessStatus("Sign in as the verified owner to rotate recovery codes.");
       showAuthenticationDialog();
       return;
     }
@@ -9268,13 +9242,13 @@ function initializePlatformOwnerRecoveryCodes() {
       if (result?.success !== true || codes.length !== 10) {
         throw new Error("The server did not return the expected one-time recovery codes.");
       }
-      output.value = codes.join("\n");
+      output.value = codes.join("\\n");
       outputLabel.hidden = false;
       form.reset();
       form.hidden = true;
-      if (status) status.textContent = "Ten recovery codes generated. Save them offline now; they will not be shown again.";
+      setExternalAccessStatus("Ten recovery codes generated. Save them offline now; they will not be shown again.");
     } catch (error) {
-      if (status) status.textContent = error?.message || "Recovery-code rotation failed.";
+      setExternalAccessStatus(error?.message || "Recovery-code rotation failed.");
     } finally {
       password = "";
       if (passwordInput) passwordInput.value = "";
