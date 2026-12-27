@@ -117,7 +117,8 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
         confirmed:true,
         adapterAvailable:typeof selfImprovementBuildWorker?.lifecycleRuntime?.start==="function",
         emergencyStop,
-        zeroCostMode
+        zeroCostMode,
+        approvalTtlMs:60*60*1000
       });
       if(!decision.allowed) {
         return res.status(decision.code==="ADAPTER_UNAVAILABLE"?503:403).json({
