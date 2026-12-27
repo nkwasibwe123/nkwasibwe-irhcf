@@ -161,6 +161,63 @@ test("high-impact action approval is not issued without explicit confirmation", 
   });
 });
 
+test("action execution fails closed when no trusted provider action adapter exists", async () => {
+  await withApp({}, async (base, calls) => {
+    const response = await fetch(base + "/grants/grant-1/actions", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "read", payload: {} })
+    });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, "PROVIDER_ACTION_ADAPTER_UNAVAILABLE");
+  });
+});
+
+test("low-impact action executes only after live grant and provider resource verification", async () => {
+  let executed = false;
+  await withApp({
+    github: {
+      async verifyResourceAccess({ resourceType, resourceId }) {
+        return { verified: resourceType === "repository" && resourceId === "org/repo", providerScopes: ["read", "deploy"] };
+      },
+      async executeAction({ action, payload, actorUserId }) {
+        executed = true;
+        assert.equal(action, "read");
+        assert.equal(actorUserId, 7);
+        assert.deepEqual(payload, { path: "README.md" });
+        return { status: "read_complete" };
+      }
+    }
+  }, async base => {
+    const response = await fetch(base + "/grants/grant-1/actions", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "read", payload: { path: "README.md" } })
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.success, true);
+    assert.equal(payload.result.status, "read_complete");
+  });
+  assert.equal(executed, true);
+});
+
+test("high-impact action cannot execute without a fresh single-use owner approval", async () => {
+  let executed = false;
+  await withApp({
+    github: {
+      async verifyResourceAccess() { return { verified: true, providerScopes: ["deploy"] }; },
+      async executeAction() { executed = true; return { status: "deployed" }; }
+    }
+  }, async base => {
+    const response = await fetch(base + "/grants/grant-1/actions", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "deploy", payload: {} })
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, "FRESH_OWNER_APPROVAL_REQUIRED");
+  });
+  assert.equal(executed, false);
+});
+
 test("owner can revoke a stored grant through the authenticated API", async () => {
   await withApp({}, async base => {
     const response = await fetch(base + "/grants/grant-1", { method: "DELETE" });
