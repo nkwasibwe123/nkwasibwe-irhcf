@@ -45,6 +45,21 @@ function cleanRelativePath(value) {
   return parts.join("/");
 }
 
+function cleanCandidatePath(value) {
+  const raw = String(value ?? "").replace(/\\\\/g, "/");
+  if (!raw || raw.includes("\\0") || raw.startsWith("/") || /^[a-zA-Z]:/.test(raw)) {
+    throw Object.assign(new Error("Candidate path is invalid."), { code: "SF_CANDIDATE_PATH_INVALID" });
+  }
+  const parts = raw.split("/");
+  if (parts.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
+    throw Object.assign(new Error("Candidate path contains a forbidden segment."), { code: "SF_CANDIDATE_PATH_FORBIDDEN" });
+  }
+  if (parts.some(part => DENIED_PARTS.has(part.toLowerCase()) || /^(\\.env|id_rsa|.*\\.(pem|key|p12|pfx))$/i.test(part))) {
+    throw Object.assign(new Error("Candidate path is restricted."), { code: "SF_CANDIDATE_PATH_RESTRICTED" });
+  }
+  return parts.join("/");
+}
+
 function within(root, target) {
   const relative = path.relative(root, target);
   return relative !== "" && !relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative);
@@ -208,7 +223,7 @@ function createSoftwareFactoryRepositoryAdapter({
     const written = [];
     try {
       for (const item of files) {
-        const relative = cleanRelativePath(item?.path);
+        const relative = cleanCandidatePath(item?.path);
         const content = String(item?.content ?? "");
         const bytes = Buffer.byteLength(content);
         if (bytes > caps.maxCandidateFileBytes) throw new Error("Candidate file exceeds per-file size limit: " + relative);
