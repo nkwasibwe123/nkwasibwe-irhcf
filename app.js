@@ -9255,7 +9255,34 @@ function initializePlatformOwnerRecoveryCodes() {
 function initializePlatformOwnerSettings() {
   const form = document.getElementById("platformOwnerBootstrapForm");
   const status = document.getElementById("platformOwnerStatus");
+  const codesPanel = document.getElementById("platformOwnerRecoveryCodesPanel");
+  const codesText = document.getElementById("platformOwnerRecoveryCodesText");
   if (!form || !status) return;
+  document.getElementById("platformOwnerRecoveryCodesCopy")?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(codesText.value);
+      showToast("Owner recovery codes copied.", "success");
+    } catch {
+      codesText.focus();
+      codesText.select();
+      showToast("Hitamo codes uzikopiye.", "info");
+    }
+  });
+  document.getElementById("platformOwnerRecoveryCodesDownload")?.addEventListener("click", () => {
+    const blob = new Blob([codesText.value + "\n"], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "nkwasibwe-owner-recovery-codes.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  });
+  document.getElementById("platformOwnerRecoveryCodesClose")?.addEventListener("click", () => {
+    codesText.value = "";
+    codesPanel.hidden = true;
+  });
   initializePlatformOwnerRecoveryCodes();
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -9284,6 +9311,10 @@ function initializePlatformOwnerSettings() {
       status.textContent = result?.success === true
         ? "Platform owner established. This account now has verified owner status."
         : "Owner bootstrap was not confirmed.";
+      if (Array.isArray(result?.recoveryCodes) && result.recoveryCodes.length === 10) {
+        codesText.value = result.recoveryCodes.join("\n");
+        codesPanel.hidden = false;
+      }
       form.reset();
       await loadPlatformOwnerStatus();
     } catch (error) {
