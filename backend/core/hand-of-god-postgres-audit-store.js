@@ -157,6 +157,7 @@ function createPostgresAuditStore(pool) {
 
   async function getCheckpoint(planIdValue) {
     const planId = identifier(planIdValue, "planId");
+    await ensureSchema();
     const result = await pool.query(
       "SELECT sequence, event_hash FROM hand_of_god_audit_events WHERE plan_id=$1 ORDER BY sequence DESC LIMIT 1",
       [planId]
@@ -173,6 +174,7 @@ function createPostgresAuditStore(pool) {
     const afterSequence = options.afterSequence === undefined ? 0 : options.afterSequence;
     if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new RangeError("limit must be 1..500");
     if (!Number.isSafeInteger(afterSequence) || afterSequence < 0) throw new RangeError("afterSequence must be a non-negative safe integer");
+    await ensureSchema();
     const result = await pool.query(
       `SELECT event_id, plan_id, sequence, event_type, actor_id, occurred_at, details, previous_hash, event_hash
        FROM hand_of_god_audit_events WHERE plan_id=$1 AND sequence>$2
