@@ -13,7 +13,10 @@ test("sends workspace file content to isolated runner and requires zero exit", a
     await fs.writeFile(path.join(root, "index.test.js"), "test('ok',()=>{});");
     let request;
     const run = createIsolatedTestAdapter({ runner: async value => {
-      request = value; return { passed: true, exitCode: 0, timedOut: false, isolation: "hardened_container" };
+      request = value; return {
+        passed: true, exitCode: 0, timedOut: false, isolation: "hardened_container", runnerId: "runner-test",
+        verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" }
+      };
     }});
     const result = await run({ root, files: ["index.test.js"] });
     assert.equal(result.passed, true);
@@ -34,4 +37,17 @@ test("rejects unsafe filenames before invoking remote runner", async () => {
   const result = await run({ root: "/tmp", files: ["../escape.js"] });
   assert.equal(result.passed, false);
   assert.equal(called, false);
+});
+
+
+test("rejects a runner success without verified cryptographic attestation", async () => {
+  const run = createIsolatedTestAdapter({
+    runner: async () => ({
+      passed: true, exitCode: 0, timedOut: false,
+      isolation: "hardened_container", runnerId: "unverified"
+    })
+  });
+  const result = await run({ root: "/tmp", files: ["index.test.js"] });
+  assert.equal(result.passed, false);
+  assert.match(result.reason, /lacks verified attestation/);
 });
