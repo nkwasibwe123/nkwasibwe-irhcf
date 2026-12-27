@@ -51,3 +51,18 @@ test("rejects failed, unverified-isolation or untraceable sandbox results", asyn
   await assert.rejects(make({ passed: true, exitCode: 0, isolation: "unverified", runnerId: "run-1" }).runPart(input), /isolation was not reported/);
   await assert.rejects(make({ passed: true, exitCode: 0, isolation: "hardened_container", runnerId: "" }).runPart(input), /traceable run identifier/);
 });
+
+test("persists sandbox output through the configured execution evidence repository",async()=>{
+ let recorded=null;
+ const adapter=createSandboxWorkerAdapter({
+  async prepareSandboxJob(){return {files:[{name:"test.js",content:"ok"}],command:"node --test"};},
+  async runCommand(){return {passed:true,exitCode:0,stdout:"ok",stderr:"",durationMs:9,isolation:"hardened_container",runnerId:"123e4567-e89b-12d3-a456-426614174000"};},
+  evidenceRepository:{async recordSandboxResult(value){recorded=value;return {evidence_ref:"sandbox-runner:"+value.runnerId};}}
+ });
+ const result=await adapter.runPart(input);
+ assert.equal(recorded.taskId,"plan-1");
+ assert.equal(recorded.partId,"part-1");
+ assert.equal(recorded.workerId,"agent-1");
+ assert.equal(recorded.grantId,"grant-1");
+ assert.equal(result.evidenceRef,"sandbox-runner:123e4567-e89b-12d3-a456-426614174000");
+});
