@@ -303,6 +303,10 @@ function createSoftwareFactoryRepositoryAdapter({
       }
       changed.set(relative, { content, sha256: digest(content), size: bytes });
     }
+    const finalFileCount = base.size + [...changed.keys()].filter(relative => !base.has(relative)).length;
+    if (finalFileCount > caps.maxCandidateFiles) {
+      throw Object.assign(new Error("Candidate project exceeds the maximum final file count."), { code: "SF_CANDIDATE_FILE_LIMIT" });
+    }
 
     const safeTask = String(taskId || "task").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "task";
     const workspaceId = safeTask + "_" + crypto.randomUUID();
@@ -326,10 +330,14 @@ function createSoftwareFactoryRepositoryAdapter({
         await fs.rename(temp, target);
         written.push({ path: relative, role: "change", sha256: file.sha256, size: file.size });
       }
+      const finalFiles = new Map();
+      for (const file of written) finalFiles.set(file.path, file);
+      const manifest = [...finalFiles.values()];
       return {
         workspaceId, workspacePath: workspace, isolated: true,
         productionRepositoryModified: false, baseFileCount: base.size,
-        changedFileCount: changed.size, files: written, totalBytes: written.reduce((sum, file) => sum + file.size, 0)
+        changedFileCount: changed.size, files: manifest,
+        totalBytes: manifest.reduce((sum, file) => sum + file.size, 0)
       };
     } catch (error) {
       await fs.rm(workspace, { recursive: true, force: true });
