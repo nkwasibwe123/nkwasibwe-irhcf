@@ -188,6 +188,12 @@ const API_ENDPOINTS = Object.freeze({
   login:
     "/api/login",
 
+  passwordForgot:
+    "/api/password/forgot",
+
+  passwordReset:
+    "/api/password/reset",
+
   me:
     "/api/me",
 
@@ -11838,7 +11844,17 @@ async function restoreAuthentication() {
 // AUTHENTICATION UI
 // ============================================================
 
-function showAuthenticationDialog() {
+async function requestPasswordReset(email) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail) throw new Error("Andika email yawe.");
+  return apiRequest(API_ENDPOINTS.passwordForgot, {method:"POST", body:JSON.stringify({email:cleanEmail})});
+}
+async function resetPasswordWithToken(token,password) {
+  const cleanPassword=String(password||"");
+  if(cleanPassword.length<8) throw new Error("Password nshya igomba kuba nibura inyuguti 8.");
+  return apiRequest(API_ENDPOINTS.passwordReset,{method:"POST",body:JSON.stringify({token:String(token||""),password:cleanPassword})});
+}
+function showAuthenticationDialog(options = {}) {
 
   if (
     document.getElementById(
