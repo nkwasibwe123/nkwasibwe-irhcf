@@ -64,7 +64,13 @@ function validate(payload) {
   const seen = new Set();
   for (const file of payload.files) {
     const name = String(file?.name || "");
-    if (!/^[A-Za-z0-9._-]+$/.test(name) || name === "." || name === ".." || name.startsWith("." ) || seen.has(name)) throw Object.assign(new Error("Unsafe or duplicate filename"), { status: 400 });
+    const parts = name.split("/");
+    if (!name || name.includes("\\") ||
+        parts.some(part => !part || part === "." || part === ".." ||
+          !/^[A-Za-z0-9._-]+$/.test(part) || part.startsWith(".")) ||
+        /(^|\/)(node_modules|\.git|\.env|\.secrets|secrets|credentials|private|coverage|dist|build)(\/|$)/i.test(name) ||
+        /(^|\/)(id_rsa|.*\.(pem|key|p12|pfx))$/i.test(name) ||
+        seen.has(name)) throw Object.assign(new Error("Unsafe or duplicate filename"), { status: 400 });
     if (typeof file.content !== "string") throw Object.assign(new Error("File content must be a string"), { status: 400 });
     if (Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES) throw Object.assign(new Error("File too large"), { status: 413 });
     seen.add(name);
@@ -108,13 +114,31 @@ async function runDocker(payload) {
   let timer; let timedOut = false; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
-      const filePath = path.join(dir, file.name);
+      const filePath = path.resolve(dir, file.name);
+      const relative = path.relative(dir, filePath);
+      if (!relative || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) {
+        throw new Error("Sandbox file path escaped its temporary workspace.");
+      }
+      await fs.mkdir(path.dirname(filePath), { recursive: true, mode: 0o755 });
       await fs.writeFile(filePath, file.content, { encoding: "utf8", mode: 0o644, flag: "wx" });
       await fs.chown(filePath, 65532, 65532);
     }
     // This directory is a unique disposable workspace, not a host project path.
     // Match the unprivileged container UID so builds can write without making
     // the host-temp directory world-writable.
+    // Chown nested directories too so the unprivileged test process can read them.
+    const directories = new Set([dir]);
+    for (const file of payload.files) {
+      let current = path.dirname(path.resolve(dir, file.name));
+      while (current !== dir && current.startsWith(dir + path.sep)) {
+        directories.add(current);
+        current = path.dirname(current);
+      }
+    }
+    for (const directory of [...directories].sort((a, b) => b.length - a.length)) {
+      await fs.chown(directory, 65532, 65532);
+      await fs.chmod(directory, 0o755);
+    }
     await fs.chown(dir, 65532, 65532);
     await fs.chmod(dir, 0o755);
     const args = [
