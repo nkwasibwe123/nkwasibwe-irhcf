@@ -3061,3 +3061,27 @@ html[data-irhcf-theme="dark"] .general-chat-mode{background:#0f172a;color:#e5e7e
     overflow-wrap: anywhere;
   }
 }
+
+
+/* HAND OF GOD external-access grant controls */
+.external-access-settings {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid var(--border, #26304a);
+  border-radius: 14px;
+  background: var(--panel, #11182b);
+}
+.external-access-settings h4 { margin: 0 0 8px; }
+.external-access-settings > p { margin: 8px 0; line-height: 1.5; }
+.external-access-grant-list { display: grid; gap: 10px; margin-top: 12px; }
+.external-access-grant {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border, #26304a);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.external-access-grant h5 { margin: 0 0 6px; }
+.external-access-grant p { margin: 5px 0; font-size: .92rem; line-height: 1.45; }
+.external-access-grant button { margin-top: 8px; }
+.external-access-settings button:disabled { opacity: .55; cursor: wait; }
