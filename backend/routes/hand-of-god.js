@@ -74,6 +74,35 @@ function createHandOfGodRouter(options = {}) {
     return res.status(201).json({ success:true, proposal });
   }));
 
+  router.post("/departments/proposals/:proposalId/transition", ownerOnly, asyncRoute(async (req,res) => {
+    const { departmentRegistry, authorizeDepartmentProposal, verifyProposalCompletion } = services();
+    const nextState = req.body?.nextState;
+    const evidence = {};
+    if (nextState === "in_progress") {
+      if (typeof authorizeDepartmentProposal !== "function") throw new Error("Department proposal consent adapter is not configured");
+      const approval = await authorizeDepartmentProposal({ actorId:actorId(req), taskId:req.params.proposalId });
+      if (!approval?.allowed || !approval.grantId) throw new Error("Owner consent is required for department proposal activation");
+      evidence.approved = true;
+      evidence.approvalGrantId = approval.grantId;
+    }
+    if (nextState === "verified") {
+      if (typeof verifyProposalCompletion !== "function") throw new Error("Independent department proposal verifier is not configured");
+      const verification = await verifyProposalCompletion({
+        actorId:actorId(req), proposalId:req.params.proposalId,
+        submittedEvidenceRef:req.body?.evidenceRef || null
+      });
+      if (!verification || verification.verified !== true ||
+          verification.verifierId !== actorId(req) || !verification.evidenceRef) {
+        throw new Error("Independent department proposal verification is required");
+      }
+      evidence.verified = true;
+      evidence.verifierId = verification.verifierId;
+      evidence.evidenceRef = verification.evidenceRef;
+    }
+    const proposal = await departmentRegistry.transition(req.params.proposalId,nextState,evidence);
+    return res.json({ success:true, proposal });
+  }));
+
   router.get("/tasks", asyncRoute(async (req,res) => {
     const { collaborationService } = services();
     const tasks = await collaborationService.listTasks({
