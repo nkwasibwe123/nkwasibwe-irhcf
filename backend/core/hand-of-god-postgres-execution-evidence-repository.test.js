@@ -1,0 +1,66 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {createPostgresExecutionEvidenceRepository}=require("./hand-of-god-postgres-execution-evidence-repository");
+
+function fakePool(){
+ const rows=new Map();
+ return {
+  rows,
+  async query(sql,values=[]){
+   if(sql.includes("INSERT INTO hand_of_god_execution_evidence")){
+    const row={evidence_id:values[0],evidence_ref:values[1],task_id:values[2],part_id:values[3],worker_id:values[4],grant_id:values[5],runner_id:values[6],isolation:values[7],exit_code:values[8],output_digest:values[9],duration_ms:values[10],created_at:values[11]};
+    rows.set(values[1],row);return {rows:[row]};
+   }
+   if(sql.includes("FROM hand_of_god_execution_evidence WHERE evidence_ref=$1")){
+    const row=rows.get(values[0]);return {rows:row?[row]:[]};
+   }
+   return {rows:[]};
+  },
+  async connect(){
+   return {async query(){return {rows:[]};},release(){}};
+  }
+ };
+}
+
+test("records only successful hardened sandbox output and verifies exact task and assignee",async()=>{
+ const pool=fakePool(),repo=createPostgresExecutionEvidenceRepository(pool);
+ const record=await repo.recordSandboxResult({
+  taskId:"task-1",partId:"part-1",workerId:"agent-1",grantId:"grant-1",
+  runnerId:"123e4567-e89b-12d3-a456-426614174000",passed:true,exitCode:0,
+  isolation:"hardened_container",stdout:"tests passed",stderr:"",durationMs:42
+ });
+ assert.equal(record.evidence_ref,"sandbox-runner:123e4567-e89b-12d3-a456-426614174000");
+ const verified=await repo.verifyTaskEvidence({
+  taskId:"task-1",assigneeId:"agent-1",verifierId:"reviewer-1",
+  evidenceRef:record.evidence_ref,isIndependentVerifier:async()=>true
+ });
+ assert.equal(verified.verified,true);
+ assert.equal(verified.grantId,"grant-1");
+ await assert.rejects(repo.verifyTaskEvidence({
+  taskId:"other-task",assigneeId:"agent-1",verifierId:"reviewer-1",
+  evidenceRef:record.evidence_ref,isIndependentVerifier:async()=>true
+ }),/No matching successful sandbox evidence/);
+});
+
+test("rejects self-verification, unauthorized reviewers and failed or unisolated runs",async()=>{
+ const repo=createPostgresExecutionEvidenceRepository(fakePool());
+ await assert.rejects(repo.recordSandboxResult({
+  taskId:"task-2",partId:"part-2",workerId:"agent-2",grantId:"grant-2",
+  runnerId:"123e4567-e89b-12d3-a456-426614174001",passed:false,exitCode:1,isolation:"hardened_container"
+ }),/Only successful sandbox runs/);
+ await assert.rejects(repo.recordSandboxResult({
+  taskId:"task-2",partId:"part-2",workerId:"agent-2",grantId:"grant-2",
+  runnerId:"123e4567-e89b-12d3-a456-426614174001",passed:true,exitCode:0,isolation:"unverified"
+ }),/Verified sandbox isolation/);
+ await assert.rejects(repo.verifyTaskEvidence({
+  taskId:"task-2",assigneeId:"agent-2",verifierId:"agent-2",
+  evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174001",
+  isIndependentVerifier:async()=>true
+ }),/cannot verify their own/);
+ await assert.rejects(repo.verifyTaskEvidence({
+  taskId:"task-2",assigneeId:"agent-2",verifierId:"reviewer-2",
+  evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174001",
+  isIndependentVerifier:async()=>false
+ }),/independent verifier authorization/);
+});
