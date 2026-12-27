@@ -55,5 +55,5 @@ test("expires grants and rejects unsafe scope, action and duration", () => {
   assert.equal(runtime.authorize({ grantId: "grant-1", requesterId: "owner-1", resource: "github_repo", targetId: "repo-1", action: "read" }).reason, "grant_expired");
   assert.throws(() => request(runtime, { grantId: "bad", actions: ["*"] }), /Unsupported actions/);
   assert.throws(() => request(runtime, { grantId: "long", expiresAt: "2026-02-01T00:00:00.000Z" }), /maximum duration/);
-  assert.throws(() => request(runtime, { grantId: "wild", scopes: ["selected_project"], targetIds: ["*"] }), /valid identifier/);
+  assert.throws(() => request(runtime, { grantId: "wild", expiresAt: "2026-01-01T02:00:00.000Z", scopes: ["selected_project"], targetIds: ["*"] }), /valid identifier/);
 });
