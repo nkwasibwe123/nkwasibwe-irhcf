@@ -95,3 +95,21 @@ test("exposes sandbox worker factory only when trusted job planning is configure
  assert.equal(withPlanner.getStatus().sandboxWorkerAdapter,"ready");
  assert.equal(typeof withPlanner.getRuntimeServices().createSandboxWorkerAdapter,"function");
 });
+
+test("sandbox worker factory wires the durable execution evidence repository",async()=>{
+ const integration=createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"123",
+  prepareSandboxJob:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
+  runSandboxCommand:async()=>({
+   passed:true,exitCode:0,isolation:"hardened_container",
+   runnerId:"123e4567-e89b-12d3-a456-426614174000",
+   stdout:"ok",stderr:"",durationMs:1
+  })
+ });
+ await integration.initialize();
+ const adapter=integration.getRuntimeServices().createSandboxWorkerAdapter();
+ await assert.rejects(adapter.runPart({
+  planId:"plan-1",taskId:"task-1",part:{partId:"part-1"},workerId:"agent-1",
+  authorization:{allowed:true,grantId:"grant-1"}
+ }),/Execution evidence was not persisted/);
+});
