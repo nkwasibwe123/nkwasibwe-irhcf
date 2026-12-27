@@ -48,3 +48,14 @@ The server initializes `hand_of_god_execution_evidence` in PostgreSQL when the o
 Evidence rows are protected by a database trigger against UPDATE and DELETE. The task completion verifier checks that the evidence reference exists, belongs to the exact task and assigned agent, records a successful isolated run, and is reviewed by a different authenticated verifier. A trusted `isIndependentVerifier` policy must be injected by the host before the completion verifier reports ready. Without that policy, task completion stays disabled.
 
 For parallel work, pass the collaboration task ID as the third argument to `runPlan(planId, workerIds, taskId)`; the executor forwards it to the sandbox adapter so evidence is attached to the task, not merely to a plan label. Configure the sandbox adapter with the same `executionEvidenceRepository` returned by the server integration. No sandbox run is automatically started by enabling this repository.
+
+
+## Owner-managed independent verifiers
+
+The verified owner can manage a separate list of IRHCF user accounts authorized to independently review completed tasks:
+
+- `GET /api/hand-of-god/verifiers`
+- `POST /api/hand-of-god/verifiers` with `{ "principalId": "42" }`
+- `DELETE /api/hand-of-god/verifiers/42`
+
+The reviewer must be an existing IRHCF account. Registration and revocation are audited in PostgreSQL. The default authorization expires after one year and can be revoked by the owner. A verifier cannot be the task assignee or the task creator. A configured reviewer list does not by itself prove task correctness: the completion flow also requires a matching immutable sandbox evidence record for the exact task and assigned agent. The verifier registry is empty by default, so completion fails closed until the owner explicitly registers reviewers.
