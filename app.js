@@ -12548,6 +12548,108 @@ function showAuthenticationDialog() {
       "nkwasibweAuthError"
     );
 
+  const recoveryToggle = document.getElementById("nkwasibweOwnerRecoveryToggle");
+  const recoveryForm = document.getElementById("nkwasibweOwnerRecoveryForm");
+  const recoveryError = document.getElementById("nkwasibweOwnerRecoveryError");
+  const recoveryCodesPanel = document.getElementById("nkwasibweOwnerRecoveryCodes");
+  const recoveryCodesText = document.getElementById("nkwasibweOwnerRecoveryCodesText");
+  const authTabs = loginTab.parentElement;
+
+  recoveryToggle?.addEventListener("click", () => {
+    form.hidden = true;
+    authTabs.hidden = true;
+    recoveryToggle.hidden = true;
+    recoveryForm.hidden = false;
+    recoveryError.style.display = "none";
+  });
+
+  document.getElementById("nkwasibweOwnerRecoveryBack")?.addEventListener("click", () => {
+    recoveryForm.hidden = true;
+    form.hidden = false;
+    authTabs.hidden = false;
+    recoveryToggle.hidden = false;
+    recoveryError.style.display = "none";
+  });
+
+  recoveryForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const data = new FormData(recoveryForm);
+    const codeInput = recoveryForm.querySelector('[name="recoveryCode"]');
+    const passwordInput = recoveryForm.querySelector('[name="newPassword"]');
+    const confirmInput = recoveryForm.querySelector('[name="confirmPassword"]');
+    let recoveryCode = String(data.get("recoveryCode") || "");
+    let newPassword = String(data.get("newPassword") || "");
+    const confirmPassword = String(data.get("confirmPassword") || "");
+    const email = String(data.get("email") || "").trim();
+    const submit = recoveryForm.querySelector('button[type="submit"]');
+    recoveryError.style.display = "none";
+    if (newPassword !== confirmPassword) {
+      recoveryError.textContent = "Password nshya ntihuye n'iyo wasubiyemo.";
+      recoveryError.style.display = "block";
+      return;
+    }
+    if (submit) submit.disabled = true;
+    try {
+      const result = await apiRequest("/api/owner/recover", {
+        method: "POST",
+        body: JSON.stringify({ email, recoveryCode, newPassword })
+      });
+      if (!Array.isArray(result?.recoveryCodes) || result.recoveryCodes.length !== 10) {
+        throw new Error("Recovery codes ntizagaruwe neza. Ongera ugerageze.");
+      }
+      recoveryCodesText.value = result.recoveryCodes.join("\n");
+      recoveryForm.hidden = true;
+      form.hidden = true;
+      authTabs.hidden = true;
+      recoveryToggle.hidden = true;
+      recoveryCodesPanel.hidden = false;
+      showToast("Password yahinduwe. Bika recovery codes nshya mbere yo gukomeza.", "success");
+    } catch (error) {
+      recoveryError.textContent = String(error?.response?.error || error?.message || "Owner recovery yanze.");
+      recoveryError.style.display = "block";
+    } finally {
+      recoveryCode = "";
+      newPassword = "";
+      if (codeInput) codeInput.value = "";
+      if (passwordInput) passwordInput.value = "";
+      if (confirmInput) confirmInput.value = "";
+      if (submit) submit.disabled = false;
+    }
+  });
+
+  document.getElementById("nkwasibweOwnerRecoveryCopy")?.addEventListener("click", async () => {
+    const value = recoveryCodesText.value;
+    try {
+      await navigator.clipboard.writeText(value);
+      showToast("Recovery codes copied.", "success");
+    } catch {
+      recoveryCodesText.focus();
+      recoveryCodesText.select();
+      showToast("Hitamo codes hanyuma uzikopiye.", "info");
+    }
+  });
+
+  document.getElementById("nkwasibweOwnerRecoveryDownload")?.addEventListener("click", () => {
+    const blob = new Blob([recoveryCodesText.value + "\n"], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "nkwasibwe-owner-recovery-codes.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  document.getElementById("nkwasibweOwnerRecoveryFinish")?.addEventListener("click", () => {
+    recoveryCodesText.value = "";
+    recoveryCodesPanel.hidden = true;
+    form.hidden = false;
+    authTabs.hidden = false;
+    recoveryToggle.hidden = false;
+    setMode("login");
+  });
+
   let mode =
     "login";
 
