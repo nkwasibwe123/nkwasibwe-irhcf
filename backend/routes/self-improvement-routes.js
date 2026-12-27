@@ -108,7 +108,7 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
       );
       if(!found.rows.length) return res.status(404).json({success:false,code:"IMPROVEMENT_PROPOSAL_NOT_FOUND",error:"Improvement proposal not found."});
       const proposal=found.rows[0];
-      if(["RUNNING","CANDIDATE_READY_FOR_REVIEW"].includes(String(proposal.build_status||"").toUpperCase())) {
+      if(String(proposal.build_status||"").toUpperCase()==="CANDIDATE_READY_FOR_REVIEW") {
         return res.status(409).json({success:false,code:"PROPOSAL_BUILD_ALREADY_ACTIVE",error:"This proposal already has an active or reviewable candidate."});
       }
       const decision=authorizeCandidateBuild({
@@ -137,7 +137,7 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
         approvedAt:new Date().toISOString()
       };
       const updated=await pool.query(
-        "UPDATE self_improvement_proposals SET build_approval=$3::jsonb,build_status='NOT_REQUESTED',build_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND user_id=$2 AND build_status NOT IN ('RUNNING','CANDIDATE_READY_FOR_REVIEW') RETURNING id,target,build_status,build_approval,updated_at",
+        "UPDATE self_improvement_proposals SET build_approval=$3::jsonb,build_status=CASE WHEN build_status='RUNNING' THEN 'RUNNING' ELSE 'NOT_REQUESTED' END,build_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND user_id=$2 AND build_status <> 'CANDIDATE_READY_FOR_REVIEW' RETURNING id,target,build_status,build_approval,updated_at",
         [id,req.user.id,JSON.stringify(approval)]
       );
       if(!updated.rows.length) return res.status(409).json({success:false,code:"PROPOSAL_BUILD_STATE_CHANGED",error:"The proposal changed while approval was being recorded."});
