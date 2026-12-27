@@ -62,7 +62,11 @@ function createWebSearchProviders({ env = process.env, fetchImpl = globalThis.fe
   }
 
   const braveKey = String(env.BRAVE_SEARCH_API_KEY || "").trim();
-  if (braveKey) {
+  // Never call a potentially metered search API under the zero-spend default.
+  // An owner must explicitly verify a genuinely free quota before enabling it.
+  const braveFreeQuotaConfirmed =
+    String(env.BRAVE_SEARCH_FREE_QUOTA_CONFIRMED || "").trim().toLowerCase() === "true";
+  if (braveKey && braveFreeQuotaConfirmed) {
     const mode = String(env.BRAVE_SEARCH_MODE || "llm-context").trim().toLowerCase();
     const useContext = mode !== "web";
     providers.push({
