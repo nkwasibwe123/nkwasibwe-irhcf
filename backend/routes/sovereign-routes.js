@@ -137,6 +137,22 @@ function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=
       return res.status(503).json({success:false,code:"MESH_NODE_LIST_FAILED",error:"Could not load enrolled private nodes."});
     }
   });
+  router.post("/nodes/:nodeId/heartbeat",async(req,res)=>{
+    if(typeof meshStore.recordNodeHeartbeat!=="function")return res.status(503).json({success:false,code:"MESH_HEARTBEAT_UNAVAILABLE",error:"Private mesh heartbeat is unavailable."});
+    try{
+      const result=await meshStore.recordNodeHeartbeat(pool,{
+        nodeId:req.params.nodeId,timestamp:req.body?.timestamp,nonce:req.body?.nonce,signature:req.body?.signature
+      });
+      return res.json({success:true,heartbeat:result});
+    }catch(error){
+      const status=error?.code==="MESH_NODE_NOT_FOUND"?404:
+        ["MESH_NODE_NOT_ACTIVE","MESH_NODE_LEASE_EXPIRED"].includes(error?.code)?403:
+        error?.code==="MESH_HEARTBEAT_SIGNATURE_INVALID"?401:
+        error?.code==="MESH_HEARTBEAT_REPLAY"?409:
+        String(error?.code||"").startsWith("MESH_HEARTBEAT_")||error?.code==="MESH_NODE_ID_INVALID"?400:503;
+      return res.status(status).json({success:false,code:error?.code||"MESH_HEARTBEAT_FAILED",error:"Private mesh heartbeat was rejected."});
+    }
+  });
   router.post("/nodes/:nodeId/revoke",authenticateToken,async(req,res)=>{
     const nodeId=String(req.params.nodeId||"");
     if(!/^[a-f0-9]{64}$/i.test(nodeId))return res.status(400).json({success:false,code:"MESH_NODE_ID_INVALID",error:"Invalid private node ID."});
