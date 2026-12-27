@@ -79,6 +79,14 @@ test("non-owner, wrong password and rate-limited requests cannot rotate codes", 
   assert.equal(limited.calls.length, 0);
 });
 
+test("recovery-code rotation requires explicit confirmation", async () => {
+  const { handler, calls } = fixture();
+  const res = response();
+  await handler({ user: { id: 7, is_owner: true }, body: { password: "correct-horse", confirmRotation: false } }, res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(calls.length, 0);
+});
+
 test("recovery-code rotation rolls back if audit persistence fails", async () => {
   const { handler, calls } = fixture({ failAudit: true });
   const res = response();
