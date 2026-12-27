@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   DEPARTMENTS, matchDepartments, createWorkProposal, transitionProposal,
-  scoreDepartmentEvidence, electAnnualLeader, SCORE_WEIGHTS
+  scoreDepartmentEvidence, electAnnualLeader, SCORE_WEIGHTS, createDepartmentRuntime
 } = require("./hand-of-god-department-runtime");
 
 test("registers fourteen distinct departments with bounded charters", () => {
@@ -92,4 +92,65 @@ test("annual election requires all departments and cannot transfer owner authori
   assert.equal(election.ranking.length, 14);
   assert.equal(election.ownerAuthorityTransferred, false);
   assert.equal(election.securityPolicyOverridable, false);
+});
+
+
+test("department registry exports and restores proposals, approvals and independent verification", () => {
+  let tick = 0;
+  const now = () => new Date(Date.UTC(2026, 11, 27, 10, 0, tick++)).toISOString();
+  const source = createDepartmentRuntime({ now });
+  source.createProposal({
+    id: "proposal-durable", title: "Secure research platform",
+    description: "Build a secure and auditable research environment.",
+    capabilities: ["software", "research"], requestedBy: "owner"
+  });
+  source.transition("proposal-durable", "queued", "owner");
+  source.transition("proposal-durable", "in_progress", "owner", { approved: true });
+  source.transition("proposal-durable", "verified", "reviewer", {
+    verified: true, verifierId: "independent-reviewer", evidenceRef: "evidence://proposal"
+  });
+  const dto = source.exportState();
+  assert.equal(dto.schemaVersion, 1);
+  assert.equal(dto.aggregateType, "department_runtime");
+  const restored = createDepartmentRuntime({ now });
+  assert.deepEqual(restored.restoreState(dto), { proposalCount: 1, auditCount: 4 });
+  assert.equal(restored.getProposal("proposal-durable").state, "verified");
+  assert.equal(restored.getProposal("proposal-durable").executionAllowed, false);
+  assert.equal(restored.getProposal("proposal-durable").verification.verifierId, "independent-reviewer");
+  assert.equal(restored.getAuditLog().length, 4);
+});
+
+test("department snapshot rejects unsafe states and altered collaboration routing without partial restore", () => {
+  const source = createDepartmentRuntime();
+  source.createProposal({
+    id: "proposal-safe", title: "Research", description: "Research safely.",
+    capabilities: ["research"], requestedBy: "owner"
+  });
+  const dto = source.exportState();
+  const unsafe = structuredClone(dto);
+  unsafe.runtime.proposals[0].executionAllowed = true;
+  const target = createDepartmentRuntime();
+  assert.throws(() => target.restoreState(unsafe), /unsafe department proposal state/);
+  assert.equal(target.listProposals().length, 0);
+  const forged = structuredClone(dto);
+  forged.runtime.proposals[0].collaboratingDepartments = ["governance_law"];
+  assert.throws(() => createDepartmentRuntime().restoreState(forged), /routing does not match/);
+});
+
+test("department snapshot rejects unsupported versions, audit gaps and duplicate restore", () => {
+  const source = createDepartmentRuntime();
+  source.createProposal({
+    id: "proposal-one", title: "One", description: "One proposal.",
+    capabilities: ["education"], requestedBy: "owner"
+  });
+  const dto = source.exportState();
+  const badVersion = structuredClone(dto);
+  badVersion.schemaVersion = 2;
+  assert.throws(() => createDepartmentRuntime().restoreState(badVersion), /Unsupported/);
+  const badAudit = structuredClone(dto);
+  badAudit.runtime.audit[0].sequence = 2;
+  assert.throws(() => createDepartmentRuntime().restoreState(badAudit), /sequence is not contiguous/);
+  const restored = createDepartmentRuntime();
+  restored.restoreState(dto);
+  assert.throws(() => restored.restoreState(dto), /must be empty before restore/);
 });
