@@ -68,10 +68,10 @@ test("valid recovery code resets owner password, revokes sessions and rotates co
   assert.equal(res.body.success, true);
   assert.equal(res.body.sessionsRevoked, true);
   assert.equal(res.body.recoveryCodes.length, 10);
-  assert.ok(calls.some(c => c.sql.includes("auth_version = COALESCE(auth_version, 0) + 1")));
-  assert.ok(calls.some(c => c.sql.includes("UPDATE platform_owner_recovery_codes") && c.sql.includes("used_at = COALESCE")));
-  assert.equal(calls.filter(c => c.sql.includes("INSERT INTO platform_owner_recovery_codes")).length, 10);
-  assert.ok(calls.some(c => c.sql.includes("platform_owner_recovered")));
+  assert.ok(calls.some(c => String(c?.sql || "").includes("auth_version = COALESCE(auth_version, 0) + 1")));
+  assert.ok(calls.some(c => String(c?.sql || "").includes("UPDATE platform_owner_recovery_codes") && String(c?.sql || "").includes("used_at = COALESCE")));
+  assert.equal(calls.filter(c => String(c?.sql || "").includes("INSERT INTO platform_owner_recovery_codes")).length, 10);
+  assert.ok(calls.some(c => String(c?.sql || "").includes("platform_owner_recovered")));
   assert.ok(calls.some(c => c.sql === "COMMIT"));
 });
 
