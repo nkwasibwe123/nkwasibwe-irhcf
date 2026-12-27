@@ -46,6 +46,30 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
             )
           `);
           await client.query("ALTER TABLE hand_of_god_execution_evidence ADD COLUMN IF NOT EXISTS review_output JSONB");
+          await client.query(`
+            CREATE TABLE IF NOT EXISTS hand_of_god_execution_evidence_access (
+              access_id TEXT PRIMARY KEY,
+              evidence_ref TEXT NOT NULL,
+              task_id TEXT NOT NULL,
+              reviewer_id TEXT NOT NULL,
+              accessed_at TIMESTAMPTZ NOT NULL
+            )
+          `);
+          await client.query("CREATE INDEX IF NOT EXISTS idx_hog_evidence_access_task ON hand_of_god_execution_evidence_access(task_id,accessed_at)");
+          await client.query(`
+            CREATE OR REPLACE FUNCTION hand_of_god_evidence_access_immutable()
+            RETURNS trigger AS $
+            BEGIN
+              RAISE EXCEPTION 'HAND OF GOD evidence access log is append-only';
+            END;
+            $ LANGUAGE plpgsql
+          `);
+          await client.query("DROP TRIGGER IF EXISTS hand_of_god_evidence_access_no_mutation ON hand_of_god_execution_evidence_access");
+          await client.query(`
+            CREATE TRIGGER hand_of_god_evidence_access_no_mutation
+            BEFORE UPDATE OR DELETE ON hand_of_god_execution_evidence_access
+            FOR EACH ROW EXECUTE FUNCTION hand_of_god_evidence_access_immutable()
+          `);
           await client.query("CREATE INDEX IF NOT EXISTS idx_hog_execution_evidence_task ON hand_of_god_execution_evidence(task_id,worker_id,created_at)");
           await client.query(`
             CREATE OR REPLACE FUNCTION hand_of_god_execution_evidence_immutable()
@@ -137,6 +161,25 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     });
   }
 
+  async function recordReviewAccess(input = {}) {
+    const taskId = id(input.taskId, "taskId");
+    const reviewerId = id(input.reviewerId, "reviewerId");
+    const evidenceRef = String(input.evidenceRef || "");
+    if (!/^sandbox-runner:[A-Za-z0-9-]{16,80}$/.test(evidenceRef)) throw new Error("A recognized sandbox evidence reference is required");
+    await ensureSchema();
+    const accessId = crypto.randomUUID();
+    const accessedAt = now().toISOString();
+    const result = await pool.query(
+      `INSERT INTO hand_of_god_execution_evidence_access(access_id,evidence_ref,task_id,reviewer_id,accessed_at)
+       SELECT $1,evidence_ref,task_id,$4,$5 FROM hand_of_god_execution_evidence
+       WHERE evidence_ref=$2 AND task_id=$3 AND review_output IS NOT NULL
+       RETURNING access_id,evidence_ref,task_id,reviewer_id,accessed_at`,
+      [accessId,evidenceRef,taskId,reviewerId,accessedAt]
+    );
+    if (!result.rows?.[0]) throw new Error("Evidence access audit could not be persisted");
+    return result.rows[0];
+  }
+
   async function verifyTaskEvidence(input = {}) {
     const taskId = id(input.taskId, "taskId");
     const assigneeId = id(input.assigneeId, "assigneeId");
@@ -175,6 +218,6 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     });
   }
 
-  return Object.freeze({ ensureSchema, recordSandboxResult, getReviewPackage, verifyTaskEvidence });
+  return Object.freeze({ ensureSchema, recordSandboxResult, getReviewPackage, recordReviewAccess, verifyTaskEvidence });
 }
 module.exports = { createPostgresExecutionEvidenceRepository };
