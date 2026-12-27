@@ -2275,6 +2275,24 @@ await pool.query(`
       ON external_access_action_requests (owner_user_id, created_at DESC);
   `);
 
+  // ------------------------------------------------------------
+  // HAND OF GOD — one-time step-up authentication proofs
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS external_access_step_up_tokens (
+      token_id TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      purpose TEXT NOT NULL CHECK (purpose = 'external_access'),
+      created_at TIMESTAMPTZ NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      consumed_at TIMESTAMPTZ,
+      CHECK (expires_at > created_at)
+    );
+    CREATE INDEX IF NOT EXISTS idx_external_access_step_up_pending
+      ON external_access_step_up_tokens (user_id, purpose, expires_at)
+      WHERE consumed_at IS NULL;
+  `);
+
   // ============================================================
   // SCHEMA VERIFICATION
   // ============================================================
