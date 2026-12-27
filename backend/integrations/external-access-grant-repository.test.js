@@ -93,6 +93,17 @@ test("issueApproval persists only a scoped high-impact approval with a five-minu
   }), { code: "INVALID_OWNER_APPROVAL" });
 });
 
+test("issueApproval rejects an approval whose expiry is already past", async () => {
+  const { pool } = mockPool(() => ({ rows: [{ ...row, scopes: ["deploy"] }] }));
+  const repository = createExternalAccessGrantRepository(pool);
+  const approvedAt = new Date(Date.now() - 600000).toISOString();
+  const expiresAt = new Date(Date.now() - 300000).toISOString();
+  await assert.rejects(() => repository.issueApproval({
+    approvalId: "approval-expired", grantId: "grant-1", ownerUserId: 9,
+    action: "deploy", resourceId: "org/repo", approvedAt, expiresAt
+  }), { code: "INVALID_OWNER_APPROVAL" });
+});
+
 test("consumeApproval atomically consumes one valid approval and writes an audit event", async () => {
   const approvalRow = {
     ...row, approval_id: "approval-1", grant_id: "grant-1",
@@ -116,6 +127,7 @@ test("consumeApproval atomically consumes one valid approval and writes an audit
     action: "deploy", resourceId: "org/repo"
   });
   assert.equal(approval.approved, true);
+  assert.equal(approval.approvalId, "approval-1");
   assert.ok(Date.parse(approval.consumedAt) > Date.parse(approval.approvedAt));
   assert.ok(calls.some(c => c.sql.startsWith("UPDATE external_access_approvals")));
   assert.ok(calls.some(c => c.sql.startsWith("INSERT INTO audit_events")));
