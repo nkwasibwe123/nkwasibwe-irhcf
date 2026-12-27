@@ -18,7 +18,7 @@ function createCapabilityLifecycleRouter({
   if (typeof authenticateToken !== "function") throw new TypeError("Authentication middleware is required.");
   const router = express.Router();
   const adapters = createCapabilityLifecycleAdapters({ search, generateText, runner });
-  const runtime = createCapabilityLifecycleRuntime({ pool, adapters });
+  const runtime = createCapabilityLifecycleRuntime({ pool, adapters, shouldStop: () => emergencyStop === true });
   const adapterAvailable = typeof search === "function" &&
     typeof generateText === "function" && typeof runner === "function";
 
