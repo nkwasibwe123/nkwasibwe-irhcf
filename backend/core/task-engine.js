@@ -1633,7 +1633,8 @@ class TaskEngine {
 
 function createTaskRouter({
   engine,
-  authenticateToken
+  authenticateToken,
+  authorizeTaskCreation = null
 }) {
   if (!engine) {
     throw new Error("createTaskRouter requires an engine.");
@@ -1650,6 +1651,20 @@ function createTaskRouter({
   router.post("/", authenticateToken, async (req, res) => {
     try {
       const taskText = req.body?.task || req.body?.message;
+      let autonomyDecision = null;
+      if (typeof authorizeTaskCreation === "function") {
+        autonomyDecision = await authorizeTaskCreation({ actorId: req.user.id, task: taskText });
+        if (autonomyDecision?.allowed === false) {
+          const status = autonomyDecision.code === "ADAPTER_UNAVAILABLE" ? 503 : 403;
+          return res.status(status).json({
+            success: false,
+            code: autonomyDecision.code || "AUTONOMY_POLICY_BLOCKED",
+            error: autonomyDecision.reason || "The autonomy policy blocked this task.",
+            taskCreated: false,
+            productionChanged: false
+          });
+        }
+      }
       let capabilityRegistry = [];
       if (engine.pool?.query) {
         try {
@@ -1675,6 +1690,15 @@ function createTaskRouter({
         priority: req.body?.priority,
         metadata: {
           ...suppliedMetadata,
+          ...(autonomyDecision?.controlId ? {
+            autonomyControl: {
+              controlId: autonomyDecision.controlId,
+              action: autonomyDecision.action,
+              resource: autonomyDecision.resource,
+              projectType: autonomyDecision.projectType || null,
+              scopes: autonomyDecision.scopes || []
+            }
+          } : {}),
           requestCapabilityPlan: capabilityPlan
         },
         maxAttempts: req.body?.maxAttempts
