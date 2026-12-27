@@ -153,7 +153,8 @@ test("does not enable parallel execution without a separately trusted reviewer i
  const withReviewer=createHandOfGodServerIntegration({
   pool:fakePool(true),ownerUserId:"123",
   sandboxTemplateResolver:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
-  resolveIndependentVerifierPrincipalId:async()=> "456"
+  resolveIndependentVerifierPrincipalId:async()=> "456",
+  reviewSandboxResult:async()=>({accepted:true,reason:"approved"})
  });
  await withReviewer.initialize();
  assert.equal(withReviewer.getStatus().parallelTaskCoordinator,"configured_execution_disabled");
