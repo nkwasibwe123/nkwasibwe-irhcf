@@ -70,3 +70,90 @@ test("records append-only audit events and forbids invalid transitions", () => {
   assert.equal(runtime.getAuditLog(1).length, 0);
   assert.equal(runtime.getTask("t2").executionEnabled, false);
 });
+
+
+function pairedRuntime({ assigned = false } = {}) {
+  const agents = new Map([["worker-a", { departmentId: "software_systems", state: assigned ? "assigned" : "available" }]]);
+  const assignments = new Map();
+  const workforce = {
+    getAgent: (agentId) => agents.get(agentId) || null,
+    getAssignment: (taskId) => assignments.get(taskId) || null,
+    assignTask: ({ taskId, agentId, departmentId, capabilities }) => {
+      if (assignments.has(taskId)) throw new Error("Task already assigned");
+      const agent = agents.get(agentId);
+      if (!agent || agent.departmentId !== departmentId || !capabilities.every((capability) => ["software", "debugging"].includes(capability))) {
+        throw new Error("Invalid workforce assignment");
+      }
+      assignments.set(taskId, { taskId, agentId, departmentId, capabilities: [...capabilities] });
+      agent.state = "assigned";
+    },
+    releaseTask: (taskId) => {
+      const assignment = assignments.get(taskId);
+      if (!assignment) return false;
+      assignments.delete(taskId);
+      agents.get(assignment.agentId).state = "available";
+      return true;
+    }
+  };
+  let tick = 0;
+  return {
+    workforce,
+    runtime: createCollaborationRuntime({ workforce, now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++)).toISOString() })
+  };
+}
+
+test("exports and restores collaboration tasks, assignments, dependencies and audit history", () => {
+  const source = pairedRuntime();
+  source.runtime.createTask({ taskId: "base", title: "Base", description: "First task", departmentId: "software_systems", createdBy: "owner" });
+  source.runtime.createTask({ taskId: "next", title: "Next", description: "Dependent task", departmentId: "software_systems", createdBy: "owner", dependencies: ["base"] });
+  source.runtime.assign("base", "worker-a", "owner");
+  source.runtime.transition("base", "active", "owner", { approved: true });
+  const dto = source.runtime.exportState();
+  assert.equal(dto.schemaVersion, 1);
+  assert.equal(dto.aggregateType, "collaboration_runtime");
+
+  const target = pairedRuntime({ assigned: true });
+  target.workforce.assignTask({ taskId: "base", agentId: "worker-a", departmentId: "software_systems", capabilities: ["software"] });
+  assert.deepEqual(target.runtime.restoreState(dto), { taskCount: 2, auditCount: 4 });
+  assert.equal(target.runtime.getTask("base").state, "active");
+  assert.equal(target.runtime.getTask("base").assigneeId, "worker-a");
+  assert.equal(target.runtime.getAuditLog().length, 4);
+  assert.throws(() => target.runtime.assign("base", "worker-a", "owner"), /Pause or return task/);
+});
+
+test("restores completed tasks without recreating released workforce assignments", () => {
+  const source = pairedRuntime();
+  source.runtime.createTask({ taskId: "done", title: "Done", description: "Completed task", departmentId: "software_systems", createdBy: "owner" });
+  source.runtime.assign("done", "worker-a", "owner");
+  source.runtime.transition("done", "active", "owner", { approved: true });
+  source.runtime.transition("done", "review", "worker-a");
+  source.runtime.transition("done", "completed", "reviewer", { verified: true, verifierId: "independent-reviewer", evidenceRef: "evidence://done" });
+  const target = pairedRuntime();
+  assert.equal(target.runtime.restoreState(source.runtime.exportState()).taskCount, 1);
+  assert.equal(target.runtime.getTask("done").state, "completed");
+  assert.equal(target.workforce.getAssignment("done"), null);
+});
+
+test("rejects malformed collaboration snapshots without partial restore", () => {
+  const source = pairedRuntime();
+  source.runtime.createTask({ taskId: "a", title: "A", description: "A", departmentId: "software_systems", createdBy: "owner" });
+  source.runtime.createTask({ taskId: "b", title: "B", description: "B", departmentId: "software_systems", createdBy: "owner", dependencies: ["a"] });
+  const valid = source.runtime.exportState();
+  const cycle = structuredClone(valid);
+  cycle.runtime.tasks[0].dependencies = ["b"];
+  const target = pairedRuntime();
+  assert.throws(() => target.runtime.restoreState(cycle), /cycle/);
+  assert.equal(target.runtime.listTasks().length, 0);
+  const wrongVersion = structuredClone(valid);
+  wrongVersion.schemaVersion = 9;
+  assert.throws(() => pairedRuntime().runtime.restoreState(wrongVersion), /Unsupported/);
+});
+
+test("requires exact workforce assignment match before restoring assigned tasks", () => {
+  const source = pairedRuntime();
+  source.runtime.createTask({ taskId: "assigned", title: "Assigned", description: "Assigned", departmentId: "software_systems", createdBy: "owner" });
+  source.runtime.assign("assigned", "worker-a", "owner");
+  const target = pairedRuntime();
+  assert.throws(() => target.runtime.restoreState(source.runtime.exportState()), /does not match workforce registry/);
+  assert.equal(target.runtime.listTasks().length, 0);
+});
