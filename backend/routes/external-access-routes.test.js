@@ -44,14 +44,14 @@ function makePool() {
   };
 }
 
-async function withApp(providerAdapters, run) {
+async function withApp(providerAdapters, run, { stepUp = true } = {}) {
   const { pool, calls } = makePool();
   const app = express();
   app.use(express.json());
   app.use("/api/external-access", createExternalAccessRouter({
     pool, providerAdapters,
     authenticateToken(req, res, next) { req.user = { id: 7 }; next(); },
-    requireStepUpAuth(req, res, next) { req.user.stepUpAuthenticated = true; next(); }
+    requireStepUpAuth: stepUp ? (req, res, next) => { req.user.stepUpAuthenticated = true; next(); } : undefined
   }));
   const server = await new Promise(resolve => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -136,6 +136,17 @@ test("grant request requires explicit consent and exact resource identity", asyn
     });
     assert.equal(response.status, 400);
   });
+});
+
+test("high-impact approval fails closed when fresh owner re-authentication is not configured", async () => {
+  await withApp({}, async base => {
+    const response = await fetch(base + "/grants/grant-1/approvals", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "deploy", confirmAction: true })
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, "FRESH_OWNER_AUTHENTICATION_REQUIRED");
+  }, { stepUp: false });
 });
 
 test("high-impact action approval requires explicit owner confirmation and is single-use", async () => {
