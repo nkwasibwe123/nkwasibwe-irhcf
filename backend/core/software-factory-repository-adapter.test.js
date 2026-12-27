@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const {
   cleanRelativePath,
+  cleanCandidatePath,
   createSoftwareFactoryRepositoryAdapter
 } = require("./software-factory-repository-adapter");
 
@@ -40,6 +41,9 @@ test("repository adapter rejects traversal, absolute paths, hidden files and sec
   for (const value of ["../package.json", "/etc/passwd", "backend/../package.json", "backend/.env", "backend/core/id_rsa", "node_modules/pkg/index.js"]) {
     assert.throws(() => cleanRelativePath(value));
   }
+  assert.equal(cleanCandidatePath("src/components/App.jsx"), "src/components/App.jsx");
+  assert.throws(() => cleanCandidatePath("../escape.js"));
+  assert.throws(() => cleanCandidatePath("src/.env"));
 });
 
 test("repository adapter searches source and returns bounded excerpts", async t => {
