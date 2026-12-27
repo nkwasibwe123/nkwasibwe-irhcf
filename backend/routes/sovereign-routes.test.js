@@ -204,3 +204,43 @@ test("private mesh heartbeat returns a safe authentication failure for invalid n
     assert.equal((await response.json()).code,"MESH_HEARTBEAT_SIGNATURE_INVALID");
   });
 });
+
+test("unauthorized external resource control is recorded as a defensive security signal",async()=>{
+  const signals=[];
+  const app=express();
+  app.use(express.json());
+  app.use("/api/sovereign",createSovereignRouter({
+    pool:{query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})},
+    securityMonitor:{recordPermissionDenied:async signal=>signals.push(signal)},
+    controlService:{executeAction:async()=>{const error=new Error("denied");error.code="RESOURCE_OWNERSHIP_NOT_VERIFIED";throw error;}},
+    authenticateToken:(req,_res,next)=>{req.user={id:99};next();},
+    statusProvider:async()=>({})
+  }));
+  await withServer(app,async base=>{
+    const response=await fetch(base+"/api/sovereign/connections/github/actions",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({operation:"create_branch",scope:"repo:write",input:{owner:"other",repo:"repo"}})});
+    assert.equal(response.status,403);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(signals.length,1);
+    assert.equal(signals[0].actor,99);
+    assert.match(signals[0].action,/create_branch/);
+  });
+});
+test("replayed node heartbeat proofs are sent to the integrity monitor",async()=>{
+  const signals=[];
+  const app=express();
+  app.use(express.json());
+  app.use("/api/sovereign",createSovereignRouter({
+    pool:{query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})},
+    securityMonitor:{recordIntegrityFailure:async signal=>signals.push(signal)},
+    meshStore:{async recordNodeHeartbeat(){const error=new Error("replay");error.code="MESH_HEARTBEAT_REPLAY";throw error;}},
+    authenticateToken:(_req,_res,next)=>next(),
+    statusProvider:async()=>({})
+  }));
+  await withServer(app,async base=>{
+    const response=await fetch(base+"/api/sovereign/nodes/"+("e".repeat(64))+"/heartbeat",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({timestamp:new Date().toISOString(),nonce:"a".repeat(32),signature:"b".repeat(88)})});
+    assert.equal(response.status,409);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(signals.length,1);
+    assert.equal(signals[0].component,"mesh_heartbeat");
+  });
+});
