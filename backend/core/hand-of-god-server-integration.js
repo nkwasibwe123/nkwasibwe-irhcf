@@ -232,6 +232,7 @@ function createHandOfGodServerIntegration(options = {}) {
       if (review.taskId !== taskId || review.workerId !== task.assigneeId) {
         throw new Error("Evidence does not belong to this task and its assigned worker");
       }
+      await executionEvidenceRepository.recordReviewAccess({ taskId,reviewerId,evidenceRef });
       return Object.freeze({ taskId,taskTitle:task.title,assigneeId:task.assigneeId,reviewerId,evidence:review });
     }
     async function executeParallelPlan(planId, workerIds, taskId) {
