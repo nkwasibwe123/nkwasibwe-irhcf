@@ -1,0 +1,125 @@
+"use strict";
+
+function createHandOfGodRouter(options = {}) {
+  const express = options.express || require("express");
+  const integration = options.integration;
+  const authenticateToken = options.authenticateToken;
+  if (!integration || typeof integration.getRuntimeServices !== "function" ||
+      typeof integration.runWithActor !== "function") throw new TypeError("HAND OF GOD server integration is required");
+  if (typeof authenticateToken !== "function") throw new TypeError("Authentication middleware is required");
+  const router = express.Router();
+
+  function actorId(req) {
+    const value = req.user?.id;
+    return typeof value === "string" ? value : "";
+  }
+  function ownerOnly(req, res, next) {
+    const ownerId = integration.getOwnerUserId();
+    if (!ownerId) return res.status(503).json({ success:false, error:"HAND OF GOD owner identity is not configured", code:"OWNER_NOT_CONFIGURED" });
+    if (actorId(req) !== ownerId) return res.status(403).json({ success:false, error:"Platform owner authorization required", code:"OWNER_REQUIRED" });
+    return next();
+  }
+  function asyncRoute(handler) {
+    return (req,res,next) => Promise.resolve(handler(req,res,next)).catch(error => {
+      const message = String(error?.message || "HAND OF GOD request failed").slice(0,300);
+      const status = error instanceof TypeError || error instanceof RangeError ? 400 :
+        /Only the authenticated platform owner|Only the assigned worker|Only the owner|Owner consent|independent verification|assigned worker/.test(message) ? 403 :
+        error?.code === "STATE_REVISION_CONFLICT" ? 409 :
+        /not initialized|not configured|not mounted|not available/.test(message) ? 503 : 409;
+      return res.status(status).json({ success:false, error:message, code:error?.code || "HAND_OF_GOD_REQUEST_FAILED" });
+    });
+  }
+  function services() {
+    const result = integration.getRuntimeServices();
+    if (!result.collaborationService || !result.departmentRegistry) throw new Error("HAND OF GOD runtime services are not configured");
+    return result;
+  }
+  function consentRepository() {
+    const result = integration.getRepositories();
+    if (!result.consentRepository) throw new Error("HAND OF GOD owner consent repository is not configured");
+    return result.consentRepository;
+  }
+
+  router.use(authenticateToken);
+  router.use((req,res,next) => {
+    try {
+      return integration.runWithActor(actorId(req), next);
+    } catch {
+      return res.status(401).json({ success:false, error:"Authenticated actor identity is missing", code:"AUTHENTICATED_ACTOR_REQUIRED" });
+    }
+  });
+
+  router.get("/status", asyncRoute(async (_req,res) => {
+    const current = integration.getStatus();
+    let collaboration = null;
+    if (current.runtimePersistence === "ready") collaboration = await services().collaborationService.getStatus();
+    return res.json({ success:true, handOfGod:{ ...current, collaboration } });
+  }));
+
+  router.get("/tasks", asyncRoute(async (req,res) => {
+    const { collaborationService } = services();
+    const tasks = await collaborationService.listTasks({
+      departmentId: typeof req.query.departmentId === "string" ? req.query.departmentId : undefined,
+      state: typeof req.query.state === "string" ? req.query.state : undefined,
+      assigneeId: typeof req.query.assigneeId === "string" ? req.query.assigneeId : undefined
+    });
+    return res.json({ success:true, tasks });
+  }));
+
+  router.get("/agents", ownerOnly, asyncRoute(async (req,res) => {
+    const agents = await services().collaborationService.listAgents({
+      departmentId: typeof req.query.departmentId === "string" ? req.query.departmentId : undefined,
+      state: typeof req.query.state === "string" ? req.query.state : undefined
+    });
+    return res.json({ success:true, agents });
+  }));
+
+  router.post("/agents", ownerOnly, asyncRoute(async (req,res) => {
+    const agent = await services().collaborationService.registerAgent(req.body || {});
+    return res.status(201).json({ success:true, agent });
+  }));
+
+  router.post("/tasks", ownerOnly, asyncRoute(async (req,res) => {
+    const task = await services().collaborationService.createTask(req.body || {});
+    return res.status(201).json({ success:true, task });
+  }));
+
+  router.post("/tasks/:taskId/assign", ownerOnly, asyncRoute(async (req,res) => {
+    const task = await services().collaborationService.assign(req.params.taskId, req.body?.agentId);
+    return res.json({ success:true, task });
+  }));
+
+  router.post("/tasks/:taskId/transition", asyncRoute(async (req,res) => {
+    const task = await services().collaborationService.transition(
+      req.params.taskId, req.body?.nextState,
+      { evidenceRef: req.body?.evidenceRef }
+    );
+    return res.json({ success:true, task });
+  }));
+
+  router.post("/tasks/:taskId/handoff", ownerOnly, asyncRoute(async (req,res) => {
+    const task = await services().collaborationService.handoff(
+      req.params.taskId, req.body?.agentId, req.body?.reason
+    );
+    return res.json({ success:true, task });
+  }));
+
+  router.get("/consent/grants", ownerOnly, asyncRoute(async (_req,res) => {
+    const grants = await consentRepository().listGrants();
+    return res.json({ success:true, grants });
+  }));
+
+  router.post("/consent/grants", ownerOnly, asyncRoute(async (req,res) => {
+    const grant = await consentRepository().issueGrant(req.body || {}, actorId(req));
+    return res.status(201).json({ success:true, grant });
+  }));
+
+  router.delete("/consent/grants/:grantId", ownerOnly, asyncRoute(async (req,res) => {
+    const revoked = await consentRepository().revokeGrant(req.params.grantId, actorId(req), req.body?.reason || "Owner revoked");
+    return res.json({ success:true, revoked });
+  }));
+
+  return router;
+}
+
+module.exports = { createHandOfGodRouter };
