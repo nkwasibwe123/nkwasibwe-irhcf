@@ -325,15 +325,6 @@
                   <label class="settings-row"><span><strong>Usage diagnostics</strong><small>Allow optional diagnostics where supported.</small></span><input type="checkbox" data-account-setting="diagnostics"></label>
                   <label class="settings-row"><span><strong>Show sensitive previews</strong><small>Display message previews on this device where supported.</small></span><input type="checkbox" data-account-setting="sensitivePreviews"></label>
                   <p class="settings-security-note">Password, two-factor authentication, account deletion and access to other users' information are not changed by this local settings panel.</p>
-                  <section class="external-access-settings" aria-labelledby="externalAccessSettingsTitle">
-                    <h4 id="externalAccessSettingsTitle">HAND OF GOD · External access</h4>
-                    <p>Review and revoke access grants you previously approved for connected services. New grants and external actions remain disabled until a verified provider adapter and secure owner re-authentication are configured.</p>
-                    <div class="settings-actions">
-                      <button type="button" class="task-secondary-button" id="externalAccessRefreshButton">Refresh access grants</button>
-                    </div>
-                    <p id="externalAccessStatus" class="settings-ai-status" role="status" aria-live="polite">No access grants loaded yet.</p>
-                    <div id="externalAccessGrantList" class="external-access-grant-list" aria-live="polite"></div>
-                  </section>
                 </section>
                 <section class="settings-group" data-settings-group="media" hidden><h4>Media & data</h4>
                   <label class="settings-row"><span><strong>Autoplay videos</strong><small>Automatically play supported video previews.</small></span><input type="checkbox" data-account-setting="autoplayVideos" checked></label>
@@ -960,7 +951,6 @@ STATUS BAR
     src="voice-client.js?v=2.0.29"
   ></script>
   <script src="camera-client.js?v=1.0.0"></script>
-  <script src="external-access-settings.js?v=1.0.0"></script>
   <script>
     // Dashboard visibility fallback: keep the main dashboard reachable even if
     // an unrelated app.js initialization error prevents its normal click binding.
