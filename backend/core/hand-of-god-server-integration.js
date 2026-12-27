@@ -124,7 +124,8 @@ function createHandOfGodServerIntegration(options = {}) {
       workerIdentityRepository: agentIdentityRepository ? "ready" : "disabled",
       executionEvidenceRepository: executionEvidenceRepository ? "ready" : "disabled",
       verifierRegistry: verifierRegistry ? "ready" : "disabled",
-      sandboxWorkerAdapter: typeof trustedPrepareSandboxJob === "function" ? "planner_ready_runner_unverified" : "disabled",\n      sandboxRunner: "not_probed",
+      sandboxWorkerAdapter: typeof trustedPrepareSandboxJob === "function" ? "planner_ready_runner_unverified" : "disabled",
+      sandboxRunner: "not_probed",
       parallelTaskCoordinator: Boolean(consentRepository && verifierRegistry &&
         executionEvidenceRepository && collaborationService &&
         typeof trustedPrepareSandboxJob === "function") ? "configured_execution_disabled" : "disabled",
