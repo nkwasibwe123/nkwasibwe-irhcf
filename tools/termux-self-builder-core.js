@@ -54,4 +54,35 @@ function safeWriteCandidate(root,file){
   fs.writeFileSync(target,file.content,{encoding:"utf8",mode:0o600});
   return target;
 }
-module.exports={ALLOWED_PREFIXES,validateCandidateFiles,parseCandidate,safeWriteCandidate};
+
+function assertLocalModelEndpoint(value){
+  const parsed=new URL(String(value||""));
+  const host=parsed.hostname.replace(/^\\[|\\]$/g,"").toLowerCase();
+  if(parsed.protocol!=="http:"||!["localhost","127.0.0.1","::1"].includes(host)||parsed.username||parsed.password||parsed.search||parsed.hash){
+    throw new Error("Local self-builder accepts only an HTTP loopback model endpoint; remote AI endpoints are blocked.");
+  }
+  return parsed.toString();
+}
+function buildLocalContext(root,goal,fileList){
+  const tokens=String(goal||"").toLowerCase().match(/[a-z0-9_-]{4,}/g)||[];
+  const paths=(fileList||[]).filter(name=>ALLOWED_PREFIXES.some(prefix=>name.startsWith(prefix))&&!BLOCKED_BASENAMES.has(path.posix.basename(name)));
+  paths.sort((a,b)=>{
+    const score=name=>tokens.reduce((n,t)=>n+(name.toLowerCase().includes(t)?1:0),0);
+    return score(b)-score(a)||a.localeCompare(b);
+  });
+  let total=0;const selected=[];
+  for(const name of paths){
+    if(selected.length>=6||total>=30000)break;
+    const full=path.resolve(root,name);
+    if(!full.startsWith(path.resolve(root)+path.sep))continue;
+    let stat;try{stat=fs.lstatSync(full);}catch{continue;}
+    if(!stat.isFile()||stat.isSymbolicLink()||stat.size>12000)continue;
+    let content=fs.readFileSync(full,"utf8");
+    content=content.split("\\n").filter(line=>!/(api[_-]?key|secret|token|password|private[_ ]key)\\s*[:=]/i.test(line)).join("\\n").slice(0,8000);
+    const size=Buffer.byteLength(content,"utf8");
+    if(!content.trim()||total+size>30000)continue;
+    selected.push({path:name,content});total+=size;
+  }
+  return selected;
+}
+module.exports={ALLOWED_PREFIXES,validateCandidateFiles,parseCandidate,safeWriteCandidate,assertLocalModelEndpoint,buildLocalContext};
