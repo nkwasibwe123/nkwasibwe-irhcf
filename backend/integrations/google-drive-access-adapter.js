@@ -29,7 +29,7 @@ function safeResource(resourceType, resourceId) {
   const type = String(resourceType || "").trim().toLowerCase();
   const id = String(resourceId || "").trim();
   return ["drive_file", "drive_folder"].includes(type) &&
-    /^[A-Za-z0-9_-]{8,180}$/.test(id);
+    ((type === "drive_folder" && id === "root") || /^[A-Za-z0-9_-]{8,180}$/.test(id));
 }
 
 function createGoogleDriveAccessAdapter({
@@ -75,7 +75,7 @@ function createGoogleDriveAccessAdapter({
           "?supportsAllDrives=true&fields=id,name,mimeType,trashed,capabilities(canDownload,canEdit,canDelete,canAddChildren)",
         accessToken
       );
-      if (metadata.id !== resourceId || metadata.trashed === true) {
+      if ((!metadata.id || (resourceId !== "root" && metadata.id !== resourceId)) || metadata.trashed === true) {
         return { verified: false, providerScopes: [] };
       }
       if (resourceType === "drive_folder" && metadata.mimeType !== DRIVE_FOLDER_MIME) {
