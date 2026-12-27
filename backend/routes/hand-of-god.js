@@ -210,6 +210,24 @@ function createHandOfGodRouter(options = {}) {
     return res.json({ success:true, task });
   }));
 
+  router.post("/plans/:planId/execute", ownerOnly, asyncRoute(async (req,res) => {
+    const coordinator = services().taskExecutionCoordinator;
+    if (typeof coordinator !== "function") {
+      throw new Error("HAND OF GOD parallel task execution is not configured");
+    }
+    const workerIds = req.body?.workerIds;
+    const taskId = req.body?.taskId;
+    if (!Array.isArray(workerIds) || workerIds.length < 1 || workerIds.length > 256 ||
+        workerIds.some(id => typeof id !== "string" || !id.trim())) {
+      throw new TypeError("workerIds must contain 1..256 registered agent IDs");
+    }
+    if (typeof taskId !== "string" || !taskId.trim()) {
+      throw new TypeError("An exact collaboration taskId is required");
+    }
+    const result = await coordinator().runPlan(req.params.planId, workerIds, taskId);
+    return res.json({ success:true, result });
+  }));
+
   router.get("/consent/grants", ownerOnly, asyncRoute(async (_req,res) => {
     const grants = await consentRepository().listGrants();
     return res.json({ success:true, grants });
