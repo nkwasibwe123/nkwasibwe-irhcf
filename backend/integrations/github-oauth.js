@@ -18,13 +18,13 @@ function createState() {
 function buildAuthorizationUrl({
   clientId = process.env.GITHUB_CLIENT_ID,
   redirectUri = process.env.GITHUB_OAUTH_REDIRECT_URI,
-  scopes = ["public_repo", "read:user", "user:email"],
+  scopes = ["public_repo"],
   state = createState()
 } = {}) {
   const safeClientId = required(clientId, "GITHUB_CLIENT_ID");
   const safeRedirect = required(redirectUri, "GITHUB_OAUTH_REDIRECT_URI");
   if (!Array.isArray(scopes) || !scopes.length ||
-      scopes.some(scope => !["public_repo", "read:user", "user:email", "repo"].includes(scope))) {
+      scopes.some(scope => !["public_repo", "repo"].includes(scope))) {
     throw new Error("Unsupported GitHub OAuth scope request.");
   }
   const url = new URL(GITHUB_AUTH_ENDPOINT);
