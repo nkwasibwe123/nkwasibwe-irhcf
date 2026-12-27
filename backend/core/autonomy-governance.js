@@ -105,6 +105,7 @@ function buildCapabilityMatrix(input = {}) {
   const satellite = input.satellite || {};
   const security = input.security || {};
   const externalSystems = input.externalSystems || {};
+  const connectedPlatforms = Array.isArray(externalSystems.connectedPlatforms) ? [...new Set(externalSystems.connectedPlatforms.filter(v=>["github","render"].includes(v)))] : [];
   return {
     policyVersion:POLICY_VERSION,
     generatedAt:new Date().toISOString(),
@@ -130,8 +131,8 @@ function buildCapabilityMatrix(input = {}) {
       policy:"Only licensed imagery/data feeds; satellite imagery is not a universal live CCTV replacement."
     },
     externalSystems:{
-      status:Array.isArray(externalSystems.connectedPlatforms)&&externalSystems.connectedPlatforms.length ? "CONNECTED" : "NOT_CONFIGURED",
-      connectedPlatforms:Array.isArray(externalSystems.connectedPlatforms) ? [...new Set(externalSystems.connectedPlatforms.filter(v=>["github","render"].includes(v)))] : [],
+      status:connectedPlatforms.length ? "CONNECTED" : "NOT_CONFIGURED",
+      connectedPlatforms,
       policy:"Only connected accounts and resources visible to their owner/admin token, with explicit least-privilege scopes, approval and audit.",
       bypassAvailable:false
     }
