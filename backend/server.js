@@ -421,6 +421,7 @@ app.get("/api/owner/status", authenticateToken, async (req, res) => {
 app.post("/api/owner/bootstrap", authenticateToken, createPlatformOwnerBootstrapHandler({
   pool,
   bcrypt,
+  rounds: AUTH_CONFIG.BCRYPT_ROUNDS,
   bootstrapToken: process.env.IRHCF_OWNER_BOOTSTRAP_TOKEN,
   bootstrapEmail: process.env.IRHCF_OWNER_BOOTSTRAP_EMAIL,
   checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
