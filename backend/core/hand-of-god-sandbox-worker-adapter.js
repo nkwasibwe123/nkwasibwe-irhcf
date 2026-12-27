@@ -96,7 +96,7 @@ function createSandboxWorkerAdapter({ prepareSandboxJob, runCommand = runIsolate
         throw new Error("Sandbox execution evidence was not durably recorded");
       }
     }
-    return { output, evidenceRef };
+    return { output, evidenceRef, grantId:input.authorization.grantId };
   }
 
   return Object.freeze({ runPart });
