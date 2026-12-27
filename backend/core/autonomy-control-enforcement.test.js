@@ -41,7 +41,7 @@ test("fails closed when adapters are unavailable or emergency stop is active", (
   assert.equal(authorizeCandidateBuild({ ...base, emergencyStop: true }).code, "EMERGENCY_STOP_ACTIVE");
 });
 
-test("never authorizes paid usage even when zero-cost mode is disabled", () => {
+test("keeps candidate build free even when zero-cost mode is disabled", () => {
   const result = authorizeCandidateBuild({ ...base, zeroCostMode: false });
   assert.equal(result.allowed, true);
   assert.equal(result.costRwf, 0);
