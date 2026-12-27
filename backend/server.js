@@ -33373,6 +33373,8 @@ async function startServer() {
       console.log("[PRIVATE_MESH] Owner-scoped node identity registry ready.");
       await ensureSovereignControlSchema(pool);
       console.log("[SOVEREIGN_CONTROL] Idempotent external-control action ledger ready.");
+      await ensureSovereignControlSchema(pool);
+      console.log("[SOVEREIGN_CONTROL] Idempotent external-control action ledger ready.");
 
       await ensureCommerceSchema(pool);
       await ensureMarketplaceChatSchema(pool);
