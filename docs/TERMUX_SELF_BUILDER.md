@@ -50,3 +50,25 @@ Publishing pushes a branch and opens a draft PR. It never merges or deploys. The
 - The builder creates candidates; it does not automatically run generated code on the phone.
 - The GitHub Actions CI is the verification environment. The candidate must pass the full checks and receive owner review.
 - This tool does not turn on the Render self-improvement build worker. The remote isolated sandbox has not been verified as zero-cost, and the AI/API budget remains 0 RWF.
+
+
+## Enroll this Android device as a private mesh node
+
+After the backend PR is reviewed, merged and deployed, the Android device can register an Ed25519 identity. This currently enrolls the node and grants only `health_read`; it does not yet create a mesh tunnel or allow remote commands.
+
+```sh
+export IRHCF_API_BASE_URL=https://nkwasibwe-irhcf.onrender.com
+export IRHCF_AUTH_TOKEN='[your IRHCF login token]'
+export IRHCF_MESH_NODE_LABEL='My Android Termux node'
+node tools/termux-mesh-enroll.js
+```
+
+The script:
+- requires HTTPS except for loopback testing;
+- creates an Ed25519 keypair locally and stores the private key with mode 0600 in `~/.config/nkwasibwe-irhcf/mesh-node/`;
+- signs a short-lived, one-time server challenge;
+- sends only the public key and proof to IRHCF;
+- never stores or prints the IRHCF login token;
+- stores node metadata without the private key.
+
+Keep the private key directory backed up securely. If the device is lost, revoke its node under the authenticated IRHCF account. Do not copy the private key into chat or a public repository.
