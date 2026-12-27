@@ -29,9 +29,15 @@ function fixture({ passwordValid = true, owner = true, rate = { allowed: true },
       };
     }
   };
+  let hashCount = 0;
   const bcrypt = {
     async compare(password, hash) { return password === "correct-horse" && hash === "hash" && passwordValid; },
-    async hash(code, rounds) { assert.equal(rounds, 12); return "hash:" + code; }
+    async hash(code, rounds) {
+      assert.equal(rounds, 12);
+      assert.match(code, /^[a-f0-9]{40}$/);
+      hashCount += 1;
+      return "opaque-bcrypt-hash-" + hashCount;
+    }
   };
   const handler = createPlatformOwnerRecoveryCodesIssuer({
     pool, bcrypt, rounds: 12,
@@ -58,6 +64,7 @@ test("verified owner can rotate codes after password confirmation", async () => 
   assert.equal(calls.filter(c => c.sql.includes("INSERT INTO platform_owner_recovery_codes")).length, 10);
   assert.ok(calls.some(c => c.sql.includes("platform_owner_recovery_codes_rotated")));
   assert.ok(calls.some(c => c.sql === "COMMIT"));
+  assert.ok(!calls.some(call => String(JSON.stringify(call.params) || "").match(/[a-f0-9]{40}/)));
 });
 
 test("non-owner, wrong password and rate-limited requests cannot rotate codes", async () => {
