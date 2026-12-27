@@ -69,6 +69,7 @@ test("fails closed if recovery itself fails",async()=>{
   serialize:async r=>r.export(),mutatingMethods:["increment"],actorIdProvider:()=>"owner-1"
  });
  await runtime.initialize();
+ await runtime.increment(1); // Persist a snapshot so recovery must exercise the failing restore callback.
  repo.failNextSave();
  await assert.rejects(runtime.increment(),/database unavailable/);
  assert.equal(runtime.getStatus().quarantined,true);
