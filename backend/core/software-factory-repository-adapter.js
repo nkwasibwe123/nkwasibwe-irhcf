@@ -46,15 +46,15 @@ function cleanRelativePath(value) {
 }
 
 function cleanCandidatePath(value) {
-  const raw = String(value ?? "").replace(/\\\\/g, "/");
-  if (!raw || raw.includes("\\0") || raw.startsWith("/") || /^[a-zA-Z]:/.test(raw)) {
+  const raw = String(value ?? "").replace(/\\/g, "/");
+  if (!raw || raw.includes("\0") || raw.startsWith("/") || /^[a-zA-Z]:/.test(raw)) {
     throw Object.assign(new Error("Candidate path is invalid."), { code: "SF_CANDIDATE_PATH_INVALID" });
   }
   const parts = raw.split("/");
   if (parts.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
     throw Object.assign(new Error("Candidate path contains a forbidden segment."), { code: "SF_CANDIDATE_PATH_FORBIDDEN" });
   }
-  if (parts.some(part => DENIED_PARTS.has(part.toLowerCase()) || /^(\\.env|id_rsa|.*\\.(pem|key|p12|pfx))$/i.test(part))) {
+  if (parts.some(part => DENIED_PARTS.has(part.toLowerCase()) || /^(\.env|id_rsa|.*\.(pem|key|p12|pfx))$/i.test(part))) {
     throw Object.assign(new Error("Candidate path is restricted."), { code: "SF_CANDIDATE_PATH_RESTRICTED" });
   }
   return parts.join("/");
