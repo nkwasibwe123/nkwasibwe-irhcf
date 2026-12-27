@@ -130,7 +130,7 @@ const {
 const { ScheduleWorker } = require("./core/schedule-worker");
 const { requestedArtifact, requestedArtifacts, buildTaskArtifacts } = require("./core/task-artifacts");
 const { buildProjectPlan, shouldBecomeLongRunning } = require("./core/project-autopilot");
-const { authorizeSoftwareProjectTask } = require("./core/autonomy-control-enforcement");
+const { authorizeSoftwareProjectTask, revalidateCandidateBuildControl } = require("./core/autonomy-control-enforcement");
 const {
   buildCapabilityExpansionPlan
 } = require("./capabilities/discovery");
@@ -32664,6 +32664,14 @@ let server = null;
 const persistentTaskEngine =
   new TaskEngine({
     pool,
+
+    executionAuthorizer: ({ task }) => revalidateCandidateBuildControl({
+      actorId: task.user_id,
+      control: task.metadata?.autonomyControl || null,
+      adapterAvailable: typeof persistentTaskEngine.executor === "function",
+      emergencyStop: String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true",
+      zeroCostMode: ZERO_COST_MODE
+    }),
 
     executor:
       async ({
