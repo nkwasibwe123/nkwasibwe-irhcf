@@ -270,6 +270,7 @@ const { createExternalAccessRouter } = require("./routes/external-access-routes"
 const { createGoogleDriveAccessAdapter } = require("./integrations/google-drive-access-adapter");
 const { createExternalAccessStepUpMiddleware } = require("./core/external-access-step-up");
 const { createExternalAccessStepUpIssuer } = require("./core/external-access-step-up-issuer");
+const { createPlatformOwnerBootstrapHandler } = require("./core/platform-owner-bootstrap");
 const { buildAIResearchContext, hasUsableLiveWebEvidence } = require("./core/search-ai-context");
 const {
   buildClaimVerificationPrompt,
@@ -391,6 +392,39 @@ app.post("/api/security/step-up", authenticateToken, createExternalAccessStepUpI
   pool, bcrypt, jwt, secret: JWT_SECRET,
   checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
 }));
+
+// Platform owner status and one-time bootstrap. The environment proof is never returned or logged.
+app.get("/api/owner/status", authenticateToken, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT owner_user_id, created_at
+         FROM platform_owners
+        WHERE singleton_key = 'primary'
+        LIMIT 1`
+    );
+    const owner = result.rows[0] || null;
+    return res.json({
+      success: true,
+      ownerConfigured: Boolean(owner),
+      isOwner: Boolean(owner && Number(owner.owner_user_id) === Number(req.user.id)),
+      ownerSince: owner?.created_at ? new Date(owner.created_at).toISOString() : null
+    });
+  } catch {
+    return res.status(503).json({
+      success: false, code: "OWNER_STATUS_UNAVAILABLE",
+      error: "Platform owner status is temporarily unavailable."
+    });
+  }
+});
+
+app.post("/api/owner/bootstrap", authenticateToken, createPlatformOwnerBootstrapHandler({
+  pool,
+  bcrypt,
+  bootstrapToken: process.env.IRHCF_OWNER_BOOTSTRAP_TOKEN,
+  bootstrapEmail: process.env.IRHCF_OWNER_BOOTSTRAP_EMAIL,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
+}));
+
 
 // HAND OF GOD external access: list and revoke are available; new grants fail closed until a trusted provider adapter is configured.
 app.use("/api/external-access", createExternalAccessRouter({
