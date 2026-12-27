@@ -99,6 +99,11 @@ jobs:
             }
           }
           NODE
+      - name: Run HAND OF GOD department runtime tests
+        run: |
+          node --check backend/core/hand-of-god-department-runtime.js
+          node --check backend/core/hand-of-god-department-runtime.test.js
+          node --test backend/core/hand-of-god-department-runtime.test.js
       - name: Run syntax checks and automated tests
         run: npm test
 
