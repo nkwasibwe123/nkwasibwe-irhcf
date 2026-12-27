@@ -141,3 +141,38 @@ test("resume fails closed when persisted checkpoint stage order is inconsistent"
   );
   assert.deepEqual(env.calls, [], "no adapter may run when checkpoint ordering is inconsistent");
 });
+
+
+test("emergency stop prevents lifecycle adapters from being invoked", async () => {
+  const env = setup();
+  const result = await runCapabilityLifecycle({
+    request,
+    ...env,
+    shouldStop: () => true
+  });
+  assert.equal(result.status, "blocked");
+  assert.equal(result.stage, "research");
+  assert.deepEqual(env.calls, []);
+  assert.equal(result.stages[0].status, "blocked");
+  assert.equal(result.stages[0].errorCode, "EMERGENCY_STOP_ACTIVE");
+});
+
+test("emergency stop between stages blocks the next adapter", async () => {
+  let stopped = false;
+  const env = setup({
+    research: async () => {
+      env.calls.push("research");
+      stopped = true;
+      return { passed: true, sources: [{ url: "https://example.org", title: "Docs" }] };
+    }
+  });
+  const result = await runCapabilityLifecycle({
+    request,
+    ...env,
+    shouldStop: () => stopped
+  });
+  assert.equal(result.status, "blocked");
+  assert.equal(result.stage, "design");
+  assert.deepEqual(env.calls, ["research"]);
+  assert.equal(result.stages[1].errorCode, "EMERGENCY_STOP_ACTIVE");
+});
