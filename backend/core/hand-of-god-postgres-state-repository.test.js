@@ -5,9 +5,16 @@ const {createPostgresStateRepository}=require("./hand-of-god-postgres-state-repo
 
 function fakePool(){
  const snapshots=new Map(),events=[];
+ let transaction=null;
  function key(type,id){return type+":"+id;}
  function run(sql,p=[]){
-  if(/SELECT pg_advisory_xact_lock/.test(sql)||/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)||/CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS/.test(sql))return {rows:[]};
+  if(sql==="BEGIN"){transaction={snapshots:new Map(snapshots),events:events.slice()};return {rows:[]};}
+  if(sql==="COMMIT"){transaction=null;return {rows:[]};}
+  if(sql==="ROLLBACK"){
+   if(transaction){snapshots.clear();for(const [k,v] of transaction.snapshots)snapshots.set(k,v);events.splice(0,events.length,...transaction.events);transaction=null;}
+   return {rows:[]};
+  }
+  if(/SELECT pg_advisory_xact_lock/.test(sql)||/CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS/.test(sql))return {rows:[]};
   if(/SELECT revision FROM hand_of_god_state_snapshots/.test(sql)){const row=snapshots.get(key(p[0],p[1]));return {rows:row?[{revision:row.revision}]:[]};}
   if(/INSERT INTO hand_of_god_state_snapshots/.test(sql)){
    const row={aggregate_type:p[0],aggregate_id:p[1],revision:p[2],schema_version:p[3],snapshot:JSON.parse(p[4]),snapshot_hash:p[5],updated_by:p[6],updated_at:new Date().toISOString()};
