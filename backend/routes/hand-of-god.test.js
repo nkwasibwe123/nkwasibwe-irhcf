@@ -33,7 +33,7 @@ test("mounts authenticated HAND OF GOD task and owner consent routes",()=>{
  assert.equal(routes[0].method,"USE");
  assert.equal(routes[0].handlers[0].name,"authenticateToken");
  const keys=routes.map(route=>route.method+" "+route.path);
- for(const key of ["GET /status","GET /tasks","GET /departments/proposals","POST /departments/proposals","POST /departments/proposals/:proposalId/transition","POST /agents","POST /tasks","POST /tasks/:taskId/assign","POST /tasks/:taskId/transition","POST /tasks/:taskId/handoff","POST /plans","POST /plans/:planId/execute","GET /consent/grants","POST /consent/grants","DELETE /consent/grants/:grantId"]) {
+ for(const key of ["GET /status","GET /tasks","GET /departments/proposals","POST /departments/proposals","POST /departments/proposals/:proposalId/transition","POST /agents","POST /tasks","POST /tasks/:taskId/assign","POST /tasks/:taskId/transition","POST /tasks/:taskId/handoff","POST /plans","GET /plans/:planId","POST /plans/:planId/execute","GET /consent/grants","POST /consent/grants","DELETE /consent/grants/:grantId"]) {
   assert.ok(keys.includes(key),key);
  }
 });
@@ -114,4 +114,20 @@ test("parallel plan dispatch rejects missing task binding",async()=>{
  );
  assert.equal(res.statusCode,400);
  assert.match(res.body.error,/taskId/);
+});
+
+
+test("parallel plan status is owner-only and returns durable snapshot plus audit",async()=>{
+ const {routes,integration}=setup();
+ integration.getRuntimeServices=()=>({
+  collaborationService:{},departmentRegistry:{},
+  getParallelPlanStatus:async planId=>({snapshot:{planId,state:"running"},audit:[{sequence:1}]})
+ });
+ const route=routes.find(item=>item.method==="GET"&&item.path==="/plans/:planId");
+ assert.equal(route.handlers[0].name,"ownerOnly");
+ const res=response();
+ await route.handlers[1]({user:{id:"owner-1"},params:{planId:"plan-3"}},res);
+ assert.equal(res.statusCode,200);
+ assert.equal(res.body.snapshot.state,"running");
+ assert.equal(res.body.audit.length,1);
 });
