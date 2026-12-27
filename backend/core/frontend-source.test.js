@@ -1677,6 +1677,9 @@ test("platform owner settings use a one-time server-side bootstrap proof", () =>
   assert.match(server, /createPlatformOwnerBootstrapHandler/);
   assert.match(server, /IRHCF_OWNER_BOOTSTRAP_EMAIL/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS platform_owners/);
+  assert.match(html, /id="platformOwnerAuditRefresh"/);
+  assert.match(app, /\/api\/owner\/security\/audit/);
+  assert.match(server, /requirePlatformOwner/);
 });
 
 test("platform owner bootstrap UI sends credentials only to the protected owner endpoint", () => {
