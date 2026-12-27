@@ -138,9 +138,14 @@ function createPostgresAuditStore(pool) {
     return result.rows || [];
   }
 
-  function verifyChain(events) {
+  function verifyChain(events, options = {}) {
     if (!Array.isArray(events)) throw new TypeError("events must be an array");
-    let previousHash = "0".repeat(64), expectedSequence = events.length ? Number(events[0].sequence) : 1;
+    const previousSequence = options.previousSequence === undefined ? 0 : options.previousSequence;
+    const previousHashValue = options.previousHash === undefined ? "0".repeat(64) : options.previousHash;
+    if (!Number.isSafeInteger(previousSequence) || previousSequence < 0 || typeof previousHashValue !== "string" || !/^[a-f0-9]{64}$/.test(previousHashValue)) {
+      throw new TypeError("Invalid hash-chain checkpoint");
+    }
+    let previousHash = previousHashValue, expectedSequence = previousSequence + 1;
     for (const row of events) {
       const sequence = Number(row.sequence);
       if (sequence !== expectedSequence || row.previous_hash !== previousHash) return false;
