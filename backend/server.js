@@ -57,6 +57,7 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
+const { createSovereignRouter } = require("./routes/sovereign-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
 const { verifyRequirementCoverage } = require("./core/requirement-completion-verifier");
 const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
@@ -33040,6 +33041,36 @@ app.use(
 app.use(
   "/api/self-improvement",
   createSelfImprovementRouter({ pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker, selfImprovementBuildWorker })
+);
+
+app.use(
+  "/api/sovereign",
+  createSovereignRouter({
+    authenticateToken,
+    statusProvider: async () => {
+      let sandbox = { configured: false, ready: false, zeroCostVerified: false };
+      try {
+        sandbox = await checkSandboxRunner();
+      } catch (error) {
+        sandbox = { configured: false, ready: false, zeroCostVerified: false, reason: String(error?.message || error).slice(0, 200) };
+      }
+      return {
+        autonomy: {
+          zeroCostMode: ZERO_COST_MODE,
+          monthlyBudgetRwf: Number(process.env.IRHCF_AI_MONTHLY_BUDGET_RWF || 0),
+          localModelReady: localModelConfigured,
+          sandboxReady: sandbox.ready === true,
+          sandboxZeroCostVerified: sandbox.zeroCostVerified === true,
+          lifecycleReady: typeof selfImprovementLifecycleRuntime?.run === "function",
+          buildWorkerEnabled: autonomousBuildEnabled
+        },
+        security: { monitoringReady: false },
+        network: { meshReady: false, ownedNodeCount: 0 },
+        camera: { verifiedOwnerCameraCount: 0 },
+        satellite: { licensedFeedReady: false }
+      };
+    }
+  })
 );
 
 app.use(
