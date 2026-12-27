@@ -53,6 +53,8 @@ test("Google Drive scopes are derived from the actual OAuth token response, not 
 test("Google Drive resource identifiers must be exact and non-wildcard", () => {
   assert.equal(safeResource("drive_file", "file_12345678"), true);
   assert.equal(safeResource("drive_folder", "folder_123456"), true);
+  assert.equal(safeResource("drive_folder", "root"), true);
+  assert.equal(safeResource("drive_file", "root"), false);
   assert.equal(safeResource("drive_file", "*"), false);
   assert.equal(safeResource("drive_file", "folder/other"), false);
   assert.equal(safeResource("github_repo", "owner/repo"), false);
@@ -104,6 +106,18 @@ test("resource verification rejects mismatched type, missing resources and trash
   assert.equal((await trashed.adapter.verifyResourceAccess({
     account: trashed.account, resourceType: "drive_file", resourceId: "file_12345678"
   })).verified, false);
+});
+
+test("Google Drive root alias can be verified only as a folder resource", async () => {
+  const { adapter, account } = fixture({ metadata: {
+    id: "actual-root-id", name: "My Drive", mimeType: DRIVE_FOLDER_MIME,
+    trashed: false, capabilities: { canAddChildren: true, canDownload: true }
+  } });
+  const result = await adapter.verifyResourceAccess({
+    account, resourceType: "drive_folder", resourceId: "root"
+  });
+  assert.equal(result.verified, true);
+  assert.equal(result.resource.id, "actual-root-id");
 });
 
 test("Drive create is limited to a granted folder and a safe allowlisted file type", async () => {
