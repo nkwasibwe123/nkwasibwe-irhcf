@@ -95,7 +95,7 @@ test("active lifecycle records are reconciled after a worker restart", async () 
   const pool = {
     async query(sql, params = []) {
       calls.push({ sql, params });
-      if (sql.includes("SELECT id,build_lifecycle_id")) return { rows: [{ id: "proposal-2", user_id: 7, target: "task reliability", build_lifecycle_id: "life-2", build_approval: approvedBuild("task reliability", 7) }] };
+      if (sql.includes("SELECT id,user_id,target,build_lifecycle_id")) return { rows: [{ id: "proposal-2", user_id: 7, target: "task reliability", build_lifecycle_id: "life-2", build_approval: approvedBuild("task reliability", 7) }] };
       return { rows: [] };
     },
     async connect() { return { query: async () => ({ rows: [] }), release() {} }; }
@@ -211,7 +211,7 @@ test("daily proposal budget is database-serialized and prevents extra candidate 
   };
   const pool = {
     async query(sql) {
-      if (sql.includes("SELECT id,build_lifecycle_id")) return { rows: [] };
+      if (sql.includes("SELECT id,user_id,target,build_lifecycle_id")) return { rows: [] };
       return { rows: [] };
     },
     async connect() { connectCalls += 1; return client; }
@@ -336,7 +336,7 @@ test("missing durable lifecycle checkpoint fails closed instead of remaining RUN
   const pool = {
     async query(sql, params = []) {
       calls.push({ sql, params });
-      if (sql.includes("SELECT id,build_lifecycle_id")) {
+      if (sql.includes("SELECT id,user_id,target,build_lifecycle_id")) {
         return { rows: [{ id: "proposal-orphan", user_id: 7, target: "task reliability", build_lifecycle_id: "life-missing", build_approval: approvedBuild("task reliability", 7) }] };
       }
       return { rows: [] };
@@ -370,7 +370,7 @@ test("missing durable lifecycle checkpoint fails closed instead of remaining RUN
 test("stale in-progress lifecycle is resumed from its durable checkpoint instead of being abandoned", async () => {
   const calls = []; let resumed = null;
   const pool = {
-    async query(sql, params = []) { calls.push({ sql, params }); if (sql.includes("SELECT id,build_lifecycle_id")) return { rows: [{ id: "proposal-stale", user_id: 7, target: "test", build_lifecycle_id: "life-stale", build_approval: approvedBuild("test", 7) }] }; return { rows: [] }; },
+    async query(sql, params = []) { calls.push({ sql, params }); if (sql.includes("SELECT id,user_id,target,build_lifecycle_id")) return { rows: [{ id: "proposal-stale", user_id: 7, target: "test", build_lifecycle_id: "life-stale", build_approval: approvedBuild("test", 7) }] }; return { rows: [] }; },
     async connect() { return { async query(sql) { return sql.includes("pg_try_advisory_lock") ? { rows: [{ locked: true }] } : { rows: [] }; }, release() {} }; }
   };
   const record = { id: "life-stale", status: "running", capability: "improvement_test", goal: "Resume test", sourceProposalId: "proposal-stale", constraints: [], blockers: [] };
