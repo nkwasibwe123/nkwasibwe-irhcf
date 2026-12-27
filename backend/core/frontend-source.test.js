@@ -1711,12 +1711,11 @@ test("platform owner recovery codes are owner-only, one-time and not stored in b
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
-  assert.match(html, /id="platformOwnerRecoveryCodesPanel"/);
-  assert.match(html, /id="platformOwnerRecoveryCodesRotateForm"/);
-  assert.match(html, /id="platformOwnerRecoveryCodesRotateOpen"/);
-  assert.match(html, /id="platformOwnerRecoveryCodesText"/);
+  assert.match(html, /id="platformOwnerRecoveryCodesOpen"/);
+  assert.match(html, /id="platformOwnerRecoveryCodesForm"/);
+  assert.match(html, /id="platformOwnerRecoveryCodesOutput"/);
   assert.ok(app.includes("/api/owner/recovery-codes"));
-  assert.ok(app.includes("platformOwnerRecoveryCodesText"));
+  assert.ok(app.includes("platformOwnerRecoveryCodesOutput"));
   assert.ok(server.includes("/api/owner/recover"));
   assert.ok(server.includes("requirePlatformOwner, createPlatformOwnerRecoveryCodesIssuer"));
 });
