@@ -20,13 +20,19 @@ function sanitizeProviderResult(value, depth = 0) {
   return output;
 }
 
-function createExternalAccessRouter({ pool, authenticateToken, providerAdapters = {} } = {}) {
+function createExternalAccessRouter({ pool, authenticateToken, providerAdapters = {}, requireStepUpAuth } = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
     throw new TypeError("A PostgreSQL pool is required.");
   }
   if (typeof authenticateToken !== "function") {
     throw new TypeError("Authentication middleware is required.");
   }
+  const stepUpAuth = typeof requireStepUpAuth === "function"
+    ? requireStepUpAuth
+    : (req, res) => res.status(403).json({
+      success: false, code: "FRESH_OWNER_AUTHENTICATION_REQUIRED",
+      error: "Fresh owner re-authentication is not configured; no approval was issued."
+    });
   const router = express.Router();
   const repository = createExternalAccessGrantRepository(pool);
 
@@ -110,7 +116,7 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
     }
   });
 
-  router.post("/grants/:grantId/approvals", authenticateToken, async (req, res) => {
+  router.post("/grants/:grantId/approvals", authenticateToken, stepUpAuth, async (req, res) => {
     try {
       const grantId = String(req.params.grantId || "").trim();
       const action = String(req.body?.action || "").trim().toLowerCase();
