@@ -31,7 +31,7 @@ test("initializes durable state schema but leaves consent disabled without confi
  assert.equal(integration.getRepositories().consentRepository,null);
 });
 test("enables consent repository only after configured owner ID resolves to a real user",async()=>{
- const pool=fakePool(true),integration=createHandOfGodServerIntegration({pool,ownerUserId:"owner-123"});
+ const pool=fakePool(true),integration=createHandOfGodServerIntegration({pool,ownerUserId:"123"});
  const status=await integration.initialize();
  assert.equal(status.ownerConfigured,true);
  assert.equal(status.ownerVerified,true);
