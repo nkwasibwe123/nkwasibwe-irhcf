@@ -164,6 +164,11 @@ jobs:
           node --check backend/core/hand-of-god-durable-runtime.js
           node --check backend/core/hand-of-god-durable-runtime.test.js
           node --test backend/core/hand-of-god-durable-runtime.test.js
+      - name: Run HAND OF GOD server integration tests
+        run: |
+          node --check backend/core/hand-of-god-server-integration.js
+          node --check backend/core/hand-of-god-server-integration.test.js
+          node --test backend/core/hand-of-god-server-integration.test.js
       - name: Run syntax checks and automated tests
         run: npm test
 
