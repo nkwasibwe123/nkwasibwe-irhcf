@@ -219,6 +219,15 @@ function createHandOfGodRouter(options = {}) {
     return res.status(201).json({ success:true, plan });
   }));
 
+  router.get("/plans/:planId", ownerOnly, asyncRoute(async (req,res) => {
+    const readPlan = services().getParallelPlanStatus;
+    if (typeof readPlan !== "function") {
+      throw new Error("HAND OF GOD parallel plan persistence is not configured");
+    }
+    const result = await readPlan(req.params.planId);
+    return res.json({ success:true, ...result });
+  }));
+
   router.post("/plans/:planId/execute", ownerOnly, asyncRoute(async (req,res) => {
     const executePlan = services().executeParallelPlan;
     if (typeof executePlan !== "function") {
