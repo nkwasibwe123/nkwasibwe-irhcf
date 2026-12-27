@@ -105,7 +105,7 @@ test("department registry exports and restores proposals, approvals and independ
     capabilities: ["software", "research"], requestedBy: "owner"
   });
   source.transition("proposal-durable", "queued", "owner");
-  source.transition("proposal-durable", "in_progress", "owner", { approved: true });
+  source.transition("proposal-durable", "in_progress", "owner", { approved: true, approvalGrantId: "grant-dept" });
   source.transition("proposal-durable", "verified", "reviewer", {
     verified: true, verifierId: "independent-reviewer", evidenceRef: "evidence://proposal"
   });
@@ -118,6 +118,7 @@ test("department registry exports and restores proposals, approvals and independ
   assert.equal(restored.getProposal("proposal-durable").executionAllowed, false);
   assert.equal(restored.getProposal("proposal-durable").verification.verifierId, "independent-reviewer");
   assert.equal(restored.getAuditLog().length, 4);
+ assert.equal(restored.getAuditLog().find(entry=>entry.details.to==="in_progress").details.approvalGrantId,"grant-dept");
 });
 
 test("department snapshot rejects unsafe states and altered collaboration routing without partial restore", () => {
