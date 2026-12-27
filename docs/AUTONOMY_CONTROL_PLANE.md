@@ -17,18 +17,31 @@ This policy boundary lets IRHCF agents plan, build, inspect and operate resource
 
 ## Enforced integration
 
-The authenticated `POST /api/capabilities/lifecycle` route now calls the autonomy policy before creating a lifecycle:
+The policy is enforced at three software-build entry points:
 
-- The actor comes from the verified authentication middleware, never from request JSON.
-- The resource is constrained to that actor's own IRHCF workspace and requested capability.
-- The only granted scope is `candidate:build`; callers cannot add scopes.
+1. General Chat project handoff before a software project is inserted into the persistent task queue.
+2. Authenticated `POST /api/tasks` before a software task is inserted into the persistent task queue.
+3. Authenticated `POST /api/capabilities/lifecycle` before a capability lifecycle is created.
+
+For General Chat and task API intake:
+
+- The actor comes from verified authentication middleware, never from request JSON.
+- Software project classification is derived server-side; non-software tasks are not forced through the software-candidate gate.
+- The only scope granted is `candidate:build` inside the authenticated user's own IRHCF workspace.
+- The server creates a short-lived approval bound to the exact candidate-build action, owner, workspace resource and scope.
+- The policy control ID, action, resource, project type and scope are stored in task metadata for traceability.
+- If the emergency stop is active or the executor is unavailable, the task is not queued.
+- Submitting a software build task authorizes an unpublished candidate only. It does not authorize deployment, merge, publication, production writes, credential changes or paid usage.
+
+For the capability lifecycle API:
+
+- The actor comes from verified authentication middleware, never from request JSON.
 - The request must include `confirmCandidateBuild: true`. Missing confirmation returns HTTP 428 and does not start a lifecycle.
-- The approval is short-lived and bound to the exact build action, workspace resource, actor and scope.
-- The route receives the application's zero-cost setting and emergency-stop setting. `IRHCF_AUTONOMY_EMERGENCY_STOP=true` denies new candidate builds.
-- Candidate builds are explicitly constrained to unpublished artifacts. The route does not authorize deployment, merge, publication, production writes, credential changes or paid usage.
+- The route receives the application's zero-cost setting and emergency-stop setting.
+- `IRHCF_AUTONOMY_EMERGENCY_STOP=true` denies new candidate builds.
 - The lifecycle GET route remains owner-scoped.
 
-Example request body:
+Example lifecycle request body:
 
 ```json
 {
@@ -48,13 +61,13 @@ This confirmation authorizes only the candidate build described by that request.
 4. Evaluate the request using the policy module.
 5. For writes, obtain short-lived approval bound to the exact operation and resource.
 6. Execute in a sandbox or provider API with timeouts, resource limits and idempotency.
-7. Record append-only audit events; never log tokens, passwords, cookies or raw secrets.
+7. Record the policy control ID and outcome in task/lifecycle metadata; never log tokens, passwords, cookies or raw secrets.
 8. Verify resulting state independently; stop if verification fails.
 9. Honor emergency stop and revoke affected credentials on suspected compromise.
 
 ## Autonomy boundaries
 
-Self-improvement may create proposals and isolated candidates automatically only when its separate worker configuration, provider and sandbox gates permit it. It must not merge, deploy, alter production configuration, change credentials, spend money or expand its own permissions without relevant human approval. A candidate is not a release. The background proposal worker is not represented as being covered by the new HTTP route gate; it retains its own opt-in and cost/sandbox guards and needs a separate owner-approval integration before broader autonomy is enabled.
+Self-improvement may create proposals and isolated candidates automatically only when its separate worker configuration, provider and sandbox gates permit it. It must not merge, deploy, alter production configuration, change credentials, spend money or expand its own permissions without relevant human approval. A candidate is not a release. The background proposal worker is not represented as being covered by the new request-ingress gate; it retains its separate opt-in and cost/sandbox guards and needs a dedicated owner-approval integration before broader autonomy is enabled.
 
 ## Network and vision
 
@@ -62,4 +75,4 @@ Private networking, offline/local execution and authenticated device integration
 
 ## Implementation status
 
-The pure policy decision function and its first production route integration are implemented with focused tests. This is not system-wide enforcement: every connector, worker, route and external-action path still requires an inventory, integration and negative/positive tests before claiming global protection. The capability lifecycle's own adapters also remain fail-closed when research, local AI or sandbox services are unavailable.
+The pure policy decision function and software-build request-ingress integrations are implemented with focused allow/deny tests. This is not system-wide enforcement: every connector, worker, route and external-action path still requires an inventory, integration and negative/positive tests before claiming global protection. The capability lifecycle's own adapters also remain fail-closed when research, local AI or sandbox services are unavailable.
