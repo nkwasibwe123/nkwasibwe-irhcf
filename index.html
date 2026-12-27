@@ -300,6 +300,7 @@
                 <button type="button" class="settings-category-button" data-settings-category="accessibility">♿ Accessibility</button>
                 <button type="button" class="settings-category-button" data-settings-category="account">👤 Account & session</button>
                 <button type="button" class="settings-category-button" data-settings-category="advanced">⚙️ Advanced</button>
+                <button type="button" class="settings-category-button" data-settings-category="externalAccess">🔐 External access</button>
                 <button type="button" class="settings-category-button" data-settings-category="externalAccess">🔐 HAND OF GOD access</button>
               </nav>
               <div class="settings-category-content">
@@ -351,6 +352,28 @@
                 <section class="settings-group" data-settings-group="account" hidden><h4>Account & session</h4>
                   <div class="settings-account-summary" id="settingsAccountSummary">Sign in to manage account-scoped preferences.</div>
                   <p>These preferences are stored separately for the currently signed-in account on this browser. Cross-device sync requires a secure server-side account settings service.</p>
+                </section>
+                <section class="settings-group" data-settings-group="externalAccess" hidden>
+                  <h4>HAND OF GOD · External access</h4>
+                  <p>Manage permissions granted to NKWASIBWE IRHCF for connected external accounts. Each grant is limited to one exact resource, explicit permissions and an expiry. You can revoke a grant at any time.</p>
+                  <div class="settings-ai-card">
+                    <div><strong>Provider verification status</strong><p>New access grants remain blocked until a trusted provider adapter verifies access to the exact resource. The platform will never assume permission or bypass provider controls.</p></div>
+                    <button type="button" class="task-secondary-button" id="externalAccessRefresh">Refresh access grants</button>
+                  </div>
+                  <p id="externalAccessStatus" class="settings-ai-status" role="status" aria-live="polite">Sign in to view connected-system permissions.</p>
+                  <div id="externalAccessGrantList" class="settings-actions" aria-live="polite"></div>
+                  <form id="externalAccessGrantForm" class="settings-ai-form">
+                    <h5>Request a new scoped grant</h5>
+                    <label>Connected account ID<input name="connectedAccountId" inputmode="numeric" pattern="[0-9]+" required placeholder="Connected account ID"></label>
+                    <label>Resource type<input name="resourceType" required maxlength="64" placeholder="e.g. repository"></label>
+                    <label>Exact resource ID<input name="resourceId" required maxlength="180" placeholder="e.g. organization/project"></label>
+                    <label>Permissions<select name="scopes" multiple required size="5">
+                      <option value="read">Read</option><option value="analyze">Analyze</option><option value="create">Create</option><option value="update">Update</option><option value="publish">Publish</option><option value="deploy">Deploy</option><option value="delete">Delete</option><option value="security_test">Authorized security testing</option><option value="device_control">Device control</option><option value="financial_action">Financial action</option><option value="message_send">Send messages</option><option value="network_admin">Network administration</option>
+                    </select></label>
+                    <label>Grant expiry<input name="expiresAt" type="datetime-local" required></label>
+                    <label class="settings-row"><span><strong>I understand and approve these exact permissions</strong><small>Only select this after reviewing the resource, permissions and expiry above.</small></span><input name="confirmAccess" type="checkbox" required></label>
+                    <button type="submit" class="task-primary-button">Request access grant</button>
+                  </form>
                 </section>
                 <section class="settings-group" data-settings-group="advanced" hidden><h4>Advanced</h4>
                   <label class="settings-row"><span><strong>Confirm before risky actions</strong><small>Keep confirmation prompts enabled for sensitive operations.</small></span><input type="checkbox" data-account-setting="confirmRiskyActions" checked></label>
