@@ -8555,7 +8555,9 @@ async function startGoogleOAuth(service) {
   const platform =
     service === "google_meet"
       ? "meet"
-      : "youtube";
+      : service === "google_drive"
+        ? "drive"
+        : "youtube";
 
   try {
     const data = await apiRequest(
