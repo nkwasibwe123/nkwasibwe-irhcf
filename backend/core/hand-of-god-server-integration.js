@@ -25,7 +25,7 @@ function createHandOfGodServerIntegration(options = {}) {
   if (options.prepareSandboxJob && options.sandboxTemplateResolver) {
     throw new TypeError("Configure either prepareSandboxJob or sandboxTemplateResolver, not both");
   }
-  const trustedPrepareSandboxJob = typeof options.prepareSandboxJob === "function"
+  const trustedPrepareSandboxJob = typeof trustedPrepareSandboxJob === "function"
     ? options.prepareSandboxJob
     : typeof options.sandboxTemplateResolver === "function"
       ? createManifestSandboxPlanner({ resolveTemplate: options.sandboxTemplateResolver })
@@ -124,10 +124,10 @@ function createHandOfGodServerIntegration(options = {}) {
       workerIdentityRepository: agentIdentityRepository ? "ready" : "disabled",
       executionEvidenceRepository: executionEvidenceRepository ? "ready" : "disabled",
       verifierRegistry: verifierRegistry ? "ready" : "disabled",
-      sandboxWorkerAdapter: typeof options.prepareSandboxJob === "function" ? "ready" : "disabled",
+      sandboxWorkerAdapter: typeof trustedPrepareSandboxJob === "function" ? "ready" : "disabled",
       parallelTaskCoordinator: Boolean(consentRepository && verifierRegistry &&
         executionEvidenceRepository && collaborationService &&
-        typeof options.prepareSandboxJob === "function") ? "ready" : "disabled",
+        typeof trustedPrepareSandboxJob === "function") ? "ready" : "disabled",
       independentCompletionVerifier: typeof options.verifyCompletion === "function" ? "custom_ready" : verifierRegistry ? "owner_managed_registry" : "disabled",
       consentApprovalApi: options.apiMounted === true ? "mounted" : "not_mounted",
       executionEnabled: false,
@@ -156,7 +156,7 @@ function createHandOfGodServerIntegration(options = {}) {
   function getRuntimeServices() {
     if (!initialized) throw new Error("HAND OF GOD persistence is not initialized");
     const sandboxReady = Boolean(executionEvidenceRepository &&
-      typeof options.prepareSandboxJob === "function");
+      typeof trustedPrepareSandboxJob === "function");
     const coordinatorReady = Boolean(
       sandboxReady && consentRepository && verifierRegistry && collaborationService
     );
@@ -246,7 +246,7 @@ function createHandOfGodServerIntegration(options = {}) {
       verifyProposalCompletion: options.verifyProposalCompletion,
       createSandboxWorkerAdapter: sandboxReady
         ? () => createSandboxWorkerAdapter({
-            prepareSandboxJob:options.prepareSandboxJob,
+            prepareSandboxJob:trustedPrepareSandboxJob,
             runCommand:options.runSandboxCommand,
             evidenceRepository:executionEvidenceRepository
           })
