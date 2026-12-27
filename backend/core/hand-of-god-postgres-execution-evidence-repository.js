@@ -73,7 +73,7 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     const taskId = id(input.taskId, "taskId");
     const partId = id(input.partId, "partId");
     const workerId = id(input.workerId, "workerId");
-    const grantId = input.grantId == null ? null : id(input.grantId, "grantId");
+    const grantId = id(input.grantId, "grantId");
     const runnerId = String(input.runnerId || "");
     if (!RUNNER_ID.test(runnerId)) throw new TypeError("runnerId must be a traceable runner identifier");
     if (input.passed !== true || input.exitCode !== 0) throw new Error("Only successful sandbox runs can become evidence");
@@ -106,7 +106,7 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     const assigneeId = id(input.assigneeId, "assigneeId");
     const verifierId = id(input.verifierId, "verifierId");
     const evidenceRef = String(input.evidenceRef || "");
-    const grantId = id(input.grantId, "grantId");
+    const grantId = input.grantId == null ? null : id(input.grantId, "grantId");
     if (verifierId === assigneeId) throw new Error("The assigned worker cannot verify their own execution evidence");
     if (typeof input.isIndependentVerifier !== "function" ||
         await input.isIndependentVerifier({ verifierId, taskId, assigneeId, taskCreatorId:input.taskCreatorId || null }) !== true) {
