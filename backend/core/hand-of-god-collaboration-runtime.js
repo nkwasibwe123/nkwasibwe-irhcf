@@ -176,6 +176,134 @@ function createCollaborationRuntime(options = {}) {
     });
   }
 
+  function exportState() {
+    return Object.freeze({
+      schemaVersion: 1,
+      aggregateType: "collaboration_runtime",
+      runtime: {
+        tasks: [...tasks.values()].map((task) => ({
+          taskId: task.taskId, title: task.title, description: task.description,
+          departmentId: task.departmentId, dependencies: [...task.dependencies],
+          capabilities: [...task.capabilities], assigneeId: task.assigneeId,
+          state: task.state, createdBy: task.createdBy, createdAt: task.createdAt,
+          updatedAt: task.updatedAt, executionEnabled: false
+        })),
+        audit: audit.map((entry) => ({
+          sequence: entry.sequence, type: entry.type, taskId: entry.taskId,
+          actorId: entry.actorId, at: entry.at, details: { ...entry.details }
+        }))
+      }
+    });
+  }
+
+  function restoreState(snapshot) {
+    if (!snapshot || snapshot.schemaVersion !== 1 ||
+        snapshot.aggregateType !== "collaboration_runtime" ||
+        !snapshot.runtime || typeof snapshot.runtime !== "object" ||
+        !Array.isArray(snapshot.runtime.tasks) || !Array.isArray(snapshot.runtime.audit)) {
+      throw new TypeError("Unsupported collaboration runtime snapshot");
+    }
+    if (tasks.size || audit.length) throw new Error("Collaboration runtime must be empty before restore");
+    const dto = JSON.parse(JSON.stringify(snapshot));
+    if (dto.runtime.tasks.length > maxTasks || dto.runtime.audit.length > 1000000) {
+      throw new RangeError("Collaboration snapshot exceeds configured capacity");
+    }
+    function validTimestamp(value, field) {
+      if (typeof value !== "string" || !Number.isFinite(Date.parse(value)) ||
+          new Date(value).toISOString() !== value) {
+        throw new TypeError(field + " must be a canonical ISO timestamp");
+      }
+      return value;
+    }
+    const nextTasks = new Map();
+    for (const raw of dto.runtime.tasks) {
+      const taskId = id(raw.taskId, "taskId");
+      if (nextTasks.has(taskId)) throw new Error("Duplicate collaboration task in snapshot");
+      if (!STATES.includes(raw.state) || raw.executionEnabled !== false) {
+        throw new Error("Invalid or unsafe collaboration task state");
+      }
+      const dependencies = uniqueIds(raw.dependencies, "dependencies");
+      const capabilities = uniqueIds(raw.capabilities, "capabilities", 20).map((value) => value.toLowerCase());
+      if (!capabilities.length) throw new Error("Collaboration task requires capabilities");
+      const assigneeId = raw.assigneeId === null ? null : id(raw.assigneeId, "assigneeId");
+      const createdBy = id(raw.createdBy, "createdBy");
+      const departmentId = id(raw.departmentId, "departmentId");
+      const createdAt = validTimestamp(raw.createdAt, "task.createdAt");
+      const updatedAt = validTimestamp(raw.updatedAt, "task.updatedAt");
+      if (Date.parse(updatedAt) < Date.parse(createdAt)) throw new Error("Task updatedAt precedes createdAt");
+      nextTasks.set(taskId, Object.freeze({
+        taskId, title: text(raw.title, "title", 180),
+        description: text(raw.description, "description", 8000),
+        departmentId, dependencies: Object.freeze(dependencies),
+        capabilities: Object.freeze(capabilities), assigneeId,
+        state: raw.state, createdBy, createdAt, updatedAt, executionEnabled: false
+      }));
+    }
+    for (const task of nextTasks.values()) {
+      for (const dependency of task.dependencies) {
+        if (!nextTasks.has(dependency) || dependency === task.taskId) {
+          throw new Error("Invalid collaboration dependency reference");
+        }
+      }
+    }
+    const visiting = new Set(), visited = new Set();
+    function visit(taskId) {
+      if (visiting.has(taskId)) throw new Error("Collaboration dependency cycle detected in snapshot");
+      if (visited.has(taskId)) return;
+      visiting.add(taskId);
+      for (const dependency of nextTasks.get(taskId).dependencies) visit(dependency);
+      visiting.delete(taskId);
+      visited.add(taskId);
+    }
+    for (const taskId of nextTasks.keys()) visit(taskId);
+
+    const nextAudit = dto.runtime.audit.map((entry, index) => {
+      if (!entry || entry.sequence !== index + 1) throw new Error("Collaboration audit sequence is not contiguous");
+      const taskId = id(entry.taskId, "audit.taskId");
+      if (!nextTasks.has(taskId)) throw new Error("Collaboration audit references unknown task");
+      const actorId = id(entry.actorId, "audit.actorId");
+      const eventType = id(entry.type, "audit.type");
+      const at = validTimestamp(entry.at, "audit.at");
+      if (!entry.details || typeof entry.details !== "object" || Array.isArray(entry.details)) {
+        throw new TypeError("Invalid collaboration audit details");
+      }
+      return Object.freeze({
+        sequence: entry.sequence, type: eventType, taskId, actorId,
+        at, details: Object.freeze({ ...entry.details })
+      });
+    });
+
+    if (workforce) {
+      for (const task of nextTasks.values()) {
+        const needsAssignment = task.assigneeId && !TERMINAL.has(task.state);
+        if (needsAssignment) {
+          if (typeof workforce.getAssignment !== "function" || typeof workforce.getAgent !== "function") {
+            throw new Error("Workforce adapter cannot verify restored task assignments");
+          }
+          const assignment = workforce.getAssignment(task.taskId);
+          const agent = workforce.getAgent(task.assigneeId);
+          if (!assignment || assignment.agentId !== task.assigneeId ||
+              assignment.departmentId !== task.departmentId || !agent ||
+              agent.departmentId !== task.departmentId) {
+            throw new Error("Restored collaboration assignment does not match workforce registry");
+          }
+          if (task.capabilities.some((capability) => !assignment.capabilities.includes(capability))) {
+            throw new Error("Restored collaboration capabilities exceed workforce assignment");
+          }
+        } else if (task.assigneeId && TERMINAL.has(task.state) &&
+            typeof workforce.getAssignment === "function" && workforce.getAssignment(task.taskId)) {
+          throw new Error("Terminal collaboration task must not retain an active workforce assignment");
+        }
+      }
+    } else if ([...nextTasks.values()].some((task) => task.assigneeId && !TERMINAL.has(task.state))) {
+      throw new Error("Workforce adapter is required to restore assigned collaboration tasks");
+    }
+
+    for (const [taskId, task] of nextTasks) tasks.set(taskId, task);
+    audit.push(...nextAudit);
+    return Object.freeze({ taskCount: tasks.size, auditCount: audit.length });
+  }
+
   function getTask(taskId) { return tasks.get(id(taskId, "taskId")) || null; }
   function listTasks(filter = {}) {
     return [...tasks.values()]
@@ -189,7 +317,7 @@ function createCollaborationRuntime(options = {}) {
     return audit.filter((entry) => entry.sequence > afterSequence);
   }
 
-  return Object.freeze({ createTask, assign, transition, handoff, getTask, listTasks, getAuditLog, getStates: () => STATES });
+  return Object.freeze({ createTask, assign, transition, handoff, getTask, listTasks, getAuditLog, exportState, restoreState, getStates: () => STATES });
 }
 
 module.exports = { STATES, createCollaborationRuntime };
