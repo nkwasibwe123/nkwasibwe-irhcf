@@ -51,6 +51,18 @@ test("requires assigned worker, evidence and independent verifier before merging
   assert.equal(runtime.getSnapshot("merge").state, "completed");
 });
 
+test("preserves bounded department and capability requirements on each work part", () => {
+  const runtime = setup();
+  const plan = runtime.createPlan({ planId: "typed", title: "Typed plan", description: "Department-scoped work", createdBy: "owner", parts: [
+    { partId: "research", title: "Research", instruction: "Evaluate sources", departmentId: "intelligence_research", requiredCapabilities: ["research", "source_evaluation"] }
+  ] });
+  assert.equal(plan.parts[0].departmentId, "intelligence_research");
+  assert.deepEqual(plan.parts[0].requiredCapabilities, ["research", "source_evaluation"]);
+  assert.throws(() => runtime.createPlan({ planId: "bad-cap", title: "Bad", description: "Bad capability", createdBy: "owner", parts: [
+    { partId: "x", title: "X", instruction: "X", departmentId: "research", requiredCapabilities: ["bad capability"] }
+  ] }), /Invalid required capability/);
+});
+
 test("rejects cycles, oversized plans, unsafe concurrency and conflicting output keys", () => {
   const runtime = setup();
   assert.throws(() => runtime.createPlan({ planId: "cycle", title: "Cycle", description: "Bad graph", createdBy: "owner", parts: [
