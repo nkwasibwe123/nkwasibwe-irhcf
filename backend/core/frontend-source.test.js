@@ -1650,6 +1650,19 @@ test("HAND OF GOD external access settings are connected to owner-scoped grant c
   assert.match(server, /requireStepUpAuth: requireExternalAccessStepUp/);
 });
 
+test("platform owner bootstrap is mounted behind authentication and environment-bound proof", () => {
+  const root = path.join(__dirname, "..", "..");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  const bootstrap = fs.readFileSync(path.join(root, "backend", "core", "platform-owner-bootstrap.js"), "utf8");
+  assert.match(server, /\/api\/security\/platform-owner\/bootstrap/);
+  assert.match(server, /IRHCF_OWNER_BOOTSTRAP_TOKEN/);
+  assert.match(server, /IRHCF_OWNER_BOOTSTRAP_EMAIL/);
+  assert.match(bootstrap, /ON CONFLICT \(singleton_key\) DO NOTHING/);
+  assert.match(bootstrap, /timingSafeEqual/);
+  assert.match(bootstrap, /bcrypt\.compare/);
+  assert.match(bootstrap, /platform_owner_bootstrapped/);
+});
+
 test("HAND OF GOD settings use official Google OAuth and a fresh owner approval for external writes", () => {
   const root = path.join(__dirname, "..", "..");
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
