@@ -80,3 +80,77 @@ test("rejects cycles, oversized plans, unsafe concurrency and conflicting output
   }
   assert.throws(() => runtime.merge("conflict", "owner"), /Merge conflict/);
 });
+
+
+test("exports and restores a versioned plan snapshot with worker progress and audit history", () => {
+  const original = setup();
+  original.createPlan({ planId: "persist", title: "Persist me", description: "Round trip", createdBy: "owner", parts: [
+    { partId: "a", title: "A", instruction: "First", requiredOutputs: ["answer"] },
+    { partId: "b", title: "B", instruction: "Second", dependencies: ["a"] }
+  ] });
+  original.claimReady("persist", "worker-a", 1);
+  original.submitResult("persist", "a", "worker-a", { answer: "done" }, "evidence://a");
+  const dto = original.exportPlanState("persist");
+  assert.equal(dto.schemaVersion, 1);
+  assert.equal(dto.aggregateType, "parallel_plan");
+  const restored = setup();
+  const snapshot = restored.restorePlanState(dto);
+  assert.equal(snapshot.state, "running");
+  assert.equal(snapshot.parts[0].state, "submitted");
+  assert.equal(snapshot.parts[0].evidenceRef, "evidence://a");
+  assert.equal(restored.getAuditLog("persist").length, original.getAuditLog("persist").length);
+  restored.verifyResult("persist", "a", "reviewer-a", true, "Verified");
+  assert.deepEqual(restored.claimReady("persist", "worker-b", 1).map((part) => part.partId), ["b"]);
+});
+
+test("restores a completed plan and retains its verified merged result", () => {
+  const original = setup();
+  original.createPlan({ planId: "finished", title: "Finished", description: "Complete", createdBy: "owner", parts: [
+    { partId: "only", title: "Only", instruction: "Finish" }
+  ] });
+  original.claimReady("finished", "worker", 1);
+  original.submitResult("finished", "only", "worker", { result: 42 }, "evidence://done");
+  original.verifyResult("finished", "only", "reviewer", true, "Verified");
+  original.merge("finished", "owner");
+  const restored = setup();
+  const snapshot = restored.restorePlanState(original.exportPlanState("finished"));
+  assert.equal(snapshot.state, "completed");
+  assert.deepEqual(snapshot.mergedResult.outputs, { result: 42 });
+  assert.throws(() => restored.claimReady("finished", "worker-2", 1), /not accepting workers/);
+});
+
+test("rejects invalid snapshot schema, dependency cycles and missing independent verification", () => {
+  const original = setup();
+  original.createPlan({ planId: "invalid-source", title: "Source", description: "Source", createdBy: "owner", parts: [
+    { partId: "a", title: "A", instruction: "A" }
+  ] });
+  const valid = original.exportPlanState("invalid-source");
+  const wrongVersion = structuredClone(valid);
+  wrongVersion.schemaVersion = 2;
+  assert.throws(() => setup().restorePlanState(wrongVersion), /Unsupported/);
+  const cycle = structuredClone(valid);
+  cycle.plan.parts[0].dependencies = ["a"];
+  assert.throws(() => setup().restorePlanState(cycle), /dependency|cycle/);
+  const forgedAccepted = structuredClone(valid);
+  forgedAccepted.plan.parts[0].state = "accepted";
+  forgedAccepted.plan.parts[0].workerId = "worker";
+  forgedAccepted.plan.parts[0].output = { result: "x" };
+  forgedAccepted.plan.parts[0].evidenceRef = "evidence://x";
+  forgedAccepted.plan.parts[0].verifierId = "worker";
+  forgedAccepted.plan.parts[0].reviewReason = "forged";
+  assert.throws(() => setup().restorePlanState(forgedAccepted), /independent verifier/);
+});
+
+test("does not overwrite an existing plan during restore", () => {
+  const original = setup();
+  original.createPlan({ planId: "duplicate", title: "Duplicate", description: "Duplicate", createdBy: "owner", parts: [
+    { partId: "a", title: "A", instruction: "A" }
+  ] });
+  const dto = original.exportPlanState("duplicate");
+  const target = setup();
+  target.createPlan({ planId: "duplicate", title: "Existing", description: "Existing", createdBy: "owner", parts: [
+    { partId: "b", title: "B", instruction: "B" }
+  ] });
+  assert.throws(() => target.restorePlanState(dto), /already exists/);
+  assert.equal(target.getSnapshot("duplicate").parts[0].partId, "b");
+});
