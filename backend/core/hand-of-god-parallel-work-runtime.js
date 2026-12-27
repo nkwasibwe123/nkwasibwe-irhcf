@@ -43,7 +43,12 @@ function createParallelWorkRuntime(options = {}) {
     return plan;
   }
   function publicPart(part) {
-    return Object.freeze({ ...part, dependencies: Object.freeze([...part.dependencies]), output: part.output ? Object.freeze({ ...part.output }) : null });
+    return Object.freeze({
+      ...part,
+      dependencies: Object.freeze([...part.dependencies]),
+      requiredCapabilities: Object.freeze([...part.requiredCapabilities]),
+      output: part.output ? Object.freeze({ ...part.output }) : null
+    });
   }
   function refreshReadiness(plan) {
     for (const part of plan.parts.values()) {
