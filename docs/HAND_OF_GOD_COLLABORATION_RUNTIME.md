@@ -4,10 +4,10 @@ This module adds deterministic task collaboration on top of the department and l
 
 ## Included
 - Dependency-aware task creation and readiness.
-- Department-bound assignment through an injected trusted workforce adapter.
+- Department- and capability-bound assignment through the workforce registry, including capacity enforcement and assignment release.
 - Explicit approval before a task can become active.
 - Controlled state transitions, independent completion verification, and evidence references.
-- Explicit handoff with a reason and a new eligible assignee.
+- Explicit handoff with a reason and a new eligible assignee, updating workforce assignment records.
 - Append-only in-memory audit sequence and filtered task views.
 
 ## Security boundary
