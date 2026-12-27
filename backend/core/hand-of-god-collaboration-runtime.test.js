@@ -9,7 +9,27 @@ function setup() {
     ["agent-b", { departmentId: "software_systems", state: "available" }],
     ["agent-x", { departmentId: "cybersecurity", state: "available" }]
   ]);
-  const workforce = { getAgent: (id) => agents.get(id) || null };
+  const assignments = new Map();
+  const workforce = {
+    getAgent: (id) => agents.get(id) || null,
+    assignTask: ({ taskId, agentId, departmentId, capabilities }) => {
+      if (assignments.has(taskId)) throw new Error("Task already assigned");
+      const agent = agents.get(agentId);
+      if (!agent || agent.departmentId !== departmentId || !capabilities.every((capability) => ["software", "debugging", "api_design"].includes(capability))) {
+        throw new Error("Workforce assignment rejected");
+      }
+      assignments.set(taskId, agentId);
+      agent.state = "assigned";
+    },
+    releaseTask: (taskId) => {
+      const agentId = assignments.get(taskId);
+      if (!agentId) return false;
+      assignments.delete(taskId);
+      const agent = agents.get(agentId);
+      if (agent && ![...assignments.values()].includes(agentId)) agent.state = "available";
+      return true;
+    }
+  };
   let tick = 0;
   return createCollaborationRuntime({ workforce, now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++)).toISOString() });
 }
