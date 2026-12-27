@@ -2,6 +2,7 @@
 const express=require("express");
 const {buildCapabilityMatrix}=require("../core/autonomy-governance");
 const defaultMeshStore=require("../core/private-mesh-store");
+const {listDepartments}=require("../core/department-governance");
 
 function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=defaultMeshStore,securityMonitor=null,securityAdminUserIds=[],controlService=null}={}) {
   if(typeof authenticateToken!=="function" || typeof statusProvider!=="function") {
@@ -97,6 +98,9 @@ function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=
         ["CONTROL_OPERATION_NOT_ALLOWED","CONTROL_PLATFORM_NOT_SUPPORTED"].includes(error?.code)?400:502;
       return res.status(status).json({success:false,code:error?.code||"CONTROL_ACTION_FAILED",error:"The connected-system action was not completed."});
     }
+  });
+  router.get("/departments",authenticateToken,(_req,res)=>{
+    return res.json({success:true,departments:listDepartments(),competition:{status:"NOT_YET_RUN",requires:"independently verified evidence for every department"}});
   });
   router.get("/status",authenticateToken,async(req,res)=>{
     try {
