@@ -152,6 +152,10 @@ class TaskEngine {
       typeof options.executor === "function"
         ? options.executor
         : null;
+    this.executionAuthorizer =
+      typeof options.executionAuthorizer === "function"
+        ? options.executionAuthorizer
+        : null;
     this.verifier =
       typeof options.verifier === "function"
         ? options.verifier
@@ -913,6 +917,28 @@ class TaskEngine {
         );
         error.code = "TASK_EXECUTOR_UNAVAILABLE";
         throw error;
+      }
+
+      if (this.executionAuthorizer) {
+        const authorization = await this.executionAuthorizer({ task });
+        if (authorization?.allowed === false) {
+          await this.updateProgress(task.id, {
+            progress: 15,
+            status: TASK_STATES.WAITING_FOR_USER,
+            message: "Task paused by the autonomy control policy; review authorization before resuming.",
+            checkpoint: {
+              phase: "AUTONOMY_POLICY",
+              blocked: true,
+              code: String(authorization.code || "AUTONOMY_POLICY_BLOCKED").slice(0, 100),
+              reason: safeText(authorization.reason || "Authorization is no longer valid.", 500)
+            }
+          });
+          const error = new Error(
+            safeText(authorization.reason || "The autonomy policy blocked this task.", 1000)
+          );
+          error.code = "TASK_INTERRUPTED";
+          throw error;
+        }
       }
 
       let executionResult;
