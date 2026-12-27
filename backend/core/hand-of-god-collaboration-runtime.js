@@ -82,6 +82,7 @@ function createCollaborationRuntime(options = {}) {
       description: text(input.description, "description", 8000),
       departmentId: id(input.departmentId, "departmentId"),
       dependencies: Object.freeze(dependencies),
+      capabilities: Object.freeze(uniqueIds(input.capabilities || ["software"], "capabilities", 20).map((value) => value.toLowerCase())),
       assigneeId: null,
       state: dependencies.length ? "planned" : "ready",
       createdBy: actorId,
@@ -101,13 +102,15 @@ function createCollaborationRuntime(options = {}) {
     if (TERMINAL.has(task.state)) throw new Error("Terminal task cannot be assigned");
     if (task.state === "active" || task.state === "review") throw new Error("Pause or return task before reassignment");
     if (task.dependencies.some((dep) => tasks.get(dep).state !== "completed")) throw new Error("Dependencies are not complete");
-    if (!workforce || typeof workforce.getAgent !== "function") {
-      throw new Error("A trusted workforce adapter with getAgent is required");
+    if (!workforce || typeof workforce.getAgent !== "function" ||
+        typeof workforce.assignTask !== "function" || typeof workforce.releaseTask !== "function") {
+      throw new Error("A trusted workforce adapter with getAgent, assignTask and releaseTask is required");
     }
     const agentRecord = workforce.getAgent(agent);
     if (!agentRecord || agentRecord.departmentId !== task.departmentId || !["available", "assigned", "busy"].includes(agentRecord.state)) {
       throw new Error("Assignee is unavailable or belongs to another department");
     }
+    workforce.assignTask({ taskId: task.taskId, agentId: agent, departmentId: task.departmentId, capabilities: task.capabilities });
     return update(task, { assigneeId: agent, state: "ready" }, "task_assigned", actor, { agentId: agent });
   }
 
@@ -136,6 +139,9 @@ function createCollaborationRuntime(options = {}) {
       }
       if (evidence.verifierId === task.assigneeId) throw new Error("Assignee cannot independently verify own work");
     }
+    if (nextState === "completed" || nextState === "cancelled") {
+      if (task.assigneeId && workforce && typeof workforce.releaseTask === "function") workforce.releaseTask(task.taskId);
+    }
     return update(task, { state: nextState }, "task_state_changed", actor, {
       from: task.state, to: nextState,
       verifierId: evidence.verifierId || null,
@@ -149,13 +155,24 @@ function createCollaborationRuntime(options = {}) {
     const actor = id(actorId, "actorId");
     if (TERMINAL.has(task.state)) throw new Error("Terminal task cannot be handed off");
     if (!task.assigneeId) throw new Error("Task has no current assignee");
-    if (!workforce || typeof workforce.getAgent !== "function") throw new Error("Trusted workforce adapter is required");
+    if (!workforce || typeof workforce.getAgent !== "function" ||
+        typeof workforce.assignTask !== "function" || typeof workforce.releaseTask !== "function") {
+      throw new Error("Trusted workforce adapter is required");
+    }
     const candidate = workforce.getAgent(nextAgent);
     if (!candidate || candidate.departmentId !== task.departmentId || !["available", "assigned", "busy"].includes(candidate.state)) {
       throw new Error("Handoff target is unavailable or outside the task department");
     }
+    const previousAgentId = task.assigneeId;
+    workforce.releaseTask(task.taskId);
+    try {
+      workforce.assignTask({ taskId: task.taskId, agentId: nextAgent, departmentId: task.departmentId, capabilities: task.capabilities });
+    } catch (error) {
+      workforce.assignTask({ taskId: task.taskId, agentId: previousAgentId, departmentId: task.departmentId, capabilities: task.capabilities });
+      throw error;
+    }
     return update(task, { assigneeId: nextAgent, state: "ready" }, "task_handed_off", actor, {
-      previousAgentId: task.assigneeId, nextAgentId: nextAgent, reason: text(reason, "reason", 500)
+      previousAgentId, nextAgentId: nextAgent, reason: text(reason, "reason", 500)
     });
   }
 
