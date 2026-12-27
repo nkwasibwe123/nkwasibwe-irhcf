@@ -15,6 +15,10 @@ function capabilityName(target) {
   return "improvement_" + slug;
 }
 
+function proposalLifecycleSourceId(proposal) {
+  return String(proposal?.id || "") + ":" + String(proposal?.build_approval?.controlId || "");
+}
+
 function buildLifecycleGoal(proposal) {
   return [
     "Build a reusable, isolated software capability to address this evidence-backed IRHCF improvement.",
@@ -322,7 +326,7 @@ class SelfImprovementBuildWorker {
           "A human must review and explicitly approve any promotion."
         ],
         ownerUserId: Number(proposal.user_id),
-        sourceProposalId: String(proposal.id)
+        sourceProposalId: proposalLifecycleSourceId(proposal)
       });
       startedLifecycle = started;
       const lifecycleId = started.record?.id;
@@ -362,7 +366,7 @@ class SelfImprovementBuildWorker {
         let recoverable = startedLifecycle?.record?.id ? startedLifecycle : null;
         if (!recoverable && typeof this.lifecycleRuntime?.store?.findBySourceProposalId === "function") {
           try {
-            const record = await this.lifecycleRuntime.store.findBySourceProposalId(String(proposal.id));
+            const record = await this.lifecycleRuntime.store.findBySourceProposalId(proposalLifecycleSourceId(proposal));
             if (record?.id) recoverable = { record, reused: true };
           } catch (recoveryError) {
             this.logger.error?.("[SELF_IMPROVEMENT_BUILD] Lifecycle recovery lookup failed:", String(recoveryError?.message || recoveryError).slice(0, 500));
