@@ -1057,6 +1057,9 @@ class TaskEngine {
       // The candidate service rechecks every base fingerprint and stages changes outside
       // the repository. It never executes generated code or mutates production.
       if (isSoftwareFactoryMetadata(task.metadata || {})) {
+        if (!executionResult || typeof executionResult !== "object" || Array.isArray(executionResult)) {
+          executionResult = { success: true, response: typeof executionResult === "string" ? executionResult : "" };
+        }
         const candidate = await this.softwareFactoryCandidateService.prepare({
           taskId: task.id,
           metadata: task.metadata || {},
