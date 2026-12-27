@@ -11912,7 +11912,7 @@ function showAuthenticationDialog(options = {}) {
       </p>
     </div>
 
-    <div style="
+    <div id="nkwasibweAuthTabs" style="
       display:flex;
       gap:8px;
       margin-bottom:20px;
@@ -11979,7 +11979,7 @@ function showAuthenticationDialog(options = {}) {
         />
       </div>
 
-      <div style="margin-bottom:14px;">
+      <div id="nkwasibweEmailGroup" style="margin-bottom:14px;">
         <label
           style="display:block;margin-bottom:6px;font-weight:600;"
         >
@@ -12003,7 +12003,7 @@ function showAuthenticationDialog(options = {}) {
         />
       </div>
 
-      <div style="margin-bottom:18px;">
+      <div id="nkwasibwePasswordGroup" style="margin-bottom:18px;">
         <label
           style="display:block;margin-bottom:6px;font-weight:600;"
         >
@@ -12028,6 +12028,14 @@ function showAuthenticationDialog(options = {}) {
         />
       </div>
 
+      <div id="nkwasibweForgotGroup" style="margin:-6px 0 16px;text-align:right;">
+        <button id="nkwasibweForgotButton" type="button" style="border:0;background:none;color:#2457c5;text-decoration:underline;padding:4px;cursor:pointer;">Forgot password?</button>
+      </div>
+      <div id="nkwasibweConfirmGroup" style="display:none;margin-bottom:16px;">
+        <label for="nkwasibweAuthConfirm" style="display:block;margin-bottom:6px;font-weight:600;">Confirm new password</label>
+        <input id="nkwasibweAuthConfirm" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat new password" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:16px;">
+      </div>
+      <button id="nkwasibweAuthBack" type="button" style="display:none;width:100%;margin:0 0 12px;padding:9px;border:0;background:none;color:#2457c5;text-decoration:underline;cursor:pointer;">Back to sign in</button>
       <div
         id="nkwasibweAuthError"
         style="
@@ -12083,10 +12091,18 @@ function showAuthenticationDialog(options = {}) {
       "nkwasibweNameGroup"
     );
 
-  const form =
-    document.getElementById(
-      "nkwasibweAuthForm"
-    );
+  const form = document.getElementById("nkwasibweAuthForm");
+  const emailGroup = document.getElementById("nkwasibweEmailGroup");
+  const passwordGroup = document.getElementById("nkwasibwePasswordGroup");
+  const forgotGroup = document.getElementById("nkwasibweForgotGroup");
+  const forgotButton = document.getElementById("nkwasibweForgotButton");
+  const confirmGroup = document.getElementById("nkwasibweConfirmGroup");
+  const confirmInput = document.getElementById("nkwasibweAuthConfirm");
+  const backButton = document.getElementById("nkwasibweAuthBack");
+  const tabs = document.getElementById("nkwasibweAuthTabs");
+  const emailInput = document.getElementById("nkwasibweAuthEmail");
+  const passwordInput = document.getElementById("nkwasibweAuthPassword");
+  const resetToken = String(options.resetToken || new URLSearchParams(window.location.search).get("resetToken") || "");
 
   const submitButton =
     document.getElementById(
