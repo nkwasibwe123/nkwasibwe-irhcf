@@ -147,7 +147,7 @@ function createHandOfGodServerIntegration(options = {}) {
         ? () => createSandboxWorkerAdapter({
             prepareSandboxJob:options.prepareSandboxJob,
             runCommand:options.runSandboxCommand,
-            evidenceRepository
+            evidenceRepository: executionEvidenceRepository
           })
         : null
     });
