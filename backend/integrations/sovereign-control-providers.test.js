@@ -42,3 +42,18 @@ test("Render connector refuses services not listed for the connected token",asyn
   const provider=createRenderControlProvider({token:"token",fetchImpl:async()=>response([])});
   await assert.rejects(()=>provider.execute({operation:"get_service",scope:"render:read",input:{serviceId:"srv_other"}}),e=>e.code==="RESOURCE_OWNERSHIP_NOT_VERIFIED");
 });
+
+test("Render service and deployment reads omit environment secrets and raw provider payloads",async()=>{
+  const provider=createRenderControlProvider({token:"token",fetchImpl:async(url)=>{
+    if(url.endsWith("/v1/services?limit=100"))return response([{service:{id:"srv_safe",name:"IRHCF",type:"web_service"}}]);
+    if(url.endsWith("/v1/services/srv_safe"))return response({service:{id:"srv_safe",name:"IRHCF",envVars:[{key:"SECRET",value:"never-return"}],repo:"https://github.com/o/r"}});
+    if(url.includes("/deploys?limit=20"))return response([{id:"dep_safe",status:"live",commit:{id:"abc",message:"release"},secret:"do-not-return"}]);
+    return response({});
+  }});
+  const service=await provider.execute({operation:"get_service",scope:"render:read",input:{serviceId:"srv_safe"}});
+  assert.equal(service.repo,"https://github.com/o/r");
+  assert.equal(Object.hasOwn(service,"envVars"),false);
+  const deploys=await provider.execute({operation:"list_deploys",scope:"render:read",input:{serviceId:"srv_safe"}});
+  assert.equal(deploys[0].commitId,"abc");
+  assert.equal(Object.hasOwn(deploys[0],"secret"),false);
+});
