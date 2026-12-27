@@ -11,6 +11,7 @@ async function withServer(app,callback){
 test("sovereign status is authenticated and reports real blocked capabilities",async()=>{
   const app=express();
   app.use("/api/sovereign",createSovereignRouter({
+    pool:{query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})},
     authenticateToken:(req,_res,next)=>{req.user={id:7};next();},
     statusProvider:async()=>({autonomy:{zeroCostMode:true,monthlyBudgetRwf:0,localModelReady:false,sandboxReady:false,sandboxZeroCostVerified:false,lifecycleReady:true,buildWorkerEnabled:false}})
   }));
@@ -35,5 +36,55 @@ test("sovereign status fails closed when status provider fails",async()=>{
     const body=await response.json();
     assert.equal(body.code,"SOVEREIGN_STATUS_UNAVAILABLE");
     assert.equal(JSON.stringify(body).includes("private diagnostic"),false);
+  });
+});
+
+test("private mesh node enrollment routes are owner-authenticated and scoped",async()=>{
+  const calls=[];
+  const pool={query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})};
+  const meshStore={
+    async createNodeChallenge(_pool,args){calls.push(["challenge",args]);return {challengeId:"123e4567-e89b-12d3-a456-426614174000",message:"sign-this",expiresAt:"2026-12-27T09:00:00.000Z"};},
+    async enrollNode(_pool,args){calls.push(["enroll",args]);return {nodeId:"a".repeat(64),status:"active",scopes:["health_read"]};},
+    async listOwnedNodes(_pool,owner){calls.push(["list",owner]);return [{nodeId:"a".repeat(64),status:"active"}];},
+    async revokeOwnedNode(_pool,args){calls.push(["revoke",args]);return {nodeId:args.nodeId,status:"revoked"};}
+  };
+  const app=express();
+  app.use(express.json());
+  app.use("/api/sovereign",createSovereignRouter({
+    pool,meshStore,
+    authenticateToken:(req,_res,next)=>{req.user={id:42};next();},
+    statusProvider:async()=>({})
+  }));
+  await withServer(app,async base=>{
+    let response=await fetch(base+"/api/sovereign/nodes/challenge",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({nodeLabel:"Android owner node"})});
+    assert.equal(response.status,201);
+    assert.equal(calls[0][1].ownerUserId,42);
+    response=await fetch(base+"/api/sovereign/nodes/enroll",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({challengeId:"123e4567-e89b-12d3-a456-426614174000",publicKeyPem:"pem",signature:"sig"})});
+    assert.equal(response.status,201);
+    assert.equal(calls[1][1].ownerUserId,42);
+    response=await fetch(base+"/api/sovereign/nodes");
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).nodes.length,1);
+    response=await fetch(base+"/api/sovereign/nodes/"+("a".repeat(64))+"/revoke",{method:"POST"});
+    assert.equal(response.status,200);
+    assert.equal(calls[3][1].ownerUserId,42);
+  });
+});
+test("private mesh enrollment rejects malformed IDs and missing labels before storage",async()=>{
+  let called=false;
+  const app=express();
+  app.use(express.json());
+  app.use("/api/sovereign",createSovereignRouter({
+    pool:{query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})},
+    meshStore:{async createNodeChallenge(){called=true;}},
+    authenticateToken:(req,_res,next)=>{req.user={id:42};next();},
+    statusProvider:async()=>({})
+  }));
+  await withServer(app,async base=>{
+    let response=await fetch(base+"/api/sovereign/nodes/challenge",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({nodeLabel:""})});
+    assert.equal(response.status,400);
+    response=await fetch(base+"/api/sovereign/nodes/enroll",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({challengeId:"bad",publicKeyPem:"pem",signature:"sig"})});
+    assert.equal(response.status,400);
+    assert.equal(called,false);
   });
 });
