@@ -12114,45 +12114,35 @@ function showAuthenticationDialog(options = {}) {
       "nkwasibweAuthError"
     );
 
-  let mode =
-    "login";
+  let mode = "login";
 
-
-  function setMode(
-    newMode
-  ) {
-
-    mode =
-      newMode;
-
-    const registerMode =
-      mode === "register";
-
-    nameGroup.style.display =
-      registerMode
-        ? "block"
-        : "none";
-
-    submitButton.textContent =
-      registerMode
-        ? "Fungura Konti"
-        : "Injira";
-
-    loginTab.style.background =
-      registerMode
-        ? "#eeeeee"
-        : "";
-
-    registerTab.style.background =
-      registerMode
-        ? ""
-        : "#eeeeee";
-
-    errorBox.style.display =
-      "none";
-
-    errorBox.textContent =
-      "";
+  function setMode(newMode) {
+    mode = newMode;
+    const registerMode = mode === "register";
+    const forgotMode = mode === "forgot";
+    const resetMode = mode === "reset";
+    const loginMode = mode === "login";
+    nameGroup.style.display = registerMode ? "block" : "none";
+    emailGroup.style.display = resetMode ? "none" : "block";
+    passwordGroup.style.display = forgotMode ? "none" : "block";
+    forgotGroup.style.display = loginMode ? "block" : "none";
+    confirmGroup.style.display = resetMode ? "block" : "none";
+    backButton.style.display = (forgotMode || resetMode) ? "block" : "none";
+    tabs.style.display = (forgotMode || resetMode) ? "none" : "flex";
+    emailInput.required = !resetMode;
+    passwordInput.required = !forgotMode;
+    confirmInput.required = resetMode;
+    passwordInput.autocomplete = resetMode ? "new-password" : "current-password";
+    passwordInput.minLength = resetMode ? 8 : 6;
+    confirmInput.minLength = 8;
+    passwordInput.placeholder = resetMode ? "New password" : "Password";
+    submitButton.textContent = registerMode ? "Create account" : forgotMode ? "Send recovery link" : resetMode ? "Reset password" : "Sign in";
+    loginTab.style.background = registerMode ? "#eeeeee" : "";
+    registerTab.style.background = registerMode ? "" : "#eeeeee";
+    errorBox.style.display = "none";
+    errorBox.style.background = "#ffecec";
+    errorBox.style.color = "#b00020";
+    errorBox.textContent = "";
   }
 
 
