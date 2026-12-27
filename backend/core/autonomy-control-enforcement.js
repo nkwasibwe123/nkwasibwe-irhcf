@@ -109,4 +109,44 @@ function authorizeSoftwareProjectTask({
   return { ...decision, projectType };
 }
 
-module.exports = { authorizeCandidateBuild, authorizeSoftwareProjectTask, SOFTWARE_BUILD_TYPES };
+ 
+/**
+ * Re-check the persisted policy envelope immediately before a queued
+ * candidate task executes. This makes the emergency stop effective for
+ * already-queued work as well as new submissions. Tasks predating this
+ * control metadata remain on the legacy path; new server intake writes it.
+ */
+function revalidateCandidateBuildControl({
+  actorId,
+  control,
+  adapterAvailable = false,
+  emergencyStop = false,
+  zeroCostMode = true,
+  now = Date.now()
+} = {}) {
+  if (control == null) return { allowed: true, legacy: true };
+  const actor = actorId == null ? "" : String(actorId).trim();
+  const projectType = String(control.projectType || "").trim();
+  const capability = "project_" + projectType;
+  const scopes = Array.isArray(control.scopes) ? control.scopes : [];
+  const expectedResource = "workspace:" + actor + "/capability:" + capability;
+  if (!/^ctl_[a-f0-9]{16}$/.test(String(control.controlId || "")) ||
+      control.action !== SAFE_ACTIONS.BUILD_CANDIDATE ||
+      !SOFTWARE_BUILD_TYPES.has(projectType) ||
+      control.resource !== expectedResource ||
+      scopes.length !== 1 || scopes[0] !== "candidate:build") {
+    return { allowed: false, code: "CONTROL_RECORD_INVALID", reason: "Persisted candidate authorization metadata is invalid." };
+  }
+  const decision = authorizeCandidateBuild({
+    actorId: actor,
+    capability,
+    confirmed: true,
+    adapterAvailable,
+    emergencyStop,
+    zeroCostMode,
+    now
+  });
+  return decision.allowed ? { ...decision, controlId: control.controlId, revalidated: true } : decision;
+}
+
+module.exports = { authorizeCandidateBuild, authorizeSoftwareProjectTask, revalidateCandidateBuildControl, SOFTWARE_BUILD_TYPES };
