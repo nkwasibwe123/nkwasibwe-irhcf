@@ -1628,3 +1628,19 @@ test("health endpoint distinguishes a configured local chat model from an availa
   assert.match(server, /Local chat model:/);
   assert.doesNotMatch(server, /Local intelligence: Available/);
 });
+
+test("HAND OF GOD external access settings are connected to owner-scoped grant controls", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  assert.match(html, /data-settings-category="externalAccess"/);
+  assert.match(html, /data-settings-group="externalAccess"/);
+  assert.match(html, /id="externalAccessGrantForm"/);
+  assert.match(html, /name="confirmAccess" type="checkbox" required/);
+  assert.match(html, /id="externalAccessGrantList"/);
+  assert.ok(app.includes('"/api/external-access/grants?limit=100&includeRevoked=true"'));
+  assert.ok(app.includes('"/api/integrations/accounts"'));
+  assert.ok(app.includes('method: "DELETE"'));
+  assert.ok(app.includes("PROVIDER_RESOURCE_VERIFICATION_UNAVAILABLE"));
+  assert.ok(app.includes("function renderExternalAccessGrants(grants)"));
+});
