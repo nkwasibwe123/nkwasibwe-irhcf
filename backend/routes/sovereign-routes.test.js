@@ -10,10 +10,11 @@ async function withServer(app,callback){
 }
 test("sovereign status is authenticated and reports real blocked capabilities",async()=>{
   const app=express();
+  let statusUserId=null;
   app.use("/api/sovereign",createSovereignRouter({
     pool:{query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})},
     authenticateToken:(req,_res,next)=>{req.user={id:7};next();},
-    statusProvider:async()=>({autonomy:{zeroCostMode:true,monthlyBudgetRwf:0,localModelReady:false,sandboxReady:false,sandboxZeroCostVerified:false,lifecycleReady:true,buildWorkerEnabled:false}})
+    statusProvider:async userId=>{statusUserId=userId;return {autonomy:{zeroCostMode:true,monthlyBudgetRwf:0,localModelReady:false,sandboxReady:false,sandboxZeroCostVerified:false,lifecycleReady:true,buildWorkerEnabled:false},externalSystems:{connectedPlatforms:["github"]}};}
   }));
   await withServer(app,async base=>{
     const response=await fetch(base+"/api/sovereign/status");
@@ -22,6 +23,8 @@ test("sovereign status is authenticated and reports real blocked capabilities",a
     assert.equal(body.capabilities.autonomy.ready,false);
     assert.ok(body.capabilities.autonomy.blockers.includes("LOCAL_MODEL_NOT_READY"));
     assert.equal(body.capabilities.externalSystems.bypassAvailable,false);
+    assert.equal(body.capabilities.externalSystems.status,"CONNECTED");
+    assert.equal(statusUserId,7);
   });
 });
 test("sovereign status fails closed when status provider fails",async()=>{
