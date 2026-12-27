@@ -56,3 +56,28 @@ test("fails closed without an authenticated independent verifier identity",async
  });
  await assert.rejects(coordinator.runPlan("plan-1",["agent-1"],"task-9"),/authenticated independent verifier/);
 });
+
+
+test("rejects a part when the independent quality reviewer declines its output",async()=>{
+ let claimed=false,state="planned",reviewed=false;
+ const runtime={
+  getSnapshot:()=>({state}),
+  claimReady:()=>claimed?[]:(claimed=true,[{partId:"reject-part",title:"Review me",instruction:"Run checks",departmentId:"software_systems",requiredCapabilities:["testing"]}]),
+  submitResult:()=>{},
+  verifyResult:(_p,_part,_reviewer,accepted)=>{assert.equal(accepted,false);state="review";},
+  merge:()=>{throw new Error("rejected work must never merge");},
+  cancel:()=>{state="cancelled";}
+ };
+ const coordinator=createTaskExecutionCoordinator({
+  runtime,consentRepository:{authorize:async input=>({allowed:true,grantId:input.grantId})},
+  workerAdapter:{runPart:async input=>({output:{stdout:"bad"},evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174001",grantId:input.authorization.grantId})},
+  evidenceRepository:{verifyTaskEvidence:async input=>({verified:true,verifierId:input.verifierId})},
+  verifierRegistry:{isAuthorizedVerifier:async()=>true},
+  grantIdForPart:()=>"grant-reject",getOwnerActorId:async()=>"7",
+  getVerifierPrincipalId:async()=>"42",getTaskCreatorPrincipalId:async()=>"7",
+  reviewSandboxResult:async()=>{reviewed=true;return{accepted:false,reason:"Required tests failed"};}
+ });
+ await assert.rejects(coordinator.runPlan("plan-reject",["agent-reject"],"task-reject"),/Independent review rejected part/);
+ assert.equal(reviewed,true);
+ assert.equal(state,"cancelled");
+});
