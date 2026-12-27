@@ -40,7 +40,7 @@ test("local context builder selects bounded source files and redacts credential 
   const root=fs.mkdtempSync(path.join(os.tmpdir(),"irhcf-context-"));
   try{
     fs.mkdirSync(path.join(root,"backend/core"),{recursive:true});
-    fs.writeFileSync(path.join(root,"backend/core/local-agent.js"),"const apiKey = \"do-not-share\";\\nmodule.exports = true;");
+    fs.writeFileSync(path.join(root,"backend/core/local-agent.js"),"const apiKey = \"do-not-share\";\nmodule.exports = true;");
     const context=buildLocalContext(root,"local agent",["backend/core/local-agent.js"]);
     assert.equal(context.length,1);
     assert.equal(context[0].content.includes("do-not-share"),false);
