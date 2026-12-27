@@ -1,0 +1,41 @@
+# HAND OF GOD authenticated worker identities
+
+## Purpose
+
+A registered logical HAND OF GOD agent is not a login identity. A real IRHCF account must be explicitly bound by the configured platform owner before it can submit assigned work for review or mark its assigned task blocked/resumed.
+
+The binding uses the existing authenticated IRHCF JWT principal (`users.id`). The client cannot choose an acting agent ID in a task transition request.
+
+## Owner-only endpoints
+
+All routes are mounted under `/api/hand-of-god` and require the existing `authenticateToken` middleware.
+
+- `GET /agents/identities` — list current, unexpired mappings.
+- `POST /agents/:agentId/identity` — bind an existing registered agent to an existing IRHCF user.
+- `DELETE /agents/identities/:principalId` — revoke the current mapping for a user.
+
+Example request body for binding:
+
+```json
+{
+  "mappingId": "mapping-2026-001",
+  "principalId": "42",
+  "expiresAt": "2026-12-28T12:00:00.000Z"
+}
+```
+
+The agent ID is taken from the URL and must already exist in the workforce registry. User IDs are positive numeric IDs from the existing `users.id` SERIAL primary key. Mapping expiry must be in the future and no more than 30 days away. A principal can have one active agent mapping, and an agent can have one active principal mapping. Rebinding atomically supersedes the previous active mapping and records an event.
+
+## Task permissions
+
+- The owner remains responsible for creating/assigning tasks and authorizing activation.
+- A mapped account can submit a task to `review`, or move its own task to `blocked` / `ready`, only when its currently active mapping resolves to the exact assigned agent ID.
+- Missing, expired, revoked, or mismatched mappings fail closed.
+- Completion still requires a separate trusted independent verifier. The assignee cannot verify their own work.
+- The authenticated user ID remains the audit actor; the mapped agent ID is used only for assignment comparison.
+
+## Security boundaries
+
+The mapping is not an API key, password, session token, or general-purpose role. It grants no shell access, arbitrary code execution, provider credentials, network access, external account access, or ability to bypass owner consent. It does not enable sandbox execution. All external operations remain disabled until separate scoped consent, worker execution, sandbox isolation, and independent evidence verification are configured.
+
+The configured `HAND_OF_GOD_OWNER_USER_ID` must be the actual numeric `users.id` value. Do not infer it from a display name or email. No production environment variable is changed by this feature branch.
