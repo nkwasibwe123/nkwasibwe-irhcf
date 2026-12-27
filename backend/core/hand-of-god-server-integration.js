@@ -1,0 +1,78 @@
+"use strict";
+
+const { createPostgresStateRepository } = require("./hand-of-god-postgres-state-repository");
+const { createPostgresConsentRepository } = require("./hand-of-god-postgres-consent-repository");
+const OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
+
+function createHandOfGodServerIntegration(options = {}) {
+  const { pool } = options;
+  if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
+    throw new TypeError("A PostgreSQL pool is required");
+  }
+  const stateRepository = createPostgresStateRepository(pool);
+  const configuredOwnerId = typeof options.ownerUserId === "string" ? options.ownerUserId.trim() : "";
+  if (configuredOwnerId && !OWNER_ID.test(configuredOwnerId)) {
+    throw new TypeError("HAND_OF_GOD_OWNER_USER_ID must be a valid user ID");
+  }
+  let consentRepository = null;
+  let initialized = false;
+  let ownerConfigured = false;
+  let ownerVerified = false;
+  let initializationError = null;
+
+  async function initialize() {
+    try {
+      await stateRepository.ensureSchema();
+      ownerConfigured = Boolean(configuredOwnerId);
+      if (ownerConfigured) {
+        const result = await pool.query(
+          "SELECT id FROM users WHERE id=$1 LIMIT 1",
+          [configuredOwnerId]
+        );
+        ownerVerified = Boolean(result.rows && result.rows.length === 1);
+        if (ownerVerified) {
+          consentRepository = createPostgresConsentRepository(pool, {
+            ownerId: String(result.rows[0].id)
+          });
+          await consentRepository.ensureSchema();
+        } else {
+          console.warn("[HAND_OF_GOD] Configured owner user ID was not found; consent repository remains disabled.");
+        }
+      }
+      initialized = true;
+      initializationError = null;
+      return getStatus();
+    } catch (error) {
+      initialized = false;
+      initializationError = String(error?.message || error).slice(0, 240);
+      throw error;
+    }
+  }
+
+  function getStatus() {
+    return Object.freeze({
+      initialized,
+      stateRepository: initialized ? "ready" : "not_ready",
+      consentRepository: consentRepository ? "ready" : "disabled",
+      ownerConfigured,
+      ownerVerified,
+      runtimePersistence: "not_connected",
+      runtimeSerializers: "not_implemented",
+      consentApprovalApi: "not_implemented",
+      executionEnabled: false,
+      error: initializationError
+    });
+  }
+
+  function getRepositories() {
+    if (!initialized) throw new Error("HAND OF GOD persistence is not initialized");
+    return Object.freeze({
+      stateRepository,
+      consentRepository
+    });
+  }
+
+  return Object.freeze({ initialize, getStatus, getRepositories });
+}
+
+module.exports = { createHandOfGodServerIntegration };
