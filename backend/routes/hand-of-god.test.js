@@ -150,3 +150,24 @@ test("authenticated identity self-check exposes only the caller principal and ow
  assert.equal(other.body.currentUserIsOwner,false);
  assert.equal(Object.hasOwn(other.body,"ownerUserId"),false);
 });
+
+
+test("task completion route forwards exact sandbox evidence part and grant IDs",async()=>{
+ const {routes,integration}=setup();
+ let received=null;
+ integration.getRuntimeServices=()=>({
+  collaborationService:{transition:async(...args)=>{received=args;return{taskId:"task-22",state:"completed"};}},
+  departmentRegistry:{}
+ });
+ const route=routes.find(item=>item.method==="POST"&&item.path==="/tasks/:taskId/transition");
+ const res=response();
+ await route.handlers[0]({
+  params:{taskId:"task-22"},
+  body:{nextState:"completed",evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174022",evidencePartId:"part-22",evidenceGrantId:"grant-22"}
+ },res);
+ assert.equal(res.statusCode,200);
+ assert.deepEqual(received,[
+  "task-22","completed",
+  {evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174022",partId:"part-22",grantId:"grant-22"}
+ ]);
+});
