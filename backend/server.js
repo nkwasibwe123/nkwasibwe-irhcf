@@ -33091,7 +33091,7 @@ app.use(
           lifecycleReady: typeof selfImprovementLifecycleRuntime?.run === "function",
           buildWorkerEnabled: autonomousBuildEnabled
         },
-        security: { monitoringReady: securityMonitor.getRuntimeState().ready },
+        security: { monitoringReady: (() => { const state = securityMonitor.getRuntimeState(); return state.ready && state.hasHmacSecret; })(), alertDeliveryReady: false },
         network: { meshReady: false, ownedNodeCount: 0 },
         camera: { verifiedOwnerCameraCount: 0 },
         satellite: { licensedFeedReady: false }
