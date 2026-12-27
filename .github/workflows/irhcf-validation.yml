@@ -112,6 +112,9 @@ jobs:
             "/api/agent/task" \
             "/api/tasks" \
             "/api/tasks/1/activity" \
+            "/api/credits/wallet" \
+            "/api/credits/ledger" \
+            "/api/credits/checkout" \
             "/api/self-improvement/status" \
             "/api/conversations/test-session/messages/1/prepare-edit" \
             "/api/media/video/video_test" \

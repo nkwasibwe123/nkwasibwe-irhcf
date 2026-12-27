@@ -1,0 +1,47 @@
+# Isolated, zero-cost staging environment for Nkwasibwe IRHCF.
+# This file is intentionally separate from render.yaml so production resources
+# are not changed by staging setup. The staging database is temporary (30 days).
+services:
+  - type: web
+    name: nkwasibwe-irhcf-staging
+    runtime: node
+    plan: free
+    region: oregon
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: nkwasibwe-irhcf-staging-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: IRHCF_ZERO_COST_MODE
+        value: "true"
+      - key: IRHCF_AI_MONTHLY_BUDGET_RWF
+        value: "0"
+      - key: IRHCF_CREDITS_CHECKOUT_ENABLED
+        value: "false"
+      - key: IRHCF_CREDITS_CHECKOUT_MODE
+        value: sandbox
+      - key: IRHCF_SANDBOX_EXECUTION_ENABLED
+        value: "false"
+      - key: IRHCF_AUTONOMOUS_BUILD_ENABLED
+        value: "false"
+      - key: IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE
+        value: "false"
+      - key: IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE
+        value: "false"
+
+databases:
+  - name: nkwasibwe-irhcf-staging-db
+    plan: free
+    region: oregon
+    postgresMajorVersion: "18"
+    databaseName: nkwasibwe_irhcf_staging_db
+    user: nkwasibwe_irhcf_staging_db_user

@@ -54,6 +54,7 @@ const {
   isUsableTaskResult
 } = require("./core/task-engine");
 const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerce-routes");
+const { ensureCreditsPurchaseSchema, createCreditsRouter } = require("./routes/credits-routes");
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
@@ -33058,6 +33059,11 @@ app.use(
 );
 
 app.use(
+  "/api/credits",
+  createCreditsRouter({ pool, authenticateToken })
+);
+
+app.use(
   "/api/marketplace",
   createMarketplaceChatRouter({ pool, authenticateToken })
 );
@@ -33317,6 +33323,7 @@ async function startServer() {
       await createSchema();
 
       await ensureCommerceSchema(pool);
+      await ensureCreditsPurchaseSchema(pool);
       await ensureMarketplaceChatSchema(pool);
       await ensureSocialSchema(pool);
       console.log("[SOCIAL] Profiles, feed, reactions, comments, friend requests and blocks schema ready.");
