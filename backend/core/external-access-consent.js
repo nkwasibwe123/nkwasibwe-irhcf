@@ -118,7 +118,8 @@ function evaluateConsentAction({
   if (!actor) return deny("AUTHENTICATED_ACTOR_REQUIRED");
   if (!grant || grant.status !== "active" || grant.revokedAt) return deny("ACTIVE_CONSENT_GRANT_REQUIRED");
   if (actor !== validUserId(grant.ownerUserId)) return deny("CONSENT_OWNER_MISMATCH");
-  if (Date.parse(grant.expiresAt) <= now) return deny("CONSENT_GRANT_EXPIRED");
+  const grantExpiry = Date.parse(grant.expiresAt);
+  if (!Number.isFinite(grantExpiry) || grantExpiry <= now) return deny("CONSENT_GRANT_EXPIRED");
   if (clean(provider, 60).toLowerCase() !== grant.provider ||
       clean(connectedAccountId, 180) !== grant.connectedAccountId ||
       clean(resourceType, 80).toLowerCase() !== grant.resourceType ||
@@ -127,6 +128,7 @@ function evaluateConsentAction({
   const requiredScope = ACTION_SCOPE[normalizedAction];
   if (!requiredScope || !grant.scopes.includes(requiredScope)) return deny("CONSENT_SCOPE_MISSING");
   if (!Array.isArray(providerScopes) || !providerScopes.includes(requiredScope)) return deny("PROVIDER_PERMISSION_MISSING");
+  if (resourceOwnershipVerified !== true) return deny("VERIFIED_RESOURCE_OWNERSHIP_REQUIRED");
   if (normalizedAction === "security_test" && resourceOwnershipVerified !== true) {
     return deny("VERIFIED_AUTHORIZED_TEST_TARGET_REQUIRED");
   }
