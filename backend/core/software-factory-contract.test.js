@@ -65,7 +65,7 @@ test("Software Factory contract keeps self-improvement least-privileged and appr
 
 test("Software Factory patch contract requires dependency and test snapshots with inspected hashes", () => {
   const prompt = buildSoftwareFactoryInstruction({});
-  assert.match(prompt, /Include all relevant dependency and test files in baseFiles/);
+  assert.match(prompt, /Include all relevant existing dependency and test files in baseFiles/);
   assert.match(prompt, /inspected repository inventory or source excerpt/);
   assert.match(prompt, /inspected=false or sha256=null/);
 });
