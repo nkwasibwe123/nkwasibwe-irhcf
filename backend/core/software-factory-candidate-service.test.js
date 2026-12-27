@@ -119,3 +119,17 @@ test("rejects oversized candidate manifests before staging", async t => {
   assert.equal(result.code, "SF_PATCH_ARTIFACT_TOO_LARGE");
   assert.equal((await fs.readdir(candidates)).length, 0);
 });
+
+
+test("never stages a patch from a failed AI execution envelope", async t => {
+  const { adapter, original, candidates } = await fixture(t);
+  const service = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
+  const result = await service.prepare({
+    taskId: 45,
+    metadata: { source: "irhcf_software_factory_request" },
+    result: { success: false, softwareFactoryPatch: manifest(original) }
+  });
+  assert.equal(result.status, "rejected");
+  assert.equal(result.code, "SF_PATCH_AI_RESULT_FAILED");
+  assert.equal((await fs.readdir(candidates)).length, 0);
+});
