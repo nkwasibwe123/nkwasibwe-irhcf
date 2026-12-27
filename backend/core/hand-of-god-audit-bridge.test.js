@@ -24,6 +24,7 @@ test("bridges newly emitted runtime events to durable audit storage in order", a
   const bridge = createHandOfGodAuditBridge(runtime, {
     store: { async append(event) { saved.push(event); } },
     source: "test_runtime",
+    partitionForCall: () => "plan-1",
     actorIdForEvent: event => event.actorId,
     planIdForEvent: () => "plan-1",
     readEvents: (r, method, args, cursor) => r.getAuditLog(cursor)
@@ -42,6 +43,7 @@ test("quarantines runtime and rejects future commands when audit persistence fai
     store: { async append() { throw new Error("database unavailable"); } },
     actorIdForEvent: event => event.actorId,
     planIdForEvent: () => "plan-1",
+    partitionForCall: () => "plan-1",
     readEvents: (r, method, args, cursor) => r.getAuditLog(cursor)
   });
   await assert.rejects(bridge.runtime.increment("owner"), /Audit persistence failed/);
