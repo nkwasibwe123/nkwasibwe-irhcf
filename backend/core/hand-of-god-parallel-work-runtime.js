@@ -10,7 +10,7 @@ const MAX_PARTS = 256;
 const MAX_CONCURRENCY = 256;
 const PLAN_STATES = Object.freeze(["planned", "running", "review", "completed", "failed", "cancelled"]);
 const PART_STATES = Object.freeze(["blocked", "ready", "running", "submitted", "accepted", "rejected", "failed", "cancelled"]);
-const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
+const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;\nconst OUTPUT_KEY = /^[A-Za-z0-9_][A-Za-z0-9._:-]{0,119}$/;
 
 function identifier(value, field) {
   if (typeof value !== "string" || !ID.test(value.trim())) throw new TypeError(field + " must be a valid identifier");
@@ -149,7 +149,7 @@ function createParallelWorkRuntime(options = {}) {
     if (!output || typeof output !== "object" || Array.isArray(output)) throw new TypeError("Output must be an object");
     const keys = Object.keys(output);
     if (!keys.length || keys.length > 100) throw new RangeError("Output must contain 1..100 fields");
-    for (const key of keys) identifier(key, "output key");
+    for (const key of keys) if (!OUTPUT_KEY.test(key)) throw new TypeError("output key must be a valid identifier");
     for (const required of part.requiredOutputs) if (!Object.prototype.hasOwnProperty.call(output, required)) throw new Error("Missing required output: " + required);
     part.output = Object.freeze({ ...output });
     part.evidenceRef = requiredText(evidenceRef, "evidenceRef", 500);
