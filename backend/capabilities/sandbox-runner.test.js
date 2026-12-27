@@ -91,9 +91,11 @@ test("runner sends bounded requests and accepts only cryptographically attested 
 });
 
 test("runner rejects missing, invalid and tampered attestations", async () => {
+  const tampered = signedResult();
+  tampered.stdout = "changed-after-signing";
   for (const payload of [
     { protocolVersion: 1, passed: true, exitCode: 0 },
-    signedResult({ stdout: "changed-after-signing" }),
+    tampered,
     { ...signedResult(), attestation: "not-a-signature" }
   ]) {
     await assert.rejects(
