@@ -1,0 +1,72 @@
+"use strict";
+
+const { SAFE_ACTIONS, evaluateControlRequest } = require("./autonomy-control-policy");
+
+/**
+ * Authorize a candidate build inside the authenticated user's own IRHCF
+ * workspace. The owner identity and granted scope are derived server-side
+ * from the verified session; they are never accepted from request JSON.
+ *
+ * A short-lived exact approval is minted only when the user explicitly
+ * confirms this candidate build in the same authenticated request. This
+ * does not authorize deployment, external resources, paid usage or changes
+ * to production.
+ */
+function authorizeCandidateBuild({
+  actorId,
+  capability,
+  confirmed = false,
+  adapterAvailable = false,
+  emergencyStop = false,
+  zeroCostMode = true,
+  now = Date.now()
+} = {}) {
+  const actor = actorId == null ? "" : String(actorId).trim();
+  const name = String(capability || "").trim().toLowerCase();
+  if (!/^[1-9][0-9]{0,19}$/.test(actor) || !/^[a-z][a-z0-9_]{1,63}$/.test(name)) {
+    return { allowed: false, code: "REQUEST_CONTEXT_REQUIRED", reason: "An authenticated owner and valid capability are required." };
+  }
+  if (confirmed !== true) {
+    return { allowed: false, code: "EXPLICIT_CONFIRMATION_REQUIRED", reason: "Explicit confirmation is required before creating a candidate build." };
+  }
+
+  const resource = "workspace:" + actor + "/capability:" + name;
+  const expiresAt = new Date(now + 60_000).toISOString();
+  const scopes = ["candidate:build"];
+  const decision = evaluateControlRequest({
+    action: SAFE_ACTIONS.BUILD_CANDIDATE,
+    resource,
+    actorId: actor,
+    adapterAvailable: adapterAvailable === true,
+    requestedScopes: scopes,
+    // This grant is limited to the authenticated user's own IRHCF workspace.
+    grantedScopes: scopes,
+    ownerAuthorization: {
+      status: "approved",
+      resource,
+      ownerId: actor,
+      approvedBy: actor,
+      expiresAt
+    },
+    approval: {
+      status: "approved",
+      action: SAFE_ACTIONS.BUILD_CANDIDATE,
+      resource,
+      approvedBy: actor,
+      scopes,
+      expiresAt
+    },
+    estimatedCostRwf: 0,
+    availableBudgetRwf: 0,
+    paidUsageApproved: false
+  }, {
+    now,
+    emergencyStop: emergencyStop === true,
+    zeroCostMode: zeroCostMode !== false,
+    paidSpendGuardReady: false
+  });
+
+  return decision;
+}
+
+module.exports = { authorizeCandidateBuild };
