@@ -44,7 +44,7 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
       if (!batch.length) break;
       let results;
       try {
-        results = await Promise.all(batch.map(async ({ part, workerId }) => {
+        const settled = await Promise.allSettled(batch.map(async ({ part, workerId }) => {
           const grantId = grantIdForPart(part, workerId, planId);
           const authorization = consentRuntime.authorize({
             grantId, requesterId: workerId, resource: planId,
