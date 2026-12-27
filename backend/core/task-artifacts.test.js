@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildTaskArtifacts, requestedArtifacts } = require("./task-artifacts");
+const { buildTaskArtifacts, requestedArtifacts, extractNamedFileBlocks } = require("./task-artifacts");
 
 const websiteTask = "Kora website nto y'ishuri ikora koko. Kora index.html, style.css, script.js na README.md.";
 
@@ -233,6 +233,8 @@ test("Software Factory creates a complete Node project bundle and verifies each 
     'assert.equal(addTask([], "Ship").length, 1);',
     '```'
   ].join("\n");
+  const expectedFiles = requestedArtifacts(task);
+  assert.deepEqual(extractNamedFileBlocks(response, expectedFiles).map(file => file.name), expectedFiles.map(file => file.name));
   const result = buildTaskArtifacts({ task, taskId: "factory-cli-1", result: { success: true, response } });
   assert.equal(result.required, true);
   assert.equal(result.verified, true, result.error);
