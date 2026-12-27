@@ -32,7 +32,7 @@ test("runs bounded parallel waves, checks consent, independently verifies and me
   const { runtime, consentRuntime } = fixture();
   let active = 0, peak = 0;
   const executor = createParallelWorkExecutor({
-    runtime, consentRuntime,
+    runtime, consentRuntime, mergeActorId: "owner",
     grantIdForPart: (part, workerId) => workerId + "-" + part.partId,
     workerAdapter: { async runPart({ part }) {
       active++; peak = Math.max(peak, active);
@@ -51,7 +51,7 @@ test("runs bounded parallel waves, checks consent, independently verifies and me
 test("fails closed when per-part owner consent is absent", async () => {
   const { runtime, consentRuntime } = fixture();
   const executor = createParallelWorkExecutor({
-    runtime, consentRuntime,
+    runtime, consentRuntime, mergeActorId: "owner",
     grantIdForPart: () => "missing-grant",
     workerAdapter: { async runPart() { throw new Error("must not run"); }},
     verifierAdapter: { async verifyPart() { return { accepted: true, verifierId: "reviewer", reason: "ok" }; }}
@@ -62,7 +62,7 @@ test("fails closed when per-part owner consent is absent", async () => {
 test("rejects invalid worker pool and malformed verifier response", async () => {
   const { runtime, consentRuntime } = fixture();
   const executor = createParallelWorkExecutor({
-    runtime, consentRuntime,
+    runtime, consentRuntime, mergeActorId: "owner",
     grantIdForPart: (part, workerId) => workerId + "-" + part.partId,
     workerAdapter: { async runPart({ part }) { return { output: { [part.partId]: true }, evidenceRef: "evidence://" + part.partId }; }},
     verifierAdapter: { async verifyPart() { return { accepted: true }; }}
