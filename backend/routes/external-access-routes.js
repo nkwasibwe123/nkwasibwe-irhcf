@@ -48,7 +48,7 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
     }
   });
 
-  router.post("/grants", authenticateToken, async (req, res) => {
+  router.post("/grants", authenticateToken, stepUpAuth, async (req, res) => {
     try {
       const accountId = Number(req.body?.connectedAccountId);
       const resourceType = String(req.body?.resourceType || "").trim().toLowerCase();
