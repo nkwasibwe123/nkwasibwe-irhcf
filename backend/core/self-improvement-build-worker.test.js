@@ -397,3 +397,57 @@ test("local model still requires explicit approval before billable sandbox execu
   assert.equal((await worker.tick()).skipped, true);
   assert.equal(healthChecks, 0);
 });
+
+ 
+test("worker refuses unapproved proposals even when its providers and sandbox are enabled", async () => {
+  let lifecycleStarted = false;
+  const calls = [];
+  const client = {
+    async query(sql) {
+      calls.push(sql);
+      if (sql.includes("SELECT id,user_id,target")) return { rows: [{
+        id: "proposal-unapproved", user_id: 12, target: "unsafe retry",
+        reason: "test", changes: [], evidence: [], build_approval: {}
+      }] };
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      async query(sql) { calls.push(sql); return { rows: [] }; },
+      async connect() { return client; }
+    },
+    lifecycleRuntime: { store: { async get() { return null; } }, async start() { lifecycleStarted = true; } },
+    enabled: true, providerConfigured: true, localProviderConfigured: true,
+    sandboxConfigured: true, allowBillableSandboxUsage: true,
+    sandboxHealthCheck: async () => ({ ready: true }),
+    logger: { error() {} }
+  });
+  const result = await worker.tick();
+  assert.equal(result.started, 0);
+  assert.equal(result.reason, "build_approval_invalid");
+  assert.equal(lifecycleStarted, false);
+  assert.ok(calls.some(sql => sql.includes("SET build_status='BLOCKED'")));
+});
+
+test("emergency stop prevents self-improvement worker from touching storage or starting a build", async () => {
+  let databaseTouched = false;
+  let lifecycleStarted = false;
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      async query() { databaseTouched = true; return { rows: [] }; },
+      async connect() { databaseTouched = true; throw new Error("must not connect"); }
+    },
+    lifecycleRuntime: { async start() { lifecycleStarted = true; } },
+    enabled: true, providerConfigured: true, localProviderConfigured: true,
+    sandboxConfigured: true, allowBillableSandboxUsage: true,
+    emergencyStop: () => true,
+    sandboxHealthCheck: async () => ({ ready: true })
+  });
+  const result = await worker.tick();
+  assert.equal(result.skipped, true);
+  assert.equal(result.reason, "autonomy_emergency_stop_active");
+  assert.equal(databaseTouched, false);
+  assert.equal(lifecycleStarted, false);
+});
