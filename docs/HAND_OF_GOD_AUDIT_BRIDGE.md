@@ -81,3 +81,19 @@ A single parallel bridge can track multiple plan partitions, but each plan's aud
 
 
 The consent runtime emits audit entries for grant issuance, revocation, expiry, and both allowed and denied authorization decisions. The host must pass the authenticated actor identity to the runtime; the runtime cannot independently authenticate a requester.
+
+
+## Restart cursor recovery
+
+Before constructing a bridge, load the checkpoint for each audit partition:
+
+```js
+const checkpoint = await auditStore.getCheckpoint("parallel-plan-123");
+const bridge = createHandOfGodAuditBridge(runtime, {
+  store: auditStore,
+  initialSequences: { "parallel-plan-123": checkpoint.sequence },
+  // other runtime-specific options...
+});
+```
+
+For hash-chain verification of a later page, pass the previous page's final sequence and hash to `verifyChain(page, { previousSequence, previousHash })`. The audit cursor can resume without replaying already-persisted events. This recovers the audit stream position only; it does not restore the runtime's business state.
