@@ -3698,7 +3698,7 @@ app.get("/api/integrations/github/authorize", authenticateToken, async (req, res
         error: "GitHub OAuth requires GITHUB_CLIENT_ID and GITHUB_OAUTH_REDIRECT_URI."
       });
     }
-    const scopes = ["public_repo", "read:user", "user:email"];
+    const scopes = ["public_repo"];
     const state = crypto.randomBytes(32).toString("hex");
     const stateHash = crypto.createHash("sha256").update(state).digest("hex");
     await pool.query(
