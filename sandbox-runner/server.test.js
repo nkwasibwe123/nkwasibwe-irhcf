@@ -107,6 +107,37 @@ test("execution endpoint rejects path traversal and non-string file contents", a
   assert.match((await wrongType.json()).stderr, /File content must be a string/);
 });
 
+test("execution endpoint accepts safe nested project files", async () => {
+  const response = await fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify({
+      protocolVersion: 1, command: "node --test",
+      files: [
+        { name: "backend/core/engine.js", content: "module.exports = 1;" },
+        { name: "backend/core/engine.test.js", content: "const engine = require('./engine');" }
+      ]
+    })
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.passed, true);
+  assert.equal(body.isolation, "hardened_container");
+  assert.match(body.attestation, /^[a-f0-9]{64}$/);
+});
+
+test("execution endpoint rejects nested hidden or sensitive paths", async () => {
+  for (const name of ["backend/.env", "backend/node_modules/pkg.js", "backend/.git/config", "backend/../escape.js"]) {
+    const response = await fetch(baseUrl + "/v1/execute", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+      body: JSON.stringify({ protocolVersion: 1, command: "node --test", files: [{ name, content: "x" }] })
+    });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).stderr, /Unsafe or duplicate filename/);
+  }
+});
+
 test("execution endpoint rejects duplicate filenames", async () => {
   const response = await fetch(baseUrl + "/v1/execute", {
     method: "POST",
