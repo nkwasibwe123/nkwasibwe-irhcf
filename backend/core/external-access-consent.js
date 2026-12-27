@@ -60,7 +60,7 @@ function normalizeScopes(scopes) {
 
 function createConsentGrant({
   ownerUserId, actorUserId, provider, connectedAccountId, resourceType, resourceId,
-  requestedScopes, providerScopes, consentAccepted, now = Date.now(), expiresAt
+  requestedScopes, providerScopes, consentAccepted, resourceOwnershipVerified, now = Date.now(), expiresAt
 } = {}) {
   const owner = validUserId(ownerUserId);
   const actor = validUserId(actorUserId);
@@ -76,6 +76,9 @@ function createConsentGrant({
   }
   if (consentAccepted !== true) {
     throw Object.assign(new Error("Explicit user consent is required."), { code: "CONSENT_NOT_ACCEPTED" });
+  }
+  if (resourceOwnershipVerified !== true) {
+    throw Object.assign(new Error("The connected provider must verify access to this exact resource before a grant is activated."), { code: "VERIFIED_RESOURCE_OWNERSHIP_REQUIRED" });
   }
   const scopes = normalizeScopes(requestedScopes);
   const available = normalizeScopes(providerScopes);
