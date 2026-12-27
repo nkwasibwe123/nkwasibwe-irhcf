@@ -226,6 +226,158 @@ function createParallelWorkRuntime(options = {}) {
     audit(plan, "plan_cancelled", actor, { reason: requiredText(reason, "reason", 500) });
     return getSnapshot(planId);
   }
+  function exportPlanState(planId) {
+    const plan = getPlan(planId);
+    return Object.freeze({
+      schemaVersion: 1,
+      aggregateType: "parallel_plan",
+      plan: {
+        planId: plan.planId, title: plan.title, description: plan.description,
+        createdBy: plan.createdBy, maxConcurrency: plan.maxConcurrency, maxParts: plan.maxParts,
+        state: plan.state, parts: [...plan.parts.values()].map((part) => ({
+          partId: part.partId, title: part.title, instruction: part.instruction,
+          departmentId: part.departmentId, requiredCapabilities: [...part.requiredCapabilities],
+          dependencies: [...part.dependencies], requiredOutputs: [...part.requiredOutputs],
+          state: part.state, workerId: part.workerId, output: part.output ? { ...part.output } : null,
+          evidenceRef: part.evidenceRef, verifierId: part.verifierId,
+          createdAt: part.createdAt, ...(part.reviewReason ? { reviewReason: part.reviewReason } : {})
+        })),
+        audit: plan.audit.map((entry) => ({
+          sequence: entry.sequence, type: entry.type, actorId: entry.actorId,
+          at: entry.at, details: { ...entry.details }
+        })),
+        createdAt: plan.createdAt, updatedAt: plan.updatedAt,
+        executionEnabled: false,
+        mergedResult: plan.mergedResult ? JSON.parse(JSON.stringify(plan.mergedResult)) : null
+      }
+    });
+  }
+  function restorePlanState(snapshot) {
+    if (!snapshot || typeof snapshot !== "object" || snapshot.schemaVersion !== 1 ||
+        snapshot.aggregateType !== "parallel_plan" || !snapshot.plan || typeof snapshot.plan !== "object") {
+      throw new TypeError("Unsupported parallel plan snapshot");
+    }
+    const dto = JSON.parse(JSON.stringify(snapshot));
+    const plan = dto.plan;
+    const planId = identifier(plan.planId, "planId");
+    if (plans.has(planId)) throw new Error("Parallel work plan already exists");
+    const title = requiredText(plan.title, "title", 180);
+    const description = requiredText(plan.description, "description", 8000);
+    const createdBy = identifier(plan.createdBy, "createdBy");
+    if (!Number.isInteger(plan.maxConcurrency) || plan.maxConcurrency < 1 || plan.maxConcurrency > maxConcurrency ||
+        !Number.isInteger(plan.maxParts) || plan.maxParts < 1 || plan.maxParts > maxParts ||
+        !Array.isArray(plan.parts) || plan.parts.length !== plan.maxParts || plan.parts.length > maxParts) {
+      throw new RangeError("Invalid parallel plan capacity or part count");
+    }
+    if (!PLAN_STATES.includes(plan.state) || plan.executionEnabled !== false) throw new Error("Invalid or unsafe parallel plan state");
+    function validTimestamp(value, field) {
+      if (typeof value !== "string" || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString() !== value) {
+        throw new TypeError(field + " must be a canonical ISO timestamp");
+      }
+      return value;
+    }
+    validTimestamp(plan.createdAt, "createdAt");
+    validTimestamp(plan.updatedAt, "updatedAt");
+    const partMap = new Map();
+    for (const raw of plan.parts) {
+      const partId = identifier(raw.partId, "partId");
+      if (partMap.has(partId)) throw new Error("Duplicate partId in snapshot");
+      if (!PART_STATES.includes(raw.state)) throw new Error("Unknown part state in snapshot");
+      const dependencies = raw.dependencies;
+      const capabilities = raw.requiredCapabilities;
+      const requiredOutputs = raw.requiredOutputs;
+      if (!Array.isArray(dependencies) || !Array.isArray(capabilities) || !Array.isArray(requiredOutputs)) {
+        throw new TypeError("Invalid parallel part arrays in snapshot");
+      }
+      const normalizedDependencies = dependencies.map((value) => identifier(value, "dependency"));
+      if (new Set(normalizedDependencies).size !== normalizedDependencies.length) throw new Error("Duplicate dependency in snapshot");
+      const normalizedCapabilities = capabilities.map((value) => {
+        if (typeof value !== "string" || !/^[a-z][a-z0-9_]{1,63}$/.test(value)) throw new TypeError("Invalid required capability in snapshot");
+        return value;
+      });
+      if (new Set(normalizedCapabilities).size !== normalizedCapabilities.length || normalizedCapabilities.length > 20) {
+        throw new Error("Invalid required capabilities in snapshot");
+      }
+      const normalizedOutputs = requiredOutputs.map((value) => {
+        if (typeof value !== "string" || !OUTPUT_KEY.test(value)) throw new TypeError("Invalid required output in snapshot");
+        return value;
+      });
+      if (raw.departmentId !== null) identifier(raw.departmentId, "departmentId");
+      if (raw.workerId !== null) identifier(raw.workerId, "workerId");
+      if (raw.verifierId !== null) identifier(raw.verifierId, "verifierId");
+      if (raw.output !== null && (!raw.output || typeof raw.output !== "object" || Array.isArray(raw.output))) {
+        throw new TypeError("Invalid part output in snapshot");
+      }
+      if (raw.output) {
+        const keys = Object.keys(raw.output);
+        if (!keys.length || keys.length > 100 || keys.some((key) => !OUTPUT_KEY.test(key))) throw new Error("Invalid output fields in snapshot");
+        for (const value of Object.values(raw.output)) {
+          if (typeof value === "function" || typeof value === "undefined" || typeof value === "bigint") throw new TypeError("Unsafe output value in snapshot");
+        }
+      }
+      if (["running", "submitted", "accepted", "rejected"].includes(raw.state) && !raw.workerId) {
+        throw new Error("Assigned worker is required for this part state");
+      }
+      if (["submitted", "accepted", "rejected"].includes(raw.state) && (!raw.output || !raw.evidenceRef)) {
+        throw new Error("Submitted part must retain output and evidence");
+      }
+      if (raw.state === "accepted" && (!raw.verifierId || raw.verifierId === raw.workerId)) {
+        throw new Error("Accepted part requires independent verifier");
+      }
+      if (raw.state === "accepted" && !raw.reviewReason) throw new Error("Accepted part must retain review reason");
+      validTimestamp(raw.createdAt, "part.createdAt");
+      partMap.set(partId, {
+        partId, title: requiredText(raw.title, "part title", 180),
+        instruction: requiredText(raw.instruction, "part instruction", 8000),
+        departmentId: raw.departmentId === null ? null : raw.departmentId,
+        requiredCapabilities: normalizedCapabilities,
+        dependencies: normalizedDependencies,
+        requiredOutputs: normalizedOutputs,
+        state: raw.state,
+        workerId: raw.workerId,
+        output: raw.output ? Object.freeze({ ...raw.output }) : null,
+        evidenceRef: raw.evidenceRef === null ? null : requiredText(raw.evidenceRef, "evidenceRef", 500),
+        verifierId: raw.verifierId,
+        createdAt: raw.createdAt,
+        ...(raw.reviewReason ? { reviewReason: requiredText(raw.reviewReason, "reviewReason", 1000) } : {})
+      });
+    }
+    for (const part of partMap.values()) {
+      for (const dep of part.dependencies) if (!partMap.has(dep) || dep === part.partId) throw new Error("Invalid dependency reference in snapshot");
+    }
+    const visiting = new Set(), visited = new Set();
+    function visit(partId) {
+      if (visiting.has(partId)) throw new Error("Parallel plan dependency cycle detected in snapshot");
+      if (visited.has(partId)) return;
+      visiting.add(partId);
+      for (const dep of partMap.get(partId).dependencies) visit(dep);
+      visiting.delete(partId); visited.add(partId);
+    }
+    for (const partId of partMap.keys()) visit(partId);
+    if (!Array.isArray(plan.audit)) throw new TypeError("Plan audit must be an array");
+    const auditEntries = plan.audit.map((entry, index) => {
+      if (!entry || entry.sequence !== index + 1) throw new Error("Audit sequence is not contiguous");
+      const actorId = identifier(entry.actorId, "audit.actorId");
+      const type = identifier(entry.type, "audit.type");
+      validTimestamp(entry.at, "audit.at");
+      if (!entry.details || typeof entry.details !== "object" || Array.isArray(entry.details)) throw new TypeError("Invalid audit details");
+      return Object.freeze({ sequence: entry.sequence, type, actorId, at: entry.at, details: Object.freeze({ ...entry.details }) });
+    });
+    let mergedResult = null;
+    if (plan.mergedResult !== null) {
+      if (!plan.mergedResult || plan.state !== "completed" || partMap.size !== [...partMap.values()].filter((part) => part.state === "accepted").length) {
+        throw new Error("Merged result does not match completed plan state");
+      }
+      mergedResult = Object.freeze(JSON.parse(JSON.stringify(plan.mergedResult)));
+    }
+    plans.set(planId, {
+      planId, title, description, createdBy, maxConcurrency: plan.maxConcurrency,
+      maxParts: plan.maxParts, state: plan.state, parts: partMap,
+      audit: auditEntries, createdAt: plan.createdAt, updatedAt: plan.updatedAt,
+      executionEnabled: false, mergedResult
+    });
+    return getSnapshot(planId);
+  }
   function getSnapshot(planId) {
     const plan = getPlan(planId);
     return Object.freeze({
@@ -245,6 +397,6 @@ function createParallelWorkRuntime(options = {}) {
     if (!Number.isInteger(afterSequence) || afterSequence < 0) throw new RangeError("afterSequence must be non-negative");
     return plan.audit.filter((entry) => entry.sequence > afterSequence);
   }
-  return Object.freeze({ createPlan, claimReady, submitResult, verifyResult, merge, cancel, getSnapshot, getAuditLog });
+  return Object.freeze({ createPlan, claimReady, submitResult, verifyResult, merge, cancel, getSnapshot, getAuditLog, exportPlanState, restorePlanState });
 }
 module.exports = { MAX_PARTS, MAX_CONCURRENCY, PLAN_STATES, PART_STATES, createParallelWorkRuntime };
