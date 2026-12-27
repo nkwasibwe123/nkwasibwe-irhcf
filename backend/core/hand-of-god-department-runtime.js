@@ -178,6 +178,13 @@ function electAnnualLeader(scores, options = {}) {
   if (ids.size !== DEPARTMENTS.length || DEPARTMENTS.some((item) => !ids.has(item.id))) {
     throw new Error("Duplicate or missing department score");
   }
+  for (const item of scores) {
+    if (!Number.isFinite(item.score) || item.score < 0 || item.score > 100 ||
+        typeof item.verifierId !== "string" || !item.verifierId.trim() ||
+        typeof item.evidenceRef !== "string" || !item.evidenceRef.trim()) {
+      throw new Error("Every election score must include bounded, independently verified evidence");
+    }
+  }
   const ranked = scores.slice().sort((a, b) => b.score - a.score || a.departmentId.localeCompare(b.departmentId));
   const year = Number(options.year);
   if (!Number.isInteger(year) || year < 2020 || year > 9999) throw new RangeError("A valid election year is required");
