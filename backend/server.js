@@ -45,7 +45,8 @@ const { createHandOfGodServerIntegration } = require("./core/hand-of-god-server-
 const { createHandOfGodRouter } = require("./routes/hand-of-god");
 const handOfGodIntegration = createHandOfGodServerIntegration({
   pool,
-  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
+  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
+  apiMounted: true
 });
 const createSchema = require("./db/schema");
 
