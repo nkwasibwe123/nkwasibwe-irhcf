@@ -54,6 +54,18 @@ test("enables consent repository only after configured owner ID resolves to a re
  assert.equal(await integration.getRepositories().agentIdentityRepository.resolveAgentId("2"),null);
  assert.ok(pool.queries.some(q=>q.sql.includes("FROM users WHERE id=$1")));
 });
+test("keeps durable plan creation and status available without enabling sandbox execution",async()=>{
+ const integration=createHandOfGodServerIntegration({pool:fakePool(true),ownerUserId:"123"});
+ const status=await integration.initialize();
+ const services=integration.getRuntimeServices();
+ assert.equal(status.parallelPlanPersistence,"ready");
+ assert.equal(status.parallelTaskCoordinator,"disabled");
+ assert.equal(typeof services.createParallelPlan,"function");
+ assert.equal(typeof services.getParallelPlanStatus,"function");
+ assert.equal(services.executeParallelPlan,null);
+ assert.equal(status.executionEnabled,false);
+});
+
 test("fails closed when configured owner does not exist",async()=>{
  const integration=createHandOfGodServerIntegration({pool:fakePool(false),ownerUserId:"missing-owner"});
  const status=await integration.initialize();
