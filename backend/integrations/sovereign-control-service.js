@@ -28,7 +28,7 @@ async function ensureSovereignControlSchema(pool){
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       platform TEXT NOT NULL CHECK(platform IN ('github','render')),
       idempotency_key TEXT NOT NULL,
-      request_fingerprint CHAR(64) NOT NULL,
+      request_fingerprint TEXT NOT NULL CHECK(length(request_fingerprint)=64),
       operation TEXT NOT NULL,
       status TEXT NOT NULL CHECK(status IN ('pending','succeeded','failed')),
       result JSONB,
@@ -99,6 +99,7 @@ function createSovereignControlService({pool,fetchImpl=globalThis.fetch}={}){
     const {token,connection}=await loadConnection(userId,name);
     const provider=providerFor(name,token,fetchImpl);
     const safeInput=input&&typeof input==="object"&&!Array.isArray(input)?input:{};
+    if(Buffer.byteLength(JSON.stringify(safeInput),"utf8")>20000)throw Object.assign(new Error("Control action input exceeds the allowed size."),{code:"CONTROL_INPUT_TOO_LARGE"});
     const mappedOperation=riskOperation(op);
     const approval=buildApprovalRequest({connection,operation:mappedOperation,target:safeInput.target||safeInput.serviceId||((safeInput.owner&&safeInput.repo)?safeInput.owner+"/"+safeInput.repo:null),reason:"Owner-requested "+op+" action."});
     if(approval.required&&!approved){
