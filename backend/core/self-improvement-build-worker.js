@@ -146,7 +146,7 @@ class SelfImprovementBuildWorker {
   }
   async reconcileActive() {
     const active = await this.pool.query(
-      `SELECT id,build_lifecycle_id
+      `SELECT id,user_id,target,build_lifecycle_id,build_approval
        FROM self_improvement_proposals
        WHERE build_status='RUNNING' AND build_lifecycle_id IS NOT NULL
        ORDER BY build_requested_at ASC
@@ -168,6 +168,23 @@ class SelfImprovementBuildWorker {
         continue;
       }
       if (record.status === "running") {
+        const authorization = authorizeProposalBuild({
+          actorId: proposal.user_id,
+          capability: capabilityName(proposal.target),
+          approval: proposal.build_approval,
+          adapterAvailable: typeof this.lifecycleRuntime?.resume === "function" || typeof this.lifecycleRuntime?.start === "function",
+          emergencyStop: this.isEmergencyStopActive(),
+          zeroCostMode: true
+        });
+        if (!authorization.allowed) {
+          await this.pool.query(
+            `UPDATE self_improvement_proposals
+             SET build_error=$3, updated_at=CURRENT_TIMESTAMP
+             WHERE id=$1 AND build_status='RUNNING' AND build_lifecycle_id=$2`,
+            [proposal.id, proposal.build_lifecycle_id, String(authorization.reason || authorization.code).slice(0, 1000)]
+          );
+          continue;
+        }
         const leaseClient = await this.pool.connect();
         const lockKey = "irhcf-capability-lifecycle:" + String(record.id);
         let locked = false;
