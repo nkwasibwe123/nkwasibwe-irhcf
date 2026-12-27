@@ -189,6 +189,11 @@ jobs:
           node --check backend/core/hand-of-god-postgres-agent-identity-repository.js
           node --check backend/core/hand-of-god-postgres-agent-identity-repository.test.js
           node --test backend/core/hand-of-god-postgres-agent-identity-repository.test.js
+      - name: Run HAND OF GOD PostgreSQL execution evidence tests
+        run: |
+          node --check backend/core/hand-of-god-postgres-execution-evidence-repository.js
+          node --check backend/core/hand-of-god-postgres-execution-evidence-repository.test.js
+          node --test backend/core/hand-of-god-postgres-execution-evidence-repository.test.js
       - name: Run HAND OF GOD server integration tests
         run: |
           node --check backend/core/hand-of-god-server-integration.js
