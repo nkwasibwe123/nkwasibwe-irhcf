@@ -1643,8 +1643,8 @@ test("HAND OF GOD external access settings are connected to owner-scoped grant c
   assert.ok(app.includes('method: "DELETE"'));
   assert.ok(app.includes("PROVIDER_RESOURCE_VERIFICATION_UNAVAILABLE"));
   assert.ok(app.includes("function renderExternalAccessGrants(grants)"));
-  assert.match(html, /id="externalAccessConnectDrive"/);
-  assert.ok(app.includes('startGoogleOAuth("google_drive")'));
+  assert.match(html, /id="connectGoogleDriveButton"/);
+  assert.ok(app.includes('/api/integrations/google/authorize?platform=drive'));
   assert.ok(app.includes('service === "google_drive"'));
 });
 
