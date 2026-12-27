@@ -10,6 +10,8 @@ const { createPostgresAgentIdentityRepository } = require("./hand-of-god-postgre
 const { createPostgresExecutionEvidenceRepository } = require("./hand-of-god-postgres-execution-evidence-repository");
 const { createPostgresVerifierRegistry } = require("./hand-of-god-postgres-verifier-registry");
 const { createSandboxWorkerAdapter } = require("./hand-of-god-sandbox-worker-adapter");
+const { createWorkforceWorkerAdapter } = require("./hand-of-god-workforce-worker-adapter");
+const { createTaskExecutionCoordinator } = require("./hand-of-god-task-execution-coordinator");
 const OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
 
 function createHandOfGodServerIntegration(options = {}) {
@@ -140,16 +142,49 @@ function createHandOfGodServerIntegration(options = {}) {
 
   function getRuntimeServices() {
     if (!initialized) throw new Error("HAND OF GOD persistence is not initialized");
+    const sandboxReady = Boolean(executionEvidenceRepository &&
+      typeof options.prepareSandboxJob === "function");
+    const coordinatorReady = Boolean(
+      sandboxReady && consentRepository && verifierRegistry &&
+      options.parallelPlanRuntime &&
+      options.workforceRegistry &&
+      typeof options.grantIdForPart === "function" &&
+      typeof options.getTaskCreatorPrincipalId === "function"
+    );
+    function createTaskExecutionCoordinatorService() {
+      if (!coordinatorReady) throw new Error("Trusted parallel plan, workforce, sandbox planner, consent and task identity adapters are required");
+      const sandboxWorker = createSandboxWorkerAdapter({
+        prepareSandboxJob:options.prepareSandboxJob,
+        runCommand:options.runSandboxCommand,
+        evidenceRepository:executionEvidenceRepository
+      });
+      const workforceWorker = createWorkforceWorkerAdapter({
+        workforceRegistry:options.workforceRegistry,
+        workerAdapter:sandboxWorker
+      });
+      return createTaskExecutionCoordinator({
+        runtime:options.parallelPlanRuntime,
+        consentRepository,
+        workerAdapter:workforceWorker,
+        evidenceRepository:executionEvidenceRepository,
+        verifierRegistry,
+        grantIdForPart:options.grantIdForPart,
+        getOwnerActorId:()=>configuredOwnerId,
+        getVerifierPrincipalId:()=>actorContext.getStore()?.actorId || null,
+        getTaskCreatorPrincipalId:options.getTaskCreatorPrincipalId
+      });
+    }
     return Object.freeze({
       departmentRegistry, collaborationService, authorizeDepartmentProposal,
       verifyProposalCompletion: options.verifyProposalCompletion,
-      createSandboxWorkerAdapter: typeof options.prepareSandboxJob === "function"
+      createSandboxWorkerAdapter: sandboxReady
         ? () => createSandboxWorkerAdapter({
             prepareSandboxJob:options.prepareSandboxJob,
             runCommand:options.runSandboxCommand,
-            evidenceRepository: executionEvidenceRepository
+            evidenceRepository:executionEvidenceRepository
           })
-        : null
+        : null,
+      taskExecutionCoordinator: coordinatorReady ? createTaskExecutionCoordinatorService : null
     });
   }
 
