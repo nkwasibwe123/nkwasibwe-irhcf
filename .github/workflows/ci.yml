@@ -104,6 +104,11 @@ jobs:
           node --check backend/core/hand-of-god-department-runtime.js
           node --check backend/core/hand-of-god-department-runtime.test.js
           node --test backend/core/hand-of-god-department-runtime.test.js
+      - name: Run HAND OF GOD agent workforce tests
+        run: |
+          node --check backend/core/hand-of-god-agent-workforce.js
+          node --check backend/core/hand-of-god-agent-workforce.test.js
+          node --test backend/core/hand-of-god-agent-workforce.test.js
       - name: Run syntax checks and automated tests
         run: npm test
 
