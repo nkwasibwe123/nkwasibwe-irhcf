@@ -21,7 +21,8 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
   if (typeof grantIdForPart !== "function") throw new TypeError("A per-part consent grant resolver is required");
   if (typeof mergeActorId !== "string" || !mergeActorId.trim()) throw new TypeError("An authenticated merge actor is required");
 
-  async function runPlan(planId, workerIds) {
+  async function runPlan(planId, workerIds, taskId = planId) {
+    if (typeof taskId !== "string" || !taskId.trim()) throw new TypeError("A collaboration task ID is required for evidence binding");
     if (!Array.isArray(workerIds) || workerIds.length < 1 || workerIds.length > 256) {
       throw new RangeError("workerIds must contain 1..256 worker identifiers");
     }
@@ -46,12 +47,12 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
       try {
         const settled = await Promise.allSettled(batch.map(async ({ part, workerId }) => {
           const grantId = grantIdForPart(part, workerId, planId);
-          const authorization = consentRuntime.authorize({
+          const authorization = await consentRuntime.authorize({
             grantId, requesterId: workerId, resource: planId,
             action: "run_authorized_test", targetId: part.partId
           });
           if (authorization.allowed !== true) throw new Error("Owner consent denied for part " + part.partId + ": " + authorization.reason);
-          const result = await workerAdapter.runPart({ planId, part, workerId, authorization });
+          const result = await workerAdapter.runPart({ planId, taskId, part, workerId, authorization });
           if (!result || typeof result !== "object" || !result.output || typeof result.evidenceRef !== "string") {
             throw new Error("Worker returned an invalid result for part " + part.partId);
           }
