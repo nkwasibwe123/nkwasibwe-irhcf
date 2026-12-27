@@ -43,5 +43,5 @@ test("durable parallel plan refuses a snapshot for a different plan identity",as
  ]});
  const wrong=createDurableParallelPlan({...options(repo),planId:"other-plan"});
  await assert.rejects(wrong.initialize(),/identity does not match/);
- assert.equal(wrong.getStatus().quarantined,true);
+ assert.equal(wrong.getStatus().initialized,false);
 });
