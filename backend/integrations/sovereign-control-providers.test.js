@@ -5,7 +5,7 @@ const {createGitHubControlProvider,createRenderControlProvider}=require("./sover
 function response(payload,status=200,headers={}){return {ok:status>=200&&status<300,status,headers:{get:name=>headers[name.toLowerCase()]||null},json:async()=>payload};}
 test("GitHub connector verifies identity and lists only repositories visible to the token",async()=>{
   const calls=[];
-  const provider=createGitHubControlProvider({token:"ghp-test",fetchImpl:async(url,options)=>{calls.push({url,options});return response({id:12,login:"owner",full_name:"owner/repo",name:"repo",owner:{login:"owner"},private:true,default_branch:"main",updated_at:"2026-12-27"},200,{"x-oauth-scopes":"repo"});}});
+  const provider=createGitHubControlProvider({token:"ghp-test",fetchImpl:async(url,options)=>{calls.push({url,options});return url.endsWith("/user")?response({id:12,login:"owner"},200,{"x-oauth-scopes":"repo"}):response([{full_name:"owner/repo",name:"repo",owner:{login:"owner"},private:true,default_branch:"main",updated_at:"2026-12-27"}]);}});
   const identity=await provider.verify();
   assert.equal(identity.login,"owner");
   const repos=await provider.execute({operation:"list_repositories",scope:"repo:read"});
@@ -28,7 +28,7 @@ test("GitHub connector opens draft pull requests only and requires exact write s
 });
 test("Render connector lists only services returned by the connected account and gates deploy scope",async()=>{
   const calls=[];
-  const provider=createRenderControlProvider({token:"rnd_test",fetchImpl:async(url,options)=>{calls.push({url,options});if(url.endsWith("/v1/services?limit=100"))return response([{service:{id:"srv_123",name:"IRHCF",type:"web_service"}}]);if(url.endsWith("/deploys"))return response({id:"dep_1",status:"created"});return response({id:"srv_123",name:"IRHCF"});}});
+  const provider=createRenderControlProvider({token:"rnd_test",fetchImpl:async(url,options)=>{calls.push({url,options});if(url.endsWith("/v1/services?limit=100"))return response([{service:{id:"srv_123",name:"IRHCF",type:"web_service"}}]);if(url.includes("/deploys?limit=20"))return response([{id:"dep_old",status:"live"}]);if(url.includes("/deploys"))return response({id:"dep_1",status:"created"});return response({id:"srv_123",name:"IRHCF"});}});
   const identity=await provider.verify();
   assert.equal(identity.serviceCount,1);
   const services=await provider.execute({operation:"list_services",scope:"render:read"});
