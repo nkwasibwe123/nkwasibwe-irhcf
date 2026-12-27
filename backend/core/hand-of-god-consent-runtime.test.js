@@ -57,3 +57,12 @@ test("expires grants and rejects unsafe scope, action and duration", () => {
   assert.throws(() => request(runtime, { grantId: "long", expiresAt: "2026-02-01T00:00:00.000Z" }), /maximum duration/);
   assert.throws(() => request(runtime, { grantId: "wild", expiresAt: "2026-01-01T02:00:00.000Z", scopes: ["selected_project"], targetIds: ["*"] }), /valid identifier/);
 });
+
+
+test("records expiration when listGrants discovers an expired grant", () => {
+  const { runtime, advance } = setup();
+  request(runtime);
+  advance(3600001);
+  assert.equal(runtime.listGrants()[0].state, "expired");
+  assert.equal(runtime.getAuditLog().filter(event => event.event === "grant_expired").length, 1);
+});
