@@ -1686,6 +1686,8 @@ test("platform owner settings use a one-time server-side bootstrap proof", () =>
   assert.match(server, /createPlatformOwnerRecoveryHandler/);
   assert.match(server, /createPlatformOwnerRecoveryCodesIssuer/);
   assert.match(schema, /ADD COLUMN IF NOT EXISTS auth_version/);
+  assert.match(server, /AUTH_SESSION_REVOKED/);
+  assert.ok(server.indexOf("const AUTH_CONFIG =") < server.indexOf('app.post("/api/owner/bootstrap"'));
   assert.match(app, /confirmRotation/);
   assert.match(html, /id="platformOwnerAuditRefresh"/);
   assert.match(app, /\/api\/owner\/security\/audit/);
