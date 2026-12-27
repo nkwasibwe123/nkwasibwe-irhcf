@@ -145,7 +145,8 @@ function createCollaborationRuntime(options = {}) {
     return update(task, { state: nextState }, "task_state_changed", actor, {
       from: task.state, to: nextState,
       verifierId: evidence.verifierId || null,
-      evidenceRef: evidence.evidenceRef || null
+      evidenceRef: evidence.evidenceRef || null,
+      approvalGrantId: evidence.approvalGrantId || null
     });
   }
 
