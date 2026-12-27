@@ -40,6 +40,7 @@ test("enables consent repository only after configured owner ID resolves to a re
  assert.ok(integration.getRepositories().agentIdentityRepository);
  assert.ok(integration.getRepositories().executionEvidenceRepository);
  assert.equal(status.executionEvidenceRepository,"ready");
+ assert.equal(status.verifierRegistry,"ready");
  assert.equal(status.workerIdentityRepository,"ready");
  const runtimes=integration.getRuntimeServices();
  assert.ok(runtimes.departmentRegistry);
@@ -75,5 +76,5 @@ test("only enables independent task completion verification when trusted verifie
  });
  const status=await integration.initialize();
  assert.equal(status.executionEvidenceRepository,"ready");
- assert.equal(status.independentCompletionVerifier,"ready");
+ assert.equal(status.independentCompletionVerifier,"owner_managed_registry");
 });
