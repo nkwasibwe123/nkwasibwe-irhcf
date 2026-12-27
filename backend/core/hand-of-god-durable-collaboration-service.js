@@ -57,7 +57,7 @@ function createDurableCollaborationService(options = {}) {
   }
   async function initialize() {
     return enqueue(async () => {
-      if (initialized) return getStatus();
+      if (initialized) return statusSnapshot();
       const [storedWorkforce, storedCollaboration] = await Promise.all([
         repository.load("workforce_registry", workforceId),
         repository.load("collaboration_runtime", collaborationId)
@@ -82,10 +82,10 @@ function createDurableCollaborationService(options = {}) {
         }
       }
       initialized = true;
-      return getStatus();
+      return statusSnapshot();
     });
   }
-  function getStatus() {
+  function statusSnapshot() {
     return Object.freeze({
       initialized, closed, workforceRevision, collaborationRevision,
       agentCount: workforce ? workforce.listAgents().length : 0,
@@ -129,6 +129,9 @@ function createDurableCollaborationService(options = {}) {
   }
   function requireOwner(actorId) {
     if (actorId !== ownerActorId) throw new Error("Only the authenticated platform owner may manage the specialist workforce");
+  }
+  async function getStatus() {
+    return enqueue(async () => statusSnapshot());
   }
   async function registerAgent(input = {}) {
     return mutate("agent_registered", async (actorId) => {
