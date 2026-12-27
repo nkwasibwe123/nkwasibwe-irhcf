@@ -60,7 +60,7 @@ test("owner bootstrap requires its dependencies", () => {
 
 test("owner bootstrap requires configured secret and matching registered email", async () => {
   const unconfigured = createPlatformOwnerBootstrapHandler({
-    pool: { query() {}, connect() {} }, bcrypt: { compare() {} },
+    pool: { query() {}, connect() {} }, bcrypt: { compare() {}, hash() {} },
     bootstrapToken: "", bootstrapEmail: "",
     checkRateLimit() { return { allowed: true }; }
   });
