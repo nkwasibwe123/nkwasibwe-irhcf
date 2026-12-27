@@ -70,7 +70,7 @@ test("enabled worker starts the real durable capability lifecycle for one propos
   });
   const result = await worker.tick();
   assert.deepEqual(result, { started: 1, reconciled: 0, proposalId: "proposal-1", lifecycleId: "lifecycle-99", reused: false });
-  assert.equal(lifecycleRequest.sourceProposalId, "proposal-1");
+  assert.equal(lifecycleRequest.sourceProposalId, "proposal-1:ctl_0123456789abcdef");
   assert.equal(lifecycleRequest.ownerUserId, 7);
   assert.equal(lifecycleRequest.capability, "improvement_task_reliability");
   assert.match(lifecycleRequest.goal, /Observed evidence/);
@@ -278,7 +278,7 @@ test("durable lifecycle is relinked when proposal transaction fails after lifecy
     pool,
     lifecycleRuntime: {
       store: { async get() { return recoveredRecord; }, async findBySourceProposalId(id) {
-        assert.equal(id, proposal.id);
+        assert.equal(id, proposal.id + ":" + proposal.build_approval.controlId);
         return recoveredRecord;
       } },
       async start() { return { record: recoveredRecord, completion: new Promise(() => {}) }; }
