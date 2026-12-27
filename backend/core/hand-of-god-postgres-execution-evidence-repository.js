@@ -108,7 +108,7 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     const evidenceRef = String(input.evidenceRef || "");
     if (verifierId === assigneeId) throw new Error("The assigned worker cannot verify their own execution evidence");
     if (typeof input.isIndependentVerifier !== "function" ||
-        await input.isIndependentVerifier({ verifierId, taskId, assigneeId }) !== true) {
+        await input.isIndependentVerifier({ verifierId, taskId, assigneeId, taskCreatorId:input.taskCreatorId || null }) !== true) {
       throw new Error("Authenticated independent verifier authorization is required");
     }
     if (!/^sandbox-runner:[A-Za-z0-9-]{16,80}$/.test(evidenceRef)) {
