@@ -103,9 +103,13 @@ function createDurableRuntime(options={}){
    if(Reflect.has(target,property))return Reflect.get(target,property,receiver);
    if(typeof property!=="string")return undefined;
    if(mutatingMethods.includes(property))return (...args)=>invokeMutation(property,args);
+   if(mutatingMethods.includes(property))return (...args)=>invokeMutation(property,args);
    if(!runtime||quarantined||closed)return undefined;
    const value=runtime[property];
-   return typeof value==="function"?value.bind(runtime):value;
+   // Reads also enter the same queue, so callers never observe an uncommitted mutation.
+   return typeof value==="function"
+    ?(...args)=>enqueue(async()=>{assertAvailable();return runtime[property].apply(runtime,args);})
+    :undefined;
   },
   set(){throw new TypeError("Durable runtime facade is read-only");},
   defineProperty(){throw new TypeError("Durable runtime facade is immutable");},
