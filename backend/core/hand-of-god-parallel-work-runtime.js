@@ -10,7 +10,8 @@ const MAX_PARTS = 256;
 const MAX_CONCURRENCY = 256;
 const PLAN_STATES = Object.freeze(["planned", "running", "review", "completed", "failed", "cancelled"]);
 const PART_STATES = Object.freeze(["blocked", "ready", "running", "submitted", "accepted", "rejected", "failed", "cancelled"]);
-const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;\nconst OUTPUT_KEY = /^[A-Za-z0-9_][A-Za-z0-9._:-]{0,119}$/;
+const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
+const OUTPUT_KEY = /^[A-Za-z0-9_][A-Za-z0-9._:-]{0,119}$/;
 
 function identifier(value, field) {
   if (typeof value !== "string" || !ID.test(value.trim())) throw new TypeError(field + " must be a valid identifier");
