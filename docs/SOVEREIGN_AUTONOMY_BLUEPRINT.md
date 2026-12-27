@@ -24,7 +24,8 @@ The repository already has task orchestration, failure scanning, capability life
 - `backend/core/autonomy-governance.js`: central owner-scoped authorization policy, explicit denial classification, zero-cost build readiness checks, capability matrix and basic threat-event detection.
 - `backend/routes/sovereign-routes.js`: authenticated `GET /api/sovereign/status` capability/readiness endpoint.
 - `backend/core/security-monitor.js`: PostgreSQL-backed authentication-failure events and threshold alerts. Source/account identifiers are HMAC-hashed before storage; raw email/IP values are not persisted. Login failure events are wired into the server.
-- `backend/core/private-mesh-identity.js`: Ed25519 challenge-response identity proof and owner-scoped peer lease/scope checks for future private mesh transport.
+- `backend/core/private-mesh-identity.js` and `backend/core/private-mesh-store.js`: Ed25519 challenge-response enrollment, PostgreSQL owner-scoped node registry, one-time challenge consumption, scoped peer checks and revocation. New routes allow authenticated owners to enroll/list/revoke nodes; newly enrolled nodes receive only `health_read` scope.
+- A real PostgreSQL CI integration test covers enrollment, owner isolation, replay rejection and revocation.
 - The API reports missing infrastructure as unavailable instead of pretending it is connected.
 - Current detection covers repeated login failures (brute-force/credential-stuffing signals). Alert delivery, permission-denial instrumentation and integrity-monitor integrations still need to be completed.
 - CI includes focused governance and route tests.
@@ -67,7 +68,7 @@ The new status endpoint exposes these as blocked/unconfigured. It does not turn 
 
 1. Complete the security-event pipeline with token-abuse/permission-denial instrumentation, owner-only alert review, notification delivery and incident response.
 2. Owner/device enrollment with challenge-based proof, scoped grants, revocation and audit.
-3. Persist one-time mesh enrollment challenges, then implement mutual TLS, key rotation, relay discovery, offline sync and actual node transport around the Ed25519 identity proof.
+3. Implement mutual TLS, key rotation, relay discovery, offline sync and actual node transport around the enrolled Ed25519 identities. The current node registry is identity/control-plane only; it does not yet route network traffic.
 4. Zero-cost local build/test runner for Termux and/or verified free CI; no cloud spend without explicit budget.
 5. Repository candidate builder, signed artifacts, SBOM, vulnerability scanning, regression gates and owner-approved release.
 6. Camera connectors (ONVIF/RTSP) for verified owner devices, privacy indicators and retention controls.
