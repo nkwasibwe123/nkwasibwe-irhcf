@@ -206,6 +206,11 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
       if (verification?.verified !== true || !Array.isArray(verification.providerScopes)) {
         return res.status(403).json({ success: false, code: "PROVIDER_RESOURCE_ACCESS_NOT_VERIFIED" });
       }
+      // Check both grant and live provider scopes before consuming a one-time approval.
+      if (!grant.scopes.includes(ACTION_SCOPE[action]) ||
+          !verification.providerScopes.includes(ACTION_SCOPE[action])) {
+        return res.status(403).json({ success: false, code: "PROVIDER_SCOPE_NOT_AUTHORIZED" });
+      }
       let approval = null;
       if (HIGH_IMPACT_ACTIONS.has(action)) {
         if (!approvalId) return res.status(403).json({ success: false, code: "FRESH_OWNER_APPROVAL_REQUIRED" });
