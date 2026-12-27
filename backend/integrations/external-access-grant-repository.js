@@ -1,5 +1,7 @@
 "use strict";
 
+const { ACTION_SCOPE, HIGH_IMPACT_ACTIONS, MAX_APPROVAL_TTL_MS } = require("../core/external-access-consent");
+
 /**
  * PostgreSQL repository for HAND OF GOD external-access consent grants.
  * This repository stores authorization decisions; it does not execute provider actions.
@@ -136,9 +138,14 @@ function createExternalAccessGrantRepository(pool) {
   }
 
   async function issueApproval({ approvalId, grantId, ownerUserId, action, resourceId, approvedAt, expiresAt } = {}) {
+    const approvedAtMs = Date.parse(approvedAt);
+    const expiresAtMs = Date.parse(expiresAt);
+    const normalizedAction = String(action || "").trim().toLowerCase();
     if (!approvalId || !grantId || !Number.isSafeInteger(Number(ownerUserId)) ||
-        !action || !resourceId || !approvedAt || !expiresAt ||
-        Date.parse(expiresAt) <= Date.parse(approvedAt)) {
+        !resourceId || !Number.isFinite(approvedAtMs) || !Number.isFinite(expiresAtMs) ||
+        approvedAtMs > Date.now() || expiresAtMs <= approvedAtMs ||
+        expiresAtMs > approvedAtMs + MAX_APPROVAL_TTL_MS ||
+        !HIGH_IMPACT_ACTIONS.has(normalizedAction) || !ACTION_SCOPE[normalizedAction]) {
       throw Object.assign(new Error("A valid single-action owner approval is required."), { code: "INVALID_OWNER_APPROVAL" });
     }
     return withTransaction(async client => {
@@ -150,9 +157,12 @@ function createExternalAccessGrantRepository(pool) {
         [String(grantId), Number(ownerUserId)]
       );
       const grant = selected.rows[0];
+      const requiredScope = ACTION_SCOPE[normalizedAction];
       if (!grant || grant.status !== "active" ||
           new Date(grant.expires_at).getTime() <= Date.now() ||
-          String(grant.resource_id) !== String(resourceId)) {
+          String(grant.resource_id) !== String(resourceId) ||
+          !requiredScope || !HIGH_IMPACT_ACTIONS.has(normalizedAction) ||
+          !Array.isArray(grant.scopes) || !grant.scopes.includes(requiredScope)) {
         throw Object.assign(new Error("An active owner grant for this exact resource is required."), { code: "ACTIVE_GRANT_REQUIRED" });
       }
       const inserted = await client.query(
@@ -160,13 +170,13 @@ function createExternalAccessGrantRepository(pool) {
           (approval_id, grant_id, owner_user_id, action, resource_id, approved_at, expires_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7)
          RETURNING *`,
-        [String(approvalId), String(grantId), Number(ownerUserId), String(action), String(resourceId), approvedAt, expiresAt]
+        [String(approvalId), String(grantId), Number(ownerUserId), normalizedAction, String(resourceId), approvedAt, expiresAt]
       );
       await client.query(
         `INSERT INTO audit_events (user_id, action, platform, resource, status, risk, metadata)
          VALUES ($1, 'external_access_action_approved', $2, $3, 'success', 'high', $4::jsonb)`,
         [Number(ownerUserId), grant.provider, resourceId, JSON.stringify({
-          approvalId, grantId, action, expiresAt, singleUse: true
+          approvalId, grantId, action: normalizedAction, expiresAt, singleUse: true
         })]
       );
       return {
