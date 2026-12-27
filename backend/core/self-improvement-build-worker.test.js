@@ -451,3 +451,57 @@ test("emergency stop prevents self-improvement worker from touching storage or s
   assert.equal(databaseTouched, false);
   assert.equal(lifecycleStarted, false);
 });
+
+ 
+test("expired owner approval prevents resuming a durable self-improvement lifecycle", async () => {
+  let resumeCalls = 0;
+  const calls = [];
+  const approval = approvedBuild("task reliability", 7);
+  approval.expiresAt = new Date(Date.now() - 1000).toISOString();
+  const record = {
+    id: "life-expired",
+    status: "running",
+    capability: "improvement_task_reliability",
+    goal: "Resume only with current owner approval",
+    sourceProposalId: "proposal-expired",
+    constraints: [],
+    blockers: []
+  };
+  const pool = {
+    async query(sql, params = []) {
+      calls.push({ scope: "pool", sql, params });
+      if (sql.includes("SELECT id,user_id,target,build_lifecycle_id")) {
+        return { rows: [{
+          id: "proposal-expired", user_id: 7, target: "task reliability",
+          build_lifecycle_id: record.id, build_approval: approval
+        }] };
+      }
+      return { rows: [] };
+    },
+    async connect() {
+      return {
+        async query(sql, params = []) {
+          calls.push({ scope: "transaction", sql, params });
+          if (sql.includes("COUNT(*)::int AS count")) return { rows: [{ count: 0 }] };
+          return { rows: [] };
+        },
+        release() {}
+      };
+    }
+  };
+  const worker = new SelfImprovementBuildWorker({
+    pool,
+    lifecycleRuntime: {
+      store: { async get() { return record; } },
+      resume() { resumeCalls++; throw new Error("expired approval must never resume"); },
+      async start() { throw new Error("no new proposal should be started"); }
+    },
+    enabled: true, providerConfigured: true, localProviderConfigured: true,
+    sandboxConfigured: true, allowBillableSandboxUsage: true,
+    sandboxHealthCheck: async () => ({ ready: true }),
+    logger: { error() {} }
+  });
+  await worker.tick();
+  assert.equal(resumeCalls, 0);
+  assert.ok(calls.some(call => call.scope === "pool" && call.sql.includes("SET build_error=$3")));
+});
