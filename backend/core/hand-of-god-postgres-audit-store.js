@@ -11,13 +11,24 @@ function identifier(value, field) {
   if (typeof value !== "string" || !ID.test(value.trim())) throw new TypeError(field + " must be a valid identifier");
   return value.trim();
 }
-function stable(value) {
-  if (Array.isArray(value)) return value.map(stable);
+function stable(value, seen = new Set(), depth = 0) {
+  if (depth > 32) throw new RangeError("Audit details exceed maximum nesting depth");
+  if (Array.isArray(value)) {
+    if (seen.has(value)) throw new TypeError("Audit details must not contain cycles");
+    seen.add(value);
+    const result = value.map(item => stable(item, seen, depth + 1));
+    seen.delete(value);
+    return result;
+  }
   if (value && typeof value === "object") {
-    return Object.keys(value).sort().reduce((out, key) => {
-      out[key] = REDACT_KEYS.test(key) ? "[REDACTED]" : stable(value[key]);
-      return out;
-    }, {});
+    if (seen.has(value)) throw new TypeError("Audit details must not contain cycles");
+    seen.add(value);
+    const result = Object.create(null);
+    for (const key of Object.keys(value).sort()) {
+      result[key] = REDACT_KEYS.test(key) ? "[REDACTED]" : stable(value[key], seen, depth + 1);
+    }
+    seen.delete(value);
+    return result;
   }
   if (typeof value === "string") return value.length > 8000 ? value.slice(0, 8000) : value;
   if (value === null || ["number", "boolean"].includes(typeof value)) {
