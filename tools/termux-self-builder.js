@@ -2,7 +2,7 @@
 const fs=require("node:fs");
 const path=require("node:path");
 const {spawnSync}=require("node:child_process");
-const {parseCandidate,safeWriteCandidate}=require("./termux-self-builder-core");
+const {parseCandidate,safeWriteCandidate,assertLocalModelEndpoint,buildLocalContext}=require("./termux-self-builder-core");
 function git(args,cwd){
   const result=spawnSync("git",args,{cwd,encoding:"utf8",stdio:["ignore","pipe","pipe"]});
   if(result.status!==0)throw new Error("Git command failed: "+args.join(" ")+" "+String(result.stderr||"").slice(0,500));
@@ -15,7 +15,7 @@ async function main(){
   if(!goal||goal.length>4000)throw new Error("Usage: node tools/termux-self-builder.js --goal \"describe the capability\" [--publish]");
   const root=git(["rev-parse","--show-toplevel"],process.cwd());
   if(git(["status","--porcelain"],root))throw new Error("Working tree must be clean before the self-builder starts.");
-  const modelUrl=process.env.IRHCF_LOCAL_LLM_URL||"http://127.0.0.1:8080/v1/chat/completions";
+  const modelUrl=assertLocalModelEndpoint(process.env.IRHCF_LOCAL_LLM_URL||"http://127.0.0.1:8080/v1/chat/completions");
   const model=process.env.IRHCF_LOCAL_LLM_MODEL||"local-model";
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),90000);
@@ -24,7 +24,7 @@ async function main(){
     response=await fetch(modelUrl,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
       model,messages:[
         {role:"system",content:"You are the Nkwasibwe IRHCF local software architect. Return ONLY valid JSON: {\"summary\":\"short title\",\"files\":[{\"path\":\"backend/core/example.js\",\"content\":\"complete file text\"}]}. Build a small, testable, defensive candidate. Only create or modify files under backend/core/, backend/routes/, backend/capabilities/, backend/agents/, or docs/. Do not edit server.js, config, package manifests, workflows, secrets, credentials, or deployment settings. Never add backdoors, unauthorized access, covert surveillance, credential theft, payment bypass, or destructive behavior. Do not claim tests were run. Include tests in the candidate where appropriate. No Markdown fences."},
-        {role:"user",content:"Project goal:\n"+goal+"\n\nRepository context (bounded):\n"+git(["ls-files","backend/core","backend/routes","backend/capabilities","backend/agents"],root).split("\n").slice(0,100).join("\n")+"\n\nCreate a focused candidate. Keep changes under 8 files and each file under 50 KB."}
+        {role:"user",content:"Project goal:\n"+goal+"\n\nRelevant source context (local-only, bounded and redacted):\n"+JSON.stringify(buildLocalContext(root,goal,git(["ls-files","backend/core","backend/routes","backend/capabilities","backend/agents"],root).split("\n")))+"\n\nCreate a focused candidate. Keep changes under 8 files and each file under 50 KB."}
       ],temperature:0.1,max_tokens:5000,stream:false
     }),signal:controller.signal,redirect:"error"});
   }finally{clearTimeout(timer);}
