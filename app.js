@@ -9209,25 +9209,54 @@ async function loadPlatformOwnerStatus() {
 }
 
 function initializePlatformOwnerRecoveryCodes() {
-  const openButton = document.getElementById("platformOwnerRecoveryCodesRotateOpen");
-  const form = document.getElementById("platformOwnerRecoveryCodesRotateForm");
-  const panel = document.getElementById("platformOwnerRecoveryCodesPanel");
-  const output = document.getElementById("platformOwnerRecoveryCodesText");
-  if (!openButton || !form || !panel || !output) return;
+  const openButton = document.getElementById("platformOwnerRecoveryCodesOpen");
+  const form = document.getElementById("platformOwnerRecoveryCodesForm");
+  const outputLabel = document.getElementById("platformOwnerRecoveryCodesLabel");
+  const output = document.getElementById("platformOwnerRecoveryCodesOutput");
+  if (!openButton || !form || !outputLabel || !output) return;
   openButton.addEventListener("click", () => {
     form.hidden = !form.hidden;
+    outputLabel.hidden = true;
+    output.value = "";
+  });
+  document.getElementById("platformOwnerRecoveryCodesCopy")?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(output.value);
+      showToast("Owner recovery codes copied.", "success");
+    } catch {
+      output.focus();
+      output.select();
+      showToast("Hitamo codes uzikopiye.", "info");
+    }
+  });
+  document.getElementById("platformOwnerRecoveryCodesDownload")?.addEventListener("click", () => {
+    const blob = new Blob([output.value + "\n"], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "nkwasibwe-owner-recovery-codes.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  });
+  document.getElementById("platformOwnerRecoveryCodesClose")?.addEventListener("click", () => {
+    output.value = "";
+    outputLabel.hidden = true;
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
+    const status = document.getElementById("platformOwnerStatus");
     if (!authToken) {
-      setExternalAccessStatus("Sign in as the verified owner to rotate recovery codes.");
+      if (status) status.textContent = "Sign in as the verified owner to rotate recovery codes.";
       showAuthenticationDialog();
       return;
     }
     const data = new FormData(form);
     const passwordInput = form.querySelector('[name="password"]');
     let password = String(data.get("password") || "");
-    if (!password) return;
+    const confirmRotation = data.get("confirmRotation") === "on";
+    if (!password || !confirmRotation) return;
     const submit = form.querySelector('button[type="submit"]');
     if (submit) submit.disabled = true;
     try {
@@ -9239,13 +9268,13 @@ function initializePlatformOwnerRecoveryCodes() {
       if (result?.success !== true || codes.length !== 10) {
         throw new Error("The server did not return the expected one-time recovery codes.");
       }
-      output.value = codes.join("\\n");
-      panel.hidden = false;
+      output.value = codes.join("\n");
+      outputLabel.hidden = false;
       form.reset();
       form.hidden = true;
-      setExternalAccessStatus("Ten recovery codes generated. Save them offline now; they will not be shown again.");
+      if (status) status.textContent = "Ten recovery codes generated. Save them offline now; they will not be shown again.";
     } catch (error) {
-      setExternalAccessStatus(error?.message || "Recovery-code rotation failed.");
+      if (status) status.textContent = error?.message || "Recovery-code rotation failed.";
     } finally {
       password = "";
       if (passwordInput) passwordInput.value = "";
@@ -9257,34 +9286,9 @@ function initializePlatformOwnerRecoveryCodes() {
 function initializePlatformOwnerSettings() {
   const form = document.getElementById("platformOwnerBootstrapForm");
   const status = document.getElementById("platformOwnerStatus");
-  const codesPanel = document.getElementById("platformOwnerRecoveryCodesPanel");
-  const codesText = document.getElementById("platformOwnerRecoveryCodesText");
+  const codesLabel = document.getElementById("platformOwnerRecoveryCodesLabel");
+  const codesOutput = document.getElementById("platformOwnerRecoveryCodesOutput");
   if (!form || !status) return;
-  document.getElementById("platformOwnerRecoveryCodesCopy")?.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(codesText.value);
-      showToast("Owner recovery codes copied.", "success");
-    } catch {
-      codesText.focus();
-      codesText.select();
-      showToast("Hitamo codes uzikopiye.", "info");
-    }
-  });
-  document.getElementById("platformOwnerRecoveryCodesDownload")?.addEventListener("click", () => {
-    const blob = new Blob([codesText.value + "\n"], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "nkwasibwe-owner-recovery-codes.txt";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-  });
-  document.getElementById("platformOwnerRecoveryCodesClose")?.addEventListener("click", () => {
-    codesText.value = "";
-    codesPanel.hidden = true;
-  });
   initializePlatformOwnerRecoveryCodes();
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -9311,11 +9315,11 @@ function initializePlatformOwnerSettings() {
         body: JSON.stringify({ bootstrapToken, password })
       });
       status.textContent = result?.success === true
-        ? "Platform owner established. This account now has verified owner status."
+        ? "Platform owner established. Save the recovery codes offline now."
         : "Owner bootstrap was not confirmed.";
       if (Array.isArray(result?.recoveryCodes) && result.recoveryCodes.length === 10) {
-        codesText.value = result.recoveryCodes.join("\n");
-        codesPanel.hidden = false;
+        codesOutput.value = result.recoveryCodes.join("\n");
+        codesLabel.hidden = false;
       }
       form.reset();
       await loadPlatformOwnerStatus();
