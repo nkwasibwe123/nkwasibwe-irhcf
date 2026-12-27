@@ -66,3 +66,25 @@ The reviewer must be an existing IRHCF account. Registration and revocation are 
 The server integration exposes `getRuntimeServices().createSandboxWorkerAdapter()` only when trusted host code supplies a `prepareSandboxJob` function at startup. The factory automatically uses the PostgreSQL execution-evidence repository. The planner must be application-owned code that converts a bounded, approved task part into a safe file set and a command from the sandbox runner allowlist; never derive shell commands directly from a user's natural-language prompt. An optional `runSandboxCommand` host adapter can be injected for tests or a separately configured runner.
 
 The factory being available does not start a worker or enable task execution. The runner still needs to be configured, the zero-cost policy must permit it, and each part must have exact owner consent. Production currently has no verified claim of an active HAND OF GOD sandbox worker or completed live task.
+
+
+## Owner-only parallel task dispatch
+
+The server integration can expose `getRuntimeServices().taskExecutionCoordinator()` only when all trusted host dependencies are injected: a durable parallel-plan runtime, the initialized collaboration service, a trusted sandbox planner/runner, PostgreSQL owner consent, immutable execution evidence, the owner-managed verifier registry, an exact per-part grant resolver, and a trusted task-creator identity resolver.
+
+The owner-only endpoint is:
+
+- `POST /api/hand-of-god/plans/:planId/execute`
+
+Example body:
+
+```json
+{
+  "taskId": "existing-collaboration-task-id",
+  "workerIds": ["registered-agent-1", "registered-agent-2"]
+}
+```
+
+The plan must already exist in the injected durable plan runtime. The executor claims bounded work, checks each exact consent grant, reserves specialist capacity through durable workforce mutations before dispatch, runs the trusted sandbox adapter, records immutable evidence bound to the collaboration task, checks the authenticated reviewer against the verifier registry, and merges only independently accepted parts. Capacity is released after each sandbox run, including failed runs. A failed part cancels the remaining plan. The logical maximum of 256 parts is not a promise of 256 physical sandboxes; actual parallelism is limited by the plan's configured concurrency and the sandbox runner's capacity.
+
+This route is intentionally unavailable unless every host dependency is configured. The current production server startup does not inject a trusted parallel-plan runtime, planner, runner, grant resolver or task-creator resolver, so this branch does not claim that live dispatch is enabled. No shell command is generated from user text, and no paid infrastructure is enabled by this change.
