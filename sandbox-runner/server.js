@@ -121,7 +121,14 @@ async function runDocker(payload) {
       }
       await fs.mkdir(path.dirname(filePath), { recursive: true, mode: 0o755 });
       await fs.writeFile(filePath, file.content, { encoding: "utf8", mode: 0o644, flag: "wx" });
-      await fs.chown(filePath, 65532, 65532);
+      try {
+        await fs.chown(filePath, 65532, 65532);
+      } catch (error) {
+        if (!["EPERM", "EACCES"].includes(error?.code)) throw error;
+        // Non-root test hosts may not chown. This unique disposable workspace
+        // remains isolated and the unprivileged container still needs write access.
+        await fs.chmod(filePath, 0o666);
+      }
     }
     // This directory is a unique disposable workspace, not a host project path.
     // Match the unprivileged container UID so builds can write without making
@@ -136,11 +143,21 @@ async function runDocker(payload) {
       }
     }
     for (const directory of [...directories].sort((a, b) => b.length - a.length)) {
-      await fs.chown(directory, 65532, 65532);
-      await fs.chmod(directory, 0o755);
+      try {
+        await fs.chown(directory, 65532, 65532);
+        await fs.chmod(directory, 0o755);
+      } catch (error) {
+        if (!["EPERM", "EACCES"].includes(error?.code)) throw error;
+        await fs.chmod(directory, 0o777);
+      }
     }
-    await fs.chown(dir, 65532, 65532);
-    await fs.chmod(dir, 0o755);
+    try {
+      await fs.chown(dir, 65532, 65532);
+      await fs.chmod(dir, 0o755);
+    } catch (error) {
+      if (!["EPERM", "EACCES"].includes(error?.code)) throw error;
+      await fs.chmod(dir, 0o777);
+    }
     const args = [
       "run", "--rm", "--label", "irhcf.runner=true", "--label", "irhcf.run=" + runnerId,
       "--network=none", "--memory=256m", "--memory-swap=256m", "--cpus=1",
