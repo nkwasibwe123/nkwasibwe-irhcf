@@ -37,7 +37,7 @@ async function main(){
   git(["switch","-c",branch],root);
   for(const file of candidate.files)safeWriteCandidate(root,file);
   git(["diff","--check"],root);
-  const diff=git(["diff","--stat"],root);
+  const diff=git(["status","--short"],root);
   console.log(JSON.stringify({status:"LOCAL_CANDIDATE_CREATED",branch,summary:candidate.summary,files:candidate.files.map(x=>x.path),diff,testsExecuted:false,published:false},null,2));
   if(!has("--publish"))return;
   const repo=process.env.IRHCF_GITHUB_REPO||"";
