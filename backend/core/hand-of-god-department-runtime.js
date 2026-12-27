@@ -56,13 +56,15 @@ function normalizeCapabilities(values) {
 
 function matchDepartments(capabilities) {
   const requested = normalizeCapabilities(capabilities);
-  return DEPARTMENTS.map((department) => ({
+  const matches = DEPARTMENTS.map((department) => ({
     departmentId: department.id,
     matchedCapabilities: department.capabilities.filter((capability) => requested.includes(capability))
   }))
     .filter((match) => match.matchedCapabilities.length > 0)
     .sort((a, b) => b.matchedCapabilities.length - a.matchedCapabilities.length ||
       a.departmentId.localeCompare(b.departmentId));
+  if (matches.length === 0) throw new Error("No department can handle the requested capabilities");
+  return matches;
 }
 
 function createWorkProposal(input, options = {}) {
