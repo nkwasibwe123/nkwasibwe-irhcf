@@ -47,6 +47,8 @@ test("search context caps source count and total context length", () => {
     snippet: "x".repeat(1800)
   }));
   const result = buildAIResearchContext({ results });
+  assert.equal(MAX_RESULTS, 15, "deep research should be able to provide at least the 12-source research target");
+  assert.equal(MAX_CONTEXT_LENGTH, 30000);
   assert.equal(result.sources.length, MAX_RESULTS);
   assert.ok(result.context.length <= MAX_CONTEXT_LENGTH);
 });
