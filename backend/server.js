@@ -388,6 +388,14 @@ const requireExternalAccessStepUp = JWT_SECRET
       error: "Secure re-authentication is not configured."
     });
 
+app.post("/api/security/platform-owner/bootstrap", authenticateToken, createPlatformOwnerBootstrapHandler({
+  pool,
+  bcrypt,
+  bootstrapToken: process.env.IRHCF_OWNER_BOOTSTRAP_TOKEN || "",
+  bootstrapEmail: process.env.IRHCF_OWNER_BOOTSTRAP_EMAIL || "",
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
+}));
+
 app.post("/api/security/step-up", authenticateToken, createExternalAccessStepUpIssuer({
   pool, bcrypt, jwt, secret: JWT_SECRET,
   checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
