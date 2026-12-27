@@ -10,6 +10,8 @@ The binding uses the existing authenticated IRHCF JWT principal (`users.id`). Th
 
 All routes are mounted under `/api/hand-of-god` and require the existing `authenticateToken` middleware.
 
+- `GET /api/hand-of-god/me` — return the authenticated caller's own numeric principal ID and booleans indicating whether the configured owner identity is present/verified and whether this caller is the owner. It never returns another user's ID or reveals the configured owner ID to non-owners. Use this endpoint to identify the correct `users.id` before configuring `HAND_OF_GOD_OWNER_USER_ID` through the authorized deployment settings.
+
 - `GET /agents/identities` — list current, unexpired mappings.
 - `POST /agents/:agentId/identity` — bind an existing registered agent to an existing IRHCF user.
 - `DELETE /agents/identities/:principalId` — revoke the current mapping for a user.
