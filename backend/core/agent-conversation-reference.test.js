@@ -57,3 +57,26 @@ test("research-unavailable chat response retains its saved conversation session"
   assert.match(executor, /success:\s*false,\s*sessionId:\s*conversation\?\.session_id\s*\|\|\s*null/);
   assert.match(executor, /conversation:\s*conversation\s*\?/);
 });
+
+test("research-gate responses are persisted before returning to the caller", () => {
+  const start = serverSource.indexOf("async function executeNkwasibweAgent");
+  const end = serverSource.indexOf("// PHASE 4 — AGENT EXECUTOR ADAPTER", start);
+  const executor = serverSource.slice(start, end);
+  const researchMessage = executor.indexOf("const researchUnavailableMessage");
+  const persistAssistant = executor.indexOf('await persistAgentMessage(\n    conversation,\n    "assistant",\n    researchUnavailableMessage');
+  const earlyReturn = executor.indexOf("return {", researchMessage);
+  assert.ok(researchMessage >= 0 && persistAssistant > researchMessage,
+    "the research-unavailable assistant response must be persisted");
+  assert.ok(earlyReturn > persistAssistant,
+    "the research-gate return must happen after persistence");
+});
+
+test("provider failures persist a safe assistant status without exposing provider errors", () => {
+  const start = serverSource.indexOf("async function executeNkwasibweAgent");
+  const end = serverSource.indexOf("// PHASE 4 — AGENT EXECUTOR ADAPTER", start);
+  const executor = serverSource.slice(start, end);
+  assert.match(executor, /if \(conversation && !assistantResponsePersisted\)/);
+  assert.match(executor, /Your message was saved, but the service could not complete the response/);
+  assert.match(executor, /Ubutumwa bwawe bwabitswe, ariko sinabashije kurangiza igisubizo/);
+  assert.doesNotMatch(executor, /persistAgentMessage\(conversation,\s*"assistant",\s*error\.message/);
+});
