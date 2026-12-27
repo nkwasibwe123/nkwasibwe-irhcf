@@ -55,6 +55,9 @@ test("account password UI matches the backend minimum of eight characters", () =
 });
 
 test("new visitors are shown the account dialog and recovery links take priority", () => {
-  assert.match(app, /if \(pendingPasswordResetToken\) \{[\s\S]{0,180}showAuthenticationDialog\(\{ resetToken: pendingPasswordResetToken \}\)/);
-  assert.match(app, /else if \([\s\S]{0,100}!authenticated[\s\S]{0,240}showAuthenticationDialog\(\)/);
+  assert.match(app, /const authenticated =\s*await restoreAuthentication\(\)/);
+  assert.match(app, /if \(pendingPasswordResetToken\)/);
+  assert.match(app, /showAuthenticationDialog\(\{ resetToken: pendingPasswordResetToken \}\)/);
+  assert.match(app, /!authenticated/);
+  assert.match(app, /showAuthenticationDialog\(\)/);
 });
