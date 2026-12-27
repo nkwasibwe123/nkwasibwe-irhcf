@@ -12479,6 +12479,35 @@ function showAuthenticationDialog() {
       </button>
 
     </form>
+
+    <button id="nkwasibweOwnerRecoveryToggle" type="button" style="width:100%;margin-top:12px;padding:10px;border:1px solid #ccc;border-radius:10px;background:#fff;color:#333;cursor:pointer;">
+      Wibagiwe password ya owner? Koresha recovery code
+    </button>
+
+    <form id="nkwasibweOwnerRecoveryForm" hidden style="margin-top:16px;">
+      <h3 style="margin:0 0 8px;">Kugarura konti ya owner</h3>
+      <p style="font-size:13px;color:#555;">Andika email ya owner, recovery code imwe utarakoresha, na password nshya. Ibyo bizahagarika sessions zose zari zarafunguwe.</p>
+      <label style="display:block;margin:10px 0 5px;font-weight:600;">Email</label>
+      <input name="email" type="email" autocomplete="email" required style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;">
+      <label style="display:block;margin:10px 0 5px;font-weight:600;">Recovery code (40 characters)</label>
+      <input name="recoveryCode" type="text" autocomplete="off" maxlength="40" required style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;">
+      <label style="display:block;margin:10px 0 5px;font-weight:600;">Password nshya</label>
+      <input name="newPassword" type="password" autocomplete="new-password" required style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;">
+      <label style="display:block;margin:10px 0 5px;font-weight:600;">Subiramo password nshya</label>
+      <input name="confirmPassword" type="password" autocomplete="new-password" required style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;">
+      <div id="nkwasibweOwnerRecoveryError" style="display:none;margin:10px 0;padding:10px;border-radius:8px;background:#ffecec;color:#b00020;font-size:13px;"></div>
+      <button type="submit" style="width:100%;margin-top:8px;padding:12px;border:0;border-radius:10px;background:#1b4d89;color:#fff;font-weight:700;">Kugarura konti</button>
+      <button id="nkwasibweOwnerRecoveryBack" type="button" style="width:100%;margin-top:8px;padding:10px;border:1px solid #ccc;border-radius:10px;background:#fff;color:#333;">Subira ku kwinjira</button>
+    </form>
+
+    <div id="nkwasibweOwnerRecoveryCodes" hidden style="margin-top:16px;">
+      <h3 style="margin:0 0 8px;">Recovery codes nshya</h3>
+      <p style="font-size:13px;color:#a33;font-weight:600;">Zibike hanze ya telefone cyangwa ahantu hizewe. Buri code ikoreshwa rimwe gusa. Ntuzongera kuzibona nyuma yo gufunga aka kadirishya.</p>
+      <textarea id="nkwasibweOwnerRecoveryCodesText" readonly rows="8" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font-family:monospace;"></textarea>
+      <button id="nkwasibweOwnerRecoveryCopy" type="button" style="width:100%;margin-top:8px;padding:10px;border:1px solid #ccc;border-radius:8px;background:#fff;">Copy recovery codes</button>
+      <button id="nkwasibweOwnerRecoveryDownload" type="button" style="width:100%;margin-top:8px;padding:10px;border:0;border-radius:8px;background:#1b4d89;color:#fff;">Download recovery codes</button>
+      <button id="nkwasibweOwnerRecoveryFinish" type="button" style="width:100%;margin-top:8px;padding:10px;border:1px solid #ccc;border-radius:8px;background:#fff;">Nasomye codes, subira ku kwinjira</button>
+    </div>
   `;
 
   overlay.appendChild(
