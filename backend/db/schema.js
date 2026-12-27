@@ -2254,6 +2254,27 @@ await pool.query(`
       WHERE consumed_at IS NULL;
   `);
 
+  // ------------------------------------------------------------
+  // HAND OF GOD — replay-safe action request keys
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS external_access_action_requests (
+      request_id BIGSERIAL PRIMARY KEY,
+      owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      grant_id TEXT NOT NULL REFERENCES external_access_grants(grant_id) ON DELETE CASCADE,
+      idempotency_key TEXT NOT NULL,
+      action TEXT NOT NULL,
+      resource_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'succeeded', 'failed')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (owner_user_id, grant_id, idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_external_access_action_requests_owner
+      ON external_access_action_requests (owner_user_id, created_at DESC);
+  `);
+
   // ============================================================
   // SCHEMA VERIFICATION
   // ============================================================
@@ -2278,7 +2299,8 @@ await pool.query(`
     "system_logs",
     "self_improvement_proposals",
     "external_access_grants",
-    "external_access_approvals"
+    "external_access_approvals",
+    "external_access_action_requests"
   ];
 
   for (const tableName of requiredTables) {
