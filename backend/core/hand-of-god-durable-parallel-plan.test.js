@@ -41,7 +41,12 @@ test("durable parallel plan refuses a snapshot for a different plan identity",as
  await first.createPlan({planId:"plan-durable",title:"Durable plan",description:"Persist",createdBy:"owner-1",parts:[
   {partId:"one",title:"One",instruction:"One"}
  ]});
- const wrong=createDurableParallelPlan({...options(repo),planId:"other-plan"});
+ const snapshot=await first.exportPlanState("plan-durable");
+ const mismatchedRepository={
+  async load(){return {revision:1,snapshot};},
+  async save(){throw new Error("save must not be reached");}
+ };
+ const wrong=createDurableParallelPlan({...options(mismatchedRepository),planId:"other-plan"});
  await assert.rejects(wrong.initialize(),/identity does not match/);
  assert.equal(wrong.getStatus().initialized,false);
 });
