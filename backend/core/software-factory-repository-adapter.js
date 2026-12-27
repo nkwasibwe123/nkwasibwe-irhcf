@@ -328,7 +328,20 @@ function createSoftwareFactoryRepositoryAdapter({
     }
   }
 
-  return Object.freeze({ listFiles, readFile, searchText, getContext, stageCandidateFiles, stageCandidatePatch });
+  async function discardCandidate(workspaceId) {
+    const safe = String(workspaceId || "");
+    if (!/^[A-Za-z0-9_-]{1,80}_[0-9a-f-]{36}$/i.test(safe)) {
+      throw Object.assign(new Error("Candidate workspace identifier is invalid."), { code: "SF_CANDIDATE_ID_INVALID" });
+    }
+    const target = path.resolve(stagingRoot, safe);
+    if (!within(stagingRoot, target)) {
+      throw Object.assign(new Error("Candidate workspace escaped its staging root."), { code: "SF_CANDIDATE_PATH_ESCAPE" });
+    }
+    await fs.rm(target, { recursive: true, force: true });
+    return true;
+  }
+
+  return Object.freeze({ listFiles, readFile, searchText, getContext, stageCandidateFiles, stageCandidatePatch, discardCandidate });
 }
 
 module.exports = {
