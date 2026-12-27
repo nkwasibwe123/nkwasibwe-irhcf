@@ -327,23 +327,30 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
 
 @app.get("/health")
 async def health():
+    # Render's health check is a liveness probe. Keep the broker live even
+    # while billable microVM execution is deliberately disabled.
     if not _execution_enabled():
-        raise HTTPException(
-            status_code=503,
-            detail={"ok": False, "runner": RUNNER_ID, "reason": "Sandbox execution is disabled by the zero-spend budget policy."},
-        )
+        return {
+            "ok": True, "ready": False, "executionEnabled": False,
+            "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
+            "reason": "Sandbox execution is disabled by the zero-spend budget policy.",
+        }
     try:
         _required_environment()
         _attestation_secret()
         sandboxes = _get_sandboxes()
         await asyncio.wait_for(sandboxes.list_groups(), timeout=8)
-        return {"ok": True, "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION}
+        return {
+            "ok": True, "ready": True, "executionEnabled": True,
+            "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
+        }
     except Exception as error:
         LOGGER.warning("Sandbox runner not ready: %s", str(error)[:300])
-        raise HTTPException(
-            status_code=503,
-            detail={"ok": False, "runner": RUNNER_ID, "reason": "Render Sandboxes API is not ready."},
-        ) from error
+        return {
+            "ok": True, "ready": False, "executionEnabled": True,
+            "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
+            "reason": "Render Sandboxes API is not ready.",
+        }
 
 
 @app.post("/v1/execute")
