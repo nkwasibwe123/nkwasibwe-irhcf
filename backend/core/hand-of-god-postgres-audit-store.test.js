@@ -66,6 +66,7 @@ test("rejects invalid event fields and unsafe payloads", async () => {
   assert.throws(() => normalizeEvent({ planId: "*", actorId: "owner", eventType: "bad event" }));
   assert.throws(() => normalizeEvent({ planId: "p1", actorId: "owner", eventType: "ok", details: { nested: undefined } }));
   const cyclic = {}; cyclic.self = cyclic;
+  assert.throws(() => normalizeEvent({ planId: "p1", actorId: "owner", eventType: "ok", details: { when: new Date() } }), /plain JSON objects/);
   assert.throws(() => normalizeEvent({ planId: "p1", actorId: "owner", eventType: "ok", details: cyclic }), /cycles/);
   let deep = { value: 1 }; for (let i = 0; i < 40; i += 1) deep = { nested: deep };
   assert.throws(() => normalizeEvent({ planId: "p1", actorId: "owner", eventType: "ok", details: deep }), /nesting depth/);
