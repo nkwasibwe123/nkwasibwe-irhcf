@@ -35,7 +35,7 @@ const ACTION_SCOPE = Object.freeze({
 });
 
 const HIGH_IMPACT_ACTIONS = new Set([
-  "publish", "deploy", "delete", "device_control", "financial_action", "network_admin"
+  "publish", "deploy", "delete", "device_control", "financial_action", "message_send", "network_admin"
 ]);
 
 function clean(value, max = 256) {
@@ -130,9 +130,6 @@ function evaluateConsentAction({
   if (!requiredScope || !grant.scopes.includes(requiredScope)) return deny("CONSENT_SCOPE_MISSING");
   if (!Array.isArray(providerScopes) || !providerScopes.includes(requiredScope)) return deny("PROVIDER_PERMISSION_MISSING");
   if (resourceOwnershipVerified !== true) return deny("VERIFIED_RESOURCE_OWNERSHIP_REQUIRED");
-  if (normalizedAction === "camera_view" && resourceOwnershipVerified !== true) {
-    return deny("VERIFIED_OWNER_CONTROLLED_CAMERA_REQUIRED");
-  }
   if (HIGH_IMPACT_ACTIONS.has(normalizedAction)) {
     const approvalIssuedAt = Date.parse(approval?.approvedAt);
     const approvalExpiry = Date.parse(approval?.expiresAt);
