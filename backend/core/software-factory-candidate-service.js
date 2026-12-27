@@ -1,6 +1,7 @@
 "use strict";
 
 const { cleanRelativePath } = require("./software-factory-repository-adapter");
+const { buildSandbox, cleanupSandbox } = require("../capabilities/sandbox");
 
 const MAX_PATCH_BYTES = 350000;
 const MAX_PATCH_FILES = 100;
@@ -176,21 +177,53 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
     if (typeof repositoryAdapter.readCandidateFiles !== "function") {
       return { status: "blocked", code: "SF_CANDIDATE_READER_UNAVAILABLE", reason: "Candidate workspace reader is unavailable.", sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false };
     }
-    if (typeof sandboxRunner !== "function") {
-      return { status: "blocked", code: "SF_ZERO_COST_SANDBOX_NOT_CONFIRMED", reason: "No sandbox runner was enabled under the confirmed zero-cost policy.", sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false };
-    }
     try {
       const files = await repositoryAdapter.readCandidateFiles(candidate.candidateId, candidate.files || []);
+      let staticWorkspace;
+      try {
+        staticWorkspace = await buildSandbox({ files });
+      } catch (error) {
+        return {
+          status: "static_failed",
+          code: error?.code || "SF_STATIC_VALIDATION_FAILED",
+          reason: String(error?.message || "Candidate static validation failed.").slice(0, 500),
+          staticChecksExecuted: true, syntaxChecked: [], sandboxAttempted: false,
+          sandboxExecuted: false, testsExecuted: false, sourceFileCount: files.length
+        };
+      }
+      const syntaxChecked = staticWorkspace.syntaxChecked || [];
+      const cleaned = await cleanupSandbox(staticWorkspace.root);
+      if (!cleaned) {
+        return {
+          status: "blocked", code: "SF_STATIC_WORKSPACE_CLEANUP_FAILED",
+          reason: "Static validation completed but its temporary workspace cleanup was not confirmed.",
+          staticChecksExecuted: true, syntaxChecked, sandboxAttempted: false,
+          sandboxExecuted: false, testsExecuted: false
+        };
+      }
       const jsTests = files.some(file => /\.(?:test|spec)\.(?:c|m)?js$/i.test(file.name));
       const pythonTests = files.some(file => /(^|\/)test_[^/]+\.py$/i.test(file.name) || /_test\.py$/i.test(file.name));
       const commands = [];
       if (jsTests) commands.push("node --test");
       if (pythonTests) commands.push("python -m unittest");
+      if (typeof sandboxRunner !== "function") {
+        return {
+          status: "static_checks_passed_sandbox_blocked",
+          code: "SF_ZERO_COST_SANDBOX_NOT_CONFIRMED",
+          reason: syntaxChecked.length
+            ? "Static path, size and JavaScript syntax checks passed for " + syntaxChecked.length + " file(s), but tests were not executed because no zero-cost sandbox is available."
+            : "Static path and size checks passed, but no JavaScript files were available for syntax checking and tests were not executed because no zero-cost sandbox is available.",
+          staticChecksExecuted: true, syntaxChecked,
+          sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false,
+          sourceFileCount: files.length
+        };
+      }
       if (!commands.length) {
         return {
           status: "not_run",
           code: "SF_TEST_FILES_NOT_INCLUDED",
-          reason: "The candidate does not include recognized JavaScript or Python test files; no test pass is claimed.",
+          reason: "Static checks passed, but the candidate does not include recognized JavaScript or Python test files; no test pass is claimed.",
+          staticChecksExecuted: true, syntaxChecked,
           sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false,
           sourceFileCount: files.length
         };
@@ -198,7 +231,7 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
       const results = [];
       for (const command of commands) {
         if (signal?.aborted) {
-          return { status: "cancelled", reason: "Task was cancelled during sandbox validation.", sandboxAttempted: true, sandboxExecuted: results.length > 0, testsExecuted: results.length > 0, results };
+          return { status: "cancelled", reason: "Task was cancelled during sandbox validation.", staticChecksExecuted: true, syntaxChecked, sandboxAttempted: true, sandboxExecuted: results.length > 0, testsExecuted: results.length > 0, results };
         }
         let result;
         try {
@@ -212,7 +245,7 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
             status: "blocked",
             code: error?.code || "SF_SANDBOX_EXECUTION_UNAVAILABLE",
             reason: String(error?.message || "Sandbox runner failed.").slice(0, 500),
-            sandboxAttempted: true, sandboxExecuted: false, testsExecuted: true, results
+            staticChecksExecuted: true, syntaxChecked, sandboxAttempted: true, sandboxExecuted: false, testsExecuted: true, results
           };
         }
         const attested = result?.verification?.attestationVerifiedByClient === true &&
@@ -224,7 +257,7 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
             status: "blocked",
             code: "SF_SANDBOX_EVIDENCE_UNTRUSTED",
             reason: "Sandbox result lacks verified runner attestation, isolation type or traceable run ID.",
-            sandboxAttempted: true, sandboxExecuted: true, testsExecuted: true, results
+            staticChecksExecuted: true, syntaxChecked, sandboxAttempted: true, sandboxExecuted: true, testsExecuted: true, results
           };
         }
         results.push({
@@ -251,7 +284,8 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
       }
       return {
         status: "passed",
-        reason: "All recognized candidate test suites passed in an attested isolated runner.",
+        reason: "Static checks and all recognized candidate test suites passed in an attested isolated runner.",
+        staticChecksExecuted: true, syntaxChecked,
         sandboxAttempted: true, sandboxExecuted: true, testsExecuted: true,
         sourceFileCount: files.length, results
       };
@@ -260,6 +294,7 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
         status: "blocked",
         code: error?.code || "SF_CANDIDATE_VALIDATION_FAILED",
         reason: String(error?.message || "Candidate validation could not be prepared.").slice(0, 500),
+        staticChecksExecuted: false, syntaxChecked: [],
         sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false
       };
     }
