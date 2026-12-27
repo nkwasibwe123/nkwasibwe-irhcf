@@ -63,7 +63,7 @@ test("grant cannot be replayed against another account or resource", () => {
 
 test("security testing requires verified ownership of the target", () => {
   const g = grant();
-  assert.equal(evaluateConsentAction(input(g, { action: "security_test", resourceOwnershipVerified: false })).code, "VERIFIED_AUTHORIZED_TEST_TARGET_REQUIRED");
+  assert.equal(evaluateConsentAction(input(g, { action: "security_test", resourceOwnershipVerified: false })).code, "VERIFIED_RESOURCE_OWNERSHIP_REQUIRED");
   assert.equal(evaluateConsentAction(input(g, { action: "security_test" })).allowed, true);
 });
 
