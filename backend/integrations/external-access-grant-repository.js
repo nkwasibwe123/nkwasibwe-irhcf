@@ -239,6 +239,57 @@ function createExternalAccessGrantRepository(pool) {
     });
   }
 
+  async function claimActionRequest({ ownerUserId, grantId, idempotencyKey, action, resourceId } = {}) {
+    const normalizedAction = String(action || "").trim().toLowerCase();
+    const key = String(idempotencyKey || "").trim();
+    if (!Number.isSafeInteger(Number(ownerUserId)) || !grantId ||
+        !/^[A-Za-z0-9._:-]{12,160}$/.test(key) ||
+        !HIGH_IMPACT_ACTIONS.has(normalizedAction) || !ACTION_SCOPE[normalizedAction] || !resourceId) {
+      throw Object.assign(new Error("Invalid high-impact action request identity."), { code: "INVALID_ACTION_REQUEST" });
+    }
+    return withTransaction(async client => {
+      const selected = await client.query(
+        `SELECT scopes, status, resource_id, expires_at
+           FROM external_access_grants
+          WHERE grant_id = $1 AND owner_user_id = $2
+          FOR UPDATE`,
+        [String(grantId), Number(ownerUserId)]
+      );
+      const grant = selected.rows[0];
+      if (!grant || grant.status !== "active" ||
+          new Date(grant.expires_at).getTime() <= Date.now() ||
+          String(grant.resource_id) !== String(resourceId) ||
+          !Array.isArray(grant.scopes) || !grant.scopes.includes(ACTION_SCOPE[normalizedAction])) {
+        throw Object.assign(new Error("An active grant for this exact high-impact action is required."), { code: "ACTIVE_GRANT_REQUIRED" });
+      }
+      const inserted = await client.query(
+        `INSERT INTO external_access_action_requests
+          (owner_user_id, grant_id, idempotency_key, action, resource_id, status)
+         VALUES ($1,$2,$3,$4,$5,'pending')
+         ON CONFLICT (owner_user_id, grant_id, idempotency_key) DO NOTHING
+         RETURNING request_id`,
+        [Number(ownerUserId), String(grantId), key, normalizedAction, String(resourceId)]
+      );
+      if (!inserted.rows[0]) return { claimed: false, requestId: null };
+      return { claimed: true, requestId: Number(inserted.rows[0].request_id) };
+    });
+  }
+
+  async function finishActionRequest({ requestId, ownerUserId, status } = {}) {
+    if (!Number.isSafeInteger(Number(requestId)) || !Number.isSafeInteger(Number(ownerUserId)) ||
+        !["succeeded", "failed"].includes(status)) {
+      throw Object.assign(new Error("Invalid action request completion."), { code: "INVALID_ACTION_REQUEST_COMPLETION" });
+    }
+    const result = await pool.query(
+      `UPDATE external_access_action_requests
+          SET status = $1, updated_at = CURRENT_TIMESTAMP
+        WHERE request_id = $2 AND owner_user_id = $3 AND status = 'pending'
+        RETURNING request_id, status`,
+      [status, Number(requestId), Number(ownerUserId)]
+    );
+    return result.rows[0] || null;
+  }
+
   async function recordActionEvent({ ownerUserId, provider, resourceId, action, status = "authorized", metadata = {} } = {}) {
     if (!Number.isSafeInteger(Number(ownerUserId)) || !provider || !resourceId || !action ||
         !["authorized", "success", "failure", "denied"].includes(status)) {
@@ -260,7 +311,7 @@ function createExternalAccessGrantRepository(pool) {
     return true;
   }
 
-  return Object.freeze({ create, get, list, revoke, issueApproval, consumeApproval, recordActionEvent });
+  return Object.freeze({ create, get, list, revoke, issueApproval, consumeApproval, claimActionRequest, finishActionRequest, recordActionEvent });
 }
 
 module.exports = { createExternalAccessGrantRepository };
