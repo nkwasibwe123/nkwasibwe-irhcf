@@ -9176,6 +9176,8 @@ async function loadPlatformOwnerStatus() {
   if (!authToken) {
     status.textContent = "Sign in to check platform owner status.";
     form.hidden = true;
+    const auditButton = document.getElementById("platformOwnerAuditRefresh");
+    if (auditButton) auditButton.hidden = true;
     return;
   }
   status.textContent = "Checking the verified platform owner record...";
