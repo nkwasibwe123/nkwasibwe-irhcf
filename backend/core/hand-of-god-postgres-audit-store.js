@@ -51,10 +51,10 @@ function normalizeEvent(input = {}) {
 function createPostgresAuditStore(pool) {
   if (!pool || typeof pool.connect !== "function") throw new TypeError("A PostgreSQL pool with connect() is required");
   let schemaPromise;
-  async function ensureSchema(client) {
+  async function ensureSchema() {
     if (!schemaPromise) {
       schemaPromise = (async () => {
-        await client.query(`
+        await pool.query(`
           CREATE TABLE IF NOT EXISTS hand_of_god_audit_events (
             event_id TEXT PRIMARY KEY,
             plan_id TEXT NOT NULL,
@@ -69,8 +69,8 @@ function createPostgresAuditStore(pool) {
             CONSTRAINT hand_of_god_audit_plan_sequence_unique UNIQUE (plan_id, sequence)
           )
         `);
-        await client.query("CREATE INDEX IF NOT EXISTS idx_hog_audit_plan_sequence ON hand_of_god_audit_events (plan_id, sequence DESC)");
-        await client.query(`
+        await pool.query("CREATE INDEX IF NOT EXISTS idx_hog_audit_plan_sequence ON hand_of_god_audit_events (plan_id, sequence DESC)");
+        await pool.query(`
           CREATE OR REPLACE FUNCTION hand_of_god_reject_audit_mutation()
           RETURNS trigger AS $$
           BEGIN
@@ -78,8 +78,8 @@ function createPostgresAuditStore(pool) {
           END;
           $$ LANGUAGE plpgsql
         `);
-        await client.query("DROP TRIGGER IF EXISTS trg_hog_audit_immutable ON hand_of_god_audit_events");
-        await client.query(`
+        await pool.query("DROP TRIGGER IF EXISTS trg_hog_audit_immutable ON hand_of_god_audit_events");
+        await pool.query(`
           CREATE TRIGGER trg_hog_audit_immutable
           BEFORE UPDATE OR DELETE ON hand_of_god_audit_events
           FOR EACH ROW EXECUTE FUNCTION hand_of_god_reject_audit_mutation()
@@ -91,10 +91,10 @@ function createPostgresAuditStore(pool) {
 
   async function append(input) {
     const event = normalizeEvent(input);
+    await ensureSchema();
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      await ensureSchema(client);
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [event.planId]);
       const previous = await client.query(
         "SELECT sequence, event_hash FROM hand_of_god_audit_events WHERE plan_id=$1 ORDER BY sequence DESC LIMIT 1",
