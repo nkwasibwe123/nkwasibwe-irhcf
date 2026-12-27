@@ -24,6 +24,7 @@ test("bridges newly emitted runtime events to durable audit storage in order", a
   const bridge = createHandOfGodAuditBridge(runtime, {
     store: { async append(event) { saved.push(event); } },
     source: "test_runtime",
+    mutatingMethods: ["increment"],
     partitionForCall: () => "plan-1",
     actorIdForEvent: event => event.actorId,
     planIdForEvent: () => "plan-1",
@@ -41,6 +42,7 @@ test("quarantines runtime and rejects future commands when audit persistence fai
   const runtime = fakeRuntime();
   const bridge = createHandOfGodAuditBridge(runtime, {
     store: { async append() { throw new Error("database unavailable"); } },
+    mutatingMethods: ["increment"],
     actorIdForEvent: event => event.actorId,
     planIdForEvent: () => "plan-1",
     partitionForCall: () => "plan-1",
@@ -53,5 +55,5 @@ test("quarantines runtime and rejects future commands when audit persistence fai
 });
 
 test("requires actor and plan identity resolvers", () => {
-  assert.throws(() => createHandOfGodAuditBridge(fakeRuntime(), { store: { append() {} } }), /actorIdForEvent/);
+  assert.throws(() => createHandOfGodAuditBridge(fakeRuntime(), { store: { append() {} }, mutatingMethods: [] }), /actorIdForEvent/);
 });
