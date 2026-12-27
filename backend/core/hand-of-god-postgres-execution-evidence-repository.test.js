@@ -32,13 +32,13 @@ test("records only successful hardened sandbox output and verifies exact task an
  });
  assert.equal(record.evidence_ref,"sandbox-runner:123e4567-e89b-12d3-a456-426614174000");
  const verified=await repo.verifyTaskEvidence({
-  taskId:"task-1",assigneeId:"agent-1",verifierId:"reviewer-1",grantId:"grant-1",
+  taskId:"task-1",partId:"part-1",assigneeId:"agent-1",verifierId:"reviewer-1",grantId:"grant-1",
   evidenceRef:record.evidence_ref,isIndependentVerifier:async()=>true
  });
  assert.equal(verified.verified,true);
  assert.equal(verified.grantId,"grant-1");
  await assert.rejects(repo.verifyTaskEvidence({
-  taskId:"other-task",assigneeId:"agent-1",verifierId:"reviewer-1",grantId:"grant-1",
+  taskId:"other-task",partId:"part-1",assigneeId:"agent-1",verifierId:"reviewer-1",grantId:"grant-1",
   evidenceRef:record.evidence_ref,isIndependentVerifier:async()=>true
  }),/No matching successful sandbox evidence/);
 });
@@ -74,7 +74,21 @@ test("rejects valid evidence when reviewer supplies a different owner-consent gr
   isolation:"microvm",stdout:"ok",stderr:"",durationMs:5
  });
  await assert.rejects(repo.verifyTaskEvidence({
-  taskId:"task-grant",assigneeId:"agent-grant",verifierId:"reviewer-grant",
+  taskId:"task-grant",partId:"part-grant",assigneeId:"agent-grant",verifierId:"reviewer-grant",
   grantId:"grant-other",evidenceRef:record.evidence_ref,isIndependentVerifier:async()=>true
+ }),/No matching successful sandbox evidence/);
+});
+
+
+test("rejects evidence from another part of the same task even when worker and grant match",async()=>{
+ const pool=fakePool(),repo=createPostgresExecutionEvidenceRepository(pool);
+ const record=await repo.recordSandboxResult({
+  taskId:"task-parts",partId:"part-a",workerId:"agent-parts",grantId:"grant-parts",
+  runnerId:"123e4567-e89b-12d3-a456-426614174098",passed:true,exitCode:0,
+  isolation:"hardened_container",stdout:"part A passed",stderr:"",durationMs:8
+ });
+ await assert.rejects(repo.verifyTaskEvidence({
+  taskId:"task-parts",partId:"part-b",assigneeId:"agent-parts",verifierId:"reviewer-parts",
+  grantId:"grant-parts",evidenceRef:record.evidence_ref,isIndependentVerifier:async()=>true
  }),/No matching successful sandbox evidence/);
 });
