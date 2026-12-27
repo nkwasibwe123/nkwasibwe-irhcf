@@ -56,6 +56,24 @@ test("sandbox rejects traversal, hidden files, duplicates and invalid entries", 
   );
 });
 
+test("sandbox accepts safe nested source and test paths while rejecting nested traversal and secrets", async () => {
+  const files = [
+    { name: "backend/core/engine.js", content: "module.exports = 1;" },
+    { name: "backend/core/engine.test.js", content: "const engine = require('./engine');" }
+  ];
+  validateFiles(files);
+  const sandbox = await buildSandbox({ files });
+  try {
+    assert.equal(await fs.readFile(path.join(sandbox.root, "backend/core/engine.js"), "utf8"), "module.exports = 1;");
+    assert.deepEqual(sandbox.syntaxChecked, ["backend/core/engine.js", "backend/core/engine.test.js"]);
+  } finally {
+    await cleanupSandbox(sandbox.root);
+  }
+  for (const name of ["backend/../escape.js", "backend/.env", "backend/node_modules/pkg.js", "backend/.git/config"]) {
+    assert.throws(() => validateFiles([{ name, content: "x" }]), /Unsafe sandbox file name/);
+  }
+});
+
 test("sandbox enforces file count and per-file size limits", () => {
   assert.throws(
     () => validateFiles(Array.from({ length: 101 }, (_, i) => ({
