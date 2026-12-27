@@ -65,7 +65,7 @@ test("rejects invalid event fields and unsafe payloads", async () => {
 
 test("rolls back failed writes and releases the database client", async () => {
   let released = false, rolledBack = false;
-  const pool = { async connect() { return { async query(sql) { if (sql === "ROLLBACK") rolledBack = true; if (sql.includes("INSERT INTO")) throw new Error("disk full"); return { rows: [] }; }, release() { released = true; } }; } };
+  const pool = { async query() { return { rows: [] }; }, async connect() { return { async query(sql) { if (sql === "ROLLBACK") rolledBack = true; if (sql.includes("INSERT INTO")) throw new Error("disk full"); return { rows: [] }; }, release() { released = true; } }; } };
   const store = createPostgresAuditStore(pool);
   await assert.rejects(store.append({ planId: "p1", actorId: "owner", eventType: "test_event" }), /disk full/);
   assert.equal(rolledBack, true);
