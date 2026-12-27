@@ -60,6 +60,7 @@ const { createSocialRouter, ensureSocialSchema } = require("./routes/social-rout
 const { createSovereignRouter } = require("./routes/sovereign-routes");
 const { createSecurityMonitor } = require("./core/security-monitor");
 const { ensurePrivateMeshSchema } = require("./core/private-mesh-store");
+const { createSovereignControlService, ensureSovereignControlSchema } = require("./integrations/sovereign-control-service");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
 const { verifyRequirementCoverage } = require("./core/requirement-completion-verifier");
 const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
@@ -184,6 +185,7 @@ const JWT_SECRET =
   "";
 
 const securityMonitor = createSecurityMonitor({ pool, secret: JWT_SECRET });
+const sovereignControlService = createSovereignControlService({ pool });
 const securityAdminUserIds = String(process.env.IRHCF_SECURITY_ADMIN_USER_IDS || "").split(",").map(value => Number(value.trim())).filter(value => Number.isSafeInteger(value) && value > 0);
 function captureAuthFailure(req, accountIdentifier) {
   securityMonitor.recordAuthFailure({
@@ -33063,6 +33065,7 @@ app.use(
   createSovereignRouter({
     pool,
     authenticateToken,
+    controlService: sovereignControlService,
     securityMonitor,
     securityAdminUserIds,
     statusProvider: async () => {
@@ -33368,6 +33371,8 @@ async function startServer() {
       console.log("[SECURITY_MONITOR] Durable security-event storage ready.");
       await ensurePrivateMeshSchema(pool);
       console.log("[PRIVATE_MESH] Owner-scoped node identity registry ready.");
+      await ensureSovereignControlSchema(pool);
+      console.log("[SOVEREIGN_CONTROL] Idempotent external-control action ledger ready.");
 
       await ensureCommerceSchema(pool);
       await ensureMarketplaceChatSchema(pool);
