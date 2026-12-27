@@ -17,6 +17,8 @@ test("candidate parser rejects traversal, protected files, duplicates and oversi
   assert.throws(()=>validateCandidateFiles([{path:"backend/core/secrets.js",content:"x"}]));
   assert.throws(()=>validateCandidateFiles([{path:"backend/core/a.js",content:"x"},{path:"backend/core/a.js",content:"y"}]));
   assert.throws(()=>validateCandidateFiles([{path:"docs/a.md",content:"x".repeat(50001)}]));
+  assert.throws(()=>validateCandidateFiles([{path:"docs/a.md",content:"<<<<<<< HEAD\\nconflict"}]));
+  assert.throws(()=>validateCandidateFiles([{path:"docs/a.md",content:"trailing space "} ]));
   assert.throws(()=>parseCandidate("not json"));
 });
 test("safe writer refuses symlink traversal and writes only under repository root",()=>{
