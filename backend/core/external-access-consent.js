@@ -129,9 +129,6 @@ function evaluateConsentAction({
   if (!requiredScope || !grant.scopes.includes(requiredScope)) return deny("CONSENT_SCOPE_MISSING");
   if (!Array.isArray(providerScopes) || !providerScopes.includes(requiredScope)) return deny("PROVIDER_PERMISSION_MISSING");
   if (resourceOwnershipVerified !== true) return deny("VERIFIED_RESOURCE_OWNERSHIP_REQUIRED");
-  if (normalizedAction === "security_test" && resourceOwnershipVerified !== true) {
-    return deny("VERIFIED_AUTHORIZED_TEST_TARGET_REQUIRED");
-  }
   if (normalizedAction === "camera_view" && resourceOwnershipVerified !== true) {
     return deny("VERIFIED_OWNER_CONTROLLED_CAMERA_REQUIRED");
   }
