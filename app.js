@@ -8851,6 +8851,110 @@ function renderExternalAccessGrants(grants) {
     details.append(title, resource, permissions, expiry);
     card.appendChild(details);
     if (grant.status === "active") {
+      const availableActions = Array.isArray(grant.scopes) ? grant.scopes.filter(scope =>
+        ["read", "analyze", "create", "update", "publish", "deploy", "delete", "security_test", "device_control", "financial_action", "message_send", "camera_view", "network_admin"].includes(scope)
+      ) : [];
+      if (availableActions.length) {
+        const actionPanel = document.createElement("div");
+        actionPanel.className = "settings-ai-form";
+        const actionLabel = document.createElement("label");
+        actionLabel.textContent = "Authorized action";
+        const actionSelect = document.createElement("select");
+        actionSelect.setAttribute("aria-label", "Authorized action");
+        for (const scope of availableActions) {
+          const option = document.createElement("option");
+          option.value = scope;
+          option.textContent = scope.replaceAll("_", " ");
+          actionSelect.appendChild(option);
+        }
+        actionLabel.appendChild(actionSelect);
+        const payloadLabel = document.createElement("label");
+        payloadLabel.textContent = "Action data (JSON)";
+        const payloadInput = document.createElement("textarea");
+        payloadInput.rows = 3;
+        payloadInput.value = "{}";
+        payloadInput.setAttribute("aria-label", "Action data JSON");
+        payloadLabel.appendChild(payloadInput);
+        const passwordLabel = document.createElement("label");
+        passwordLabel.textContent = "Re-enter your password for this one-time action";
+        const passwordInput = document.createElement("input");
+        passwordInput.type = "password";
+        passwordInput.autocomplete = "current-password";
+        passwordInput.maxLength = 256;
+        passwordInput.placeholder = "Password required for changes or sensitive actions";
+        passwordLabel.appendChild(passwordInput);
+        const actionButton = document.createElement("button");
+        actionButton.type = "button";
+        actionButton.className = "task-primary-button";
+        actionButton.textContent = "Run authorized action";
+        const actionStatus = document.createElement("p");
+        actionStatus.setAttribute("role", "status");
+        actionStatus.setAttribute("aria-live", "polite");
+        const highImpact = new Set(["create", "update", "publish", "deploy", "delete", "security_test", "device_control", "financial_action", "message_send", "camera_view", "network_admin"]);
+        const updatePasswordVisibility = () => {
+          const needsStepUp = highImpact.has(actionSelect.value);
+          passwordLabel.hidden = !needsStepUp;
+          passwordInput.required = needsStepUp;
+          if (!needsStepUp) passwordInput.value = "";
+        };
+        actionSelect.addEventListener("change", updatePasswordVisibility);
+        updatePasswordVisibility();
+        actionButton.addEventListener("click", async () => {
+          if (!authToken) {
+            actionStatus.textContent = "Sign in before running an external action.";
+            showAuthenticationDialog();
+            return;
+          }
+          const action = actionSelect.value;
+          let payload;
+          try {
+            payload = JSON.parse(payloadInput.value || "{}");
+            if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Action data must be a JSON object.");
+          } catch (error) {
+            actionStatus.textContent = error?.message || "Action data must be valid JSON.";
+            return;
+          }
+          actionButton.disabled = true;
+          actionStatus.textContent = "Checking the grant, provider permissions and exact resource...";
+          let approvalId = "";
+          try {
+            if (highImpact.has(action)) {
+              const password = passwordInput.value;
+              if (!password) throw new Error("Re-enter your password to authorize this one-time action.");
+              const stepUp = await apiRequest("/api/security/step-up", {
+                method: "POST",
+                body: JSON.stringify({ password })
+              });
+              passwordInput.value = "";
+              if (stepUp?.success !== true || !stepUp.stepUpToken) throw new Error("Fresh owner authentication was not accepted.");
+              const approvalResult = await apiRequest("/api/external-access/grants/" + encodeURIComponent(grant.grantId) + "/approvals", {
+                method: "POST",
+                headers: { "X-IRHCF-Step-Up": stepUp.stepUpToken },
+                body: JSON.stringify({ action, confirmAction: true })
+              });
+              approvalId = String(approvalResult?.approval?.approvalId || "");
+              if (!approvalId) throw new Error("The one-time owner approval was not issued.");
+            }
+            const headers = highImpact.has(action) ? { "idempotency-key": crypto.randomUUID() } : {};
+            const result = await apiRequest("/api/external-access/grants/" + encodeURIComponent(grant.grantId) + "/actions", {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ action, payload, approvalId: approvalId || undefined })
+            });
+            actionStatus.textContent = "Action completed: " + JSON.stringify(result?.result || result).slice(0, 1200);
+            if (action === "delete") {
+              actionStatus.textContent += " · The external file was deleted; this grant remains listed until you revoke it.";
+            }
+          } catch (error) {
+            passwordInput.value = "";
+            actionStatus.textContent = String(error?.message || "The external action was not completed.");
+          } finally {
+            actionButton.disabled = false;
+          }
+        });
+        actionPanel.append(actionLabel, payloadLabel, passwordLabel, actionButton, actionStatus);
+        card.appendChild(actionPanel);
+      }
       const revoke = document.createElement("button");
       revoke.type = "button";
       revoke.className = "task-secondary-button";
