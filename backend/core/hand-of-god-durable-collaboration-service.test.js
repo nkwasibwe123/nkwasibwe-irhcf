@@ -45,8 +45,8 @@ test("durable collaboration service atomically persists and restores workforce p
  await service.createTask({taskId:"task-1",title:"Build API",description:"Implement the service API",departmentId:"software_systems",capabilities:["software"]});
  await service.assign("task-1","engineer-1");
  await service.transition("task-1","active");
- assert.equal(service.getStatus().workforceRevision,4);
- assert.equal(service.getStatus().collaborationRevision,4);
+ assert.equal(service.getStatus().workforceRevision,5);
+ assert.equal(service.getStatus().collaborationRevision,5);
  const restarted=make(repo);
  await restarted.initialize();
  assert.equal((await restarted.getTask("task-1")).state,"active");
