@@ -37,6 +37,8 @@ test("enables consent repository only after configured owner ID resolves to a re
  assert.equal(status.ownerVerified,true);
  assert.equal(status.consentRepository,"ready");
  assert.ok(integration.getRepositories().consentRepository);
+ assert.ok(integration.getRepositories().agentIdentityRepository);
+ assert.equal(status.workerIdentityRepository,"ready");
  const runtimes=integration.getRuntimeServices();
  assert.ok(runtimes.departmentRegistry);
  assert.ok(runtimes.collaborationService);
@@ -44,6 +46,7 @@ test("enables consent repository only after configured owner ID resolves to a re
  assert.equal(runtimes.verifyProposalCompletion,undefined);
  assert.equal((await runtimes.collaborationService.getStatus()).initialized,true);
  assert.equal(typeof integration.runWithActor,"function");
+ assert.equal(await integration.getRepositories().agentIdentityRepository.resolveAgentId("worker-user"),null);
  assert.ok(pool.queries.some(q=>q.sql.includes("FROM users WHERE id=$1")));
 });
 test("fails closed when configured owner does not exist",async()=>{
@@ -53,6 +56,7 @@ test("fails closed when configured owner does not exist",async()=>{
  assert.equal(status.ownerVerified,false);
  assert.equal(status.consentRepository,"disabled");
  assert.equal(integration.getRepositories().consentRepository,null);
+ assert.equal(integration.getRepositories().agentIdentityRepository,null);
 });
 test("rejects malformed configured owner identifiers",()=>{
  assert.throws(()=>createHandOfGodServerIntegration({pool:fakePool(),ownerUserId:"*"}),/valid user ID/);
