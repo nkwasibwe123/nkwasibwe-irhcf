@@ -3061,3 +3061,27 @@ html[data-irhcf-theme="dark"] .general-chat-mode{background:#0f172a;color:#e5e7e
     overflow-wrap: anywhere;
   }
 }
+
+
+/* Sovereign connected systems and private mesh settings */
+.sovereign-control-panel { display:block; }
+.sovereign-intro,.sovereign-help { color:var(--text-muted); font-size:12px; line-height:1.6; }
+.sovereign-status { margin:12px 0; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--panel); font-size:13px; line-height:1.55; }
+.sovereign-connect-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:12px 0 18px; }
+.sovereign-connect-card { min-width:0; padding:14px; border:1px solid var(--border); border-radius:14px; background:var(--panel); display:grid; gap:10px; }
+.sovereign-connect-card h5,.sovereign-section-heading h5 { margin:0; font-size:14px; }
+.sovereign-connect-card>label { display:grid; gap:6px; font-size:12px; }
+.sovereign-connect-card input[type=password] { width:100%; min-width:0; padding:11px; border:1px solid var(--border); border-radius:9px; background:var(--background); color:var(--text); }
+.sovereign-scope-list { display:grid; gap:7px; }
+.sovereign-scope-list label { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text-muted); }
+.sovereign-section-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:18px 0 8px; }
+.sovereign-resource-list { display:grid; gap:8px; }
+.sovereign-resource-item { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:11px 12px; border:1px solid var(--border); border-radius:11px; background:var(--panel); font-size:12px; }
+.sovereign-resource-item strong { overflow-wrap:anywhere; }
+.sovereign-resource-item small { color:var(--text-muted); }
+.sovereign-resource-actions { display:flex; flex-wrap:wrap; gap:7px; }
+.sovereign-resource-actions button { font-size:11px; }
+@media(max-width:720px) {
+  .sovereign-connect-grid { grid-template-columns:1fr; }
+  .sovereign-resource-item { align-items:flex-start; }
+}
