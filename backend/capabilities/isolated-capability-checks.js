@@ -29,10 +29,18 @@ function createIsolatedTestAdapter({ runner = runIsolatedCommand, command = "nod
     }
     try {
       const result = await runner({ files: payload, command, entry, timeoutMs });
+      const attested = result?.verification?.attestationVerifiedByClient === true &&
+        result?.verification?.attestationProtocol === "hmac-sha256-v1" &&
+        (result?.isolation === "hardened_container" || result?.isolation === "microvm") &&
+        typeof result?.runnerId === "string" && result.runnerId.trim().length > 0;
+      const passed = result?.passed === true && result?.timedOut !== true &&
+        result?.exitCode === 0 && attested;
       return {
-        passed: result?.passed === true && result?.timedOut !== true && result?.exitCode === 0,
+        passed,
         runner: result,
-        reason: result?.passed === true ? null : "Remote isolated tests did not pass."
+        reason: passed ? null : !attested
+          ? "Remote test result lacks verified attestation, isolation type or runner ID."
+          : "Remote isolated tests did not pass."
       };
     } catch (error) {
       return { passed: false, reason: String(error?.message || error).slice(0, 1000), code: error?.code || "ISOLATED_TEST_FAILED" };
