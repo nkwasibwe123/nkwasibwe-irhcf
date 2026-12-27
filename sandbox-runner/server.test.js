@@ -5,12 +5,15 @@ const assert = require("node:assert/strict");
 const net = require("node:net");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
+const fs = require("node:fs/promises");
+const os = require("node:os");
 
 const TOKEN = "test-only-runner-token";
 const ATTESTATION_SECRET = "test-attestation-secret-with-at-least-32-characters";
 let child;
 let baseUrl;
 let startupError = "";
+let fakeDockerDir;
 
 async function unusedPort() {
   const server = net.createServer();
@@ -22,9 +25,13 @@ async function unusedPort() {
 
 before(async () => {
   const port = await unusedPort();
+  fakeDockerDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-fake-docker-"));
+  const dockerPath = path.join(fakeDockerDir, "docker");
+  await fs.writeFile(dockerPath, "#!/bin/sh\\ncase \"$1 $2\" in\\n  \"info --format\") echo test-engine;;\\n  \"image inspect\") echo sha256:test-image;;\\n  *) exit 1;;\\nesac\\n", { mode: 0o755 });
+  await fs.chmod(dockerPath, 0o755);
   baseUrl = `http://127.0.0.1:${port}`;
   child = spawn(process.execPath, [path.join(__dirname, "server.js")], {
-    env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN, IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET, IRHCF_SANDBOX_EXECUTION_ENABLED: "true", NODE_ENV: "test" },
+    env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN, IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET, IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_IMAGE: "irhcf-sandbox:test", PATH: fakeDockerDir + path.delimiter + (process.env.PATH || ""), NODE_ENV: "test" },
     stdio: ["ignore", "ignore", "pipe"]
   });
   child.stderr.on("data", chunk => { startupError += chunk.toString("utf8").slice(0, 2000); });
@@ -44,8 +51,9 @@ before(async () => {
   }
 });
 
-after(() => {
+after(async () => {
   if (child && child.exitCode === null) child.kill("SIGTERM");
+  if (fakeDockerDir) await fs.rm(fakeDockerDir, { recursive: true, force: true });
 });
 
 test("health endpoint reports runner identity without exposing secrets", async () => {
@@ -110,4 +118,35 @@ test("execution endpoint rejects duplicate filenames", async () => {
   });
   assert.equal(response.status, 400);
   assert.match((await response.json()).stderr, /Unsafe or duplicate filename/);
+});
+
+
+test("health endpoint refuses readiness when Docker image is unavailable", async () => {
+  const port = await unusedPort();
+  const failingDockerDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-no-image-"));
+  const dockerPath = path.join(failingDockerDir, "docker");
+  await fs.writeFile(dockerPath, "#!/bin/sh\\ncase \"$1 $2\" in\\n  \"info --format\") echo test-engine;;\\n  \"image inspect\") exit 1;;\\n  *) exit 1;;\\nesac\\n", { mode: 0o755 });
+  await fs.chmod(dockerPath, 0o755);
+  const probe = spawn(process.execPath, [path.join(__dirname, "server.js")], {
+    env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN,
+      IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET,
+      IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_IMAGE: "missing-image:test",
+      PATH: failingDockerDir + path.delimiter + (process.env.PATH || ""), NODE_ENV: "test" },
+    stdio: ["ignore", "ignore", "ignore"]
+  });
+  try {
+    let response;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try { response = await fetch(`http://127.0.0.1:${port}/health`); if (response) break; } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(response);
+    const body = await response.json();
+    assert.equal(body.ready, false);
+    assert.equal(body.executionEnabled, false);
+    assert.match(body.reason, /sandbox image is unavailable/);
+  } finally {
+    probe.kill("SIGTERM");
+    await fs.rm(failingDockerDir, { recursive: true, force: true });
+  }
 });
