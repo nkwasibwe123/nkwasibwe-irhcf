@@ -32983,7 +32983,8 @@ const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
 });
 const selfImprovementLifecycleRuntime = createCapabilityLifecycleRuntime({
   pool,
-  adapters: selfImprovementLifecycleAdapters
+  adapters: selfImprovementLifecycleAdapters,
+  shouldStop: () => String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true"
 });
 let autonomousSandboxConfigured = false;
 try {
