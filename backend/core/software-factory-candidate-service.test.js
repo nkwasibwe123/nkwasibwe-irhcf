@@ -1,0 +1,121 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { createSoftwareFactoryRepositoryAdapter } = require("./software-factory-repository-adapter");
+const {
+  extractSoftwareFactoryPatch,
+  validatePatchShape,
+  createSoftwareFactoryCandidateService
+} = require("./software-factory-candidate-service");
+
+function hash(value) {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+
+async function fixture(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-factory-candidate-"));
+  const candidates = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-factory-stage-"));
+  t.after(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(candidates, { recursive: true, force: true });
+  });
+  await fs.mkdir(path.join(root, "backend", "core"), { recursive: true });
+  const original = "module.exports = 1;\n";
+  await fs.writeFile(path.join(root, "backend", "core", "sample.js"), original);
+  const adapter = createSoftwareFactoryRepositoryAdapter({ repositoryRoot: root, candidateRoot: candidates });
+  return { root, candidates, adapter, original };
+}
+
+function manifest(original, changes = []) {
+  return {
+    schemaVersion: 1,
+    baseFiles: [{ path: "backend/core/sample.js", sha256: hash(original) }],
+    changes: changes.length ? changes : [{
+      path: "backend/core/sample.js",
+      expectedSha256: hash(original),
+      content: "module.exports = 2;\n"
+    }]
+  };
+}
+
+test("extracts only an explicitly named structured patch block", () => {
+  const patch = manifest("module.exports = 1;\n");
+  const text = "Summary\n\`\`\`json filename=\"software-factory-patch.json\"\n" +
+    JSON.stringify(patch) + "\n\`\`\`";
+  assert.deepEqual(extractSoftwareFactoryPatch({ response: text }), patch);
+  assert.equal(extractSoftwareFactoryPatch({ response: "Here is a vague code suggestion." }), null);
+});
+
+test("validates hashes, source roots, duplicate paths and complete contents", () => {
+  const patch = manifest("x");
+  assert.equal(validatePatchShape(patch).changes.length, 1);
+  assert.throws(() => validatePatchShape({ ...patch, changes: [patch.changes[0], patch.changes[0]] }), error => error.code === "SF_PATCH_DUPLICATE_PATH");
+  assert.throws(() => validatePatchShape({ ...patch, changes: [{ ...patch.changes[0], path: "../escape.js" }] }));
+  assert.throws(() => validatePatchShape({ ...patch, baseFiles: [{ path: "backend/core/sample.js" }] }), error => error.code === "SF_PATCH_BASE_HASH_REQUIRED");
+  assert.throws(() => validatePatchShape({ ...patch, changes: [{ path: "backend/core/new.js", expectedSha256: null }] }), error => error.code === "SF_PATCH_CONTENT_REQUIRED");
+});
+
+test("stages a hash-bound patch in isolation and returns a durable review artifact", async t => {
+  const { root, candidates, adapter, original } = await fixture(t);
+  const service = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
+  const result = await service.prepare({
+    taskId: 42,
+    metadata: { source: "irhcf_software_factory_request" },
+    result: { softwareFactoryPatch: manifest(original, [
+      { path: "backend/core/sample.js", expectedSha256: hash(original), content: "module.exports = 2;\n" },
+      { path: "backend/core/new.js", expectedSha256: null, content: "module.exports = 3;\n" }
+    ]) }
+  });
+  assert.equal(result.status, "staged_for_review");
+  assert.equal(result.productionRepositoryModified, false);
+  assert.equal(result.sandboxExecuted, false);
+  assert.equal(result.testsExecuted, false);
+  assert.equal(result.changedFileCount, 2);
+  assert.match(result.artifact.content, /backend\/core\/new.js/);
+  assert.equal(await fs.readFile(path.join(root, "backend/core/sample.js"), "utf8"), original);
+  assert.ok((await fs.readdir(candidates)).length === 1);
+});
+
+test("rejects stale source fingerprints and does not modify repository", async t => {
+  const { root, adapter, original } = await fixture(t);
+  const service = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
+  await fs.writeFile(path.join(root, "backend/core/sample.js"), "changed elsewhere");
+  const result = await service.prepare({
+    taskId: 43,
+    metadata: { workspace: "build" },
+    result: { softwareFactoryPatch: manifest(original) }
+  });
+  assert.equal(result.status, "rejected");
+  assert.equal(result.code, "SF_PATCH_STALE_BASE");
+  assert.equal(await fs.readFile(path.join(root, "backend/core/sample.js"), "utf8"), "changed elsewhere");
+});
+
+test("does not stage missing manifests or unrelated tasks", async t => {
+  const { adapter } = await fixture(t);
+  const service = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
+  assert.equal(await service.prepare({ taskId: 1, metadata: { source: "chat" }, result: {} }), null);
+  const missing = await service.prepare({ taskId: 2, metadata: { workspace: "build" }, result: { response: "No patch manifest" } });
+  assert.equal(missing.status, "not_provided");
+});
+
+test("rejects oversized candidate manifests before staging", async t => {
+  const { adapter, original, candidates } = await fixture(t);
+  const service = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
+  const result = await service.prepare({
+    taskId: 44,
+    metadata: { workspace: "build" },
+    result: { softwareFactoryPatch: manifest(original, [{
+      path: "backend/core/sample.js",
+      expectedSha256: hash(original),
+      content: "x".repeat(490000)
+    }]) }
+  });
+  assert.equal(result.status, "rejected");
+  assert.equal(result.code, "SF_PATCH_ARTIFACT_TOO_LARGE");
+  assert.equal((await fs.readdir(candidates)).length, 0);
+});
