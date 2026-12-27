@@ -3254,14 +3254,17 @@ app.post(
         await pool.query(
 
           `SELECT
-             id,
-             name,
-             email,
-             password_hash,
-             created_at,
-             updated_at
-           FROM users
-           WHERE LOWER(email) = LOWER($1)
+             u.id,
+             u.name,
+             u.email,
+             u.password_hash,
+             u.created_at,
+             u.updated_at,
+             EXISTS (
+               SELECT 1 FROM platform_owners po WHERE po.owner_user_id = u.id
+             ) AS is_owner
+           FROM users u
+           WHERE LOWER(u.email) = LOWER($1)
            LIMIT 1`,
 
           [
