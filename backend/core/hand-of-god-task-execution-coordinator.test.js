@@ -23,7 +23,8 @@ test("executes a task only through exact consent, durable evidence and independe
   grantIdForPart:()=> "grant-1",
   getOwnerActorId:async()=>"7",
   getVerifierPrincipalId:async()=>"42",
-  getTaskCreatorPrincipalId:async taskId=>{assert.equal(taskId,"task-9");return"7";}
+  getTaskCreatorPrincipalId:async taskId=>{assert.equal(taskId,"task-9");return"7";},
+  reviewSandboxResult:async input=>{calls.push({reviewedTaskId:input.taskId,reviewedPartId:input.part.partId});return{accepted:true,reason:"Tests and outputs inspected"};}
  });
  const result=await coordinator.runPlan("plan-1",["agent-1"],"task-9");
  assert.equal(result.merged,true);
@@ -31,6 +32,7 @@ test("executes a task only through exact consent, durable evidence and independe
  assert.ok(calls.some(x=>x.workerTaskId==="task-9"));
  assert.ok(calls.some(x=>x.evidenceTaskId==="task-9"&&x.evidencePartId==="part-1"&&x.grantId==="grant-1"));
  assert.ok(calls.some(x=>x.registry?.verifierId==="42"));
+ assert.ok(calls.some(x=>x.reviewedTaskId==="task-9"&&x.reviewedPartId==="part-1"));
 });
 
 test("fails closed without an authenticated independent verifier identity",async()=>{
