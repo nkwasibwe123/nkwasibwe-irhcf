@@ -43,7 +43,7 @@ function requireConnection(connection) {
 
 function requireScope(connection, scope) {
   const scopes = Array.isArray(connection.scopes)
-    ? connection.scopes.map(clean)
+    ? connection.scopes.map(scope => clean(scope))
     : [];
 
   if (!scopes.includes(scope)) {
