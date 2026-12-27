@@ -1060,10 +1060,12 @@ class TaskEngine {
         if (!executionResult || typeof executionResult !== "object" || Array.isArray(executionResult)) {
           executionResult = { success: true, response: typeof executionResult === "string" ? executionResult : "" };
         }
+        await this.assertTaskStillOwned(task.id);
         const candidate = await this.softwareFactoryCandidateService.prepare({
           taskId: task.id,
           metadata: task.metadata || {},
-          result: executionResult || {}
+          result: executionResult || {},
+          signal: controller.signal
         });
         if (candidate) {
           executionResult.softwareFactoryCandidate = {
