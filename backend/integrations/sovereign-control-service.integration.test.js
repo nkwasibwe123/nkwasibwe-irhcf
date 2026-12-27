@@ -49,7 +49,7 @@ test("PostgreSQL connected-system control stores encrypted credentials, enforces
     assert.equal(revoked.status,"revoked");
     await assert.rejects(()=>service.listResources({userId,platform:"github"}),e=>e.code==="ACCOUNT_CONNECTION_REQUIRED");
   }finally{
-    if(userId)await pool.query("DELETE FROM users WHERE id=$1",[userId]);
+    if(userId){await pool.query("DELETE FROM connected_accounts WHERE user_id=$1",[userId]);await pool.query("DELETE FROM audit_events WHERE user_id=$1",[userId]);await pool.query("DELETE FROM users WHERE id=$1",[userId]);}
     await pool.end();
     if(oldKey===undefined)delete process.env.IRHCF_CREDENTIALS_KEY;else process.env.IRHCF_CREDENTIALS_KEY=oldKey;
   }
