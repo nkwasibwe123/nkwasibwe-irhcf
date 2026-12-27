@@ -41,6 +41,11 @@ const config = require("./config");
 const { isZeroCostMode, isProviderAllowedByBudget, isPaidUsageAuthorized } = require("./core/cost-policy");
 const ZERO_COST_MODE = isZeroCostMode();
 const pool = require("./db/pool");
+const { createHandOfGodServerIntegration } = require("./core/hand-of-god-server-integration");
+const handOfGodIntegration = createHandOfGodServerIntegration({
+  pool,
+  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
+});
 const createSchema = require("./db/schema");
 
 const {
@@ -4997,8 +5002,7 @@ app.get(
         transactions
       });
     } catch (error) {
-      return res.status(500).json({
-        success: false,
+      return res.status(500).json({        success: false,
         error: "Could not load financial transactions.",
         code: "FINANCE_LEDGER_READ_FAILED"
       });
@@ -9997,7 +10001,6 @@ app.delete(
 
           code:
             "LONG_TERM_MEMORY_NOT_FOUND"
-
         });
 
       }
@@ -14997,8 +15000,7 @@ app.post(
               orchestration:
                 taskAnalysis?.classification || null,
               capabilities:
-                taskAnalysis?.capabilities || [],
-              generalChatProfile
+                taskAnalysis?.capabilities || [],              generalChatProfile
             }
           });
 
@@ -19997,7 +19999,6 @@ function buildAgentActionContext(
       conversationId:
         metadata.conversationId ||
         null,
-
       source:
         metadata.source ||
         "agent"
@@ -24998,7 +24999,6 @@ function checkIRHCFIpRateLimit(
       ip
     );
 
-
   return consumeIRHCFRateLimit(
 
     key,
@@ -29997,7 +29997,6 @@ function getPart13HealthSnapshot() {
 
     version:
       "13.0.0",
-
     status:
       "active",
 
@@ -33062,6 +33061,14 @@ app.use(
   createMarketplaceChatRouter({ pool, authenticateToken })
 );
 
+// HAND OF GOD persistence and guarded capability readiness.
+app.get("/api/hand-of-god/status", authenticateToken, (_req, res) => {
+  return res.json({
+    success: true,
+    handOfGod: handOfGodIntegration.getStatus()
+  });
+});
+
 // 404 HANDLER
 // ============================================================
 //
@@ -33319,6 +33326,8 @@ async function startServer() {
       await ensureCommerceSchema(pool);
       await ensureMarketplaceChatSchema(pool);
       await ensureSocialSchema(pool);
+      const handOfGodStatus = await handOfGodIntegration.initialize();
+      console.log("[HAND_OF_GOD] PostgreSQL integration initialized:", JSON.stringify(handOfGodStatus));
       console.log("[SOCIAL] Profiles, feed, reactions, comments, friend requests and blocks schema ready.");
       console.log("[COMMERCE] Products, orders, and checkout schema ready.");
 
