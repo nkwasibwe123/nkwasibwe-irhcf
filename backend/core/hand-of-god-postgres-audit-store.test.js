@@ -51,6 +51,7 @@ test("persists ordered events with a verifiable per-plan hash chain", async () =
   const events = await store.list("plan-1");
   assert.equal(events.length, 2);
   assert.equal(store.verifyChain(events), true);
+  assert.equal(store.verifyChain(events.slice(1), { previousSequence: 1, previousHash: first.event_hash }), true);
   events[1].details.partId = "tampered";
   assert.equal(store.verifyChain(events), false);
   assert.ok(pool.calls.some(x => x.sql.includes("pg_advisory_xact_lock")));
