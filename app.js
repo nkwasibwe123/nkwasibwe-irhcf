@@ -9172,7 +9172,7 @@ async function loadPlatformOwnerAudit() {
 async function loadPlatformOwnerStatus() {
   const status = document.getElementById("platformOwnerStatus");
   const form = document.getElementById("platformOwnerBootstrapForm");
-  const recoveryButton = document.getElementById("platformOwnerRecoveryCodesOpen");
+  const recoveryButton = document.getElementById("platformOwnerRecoveryCodesRotateOpen");
   if (!status || !form) return;
   if (!authToken) {
     if (recoveryButton) recoveryButton.hidden = true;
