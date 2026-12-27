@@ -212,6 +212,9 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
           !verification.providerScopes.includes(ACTION_SCOPE[action])) {
         return res.status(403).json({ success: false, code: "PROVIDER_SCOPE_NOT_AUTHORIZED" });
       }
+      if (HIGH_IMPACT_ACTIONS.has(action) && !approvalId) {
+        return res.status(403).json({ success: false, code: "FRESH_OWNER_APPROVAL_REQUIRED" });
+      }
       if (HIGH_IMPACT_ACTIONS.has(action)) {
         actionRequest = await repository.claimActionRequest({
           ownerUserId: Number(req.user.id),
@@ -226,7 +229,6 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
       }
       let approval = null;
       if (HIGH_IMPACT_ACTIONS.has(action)) {
-        if (!approvalId) return res.status(403).json({ success: false, code: "FRESH_OWNER_APPROVAL_REQUIRED" });
         approval = await repository.consumeApproval({
           approvalId, grantId, ownerUserId: req.user.id, action, resourceId: grant.resourceId
         });
