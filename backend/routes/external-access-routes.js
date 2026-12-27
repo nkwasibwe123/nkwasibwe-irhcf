@@ -63,7 +63,7 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
         });
       }
       const accountResult = await pool.query(
-        `SELECT id, user_id, platform, status, scopes, external_account_id
+        `SELECT id, user_id, platform, status, scopes, external_account_id, encrypted_credentials
            FROM connected_accounts
           WHERE id = $1 AND user_id = $2 AND status = 'active'`,
         [accountId, Number(req.user?.id)]
@@ -202,7 +202,7 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
       }
       const verification = await adapter.verifyResourceAccess({
         account, userId: Number(req.user.id),
-        resourceType: grant.resourceType, resourceId: grant.resourceId
+        resourceType: grant.resourceType, resourceId: grant.resourceId, action
       });
       if (verification?.verified !== true || !Array.isArray(verification.providerScopes)) {
         return res.status(403).json({ success: false, code: "PROVIDER_RESOURCE_ACCESS_NOT_VERIFIED" });
