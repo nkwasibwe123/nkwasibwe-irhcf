@@ -145,8 +145,8 @@ test("only the verified owner can rotate recovery codes after password confirmat
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.recoveryCodes.length, 10);
   assert.ok(res.body.recoveryCodes.every(code => /^[a-f0-9]{40}$/.test(code)));
-  assert.equal(calls.filter(call => call.sql.includes("INSERT INTO platform_owner_recovery_codes")).length, 10);
-  assert.ok(calls.some(call => call.sql.includes("platform_owner_recovery_codes_rotated")));
+  assert.equal(calls.filter(call => String(call?.sql || "").includes("INSERT INTO platform_owner_recovery_codes")).length, 10);
+  assert.ok(calls.some(call => String(call?.sql || "").includes("platform_owner_recovery_codes_rotated")));
   assert.ok(calls.some(call => call.sql === "COMMIT"));
   assert.ok(!calls.some(call => String(JSON.stringify(call.params) || "").includes(res.body.recoveryCodes[0])));
 });
