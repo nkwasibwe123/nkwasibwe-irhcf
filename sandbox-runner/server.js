@@ -8,7 +8,8 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 
 const PORT = Math.max(1, Math.min(65535, Number(process.env.PORT) || 8080));
-const TOKEN = process.env.IRHCF_SANDBOX_RUNNER_TOKEN || "";\nconst ATTESTATION_SECRET = process.env.IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET || "";
+const TOKEN = process.env.IRHCF_SANDBOX_RUNNER_TOKEN || "";
+const ATTESTATION_SECRET = process.env.IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET || "";
 const IMAGE = process.env.IRHCF_SANDBOX_IMAGE || "irhcf-sandbox:latest";
 const MAX_BODY = 52 * 1024 * 1024;
 const MAX_FILES = 100;
@@ -33,12 +34,12 @@ function buildAttestationPayload(result) {
     protocolVersion: 1,
     passed: result.passed,
     exitCode: result.exitCode,
-    stdout: String(result.stdout ?? "").replace(/\\u0000/g, "").trim().slice(0, 20000),
-    stderr: String(result.stderr ?? "").replace(/\\u0000/g, "").trim().slice(0, 20000),
+    stdout: String(result.stdout ?? "").replace(/\u0000/g, "").trim().slice(0, 20000),
+    stderr: String(result.stderr ?? "").replace(/\u0000/g, "").trim().slice(0, 20000),
     durationMs: Number.isFinite(Number(result.durationMs)) ? Math.max(0, Number(result.durationMs)) : null,
     timedOut: result.timedOut === true,
     isolation: result.isolation === "microvm" || result.isolation === "hardened_container" ? result.isolation : "unverified",
-    runnerId: String(result.runnerId ?? "").replace(/\\u0000/g, "").trim().slice(0, 200) || null
+    runnerId: String(result.runnerId ?? "").replace(/\u0000/g, "").trim().slice(0, 200) || null
   };
 }
 function signResult(result) {
@@ -120,7 +121,10 @@ async function runDocker(payload) {
   }
 }
 const server = http.createServer(async (req, res) => {
-  if (req.method === "GET" && req.url === "/health") {\n    const ready = Boolean(TOKEN && ATTESTATION_SECRET.length >= 32);\n    return send(res, 200, { ok: true, ready, executionEnabled: ready, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1", reason: ready ? null : "Runner token and separate 32-character attestation secret are required." });\n  }
+  if (req.method === "GET" && req.url === "/health") {
+    const ready = Boolean(TOKEN && ATTESTATION_SECRET.length >= 32);
+    return send(res, 200, { ok: true, ready, executionEnabled: ready, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1", reason: ready ? null : "Runner token and separate 32-character attestation secret are required." });
+  }
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
   if (!TOKEN || ATTESTATION_SECRET.length < 32) return send(res, 503, { error: "runner_authentication_or_attestation_not_configured" });
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
@@ -131,7 +135,8 @@ const server = http.createServer(async (req, res) => {
     const result = await runDocker(payload);
     return send(res, 200, result);
   } catch (error) {
-    const failure = { protocolVersion: 1, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null };\n    return send(res, error.status || 500, ATTESTATION_SECRET.length >= 32 ? signResult(failure) : failure);
+    const failure = { protocolVersion: 1, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null };
+    return send(res, error.status || 500, ATTESTATION_SECRET.length >= 32 ? signResult(failure) : failure);
   } finally {
     activeRuns = Math.max(0, activeRuns - 1);
   }
