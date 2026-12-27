@@ -33076,7 +33076,11 @@ app.use(
 
 app.use(
   "/api/self-improvement",
-  createSelfImprovementRouter({ pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker, selfImprovementBuildWorker })
+  createSelfImprovementRouter({
+    pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker, selfImprovementBuildWorker,
+    zeroCostMode: ZERO_COST_MODE,
+    emergencyStop: String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true"
+  })
 );
 
 app.use(
