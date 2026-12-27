@@ -1,6 +1,10 @@
 "use strict";
 
+const { AsyncLocalStorage } = require("node:async_hooks");
 const { createPostgresStateRepository } = require("./hand-of-god-postgres-state-repository");
+const { createDurableDepartmentRegistry } = require("./hand-of-god-durable-department-registry");
+const { createDurableCollaborationService } = require("./hand-of-god-durable-collaboration-service");
+const { createTaskActivationConsentAdapter } = require("./hand-of-god-task-consent-adapter");
 const { createPostgresConsentRepository } = require("./hand-of-god-postgres-consent-repository");
 const OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
 
@@ -14,11 +18,18 @@ function createHandOfGodServerIntegration(options = {}) {
   if (configuredOwnerId && !OWNER_ID.test(configuredOwnerId)) {
     throw new TypeError("HAND_OF_GOD_OWNER_USER_ID must be a valid user ID");
   }
+  const actorContext = new AsyncLocalStorage();
   let consentRepository = null;
+  let departmentRegistry = null;
+  let collaborationService = null;
   let initialized = false;
   let ownerConfigured = false;
   let ownerVerified = false;
   let initializationError = null;
+
+  function actorIdProvider() {
+    return actorContext.getStore()?.actorId || configuredOwnerId || null;
+  }
 
   async function initialize() {
     try {
@@ -35,6 +46,22 @@ function createHandOfGodServerIntegration(options = {}) {
             ownerId: String(result.rows[0].id)
           });
           await consentRepository.ensureSchema();
+          departmentRegistry = createDurableDepartmentRegistry({
+            repository: stateRepository,
+            aggregateId: "hand-of-god-departments",
+            actorIdProvider
+          });
+          await departmentRegistry.initialize();
+          collaborationService = createDurableCollaborationService({
+            repository: stateRepository,
+            workforceId: "hand-of-god-workforce",
+            collaborationId: "hand-of-god-collaboration",
+            ownerActorId: configuredOwnerId,
+            actorIdProvider,
+            authorizeActivation: createTaskActivationConsentAdapter({ consentRepository }),
+            verifyCompletion: options.verifyCompletion
+          });
+          await collaborationService.initialize();
         } else {
           console.warn("[HAND_OF_GOD] Configured owner user ID was not found; consent repository remains disabled.");
         }
