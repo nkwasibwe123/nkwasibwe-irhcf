@@ -62,7 +62,8 @@ test("rejects invalid event fields and unsafe payloads", async () => {
   assert.throws(() => normalizeEvent({ planId: "p1", actorId: "owner", eventType: "ok", details: { nested: undefined } }));
   const cyclic = {}; cyclic.self = cyclic;
   assert.throws(() => normalizeEvent({ planId: "p1", actorId: "owner", eventType: "ok", details: cyclic }), /cycles/);
-  assert.throws(() => normalizeEvent({ planId: "p1", actorId: "owner", eventType: "ok", details: { nested: { too: { deep: { value: 1 } } } } }));
+  let deep = { value: 1 }; for (let i = 0; i < 40; i += 1) deep = { nested: deep };
+  assert.throws(() => normalizeEvent({ planId: "p1", actorId: "owner", eventType: "ok", details: deep }), /nesting depth/);
   const store = createPostgresAuditStore(fakePool());
   await assert.rejects(store.list("p1", { limit: 501 }), /limit/);
 });
