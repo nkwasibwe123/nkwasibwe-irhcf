@@ -206,7 +206,7 @@ test("Software Factory creates a complete Node project bundle and verifies each 
     "SOFTWARE FACTORY EXECUTION CONTRACT: build complete source files.",
     "User request:",
     "Create a small task-tracking CLI application."
-  ].join("\\n");
+  ].join("\n");
   assert.deepEqual(requestedArtifacts(task).map(file => file.name), [
     "README.md", "package.json", "index.js", "test.js"
   ]);
@@ -232,7 +232,7 @@ test("Software Factory creates a complete Node project bundle and verifies each 
     'const { addTask } = require("./index");',
     'assert.equal(addTask([], "Ship").length, 1);',
     '```'
-  ].join("\\n");
+  ].join("\n");
   const result = buildTaskArtifacts({ task, taskId: "factory-cli-1", result: { success: true, response } });
   assert.equal(result.required, true);
   assert.equal(result.verified, true, result.error);
