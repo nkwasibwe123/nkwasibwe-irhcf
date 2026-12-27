@@ -244,3 +244,21 @@ test("replayed node heartbeat proofs are sent to the integrity monitor",async()=
     assert.equal(signals[0].component,"mesh_heartbeat");
   });
 });
+
+test("department registry is authenticated and exposes bounded departments and verified competition requirements",async()=>{
+  const app=express();
+  app.use("/api/sovereign",createSovereignRouter({
+    pool:{query:async()=>({rows:[]}),connect:async()=>({query:async()=>({rows:[]}),release(){}})},
+    authenticateToken:(req,_res,next)=>{req.user={id:7};next();},
+    statusProvider:async()=>({})
+  }));
+  await withServer(app,async base=>{
+    const response=await fetch(base+"/api/sovereign/departments");
+    assert.equal(response.status,200);
+    const body=await response.json();
+    assert.equal(body.departments.length,14);
+    assert.equal(body.competition.status,"NOT_YET_RUN");
+    assert.match(body.competition.requires,/independently verified evidence/);
+    assert.ok(body.departments.every(item=>item.roles.length>0));
+  });
+});
