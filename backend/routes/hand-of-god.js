@@ -39,6 +39,11 @@ function createHandOfGodRouter(options = {}) {
     if (!result.consentRepository) throw new Error("HAND OF GOD owner consent repository is not configured");
     return result.consentRepository;
   }
+  function agentIdentityRepository() {
+    const result = integration.getRepositories();
+    if (!result.agentIdentityRepository) throw new Error("HAND OF GOD worker identity repository is not configured");
+    return result.agentIdentityRepository;
+  }
 
   router.use(authenticateToken);
   router.use((req,res,next) => {
@@ -132,6 +137,31 @@ function createHandOfGodRouter(options = {}) {
   router.post("/agents", ownerOnly, asyncRoute(async (req,res) => {
     const agent = await services().collaborationService.registerAgent(req.body || {});
     return res.status(201).json({ success:true, agent });
+  }));
+
+  router.get("/agents/identities", ownerOnly, asyncRoute(async (_req,res) => {
+    const mappings = await agentIdentityRepository().listActive();
+    return res.json({ success:true, mappings });
+  }));
+
+  router.post("/agents/:agentId/identity", ownerOnly, asyncRoute(async (req,res) => {
+    const { collaborationService } = services();
+    const agent = (await collaborationService.listAgents()).find(item => item.agentId === req.params.agentId);
+    if (!agent) throw new Error("Registered HAND OF GOD agent not found");
+    const mapping = await agentIdentityRepository().bind({
+      mappingId:req.body?.mappingId,
+      principalId:req.body?.principalId,
+      agentId:agent.agentId,
+      expiresAt:req.body?.expiresAt
+    }, actorId(req));
+    return res.status(201).json({ success:true, mapping });
+  }));
+
+  router.delete("/agents/identities/:principalId", ownerOnly, asyncRoute(async (req,res) => {
+    const revoked = await agentIdentityRepository().revoke(
+      req.params.principalId, actorId(req), req.body?.reason || "Owner revoked"
+    );
+    return res.json({ success:true, revoked });
   }));
 
   router.post("/tasks", ownerOnly, asyncRoute(async (req,res) => {
