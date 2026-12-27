@@ -13,6 +13,7 @@ The server initializes PostgreSQL state and consent schemas before opening the H
 - `GET /api/hand-of-god/status`
 - `GET /api/hand-of-god/departments/proposals`
 - `POST /api/hand-of-god/departments/proposals` (owner only)
+- `POST /api/hand-of-god/departments/proposals/:proposalId/transition` (owner only; activation requires an exact proposal consent grant; verification requires a configured independent verifier)
 - `GET /api/hand-of-god/tasks`
 - `GET /api/hand-of-god/agents` (owner only)
 - `POST /api/hand-of-god/agents` (owner only)
