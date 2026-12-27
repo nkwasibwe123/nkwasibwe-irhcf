@@ -267,6 +267,7 @@ const LIMITS = Object.freeze({
 const { registerSearchRoutes, searchIRHCF } = require("./routes/search-routes");
 const { createCapabilityLifecycleRouter } = require("./routes/capability-lifecycle-routes");
 const { createExternalAccessRouter } = require("./routes/external-access-routes");
+const { createGoogleDriveAccessAdapter } = require("./integrations/google-drive-access-adapter");
 const { createExternalAccessStepUpMiddleware } = require("./core/external-access-step-up");
 const { createExternalAccessStepUpIssuer } = require("./core/external-access-step-up-issuer");
 const { buildAIResearchContext, hasUsableLiveWebEvidence } = require("./core/search-ai-context");
@@ -395,7 +396,9 @@ app.post("/api/security/step-up", authenticateToken, createExternalAccessStepUpI
 app.use("/api/external-access", createExternalAccessRouter({
   pool,
   authenticateToken,
-  providerAdapters: {},
+  providerAdapters: {
+    drive: createGoogleDriveAccessAdapter({ pool })
+  },
   requireStepUpAuth: requireExternalAccessStepUp
 }));
 
