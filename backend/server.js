@@ -267,6 +267,7 @@ const LIMITS = Object.freeze({
 const { registerSearchRoutes, searchIRHCF } = require("./routes/search-routes");
 const { createCapabilityLifecycleRouter } = require("./routes/capability-lifecycle-routes");
 const { createExternalAccessRouter } = require("./routes/external-access-routes");
+const { createExternalAccessStepUpMiddleware } = require("./core/external-access-step-up");
 const { buildAIResearchContext, hasUsableLiveWebEvidence } = require("./core/search-ai-context");
 const {
   buildClaimVerificationPrompt,
@@ -374,11 +375,78 @@ app.use(
 
 registerSearchRoutes(app, authenticateToken);
 
+// Password re-authentication issues a server-signed, database-backed, one-use proof.
+// Passwords are never returned, persisted in plaintext, or logged.
+const requireExternalAccessStepUp = JWT_SECRET
+  ? createExternalAccessStepUpMiddleware({ pool, jwt, secret: JWT_SECRET })
+  : (req, res) => res.status(503).json({
+      success: false, code: "STEP_UP_AUTH_NOT_CONFIGURED",
+      error: "Secure re-authentication is not configured."
+    });
+
+app.post("/api/security/step-up", authenticateToken, async (req, res) => {
+  try {
+    const rate = checkRateLimit(req, "external-access-step-up", 5);
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfter || 60));
+      return res.status(429).json({ success: false, code: "STEP_UP_RATE_LIMITED" });
+    }
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!password || password.length > 256 || !JWT_SECRET) {
+      return res.status(password.length > 256 ? 400 : 503).json({
+        success: false, code: password.length > 256 ? "STEP_UP_REQUEST_INVALID" : "STEP_UP_AUTH_NOT_CONFIGURED",
+        error: "Secure re-authentication could not be completed."
+      });
+    }
+    const result = await pool.query(
+      "SELECT password_hash FROM users WHERE id = $1 LIMIT 1",
+      [Number(req.user.id)]
+    );
+    const passwordHash = result.rows[0]?.password_hash;
+    const valid = typeof passwordHash === "string" && await bcrypt.compare(password, passwordHash);
+    if (!valid) {
+      return res.status(401).json({
+        success: false, code: "STEP_UP_CREDENTIALS_INVALID",
+        error: "The password was not accepted. No access was granted."
+      });
+    }
+    const tokenId = crypto.randomUUID();
+    const createdAt = new Date();
+    const expiresAt = new Date(createdAt.getTime() + 5 * 60 * 1000);
+    await pool.query(
+      `INSERT INTO external_access_step_up_tokens
+        (token_id, user_id, purpose, created_at, expires_at)
+       VALUES ($1, $2, 'external_access', $3, $4)`,
+      [tokenId, Number(req.user.id), createdAt.toISOString(), expiresAt.toISOString()]
+    );
+    await pool.query(
+      `INSERT INTO audit_events (user_id, action, platform, resource, status, risk, metadata)
+       VALUES ($1, 'external_access_step_up_verified', 'irhcf', 'external_access', 'success', 'high', $2::jsonb)`,
+      [Number(req.user.id), JSON.stringify({ tokenId, expiresAt: expiresAt.toISOString(), singleUse: true })]
+    );
+    const stepUpToken = jwt.sign(
+      { id: Number(req.user.id), purpose: "external_access", jti: tokenId },
+      JWT_SECRET,
+      { expiresIn: "5m", issuer: "nkwasibwe-irhcf", audience: "nkwasibwe-irhcf-client" }
+    );
+    return res.json({
+      success: true, stepUpToken, expiresAt: expiresAt.toISOString(),
+      singleUse: true, purpose: "external_access"
+    });
+  } catch {
+    return res.status(503).json({
+      success: false, code: "STEP_UP_AUTH_UNAVAILABLE",
+      error: "Secure re-authentication is temporarily unavailable."
+    });
+  }
+});
+
 // HAND OF GOD external access: list and revoke are available; new grants fail closed until a trusted provider adapter is configured.
 app.use("/api/external-access", createExternalAccessRouter({
   pool,
   authenticateToken,
-  providerAdapters: {}
+  providerAdapters: {},
+  requireStepUpAuth: requireExternalAccessStepUp
 }));
 
 // Capability lifecycle: authenticated, persisted, and fail-closed when the isolated runner is not configured.
