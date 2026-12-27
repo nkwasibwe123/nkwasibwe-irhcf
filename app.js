@@ -9044,6 +9044,7 @@ async function loadExternalAccessGrants() {
 }
 
 function initializeExternalAccessSettings() {
+  initializePlatformOwnerBootstrap();
   document.getElementById("connectGoogleDriveButton")?.addEventListener("click", async event => {
     const button = event.currentTarget;
     button.disabled = true;
