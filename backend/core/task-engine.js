@@ -165,7 +165,10 @@ class TaskEngine {
 
     const softwareFactoryRepositoryAdapter = options.softwareFactoryRepositoryAdapter || createSoftwareFactoryRepositoryAdapter();
     this.softwareFactoryCandidateService = options.softwareFactoryCandidateService ||
-      createSoftwareFactoryCandidateService({ repositoryAdapter: softwareFactoryRepositoryAdapter });
+      createSoftwareFactoryCandidateService({
+        repositoryAdapter: softwareFactoryRepositoryAdapter,
+        sandboxRunner: options.softwareFactorySandboxRunner || null
+      });
 
     this.pollIntervalMs =
       Number(options.pollIntervalMs) > 0
@@ -1072,8 +1075,42 @@ class TaskEngine {
           if (candidate.status === "staged_for_review" && candidate.candidateId) {
             stagedCandidateId = candidate.candidateId;
           }
+          let candidateValidation = null;
+          if (candidate.status === "staged_for_review" && typeof this.softwareFactoryCandidateService.validate === "function") {
+            candidateValidation = await this.softwareFactoryCandidateService.validate(candidate, { signal: controller.signal });
+            candidate.validation = candidateValidation;
+            if (candidate.artifact) {
+              candidate.artifact.verification = candidateValidation.status === "passed"
+                ? "Structured manifest and source hashes passed; all included test suites passed in an attested isolated sandbox. Human review, security review and explicit promotion are still required."
+                : "Structured manifest and source hashes passed; isolated test status: " + String(candidateValidation.status || "unknown") + ". " + String(candidateValidation.reason || "No test pass is claimed.").slice(0, 300);
+            }
+            if (candidateValidation.status === "failed") {
+              executionResult.success = false;
+              executionResult.error = {
+                code: candidateValidation.code || "SF_SANDBOX_TESTS_FAILED",
+                message: String(candidateValidation.reason || "Isolated candidate tests failed.").slice(0, 500)
+              };
+            }
+          }
+          const visibleCandidateStatus = candidateValidation?.status === "passed"
+            ? "tests_passed_review_required"
+            : candidateValidation?.status === "failed"
+              ? "tests_failed"
+              : candidate.status;
           executionResult.softwareFactoryCandidate = {
-            status: candidate.status,
+            status: visibleCandidateStatus,
+            validation: candidateValidation ? {
+              status: candidateValidation.status,
+              code: candidateValidation.code || null,
+              reason: candidateValidation.reason || null,
+              sandboxAttempted: candidateValidation.sandboxAttempted === true,
+              sandboxExecuted: candidateValidation.sandboxExecuted === true,
+              testsExecuted: candidateValidation.testsExecuted === true,
+              results: (candidateValidation.results || []).map(item => ({
+                command: item.command, passed: item.passed === true, exitCode: item.exitCode,
+                durationMs: item.durationMs, isolation: item.isolation, runnerId: item.runnerId
+              }))
+            } : null,
             candidateId: candidate.candidateId || null,
             code: candidate.code || null,
             reason: candidate.reason || null,
@@ -1082,8 +1119,8 @@ class TaskEngine {
             totalBytes: candidate.totalBytes || 0,
             files: candidate.files || [],
             productionRepositoryModified: false,
-            sandboxExecuted: false,
-            testsExecuted: false
+            sandboxExecuted: candidateValidation?.sandboxExecuted === true,
+            testsExecuted: candidateValidation?.testsExecuted === true
           };
           if (candidate.artifact) {
             executionResult.taskAction = executionResult.taskAction || { required: false, artifacts: [] };
@@ -1094,18 +1131,27 @@ class TaskEngine {
           }
           await this.updateProgress(task.id, {
             progress: 66,
-            message: candidate.status === "staged_for_review"
-              ? "Software Factory created an isolated, hash-verified candidate patch; execution and tests are still pending."
-              : candidate.status === "rejected"
-                ? "Software Factory rejected the candidate patch; the repository was left unchanged."
-                : "Software Factory response did not include a structured candidate patch manifest.",
+            message: candidateValidation?.status === "passed"
+              ? "Software Factory candidate tests passed in an attested isolated sandbox; human review is still required."
+              : candidateValidation?.status === "failed"
+                ? "Software Factory candidate tests failed; the task will enter the bounded repair and re-test flow."
+                : candidateValidation?.status === "blocked"
+                  ? "Software Factory staged a candidate, but sandbox validation is blocked; no test pass is claimed."
+                  : candidateValidation?.status === "not_run"
+                    ? "Software Factory staged a candidate, but no recognized test files were included; no test pass is claimed."
+                    : candidate.status === "staged_for_review"
+                      ? "Software Factory created an isolated, hash-verified candidate patch; execution and tests are still pending."
+                      : candidate.status === "rejected"
+                        ? "Software Factory rejected the candidate patch; the repository was left unchanged."
+                        : "Software Factory response did not include a structured candidate patch manifest.",
             checkpoint: {
               phase: "SOFTWARE_FACTORY_CANDIDATE",
-              candidateStatus: candidate.status,
+              candidateStatus: visibleCandidateStatus,
               candidateId: candidate.candidateId || null,
+              validationStatus: candidateValidation?.status || "not_run",
               productionRepositoryModified: false,
-              sandboxExecuted: false,
-              testsExecuted: false
+              sandboxExecuted: candidateValidation?.sandboxExecuted === true,
+              testsExecuted: candidateValidation?.testsExecuted === true
             }
           });
         }
