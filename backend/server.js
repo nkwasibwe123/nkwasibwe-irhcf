@@ -439,7 +439,7 @@ app.post("/api/owner/recovery-codes", authenticateToken, requirePlatformOwner, c
 app.post("/api/owner/recover", createPlatformOwnerRecoveryHandler({
   pool,
   bcrypt,
-  rounds: 12,
+  rounds: AUTH_CONFIG.BCRYPT_ROUNDS,
   validatePassword,
   checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
 }));
