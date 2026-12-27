@@ -10,7 +10,7 @@ async function requestJson(fetchImpl,url,{token,method="GET",body=null,headers={
   try{
     const response=await fetchImpl(url,{method,headers:{accept:"application/vnd.github+json",authorization:"Bearer "+token,"x-github-api-version":"2022-11-28",...(body?{"content-type":"application/json"}:{}),...headers},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",signal:controller.signal});
     const payload=await response.json().catch(()=>({}));
-    if(!response.ok){const error=new Error("External provider request failed with HTTP "+response.status+".");error.code="CONNECTED_PROVIDER_REQUEST_FAILED";error.status=response.status;throw error;}
+    if(!response.ok){const error=new Error("External provider request failed with HTTP "+response.status+".");error.code=response.status===403?"CONNECTED_PROVIDER_PERMISSION_DENIED":"CONNECTED_PROVIDER_REQUEST_FAILED";error.status=response.status;throw error;}
     return {payload,response};
   }finally{clearTimeout(timer);}
 }
