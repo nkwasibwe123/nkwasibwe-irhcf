@@ -10,7 +10,9 @@ const { spawn } = require("node:child_process");
 const PORT = Math.max(1, Math.min(65535, Number(process.env.PORT) || 8080));
 const TOKEN = process.env.IRHCF_SANDBOX_RUNNER_TOKEN || "";
 const ATTESTATION_SECRET = process.env.IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET || "";
-const RUNNER_EXECUTION_ENABLED = ["1", "true", "yes", "on"].includes(String(process.env.IRHCF_SANDBOX_EXECUTION_ENABLED || "false").trim().toLowerCase());
+const RUNNER_EXECUTION_ENABLED =
+  ["1", "true", "yes", "on"].includes(String(process.env.IRHCF_SANDBOX_EXECUTION_ENABLED || "false").trim().toLowerCase()) &&
+  String(process.env.IRHCF_SANDBOX_ZERO_COST_CONFIRMED || "false").trim().toLowerCase() === "true";
 const IMAGE = process.env.IRHCF_SANDBOX_IMAGE || "irhcf-sandbox:latest";
 const MAX_BODY = 52 * 1024 * 1024;
 const MAX_FILES = 100;
@@ -198,7 +200,7 @@ const server = http.createServer(async (req, res) => {
     const dockerReady = credentialsReady ? await checkDockerReady() : false;
     const ready = credentialsReady && dockerReady;
     const reason = !credentialsReady
-      ? "Runner token, separate 32-character attestation secret and explicit execution enablement are required."
+      ? "Runner token, separate 32-character attestation secret, execution enablement and explicit zero-cost confirmation are required."
       : !dockerReady ? "Docker engine or the configured sandbox image is unavailable." : null;
     return send(res, 200, { ok: true, ready, executionEnabled: ready, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1", reason });
   }
@@ -223,7 +225,7 @@ const server = http.createServer(async (req, res) => {
 server.requestTimeout = 30000;
 server.headersTimeout = 15000;
 server.keepAliveTimeout = 5000;
-if ((!TOKEN || ATTESTATION_SECRET.length < 32 || !RUNNER_EXECUTION_ENABLED) && process.env.NODE_ENV === "production") console.error("FATAL: runner token, separate 32-character attestation secret, and explicit execution enablement are required in production.");
+if ((!TOKEN || ATTESTATION_SECRET.length < 32 || !RUNNER_EXECUTION_ENABLED) && process.env.NODE_ENV === "production") console.error("FATAL: runner token, separate 32-character attestation secret, execution enablement and explicit zero-cost confirmation are required in production.");
 server.listen(PORT, "0.0.0.0", () => console.log("IRHCF sandbox runner listening on " + PORT));
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 process.on("SIGINT", () => server.close(() => process.exit(0)));
