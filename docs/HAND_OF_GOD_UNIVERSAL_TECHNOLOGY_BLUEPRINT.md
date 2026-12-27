@@ -1,8 +1,8 @@
-# HAND OF GOD — Universal Technology Ecosystem Blueprint
+# NKWASIBWE IRHCF — HAND OF GOD Universal Technology Ecosystem Blueprint
 
 ## Mission and product identity
 
-HAND OF GOD is the sovereign technology command, creation, coordination and evolution layer of Nkwasibwe IRHCF. It is not presented as an omnipotent being or as a guarantee that every conceivable action is possible. Its purpose is to make technology capabilities discoverable, composable, verifiable and increasingly autonomous while preserving human ownership, lawful access, safety and reliability.
+NKWASIBWE IRHCF is the single, unified technology ecosystem and product identity. HAND OF GOD is its central intelligence, governance, creation, coordination and evolution layer—not a separate product or system. It is not presented as an omnipotent being or as a guarantee that every conceivable action is possible. Its purpose is to make technology capabilities discoverable, composable, verifiable and increasingly autonomous while preserving human ownership, lawful access, safety and reliability.
 
 The product goal is an ecosystem in which users can create, operate, connect, maintain and improve a wide range of digital systems from one coherent platform.
 
