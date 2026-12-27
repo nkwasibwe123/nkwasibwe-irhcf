@@ -38,6 +38,12 @@ test("saves, loads and versions snapshots with durable event rows",async()=>{
  assert.equal(second.revision,2);
  assert.deepEqual((await repo.listEvents("parallel_plan","plan-1")).map(e=>e.revision),[1,2]);
 });
+test("snapshot hashes are independent of JavaScript object key insertion order",async()=>{
+ const pool=fakePool(),repo=createPostgresStateRepository(pool);
+ const first=await repo.save({aggregateType:"department_runtime",aggregateId:"dept-hash",snapshot:{z:1,a:{y:2,b:3}}},"owner-1");
+ const second=await repo.save({aggregateType:"department_runtime",aggregateId:"dept-hash-2",snapshot:{a:{b:3,y:2},z:1}},"owner-1");
+ assert.equal(first.snapshotHash,second.snapshotHash);
+});
 test("rejects stale writes and unsupported aggregate types",async()=>{
  const repo=createPostgresStateRepository(fakePool());
  await repo.save({aggregateType:"collaboration_runtime",aggregateId:"collab-1",snapshot:{tasks:[]}},"owner-1");
