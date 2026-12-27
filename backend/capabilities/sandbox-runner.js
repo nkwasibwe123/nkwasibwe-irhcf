@@ -20,7 +20,7 @@ function isSandboxExecutionEnabled(env = process.env) {
 }
 
 function cleanText(value, max = 2000) {
-  return String(value ?? "").replace(/\\u0000/g, "").trim().slice(0, max);
+  return String(value ?? "").replace(/\u0000/g, "").trim().slice(0, max);
 }
 
 function getRunnerConfig(env = process.env) {
@@ -48,7 +48,7 @@ function getRunnerConfig(env = process.env) {
   }
   return {
     configured: true,
-    endpoint: parsed.toString().replace(/\\/$/, ""),
+    endpoint: parsed.toString().replace(/\/$/, ""),
     token,
     attestationSecret
   };
