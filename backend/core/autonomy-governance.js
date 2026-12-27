@@ -115,10 +115,10 @@ function buildCapabilityMatrix(input = {}) {
       limitations:security.monitoringReady ? [] : ["Live event ingestion and alert delivery are not yet verified."]
     },
     privateNetwork:{
-      status:network.meshReady ? "READY" : "NOT_CONFIGURED",
+      status:network.meshReady ? "READY" : Number(network.ownedNodeCount)>0 ? "ENROLLED_NO_TRANSPORT" : "NOT_CONFIGURED",
       ownedNodes:Number(network.ownedNodeCount)||0,
-      capabilities:["offline-first local operation","private owner-managed node connectivity"],
-      limitations:network.meshReady ? [] : ["No verified private mesh nodes are connected; IRHCF cannot replace global ISP or cellular infrastructure."]
+      capabilities:["Ed25519 owner node enrollment","replay-resistant signed node heartbeat"],
+      limitations:network.meshReady ? [] : Number(network.ownedNodeCount)>0 ? ["Nodes are enrolled and can report liveness; peer traffic routing, relays and offline sync are not implemented."] : ["No owner-enrolled nodes are registered; IRHCF cannot replace global ISP or cellular infrastructure."]
     },
     cameras:{
       status:camera.verifiedOwnerCameraCount>0 ? "OWNER_SCOPED_ONLY" : "NOT_CONFIGURED",
