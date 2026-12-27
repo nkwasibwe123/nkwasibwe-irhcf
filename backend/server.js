@@ -3577,6 +3577,17 @@ app.delete("/api/integrations/accounts/:id", authenticateToken, async (req, res)
       });
     }
 
+    // Revoking a provider connection also revokes every dependent HAND OF GOD grant.
+    await pool.query(
+      `UPDATE external_access_grants
+       SET status = 'revoked',
+           revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+       WHERE connected_account_id = $1
+         AND owner_user_id = $2
+         AND status = 'active'`,
+      [Number(req.params.id), req.user.id]
+    );
+
     return res.json({ success: true, account: result.rows[0] });
   } catch (error) {
     console.error("[INTEGRATIONS] Account revoke failed:", error);
