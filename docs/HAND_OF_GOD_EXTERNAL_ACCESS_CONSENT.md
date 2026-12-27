@@ -17,12 +17,14 @@ This is the first code foundation for user-approved control of connected technol
 
 - `backend/core/external-access-consent.js`: grant validation, revocation semantics and action evaluation.
 - `backend/integrations/external-access-grant-repository.js`: PostgreSQL persistence, connected-account ownership/status check, owner-scoped reads, revocation and audit events.
+- `backend/routes/external-access-routes.js`: authenticated list/create/revoke API. Create fails closed until a trusted provider resource-verification adapter is configured; client input cannot assert verification.
 - `backend/db/schema.js`: additive `external_access_grants` table and indexes; existing data is preserved.
+- `backend/server.js`: mounts the authenticated API. Disconnecting a connected provider account also revokes its active grants.
 - Unit tests are included in the root CI command.
 
 ## Current integration boundary
 
-This is not yet a complete end-user feature. The Settings consent dialog/button, authenticated grant/list/revoke API routes, provider-specific resource verification adapters, provider scope mapping, short-lived approval issuance, and runtime action-execution middleware remain to be implemented and tested before any connected-system action is enabled. The repository stores grants; it does not execute provider actions. A client must never be allowed to assert that resource ownership is verified or manufacture an owner approval.
+This is not yet a complete end-user feature. The Settings consent dialog/button, provider-specific resource verification adapters, provider scope mapping, short-lived approval issuance, and runtime action-execution middleware remain to be implemented and tested before any connected-system action is enabled. The repository persists grants; it does not execute provider actions. A client must never be allowed to assert that resource ownership is verified or manufacture an owner approval.
 
 ## Owner account
 
