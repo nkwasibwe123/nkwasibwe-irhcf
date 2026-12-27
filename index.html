@@ -378,6 +378,16 @@
                     <label>Confirm your account password<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
                     <button type="submit" class="task-primary-button">Establish owner account</button>
                   </form>
+                  <section id="platformOwnerRecoveryCodesPanel" hidden class="settings-ai-card">
+                    <strong>Save your owner recovery codes now</strong>
+                    <p>These ten one-use codes are shown only once. Store them offline in a safe place. A recovery operation rotates the entire set.</p>
+                    <textarea id="platformOwnerRecoveryCodesText" rows="8" readonly autocomplete="off"></textarea>
+                    <div class="settings-actions">
+                      <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesCopy">Copy codes</button>
+                      <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesDownload">Download codes</button>
+                      <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesClose">I saved them</button>
+                    </div>
+                  </section>
                   <div class="settings-actions">
                     <button type="button" class="task-secondary-button" id="platformOwnerAuditRefresh" hidden>Load owner security audit</button>
                   </div>
