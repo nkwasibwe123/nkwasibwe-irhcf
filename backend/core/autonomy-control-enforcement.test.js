@@ -206,3 +206,11 @@ test("self-improvement proposal approval is stopped by emergency stop", () => {
     now: 1800000000000
   }).code, "EMERGENCY_STOP_ACTIVE");
 });
+
+ 
+test("database schema adds a durable JSONB column for self-improvement build approvals", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const schema = fs.readFileSync(path.join(__dirname, "..", "db", "schema.js"), "utf8");
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS build_approval JSONB NOT NULL DEFAULT '\{\}'::jsonb/);
+});
