@@ -168,3 +168,18 @@ test("does not stage cancelled tasks and discards a workspace if cancellation ar
   assert.equal(discarded.status, "cancelled");
   assert.equal((await fs.readdir(candidates)).length, 0);
 });
+
+
+test("candidate service can discard its temporary workspace after durable artifact storage", async t => {
+  const { adapter, original, candidates } = await fixture(t);
+  const service = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
+  const result = await service.prepare({
+    taskId: 48,
+    metadata: { workspace: "build" },
+    result: { softwareFactoryPatch: manifest(original) }
+  });
+  assert.equal(result.status, "staged_for_review");
+  assert.equal((await fs.readdir(candidates)).length, 1);
+  assert.equal(await service.discard(result.candidateId), true);
+  assert.equal((await fs.readdir(candidates)).length, 0);
+});
