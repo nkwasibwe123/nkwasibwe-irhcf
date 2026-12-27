@@ -235,6 +235,27 @@ function createPostgresStateRepository(pool, options = {}) {
       client.release();
     }
   }
+  async function listAggregates(type, options = {}) {
+    validateType(type);
+    const limit = options.limit === undefined ? 100 : options.limit;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new RangeError("limit must be 1 to 500");
+    const afterAggregateId = options.afterAggregateId === undefined
+      ? null : identifier(options.afterAggregateId, "afterAggregateId");
+    await ensureSchema();
+    const result = await pool.query(
+      `SELECT aggregate_type,aggregate_id,revision,schema_version,snapshot,snapshot_hash,updated_at,updated_by
+       FROM hand_of_god_state_snapshots
+       WHERE aggregate_type=$1 AND ($2::text IS NULL OR aggregate_id>$2)
+       ORDER BY aggregate_id ASC LIMIT $3`,
+      [type,afterAggregateId,limit]
+    );
+    return (result.rows || []).map(row => {
+      const normalized = normalizeSnapshot(row.snapshot);
+      if (normalized.hash !== row.snapshot_hash) throw new Error("HAND OF GOD snapshot integrity check failed");
+      if (Number(row.schema_version) !== schemaVersion) throw new Error("HAND OF GOD snapshot schema version requires an explicit migration");
+      return Object.freeze({ ...row, revision:Number(row.revision), schemaVersion:Number(row.schema_version) });
+    });
+  }
   async function listEvents(type, aggregateId, afterRevision = 0) {
     validateType(type); identifier(aggregateId,"aggregateId");
     if (!Number.isSafeInteger(afterRevision) || afterRevision < 0) throw new RangeError("afterRevision must be non-negative");
@@ -245,6 +266,6 @@ function createPostgresStateRepository(pool, options = {}) {
     );
     return result.rows || [];
   }
-  return Object.freeze({ ensureSchema, load, save, saveMany, listEvents, supportedTypes:TYPES });
+  return Object.freeze({ ensureSchema, load, save, saveMany, listAggregates, listEvents, supportedTypes:TYPES });
 }
 module.exports = { TYPES, MAX_BYTES, createPostgresStateRepository };
