@@ -49,7 +49,7 @@ function createTaskExecutionCoordinator(options = {}) {
 
   const verifierAdapter = Object.freeze({
     async verifyPart(input = {}) {
-      const verifierId = await getVerifierPrincipalId();
+      const verifierId = await getVerifierPrincipalId({ planId:input.planId, taskId:input.taskId, workerId:input.workerId, evidenceRef:input.evidenceRef });
       if (typeof verifierId !== "string" || !/^[1-9][0-9]{0,9}$/.test(verifierId)) {
         throw new Error("An authenticated independent verifier session is required");
       }
