@@ -82,4 +82,8 @@ test("live web evidence fallback requires an external web result, safe URL, and 
     webSearchPerformed: true,
     sources: [{ url: "https://www.gov.rw/leadership", snippet: "Too short." }]
   }), false);
+  assert.equal(hasUsableLiveWebEvidence({
+    webSearchPerformed: true,
+    sources: [{ source: "irhcf_local_index", url: "https://www.gov.rw/local-copy", snippet: "The local cached record has a long snippet but is not a live web result." }]
+  }), false);
 });
