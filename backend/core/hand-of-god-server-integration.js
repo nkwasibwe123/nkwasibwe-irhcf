@@ -8,6 +8,7 @@ const { createTaskActivationConsentAdapter } = require("./hand-of-god-task-conse
 const { createPostgresConsentRepository } = require("./hand-of-god-postgres-consent-repository");
 const { createPostgresAgentIdentityRepository } = require("./hand-of-god-postgres-agent-identity-repository");
 const { createPostgresExecutionEvidenceRepository } = require("./hand-of-god-postgres-execution-evidence-repository");
+const { createPostgresVerifierRegistry } = require("./hand-of-god-postgres-verifier-registry");
 const OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
 
 function createHandOfGodServerIntegration(options = {}) {
@@ -24,6 +25,7 @@ function createHandOfGodServerIntegration(options = {}) {
   let consentRepository = null;
   let agentIdentityRepository = null;
   let executionEvidenceRepository = null;
+  let verifierRegistry = null;
   let departmentRegistry = null;
   let collaborationService = null;
   let authorizeDepartmentProposal = null;
@@ -55,6 +57,8 @@ function createHandOfGodServerIntegration(options = {}) {
           await agentIdentityRepository.ensureSchema();
           executionEvidenceRepository = createPostgresExecutionEvidenceRepository(pool);
           await executionEvidenceRepository.ensureSchema();
+          verifierRegistry = createPostgresVerifierRegistry(pool, { ownerId:String(result.rows[0].id) });
+          await verifierRegistry.ensureSchema();
           authorizeDepartmentProposal = createTaskActivationConsentAdapter({
             consentRepository,
             resource: "hand_of_god_proposal"
@@ -72,12 +76,11 @@ function createHandOfGodServerIntegration(options = {}) {
             ownerActorId: configuredOwnerId,
             actorIdProvider,
             authorizeActivation: createTaskActivationConsentAdapter({ consentRepository }),
-            verifyCompletion: options.verifyCompletion || (typeof options.isIndependentVerifier === "function"
-              ? input => executionEvidenceRepository.verifyTaskEvidence({
-                  taskId:input.taskId, assigneeId:input.assigneeId, verifierId:input.actorId,
-                  evidenceRef:input.submittedEvidenceRef, isIndependentVerifier:options.isIndependentVerifier
-                })
-              : undefined),
+            verifyCompletion: options.verifyCompletion || (input => executionEvidenceRepository.verifyTaskEvidence({
+              taskId:input.taskId, assigneeId:input.assigneeId, taskCreatorId:input.taskCreatorId,
+              verifierId:input.actorId, evidenceRef:input.submittedEvidenceRef,
+              isIndependentVerifier:options.isIndependentVerifier || (details => verifierRegistry.isAuthorizedVerifier(details))
+            })),
             resolveWorkerAgentId: principalId => agentIdentityRepository.resolveAgentId(principalId)
           });
           await collaborationService.initialize();
@@ -107,7 +110,8 @@ function createHandOfGodServerIntegration(options = {}) {
       taskConsentAdapter: consentRepository ? "ready" : "disabled",
       workerIdentityRepository: agentIdentityRepository ? "ready" : "disabled",
       executionEvidenceRepository: executionEvidenceRepository ? "ready" : "disabled",
-      independentCompletionVerifier: typeof options.verifyCompletion === "function" || typeof options.isIndependentVerifier === "function" ? "ready" : "disabled",
+      verifierRegistry: verifierRegistry ? "ready" : "disabled",
+      independentCompletionVerifier: typeof options.verifyCompletion === "function" ? "custom_ready" : verifierRegistry ? "owner_managed_registry" : "disabled",
       consentApprovalApi: options.apiMounted === true ? "mounted" : "not_mounted",
       executionEnabled: false,
       error: initializationError
@@ -120,7 +124,8 @@ function createHandOfGodServerIntegration(options = {}) {
       stateRepository,
       consentRepository,
       agentIdentityRepository,
-      executionEvidenceRepository
+      executionEvidenceRepository,
+      verifierRegistry
     });
   }
 
