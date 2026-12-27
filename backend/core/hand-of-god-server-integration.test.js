@@ -39,6 +39,8 @@ test("enables consent repository only after configured owner ID resolves to a re
  assert.ok(integration.getRepositories().consentRepository);
  assert.ok(integration.getRepositories().agentIdentityRepository);
  assert.ok(integration.getRepositories().executionEvidenceRepository);
+ assert.ok(integration.getRepositories().verifierRegistry);
+ assert.equal(status.verifierRegistry,"ready");
  assert.equal(status.executionEvidenceRepository,"ready");
  assert.equal(status.verifierRegistry,"ready");
  assert.equal(status.workerIdentityRepository,"ready");
