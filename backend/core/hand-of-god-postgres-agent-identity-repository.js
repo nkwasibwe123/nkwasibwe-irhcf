@@ -35,13 +35,13 @@ function createPostgresAgentIdentityRepository(pool, options = {}) {
           await client.query(`
             CREATE TABLE IF NOT EXISTS hand_of_god_agent_identities (
               mapping_id TEXT PRIMARY KEY,
-              principal_id TEXT NOT NULL REFERENCES users(id),
+              principal_id INTEGER NOT NULL REFERENCES users(id),
               agent_id TEXT NOT NULL,
-              bound_by TEXT NOT NULL REFERENCES users(id),
+              bound_by INTEGER NOT NULL REFERENCES users(id),
               created_at TIMESTAMPTZ NOT NULL,
               expires_at TIMESTAMPTZ NOT NULL,
               revoked_at TIMESTAMPTZ,
-              revoked_by TEXT REFERENCES users(id),
+              revoked_by INTEGER REFERENCES users(id),
               revoked_reason TEXT
             )
           `);
@@ -51,7 +51,7 @@ function createPostgresAgentIdentityRepository(pool, options = {}) {
             CREATE TABLE IF NOT EXISTS hand_of_god_agent_identity_events (
               event_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
               mapping_id TEXT NOT NULL,
-              actor_id TEXT NOT NULL,
+              actor_id INTEGER NOT NULL,
               event_type TEXT NOT NULL,
               occurred_at TIMESTAMPTZ NOT NULL,
               details JSONB NOT NULL DEFAULT '{}'::jsonb
