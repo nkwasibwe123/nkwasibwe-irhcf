@@ -13,7 +13,7 @@ docker build -f sandbox-runner/Dockerfile -t irhcf-sandbox-runner:latest sandbox
 
 ## Run on a dedicated VM
 
-Generate a long random bearer token and a separate high-entropy attestation secret (at least 32 characters). Configure `IRHCF_SANDBOX_RUNNER_TOKEN` on both services and `IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET` on both services. Keep both in a secret manager; never commit or reuse either secret. The runner signs the bounded result fields with HMAC-SHA256; the main app rejects missing, invalid or tampered attestations before recording evidence. The health endpoint reports ready only when both secrets are present. Run the service with access to the Docker Engine socket on this dedicated host:
+Generate a long random bearer token and a separate high-entropy attestation secret (at least 32 characters). Configure `IRHCF_SANDBOX_RUNNER_TOKEN` on both services and `IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET` on both services. Set `IRHCF_SANDBOX_EXECUTION_ENABLED=true` on both ends only after explicit owner authorization; it defaults to false and the runner independently rejects requests while disabled. Keep both in a secret manager; never commit or reuse either secret. The runner signs the bounded result fields with HMAC-SHA256; the main app rejects missing, invalid or tampered attestations before recording evidence. The health endpoint reports ready only when both secrets are present. Run the service with access to the Docker Engine socket on this dedicated host:
 
 ```sh
 docker run -d --name irhcf-sandbox-runner --restart unless-stopped \
