@@ -60,6 +60,19 @@ function createHandOfGodRouter(options = {}) {
     }
   });
 
+  router.get("/me", asyncRoute(async (req,res) => {
+    const current = integration.getStatus();
+    const principalId = actorId(req);
+    const configuredOwnerId = integration.getOwnerUserId();
+    return res.json({
+      success:true,
+      principalId,
+      ownerConfigured:current.ownerConfigured === true,
+      ownerVerified:current.ownerVerified === true,
+      currentUserIsOwner:Boolean(configuredOwnerId && configuredOwnerId === principalId)
+    });
+  }));
+
   router.get("/status", asyncRoute(async (_req,res) => {
     const current = integration.getStatus();
     let collaboration = null;
