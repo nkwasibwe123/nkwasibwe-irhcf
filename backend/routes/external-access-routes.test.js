@@ -213,6 +213,7 @@ test("high-impact action cannot execute without a fresh single-use owner approva
   }, async base => {
     const response = await fetch(base + "/grants/grant-1/actions", {
       method: "POST", headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "idempotency-key": "deploy-test-000001" },
       body: JSON.stringify({ action: "deploy", payload: {} })
     });
     assert.equal(response.status, 403);
