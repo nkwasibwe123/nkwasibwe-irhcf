@@ -35,6 +35,34 @@ test("Software Factory output contract requires complete bounded multi-file proj
   assert.match(prompt, /avoid account enumeration/);
 });
 
+test("Software Factory contract requires repository-aware code reading and safe modification", () => {
+  const prompt = buildSoftwareFactoryInstruction({});
+  assert.match(prompt, /repository-aware software engineer/);
+  assert.match(prompt, /dependency map/);
+  assert.match(prompt, /control flow, data flow, dependencies/);
+  assert.match(prompt, /minimal coherent patches/);
+  assert.match(prompt, /inspect the resulting diff/);
+});
+
+test("Software Factory contract requires source-backed research and continuous gap discovery", () => {
+  const prompt = buildSoftwareFactoryInstruction({});
+  assert.match(prompt, /source-backed research process/);
+  assert.match(prompt, /official documentation, standards, changelogs/);
+  assert.match(prompt, /partially implemented, what is missing/);
+  assert.match(prompt, /prioritized capability proposal/);
+  assert.match(prompt, /recurring improvement cycle/);
+  assert.match(prompt, /0 RWF/);
+  assert.match(prompt, /Do not imply that a background worker is running/);
+});
+
+test("Software Factory contract keeps self-improvement least-privileged and approval-gated", () => {
+  const prompt = buildSoftwareFactoryInstruction({});
+  assert.match(prompt, /least-privilege tool adapter/);
+  assert.match(prompt, /must never grant itself permissions/);
+  assert.match(prompt, /merge its own changes, deploy, spend money/);
+  assert.match(prompt, /durable task state, checkpoints, leases/);
+});
+
 test("Software Factory never treats model-suggested commands as executable authority", () => {
   const prompt = buildSoftwareFactoryInstruction({});
   assert.match(prompt, /model-generated test command is only a proposed verification step/);
