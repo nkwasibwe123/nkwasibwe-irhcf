@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
+import hashlib
 import logging
 import os
 import re
@@ -151,7 +153,41 @@ _EXECUTION_SEMAPHORE = asyncio.Semaphore(1)
 
 
 def _execution_enabled() -> bool:
-    return os.getenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    explicitly_enabled = os.getenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    zero_cost_confirmed = os.getenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", "false").strip().lower() == "true"
+    # A free broker plan does not make Render microVM execution free.
+    return explicitly_enabled and zero_cost_confirmed
+
+
+def _clean_attestation_text(value: Any, limit: int) -> str:
+    return str(value if value is not None else "").replace("\x00", "").strip()[:limit]
+
+
+def _attestation_payload(result: dict[str, Any]) -> dict[str, Any]:
+    isolation = result.get("isolation")
+    runner_id = _clean_attestation_text(result.get("runnerId"), 200) or None
+    duration = result.get("durationMs")
+    return {
+        "protocolVersion": 1,
+        "passed": result.get("passed"),
+        "exitCode": result.get("exitCode"),
+        "stdout": _clean_attestation_text(result.get("stdout"), 20_000),
+        "stderr": _clean_attestation_text(result.get("stderr"), 20_000),
+        "durationMs": max(0, duration) if isinstance(duration, (int, float)) and not isinstance(duration, bool) else None,
+        "timedOut": result.get("timedOut") is True,
+        "isolation": isolation if isolation in {"microvm", "hardened_container"} else "unverified",
+        "runnerId": runner_id,
+    }
+
+
+def _sign_result(result: dict[str, Any]) -> dict[str, Any]:
+    secret = os.getenv("IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET", "").strip()
+    if len(secret) < 32:
+        raise RuntimeError("A separate 32-character sandbox attestation secret is required.")
+    payload = _attestation_payload(result)
+    canonical = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    signature = hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+    return {**result, "attestation": signature}
 
 
 def _required_environment() -> tuple[str, str, str]:
@@ -305,7 +341,8 @@ async def execute(payload: ExecuteRequest, authorization: str | None = Header(de
             headers={"Retry-After": "2"},
         ) from error
     try:
-        return await _run_request(payload, _get_sandboxes())
+        result = await _run_request(payload, _get_sandboxes())
+        return _sign_result(result)
     except HTTPException:
         raise
     except TimeoutError as error:
