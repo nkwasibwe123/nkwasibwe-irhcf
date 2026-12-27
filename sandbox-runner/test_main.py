@@ -120,6 +120,36 @@ def test_execute_requires_bearer_token():
     assert response.status_code == 401
 
 
+def test_accepts_safe_nested_source_and_test_paths(monkeypatch):
+    client = FakeSandboxClient()
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    body = request_body(files=[
+        {"name": "backend/core/engine.js", "content": "module.exports = 1;"},
+        {"name": "backend/core/engine.test.js", "content": "require('node:test');"},
+    ])
+    response = TestClient(main.app).post(
+        "/v1/execute", json=body,
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 200
+    assert response.json()["passed"] is True
+    assert response.json()["isolation"] == "microvm"
+    assert response.json()["attestation"]
+    assert client.calls[-1] == ("terminate", "sandbox-test-1")
+
+
+def test_rejects_nested_traversal_and_sensitive_paths_before_creating_sandbox(monkeypatch):
+    client = FakeSandboxClient()
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    for name in ["backend/../escape.js", "backend/.env", "backend/node_modules/pkg.js", "backend/.git/config"]:
+        response = TestClient(main.app).post(
+            "/v1/execute", json=request_body(files=[{"name": name, "content": "bad"}]),
+            headers={"Authorization": "Bearer test-runner-token"},
+        )
+        assert response.status_code == 422
+    assert client.calls == []
+
+
 def test_rejects_unsafe_filename_before_creating_sandbox(monkeypatch):
     client = FakeSandboxClient()
     monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
