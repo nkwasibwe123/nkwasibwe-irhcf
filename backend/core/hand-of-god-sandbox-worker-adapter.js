@@ -1,6 +1,7 @@
 "use strict";
 
-const { runIsolatedCommand } = require("../capabilities/sandbox-runner");
+const { validateFiles } = require("../capabilities/sandbox");
+const { runIsolatedCommand, ALLOWED_COMMANDS, MAX_TIMEOUT_MS } = require("../capabilities/sandbox-runner");
 
 /**
  * Converts an authorized specialist work item into a constrained sandbox job.
@@ -33,15 +34,29 @@ function createSandboxWorkerAdapter({ prepareSandboxJob, runCommand = runIsolate
       workerId: input.workerId,
       authorization: input.authorization
     });
-    if (!job || !Array.isArray(job.files) || typeof job.command !== "string") {
+    if (!job || typeof job !== "object" || Array.isArray(job)) {
       throw new Error("Trusted sandbox job planner returned an invalid job");
+    }
+    const allowedJobKeys = new Set(["files", "command", "entry", "timeoutMs"]);
+    if (Object.keys(job).some(key => !allowedJobKeys.has(key))) {
+      throw new Error("Trusted sandbox job planner returned unsupported job fields");
+    }
+    validateFiles(job.files, job.entry || null);
+    if (!ALLOWED_COMMANDS.includes(job.command)) {
+      throw Object.assign(new Error("Sandbox command is not in the approved command allowlist"), {
+        code: "SANDBOX_COMMAND_NOT_ALLOWED"
+      });
+    }
+    const timeoutMs = job.timeoutMs === undefined ? 30000 : job.timeoutMs;
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > MAX_TIMEOUT_MS) {
+      throw new RangeError("Sandbox timeout is outside the approved range");
     }
 
     const result = await runCommand({
       files: job.files,
       command: job.command,
       entry: job.entry || null,
-      timeoutMs: job.timeoutMs
+      timeoutMs
     });
     if (!result || result.passed !== true || !Number.isInteger(result.exitCode) || result.exitCode !== 0) {
       throw new Error("Isolated sandbox job did not pass: " + String(result?.stderr || "execution failed").slice(0, 500));
