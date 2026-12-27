@@ -1690,15 +1690,13 @@ function createTaskRouter({
         priority: req.body?.priority,
         metadata: {
           ...suppliedMetadata,
-          ...(autonomyDecision?.controlId ? {
-            autonomyControl: {
-              controlId: autonomyDecision.controlId,
-              action: autonomyDecision.action,
-              resource: autonomyDecision.resource,
-              projectType: autonomyDecision.projectType || null,
-              scopes: autonomyDecision.scopes || []
-            }
-          } : {}),
+          autonomyControl: autonomyDecision?.controlId ? {
+            controlId: autonomyDecision.controlId,
+            action: autonomyDecision.action,
+            resource: autonomyDecision.resource,
+            projectType: autonomyDecision.projectType || null,
+            scopes: autonomyDecision.scopes || []
+          } : null,
           requestCapabilityPlan: capabilityPlan
         },
         maxAttempts: req.body?.maxAttempts
