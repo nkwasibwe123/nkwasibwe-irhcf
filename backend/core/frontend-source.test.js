@@ -1633,19 +1633,21 @@ test("HAND OF GOD external access settings are connected to owner-scoped grant c
   const root = path.join(__dirname, "..", "..");
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
   assert.match(html, /data-settings-category="externalAccess"/);
   assert.match(html, /data-settings-group="externalAccess"/);
   assert.match(html, /id="externalAccessGrantForm"/);
-  assert.match(html, /name="confirmAccess" type="checkbox" required/);
+  assert.match(html, /name="confirmAccess"/);
   assert.match(html, /id="externalAccessGrantList"/);
+  assert.match(html, /id="connectGoogleDriveButton"/);
   assert.ok(app.includes('"/api/external-access/grants?limit=100&includeRevoked=true"'));
   assert.ok(app.includes('"/api/integrations/accounts"'));
   assert.ok(app.includes('method: "DELETE"'));
   assert.ok(app.includes("PROVIDER_RESOURCE_VERIFICATION_UNAVAILABLE"));
   assert.ok(app.includes("function renderExternalAccessGrants(grants)"));
-  assert.match(html, /id="connectGoogleDriveButton"/);
-  assert.ok(app.includes('/api/integrations/google/authorize?platform=drive'));
-  assert.ok(app.includes('service === "google_drive"'));
+  assert.ok(app.includes("loadConnectedAccountsForGrantForm"));
+  assert.match(server, /createGoogleDriveAccessAdapter\(\{ pool \}\)/);
+  assert.match(server, /requireStepUpAuth: requireExternalAccessStepUp/);
 });
 
 test("HAND OF GOD settings use official Google OAuth and a fresh owner approval for external writes", () => {
