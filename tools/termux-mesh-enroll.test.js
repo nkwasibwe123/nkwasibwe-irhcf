@@ -41,3 +41,15 @@ test("Termux mesh enrollment signs a one-time challenge and never persists the l
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 function response(payload,status=200){return {ok:status>=200&&status<300,status,json:async()=>payload};}
+
+test("mesh enrollment refuses a symlinked metadata file",async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"irhcf-mesh-meta-"));
+  const outside=path.join(dir,"outside.json");
+  const metadata=path.join(dir,"node.json");
+  try{
+    fs.writeFileSync(outside,"untouched");
+    fs.symlinkSync(outside,metadata);
+    await assert.rejects(()=>enrollMeshNode({apiBase:"https://irhcf.example",token:"x".repeat(40),nodeLabel:"My Android",nodeDir:dir,fetchImpl:async(url)=>url.endsWith("/nodes/challenge")?response({challenge:{challengeId:"123e4567-e89b-12d3-a456-426614174000",message:"x"}}):response({node:{nodeId:"b".repeat(64),status:"active",scopes:["health_read"]}})}));
+    assert.equal(fs.readFileSync(outside,"utf8"),"untouched");
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
