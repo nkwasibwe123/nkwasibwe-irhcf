@@ -1684,6 +1684,9 @@ test("platform owner settings use a one-time server-side bootstrap proof", () =>
   assert.match(app, /\/api\/owner\/recover/);
   assert.match(app, /nkwasibwe-owner-recovery-codes\.txt/);
   assert.match(server, /createPlatformOwnerRecoveryHandler/);
+  assert.match(server, /createPlatformOwnerRecoveryCodesIssuer/);
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS auth_version/);
+  assert.match(app, /confirmRotation/);
   assert.match(html, /id="platformOwnerAuditRefresh"/);
   assert.match(app, /\/api\/owner\/security\/audit/);
   assert.match(server, /requirePlatformOwner/);
