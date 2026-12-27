@@ -1663,6 +1663,22 @@ test("platform owner bootstrap is mounted behind authentication and environment-
   assert.match(bootstrap, /platform_owner_bootstrapped/);
 });
 
+test("platform owner settings use a one-time server-side bootstrap proof", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  const schema = fs.readFileSync(path.join(root, "backend", "db", "schema.js"), "utf8");
+  assert.match(html, /data-settings-category="owner"/);
+  assert.match(html, /id="platformOwnerBootstrapForm"/);
+  assert.match(html, /IRHCF_OWNER_BOOTSTRAP_TOKEN/);
+  assert.match(app, /\/api\/owner\/status/);
+  assert.match(app, /\/api\/owner\/bootstrap/);
+  assert.match(server, /createPlatformOwnerBootstrapHandler/);
+  assert.match(server, /IRHCF_OWNER_BOOTSTRAP_EMAIL/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS platform_owners/);
+});
+
 test("HAND OF GOD settings use official Google OAuth and a fresh owner approval for external writes", () => {
   const root = path.join(__dirname, "..", "..");
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
