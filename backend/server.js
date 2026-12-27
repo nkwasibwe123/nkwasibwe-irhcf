@@ -58,6 +58,7 @@ const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { createSovereignRouter } = require("./routes/sovereign-routes");
+const { createSecurityMonitor } = require("./core/security-monitor");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
 const { verifyRequirementCoverage } = require("./core/requirement-completion-verifier");
 const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
@@ -180,6 +181,14 @@ const JWT_SECRET =
   config.jwtSecret ||
   process.env.JWT_SECRET ||
   "";
+
+const securityMonitor = createSecurityMonitor({ pool, secret: JWT_SECRET });
+function captureAuthFailure(req, accountIdentifier) {
+  securityMonitor.recordAuthFailure({
+    source: getTrustedClientIP(req),
+    accountIdentifier
+  }).catch(error => console.warn("[SECURITY_MONITOR] Could not record authentication failure:", String(error?.message || error).slice(0, 200)));
+}
 
 const JWT_EXPIRES_IN =
   config.jwtExpiresIn ||
@@ -3180,6 +3189,7 @@ app.post(
 
       if (!isValidEmail(email)) {
 
+        captureAuthFailure(req, email);
         return res.status(401).json({
 
           success: false,
@@ -3197,6 +3207,7 @@ app.post(
 
       if (!password) {
 
+        captureAuthFailure(req, email);
         return res.status(401).json({
 
           success: false,
@@ -3248,6 +3259,7 @@ app.post(
   0
 ) {
 
+  captureAuthFailure(req, email);
   console.warn(
     "[AUTH] Login attempt for unknown account:",
     email
@@ -3287,6 +3299,7 @@ app.post(
 
 if (!validPassword) {
 
+  captureAuthFailure(req, email);
   console.warn(
     "[AUTH] Invalid password during login:",
     {
@@ -33064,7 +33077,7 @@ app.use(
           lifecycleReady: typeof selfImprovementLifecycleRuntime?.run === "function",
           buildWorkerEnabled: autonomousBuildEnabled
         },
-        security: { monitoringReady: false },
+        security: { monitoringReady: securityMonitor.getRuntimeState().ready },
         network: { meshReady: false, ownedNodeCount: 0 },
         camera: { verifiedOwnerCameraCount: 0 },
         satellite: { licensedFeedReady: false }
@@ -33346,6 +33359,8 @@ async function startServer() {
       );
 
       await createSchema();
+      await securityMonitor.ensureSchema();
+      console.log("[SECURITY_MONITOR] Durable security-event storage ready.");
 
       await ensureCommerceSchema(pool);
       await ensureMarketplaceChatSchema(pool);
