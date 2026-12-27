@@ -150,6 +150,14 @@ test("does not enable parallel execution without a separately trusted reviewer i
  await withoutReviewer.initialize();
  assert.equal(withoutReviewer.getStatus().parallelTaskCoordinator,"disabled");
  assert.equal(withoutReviewer.getRuntimeServices().executeParallelPlan,null);
+ const reviewerWithoutQualityCheck=createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"123",
+  sandboxTemplateResolver:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
+  resolveIndependentVerifierPrincipalId:async()=> "456"
+ });
+ await reviewerWithoutQualityCheck.initialize();
+ assert.equal(reviewerWithoutQualityCheck.getStatus().parallelTaskCoordinator,"disabled");
+ assert.equal(reviewerWithoutQualityCheck.getRuntimeServices().executeParallelPlan,null);
  const withReviewer=createHandOfGodServerIntegration({
   pool:fakePool(true),ownerUserId:"123",
   sandboxTemplateResolver:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
