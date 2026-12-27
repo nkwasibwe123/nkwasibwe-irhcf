@@ -115,7 +115,7 @@ function createHandOfGodServerIntegration(options = {}) {
 
   function getRuntimeServices() {
     if (!initialized) throw new Error("HAND OF GOD persistence is not initialized");
-    return Object.freeze({ departmentRegistry, collaborationService, authorizeDepartmentProposal });
+    return Object.freeze({ departmentRegistry, collaborationService, authorizeDepartmentProposal, verifyProposalCompletion: options.verifyProposalCompletion });
   }
 
   function getOwnerUserId() {
