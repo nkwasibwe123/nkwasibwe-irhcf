@@ -69,6 +69,20 @@ test("router requires authentication middleware and a PostgreSQL pool", () => {
   assert.throws(() => createExternalAccessRouter({ pool: { query() {}, connect() {} } }), /Authentication middleware/);
 });
 
+test("grant creation fails closed when fresh owner re-authentication is not configured", async () => {
+  await withApp({}, async base => {
+    const response = await fetch(base + "/grants", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        connectedAccountId: 12, resourceType: "repository", resourceId: "org/repo",
+        scopes: ["read"], confirmAccess: true
+      })
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, "FRESH_OWNER_AUTHENTICATION_REQUIRED");
+  }, { stepUp: false });
+});
+
 test("grant request fails closed when provider resource verification is unavailable", async () => {
   await withApp({}, async base => {
     const response = await fetch(base + "/grants", {
