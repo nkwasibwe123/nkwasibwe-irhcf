@@ -133,3 +133,14 @@ test("candidate patch requires explicit null hash for new files and rejects over
     changes: [{ path: "backend/core/engine.js", expectedSha256: null, content: "overwrite" }]
   }), error => error.code === "SF_PATCH_FILE_EXISTS");
 });
+
+
+test("candidate workspace cleanup is constrained to generated workspace identifiers", async t => {
+  const { candidates, adapter } = await fixture(t);
+  const staged = await adapter.stageCandidateFiles({ taskId: "cleanup", files: [{ path: "src/main.js", content: "module.exports = 1;" }] });
+  assert.equal(await fs.stat(staged.workspacePath).then(() => true), true);
+  await adapter.discardCandidate(staged.workspaceId);
+  await assert.rejects(() => fs.stat(staged.workspacePath), error => error.code === "ENOENT");
+  await assert.rejects(() => adapter.discardCandidate("../escape"), error => error.code === "SF_CANDIDATE_ID_INVALID");
+  assert.equal((await fs.readdir(candidates)).length, 0);
+});
