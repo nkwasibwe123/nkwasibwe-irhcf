@@ -30,3 +30,17 @@ test("security monitor fails closed before schema setup or without a strong HMAC
   await monitor.ensureSchema();
   assert.equal((await monitor.recordAuthFailure({source:"1.2.3.4",accountIdentifier:"x"})).reason,"HMAC_SECRET_NOT_CONFIGURED");
 });
+
+test("security monitor returns only safe alert fields and validates state transitions",async()=>{
+  const pool={async query(sql,params=[]){
+    if(sql.startsWith("SELECT id,alert_code"))return {rows:[{id:1,alert_code:"POSSIBLE_BRUTE_FORCE",severity:"high",event_count:5,status:"open"}]};
+    if(sql.startsWith("UPDATE irhcf_security_alerts"))return {rows:[{id:1,alert_code:"POSSIBLE_BRUTE_FORCE",severity:"high",event_count:5,status:params[1]}]};
+    return {rows:[]};
+  }};
+  const monitor=createSecurityMonitor({pool,secret:"s".repeat(48)});
+  await monitor.ensureSchema();
+  const alerts=await monitor.listAlerts(10);
+  assert.equal(alerts[0].alert_code,"POSSIBLE_BRUTE_FORCE");
+  assert.equal((await monitor.updateAlertStatus(1,"acknowledged")).status,"acknowledged");
+  await assert.rejects(()=>monitor.updateAlertStatus(1,"deleted"));
+});
