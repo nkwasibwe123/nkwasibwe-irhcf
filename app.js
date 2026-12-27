@@ -8936,9 +8936,20 @@ function initializeExternalAccessSettings() {
       return;
     }
     const form = new FormData(externalAccessGrantForm);
+    const passwordInput = externalAccessGrantForm.querySelector('[name="currentPassword"]');
+    let currentPassword = String(form.get("currentPassword") || "");
+    if (!currentPassword) {
+      setExternalAccessStatus("Enter your password to confirm this one-time permission grant.");
+      return;
+    }
     const selectedScopes = Array.from(externalAccessGrantForm.querySelector('[name="scopes"]').selectedOptions).map(option => option.value);
     const expiryValue = String(form.get("expiresAt") || "");
-    const expiresAt = expiryValue ? new Date(expiryValue).toISOString() : "";
+    let expiresAt = "";
+    try { expiresAt = expiryValue ? new Date(expiryValue).toISOString() : ""; }
+    catch {
+      setExternalAccessStatus("Choose a valid grant expiry date and time.");
+      return;
+    }
     const payload = {
       connectedAccountId: Number(form.get("connectedAccountId")),
       resourceType: String(form.get("resourceType") || "").trim(),
@@ -8949,10 +8960,19 @@ function initializeExternalAccessSettings() {
     };
     const submit = externalAccessGrantForm.querySelector('button[type="submit"]');
     if (submit) submit.disabled = true;
-    setExternalAccessStatus("Checking the connected account and requesting provider verification...");
+    setExternalAccessStatus("Verifying your password for a one-time owner authorization...");
     try {
+      const proof = await apiRequest("/api/security/step-up", {
+        method: "POST", body: JSON.stringify({ password: currentPassword })
+      });
+      currentPassword = "";
+      if (passwordInput) passwordInput.value = "";
+      if (!proof?.stepUpToken) throw new Error("Fresh owner authentication was not issued.");
+      setExternalAccessStatus("Checking the connected account and requesting provider verification...");
       const result = await apiRequest("/api/external-access/grants", {
-        method: "POST", body: JSON.stringify(payload)
+        method: "POST",
+        headers: { "X-IRHCF-Step-Up": proof.stepUpToken },
+        body: JSON.stringify(payload)
       });
       setExternalAccessStatus("Access grant created for " + String(result?.grant?.resourceId || payload.resourceId) + ".");
       externalAccessGrantForm.reset();
