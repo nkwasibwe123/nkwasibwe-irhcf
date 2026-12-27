@@ -75,6 +75,7 @@ function hasUsableLiveWebEvidence(result = {}) {
   if (result.webSearchPerformed !== true) return false;
   const sources = Array.isArray(result.sources) ? result.sources : [];
   return sources.some(source =>
+    clean(source?.source, 100) !== "irhcf_local_index" &&
     safeHttpUrl(source?.url) &&
     clean(source?.snippet, 1800).length >= 40
   );
