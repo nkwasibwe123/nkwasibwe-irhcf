@@ -133,3 +133,38 @@ test("never stages a patch from a failed AI execution envelope", async t => {
   assert.equal(result.code, "SF_PATCH_AI_RESULT_FAILED");
   assert.equal((await fs.readdir(candidates)).length, 0);
 });
+
+
+test("does not stage cancelled tasks and discards a workspace if cancellation arrives during staging", async t => {
+  const { adapter, original, candidates } = await fixture(t);
+  const service = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
+  const before = new AbortController();
+  before.abort();
+  const skipped = await service.prepare({
+    taskId: 46,
+    metadata: { workspace: "build" },
+    result: { softwareFactoryPatch: manifest(original) },
+    signal: before.signal
+  });
+  assert.equal(skipped.status, "cancelled");
+  assert.equal((await fs.readdir(candidates)).length, 0);
+
+  const during = new AbortController();
+  const adapterWithAbort = {
+    stageCandidatePatch: async args => {
+      const staged = await adapter.stageCandidatePatch(args);
+      during.abort();
+      return staged;
+    },
+    discardCandidate: id => adapter.discardCandidate(id)
+  };
+  const cancellingService = createSoftwareFactoryCandidateService({ repositoryAdapter: adapterWithAbort });
+  const discarded = await cancellingService.prepare({
+    taskId: 47,
+    metadata: { workspace: "build" },
+    result: { softwareFactoryPatch: manifest(original) },
+    signal: during.signal
+  });
+  assert.equal(discarded.status, "cancelled");
+  assert.equal((await fs.readdir(candidates)).length, 0);
+});
