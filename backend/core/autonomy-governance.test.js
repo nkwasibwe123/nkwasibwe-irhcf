@@ -59,6 +59,10 @@ test("capability matrix reports unavailable global network and cameras honestly"
   const connected=buildCapabilityMatrix({externalSystems:{connectedPlatforms:["github","render","github","unknown"]}});
   assert.equal(connected.externalSystems.status,"CONNECTED");
   assert.deepEqual(connected.externalSystems.connectedPlatforms,["github","render"]);
+  const enrolled=buildCapabilityMatrix({network:{meshReady:false,ownedNodeCount:2}});
+  assert.equal(enrolled.privateNetwork.status,"ENROLLED_NO_TRANSPORT");
+  assert.equal(enrolled.privateNetwork.ownedNodes,2);
+  assert.match(enrolled.privateNetwork.limitations[0],/peer traffic routing/);
 });
 
 test("detects brute-force, credential-stuffing and integrity signals",()=>{
