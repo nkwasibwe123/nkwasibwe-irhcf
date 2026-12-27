@@ -124,6 +124,11 @@ jobs:
           node --check backend/core/hand-of-god-durable-collaboration-service.js
           node --check backend/core/hand-of-god-durable-collaboration-service.test.js
           node --test backend/core/hand-of-god-durable-collaboration-service.test.js
+      - name: Run HAND OF GOD task consent adapter tests
+        run: |
+          node --check backend/core/hand-of-god-task-consent-adapter.js
+          node --check backend/core/hand-of-god-task-consent-adapter.test.js
+          node --test backend/core/hand-of-god-task-consent-adapter.test.js
       - name: Run HAND OF GOD parallel work tests
         run: |
           node --check backend/core/hand-of-god-parallel-work-runtime.js
