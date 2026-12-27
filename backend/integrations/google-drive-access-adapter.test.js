@@ -64,10 +64,22 @@ test("resource verification checks exact Drive metadata and intersects real toke
     account, resourceType: "drive_folder", resourceId: "folder_123456"
   });
   assert.equal(result.verified, true);
-  assert.deepEqual(result.providerScopes, ["read", "analyze", "create", "update", "delete"]);
+  assert.deepEqual(result.providerScopes, ["read", "analyze", "create"]);
   assert.equal(result.resource.id, "folder_123456");
   assert.match(calls[0].url, /\/files\/folder_123456/);
   assert.equal(calls[0].options.headers.Authorization, "Bearer server-only-access-token");
+});
+
+test("Drive file grants expose update and delete only when the exact file capabilities permit them", async () => {
+  const file = fixture({ metadata: {
+    id: "file_12345678", name: "Notes", mimeType: "text/plain",
+    trashed: false, capabilities: { canDownload: true, canEdit: true, canDelete: true }
+  } });
+  const result = await file.adapter.verifyResourceAccess({
+    account: file.account, resourceType: "drive_file", resourceId: "file_12345678"
+  });
+  assert.equal(result.verified, true);
+  assert.deepEqual(result.providerScopes, ["read", "analyze", "update", "delete"]);
 });
 
 test("resource verification rejects mismatched type, missing resources and trashed resources", async () => {
