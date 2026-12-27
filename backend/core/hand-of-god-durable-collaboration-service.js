@@ -26,6 +26,7 @@ function createDurableCollaborationService(options = {}) {
   const ownerActorId = validId(options.ownerActorId, "ownerActorId");
   const authorizeActivation = options.authorizeActivation;
   const verifyCompletion = options.verifyCompletion;
+  const resolveWorkerAgentId = options.resolveWorkerAgentId;
   const now = options.now;
   const maxTasks = options.maxTasks;
   let workforce, collaboration, workforceRevision = 0, collaborationRevision = 0;
@@ -193,13 +194,19 @@ function createDurableCollaborationService(options = {}) {
       if (!task) throw new Error("Collaboration task not found");
       const trustedEvidence = {};
       if (nextState === "active" || nextState === "cancelled") requireOwner(actorId);
-      if (nextState === "review" && actorId !== task.assigneeId) {
+      let workerAgentId = null;
+      if (actorId !== ownerActorId && ["review","blocked","ready"].includes(nextState)) {
+        if (typeof resolveWorkerAgentId !== "function") throw new Error("Trusted worker identity resolver is not configured");
+        workerAgentId = await resolveWorkerAgentId(actorId);
+        if (!workerAgentId) throw new Error("No active worker identity is bound to this authenticated account");
+      }
+      if (nextState === "review" && workerAgentId !== task.assigneeId) {
         throw new Error("Only the assigned worker may submit a task for review");
       }
-      if (nextState === "blocked" && actorId !== ownerActorId && actorId !== task.assigneeId) {
+      if (nextState === "blocked" && actorId !== ownerActorId && workerAgentId !== task.assigneeId) {
         throw new Error("Only the owner or assigned worker may block a task");
       }
-      if (nextState === "ready" && actorId !== ownerActorId && actorId !== task.assigneeId) {
+      if (nextState === "ready" && actorId !== ownerActorId && workerAgentId !== task.assigneeId) {
         throw new Error("Only the owner or assigned worker may resume a task");
       }
       if (nextState === "active") {
