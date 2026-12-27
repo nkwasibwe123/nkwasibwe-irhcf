@@ -22,6 +22,8 @@ const crypto = require("crypto");
 const express = require("express");
 const { buildTaskArtifacts, requestedArtifacts } = require("./task-artifacts");
 const { buildRequestCapabilityPlan, buildUserRequirementManifest } = require("./request-capability-planner");
+const { createSoftwareFactoryRepositoryAdapter } = require("./software-factory-repository-adapter");
+const { createSoftwareFactoryCandidateService, isSoftwareFactoryMetadata } = require("./software-factory-candidate-service");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
@@ -160,6 +162,10 @@ class TaskEngine {
       typeof options.repairer === "function"
         ? options.repairer
         : null;
+
+    const softwareFactoryRepositoryAdapter = options.softwareFactoryRepositoryAdapter || createSoftwareFactoryRepositoryAdapter();
+    this.softwareFactoryCandidateService = options.softwareFactoryCandidateService ||
+      createSoftwareFactoryCandidateService({ repositoryAdapter: softwareFactoryRepositoryAdapter });
 
     this.pollIntervalMs =
       Number(options.pollIntervalMs) > 0
@@ -1044,6 +1050,55 @@ class TaskEngine {
               throw fallbackError;
             }
           }
+        }
+      }
+
+      // Software Factory patches are accepted only as an explicit structured manifest.
+      // The candidate service rechecks every base fingerprint and stages changes outside
+      // the repository. It never executes generated code or mutates production.
+      if (isSoftwareFactoryMetadata(task.metadata || {})) {
+        const candidate = await this.softwareFactoryCandidateService.prepare({
+          taskId: task.id,
+          metadata: task.metadata || {},
+          result: executionResult || {}
+        });
+        if (candidate) {
+          executionResult.softwareFactoryCandidate = {
+            status: candidate.status,
+            candidateId: candidate.candidateId || null,
+            code: candidate.code || null,
+            reason: candidate.reason || null,
+            baseFileCount: candidate.baseFileCount || 0,
+            changedFileCount: candidate.changedFileCount || 0,
+            totalBytes: candidate.totalBytes || 0,
+            files: candidate.files || [],
+            productionRepositoryModified: false,
+            sandboxExecuted: false,
+            testsExecuted: false
+          };
+          if (candidate.artifact) {
+            executionResult.taskAction = executionResult.taskAction || { required: false, artifacts: [] };
+            executionResult.taskAction.artifacts = Array.isArray(executionResult.taskAction.artifacts)
+              ? executionResult.taskAction.artifacts
+              : [];
+            executionResult.taskAction.artifacts.push(candidate.artifact);
+          }
+          await this.updateProgress(task.id, {
+            progress: 66,
+            message: candidate.status === "staged_for_review"
+              ? "Software Factory created an isolated, hash-verified candidate patch; execution and tests are still pending."
+              : candidate.status === "rejected"
+                ? "Software Factory rejected the candidate patch; the repository was left unchanged."
+                : "Software Factory response did not include a structured candidate patch manifest.",
+            checkpoint: {
+              phase: "SOFTWARE_FACTORY_CANDIDATE",
+              candidateStatus: candidate.status,
+              candidateId: candidate.candidateId || null,
+              productionRepositoryModified: false,
+              sandboxExecuted: false,
+              testsExecuted: false
+            }
+          });
         }
       }
 
