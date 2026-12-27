@@ -29,12 +29,42 @@ function requestedArtifact(task) {
  return {name,extension,mimeType:EXT_TO_MIME[extension]||"text/plain; charset=utf-8"};
 }
 
-function requestedArtifacts(task) {
- const request=requestedArtifact(task);
- if(!request) return [];
+function softwareFactoryBaseFiles(task) {
  const text=String(task||"");
+ if(!/SOFTWARE FACTORY EXECUTION CONTRACT/.test(text)) return null;
+ const marker=text.lastIndexOf("User request:");
+ const request=(marker>=0?text.slice(marker+"User request:".length):text).toLowerCase();
+ if(/\b(website|web site|web app|web application|urubuga|site ya internet|html)\b/i.test(request))
+  return WEBSITE_FILES.map(file=>({...file}));
+ if(/\b(python|django|flask|fastapi|\.py)\b/i.test(request))
+  return [
+   {name:"README.md",extension:"md",mimeType:EXT_TO_MIME.md},
+   {name:"requirements.txt",extension:"txt",mimeType:EXT_TO_MIME.txt},
+   {name:"main.py",extension:"py",mimeType:EXT_TO_MIME.py},
+   {name:"test_main.py",extension:"py",mimeType:EXT_TO_MIME.py}
+  ];
+ if(/\b(api|backend|server|express|node\.js|rest api|graphql)\b/i.test(request))
+  return [
+   {name:"README.md",extension:"md",mimeType:EXT_TO_MIME.md},
+   {name:"package.json",extension:"json",mimeType:EXT_TO_MIME.json},
+   {name:"server.js",extension:"js",mimeType:EXT_TO_MIME.js},
+   {name:"test.js",extension:"js",mimeType:EXT_TO_MIME.js}
+  ];
+ return [
+  {name:"README.md",extension:"md",mimeType:EXT_TO_MIME.md},
+  {name:"package.json",extension:"json",mimeType:EXT_TO_MIME.json},
+  {name:"index.js",extension:"js",mimeType:EXT_TO_MIME.js},
+  {name:"test.js",extension:"js",mimeType:EXT_TO_MIME.js}
+ ];
+}
+
+function requestedArtifacts(task) {
+ const text=String(task||"");
+ const factoryFiles=softwareFactoryBaseFiles(text);
+ const request=requestedArtifact(task);
+ if(!factoryFiles&&!request) return [];
  const website=/\b(website|web site|urubuga|site ya internet)\b/i.test(text);
- const base=website ? WEBSITE_FILES.map(file=>({...file})) : [request];
+ const base=factoryFiles || (website ? WEBSITE_FILES.map(file=>({...file})) : [request]);
  // Respect every explicitly named source/config/data file in the request.
  // The standard website bundle is a minimum, not a hard-coded ceiling.
  const named=[];
@@ -375,10 +405,27 @@ function verifyWebsiteBundle(artifacts) {
  return [...new Set(errors)];
 }
 
+function verifySoftwareProjectBundle(artifacts, expectedFiles) {
+ const byName=new Map(artifacts.map(item=>[String(item.name||"").toLowerCase(),item]));
+ const errors=[];
+ for(const file of expectedFiles) {
+  if(!byName.has(file.name.toLowerCase())) errors.push("Missing required project file: "+file.name);
+ }
+ const packageFile=byName.get("package.json");
+ if(packageFile) {
+  try {
+   const manifest=JSON.parse(packageFile.content);
+   if(!manifest||typeof manifest!=="object"||Array.isArray(manifest)) errors.push("package.json must contain a JSON object.");
+  } catch(error) { errors.push("package.json is invalid JSON: "+String(error.message||error).slice(0,200)); }
+ }
+ return [...new Set(errors)];
+}
+
 function buildTaskArtifacts({task,result,taskId}={}) {
  const expected=requestedArtifacts(task);
  if(!expected.length)return {required:false,artifacts:[]};
  if(expected.length===1)return buildTaskArtifact({task,result,taskId});
+ const websiteBundle=expected.some(file=>file.name==="index.html")&&expected.some(file=>file.name==="style.css");
  const executionFailed=!result||result.success===false;
  if(executionFailed&&expected.length===1)return {required:true,verified:false,expectedFiles:expected.map(f=>f.name),artifacts:[],error:"Agent execution failed; no artifact was created."};
  const response=executionFailed?"":getResponseText(result);
@@ -393,9 +440,11 @@ function buildTaskArtifacts({task,result,taskId}={}) {
  if(blocks.length===0 || expected.some(file => !blocks.some(block => block.name===file.name))) {
   // Never substitute an unrelated template for the user's requested product.
   // Only use a local fallback when the request's domain is positively identified.
-  const fallback=isEcommerceWebsiteRequest(task)?buildEcommerceFallback(task)
+  const fallback=websiteBundle
+   ?(isEcommerceWebsiteRequest(task)?buildEcommerceFallback(task)
    :(isTradingWebsiteRequest(task)?buildTradingFallback(task)
-   :(isSchoolWebsiteRequest(task)?buildWebsiteFallback(task):null));
+   :(isSchoolWebsiteRequest(task)?buildWebsiteFallback(task):null)))
+   :null;
   if(!fallback) {
    return {required:true,verified:false,expectedFiles:expected.map(f=>f.name),artifacts:[],fallbackUsed:false,
     error:"The AI did not generate the requested website files, and no matching domain-specific fallback is available. Nothing unrelated was substituted.",
@@ -434,12 +483,12 @@ function buildTaskArtifacts({task,result,taskId}={}) {
  }
  const totalBytes=artifacts.reduce((sum,item)=>sum+item.bytes,0);
  if(totalBytes>2000000) return {required:true,verified:false,expectedFiles:expected.map(f=>f.name),artifacts:[],error:"Generated project exceeds the 2 MB combined artifact limit."};
- errors.push(...verifyWebsiteBundle(artifacts));
+ errors.push(...(websiteBundle?verifyWebsiteBundle(artifacts):verifySoftwareProjectBundle(artifacts,expected)));
  const verified=errors.length===0&&artifacts.length===expected.length;
  if(!verified) for(const artifact of artifacts) artifact.verified=false;
- return {required:true,verified,verificationLevel:"static-content",productionReady:false,completionNote:"Files passed static content checks only; this does not establish that the website is production-ready or that backend, security, checkout, or payments work.",expectedFiles:expected.map(f=>f.name),artifacts,
-  verification:verified?"All website files passed their content checks only; runtime behavior was not tested.":null,
+ return {required:true,verified,verificationLevel:"static-content",productionReady:false,completionNote:"Project files passed static content checks only; generated code has not been executed in a sandbox and is not declared production-ready.",expectedFiles:expected.map(f=>f.name),artifacts,
+  verification:verified?"All requested project files passed static content checks only; runtime behavior and tests were not executed.":null,
   error:verified?null:errors.join(" ").slice(0,1500)};
 }
 
-module.exports={requestedArtifact,requestedArtifacts,getResponseText,extractDeliverable,extractNamedFileBlocks,buildTaskArtifact,buildTaskArtifacts};
+module.exports={requestedArtifact,requestedArtifacts,softwareFactoryBaseFiles,getResponseText,extractDeliverable,extractNamedFileBlocks,buildTaskArtifact,buildTaskArtifacts,verifySoftwareProjectBundle};
