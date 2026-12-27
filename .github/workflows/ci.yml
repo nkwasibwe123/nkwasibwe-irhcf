@@ -114,10 +114,6 @@ jobs:
           node --check backend/core/hand-of-god-collaboration-runtime.js
           node --check backend/core/hand-of-god-collaboration-runtime.test.js
           node --test backend/core/hand-of-god-collaboration-runtime.test.js
-      - name: Run HAND OF GOD collaboration snapshot tests
-        run: |
-          node --check backend/core/hand-of-god-collaboration-runtime.js
-          node --test backend/core/hand-of-god-collaboration-runtime.test.js
       - name: Run HAND OF GOD parallel work tests
         run: |
           node --check backend/core/hand-of-god-parallel-work-runtime.js
