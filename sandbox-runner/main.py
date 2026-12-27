@@ -180,10 +180,15 @@ def _attestation_payload(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _sign_result(result: dict[str, Any]) -> dict[str, Any]:
+def _attestation_secret() -> str:
     secret = os.getenv("IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET", "").strip()
     if len(secret) < 32:
         raise RuntimeError("A separate 32-character sandbox attestation secret is required.")
+    return secret
+
+
+def _sign_result(result: dict[str, Any]) -> dict[str, Any]:
+    secret = _attestation_secret()
     payload = _attestation_payload(result)
     canonical = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     signature = hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
@@ -316,6 +321,7 @@ async def health():
         )
     try:
         _required_environment()
+        _attestation_secret()
         sandboxes = _get_sandboxes()
         await asyncio.wait_for(sandboxes.list_groups(), timeout=8)
         return {"ok": True, "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION}
