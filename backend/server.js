@@ -273,6 +273,7 @@ const { createExternalAccessStepUpIssuer } = require("./core/external-access-ste
 const { createPlatformOwnerBootstrapHandler } = require("./core/platform-owner-bootstrap");
 const { requirePlatformOwner } = require("./core/platform-owner-access");
 const { createPlatformOwnerRecoveryHandler } = require("./core/platform-owner-recovery");
+const { createPlatformOwnerRecoveryCodesIssuer } = require("./core/platform-owner-recovery-codes-issuer");
 const { buildAIResearchContext, hasUsableLiveWebEvidence } = require("./core/search-ai-context");
 const {
   buildClaimVerificationPrompt,
@@ -431,6 +432,7 @@ app.post("/api/owner/bootstrap", authenticateToken, createPlatformOwnerBootstrap
 app.post("/api/owner/recovery-codes", authenticateToken, requirePlatformOwner, createPlatformOwnerRecoveryCodesIssuer({
   pool,
   bcrypt,
+  rounds: AUTH_CONFIG.BCRYPT_ROUNDS,
   checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
 }));
 
