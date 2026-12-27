@@ -447,7 +447,7 @@ function buildTaskArtifacts({task,result,taskId}={}) {
    :null;
   if(!fallback) {
    return {required:true,verified:false,expectedFiles:expected.map(f=>f.name),artifacts:[],fallbackUsed:false,
-    error:"The AI did not generate every required software project file, and no safe matching fallback is available. Nothing unrelated was substituted.",
+    error:"The AI did not generate every required software project file; no matching domain-specific fallback is available. Nothing unrelated was substituted.",
     providerFailure:executionFailed?{code:result?.error?.code||result?.code||"AI_EXECUTION_FAILED",message:String(result?.error?.message||result?.error||"The AI execution adapter failed before returning website files.").slice(0,500)}:null};
   }
   const artifacts=[];
