@@ -137,7 +137,8 @@ function createHandOfGodServerIntegration(options = {}) {
       parallelTaskCoordinator: Boolean(consentRepository && verifierRegistry &&
         executionEvidenceRepository && collaborationService &&
         typeof trustedPrepareSandboxJob === "function" &&
-        typeof options.resolveIndependentVerifierPrincipalId === "function") ? "configured_execution_disabled" : "disabled",
+        typeof options.resolveIndependentVerifierPrincipalId === "function" &&
+        typeof options.reviewSandboxResult === "function") ? "configured_execution_disabled" : "disabled",
       independentCompletionVerifier: typeof options.verifyCompletion === "function" ? "custom_ready" : verifierRegistry ? "owner_managed_registry" : "disabled",
       consentApprovalApi: options.apiMounted === true ? "mounted" : "not_mounted",
       executionEnabled: false,
@@ -169,7 +170,8 @@ function createHandOfGodServerIntegration(options = {}) {
       typeof trustedPrepareSandboxJob === "function");
     const coordinatorReady = Boolean(
       sandboxReady && consentRepository && verifierRegistry && collaborationService &&
-      typeof options.resolveIndependentVerifierPrincipalId === "function"
+      typeof options.resolveIndependentVerifierPrincipalId === "function" &&
+      typeof options.reviewSandboxResult === "function"
     );
     async function createParallelPlan(input = {}) {
       if (!coordinatorReady) throw new Error("Trusted sandbox planner, consent and independent verifier services are required");
@@ -242,6 +244,7 @@ function createHandOfGodServerIntegration(options = {}) {
         grantIdForPart,
         getOwnerActorId:()=>configuredOwnerId,
         getVerifierPrincipalId:context=>options.resolveIndependentVerifierPrincipalId(context),
+        reviewSandboxResult:input=>options.reviewSandboxResult(input),
         getTaskCreatorPrincipalId:async requestedTaskId=>{
           const task=await collaborationService.getTask(requestedTaskId);
           if(!task)throw new Error("Collaboration task does not exist");
