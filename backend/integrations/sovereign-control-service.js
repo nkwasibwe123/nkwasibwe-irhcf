@@ -17,7 +17,7 @@ function providerFor(platform,token,fetchImpl){
   throw Object.assign(new Error("Control provider is not supported."),{code:"CONTROL_PLATFORM_NOT_SUPPORTED"});
 }
 function riskOperation(operation){
-  if(operation==="create_branch")return "create";
+  if(operation==="create_branch")return "create_branch";
   if(operation==="create_pull_request"||operation==="trigger_deploy")return "publish";
   return "read";
 }
