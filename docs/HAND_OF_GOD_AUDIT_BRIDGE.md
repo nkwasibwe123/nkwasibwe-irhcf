@@ -78,3 +78,6 @@ const parallelAudit = createHandOfGodAuditBridge(parallelRuntime, {
 ```
 
 A single parallel bridge can track multiple plan partitions, but each plan's audit sequence must start at the known persisted checkpoint. Supply `initialSequence` only when the host has loaded and verified that checkpoint. The examples above are wiring patterns; they are not connected to the deployed application server by this PR.
+
+
+The consent runtime emits audit entries for grant issuance, revocation, expiry, and both allowed and denied authorization decisions. The host must pass the authenticated actor identity to the runtime; the runtime cannot independently authenticate a requester.
