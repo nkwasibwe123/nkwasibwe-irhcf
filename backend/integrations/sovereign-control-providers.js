@@ -102,12 +102,14 @@ function createRenderControlProvider({token,fetchImpl=globalThis.fetch}={}){
     if(operation==="get_service"){
       requireScope(scope,"render:read");
       const {payload}=await api("/v1/services/"+encodeURIComponent(service.id));
-      return payload;
+      const item=payload?.service||payload;
+      return {id:item.id,name:item.name,type:item.type,region:item.region,repo:item.repo,branch:item.branch,plan:item.plan,suspended:item.suspended,createdAt:item.createdAt||item.created_at,updatedAt:item.updatedAt||item.updated_at};
     }
     if(operation==="list_deploys"){
       requireScope(scope,"render:read");
       const {payload}=await api("/v1/services/"+encodeURIComponent(service.id)+"/deploys?limit=20");
-      return Array.isArray(payload)?payload:(payload.deploys||[]);
+      const rows=Array.isArray(payload)?payload:(payload.deploys||[]);
+      return rows.map(item=>({id:item.id,status:item.status,createdAt:item.createdAt||item.created_at,finishedAt:item.finishedAt||item.finished_at,commitId:item.commit?.id||item.commitId,commitMessage:item.commit?.message||item.commitMessage,trigger:item.trigger}));
     }
     if(operation==="trigger_deploy"){
       requireScope(scope,"render:deploy");
