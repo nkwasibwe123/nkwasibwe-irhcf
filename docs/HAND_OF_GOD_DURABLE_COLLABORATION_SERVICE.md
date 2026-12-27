@@ -19,7 +19,7 @@ The service serializes all commands in-process. For each command it:
 4. Acknowledges only after both writes commit.
 5. Rebuilds both in-memory runtimes from the prior snapshots if a command or database write fails.
 
-PostgreSQL optimistic revisions protect against stale writers from another server process. A revision conflict fails the command; it is not silently retried against stale in-memory state. The host should restart/reinitialize or explicitly recover the service after a cross-process conflict.
+PostgreSQL optimistic revisions protect against stale writers from another server process. A revision conflict fails the command; it is not silently retried. The service reloads both committed snapshots and revisions before accepting the next command. If that recovery fails or only one aggregate exists, the service becomes unavailable and requires startup recovery.
 
 ## Authorization contracts
 
@@ -58,6 +58,6 @@ await service.assign("task-1", "engineer-1");
 
 ## Important boundaries
 
-This is a durable service factory with unit tests; it is not yet mounted as an HTTP API in `backend/server.js`. The process-local queue serializes one service instance only; PostgreSQL revisions prevent concurrent instances from silently overwriting each other, but production must use a single active coordinator/leader or a database-backed command lock for each pair. A multi-process deployment must not run independent coordinators for the same aggregate pair.
+This is a durable service factory with unit tests; it is not yet mounted as an HTTP API in `backend/server.js`. The process-local queue serializes one service instance only; PostgreSQL revisions prevent concurrent instances from silently overwriting each other and stale instances reconcile after conflicts. This does not provide a distributed command lock: production should still use a single active coordinator/leader or a database-backed command lock for each aggregate pair.
 
 This service does not execute code. The existing worker/sandbox adapters remain separate, and execution stays disabled under the zero-spend policy. It does not itself create an owner account, issue consent grants, or implement a browser approval UI.
