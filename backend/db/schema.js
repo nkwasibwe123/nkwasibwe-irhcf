@@ -41,6 +41,18 @@ async function createSchema() {
     );
   `);
 
+  // ------------------------------------------------------------
+  // HAND OF GOD — one explicitly bootstrapped platform owner
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS platform_owners (
+      singleton_key TEXT PRIMARY KEY CHECK (singleton_key = 'primary'),
+      owner_user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE RESTRICT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT
+    );
+  `);
+
   // ============================================================
   // 2. CONVERSATIONS
   // ============================================================
@@ -2319,7 +2331,8 @@ await pool.query(`
     "external_access_grants",
     "external_access_approvals",
     "external_access_action_requests",
-    "external_access_step_up_tokens"
+    "external_access_step_up_tokens",
+    "platform_owners"
   ];
 
   for (const tableName of requiredTables) {
