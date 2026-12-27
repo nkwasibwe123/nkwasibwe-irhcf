@@ -23,6 +23,52 @@ function send(res, status, data) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": body.length, "cache-control": "no-store" });
   res.end(body);
 }
+
+function isExecutionEnabled(env = process.env) {
+  return ["1", "true", "yes", "on"].includes(
+    String(env.IRHCF_SANDBOX_EXECUTION_ENABLED || "false").trim().toLowerCase()
+  );
+}
+
+function runDockerProbe(args, timeoutMs = 2500) {
+  return new Promise(resolve => {
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const child = spawn("docker", args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { PATH: process.env.PATH || "/usr/bin:/bin" }
+    });
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    child.stdout.on("data", chunk => { if (stdout.length < 1000) stdout += chunk.toString("utf8").slice(0, 1000 - stdout.length); });
+    child.stderr.on("data", chunk => { if (stderr.length < 1000) stderr += chunk.toString("utf8").slice(0, 1000 - stderr.length); });
+    child.on("error", error => finish({ ok: false, reason: String(error.message || error).slice(0, 300) }));
+    child.on("close", code => finish({
+      ok: code === 0,
+      reason: code === 0 ? null : String(stderr || stdout || "Docker probe failed.").trim().slice(0, 300)
+    }));
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish({ ok: false, reason: "Docker readiness probe timed out." });
+    }, timeoutMs);
+  });
+}
+
+async function getRunnerReadiness() {
+  if (!TOKEN) return { ready: false, reason: "Sandbox runner token is not configured." };
+  if (!isExecutionEnabled()) return { ready: false, reason: "Sandbox execution is disabled by the zero-spend budget policy." };
+  const daemon = await runDockerProbe(["info", "--format", "{{.ServerVersion}}"]);
+  if (!daemon.ok) return { ready: false, reason: "Docker daemon is unavailable: " + daemon.reason };
+  const image = await runDockerProbe(["image", "inspect", IMAGE, "--format", "{{.Id}}"]);
+  if (!image.ok) return { ready: false, reason: "Required sandbox image is unavailable: " + image.reason };
+  return { ready: true, reason: null };
+}
+
 function safeEqual(a, b) {
   const left = Buffer.from(String(a));
   const right = Buffer.from(String(b));
@@ -101,7 +147,16 @@ async function runDocker(payload) {
   }
 }
 const server = http.createServer(async (req, res) => {
-  if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, runner: "irhcf-sandbox-runner" });
+  if (req.method === "GET" && req.url === "/health") {
+    const readiness = await getRunnerReadiness();
+    return send(res, 200, {
+      ok: true,
+      runner: "irhcf-sandbox-runner",
+      ready: readiness.ready,
+      executionEnabled: isExecutionEnabled(),
+      reason: readiness.reason
+    });
+  }
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
   if (!TOKEN) return send(res, 503, { error: "runner_token_not_configured" });
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
@@ -109,6 +164,23 @@ const server = http.createServer(async (req, res) => {
   activeRuns += 1;
   try {
     const payload = validate(await readBody(req));
+    // Enforce the zero-spend execution switch at the runner boundary too;
+    // callers must not be able to bypass the backend's client-side guard.
+    if (!isExecutionEnabled()) {
+      return send(res, 503, {
+        protocolVersion: 1, passed: false, exitCode: null, stdout: "",
+        stderr: "Sandbox execution is disabled by the zero-spend budget policy.",
+        durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null
+      });
+    }
+    const readiness = await getRunnerReadiness();
+    if (!readiness.ready) {
+      return send(res, 503, {
+        protocolVersion: 1, passed: false, exitCode: null, stdout: "",
+        stderr: readiness.reason || "Sandbox runner is not execution-ready.",
+        durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null
+      });
+    }
     const result = await runDocker(payload);
     return send(res, 200, result);
   } catch (error) {
