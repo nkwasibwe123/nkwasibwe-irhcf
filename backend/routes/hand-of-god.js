@@ -90,6 +90,11 @@ function createHandOfGodRouter(options = {}) {
     }
     if (nextState === "verified") {
       if (typeof verifyProposalCompletion !== "function") throw new Error("Independent department proposal verifier is not configured");
+      const currentProposal = await departmentRegistry.getProposal(req.params.proposalId);
+      if (!currentProposal) throw new Error("Department proposal not found");
+      if (currentProposal.requestedBy === actorId(req)) {
+        throw new Error("Proposal creator cannot independently verify their own proposal");
+      }
       const verification = await verifyProposalCompletion({
         actorId:actorId(req), proposalId:req.params.proposalId,
         submittedEvidenceRef:req.body?.evidenceRef || null
