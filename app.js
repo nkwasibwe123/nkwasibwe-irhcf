@@ -1590,7 +1590,30 @@ function loadSavedUser() {
 // CLEAR AUTHENTICATION
 // ============================================================
 
+function clearOwnerRecoverySecrets() {
+  const secretInputs = document.querySelectorAll(
+    '[name="bootstrapToken"], [name="password"], [name="recoveryCode"], [name="newPassword"], [name="confirmPassword"]'
+  );
+  secretInputs.forEach(input => { input.value = ""; });
+  [
+    "platformOwnerRecoveryCodesOutput",
+    "nkwasibweOwnerRecoveryCodesText"
+  ].forEach(id => {
+    const element = document.getElementById(id);
+    if (element) element.value = "";
+  });
+  [
+    "platformOwnerRecoveryCodesLabel",
+    "nkwasibweOwnerRecoveryCodes"
+  ].forEach(id => {
+    const element = document.getElementById(id);
+    if (element) element.hidden = true;
+  });
+}
+
 function clearAuth() {
+
+  clearOwnerRecoverySecrets();
 
   updateAuthState(
     null
