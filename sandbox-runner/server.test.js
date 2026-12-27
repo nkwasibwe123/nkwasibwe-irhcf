@@ -62,6 +62,41 @@ test("health endpoint reports runner identity without exposing secrets", async (
   assert.deepEqual(await response.json(), { ok: true, ready: true, executionEnabled: true, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1", reason: null });
 });
 
+test("runner refuses execution when zero-cost confirmation is absent", async () => {
+  const port = await unusedPort();
+  const probe = spawn(process.execPath, [path.join(__dirname, "server.js")], {
+    env: {
+      ...process.env, PORT: String(port),
+      IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN,
+      IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET,
+      IRHCF_SANDBOX_EXECUTION_ENABLED: "true",
+      IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "false",
+      IRHCF_SANDBOX_IMAGE: "irhcf-sandbox:test",
+      PATH: fakeDockerDir + path.delimiter + (process.env.PATH || ""),
+      NODE_ENV: "test"
+    },
+    stdio: ["ignore", "ignore", "ignore"]
+  });
+  try {
+    let health;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try { health = await fetch(`http://127.0.0.1:${port}/health`); if (health) break; } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(health);
+    assert.equal((await health.json()).ready, false);
+    const response = await fetch(`http://127.0.0.1:${port}/v1/execute`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+      body: JSON.stringify({ protocolVersion: 1, command: "node --test", files: [{ name: "test.js", content: "" }] })
+    });
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { error: "sandbox_execution_disabled" });
+  } finally {
+    probe.kill("SIGTERM");
+  }
+});
+
 test("execution endpoint rejects missing credentials", async () => {
   const response = await fetch(baseUrl + "/v1/execute", {
     method: "POST",
