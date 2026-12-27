@@ -23,14 +23,13 @@ This is the first working foundation for user-approved control of connected exte
 - `backend/core/platform-owner-bootstrap.js`: one-time bootstrap restricted by a high-entropy server environment token, matching configured owner email and current account password. It atomically claims the singleton owner slot and writes a critical audit event.
 - `backend/core/platform-owner-access.js`: reusable database-verified owner-only authorization middleware, used to protect the owner security-audit endpoint.
 - `backend/core/platform-owner-recovery.js`: one-use offline recovery codes are stored as password hashes; successful recovery changes the password, increments `auth_version` to revoke all existing JWT sessions, invalidates the old code set and issues ten new codes once.
-- `backend/db/schema.js`: includes a singleton `platform_owners` table; the owner account is never selected automatically from registration order.
 - `backend/db/schema.js`: additive grant, approval, action-request, step-up-token, owner and hashed recovery-code tables with indexes; existing data is preserved. Existing user tables receive an additive `auth_version` column.
 - `index.html` and `app.js`: Settings panels for Google Drive connection, scoped grant requests, action execution, password re-authentication, revocation, one-time owner bootstrap and owner-only security audit viewing.
-- Unit and route tests cover consent, step-up, Google Drive scope/resource checks, idempotency, revocation and fail-closed behavior.
+- Unit and route tests cover consent, step-up, Google Drive scope/resource checks, idempotency, revocation, owner bootstrap/recovery and fail-closed behavior.
 
 ## Current provider coverage and limits
 
-Google Drive is the first connected provider adapter. It uses Google's `drive.file` OAuth scope, so it can only operate on files/folders the user has made available to the app under Google's rules. It does not have unrestricted access to the user's entire Drive. The UI requires the user to select one exact Drive file or folder ID and separately approve its scopes and expiry.
+Google Drive is the first connected provider adapter. It uses Google's `drive.file` OAuth scope, so it can only operate on files/folders the user has made available to the app under Google's rules. It does not have unrestricted access to the user's entire Drive. The UI requires the user to identify one exact Drive file or folder by ID or URL and separately approve its scopes and expiry.
 
 Other providers (GitHub, Google Meet, YouTube publishing, devices, messaging, financial services and network administration) do not become controllable merely because they appear in the scope catalogue. They remain unavailable until a dedicated provider adapter verifies the resource and enforces the provider's actual permissions.
 
