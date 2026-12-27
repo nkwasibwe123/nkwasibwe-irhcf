@@ -33068,14 +33068,20 @@ app.use(
     controlService: sovereignControlService,
     securityMonitor,
     securityAdminUserIds,
-    statusProvider: async () => {
+    statusProvider: async (userId) => {
       let sandbox = { configured: false, ready: false, zeroCostVerified: false };
       try {
         sandbox = await checkSandboxRunner();
       } catch (error) {
         sandbox = { configured: false, ready: false, zeroCostVerified: false, reason: String(error?.message || error).slice(0, 200) };
       }
+      const [connections, meshNodes] = await Promise.all([
+        sovereignControlService.listConnections(userId),
+        pool.query("SELECT COUNT(*)::int AS count FROM irhcf_mesh_nodes WHERE owner_user_id=$1 AND status='active' AND expires_at>CURRENT_TIMESTAMP", [Number(userId)])
+      ]);
       return {
+        externalSystems: { connectedPlatforms: connections.filter(item => item.status === "active").map(item => item.platform) },
+        network: { meshReady: false, ownedNodeCount: Number(meshNodes.rows?.[0]?.count || 0) },
         autonomy: {
           zeroCostMode: ZERO_COST_MODE,
           monthlyBudgetRwf: Number(process.env.IRHCF_AI_MONTHLY_BUDGET_RWF || 0),
