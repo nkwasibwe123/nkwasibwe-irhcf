@@ -266,6 +266,7 @@ const LIMITS = Object.freeze({
 
 const { registerSearchRoutes, searchIRHCF } = require("./routes/search-routes");
 const { createCapabilityLifecycleRouter } = require("./routes/capability-lifecycle-routes");
+const { createExternalAccessRouter } = require("./routes/external-access-routes");
 const { buildAIResearchContext, hasUsableLiveWebEvidence } = require("./core/search-ai-context");
 const {
   buildClaimVerificationPrompt,
@@ -372,6 +373,13 @@ app.use(
 // ============================================================
 
 registerSearchRoutes(app, authenticateToken);
+
+// HAND OF GOD external access: list and revoke are available; new grants fail closed until a trusted provider adapter is configured.
+app.use("/api/external-access", createExternalAccessRouter({
+  pool,
+  authenticateToken,
+  providerAdapters: {}
+}));
 
 // Capability lifecycle: authenticated, persisted, and fail-closed when the isolated runner is not configured.
 app.use("/api/capabilities/lifecycle", createCapabilityLifecycleRouter({
