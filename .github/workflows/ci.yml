@@ -114,6 +114,11 @@ jobs:
           node --check backend/core/hand-of-god-collaboration-runtime.js
           node --check backend/core/hand-of-god-collaboration-runtime.test.js
           node --test backend/core/hand-of-god-collaboration-runtime.test.js
+      - name: Run HAND OF GOD owner consent tests
+        run: |
+          node --check backend/core/hand-of-god-consent-runtime.js
+          node --check backend/core/hand-of-god-consent-runtime.test.js
+          node --test backend/core/hand-of-god-consent-runtime.test.js
       - name: Run syntax checks and automated tests
         run: npm test
 
