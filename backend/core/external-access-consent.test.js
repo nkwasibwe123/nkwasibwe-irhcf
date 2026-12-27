@@ -73,10 +73,12 @@ test("high-impact actions require a fresh one-action owner approval", () => {
   const approval = {
     approved: true, approverUserId: 7, grantId: g.grantId,
     action: "deploy", resourceId: g.resourceId,
+    approvedAt: new Date(NOW).toISOString(),
     expiresAt: new Date(NOW + 60_000).toISOString()
   };
   assert.equal(evaluateConsentAction(input(g, { action: "deploy", approval })).allowed, true);
   assert.equal(evaluateConsentAction(input(g, { action: "deploy", approval: { ...approval, approverUserId: 8 } })).code, "FRESH_OWNER_APPROVAL_REQUIRED");
+  assert.equal(evaluateConsentAction(input(g, { action: "deploy", approval: { ...approval, approvedAt: new Date(NOW - 6 * 60_000).toISOString() } })).code, "FRESH_OWNER_APPROVAL_REQUIRED");
 });
 
 test("provider revocation or missing provider scopes always wins over a user grant", () => {
