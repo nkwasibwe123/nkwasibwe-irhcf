@@ -52,7 +52,7 @@ const collaborationAudit = createHandOfGodAuditBridge(collaborationRuntime, {
 const consentAudit = createHandOfGodAuditBridge(consentRuntime, {
   store: auditStore,
   source: "owner_consent",
-  mutatingMethods: ["requestGrant", "authorize", "revoke"],
+  mutatingMethods: ["requestGrant", "authorize", "revoke", "listGrants"],
   partitionForCall: () => "owner-consent-audit",
   actorIdForEvent: event => event.actorId,
   planIdForEvent: () => "owner-consent-audit",
