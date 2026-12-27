@@ -33,12 +33,18 @@ function validateFiles(files, entry = null) {
     if (
       !name ||
       name.includes("\\") ||
-      parts.some(part => !part || part === "." || part === ".." ||
-        !SAFE_NAME.test(part) || (part.startsWith(".") && part !== ".gitignore")) ||
+      parts.some(part => !part || part === "." || part === ".." || !SAFE_NAME.test(part))
+    ) {
+      throw new Error("Unsafe sandbox file name.");
+    }
+    if (parts.some(part => part.startsWith(".") && part !== ".gitignore")) {
+      throw new Error("Hidden sandbox files are not allowed.");
+    }
+    if (
       /(^|\/)(node_modules|\.git|\.env|\.secrets|secrets|credentials|private|coverage|dist|build)(\/|$)/i.test(name) ||
       /(^|\/)(id_rsa|.*\.(pem|key|p12|pfx))$/i.test(name)
     ) {
-      throw new Error("Unsafe sandbox file name.");
+      throw new Error("Restricted sandbox file path.");
     }
 
     if (names.has(name)) {
