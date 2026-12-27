@@ -53,8 +53,9 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
           });
           if (authorization.allowed !== true) throw new Error("Owner consent denied for part " + part.partId + ": " + authorization.reason);
           const result = await workerAdapter.runPart({ planId, taskId, part, workerId, authorization });
-          if (!result || typeof result !== "object" || !result.output || typeof result.evidenceRef !== "string") {
-            throw new Error("Worker returned an invalid result for part " + part.partId);
+          if (!result || typeof result !== "object" || !result.output || typeof result.evidenceRef !== "string" ||
+              result.grantId !== authorization.grantId) {
+            throw new Error("Worker returned an invalid result or mismatched consent grant for part " + part.partId);
           }
           runtime.submitResult(planId, part.partId, workerId, result.output, result.evidenceRef);
           const review = await verifierAdapter.verifyPart({
