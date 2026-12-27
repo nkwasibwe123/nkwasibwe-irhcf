@@ -80,3 +80,18 @@ test("only enables independent task completion verification when trusted verifie
  assert.equal(status.executionEvidenceRepository,"ready");
  assert.equal(status.independentCompletionVerifier,"owner_managed_registry");
 });
+
+test("exposes sandbox worker factory only when trusted job planning is configured",async()=>{
+ const withoutPlanner=createHandOfGodServerIntegration({pool:fakePool(true),ownerUserId:"123"});
+ await withoutPlanner.initialize();
+ assert.equal(withoutPlanner.getStatus().sandboxWorkerAdapter,"disabled");
+ assert.equal(withoutPlanner.getRuntimeServices().createSandboxWorkerAdapter,null);
+ const withPlanner=createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"123",
+  prepareSandboxJob:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
+  runSandboxCommand:async()=>({passed:true,exitCode:0,isolation:"hardened_container",runnerId:"123e4567-e89b-12d3-a456-426614174000"})
+ });
+ await withPlanner.initialize();
+ assert.equal(withPlanner.getStatus().sandboxWorkerAdapter,"ready");
+ assert.equal(typeof withPlanner.getRuntimeServices().createSandboxWorkerAdapter,"function");
+});
