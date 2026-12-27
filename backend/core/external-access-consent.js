@@ -11,11 +11,12 @@ const POLICY_VERSION = "1.0.0";
 const MAX_GRANT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_APPROVAL_TTL_MS = 5 * 60 * 1000;
 
-const SCOPES = Object.freeze(new Set([
+const SUPPORTED_SCOPES = Object.freeze([
   "read", "analyze", "create", "update", "publish", "deploy", "delete",
   "security_test", "device_control", "financial_action", "message_send",
   "camera_view", "network_admin"
-]));
+]);
+const SCOPE_SET = new Set(SUPPORTED_SCOPES);
 
 const ACTION_SCOPE = Object.freeze({
   read: "read",
@@ -47,11 +48,11 @@ function validUserId(value) {
 }
 
 function normalizeScopes(scopes) {
-  if (!Array.isArray(scopes) || scopes.length < 1 || scopes.length > SCOPES.size) {
+  if (!Array.isArray(scopes) || scopes.length < 1 || scopes.length > SUPPORTED_SCOPES.length) {
     throw Object.assign(new Error("Select at least one supported permission."), { code: "CONSENT_SCOPES_INVALID" });
   }
   const normalized = [...new Set(scopes.map(value => clean(value, 80).toLowerCase()))];
-  if (normalized.some(scope => !SCOPES.has(scope) || scope === "*" || scope.includes("*"))) {
+  if (normalized.some(scope => !SCOPE_SET.has(scope) || scope === "*" || scope.includes("*"))) {
     throw Object.assign(new Error("Wildcard or unsupported permissions are forbidden."), { code: "CONSENT_SCOPE_NOT_SUPPORTED" });
   }
   return normalized;
@@ -116,7 +117,7 @@ function evaluateConsentAction({
   const deny = code => ({ allowed: false, code, policyVersion: POLICY_VERSION });
   const actor = validUserId(actorUserId);
   if (!actor) return deny("AUTHENTICATED_ACTOR_REQUIRED");
-  if (!grant || grant.status !== "active" || grant.revokedAt) return deny("ACTIVE_CONSENT_GRANT_REQUIRED");
+  if (!grant || grant.status !== "active" || grant.revokedAt || !Array.isArray(grant.scopes)) return deny("ACTIVE_CONSENT_GRANT_REQUIRED");
   if (actor !== validUserId(grant.ownerUserId)) return deny("CONSENT_OWNER_MISMATCH");
   const grantExpiry = Date.parse(grant.expiresAt);
   if (!Number.isFinite(grantExpiry) || grantExpiry <= now) return deny("CONSENT_GRANT_EXPIRED");
@@ -133,14 +134,16 @@ function evaluateConsentAction({
     return deny("VERIFIED_OWNER_CONTROLLED_CAMERA_REQUIRED");
   }
   if (HIGH_IMPACT_ACTIONS.has(normalizedAction)) {
+    const approvalIssuedAt = Date.parse(approval?.approvedAt);
     const approvalExpiry = Date.parse(approval?.expiresAt);
     if (approval?.approved !== true ||
+        !Number.isFinite(approvalIssuedAt) || approvalIssuedAt > now || now - approvalIssuedAt > MAX_APPROVAL_TTL_MS ||
         validUserId(approval?.approverUserId) !== actor ||
         clean(approval?.grantId, 80) !== grant.grantId ||
         clean(approval?.action, 80).toLowerCase() !== normalizedAction ||
         clean(approval?.resourceId, 180) !== grant.resourceId ||
         !Number.isFinite(approvalExpiry) || approvalExpiry <= now ||
-        approvalExpiry > now + MAX_APPROVAL_TTL_MS) {
+        approvalExpiry > approvalIssuedAt + MAX_APPROVAL_TTL_MS) {
       return deny("FRESH_OWNER_APPROVAL_REQUIRED");
     }
   }
@@ -165,7 +168,7 @@ module.exports = {
   POLICY_VERSION,
   MAX_GRANT_TTL_MS,
   MAX_APPROVAL_TTL_MS,
-  SCOPES,
+  SCOPES: SUPPORTED_SCOPES,
   ACTION_SCOPE,
   createConsentGrant,
   revokeConsentGrant,
