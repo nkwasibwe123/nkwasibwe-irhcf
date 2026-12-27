@@ -11,7 +11,8 @@ function createHandOfGodRouter(options = {}) {
 
   function actorId(req) {
     const value = req.user?.id;
-    return typeof value === "string" ? value : "";
+    if (typeof value === "string") return value;
+    return Number.isSafeInteger(value) && value > 0 ? String(value) : "";
   }
   function ownerOnly(req, res, next) {
     const ownerId = integration.getOwnerUserId();
