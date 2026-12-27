@@ -59,3 +59,10 @@ The verified owner can manage a separate list of IRHCF user accounts authorized 
 - `DELETE /api/hand-of-god/verifiers/42`
 
 The reviewer must be an existing IRHCF account. Registration and revocation are audited in PostgreSQL. The default authorization expires after one year and can be revoked by the owner. A verifier cannot be the task assignee or the task creator. A configured reviewer list does not by itself prove task correctness: the completion flow also requires a matching immutable sandbox evidence record for the exact task and assigned agent. The verifier registry is empty by default, so completion fails closed until the owner explicitly registers reviewers.
+
+
+## Host sandbox adapter wiring
+
+The server integration exposes `getRuntimeServices().createSandboxWorkerAdapter()` only when trusted host code supplies a `prepareSandboxJob` function at startup. The factory automatically uses the PostgreSQL execution-evidence repository. The planner must be application-owned code that converts a bounded, approved task part into a safe file set and a command from the sandbox runner allowlist; never derive shell commands directly from a user's natural-language prompt. An optional `runSandboxCommand` host adapter can be injected for tests or a separately configured runner.
+
+The factory being available does not start a worker or enable task execution. The runner still needs to be configured, the zero-cost policy must permit it, and each part must have exact owner consent. Production currently has no verified claim of an active HAND OF GOD sandbox worker or completed live task.
