@@ -144,6 +144,7 @@ function createExternalAccessGrantRepository(pool) {
     if (!approvalId || !grantId || !Number.isSafeInteger(Number(ownerUserId)) ||
         !resourceId || !Number.isFinite(approvedAtMs) || !Number.isFinite(expiresAtMs) ||
         approvedAtMs > Date.now() || expiresAtMs <= approvedAtMs ||
+        expiresAtMs <= Date.now() ||
         expiresAtMs > approvedAtMs + MAX_APPROVAL_TTL_MS ||
         !HIGH_IMPACT_ACTIONS.has(normalizedAction) || !ACTION_SCOPE[normalizedAction]) {
       throw Object.assign(new Error("A valid single-action owner approval is required."), { code: "INVALID_OWNER_APPROVAL" });
@@ -226,6 +227,7 @@ function createExternalAccessGrantRepository(pool) {
       );
       return {
         approved: true,
+        approvalId: approval.approval_id,
         approverUserId: Number(approval.owner_user_id),
         grantId: approval.grant_id,
         action: approval.action,
