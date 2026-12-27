@@ -237,7 +237,7 @@ function createExternalAccessGrantRepository(pool) {
     });
   }
 
-  return Object.freeze({ create, get, list, revoke, issueApproval, consumeApproval);
+  return Object.freeze({ create, get, list, revoke, issueApproval, consumeApproval });
 }
 
 module.exports = { createExternalAccessGrantRepository };
