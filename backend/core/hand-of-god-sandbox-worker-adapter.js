@@ -7,7 +7,7 @@ const { runIsolatedCommand } = require("../capabilities/sandbox-runner");
  * The injected planner is trusted application code, not user-controlled shell.
  * The sandbox client enforces its configured zero-spend and runner gates.
  */
-function createSandboxWorkerAdapter({ prepareSandboxJob, runCommand = runIsolatedCommand } = {}) {
+function createSandboxWorkerAdapter({ prepareSandboxJob, runCommand = runIsolatedCommand, evidenceRepository } = {}) {
   if (typeof prepareSandboxJob !== "function") {
     throw new TypeError("A trusted sandbox job planner is required");
   }
@@ -53,8 +53,7 @@ function createSandboxWorkerAdapter({ prepareSandboxJob, runCommand = runIsolate
       throw new Error("Sandbox runner did not return a traceable run identifier");
     }
 
-    return {
-      output: {
+    const output = {
         passed: true,
         exitCode: result.exitCode,
         stdout: String(result.stdout || "").slice(0, 20000),
@@ -62,9 +61,24 @@ function createSandboxWorkerAdapter({ prepareSandboxJob, runCommand = runIsolate
         durationMs: Number.isFinite(result.durationMs) ? result.durationMs : null,
         isolation: result.isolation,
         runnerId: result.runnerId
-      },
-      evidenceRef: "sandbox-runner:" + result.runnerId
-    };
+      };
+    let evidenceRef = "sandbox-runner:" + result.runnerId;
+    if (evidenceRepository) {
+      if (typeof evidenceRepository.recordSandboxResult !== "function") {
+        throw new TypeError("Execution evidence repository must expose recordSandboxResult()");
+      }
+      const evidence = await evidenceRepository.recordSandboxResult({
+        taskId: input.taskId || input.planId,
+        partId: input.part.partId,
+        workerId: input.workerId,
+        grantId: input.authorization.grantId,
+        ...output
+      });
+      if (!evidence || evidence.evidence_ref !== evidenceRef) {
+        throw new Error("Sandbox execution evidence was not durably recorded");
+      }
+    }
+    return { output, evidenceRef };
   }
 
   return Object.freeze({ runPart });
