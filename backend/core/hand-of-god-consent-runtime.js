@@ -76,11 +76,15 @@ function createConsentRuntime(options = {}) {
     if (requesterId !== ownerId && input.delegatedBy !== ownerId) {
       throw new Error("Only the owner or an explicitly owner-delegated requester may request a grant");
     }
+    if (!Array.isArray(input.targetIds) || input.targetIds.length < 1 || input.targetIds.length > 50) {
+      throw new TypeError("targetIds must contain 1 to 50 explicit target identifiers");
+    }
+    const targetIds = input.targetIds.map((value) => identifier(value, "targetId"));
+    if (new Set(targetIds).size !== targetIds.length) throw new Error("targetIds contains duplicates");
     const grant = Object.freeze({
       grantId, requesterId, resource, actions: Object.freeze(actions),
       scopes: Object.freeze(scopes),
-      targetIds: Object.freeze(list(input.targetIds, input.targetIds?.length ? input.targetIds.map(() => "__validated__") : ["__none__"], "targetIds")
-        .filter((v) => v !== "__none__")),
+      targetIds: Object.freeze(targetIds),
       createdAt: new Date(currentTime()).toISOString(),
       expiresAt,
       approvedBy: ownerId,
