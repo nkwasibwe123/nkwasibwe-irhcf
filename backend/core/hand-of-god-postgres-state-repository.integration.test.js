@@ -17,9 +17,25 @@ test("PostgreSQL persists versioned HAND OF GOD snapshots with optimistic concur
   assert.equal(second.revision,2);
   await assert.rejects(repo.save({aggregateType:"parallel_plan",aggregateId,expectedRevision:1,snapshot:{state:"stale"}}, "integration-owner"),e=>e.code==="STATE_REVISION_CONFLICT");
   assert.deepEqual((await repo.listEvents("parallel_plan",aggregateId)).map(e=>Number(e.revision)),[1,2]);
+  const workforceId="wf-"+randomUUID().replace(/-/g,"").slice(0,16);
+  const collaborationId="co-"+randomUUID().replace(/-/g,"").slice(0,16);
+  const committed=await repo.saveMany([
+   {aggregateType:"workforce_registry",aggregateId:workforceId,snapshot:{registry:{agents:[],assignments:[]}},eventType:"workforce_changed"},
+   {aggregateType:"collaboration_runtime",aggregateId:collaborationId,snapshot:{runtime:{tasks:[],audit:[]}},eventType:"collaboration_changed"}
+  ],"integration-owner");
+  assert.equal(committed.length,2);
+  assert.equal((await repo.load("workforce_registry",workforceId)).revision,1);
+  assert.equal((await repo.load("collaboration_runtime",collaborationId)).revision,1);
+  await assert.rejects(repo.saveMany([
+   {aggregateType:"workforce_registry",aggregateId:workforceId,expectedRevision:1,snapshot:{registry:{agents:[{agentId:"x"}],assignments:[]}}},
+   {aggregateType:"collaboration_runtime",aggregateId:collaborationId,expectedRevision:9,snapshot:{runtime:{tasks:[],audit:[]}}}
+  ],"integration-owner"),error=>error.code==="STATE_REVISION_CONFLICT");
+  assert.equal((await repo.load("workforce_registry",workforceId)).revision,1);
+  assert.equal((await repo.load("collaboration_runtime",collaborationId)).revision,1);
  }finally{
-  await pool.query("DELETE FROM hand_of_god_state_events WHERE aggregate_id=$1",[aggregateId]);
-  await pool.query("DELETE FROM hand_of_god_state_snapshots WHERE aggregate_id=$1",[aggregateId]);
+  const ids=[aggregateId,...(typeof workforceId!=="undefined"?[workforceId]:[]),...(typeof collaborationId!=="undefined"?[collaborationId]:[])];
+  await pool.query("DELETE FROM hand_of_god_state_events WHERE aggregate_id = ANY($1::text[])",[ids]);
+  await pool.query("DELETE FROM hand_of_god_state_snapshots WHERE aggregate_id = ANY($1::text[])",[ids]);
   await pool.end();
  }
 });
