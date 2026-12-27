@@ -355,7 +355,7 @@
                     <h5>Request a new scoped grant</h5>
                     <label>Connected account<select name="connectedAccountId" required><option value="">Load your connected accounts first</option></select></label>
                     <label>Resource type<select name="resourceType" required><option value="drive_folder">Google Drive folder</option><option value="drive_file">Google Drive file</option></select></label>
-                    <label>Exact Google Drive resource ID<input name="resourceId" required maxlength="180" placeholder="Paste the exact file or folder ID"></label>
+                    <label>Exact Google Drive resource ID<input name="resourceId" required maxlength="180" placeholder="Paste the exact file/folder ID or Google Drive URL"></label>
                     <p class="settings-ai-status">For My Drive root, use ID <strong>root</strong> with type <strong>drive_folder</strong>. Folder grants can create files inside that folder; file grants can read, analyze, update or delete that exact file.</p>
                     <label>Permissions<select name="scopes" multiple required size="5">
                       <option value="read">Read metadata</option><option value="analyze">Analyze metadata</option><option value="create">Create files in this folder</option><option value="update">Rename/change description</option><option value="delete">Delete this file</option>
@@ -953,7 +953,7 @@ STATUS BAR
     });
   </script>
   <script
-        src="app.js?v=2.0.67"
+        src="app.js?v=2.0.68"
   ></script>
   <script
     src="voice-client.js?v=2.0.29"
