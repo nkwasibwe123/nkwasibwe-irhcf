@@ -1122,12 +1122,39 @@ class TaskEngine {
             sandboxExecuted: candidateValidation?.sandboxExecuted === true,
             testsExecuted: candidateValidation?.testsExecuted === true
           };
-          if (candidate.artifact) {
+          if (candidate.artifact || candidateValidation) {
             executionResult.taskAction = executionResult.taskAction || { required: false, artifacts: [] };
             executionResult.taskAction.artifacts = Array.isArray(executionResult.taskAction.artifacts)
               ? executionResult.taskAction.artifacts
               : [];
-            executionResult.taskAction.artifacts.push(candidate.artifact);
+            if (candidate.artifact) executionResult.taskAction.artifacts.push(candidate.artifact);
+            if (candidateValidation) {
+              const validationArtifact = JSON.stringify({
+                taskId: String(task.id),
+                candidateId: candidate.candidateId || null,
+                status: candidateValidation.status,
+                code: candidateValidation.code || null,
+                reason: candidateValidation.reason || null,
+                sandboxAttempted: candidateValidation.sandboxAttempted === true,
+                sandboxExecuted: candidateValidation.sandboxExecuted === true,
+                testsExecuted: candidateValidation.testsExecuted === true,
+                sourceFileCount: candidateValidation.sourceFileCount || candidate.files?.length || 0,
+                results: (candidateValidation.results || []).map(item => ({
+                  command: item.command, passed: item.passed === true, exitCode: item.exitCode,
+                  durationMs: item.durationMs, isolation: item.isolation, runnerId: item.runnerId,
+                  stdout: String(item.stdout || "").slice(0, 3000),
+                  stderr: String(item.stderr || "").slice(0, 3000)
+                }))
+              }, null, 2) + "\n";
+              executionResult.taskAction.artifacts.push({
+                name: "irhcf-candidate-validation.json",
+                mimeType: "application/json",
+                content: validationArtifact,
+                bytes: Buffer.byteLength(validationArtifact, "utf8"),
+                verified: true,
+                verification: "Host-generated validation report. Read its status field; this report does not imply production readiness or promotion."
+              });
+            }
           }
           await this.updateProgress(task.id, {
             progress: 66,
