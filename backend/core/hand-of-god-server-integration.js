@@ -9,6 +9,7 @@ const { createPostgresConsentRepository } = require("./hand-of-god-postgres-cons
 const { createPostgresAgentIdentityRepository } = require("./hand-of-god-postgres-agent-identity-repository");
 const { createPostgresExecutionEvidenceRepository } = require("./hand-of-god-postgres-execution-evidence-repository");
 const { createPostgresVerifierRegistry } = require("./hand-of-god-postgres-verifier-registry");
+const { createSandboxWorkerAdapter } = require("./hand-of-god-sandbox-worker-adapter");
 const OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
 
 function createHandOfGodServerIntegration(options = {}) {
@@ -111,6 +112,7 @@ function createHandOfGodServerIntegration(options = {}) {
       workerIdentityRepository: agentIdentityRepository ? "ready" : "disabled",
       executionEvidenceRepository: executionEvidenceRepository ? "ready" : "disabled",
       verifierRegistry: verifierRegistry ? "ready" : "disabled",
+      sandboxWorkerAdapter: typeof options.prepareSandboxJob === "function" ? "ready" : "disabled",
       independentCompletionVerifier: typeof options.verifyCompletion === "function" ? "custom_ready" : verifierRegistry ? "owner_managed_registry" : "disabled",
       consentApprovalApi: options.apiMounted === true ? "mounted" : "not_mounted",
       executionEnabled: false,
@@ -138,7 +140,17 @@ function createHandOfGodServerIntegration(options = {}) {
 
   function getRuntimeServices() {
     if (!initialized) throw new Error("HAND OF GOD persistence is not initialized");
-    return Object.freeze({ departmentRegistry, collaborationService, authorizeDepartmentProposal, verifyProposalCompletion: options.verifyProposalCompletion });
+    return Object.freeze({
+      departmentRegistry, collaborationService, authorizeDepartmentProposal,
+      verifyProposalCompletion: options.verifyProposalCompletion,
+      createSandboxWorkerAdapter: typeof options.prepareSandboxJob === "function"
+        ? () => createSandboxWorkerAdapter({
+            prepareSandboxJob:options.prepareSandboxJob,
+            runCommand:options.runSandboxCommand,
+            evidenceRepository
+          })
+        : null
+    });
   }
 
   function getOwnerUserId() {
