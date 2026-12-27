@@ -1191,7 +1191,15 @@ test("task submission stores and returns a fast missing-capability expansion pla
       return { id: 987, task: input.task, metadata: input.metadata };
     }
   };
-  const router = createTaskRouter({ engine, authenticateToken: (_req, _res, next) => next() });
+  const router = createTaskRouter({
+      engine,
+      authenticateToken: (_req, _res, next) => next(),
+      authorizeTaskCreation: async ({ actorId, task }) => ({
+        allowed: true, controlId: "ctl_task_test", action: "build_candidate",
+        resource: "workspace:" + actorId + "/capability:project_website", projectType: "website",
+        scopes: ["candidate:build"], observedTask: task
+      })
+    });
   const layer = router.stack.find(item => item.route?.path === "/");
   assert.ok(layer, "task creation route must be registered");
   const handler = layer.route.stack[1].handle;
