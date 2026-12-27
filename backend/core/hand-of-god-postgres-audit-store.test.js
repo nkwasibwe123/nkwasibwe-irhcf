@@ -60,6 +60,9 @@ test("persists ordered events with a verifiable per-plan hash chain", async () =
 test("rejects invalid event fields and unsafe payloads", async () => {
   assert.throws(() => normalizeEvent({ planId: "*", actorId: "owner", eventType: "bad event" }));
   assert.throws(() => normalizeEvent({ planId: "p1", actorId: "owner", eventType: "ok", details: { nested: undefined } }));
+  const cyclic = {}; cyclic.self = cyclic;
+  assert.throws(() => normalizeEvent({ planId: "p1", actorId: "owner", eventType: "ok", details: cyclic }), /cycles/);
+  assert.throws(() => normalizeEvent({ planId: "p1", actorId: "owner", eventType: "ok", details: { nested: { too: { deep: { value: 1 } } } } }));
   const store = createPostgresAuditStore(fakePool());
   await assert.rejects(store.list("p1", { limit: 501 }), /limit/);
 });
