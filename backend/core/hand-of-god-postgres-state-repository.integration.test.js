@@ -19,6 +19,8 @@ test("PostgreSQL persists versioned HAND OF GOD snapshots with optimistic concur
   assert.equal(second.revision,2);
   await assert.rejects(repo.save({aggregateType:"parallel_plan",aggregateId,expectedRevision:1,snapshot:{state:"stale"}}, "integration-owner"),e=>e.code==="STATE_REVISION_CONFLICT");
   assert.deepEqual((await repo.listEvents("parallel_plan",aggregateId)).map(e=>Number(e.revision)),[1,2]);
+  const discovered=await repo.listAggregates("parallel_plan",{limit:10});
+  assert.ok(discovered.some(item=>item.aggregate_id===aggregateId&&item.revision===2));
   const committed=await repo.saveMany([
    {aggregateType:"workforce_registry",aggregateId:workforceId,snapshot:{registry:{agents:[],assignments:[]}},eventType:"workforce_changed"},
    {aggregateType:"collaboration_runtime",aggregateId:collaborationId,snapshot:{runtime:{tasks:[],audit:[]}},eventType:"collaboration_changed"}
