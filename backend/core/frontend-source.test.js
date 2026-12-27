@@ -1654,7 +1654,7 @@ test("platform owner bootstrap is mounted behind authentication and environment-
   const root = path.join(__dirname, "..", "..");
   const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
   const bootstrap = fs.readFileSync(path.join(root, "backend", "core", "platform-owner-bootstrap.js"), "utf8");
-  assert.match(server, /\/api\/security\/platform-owner\/bootstrap/);
+  assert.match(server, /\/api\/owner\/bootstrap/);
   assert.match(server, /IRHCF_OWNER_BOOTSTRAP_TOKEN/);
   assert.match(server, /IRHCF_OWNER_BOOTSTRAP_EMAIL/);
   assert.match(bootstrap, /ON CONFLICT \(singleton_key\) DO NOTHING/);
