@@ -10,7 +10,7 @@ const { createPostgresAgentIdentityRepository } = require("./hand-of-god-postgre
 const { createPostgresExecutionEvidenceRepository } = require("./hand-of-god-postgres-execution-evidence-repository");
 const { createPostgresVerifierRegistry } = require("./hand-of-god-postgres-verifier-registry");
 const { createSandboxWorkerAdapter } = require("./hand-of-god-sandbox-worker-adapter");
-const { createWorkforceWorkerAdapter } = require("./hand-of-god-workforce-worker-adapter");
+const { createDurableWorkforceWorkerAdapter } = require("./hand-of-god-durable-workforce-worker-adapter");
 const { createTaskExecutionCoordinator } = require("./hand-of-god-task-execution-coordinator");
 const OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
 
@@ -116,7 +116,7 @@ function createHandOfGodServerIntegration(options = {}) {
       verifierRegistry: verifierRegistry ? "ready" : "disabled",
       sandboxWorkerAdapter: typeof options.prepareSandboxJob === "function" ? "ready" : "disabled",
       parallelTaskCoordinator: Boolean(consentRepository && verifierRegistry &&
-        executionEvidenceRepository && options.parallelPlanRuntime && options.workforceRegistry &&
+        executionEvidenceRepository && options.parallelPlanRuntime && collaborationService &&
         typeof options.prepareSandboxJob === "function" &&
         typeof options.grantIdForPart === "function" &&
         typeof options.getTaskCreatorPrincipalId === "function") ? "ready" : "disabled",
@@ -152,7 +152,7 @@ function createHandOfGodServerIntegration(options = {}) {
     const coordinatorReady = Boolean(
       sandboxReady && consentRepository && verifierRegistry &&
       options.parallelPlanRuntime &&
-      options.workforceRegistry &&
+      collaborationService &&
       typeof options.grantIdForPart === "function" &&
       typeof options.getTaskCreatorPrincipalId === "function"
     );
@@ -163,8 +163,8 @@ function createHandOfGodServerIntegration(options = {}) {
         runCommand:options.runSandboxCommand,
         evidenceRepository:executionEvidenceRepository
       });
-      const workforceWorker = createWorkforceWorkerAdapter({
-        workforceRegistry:options.workforceRegistry,
+      const workforceWorker = createDurableWorkforceWorkerAdapter({
+        collaborationService,
         workerAdapter:sandboxWorker
       });
       return createTaskExecutionCoordinator({
