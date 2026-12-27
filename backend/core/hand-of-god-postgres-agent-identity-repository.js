@@ -1,6 +1,7 @@
 "use strict";
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
+const USER_ID = /^[1-9][0-9]{0,9}$/;
 
 function validId(value, field) {
   if (typeof value !== "string" || !ID.test(value.trim())) {
@@ -19,7 +20,8 @@ function createPostgresAgentIdentityRepository(pool, options = {}) {
   if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
     throw new TypeError("A PostgreSQL pool is required");
   }
-  const ownerId = validId(String(options.ownerId || ""), "ownerId");
+  const ownerId = String(options.ownerId || "");
+  if (!USER_ID.test(ownerId)) throw new TypeError("ownerId must be a positive IRHCF user ID");
   const now = typeof options.now === "function" ? options.now : () => new Date();
   const maxDurationMs = Number.isSafeInteger(options.maxDurationMs)
     ? options.maxDurationMs : 30 * 86400000;
@@ -69,10 +71,12 @@ function createPostgresAgentIdentityRepository(pool, options = {}) {
   }
 
   async function bind(input = {}, authenticatedActorId) {
-    const actorId = validId(String(authenticatedActorId || ""), "authenticatedActorId");
+    const actorId = String(authenticatedActorId || "");
+    if (!USER_ID.test(actorId)) throw new TypeError("authenticatedActorId must be a positive IRHCF user ID");
     if (actorId !== ownerId) throw new Error("Only the authenticated owner may bind worker identities");
     const mappingId = validId(input.mappingId, "mappingId");
-    const principalId = validId(input.principalId, "principalId");
+    const principalId = String(input.principalId || "");
+    if (!USER_ID.test(principalId)) throw new TypeError("principalId must be a positive IRHCF user ID");
     const agentId = validId(input.agentId, "agentId");
     if (principalId === ownerId) throw new Error("The platform owner account cannot be bound as a worker agent");
     const createdAt = now();
@@ -122,7 +126,8 @@ function createPostgresAgentIdentityRepository(pool, options = {}) {
   }
 
   async function resolveAgentId(principalIdValue) {
-    const principalId = validId(principalIdValue, "principalId");
+    const principalId = String(principalIdValue || "");
+    if (!USER_ID.test(principalId)) throw new TypeError("principalId must be a positive IRHCF user ID");
     await ensureSchema();
     const result = await pool.query(
       "SELECT agent_id FROM hand_of_god_agent_identities WHERE principal_id=$1 AND revoked_at IS NULL AND expires_at>$2 ORDER BY created_at DESC LIMIT 1",
@@ -132,7 +137,8 @@ function createPostgresAgentIdentityRepository(pool, options = {}) {
   }
 
   async function revoke(principalIdValue, authenticatedActorId, reason = "Owner revoked") {
-    const actorId = validId(String(authenticatedActorId || ""), "authenticatedActorId");
+    const actorId = String(authenticatedActorId || "");
+    if (!USER_ID.test(actorId)) throw new TypeError("authenticatedActorId must be a positive IRHCF user ID");
     if (actorId !== ownerId) throw new Error("Only the authenticated owner may revoke worker identities");
     const principalId = validId(principalIdValue, "principalId");
     await ensureSchema();
