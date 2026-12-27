@@ -37,6 +37,11 @@ test("enables consent repository only after configured owner ID resolves to a re
  assert.equal(status.ownerVerified,true);
  assert.equal(status.consentRepository,"ready");
  assert.ok(integration.getRepositories().consentRepository);
+ const runtimes=integration.getRuntimeServices();
+ assert.ok(runtimes.departmentRegistry);
+ assert.ok(runtimes.collaborationService);
+ assert.equal((await runtimes.collaborationService.getStatus()).initialized,true);
+ assert.equal(typeof integration.runWithActor,"function");
  assert.ok(pool.queries.some(q=>q.sql.includes("FROM users WHERE id=$1")));
 });
 test("fails closed when configured owner does not exist",async()=>{
