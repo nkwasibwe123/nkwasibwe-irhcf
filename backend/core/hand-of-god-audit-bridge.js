@@ -16,13 +16,17 @@ function createHandOfGodAuditBridge(runtime, options = {}) {
   if (typeof options.planIdForEvent !== "function") throw new TypeError("planIdForEvent is required");
   if (typeof options.readEvents !== "function") throw new TypeError("readEvents is required");
 
-  let cursor = Number.isSafeInteger(options.initialSequence) && options.initialSequence >= 0 ? options.initialSequence : 0;
+  const cursors = new Map();
+  const initialCursor = Number.isSafeInteger(options.initialSequence) && options.initialSequence >= 0 ? options.initialSequence : 0;
   let blocked = null;
   let tail = Promise.resolve();
   const wrapped = {};
 
   async function persistNewEvents(result, method, args) {
     if (blocked) throw new Error("HAND OF GOD runtime is quarantined after an audit persistence failure: " + blocked.message);
+    const partition = typeof options.partitionForCall === "function" ? options.partitionForCall(method, args) : "default";
+    if (typeof partition !== "string" || !partition.trim()) throw new TypeError("partitionForCall must return a non-empty string");
+    let cursor = cursors.has(partition) ? cursors.get(partition) : initialCursor;
     const events = await options.readEvents(runtime, method, args, cursor);
     if (!Array.isArray(events)) throw new TypeError("readEvents must return an array");
     for (const event of events) {
@@ -47,6 +51,7 @@ function createHandOfGodAuditBridge(runtime, options = {}) {
           }
         });
         cursor = sequence;
+        cursors.set(partition, cursor);
       } catch (error) {
         blocked = error instanceof Error ? error : new Error(String(error));
         throw new Error("Audit persistence failed; runtime quarantined", { cause: blocked });
