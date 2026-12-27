@@ -251,5 +251,6 @@ module.exports = {
   DEFAULTS,
   ALLOWED_ROOTS,
   cleanRelativePath,
+  cleanCandidatePath,
   createSoftwareFactoryRepositoryAdapter
 };
