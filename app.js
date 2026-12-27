@@ -2395,7 +2395,7 @@ async function register(
   ) {
 
     throw new Error(
-      "Password igomba kuba nibura inyuguti 6."
+      "Password igomba kuba nibura inyuguti 8."
     );
 
   }
@@ -12016,7 +12016,7 @@ function showAuthenticationDialog(options = {}) {
           type="password"
           autocomplete="current-password"
           required
-          minlength="6"
+          minlength="8"
           placeholder="Password"
           style="
             width:100%;
@@ -12133,8 +12133,8 @@ function showAuthenticationDialog(options = {}) {
     emailInput.required = !resetMode;
     passwordInput.required = !forgotMode;
     confirmInput.required = resetMode;
-    passwordInput.autocomplete = resetMode ? "new-password" : "current-password";
-    passwordInput.minLength = resetMode ? 8 : 6;
+    passwordInput.autocomplete = (registerMode || resetMode) ? "new-password" : "current-password";
+    passwordInput.minLength = 8;
     confirmInput.minLength = 8;
     passwordInput.placeholder = resetMode ? "New password" : "Password";
     submitButton.textContent = registerMode ? "Create account" : forgotMode ? "Send recovery link" : resetMode ? "Reset password" : "Sign in";
@@ -12243,10 +12243,10 @@ function showAuthenticationDialog(options = {}) {
         return;
       }
 
-      if ((mode === "login" || mode === "register") && password.length < 6) {
+      if ((mode === "login" || mode === "register") && password.length < 8) {
 
         errorBox.textContent =
-          "Password igomba kuba nibura inyuguti 6.";
+          "Password igomba kuba nibura inyuguti 8.";
 
         errorBox.style.display =
           "block";
