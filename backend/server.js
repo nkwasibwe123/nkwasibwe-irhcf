@@ -2384,7 +2384,10 @@ function safeUser(user) {
       user.created_at,
 
     updated_at:
-      user.updated_at
+      user.updated_at,
+
+    is_owner:
+      user.is_owner === true
 
   };
 
@@ -2687,13 +2690,16 @@ async function authenticateToken(
       await pool.query(
 
         `SELECT
-           id,
-           name,
-           email,
-           created_at,
-           updated_at
-         FROM users
-         WHERE id = $1
+           u.id,
+           u.name,
+           u.email,
+           u.created_at,
+           u.updated_at,
+           EXISTS (
+             SELECT 1 FROM platform_owners po WHERE po.owner_user_id = u.id
+           ) AS is_owner
+         FROM users u
+         WHERE u.id = $1
          LIMIT 1`,
 
         [
