@@ -88,7 +88,11 @@ function authorizeSoftwareProjectTask({
   zeroCostMode = true,
   now = Date.now()
 } = {}) {
-  const projectType = inferProjectType(task);
+  const normalizedTask = String(task || "").toLowerCase();
+  let projectType = inferProjectType(task);
+  if (projectType === "general" && /e[- ]?commerce|storefront|online shop|shopping website|urubuga rw'ubucuruzi|app ya telefoni|mobile application/.test(normalizedTask)) {
+    projectType = /app ya telefoni|mobile application/.test(normalizedTask) ? "mobile_app" : "web_app";
+  }
   if (!SOFTWARE_BUILD_TYPES.has(projectType)) {
     return { allowed: true, notApplicable: true, projectType };
   }
