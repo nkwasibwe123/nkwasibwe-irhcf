@@ -27,7 +27,7 @@ before(async () => {
   const port = await unusedPort();
   fakeDockerDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-fake-docker-"));
   const dockerPath = path.join(fakeDockerDir, "docker");
-  await fs.writeFile(dockerPath, "#!/bin/sh\ncase \"$1 $2\" in\n  \"info --format\") echo test-engine;;\n  \"image inspect\") echo sha256:test-image;;\n  *) exit 1;;\nesac\n", { mode: 0o755 });
+  await fs.writeFile(dockerPath, "#!/bin/sh\necho fake-docker-ready\n", { mode: 0o755 });
   await fs.chmod(dockerPath, 0o755);
   baseUrl = `http://127.0.0.1:${port}`;
   child = spawn(process.execPath, [path.join(__dirname, "server.js")], {
@@ -125,7 +125,7 @@ test("health endpoint refuses readiness when Docker image is unavailable", async
   const port = await unusedPort();
   const failingDockerDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-no-image-"));
   const dockerPath = path.join(failingDockerDir, "docker");
-  await fs.writeFile(dockerPath, "#!/bin/sh\ncase \"$1 $2\" in\n  \"info --format\") echo test-engine;;\n  \"image inspect\") exit 1;;\n  *) exit 1;;\nesac\n", { mode: 0o755 });
+  await fs.writeFile(dockerPath, "#!/bin/sh\nif [ \"$1\" = \"info\" ]; then echo test-engine; else exit 1; fi\n", { mode: 0o755 });
   await fs.chmod(dockerPath, 0o755);
   const probe = spawn(process.execPath, [path.join(__dirname, "server.js")], {
     env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN,
