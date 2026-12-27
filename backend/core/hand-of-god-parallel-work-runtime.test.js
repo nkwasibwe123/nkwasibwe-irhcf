@@ -16,7 +16,7 @@ function parts(count = 3) {
 
 test("splits one task into 120 independent logical workspaces and claims in parallel", () => {
   const runtime = setup();
-  runtime.createPlan({ planId: "big", title: "Large task", description: "Parallel decomposition", createdBy: "owner", maxConcurrency: 120, parts: parts(120) });
+  runtime.createPlan({ planId: "big", title: "Large task", description: "Parallel decomposition", createdBy: "owner", maxConcurrency: 120, parts: parts(120).map((part) => ({ ...part, dependencies: [] })) });
   const claimed = runtime.claimReady("big", "worker-pool", 120);
   assert.equal(claimed.length, 120);
   assert.equal(runtime.getSnapshot("big").activeCount, 120);
