@@ -9,8 +9,8 @@ const DEFAULTS = Object.freeze({
   maxFiles: 300,
   maxFileBytes: 256 * 1024,
   maxScanBytes: 2 * 1024 * 1024,
-  maxContextFiles: 6,
-  maxContextBytes: 48 * 1024,
+  maxContextFiles: 12,
+  maxContextBytes: 96 * 1024,
   maxCandidateFiles: 100,
   maxCandidateFileBytes: 500 * 1024,
   maxCandidateBytes: 5 * 1024 * 1024
@@ -202,9 +202,18 @@ function createSoftwareFactoryRepositoryAdapter({
       used += Buffer.byteLength(content);
       if (used >= caps.maxContextBytes) break;
     }
+    const inspectedByPath = new Map(ranked.map(entry => [entry.item.path, entry.file]));
     return {
       repositoryRootLabel: "assigned IRHCF repository (read-only view)",
-      inventory: files.map(item => ({ path: item.path, size: item.size })),
+      inventory: files.map(item => {
+        const inspected = inspectedByPath.get(item.path);
+        return {
+          path: item.path,
+          size: item.size,
+          sha256: inspected?.sha256 || null,
+          inspected: Boolean(inspected)
+        };
+      }),
       excerpts,
       scannedBytes: scanned,
       limits: { maxFiles: caps.maxFiles, maxScanBytes: caps.maxScanBytes, maxContextFiles: caps.maxContextFiles, maxContextBytes: caps.maxContextBytes }
