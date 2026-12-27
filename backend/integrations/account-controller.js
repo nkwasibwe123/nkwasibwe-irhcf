@@ -150,7 +150,7 @@ function createConnectionDescriptor({
     id: clean(id, 255),
     userId,
     platform: clean(platform, 100),
-    scopes: Array.from(new Set(scopes.map(clean).filter(Boolean))),
+    scopes: Array.from(new Set(scopes.map(scope => clean(scope)).filter(Boolean))),
     status: clean(status, 30).toLowerCase(),
     providerType: clean(providerType, 50).toLowerCase(),
     createdAt: new Date().toISOString()
