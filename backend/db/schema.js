@@ -2202,7 +2202,8 @@ await pool.query(`
       ADD COLUMN IF NOT EXISTS build_task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
       ADD COLUMN IF NOT EXISTS build_lifecycle_id TEXT,
       ADD COLUMN IF NOT EXISTS build_requested_at TIMESTAMP,
-      ADD COLUMN IF NOT EXISTS build_error TEXT;
+      ADD COLUMN IF NOT EXISTS build_error TEXT,
+      ADD COLUMN IF NOT EXISTS build_approval JSONB NOT NULL DEFAULT '{}'::jsonb;
     CREATE INDEX IF NOT EXISTS idx_self_improvement_build_queue
       ON self_improvement_proposals (build_status, created_at ASC);
   `);
