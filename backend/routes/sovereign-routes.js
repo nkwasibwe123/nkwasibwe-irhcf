@@ -92,9 +92,9 @@ function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=
       return res.status(status).json({success:false,code:error?.code||"CONTROL_ACTION_FAILED",error:"The connected-system action was not completed."});
     }
   });
-  router.get("/status",authenticateToken,async(_req,res)=>{
+  router.get("/status",authenticateToken,async(req,res)=>{
     try {
-      const snapshot=await statusProvider();
+      const snapshot=await statusProvider(req.user.id);
       return res.json({success:true,capabilities:buildCapabilityMatrix(snapshot||{})});
     } catch(error) {
       console.error("[SOVEREIGN_CONTROL] Status unavailable:",String(error?.message||error).slice(0,300));
