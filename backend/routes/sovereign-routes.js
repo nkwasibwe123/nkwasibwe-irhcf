@@ -3,12 +3,49 @@ const express=require("express");
 const {buildCapabilityMatrix}=require("../core/autonomy-governance");
 const defaultMeshStore=require("../core/private-mesh-store");
 
-function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=defaultMeshStore}={}) {
+function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=defaultMeshStore,securityMonitor=null,securityAdminUserIds=[]}={}) {
   if(typeof authenticateToken!=="function" || typeof statusProvider!=="function") {
     throw new Error("Sovereign router requires authentication and a runtime status provider.");
   }
   if(!pool?.query || !pool?.connect)throw new Error("Sovereign router requires PostgreSQL for private node enrollment.");
+  const adminIds=new Set((Array.isArray(securityAdminUserIds)?securityAdminUserIds:[]).map(Number).filter(id=>Number.isSafeInteger(id)&&id>0));
   const router=express.Router();
+  const requireSecurityAdmin=(req,res)=>{
+    if(!adminIds.has(Number(req.user?.id))){
+      res.status(403).json({success:false,code:"SECURITY_ADMIN_REQUIRED",error:"Security administrator permission is required."});
+      return false;
+    }
+    if(typeof securityMonitor?.listAlerts!=="function"||typeof securityMonitor?.updateAlertStatus!=="function"){
+      res.status(503).json({success:false,code:"SECURITY_MONITOR_UNAVAILABLE",error:"Security alert review is not available."});
+      return false;
+    }
+    return true;
+  };
+  router.get("/security/alerts",authenticateToken,async(req,res)=>{
+    if(!requireSecurityAdmin(req,res))return;
+    try{
+      const alerts=await securityMonitor.listAlerts(req.query.limit);
+      return res.json({success:true,alerts});
+    }catch(error){
+      console.error("[SOVEREIGN_CONTROL] Security alert list failed:",String(error?.message||error).slice(0,200));
+      return res.status(503).json({success:false,code:"SECURITY_ALERT_LIST_FAILED",error:"Could not load security alerts."});
+    }
+  });
+  router.patch("/security/alerts/:alertId",authenticateToken,async(req,res)=>{
+    if(!requireSecurityAdmin(req,res))return;
+    const alertId=Number(req.params.alertId),status=String(req.body?.status||"");
+    if(!Number.isSafeInteger(alertId)||alertId<=0||!["acknowledged","resolved"].includes(status)){
+      return res.status(400).json({success:false,code:"SECURITY_ALERT_UPDATE_INVALID",error:"A valid alert ID and status are required."});
+    }
+    try{
+      const alert=await securityMonitor.updateAlertStatus(alertId,status);
+      if(!alert)return res.status(404).json({success:false,code:"SECURITY_ALERT_NOT_FOUND",error:"Security alert was not found."});
+      return res.json({success:true,alert});
+    }catch(error){
+      console.error("[SOVEREIGN_CONTROL] Security alert update failed:",String(error?.message||error).slice(0,200));
+      return res.status(503).json({success:false,code:"SECURITY_ALERT_UPDATE_FAILED",error:"Could not update the security alert."});
+    }
+  });
   router.get("/status",authenticateToken,async(_req,res)=>{
     try {
       const snapshot=await statusProvider();
