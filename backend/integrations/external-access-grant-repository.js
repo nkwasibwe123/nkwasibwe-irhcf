@@ -237,7 +237,28 @@ function createExternalAccessGrantRepository(pool) {
     });
   }
 
-  return Object.freeze({ create, get, list, revoke, issueApproval, consumeApproval });
+  async function recordActionEvent({ ownerUserId, provider, resourceId, action, status = "authorized", metadata = {} } = {}) {
+    if (!Number.isSafeInteger(Number(ownerUserId)) || !provider || !resourceId || !action ||
+        !["authorized", "success", "failure", "denied"].includes(status)) {
+      throw Object.assign(new Error("Invalid external action audit event."), { code: "INVALID_EXTERNAL_ACTION_AUDIT" });
+    }
+    await pool.query(
+      `INSERT INTO audit_events (user_id, action, platform, resource, status, risk, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+      [
+        Number(ownerUserId),
+        "external_access_action_" + String(action).slice(0, 60),
+        String(provider).slice(0, 60),
+        String(resourceId).slice(0, 180),
+        status,
+        HIGH_IMPACT_ACTIONS.has(String(action).toLowerCase()) ? "high" : "low",
+        JSON.stringify({ ...metadata, recordedAt: new Date().toISOString() })
+      ]
+    );
+    return true;
+  }
+
+  return Object.freeze({ create, get, list, revoke, issueApproval, consumeApproval, recordActionEvent });
 }
 
 module.exports = { createExternalAccessGrantRepository };
