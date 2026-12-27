@@ -87,6 +87,16 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter } = {}) {
 
   async function prepare({ taskId, metadata = {}, result = {} } = {}) {
     if (!isSoftwareFactoryMetadata(metadata)) return null;
+    if (result?.success === false || result?.error || result?.result?.success === false) {
+      return {
+        status: "rejected",
+        code: "SF_PATCH_AI_RESULT_FAILED",
+        reason: "The AI execution result is marked failed; no candidate patch was staged.",
+        productionRepositoryModified: false,
+        sandboxExecuted: false,
+        testsExecuted: false
+      };
+    }
     const patch = extractSoftwareFactoryPatch(result);
     if (!patch) {
       return {
