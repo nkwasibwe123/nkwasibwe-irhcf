@@ -51,7 +51,7 @@ test("recovery-code rotation requires dependencies", () => {
 test("verified owner can rotate codes after password confirmation", async () => {
   const { handler, calls } = fixture();
   const res = response();
-  await handler({ user: { id: 7, is_owner: true }, body: { password: "correct-horse" } }, res);
+  await handler({ user: { id: 7, is_owner: true }, body: { password: "correct-horse", confirmRotation: true } }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.recoveryCodes.length, 10);
   assert.ok(calls.some(c => c.sql.includes("UPDATE platform_owner_recovery_codes")));
@@ -69,7 +69,7 @@ test("non-owner, wrong password and rate-limited requests cannot rotate codes", 
 
   const wrong = fixture({ passwordValid: false });
   const b = response();
-  await wrong.handler({ user: { id: 7, is_owner: true }, body: { password: "correct-horse" } }, b);
+  await wrong.handler({ user: { id: 7, is_owner: true }, body: { password: "correct-horse", confirmRotation: true } }, b);
   assert.equal(b.statusCode, 401);
 
   const limited = fixture({ rate: { allowed: false, retryAfter: 20 } });
