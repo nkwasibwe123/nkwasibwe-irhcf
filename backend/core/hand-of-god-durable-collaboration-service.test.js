@@ -155,3 +155,32 @@ test("worker account must have an active owner-bound identity mapping to the ass
  await service.transition("task-identity","review");
  assert.equal((await service.getTask("task-identity")).state,"review");
 });
+
+
+test("forwards exact execution evidence part and consent grant to independent completion verifier",async()=>{
+ const repo=fakeRepository();
+ let currentActor="owner-1",received=null;
+ const service=make(repo,{
+  actorIdProvider:()=>currentActor,
+  verifyCompletion:async input=>{
+   received=input;
+   return {verified:true,verifierId:input.actorId,evidenceRef:input.submittedEvidenceRef};
+  }
+ });
+ await service.initialize();
+ await service.registerAgent({agentId:"evidence-worker",roleId:"implementation_engineer"});
+ await service.createTask({taskId:"evidence-task",title:"Evidence-bound task",description:"Verify exact part",departmentId:"software_systems",capabilities:["software"]});
+ await service.assign("evidence-task","evidence-worker");
+ await service.transition("evidence-task","active");
+ currentActor="evidence-worker";
+ await service.transition("evidence-task","review");
+ currentActor="reviewer-22";
+ await service.transition("evidence-task","completed",{
+  evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174011",
+  partId:"part-exact-7",grantId:"grant-exact-9"
+ });
+ assert.equal(received.taskId,"evidence-task");
+ assert.equal(received.submittedEvidencePartId,"part-exact-7");
+ assert.equal(received.submittedEvidenceGrantId,"grant-exact-9");
+ assert.equal(received.submittedEvidenceRef,"sandbox-runner:123e4567-e89b-12d3-a456-426614174011");
+});
