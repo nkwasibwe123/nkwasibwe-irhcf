@@ -198,6 +198,153 @@ function electAnnualLeader(scores, options = {}) {
   });
 }
 
+
+function createDepartmentRuntime(options = {}) {
+  const proposals = new Map();
+  const audit = [];
+  const now = typeof options.now === "function" ? options.now : () => new Date().toISOString();
+  const maxProposals = Number.isInteger(options.maxProposals) ? options.maxProposals : 10000;
+
+  function stamp() {
+    const value = now();
+    if (!Number.isFinite(Date.parse(value))) throw new TypeError("Clock must return a valid date");
+    return new Date(value).toISOString();
+  }
+  function actor(value, field = "actorId") {
+    return cleanText(value, 160, field);
+  }
+  function record(type, proposalId, actorId, details = {}) {
+    audit.push(Object.freeze({
+      sequence: audit.length + 1, type, proposalId, actorId,
+      at: stamp(), details: Object.freeze({ ...details })
+    }));
+  }
+  function createProposal(input = {}) {
+    if (proposals.size >= maxProposals) throw new Error("Department proposal capacity reached");
+    const proposal = createWorkProposal(input, { now: stamp });
+    if (proposals.has(proposal.id)) throw new Error("Department proposal already exists");
+    proposals.set(proposal.id, proposal);
+    record("proposal_created", proposal.id, proposal.requestedBy, { departmentId: proposal.departmentId });
+    return proposal;
+  }
+  function transition(id, nextState, actorId, evidence = {}) {
+    const proposalId = cleanText(id, 100, "proposalId");
+    const current = proposals.get(proposalId);
+    if (!current) throw new Error("Department proposal not found");
+    const next = transitionProposal(current, nextState, { ...evidence, now: stamp() });
+    proposals.set(proposalId, next);
+    record("proposal_state_changed", proposalId, actor(actorId), {
+      from: current.state, to: nextState,
+      approved: evidence.approved === true,
+      verifierId: next.verification?.verifierId || null,
+      evidenceRef: next.verification?.evidenceRef || null
+    });
+    return next;
+  }
+  function getProposal(id) {
+    return proposals.get(cleanText(id, 100, "proposalId")) || null;
+  }
+  function listProposals(filter = {}) {
+    return [...proposals.values()]
+      .filter((proposal) => !filter.departmentId || proposal.departmentId === filter.departmentId)
+      .filter((proposal) => !filter.state || proposal.state === filter.state)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  }
+  function getAuditLog(afterSequence = 0) {
+    if (!Number.isInteger(afterSequence) || afterSequence < 0) throw new RangeError("afterSequence must be a non-negative integer");
+    return audit.filter((entry) => entry.sequence > afterSequence);
+  }
+  function exportState() {
+    return Object.freeze({
+      schemaVersion: 1,
+      aggregateType: "department_runtime",
+      runtime: {
+        proposals: [...proposals.values()].map((proposal) => ({
+          ...proposal,
+          collaboratingDepartments: [...proposal.collaboratingDepartments],
+          capabilities: [...proposal.capabilities],
+          verification: proposal.verification ? { ...proposal.verification } : null
+        })),
+        audit: audit.map((entry) => ({
+          sequence: entry.sequence, type: entry.type, proposalId: entry.proposalId,
+          actorId: entry.actorId, at: entry.at, details: { ...entry.details }
+        }))
+      }
+    });
+  }
+  function restoreState(snapshot) {
+    if (!snapshot || snapshot.schemaVersion !== 1 || snapshot.aggregateType !== "department_runtime" ||
+        !snapshot.runtime || !Array.isArray(snapshot.runtime.proposals) || !Array.isArray(snapshot.runtime.audit)) {
+      throw new TypeError("Unsupported department runtime snapshot");
+    }
+    if (proposals.size || audit.length) throw new Error("Department runtime must be empty before restore");
+    const dto = JSON.parse(JSON.stringify(snapshot));
+    if (dto.runtime.proposals.length > maxProposals || dto.runtime.audit.length > 1000000) {
+      throw new RangeError("Department snapshot exceeds configured capacity");
+    }
+    function validTimestamp(value, field) {
+      if (typeof value !== "string" || !Number.isFinite(Date.parse(value)) ||
+          new Date(value).toISOString() !== value) throw new TypeError(field + " must be a canonical ISO timestamp");
+      return value;
+    }
+    const nextProposals = new Map();
+    for (const raw of dto.runtime.proposals) {
+      const id = cleanText(raw.id, 100, "proposal.id");
+      if (nextProposals.has(id)) throw new Error("Duplicate department proposal in snapshot");
+      const createdAt = validTimestamp(raw.createdAt, "proposal.createdAt");
+      const updatedAt = validTimestamp(raw.updatedAt || raw.createdAt, "proposal.updatedAt");
+      if (Date.parse(updatedAt) < Date.parse(createdAt)) throw new Error("Proposal updatedAt precedes createdAt");
+      const base = createWorkProposal({
+        id, title: raw.title, description: raw.description, departmentId: raw.departmentId,
+        capabilities: raw.capabilities, requestedBy: raw.requestedBy
+      }, { now: () => createdAt });
+      if (!TASK_STATES.includes(raw.state) || raw.approvalRequired !== true || raw.executionAllowed !== false) {
+        throw new Error("Invalid or unsafe department proposal state");
+      }
+      const expectedCollaborators = base.collaboratingDepartments;
+      if (!Array.isArray(raw.collaboratingDepartments) ||
+          JSON.stringify(raw.collaboratingDepartments) !== JSON.stringify(expectedCollaborators)) {
+        throw new Error("Department proposal collaboration routing does not match capabilities");
+      }
+      let verification = null;
+      if (raw.state === "verified") {
+        if (!raw.verification || raw.verification.verified !== true) throw new Error("Verified proposal must retain verification evidence");
+        verification = Object.freeze({
+          verified: true,
+          verifierId: cleanText(raw.verification.verifierId, 160, "verifierId"),
+          evidenceRef: cleanText(raw.verification.evidenceRef, 500, "evidenceRef")
+        });
+      } else if (raw.verification !== null && raw.verification !== undefined) {
+        throw new Error("Unverified proposal cannot carry a verification result");
+      }
+      nextProposals.set(id, Object.freeze({
+        ...base, state: raw.state, createdAt, updatedAt,
+        approvalRequired: true, executionAllowed: false, verification
+      }));
+    }
+    const nextAudit = dto.runtime.audit.map((entry, index) => {
+      if (!entry || entry.sequence !== index + 1) throw new Error("Department audit sequence is not contiguous");
+      const proposalId = cleanText(entry.proposalId, 100, "audit.proposalId");
+      if (!nextProposals.has(proposalId)) throw new Error("Department audit references unknown proposal");
+      const actorId = actor(entry.actorId, "audit.actorId");
+      const type = cleanText(entry.type, 100, "audit.type");
+      const at = validTimestamp(entry.at, "audit.at");
+      if (!entry.details || typeof entry.details !== "object" || Array.isArray(entry.details)) {
+        throw new TypeError("Invalid department audit details");
+      }
+      return Object.freeze({
+        sequence: entry.sequence, type, proposalId, actorId, at,
+        details: Object.freeze({ ...entry.details })
+      });
+    });
+    for (const [id, proposal] of nextProposals) proposals.set(id, proposal);
+    audit.push(...nextAudit);
+    return Object.freeze({ proposalCount: proposals.size, auditCount: audit.length });
+  }
+
+  return Object.freeze({ createProposal, transition, getProposal, listProposals, getAuditLog, exportState, restoreState });
+}
+
 module.exports = {
   DEPARTMENTS,
   TASK_STATES,
@@ -206,5 +353,6 @@ module.exports = {
   createWorkProposal,
   transitionProposal,
   scoreDepartmentEvidence,
-  electAnnualLeader
+  electAnnualLeader,
+  createDepartmentRuntime
 };
