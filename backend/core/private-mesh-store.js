@@ -1,4 +1,5 @@
 "use strict";
+const crypto=require("node:crypto");
 const {createEnrollmentChallenge,verifyEnrollmentProof,evaluatePeerAuthorization}=require("./private-mesh-identity");
 function fail(code,message){const e=new Error(message);e.code=code;return e;}
 async function ensurePrivateMeshSchema(pool){
@@ -26,6 +27,14 @@ async function ensurePrivateMeshSchema(pool){
       last_seen_at TIMESTAMPTZ
     );
     CREATE INDEX IF NOT EXISTS idx_irhcf_mesh_nodes_owner ON irhcf_mesh_nodes(owner_user_id,status,created_at DESC);
+    CREATE TABLE IF NOT EXISTS irhcf_mesh_node_nonces(
+      node_id CHAR(64) NOT NULL REFERENCES irhcf_mesh_nodes(node_id) ON DELETE CASCADE,
+      nonce TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY(node_id,nonce)
+    );
+    CREATE INDEX IF NOT EXISTS idx_irhcf_mesh_node_nonces_expiry ON irhcf_mesh_node_nonces(expires_at);
   `);
 }
 async function createNodeChallenge(pool,{ownerUserId,nodeLabel,now=Date.now()}={}){
@@ -94,4 +103,34 @@ async function authorizeEnrolledNode(pool,{nodeId,ownerUserId,scope,now=Date.now
   if(!r.rows.length)return {allowed:false,code:"NODE_NOT_FOUND"};
   return evaluatePeerAuthorization({node:{...r.rows[0],ownerUserId:Number(r.rows[0].owner_user_id),nodeId:String(r.rows[0].node_id),expiresAt:new Date(r.rows[0].expires_at).toISOString()},ownerUserId,scope,now});
 }
-module.exports={ensurePrivateMeshSchema,createNodeChallenge,enrollNode,listOwnedNodes,revokeOwnedNode,authorizeEnrolledNode};
+
+async function recordNodeHeartbeat(pool,{nodeId,timestamp,nonce,signature,now=Date.now()}={}){
+  const id=String(nodeId||""),nonceValue=String(nonce||""),signatureValue=String(signature||"");
+  if(!/^[a-f0-9]{64}$/i.test(id))throw fail("MESH_NODE_ID_INVALID","Node ID is invalid.");
+  const timestampMs=Date.parse(timestamp);
+  if(!Number.isFinite(timestampMs)||Math.abs(now-timestampMs)>90*1000)throw fail("MESH_HEARTBEAT_TIMESTAMP_INVALID","Heartbeat timestamp is outside the accepted time window.");
+  if(!/^[A-Za-z0-9_-]{24,128}$/.test(nonceValue))throw fail("MESH_HEARTBEAT_NONCE_INVALID","Heartbeat nonce is invalid.");
+  const signatureBytes=Buffer.from(signatureValue,"base64");
+  if(signatureBytes.length!==64||signatureBytes.toString("base64").replace(/=+$/,"")!==signatureValue.replace(/=+$/,""))throw fail("MESH_HEARTBEAT_SIGNATURE_INVALID","Heartbeat signature is invalid.");
+  const message=["nkwasibwe-irhcf-mesh-heartbeat","v1",id,new Date(timestampMs).toISOString(),nonceValue].join(":");
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const found=await client.query("SELECT node_id,public_key_pem,status,expires_at,revoked_at FROM irhcf_mesh_nodes WHERE node_id=$1 FOR UPDATE",[id]);
+    if(!found.rows.length)throw fail("MESH_NODE_NOT_FOUND","Node is not enrolled.");
+    const node=found.rows[0];
+    if(node.status!=="active"||node.revoked_at)throw fail("MESH_NODE_NOT_ACTIVE","Node has been revoked.");
+    if(new Date(node.expires_at).getTime()<=now)throw fail("MESH_NODE_LEASE_EXPIRED","Node enrollment has expired.");
+    const publicKey=crypto.createPublicKey(node.public_key_pem);
+    if(publicKey.asymmetricKeyType!=="ed25519"||!crypto.verify(null,Buffer.from(message),publicKey,signatureBytes))throw fail("MESH_HEARTBEAT_SIGNATURE_INVALID","Heartbeat signature did not verify.");
+    await client.query("DELETE FROM irhcf_mesh_node_nonces WHERE node_id=$1 AND expires_at<=$2",[id,new Date(now).toISOString()]);
+    try{
+      await client.query("INSERT INTO irhcf_mesh_node_nonces(node_id,nonce,expires_at) VALUES($1,$2,$3)",[id,nonceValue,new Date(now+2*60*1000).toISOString()]);
+    }catch(error){if(error.code==="23505")throw fail("MESH_HEARTBEAT_REPLAY","Heartbeat nonce has already been used.");throw error;}
+    const updated=await client.query("UPDATE irhcf_mesh_nodes SET last_seen_at=$2 WHERE node_id=$1 AND status='active' RETURNING node_id,last_seen_at",[id,new Date(now).toISOString()]);
+    await client.query("COMMIT");
+    return {nodeId:String(updated.rows[0].node_id).trim(),lastSeenAt:new Date(updated.rows[0].last_seen_at).toISOString()};
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+}
+module.exports={ensurePrivateMeshSchema,createNodeChallenge,enrollNode,listOwnedNodes,revokeOwnedNode,authorizeEnrolledNode,recordNodeHeartbeat};
