@@ -14,7 +14,7 @@
 const ACTION_RISK = Object.freeze({
   read: "low",
   create: "medium",
-  create_branch: "medium",
+  create_branch: "high",
   create_pull_request: "high",
   trigger_deploy: "high",
   update: "medium",
