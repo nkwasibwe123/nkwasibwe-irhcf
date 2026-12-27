@@ -104,9 +104,10 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
   async function verifyTaskEvidence(input = {}) {
     const taskId = id(input.taskId, "taskId");
     const assigneeId = id(input.assigneeId, "assigneeId");
+    const partId = id(input.partId, "partId");
     const verifierId = id(input.verifierId, "verifierId");
     const evidenceRef = String(input.evidenceRef || "");
-    const grantId = input.grantId == null ? null : id(input.grantId, "grantId");
+    const grantId = id(input.grantId, "grantId");
     if (verifierId === assigneeId) throw new Error("The assigned worker cannot verify their own execution evidence");
     if (typeof input.isIndependentVerifier !== "function" ||
         await input.isIndependentVerifier({ verifierId, taskId, assigneeId, taskCreatorId:input.taskCreatorId || null }) !== true) {
@@ -122,8 +123,8 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
       [evidenceRef]
     );
     const row = result.rows?.[0];
-    if (!row || row.task_id !== taskId || row.worker_id !== assigneeId ||
-        row.exit_code !== 0 || (grantId && row.grant_id !== grantId) || !["hardened_container","microvm"].includes(row.isolation) ||
+    if (!row || row.task_id !== taskId || row.part_id !== partId || row.worker_id !== assigneeId ||
+        row.exit_code !== 0 || row.grant_id !== grantId || !["hardened_container","microvm"].includes(row.isolation) ||
         !/^[a-f0-9]{64}$/.test(row.output_digest || "")) {
       throw new Error("No matching successful sandbox evidence exists for this assigned task");
     }
