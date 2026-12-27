@@ -64,3 +64,37 @@ test("refuses snapshots with unsupported schema versions",async()=>{
  const reader=createPostgresStateRepository(pool,{schemaVersion:2});
  await assert.rejects(reader.load("workforce_registry","workforce-1"),/schema version/);
 });
+
+
+test("saveMany commits multiple aggregate snapshots and event rows atomically",async()=>{
+ const pool=fakePool(),repo=createPostgresStateRepository(pool);
+ const results=await repo.saveMany([
+  {aggregateType:"workforce_registry",aggregateId:"wf-atomic",snapshot:{registry:{agents:[],assignments:[]}},eventType:"workforce_changed"},
+  {aggregateType:"collaboration_runtime",aggregateId:"co-atomic",snapshot:{runtime:{tasks:[],audit:[]}},eventType:"collaboration_changed"}
+ ],"owner-atomic");
+ assert.equal(results.length,2);
+ assert.deepEqual(results.map(item=>item.revision),[1,1]);
+ assert.equal((await repo.load("workforce_registry","wf-atomic")).revision,1);
+ assert.equal((await repo.load("collaboration_runtime","co-atomic")).revision,1);
+});
+
+test("saveMany rolls back every aggregate when any expected revision is stale",async()=>{
+ const pool=fakePool(),repo=createPostgresStateRepository(pool);
+ await repo.save({aggregateType:"workforce_registry",aggregateId:"wf-rollback",snapshot:{revision:1}},"owner-atomic");
+ await assert.rejects(repo.saveMany([
+  {aggregateType:"workforce_registry",aggregateId:"wf-rollback",expectedRevision:1,snapshot:{revision:2}},
+  {aggregateType:"collaboration_runtime",aggregateId:"co-rollback",expectedRevision:7,snapshot:{revision:8}}
+ ],"owner-atomic"),error=>error.code==="STATE_REVISION_CONFLICT"&&error.aggregateId==="co-rollback");
+ assert.equal((await repo.load("workforce_registry","wf-rollback")).revision,1);
+ assert.equal(await repo.load("collaboration_runtime","co-rollback"),null);
+ assert.equal(pool.events.length,1);
+});
+
+test("saveMany rejects duplicate aggregate identities before opening a transaction",async()=>{
+ const pool=fakePool(),repo=createPostgresStateRepository(pool);
+ await assert.rejects(repo.saveMany([
+  {aggregateType:"department_runtime",aggregateId:"duplicate",snapshot:{a:1}},
+  {aggregateType:"department_runtime",aggregateId:"duplicate",snapshot:{a:2}}
+ ],"owner-atomic"),/duplicate aggregate identities/);
+ assert.equal(pool.snapshots.size,0);
+});
