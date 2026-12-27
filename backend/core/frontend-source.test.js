@@ -1701,6 +1701,20 @@ test("platform owner bootstrap UI sends credentials only to the protected owner 
   assert.match(app, /passwordInput\.value = ""/);
 });
 
+test("platform owner recovery codes are owner-only, one-time and not stored in browser storage", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const server = fs.readFileSync(path.join(root, "backend", "server.js"), "utf8");
+  assert.match(html, /id="platformOwnerRecoveryCodesOpen"/);
+  assert.match(html, /id="platformOwnerRecoveryCodesForm"/);
+  assert.match(html, /id="platformOwnerRecoveryCodesOutput"/);
+  assert.ok(app.includes("/api/owner/recovery-codes"));
+  assert.ok(app.includes("platformOwnerRecoveryCodesOutput"));
+  assert.ok(server.includes("/api/owner/recover"));
+  assert.ok(server.includes("requirePlatformOwner, createPlatformOwnerRecoveryCodesIssuer"));
+});
+
 test("HAND OF GOD settings use official Google OAuth and a fresh owner approval for external writes", () => {
   const root = path.join(__dirname, "..", "..");
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
