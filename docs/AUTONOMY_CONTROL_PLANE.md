@@ -68,7 +68,7 @@ This confirmation authorizes only the candidate build described by that request.
 
 ## Autonomy boundaries
 
-Self-improvement may create proposals and isolated candidates automatically only when its separate worker configuration, provider and sandbox gates permit it. It must not merge, deploy, alter production configuration, change credentials, spend money or expand its own permissions without relevant human approval. A candidate is not a release. The background proposal worker is not represented as being covered by the new request-ingress gate; it retains its separate opt-in and cost/sandbox guards and needs a dedicated owner-approval integration before broader autonomy is enabled.
+Self-improvement may create proposals and isolated candidates automatically only when its separate worker configuration, provider and sandbox gates permit it. It must not merge, deploy, alter production configuration, change credentials, spend money or expand its own permissions without relevant human approval. A candidate is not a release. The background proposal worker also requires a separate, explicit owner approval recorded through `POST /api/self-improvement/proposals/:id/approve-build`. The approval is persisted in `build_approval`, scoped to the proposal owner's workspace and exact candidate-build action, and expires after 60 seconds. The worker selects only approved, unexpired proposals and revalidates owner, resource, action, scope and emergency-stop state immediately before starting a lifecycle. The worker's independent provider, sandbox and cost guards still apply; an approval does not override them.
 
 ## Network and vision
 
@@ -76,4 +76,4 @@ Private networking, offline/local execution and authenticated device integration
 
 ## Implementation status
 
-The pure policy decision function and software-build request-ingress integrations are implemented with focused allow/deny tests. This is not system-wide enforcement: every connector, worker, route and external-action path still requires an inventory, integration and negative/positive tests before claiming global protection. The capability lifecycle's own adapters also remain fail-closed when research, local AI or sandbox services are unavailable.
+The pure policy decision function, General Chat/task intake gates, capability lifecycle gate, and self-improvement proposal-build approval flow are implemented with focused allow/deny tests. This is not system-wide enforcement: every remaining connector, worker, route and external-action path still requires an inventory, integration and negative/positive tests before claiming global protection. The capability lifecycle's own adapters remain fail-closed when research, local AI or sandbox services are unavailable.
