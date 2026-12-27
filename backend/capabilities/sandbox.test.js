@@ -70,7 +70,10 @@ test("sandbox accepts safe nested source and test paths while rejecting nested t
     await cleanupSandbox(sandbox.root);
   }
   for (const name of ["backend/../escape.js", "backend/.env", "backend/node_modules/pkg.js", "backend/.git/config"]) {
-    assert.throws(() => validateFiles([{ name, content: "x" }]), /Unsafe sandbox file name/);
+    assert.throws(
+      () => validateFiles([{ name, content: "x" }]),
+      /Unsafe sandbox file name|Hidden sandbox files|Restricted sandbox file path/
+    );
   }
 });
 
