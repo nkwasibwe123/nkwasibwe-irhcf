@@ -80,7 +80,7 @@ function validatePatchShape(patch) {
   return { schemaVersion: 1, baseFiles, changes };
 }
 
-function createSoftwareFactoryCandidateService({ repositoryAdapter } = {}) {
+function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunner = null } = {}) {
   if (!repositoryAdapter || typeof repositoryAdapter.stageCandidatePatch !== "function") {
     throw new Error("Software Factory candidate service requires a repository adapter.");
   }
@@ -166,12 +166,108 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter } = {}) {
     }
   }
 
+  async function validate(candidate, { signal = null } = {}) {
+    if (!candidate || candidate.status !== "staged_for_review" || !candidate.candidateId) {
+      return { status: "not_applicable", sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false };
+    }
+    if (signal?.aborted) {
+      return { status: "cancelled", reason: "Task was cancelled before sandbox validation.", sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false };
+    }
+    if (typeof repositoryAdapter.readCandidateFiles !== "function") {
+      return { status: "blocked", code: "SF_CANDIDATE_READER_UNAVAILABLE", reason: "Candidate workspace reader is unavailable.", sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false };
+    }
+    if (typeof sandboxRunner !== "function") {
+      return { status: "blocked", code: "SF_ZERO_COST_SANDBOX_NOT_CONFIRMED", reason: "No sandbox runner was enabled under the confirmed zero-cost policy.", sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false };
+    }
+    try {
+      const files = await repositoryAdapter.readCandidateFiles(candidate.candidateId, candidate.files || []);
+      const jsTests = files.some(file => /\\.(?:test|spec)\\.(?:c|m)?js$/i.test(file.name));
+      const pythonTests = files.some(file => /(^|\\/)test_[^/]+\\.py$/i.test(file.name) || /_test\\.py$/i.test(file.name));
+      const commands = [];
+      if (jsTests) commands.push("node --test");
+      if (pythonTests) commands.push("python -m unittest");
+      if (!commands.length) {
+        return {
+          status: "not_run",
+          code: "SF_TEST_FILES_NOT_INCLUDED",
+          reason: "The candidate does not include recognized JavaScript or Python test files; no test pass is claimed.",
+          sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false,
+          sourceFileCount: files.length
+        };
+      }
+      const results = [];
+      for (const command of commands) {
+        if (signal?.aborted) {
+          return { status: "cancelled", reason: "Task was cancelled during sandbox validation.", sandboxAttempted: true, sandboxExecuted: results.length > 0, testsExecuted: results.length > 0, results };
+        }
+        let result;
+        try {
+          result = await sandboxRunner({
+            files,
+            command,
+            timeoutMs: 120000
+          });
+        } catch (error) {
+          return {
+            status: "blocked",
+            code: error?.code || "SF_SANDBOX_EXECUTION_UNAVAILABLE",
+            reason: String(error?.message || "Sandbox runner failed.").slice(0, 500),
+            sandboxAttempted: true, sandboxExecuted: false, testsExecuted: true, results
+          };
+        }
+        const attested = result?.verification?.attestationVerifiedByClient === true &&
+          result?.verification?.attestationProtocol === "hmac-sha256-v1" &&
+          (result?.isolation === "hardened_container" || result?.isolation === "microvm") &&
+          typeof result?.runnerId === "string" && result.runnerId.trim();
+        if (!attested) {
+          return {
+            status: "blocked",
+            code: "SF_SANDBOX_EVIDENCE_UNTRUSTED",
+            reason: "Sandbox result lacks verified runner attestation, isolation type or traceable run ID.",
+            sandboxAttempted: true, sandboxExecuted: true, testsExecuted: true, results
+          };
+        }
+        results.push({
+          command,
+          passed: result.passed === true && result.exitCode === 0,
+          exitCode: result.exitCode,
+          durationMs: Number.isFinite(result.durationMs) ? result.durationMs : null,
+          isolation: result.isolation,
+          runnerId: result.runnerId,
+          stdout: String(result.stdout || "").slice(0, 5000),
+          stderr: String(result.stderr || "").slice(0, 5000)
+        });
+        if (result.passed !== true || result.exitCode !== 0) {
+          return {
+            status: "failed",
+            code: "SF_SANDBOX_TESTS_FAILED",
+            reason: "One or more isolated candidate test commands failed.",
+            sandboxAttempted: true, sandboxExecuted: true, testsExecuted: true, results
+          };
+        }
+      }
+      return {
+        status: "passed",
+        reason: "All recognized candidate test suites passed in an attested isolated runner.",
+        sandboxAttempted: true, sandboxExecuted: true, testsExecuted: true,
+        sourceFileCount: files.length, results
+      };
+    } catch (error) {
+      return {
+        status: "blocked",
+        code: error?.code || "SF_CANDIDATE_VALIDATION_FAILED",
+        reason: String(error?.message || "Candidate validation could not be prepared.").slice(0, 500),
+        sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false
+      };
+    }
+  }
+
   async function discard(candidateId) {
     if (!candidateId || typeof repositoryAdapter.discardCandidate !== "function") return false;
     return repositoryAdapter.discardCandidate(candidateId);
   }
 
-  return Object.freeze({ prepare, discard });
+  return Object.freeze({ prepare, validate, discard });
 }
 
 module.exports = {
