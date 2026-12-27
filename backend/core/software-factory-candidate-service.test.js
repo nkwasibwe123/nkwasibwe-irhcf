@@ -183,3 +183,92 @@ test("candidate service can discard its temporary workspace after durable artifa
   assert.equal(await service.discard(result.candidateId), true);
   assert.equal((await fs.readdir(candidates)).length, 0);
 });
+
+
+test("runs only fixed recognized test commands and requires attested isolation", async t => {
+  const { adapter, original } = await fixture(t);
+  const calls = [];
+  const service = createSoftwareFactoryCandidateService({
+    repositoryAdapter: adapter,
+    sandboxRunner: async input => {
+      calls.push(input);
+      return {
+        passed: true, exitCode: 0, durationMs: 12, isolation: "hardened_container",
+        runnerId: "runner-test-1", stdout: "tests passed", stderr: "",
+        verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" }
+      };
+    }
+  });
+  const patch = manifest(original, [
+    { path: "backend/core/sample.js", expectedSha256: hash(original), content: "module.exports = 2;" },
+    { path: "backend/core/sample.test.js", expectedSha256: null, content: "const assert = require('node:assert');" }
+  ]);
+  const candidate = await service.prepare({ taskId: 49, metadata: { workspace: "build" }, result: { softwareFactoryPatch: patch } });
+  const validation = await service.validate(candidate);
+  assert.equal(validation.status, "passed");
+  assert.equal(validation.testsExecuted, true);
+  assert.deepEqual(calls.map(call => call.command), ["node --test"]);
+  assert.equal(calls[0].timeoutMs, 120000);
+  await service.discard(candidate.candidateId);
+});
+
+test("never claims tests passed when no zero-cost runner or no test files are available", async t => {
+  const { adapter, original } = await fixture(t);
+  const noRunner = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
+  const candidate = await noRunner.prepare({ taskId: 50, metadata: { workspace: "build" }, result: { softwareFactoryPatch: manifest(original) } });
+  const blocked = await noRunner.validate(candidate);
+  assert.equal(blocked.status, "blocked");
+  assert.equal(blocked.testsExecuted, false);
+  await noRunner.discard(candidate.candidateId);
+
+  const withRunner = createSoftwareFactoryCandidateService({
+    repositoryAdapter: adapter,
+    sandboxRunner: async () => { throw new Error("must not run without test files"); }
+  });
+  const noTestsCandidate = await withRunner.prepare({ taskId: 51, metadata: { workspace: "build" }, result: { softwareFactoryPatch: manifest(original) } });
+  const skipped = await withRunner.validate(noTestsCandidate);
+  assert.equal(skipped.status, "not_run");
+  assert.equal(skipped.testsExecuted, false);
+  await withRunner.discard(noTestsCandidate.candidateId);
+});
+
+test("rejects an unattested sandbox result even when it claims success", async t => {
+  const { adapter, original } = await fixture(t);
+  const service = createSoftwareFactoryCandidateService({
+    repositoryAdapter: adapter,
+    sandboxRunner: async () => ({ passed: true, exitCode: 0, isolation: "hardened_container", runnerId: "fake" })
+  });
+  const candidate = await service.prepare({
+    taskId: 52, metadata: { workspace: "build" },
+    result: { softwareFactoryPatch: manifest(original, [
+      { path: "backend/core/sample.test.js", expectedSha256: null, content: "require('node:assert');" }
+    ]) }
+  });
+  const validation = await service.validate(candidate);
+  assert.equal(validation.status, "blocked");
+  assert.equal(validation.code, "SF_SANDBOX_EVIDENCE_UNTRUSTED");
+  await service.discard(candidate.candidateId);
+});
+
+test("reports failed isolated tests without treating the candidate as verified", async t => {
+  const { adapter, original } = await fixture(t);
+  const service = createSoftwareFactoryCandidateService({
+    repositoryAdapter: adapter,
+    sandboxRunner: async () => ({
+      passed: false, exitCode: 1, isolation: "hardened_container", runnerId: "runner-fail",
+      verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" },
+      stderr: "Assertion failed"
+    })
+  });
+  const candidate = await service.prepare({
+    taskId: 53, metadata: { workspace: "build" },
+    result: { softwareFactoryPatch: manifest(original, [
+      { path: "backend/core/sample.test.js", expectedSha256: null, content: "require('node:assert');" }
+    ]) }
+  });
+  const validation = await service.validate(candidate);
+  assert.equal(validation.status, "failed");
+  assert.equal(validation.code, "SF_SANDBOX_TESTS_FAILED");
+  assert.equal(validation.testsExecuted, true);
+  await service.discard(candidate.candidateId);
+});
