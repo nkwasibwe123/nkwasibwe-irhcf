@@ -3425,7 +3425,8 @@ return res.json({
 
 const GOOGLE_INTEGRATION_SCOPES = Object.freeze({
   youtube: ["https://www.googleapis.com/auth/youtube.upload"],
-  meet: ["https://www.googleapis.com/auth/meetings.space.created"]
+  meet: ["https://www.googleapis.com/auth/meetings.space.created"],
+  drive: ["https://www.googleapis.com/auth/drive.file"]
 });
 
 app.get("/api/integrations/google/authorize", authenticateToken, async (req, res) => {
