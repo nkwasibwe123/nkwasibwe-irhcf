@@ -2,6 +2,7 @@
 
 const { GITHUB_API } = require("./github-oauth");
 const { ACTION_SCOPE } = require("../core/external-access-consent");
+const { decryptJson: defaultDecryptJson } = require("../core/secure-credentials");
 
 const MAX_FILE_BYTES = 64 * 1024;
 const MAX_README_CHARS = 12000;
@@ -52,7 +53,7 @@ function grantedProviderScopes(credentials, permissions) {
   return result;
 }
 
-function createGitHubAccessAdapter({ pool, decryptJson, fetchImpl = globalThis.fetch } = {}) {
+function createGitHubAccessAdapter({ pool, decryptJson = defaultDecryptJson, fetchImpl = globalThis.fetch } = {}) {
   if (!pool || typeof pool.query !== "function") throw new TypeError("PostgreSQL pool is required.");
   if (typeof decryptJson !== "function") throw new TypeError("Credential decryption is required.");
   if (typeof fetchImpl !== "function") throw new TypeError("A fetch implementation is required.");
