@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { authorizeCandidateBuild } = require("./autonomy-control-enforcement");
+const { authorizeCandidateBuild, authorizeSoftwareProjectTask } = require("./autonomy-control-enforcement");
 
 const base = {
   actorId: 42,
@@ -46,4 +46,37 @@ test("keeps candidate build free even when zero-cost mode is disabled", () => {
   assert.equal(result.allowed, true);
   assert.equal(result.costRwf, 0);
   assert.equal(result.policy.zeroCostDefault, false);
+});
+
+
+test("software project task intake is gated while non-software task types are unchanged", () => {
+  const allowed = authorizeSoftwareProjectTask({
+    actorId: 42,
+    task: "Build a website for my school with HTML, CSS and JavaScript.",
+    adapterAvailable: true,
+    zeroCostMode: true,
+    now: 1800000000000
+  });
+  assert.equal(allowed.allowed, true);
+  assert.equal(allowed.projectType, "website");
+  assert.equal(allowed.action, "build_candidate");
+
+  const blocked = authorizeSoftwareProjectTask({
+    actorId: 42,
+    task: "Build a website for my school.",
+    adapterAvailable: true,
+    emergencyStop: true,
+    zeroCostMode: true,
+    now: 1800000000000
+  });
+  assert.equal(blocked.allowed, false);
+  assert.equal(blocked.code, "EMERGENCY_STOP_ACTIVE");
+
+  const research = authorizeSoftwareProjectTask({
+    actorId: 42,
+    task: "Research the history of plant biology.",
+    adapterAvailable: true
+  });
+  assert.equal(research.allowed, true);
+  assert.equal(research.notApplicable, true);
 });
