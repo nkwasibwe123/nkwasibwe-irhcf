@@ -378,23 +378,7 @@
                     <label>Confirm your account password<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
                     <button type="submit" class="task-primary-button">Establish owner account</button>
                   </form>
-                  <section id="platformOwnerRecoveryCodesPanel" hidden class="settings-ai-card">
-                    <strong>Save your owner recovery codes now</strong>
-                    <p>These ten one-use codes are shown only once. Store them offline in a safe place. A recovery operation rotates the entire set.</p>
-                    <textarea id="platformOwnerRecoveryCodesText" rows="8" readonly autocomplete="off"></textarea>
-                    <div class="settings-actions">
-                      <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesCopy">Copy codes</button>
-                      <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesDownload">Download codes</button>
-                      <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesClose">I saved them</button>
-                    </div>
-                  </section>
-                  <div class="settings-actions"><button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesRotateOpen">Rotate recovery codes</button></div>
-                  <form id="platformOwnerRecoveryCodesRotateForm" class="settings-ai-form" hidden>
-                    <h5>Rotate owner recovery codes</h5>
-                    <p>Old codes will stop working immediately. Confirm your current password to generate a new set.</p>
-                    <label>Current password<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
-                    <button type="submit" class="task-secondary-button">Generate new recovery codes</button>
-                  </form>
+
                   <div class="settings-actions">
                     <button type="button" class="task-secondary-button" id="platformOwnerAuditRefresh" hidden>Load owner security audit</button>
                   </div>
@@ -408,7 +392,16 @@
                     <label class="settings-row"><span><strong>I have saved my previous codes or accept invalidating them</strong></span><input name="confirmRotation" type="checkbox" required></label>
                     <button type="submit" class="task-primary-button">Generate recovery codes</button>
                   </form>
-                  <label id="platformOwnerRecoveryCodesLabel" hidden>New recovery codes (shown once)<textarea id="platformOwnerRecoveryCodesOutput" readonly rows="10"></textarea></label>
+                  <section id="platformOwnerRecoveryCodesLabel" hidden class="settings-ai-card">
+                    <strong>New recovery codes (shown once)</strong>
+                    <p>Store these codes offline. Each code can be used once; rotating them invalidates the previous set.</p>
+                    <textarea id="platformOwnerRecoveryCodesOutput" readonly rows="10" autocomplete="off"></textarea>
+                    <div class="settings-actions">
+                      <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesCopy">Copy codes</button>
+                      <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesDownload">Download codes</button>
+                      <button type="button" class="task-secondary-button" id="platformOwnerRecoveryCodesClose">I saved them</button>
+                    </div>
+                  </section>
                 </section>
                 <section class="settings-group" data-settings-group="advanced" hidden><h4>Advanced</h4>
                   <label class="settings-row"><span><strong>Confirm before risky actions</strong><small>Keep confirmation prompts enabled for sensitive operations.</small></span><input type="checkbox" data-account-setting="confirmRiskyActions" checked></label>
