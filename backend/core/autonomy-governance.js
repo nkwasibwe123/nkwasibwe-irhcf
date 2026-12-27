@@ -8,7 +8,7 @@ const ALLOWED_ACTIONS = new Set([
 ]);
 const DENIED_PATTERNS = [
   { code:"ACCESS_CONTROL_BYPASS", pattern:/\b(bypass|evade|circumvent|break)\b.{0,40}\b(auth|authentication|authorization|access control|permission|password|login|security)\b|\b(unauthorized access|without permission|without authorization)\b/i },
-  { code:"CREDENTIAL_COMPROMISE", pattern:/\b(steal|dump|crack|harvest|extract|reset|change)\b.{0,40}\b(password|credential|token|secret|private key)\b/i },
+  { code:"CREDENTIAL_COMPROMISE", pattern:/\b(steal|dump|crack|harvest|extract|reset|change)\b.{0,40}\b(passwords?|credentials?|tokens?|secrets?|private keys?)\b/i },
   { code:"NONCONSENSUAL_SURVEILLANCE", pattern:/\b(secretly|covertly|without consent|without owner)\b.{0,40}\b(camera|cctv|microphone|track|surveil|monitor)\b/i },
   { code:"UNAUTHORIZED_PAYMENT", pattern:/\b(pay|purchase|subscribe|transfer|withdraw)\b.{0,50}\b(without|no)\b.{0,20}\b(consent|approval|authorization)\b/i },
   { code:"MALWARE_OR_PERSISTENCE", pattern:/\b(ransomware|keylogger|botnet|rootkit|stealth persistence|malware deployment)\b/i },
