@@ -26,11 +26,11 @@ function fakePool(){
  return {
   async connect(){return {query:async(sql,p)=>run(sql,p),release(){}}},
   async query(sql,p=[]){
-   if(/SELECT aggregate_type,aggregate_id,revision/.test(sql)){const row=snapshots.get(key(p[0],p[1]));return {rows:row?[row]:[]};}
-   if(/SELECT event_id,aggregate_type/.test(sql))return {rows:events.filter(e=>e.aggregate_type===p[0]&&e.aggregate_id===p[1]&&e.revision>p[2])};
    if(/FROM hand_of_god_state_snapshots/.test(sql)&&/ORDER BY aggregate_id ASC LIMIT/.test(sql)){
     return {rows:[...snapshots.values()].filter(row=>row.aggregate_type===p[0]&&(!p[1]||row.aggregate_id>p[1])).sort((a,b)=>a.aggregate_id.localeCompare(b.aggregate_id)).slice(0,p[2])};
    }
+   if(/SELECT aggregate_type,aggregate_id,revision/.test(sql)){const row=snapshots.get(key(p[0],p[1]));return {rows:row?[row]:[]};}
+   if(/SELECT event_id,aggregate_type/.test(sql))return {rows:events.filter(e=>e.aggregate_type===p[0]&&e.aggregate_id===p[1]&&e.revision>p[2])};
    throw new Error("Unexpected pool SQL "+sql.slice(0,100));
   },
   snapshots,events
