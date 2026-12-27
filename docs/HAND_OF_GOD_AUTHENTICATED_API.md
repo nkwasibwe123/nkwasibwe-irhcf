@@ -16,6 +16,7 @@ The server initializes PostgreSQL state and consent schemas before opening the H
 - `POST /api/hand-of-god/departments/proposals` (owner only)
 - `POST /api/hand-of-god/departments/proposals/:proposalId/transition` (owner for ordinary transitions and activation; independent non-creator reviewer for verification; activation requires an exact proposal consent grant)
 - `GET /api/hand-of-god/tasks`
+- `GET /api/hand-of-god/tasks/:taskId/review-evidence?evidenceRef=sandbox-runner:<runner-id>` (authenticated independent reviewer only; task must be in `review` state)
 - `GET /api/hand-of-god/agents` (owner only)
 - `POST /api/hand-of-god/agents` (owner only)
 - `GET /api/hand-of-god/agents/identities` (owner only)
@@ -35,7 +36,7 @@ The server initializes PostgreSQL state and consent schemas before opening the H
 - `POST /api/hand-of-god/consent/grants` (owner only)
 - `DELETE /api/hand-of-god/consent/grants/:grantId` (owner only)
 
-A consent grant must name the exact requester, resource, action, explicit target IDs and expiry. Wildcard target IDs are rejected. The owner can revoke grants; authorization is rechecked against PostgreSQL immediately before each sandbox dispatch. Each sandbox evidence record is bound to the exact collaboration task, plan part, worker, and consent grant. To submit a task for completion review, the authenticated independent reviewer sends `evidenceRef`, `evidencePartId`, and `evidenceGrantId`; the server checks all three against the immutable PostgreSQL evidence row. The reviewer must differ from both the assigned worker and task creator.
+A consent grant must name the exact requester, resource, action, explicit target IDs and expiry. Wildcard target IDs are rejected. The owner can revoke grants; authorization is rechecked against PostgreSQL immediately before each sandbox dispatch. Each sandbox evidence record is bound to the exact collaboration task, plan part, worker, and consent grant. To inspect evidence before completion, an authenticated independent reviewer fetches `GET /api/hand-of-god/tasks/:taskId/review-evidence?evidenceRef=...` while the task is in `review` state. The server checks the authenticated principal against the owner-managed reviewer registry, resolves worker identity mappings, rejects the assigned worker and task creator, and confirms the evidence belongs to the exact task and assigned worker. The response includes bounded stdout/stderr with common credential patterns redacted and a digest verified against the stored review payload. To submit a task for completion review, the authenticated independent reviewer sends `evidenceRef`, `evidencePartId`, and `evidenceGrantId`; the server checks all three against the immutable PostgreSQL evidence row. The reviewer must differ from both the assigned worker and task creator.
 
 ## Current operational limits
 
@@ -43,6 +44,6 @@ A consent grant must name the exact requester, resource, action, explicit target
 - `executionEnabled` remains false. The task API coordinates tasks; it does not execute arbitrary code.
 - `executionEnabled` remains false. The production server does not yet inject the trusted sandbox template planner, separate reviewer-session resolver, or an independent output-quality review adapter. A registry entry alone is not accepted as proof that output passed review. No dedicated sandbox runner has been deployed or live-probed.
 - Owner-managed worker identity mappings and reviewer registrations are durable PostgreSQL records, but remain unavailable until the exact owner `users.id` is configured and verified. Worker mappings expire within 30 days; verifier registrations expire within one year and can be revoked by the owner.
-- A verifier registry entry is an eligibility check, not proof that a person actually inspected the work. A real reviewer-session workflow and review UI remain required before production task execution is enabled.
+- The authenticated review-evidence API now provides a bounded, integrity-checked output package to eligible independent reviewers when a task is in `review` state. A full reviewer UI, artifact/source-file review, and explicit reviewer decision workflow are still required before production task execution is enabled. Secret redaction covers common token and key formats only; task outputs must never be treated as safe for public display.
 - The service queue serializes a single server instance; PostgreSQL optimistic revisions prevent silent overwrites across instances. Production multi-instance deployment should use one active coordinator/leader or a database-backed command lock.
 - No production owner environment variable has been set by this change, and no deployment or paid infrastructure was started.
