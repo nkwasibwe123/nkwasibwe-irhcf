@@ -88,7 +88,7 @@ function buildLocalContext(root,goal,fileList){
     let stat;try{stat=fs.lstatSync(full);}catch{continue;}
     if(!stat.isFile()||stat.isSymbolicLink()||stat.size>12000)continue;
     let content=fs.readFileSync(full,"utf8");
-    content=content.split("\\n").filter(line=>!/(api[_-]?key|secret|token|password|private[_ ]key)\\s*[:=]/i.test(line)).join("\\n").slice(0,8000);
+    content=content.split("\n").filter(line=>!/(api[_-]?key|secret|token|password|private[_ ]key)\s*[:=]/i.test(line)).join("\n").slice(0,8000);
     const size=Buffer.byteLength(content,"utf8");
     if(!content.trim()||total+size>30000)continue;
     selected.push({path:name,content});total+=size;
