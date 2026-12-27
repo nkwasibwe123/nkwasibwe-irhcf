@@ -1,7 +1,8 @@
 "use strict";
 
+const crypto = require("node:crypto");
 const express = require("express");
-const { createConsentGrant } = require("../core/external-access-consent");
+const { createConsentGrant, ACTION_SCOPE, HIGH_IMPACT_ACTIONS, MAX_APPROVAL_TTL_MS } = require("../core/external-access-consent");
 const { createExternalAccessGrantRepository } = require("../integrations/external-access-grant-repository");
 
 function createExternalAccessRouter({ pool, authenticateToken, providerAdapters = {} } = {}) {
@@ -90,6 +91,56 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
         success: false,
         code: error?.code || "EXTERNAL_ACCESS_GRANT_FAILED",
         error: status === 400 ? String(error.message) : "Could not create the access grant."
+      });
+    }
+  });
+
+  router.post("/grants/:grantId/approvals", authenticateToken, async (req, res) => {
+    try {
+      const grantId = String(req.params.grantId || "").trim();
+      const action = String(req.body?.action || "").trim().toLowerCase();
+      if (!grantId || grantId.length > 80 || req.body?.confirmAction !== true ||
+          !HIGH_IMPACT_ACTIONS.has(action) || !ACTION_SCOPE[action]) {
+        return res.status(400).json({
+          success: false, code: "OWNER_APPROVAL_REQUEST_INVALID",
+          error: "Confirm one supported high-impact action explicitly."
+        });
+      }
+      const grant = await repository.get(grantId, req.user?.id);
+      if (!grant) return res.status(404).json({ success: false, code: "EXTERNAL_ACCESS_GRANT_NOT_FOUND" });
+      if (grant.status !== "active" || Date.parse(grant.expiresAt) <= Date.now() ||
+          !grant.scopes.includes(ACTION_SCOPE[action])) {
+        return res.status(403).json({ success: false, code: "GRANT_DOES_NOT_AUTHORIZE_ACTION" });
+      }
+      const approvedAt = new Date();
+      const expiresAt = new Date(approvedAt.getTime() + MAX_APPROVAL_TTL_MS);
+      const approval = await repository.issueApproval({
+        approvalId: crypto.randomUUID(),
+        grantId,
+        ownerUserId: req.user.id,
+        action,
+        resourceId: grant.resourceId,
+        approvedAt: approvedAt.toISOString(),
+        expiresAt: expiresAt.toISOString()
+      });
+      return res.status(201).json({
+        success: true,
+        approval: {
+          approvalId: approval.approvalId,
+          grantId: approval.grantId,
+          action: approval.action,
+          resourceId: approval.resourceId,
+          approvedAt: approval.approvedAt,
+          expiresAt: approval.expiresAt,
+          singleUse: true
+        }
+      });
+    } catch (error) {
+      const status = error?.code === "ACTIVE_GRANT_REQUIRED" ? 403 : 500;
+      return res.status(status).json({
+        success: false,
+        code: error?.code || "OWNER_APPROVAL_CREATE_FAILED",
+        error: status === 403 ? "The active grant does not authorize this exact action." : "Could not issue the owner approval."
       });
     }
   });
