@@ -1308,3 +1308,53 @@ test("task submission fails closed when the autonomy policy denies a software bu
   assert.equal(response.body.taskCreated, false);
   assert.equal(createCalls, 0);
 });
+
+ 
+test("queued candidate build is paused for user review when execution authorization is revoked", async () => {
+  let executorCalls = 0;
+  let progressUpdate = null;
+  const engine = new TaskEngine({
+    pool: { async query() { return { rows: [] }; } },
+    workerId: "worker-autonomy-policy-test",
+    executor: async () => { executorCalls++; return { success: true, response: "should not run" }; },
+    executionAuthorizer: async () => ({
+      allowed: false,
+      code: "EMERGENCY_STOP_ACTIVE",
+      reason: "Emergency stop is active."
+    })
+  });
+  engine.createTaskRun = async () => ({ id: 101 });
+  engine.createAgentRun = async () => ({ id: 102 });
+  engine.createAgentStep = async () => ({ id: 103 });
+  engine.updateProgress = async (_id, update) => {
+    if (update.status) progressUpdate = update;
+    return { id: 90, status: update.status || TASK_STATES.RUNNING };
+  };
+  engine.finishAgentStep = async () => {};
+  engine.finishTaskRun = async () => {};
+  engine.finishAgentRun = async () => {};
+  engine.getTask = async () => ({ id: 90, user_id: 42, status: TASK_STATES.WAITING_FOR_USER });
+
+  const result = await engine.executeClaimedTask({
+    id: 90,
+    user_id: 42,
+    task: "Build a school website",
+    metadata: {
+      autonomyControl: {
+        controlId: "ctl_0123456789abcdef",
+        action: "build_candidate",
+        resource: "workspace:42/capability:project_website",
+        projectType: "website",
+        scopes: ["candidate:build"]
+      }
+    },
+    attempts: 1,
+    max_attempts: 3,
+    checkpoint: {}
+  });
+
+  assert.equal(executorCalls, 0);
+  assert.equal(progressUpdate.status, TASK_STATES.WAITING_FOR_USER);
+  assert.equal(progressUpdate.checkpoint.code, "EMERGENCY_STOP_ACTIVE");
+  assert.equal(result.status, TASK_STATES.WAITING_FOR_USER);
+});
