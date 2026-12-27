@@ -43,3 +43,15 @@ The owner-consent repository remains a separate source of truth. It must be avai
 - `node --test backend/core/hand-of-god-postgres-state-repository.integration.test.js` (requires `DATABASE_URL`; skipped otherwise)
 
 CI runs both unit and real PostgreSQL integration tests using the ephemeral PostgreSQL service.
+
+
+## Atomic multi-aggregate commits and recovery discovery
+
+The repository also exposes:
+
+- `saveMany(inputs, authenticatedActorId)`: commits 1–32 distinct aggregate snapshots and their revision events in a single PostgreSQL transaction. It acquires advisory locks in stable aggregate-key order, checks every expected revision before each write, and rolls back all writes if any revision conflicts or any SQL statement fails.
+- `listAggregates(type, { limit, afterAggregateId })`: discovers snapshots in stable aggregate-ID pages (1–500 rows) and verifies each snapshot hash and schema version before returning it.
+
+Use `saveMany` when two aggregates must move together, such as workforce assignments and collaboration tasks. Separate calls to `save` are not a substitute: one can commit while the other fails.
+
+The transaction is database-atomic. It does not make in-memory runtime changes atomic by itself; the host coordinator must restore both runtimes from their last committed snapshots when a command fails. Revision conflicts from another process must fail closed rather than be retried against stale memory.
