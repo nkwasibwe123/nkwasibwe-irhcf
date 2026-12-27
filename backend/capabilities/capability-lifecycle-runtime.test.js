@@ -89,3 +89,29 @@ test("runtime resumes a persisted running lifecycle from its last durable stage"
   assert.equal(rows.get(existing.id).status, "failed");
   assert.match(rows.get(existing.id).blockers.at(-1).reason, /refusing to repeat/);
 });
+
+
+test("runtime propagates emergency stop into the lifecycle coordinator", async () => {
+  const rows = new Map();
+  let researchCalls = 0;
+  const pool = { async query(sql, params = []) {
+    if (sql.includes("INSERT INTO capability_lifecycle_runs")) {
+      rows.set(params[0], JSON.parse(params[5]));
+      return { rows: [{ id: params[0] }] };
+    }
+    if (sql.includes("UPDATE capability_lifecycle_runs")) {
+      rows.set(params[0], JSON.parse(params[5]));
+      return { rows: [{ id: params[0] }] };
+    }
+    return { rows: [] };
+  }};
+  const runtime = createCapabilityLifecycleRuntime({
+    pool,
+    adapters: { research: async () => { researchCalls++; return { passed: true, sources: [{ url: "https://example.org" }] }; } },
+    shouldStop: () => true
+  });
+  const result = await runtime.run({ capability: "new_feature", goal: "Build an unpublished candidate" });
+  assert.equal(result.status, "blocked");
+  assert.equal(result.stage, "research");
+  assert.equal(researchCalls, 0);
+});

@@ -8,7 +8,7 @@ const { createPostgresLifecycleStore } = require("./postgres-lifecycle-store");
  * unconfigured research/build/security/deploy provider must block, never
  * silently become a successful mock.
  */
-function createCapabilityLifecycleRuntime({ pool, adapters, maxRepairs } = {}) {
+function createCapabilityLifecycleRuntime({ pool, adapters, maxRepairs, shouldStop = () => false } = {}) {
   const store = createPostgresLifecycleStore(pool);
   const resume = record => {
     const request = {
@@ -16,13 +16,13 @@ function createCapabilityLifecycleRuntime({ pool, adapters, maxRepairs } = {}) {
       constraints: Array.isArray(record.constraints) ? record.constraints : [],
       ownerUserId: record.ownerUserId, sourceProposalId: record.sourceProposalId || ""
     };
-    const completion = runCapabilityLifecycle({ request, adapters: adapters || {}, store, maxRepairs, resumeRecord: record });
+    const completion = runCapabilityLifecycle({ request, adapters: adapters || {}, store, maxRepairs, resumeRecord: record, shouldStop });
     return { record, completion, reused: true };
   };
   return {
     store,
     run(request) {
-      return runCapabilityLifecycle({ request, adapters: adapters || {}, store, maxRepairs });
+      return runCapabilityLifecycle({ request, adapters: adapters || {}, store, maxRepairs, shouldStop });
     },
     resume(record) {
       if (!record || record.status !== "running") throw new Error("Only a running durable lifecycle can be resumed.");
@@ -51,7 +51,8 @@ function createCapabilityLifecycleRuntime({ pool, adapters, maxRepairs } = {}) {
         adapters: adapters || {},
         store,
         maxRepairs,
-        onCreated: record => resolveCreated(record)
+        onCreated: record => resolveCreated(record),
+        shouldStop
       });
       // Keep the background promise observed even if the HTTP client disconnects.
       completion.catch(error => {

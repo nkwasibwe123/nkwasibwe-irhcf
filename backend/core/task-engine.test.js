@@ -543,7 +543,15 @@ test("project revision endpoint carries verified prior files into an authenticat
       return { id: 13, task: input.task, metadata: input.metadata };
     }
   };
-  const router = createTaskRouter({ engine, authenticateToken: (_req, _res, next) => next() });
+  const router = createTaskRouter({
+    engine,
+    authenticateToken: (_req, _res, next) => next(),
+    authorizeTaskCreation: async ({ actorId, task }) => ({
+      allowed: true, controlId: "ctl_task_test", action: "build_candidate",
+      resource: "workspace:" + actorId + "/project:website", projectType: "website",
+      scopes: ["candidate:build"], observedTask: task
+    })
+  });
   const layer = router.stack.find(item => item.route?.path === "/:id/revise");
   assert.ok(layer, "revision route must be registered");
   const handler = layer.route.stack[1].handle;
@@ -1183,7 +1191,15 @@ test("task submission stores and returns a fast missing-capability expansion pla
       return { id: 987, task: input.task, metadata: input.metadata };
     }
   };
-  const router = createTaskRouter({ engine, authenticateToken: (_req, _res, next) => next() });
+  const router = createTaskRouter({
+      engine,
+      authenticateToken: (_req, _res, next) => next(),
+      authorizeTaskCreation: async ({ actorId, task }) => ({
+        allowed: true, controlId: "ctl_task_test", action: "build_candidate",
+        resource: "workspace:" + actorId + "/capability:project_website", projectType: "website",
+        scopes: ["candidate:build"], observedTask: task
+      })
+    });
   const layer = router.stack.find(item => item.route?.path === "/");
   assert.ok(layer, "task creation route must be registered");
   const handler = layer.route.stack[1].handle;
@@ -1203,6 +1219,8 @@ test("task submission stores and returns a fast missing-capability expansion pla
   assert.equal(response.body.capabilityPlan.buildPlan.productionMutationAllowed, false);
   assert.deepEqual(createdInput.metadata.requestCapabilityPlan, response.body.capabilityPlan);
   assert.equal(createdInput.metadata.source, "chat");
+  assert.equal(createdInput.metadata.autonomyControl.controlId, "ctl_task_test");
+  assert.equal(createdInput.metadata.autonomyControl.projectType, "website");
 });
 
 
@@ -1268,4 +1286,83 @@ test("pause and cancel abort active execution as intentional interruptions", asy
     assert.equal(abortReason?.code, "TASK_INTERRUPTED");
     assert.match(abortReason?.message || "", /Task (paused|cancelled) by user/);
   }
+});
+
+
+test("task submission fails closed when the autonomy policy denies a software build", async () => {
+  let createCalls = 0;
+  const engine = {
+    pool: { async query() { return { rows: [] }; } },
+    async createTask() { createCalls++; return { id: 1 }; }
+  };
+  const router = createTaskRouter({
+    engine,
+    authenticateToken: (_req, _res, next) => next(),
+    authorizeTaskCreation: async () => ({
+      allowed: false,
+      code: "EMERGENCY_STOP_ACTIVE",
+      reason: "Emergency stop is active."
+    })
+  });
+  const handler = router.stack.find(item => item.route?.path === "/").route.stack[1].handle;
+  const response = {
+    statusCode: 200,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; }
+  };
+  await handler({ body: { task: "Build a website" }, user: { id: 22 } }, response);
+  assert.equal(response.statusCode, 403);
+  assert.equal(response.body.code, "EMERGENCY_STOP_ACTIVE");
+  assert.equal(response.body.taskCreated, false);
+  assert.equal(createCalls, 0);
+});
+
+ 
+test("queued candidate build is paused for user review when execution authorization is revoked", async () => {
+  let executorCalls = 0;
+  let progressUpdate = null;
+  const engine = new TaskEngine({
+    pool: { async query() { return { rows: [] }; } },
+    workerId: "worker-autonomy-policy-test",
+    executor: async () => { executorCalls++; return { success: true, response: "should not run" }; },
+    executionAuthorizer: async () => ({
+      allowed: false,
+      code: "EMERGENCY_STOP_ACTIVE",
+      reason: "Emergency stop is active."
+    })
+  });
+  engine.createTaskRun = async () => ({ id: 101 });
+  engine.createAgentRun = async () => ({ id: 102 });
+  engine.createAgentStep = async () => ({ id: 103 });
+  engine.updateProgress = async (_id, update) => {
+    if (update.status) progressUpdate = update;
+    return { id: 90, status: update.status || TASK_STATES.RUNNING };
+  };
+  engine.finishAgentStep = async () => {};
+  engine.finishTaskRun = async () => {};
+  engine.finishAgentRun = async () => {};
+  engine.getTask = async () => ({ id: 90, user_id: 42, status: TASK_STATES.WAITING_FOR_USER });
+
+  const result = await engine.executeClaimedTask({
+    id: 90,
+    user_id: 42,
+    task: "Build a school website",
+    metadata: {
+      autonomyControl: {
+        controlId: "ctl_0123456789abcdef",
+        action: "build_candidate",
+        resource: "workspace:42/capability:project_website",
+        projectType: "website",
+        scopes: ["candidate:build"]
+      }
+    },
+    attempts: 1,
+    max_attempts: 3,
+    checkpoint: {}
+  });
+
+  assert.equal(executorCalls, 0);
+  assert.equal(progressUpdate.status, TASK_STATES.WAITING_FOR_USER);
+  assert.equal(progressUpdate.checkpoint.code, "EMERGENCY_STOP_ACTIVE");
+  assert.equal(result.status, TASK_STATES.WAITING_FOR_USER);
 });

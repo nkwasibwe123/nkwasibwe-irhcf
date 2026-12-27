@@ -130,6 +130,7 @@ const {
 const { ScheduleWorker } = require("./core/schedule-worker");
 const { requestedArtifact, requestedArtifacts, buildTaskArtifacts } = require("./core/task-artifacts");
 const { buildProjectPlan, shouldBecomeLongRunning } = require("./core/project-autopilot");
+const { authorizeSoftwareProjectTask, revalidateCandidateBuildControl } = require("./core/autonomy-control-enforcement");
 const {
   buildCapabilityExpansionPlan
 } = require("./capabilities/discovery");
@@ -385,7 +386,9 @@ app.use("/api/capabilities/lifecycle", createCapabilityLifecycleRouter({
     }
     return localModelGenerator.generateText(messages, options);
   },
-  authenticateToken
+  authenticateToken,
+  zeroCostMode: ZERO_COST_MODE,
+  emergencyStop: () => String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true"
 }));
 
 // Request context is initialized by the canonical
@@ -14985,6 +14988,23 @@ app.post(
         );
 
       if (longRunningRequested) {
+        const autonomyDecision = authorizeSoftwareProjectTask({
+          actorId: req.user.id,
+          task,
+          adapterAvailable: typeof persistentTaskEngine.executor === "function",
+          emergencyStop: String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true",
+          zeroCostMode: ZERO_COST_MODE
+        });
+        if (autonomyDecision.allowed === false) {
+          return res.status(autonomyDecision.code === "ADAPTER_UNAVAILABLE" ? 503 : 403).json({
+            success: false,
+            requestId,
+            code: autonomyDecision.code || "AUTONOMY_POLICY_BLOCKED",
+            error: autonomyDecision.reason || "The autonomy policy blocked this project handoff.",
+            taskCreated: false,
+            productionChanged: false
+          });
+        }
         const persistentTask =
           await persistentTaskEngine.createTask({
             userId: req.user.id,
@@ -14993,6 +15013,15 @@ app.post(
             metadata: {
               source: "chat",
               requestId,
+              ...(autonomyDecision?.controlId ? {
+                autonomyControl: {
+                  controlId: autonomyDecision.controlId,
+                  action: autonomyDecision.action,
+                  resource: autonomyDecision.resource,
+                  projectType: autonomyDecision.projectType || null,
+                  scopes: autonomyDecision.scopes || []
+                }
+              } : {}),
               project: detectedProjectPlan,
               orchestration:
                 taskAnalysis?.classification || null,
@@ -32636,6 +32665,14 @@ const persistentTaskEngine =
   new TaskEngine({
     pool,
 
+    executionAuthorizer: ({ task }) => revalidateCandidateBuildControl({
+      actorId: task.user_id,
+      control: task.metadata?.autonomyControl || null,
+      adapterAvailable: typeof persistentTaskEngine.executor === "function",
+      emergencyStop: String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true",
+      zeroCostMode: ZERO_COST_MODE
+    }),
+
     executor:
       async ({
         userId,
@@ -32946,7 +32983,8 @@ const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
 });
 const selfImprovementLifecycleRuntime = createCapabilityLifecycleRuntime({
   pool,
-  adapters: selfImprovementLifecycleAdapters
+  adapters: selfImprovementLifecycleAdapters,
+  shouldStop: () => String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true"
 });
 let autonomousSandboxConfigured = false;
 try {
@@ -33039,7 +33077,11 @@ app.use(
 
 app.use(
   "/api/self-improvement",
-  createSelfImprovementRouter({ pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker, selfImprovementBuildWorker })
+  createSelfImprovementRouter({
+    pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker, selfImprovementBuildWorker,
+    zeroCostMode: ZERO_COST_MODE,
+    emergencyStop: () => String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true"
+  })
 );
 
 app.use(
@@ -33048,7 +33090,14 @@ app.use(
     engine:
       persistentTaskEngine,
 
-    authenticateToken
+    authenticateToken,
+    authorizeTaskCreation: ({ actorId, task }) => authorizeSoftwareProjectTask({
+      actorId,
+      task,
+      adapterAvailable: typeof persistentTaskEngine.executor === "function",
+      emergencyStop: String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true",
+      zeroCostMode: ZERO_COST_MODE
+    })
   })
 );
 
