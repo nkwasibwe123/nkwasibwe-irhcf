@@ -41,6 +41,8 @@ async function createSchema() {
     );
   `);
 
+  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_version INTEGER NOT NULL DEFAULT 0");
+
   // ------------------------------------------------------------
   // HAND OF GOD — one explicitly bootstrapped platform owner
   // ------------------------------------------------------------
@@ -51,6 +53,22 @@ async function createSchema() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
       created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT
     );
+  `);
+
+  // ------------------------------------------------------------
+  // HAND OF GOD — hashed, one-time owner recovery codes
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS platform_owner_recovery_codes (
+      id BIGSERIAL PRIMARY KEY,
+      owner_user_id INTEGER NOT NULL REFERENCES platform_owners(owner_user_id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      used_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_platform_owner_recovery_unused
+      ON platform_owner_recovery_codes (owner_user_id, created_at DESC)
+      WHERE used_at IS NULL;
   `);
 
   // ============================================================
@@ -2332,7 +2350,8 @@ await pool.query(`
     "external_access_approvals",
     "external_access_action_requests",
     "external_access_step_up_tokens",
-    "platform_owners"
+    "platform_owners",
+    "platform_owner_recovery_codes"
   ];
 
   for (const tableName of requiredTables) {
