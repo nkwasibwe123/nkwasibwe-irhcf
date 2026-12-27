@@ -9132,8 +9132,82 @@ function initializeExternalAccessSettings() {
   });
 }
 
+async function loadPlatformOwnerStatus() {
+  const status = document.getElementById("platformOwnerStatus");
+  const form = document.getElementById("platformOwnerBootstrapForm");
+  if (!status || !form) return;
+  if (!authToken) {
+    status.textContent = "Sign in to check platform owner status.";
+    form.hidden = true;
+    return;
+  }
+  status.textContent = "Checking the verified platform owner record...";
+  try {
+    const result = await apiRequest("/api/owner/status", { method: "GET" });
+    if (result?.ownerConfigured) {
+      form.hidden = true;
+      status.textContent = result.isOwner
+        ? "This account is the verified NKWASIBWE IRHCF platform owner."
+        : "A platform owner has already been established. New owner claims are permanently closed.";
+    } else {
+      form.hidden = false;
+      status.textContent = "No platform owner is registered. Bootstrap requires the two server environment values shown below and the matching registered account.";
+    }
+  } catch (error) {
+    status.textContent = String(error?.message || "Platform owner status is unavailable.");
+    form.hidden = true;
+  }
+}
+
+function initializePlatformOwnerSettings() {
+  const form = document.getElementById("platformOwnerBootstrapForm");
+  const status = document.getElementById("platformOwnerStatus");
+  if (!form || !status) return;
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!authToken) {
+      status.textContent = "Sign in before establishing the platform owner.";
+      showAuthenticationDialog();
+      return;
+    }
+    const formData = new FormData(form);
+    const bootstrapTokenInput = form.querySelector('[name="bootstrapToken"]');
+    const passwordInput = form.querySelector('[name="password"]');
+    let bootstrapToken = String(formData.get("bootstrapToken") || "");
+    let password = String(formData.get("password") || "");
+    if (!bootstrapToken || !password) {
+      status.textContent = "Both the bootstrap token and current account password are required.";
+      return;
+    }
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    status.textContent = "Verifying the one-time owner bootstrap proof...";
+    try {
+      const result = await apiRequest("/api/owner/bootstrap", {
+        method: "POST",
+        body: JSON.stringify({ bootstrapToken, password })
+      });
+      status.textContent = result?.success === true
+        ? "Platform owner established. This account now has verified owner status."
+        : "Owner bootstrap was not confirmed.";
+      form.reset();
+      await loadPlatformOwnerStatus();
+    } catch (error) {
+      status.textContent = String(error?.message || "Platform owner bootstrap failed.");
+    } finally {
+      bootstrapToken = "";
+      password = "";
+      if (bootstrapTokenInput) bootstrapTokenInput.value = "";
+      if (passwordInput) passwordInput.value = "";
+      if (submit) submit.disabled = false;
+    }
+  });
+  loadPlatformOwnerStatus();
+}
+
 function initializeGeneralSettings() {
   if (!generalSettingsPanel) return;
+  initializePlatformOwnerSettings();
   renderAccountSettings();
   showSettingsCategory("appearance");
   generalSettingsPanel.querySelectorAll("[data-account-setting]").forEach(control => {
