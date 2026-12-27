@@ -28,6 +28,9 @@ function fakePool(){
   async query(sql,p=[]){
    if(/SELECT aggregate_type,aggregate_id,revision/.test(sql)){const row=snapshots.get(key(p[0],p[1]));return {rows:row?[row]:[]};}
    if(/SELECT event_id,aggregate_type/.test(sql))return {rows:events.filter(e=>e.aggregate_type===p[0]&&e.aggregate_id===p[1]&&e.revision>p[2])};
+   if(/FROM hand_of_god_state_snapshots/.test(sql)&&/ORDER BY aggregate_id ASC LIMIT/.test(sql)){
+    return {rows:[...snapshots.values()].filter(row=>row.aggregate_type===p[0]&&(!p[1]||row.aggregate_id>p[1])).sort((a,b)=>a.aggregate_id.localeCompare(b.aggregate_id)).slice(0,p[2])};
+   }
    throw new Error("Unexpected pool SQL "+sql.slice(0,100));
   },
   snapshots,events
@@ -104,4 +107,17 @@ test("saveMany rejects duplicate aggregate identities before opening a transacti
   {aggregateType:"department_runtime",aggregateId:"duplicate",snapshot:{a:2}}
  ],"owner-atomic"),/duplicate aggregate identities/);
  assert.equal(pool.snapshots.size,0);
+});
+
+
+test("lists aggregates in stable pages and validates snapshot integrity",async()=>{
+ const pool=fakePool(),repo=createPostgresStateRepository(pool);
+ for(const id of ["plan-b","plan-a","plan-c"]){
+  await repo.save({aggregateType:"parallel_plan",aggregateId:id,snapshot:{id}}, "owner-1");
+ }
+ const first=await repo.listAggregates("parallel_plan",{limit:2});
+ assert.deepEqual(first.map(row=>row.aggregate_id),["plan-a","plan-b"]);
+ const second=await repo.listAggregates("parallel_plan",{limit:2,afterAggregateId:"plan-b"});
+ assert.deepEqual(second.map(row=>row.aggregate_id),["plan-c"]);
+ await assert.rejects(repo.listAggregates("parallel_plan",{limit:501}),/1 to 500/);
 });
