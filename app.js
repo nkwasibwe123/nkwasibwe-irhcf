@@ -9132,6 +9132,43 @@ function initializeExternalAccessSettings() {
   });
 }
 
+async function loadPlatformOwnerAudit() {
+  const list = document.getElementById("platformOwnerAuditList");
+  if (!list) return;
+  list.replaceChildren();
+  if (!authToken) {
+    list.textContent = "Sign in as the verified platform owner to view security events.";
+    return;
+  }
+  list.textContent = "Loading owner security audit...";
+  try {
+    const result = await apiRequest("/api/owner/security/audit?limit=100", { method: "GET" });
+    list.replaceChildren();
+    const events = Array.isArray(result?.events) ? result.events : [];
+    if (!events.length) {
+      list.textContent = "No HAND OF GOD external-access audit events have been recorded yet.";
+      return;
+    }
+    for (const event of events) {
+      const item = document.createElement("article");
+      item.className = "settings-ai-card";
+      const title = document.createElement("strong");
+      title.textContent = String(event.action || "Security event") + " · " + String(event.status || "unknown");
+      const detail = document.createElement("p");
+      detail.textContent = [
+        event.platform || "IRHCF",
+        event.resource || "platform",
+        event.risk ? "Risk: " + event.risk : "",
+        event.createdAt ? new Date(event.createdAt).toLocaleString() : ""
+      ].filter(Boolean).join(" · ");
+      item.append(title, detail);
+      list.appendChild(item);
+    }
+  } catch (error) {
+    list.textContent = String(error?.message || "Owner security audit could not be loaded.");
+  }
+}
+
 async function loadPlatformOwnerStatus() {
   const status = document.getElementById("platformOwnerStatus");
   const form = document.getElementById("platformOwnerBootstrapForm");
@@ -9144,18 +9181,23 @@ async function loadPlatformOwnerStatus() {
   status.textContent = "Checking the verified platform owner record...";
   try {
     const result = await apiRequest("/api/owner/status", { method: "GET" });
+    const auditButton = document.getElementById("platformOwnerAuditRefresh");
     if (result?.ownerConfigured) {
       form.hidden = true;
+      if (auditButton) auditButton.hidden = !result.isOwner;
       status.textContent = result.isOwner
         ? "This account is the verified NKWASIBWE IRHCF platform owner."
         : "A platform owner has already been established. New owner claims are permanently closed.";
     } else {
       form.hidden = false;
+      if (auditButton) auditButton.hidden = true;
       status.textContent = "No platform owner is registered. Bootstrap requires the two server environment values shown below and the matching registered account.";
     }
   } catch (error) {
     status.textContent = String(error?.message || "Platform owner status is unavailable.");
     form.hidden = true;
+    const auditButton = document.getElementById("platformOwnerAuditRefresh");
+    if (auditButton) auditButton.hidden = true;
   }
 }
 
@@ -9203,6 +9245,7 @@ function initializePlatformOwnerSettings() {
     }
   });
   document.querySelector('[data-settings-category="owner"]')?.addEventListener("click", loadPlatformOwnerStatus);
+  document.getElementById("platformOwnerAuditRefresh")?.addEventListener("click", loadPlatformOwnerAudit);
   loadPlatformOwnerStatus();
 }
 
