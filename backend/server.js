@@ -14015,7 +14015,7 @@ let irhcfSearchContext = null;
 if (researchRequired) {
   try {
     const searchResult = await searchIRHCF(validatedTask, {
-      limit: 5,
+      limit: 15,
       web: true,
       language: userLanguage
     });
