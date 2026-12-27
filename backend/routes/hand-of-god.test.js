@@ -33,7 +33,7 @@ test("mounts authenticated HAND OF GOD task and owner consent routes",()=>{
  assert.equal(routes[0].method,"USE");
  assert.equal(routes[0].handlers[0].name,"authenticateToken");
  const keys=routes.map(route=>route.method+" "+route.path);
- for(const key of ["GET /me","GET /status","GET /tasks","GET /departments/proposals","POST /departments/proposals","POST /departments/proposals/:proposalId/transition","POST /agents","POST /tasks","POST /tasks/:taskId/assign","POST /tasks/:taskId/transition","POST /tasks/:taskId/handoff","POST /plans","GET /plans/:planId","POST /plans/:planId/execute","GET /consent/grants","POST /consent/grants","DELETE /consent/grants/:grantId"]) {
+ for(const key of ["GET /me","GET /status","GET /tasks","GET /tasks/:taskId/review-evidence","GET /departments/proposals","POST /departments/proposals","POST /departments/proposals/:proposalId/transition","POST /agents","POST /tasks","POST /tasks/:taskId/assign","POST /tasks/:taskId/transition","POST /tasks/:taskId/handoff","POST /plans","GET /plans/:planId","POST /plans/:planId/execute","GET /consent/grants","POST /consent/grants","DELETE /consent/grants/:grantId"]) {
   assert.ok(keys.includes(key),key);
  }
 });
@@ -151,6 +151,20 @@ test("authenticated identity self-check exposes only the caller principal and ow
  assert.equal(Object.hasOwn(other.body,"ownerUserId"),false);
 });
 
+
+test("task review evidence route forwards exact task and evidence reference",async()=>{
+ const {routes,integration}=setup();
+ let received=null;
+ integration.getRuntimeServices=()=>({
+  collaborationService:{},departmentRegistry:{},
+  getTaskReviewEvidence:async input=>{received=input;return{taskId:input.taskId,evidence:{evidenceRef:input.evidenceRef}};}
+ });
+ const route=routes.find(item=>item.method==="GET"&&item.path==="/tasks/:taskId/review-evidence");
+ const res=response();
+ await route.handlers[0]({params:{taskId:"task-31"},query:{evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174031"}},res);
+ assert.equal(res.statusCode,200);
+ assert.deepEqual(received,{taskId:"task-31",evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174031"});
+});
 
 test("task completion route forwards exact sandbox evidence part and grant IDs",async()=>{
  const {routes,integration}=setup();
