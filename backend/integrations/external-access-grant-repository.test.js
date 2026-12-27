@@ -97,8 +97,8 @@ test("consumeApproval atomically consumes one valid approval and writes an audit
   const approvalRow = {
     ...row, approval_id: "approval-1", grant_id: "grant-1",
     owner_user_id: 9, action: "deploy", resource_id: "org/repo",
-    approved_at: "2026-12-27T10:00:00.000Z",
-    expires_at: "2026-12-27T10:04:00.000Z",
+    approved_at: new Date(Date.now() - 60000).toISOString(),
+    expires_at: new Date(Date.now() + 240000).toISOString(),
     provider: "github"
   };
   let consumedAlready = false;
@@ -106,7 +106,7 @@ test("consumeApproval atomically consumes one valid approval and writes an audit
     if (sql.startsWith("SELECT a.*")) return { rows: consumedAlready ? [] : [approvalRow] };
     if (sql.startsWith("UPDATE external_access_approvals")) {
       consumedAlready = true;
-      return { rows: [{ consumed_at: "2026-12-27T10:01:00.000Z" }] };
+      return { rows: [{ consumed_at: new Date().toISOString() }] };
     }
     return { rows: [] };
   });
@@ -116,7 +116,7 @@ test("consumeApproval atomically consumes one valid approval and writes an audit
     action: "deploy", resourceId: "org/repo"
   });
   assert.equal(approval.approved, true);
-  assert.equal(approval.consumedAt, "2026-12-27T10:01:00.000Z");
+  assert.ok(Date.parse(approval.consumedAt) > Date.parse(approval.approvedAt));
   assert.ok(calls.some(c => c.sql.startsWith("UPDATE external_access_approvals")));
   assert.ok(calls.some(c => c.sql.startsWith("INSERT INTO audit_events")));
   assert.equal(await repository.consumeApproval({
