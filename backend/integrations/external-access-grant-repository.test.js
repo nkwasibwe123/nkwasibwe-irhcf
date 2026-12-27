@@ -101,9 +101,13 @@ test("consumeApproval atomically consumes one valid approval and writes an audit
     expires_at: "2026-12-27T10:04:00.000Z",
     provider: "github"
   };
+  let consumedAlready = false;
   const { pool, calls } = mockPool(sql => {
-    if (sql.startsWith("SELECT a.*")) return { rows: [approvalRow] };
-    if (sql.startsWith("UPDATE external_access_approvals")) return { rows: [{ consumed_at: "2026-12-27T10:01:00.000Z" }] };
+    if (sql.startsWith("SELECT a.*")) return { rows: consumedAlready ? [] : [approvalRow] };
+    if (sql.startsWith("UPDATE external_access_approvals")) {
+      consumedAlready = true;
+      return { rows: [{ consumed_at: "2026-12-27T10:01:00.000Z" }] };
+    }
     return { rows: [] };
   });
   const repository = createExternalAccessGrantRepository(pool);
@@ -115,6 +119,10 @@ test("consumeApproval atomically consumes one valid approval and writes an audit
   assert.equal(approval.consumedAt, "2026-12-27T10:01:00.000Z");
   assert.ok(calls.some(c => c.sql.startsWith("UPDATE external_access_approvals")));
   assert.ok(calls.some(c => c.sql.startsWith("INSERT INTO audit_events")));
+  assert.equal(await repository.consumeApproval({
+    approvalId: "approval-1", grantId: "grant-1", ownerUserId: 9,
+    action: "deploy", resourceId: "org/repo"
+  }), null);
 });
 
 test("consumeApproval returns null when the approval is missing or already consumed", async () => {
