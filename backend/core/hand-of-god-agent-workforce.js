@@ -210,6 +210,101 @@ function createWorkforceRegistry(options = {}) {
     return assignments.get(validateId(taskIdValue, "taskId")) || null;
   }
 
+  function exportState() {
+    return Object.freeze({
+      schemaVersion: 1,
+      aggregateType: "workforce_registry",
+      registry: {
+        agents: [...agents.values()].map((agent) => ({
+          agentId: agent.agentId, roleId: agent.roleId, title: agent.title,
+          departmentId: agent.departmentId, capabilities: [...agent.capabilities],
+          capacity: agent.capacity, activeAssignments: agent.activeAssignments,
+          state: agent.state, createdAt: agent.createdAt, executionEnabled: false
+        })),
+        assignments: [...assignments.values()].map((assignment) => ({
+          taskId: assignment.taskId, agentId: assignment.agentId,
+          departmentId: assignment.departmentId, capabilities: [...assignment.capabilities],
+          assignedAt: assignment.assignedAt, state: assignment.state, executionEnabled: false
+        }))
+      }
+    });
+  }
+
+  function restoreState(snapshot) {
+    if (!snapshot || snapshot.schemaVersion !== 1 || snapshot.aggregateType !== "workforce_registry" ||
+        !snapshot.registry || typeof snapshot.registry !== "object" ||
+        !Array.isArray(snapshot.registry.agents) || !Array.isArray(snapshot.registry.assignments)) {
+      throw new TypeError("Unsupported workforce registry snapshot");
+    }
+    if (agents.size || assignments.size) throw new Error("Workforce registry must be empty before restore");
+    const dto = JSON.parse(JSON.stringify(snapshot));
+    const nextAgents = new Map();
+    const nextAssignments = new Map();
+    function validTimestamp(value, field) {
+      if (typeof value !== "string" || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString() !== value) {
+        throw new TypeError(field + " must be a canonical ISO timestamp");
+      }
+    }
+    for (const raw of dto.registry.agents) {
+      const agentId = validateId(raw.agentId, "agentId");
+      if (nextAgents.has(agentId)) throw new Error("Duplicate workforce agent in snapshot");
+      const roleId = validateId(raw.roleId, "roleId");
+      const template = TEMPLATE_BY_ID.get(roleId);
+      if (!template || raw.departmentId !== template.departmentId || raw.title !== template.title ||
+          JSON.stringify(raw.capabilities) !== JSON.stringify(template.capabilities)) {
+        throw new Error("Workforce agent role does not match its registered template");
+      }
+      if (!Number.isInteger(raw.capacity) || raw.capacity < 1 || raw.capacity > 20 ||
+          !Number.isInteger(raw.activeAssignments) || raw.activeAssignments < 0 ||
+          raw.activeAssignments > raw.capacity || !AGENT_STATES.includes(raw.state) ||
+          raw.executionEnabled !== false) {
+        throw new Error("Invalid workforce agent capacity or state");
+      }
+      validTimestamp(raw.createdAt, "agent.createdAt");
+      nextAgents.set(agentId, Object.freeze({
+        agentId, roleId, title: template.title, departmentId: template.departmentId,
+        capabilities: template.capabilities, capacity: raw.capacity,
+        activeAssignments: raw.activeAssignments, state: raw.state,
+        createdAt: raw.createdAt, executionEnabled: false
+      }));
+    }
+    for (const raw of dto.registry.assignments) {
+      const taskId = validateId(raw.taskId, "taskId");
+      if (nextAssignments.has(taskId)) throw new Error("Duplicate workforce task assignment in snapshot");
+      const agentId = validateId(raw.agentId, "agentId");
+      const agent = nextAgents.get(agentId);
+      if (!agent || raw.departmentId !== agent.departmentId || raw.state !== "assigned" || raw.executionEnabled !== false) {
+        throw new Error("Workforce assignment references an invalid agent or department");
+      }
+      if (!Array.isArray(raw.capabilities) || raw.capabilities.length < 1 || raw.capabilities.length > 20) {
+        throw new Error("Invalid workforce assignment capabilities");
+      }
+      const capabilities = normalizeCapabilities(raw.capabilities);
+      if (capabilities.some((capability) => !agent.capabilities.includes(capability))) {
+        throw new Error("Workforce assignment exceeds agent capabilities");
+      }
+      validTimestamp(raw.assignedAt, "assignment.assignedAt");
+      nextAssignments.set(taskId, Object.freeze({
+        taskId, agentId, departmentId: agent.departmentId,
+        capabilities: Object.freeze(capabilities), assignedAt: raw.assignedAt,
+        state: "assigned", executionEnabled: false
+      }));
+    }
+    const counts = new Map([...nextAgents.keys()].map((agentId) => [agentId, 0]));
+    for (const assignment of nextAssignments.values()) counts.set(assignment.agentId, counts.get(assignment.agentId) + 1);
+    for (const [agentId, agent] of nextAgents) {
+      const count = counts.get(agentId);
+      if (count !== agent.activeAssignments) throw new Error("Workforce active-assignment count does not match assignment records");
+      if (agent.state === "busy" && count !== agent.capacity) throw new Error("Busy agent must be at capacity");
+      if (agent.state === "assigned" && (count < 1 || count >= agent.capacity)) throw new Error("Assigned agent has inconsistent capacity state");
+      if (agent.state === "available" && count !== 0) throw new Error("Available agent cannot have active assignments");
+      if (agent.state === "registered" && count !== 0) throw new Error("Registered agent cannot have active assignments");
+    }
+    for (const [agentId, agent] of nextAgents) agents.set(agentId, agent);
+    for (const [taskId, assignment] of nextAssignments) assignments.set(taskId, assignment);
+    return Object.freeze({ agentCount: agents.size, assignmentCount: assignments.size });
+  }
+
   return Object.freeze({
     registerAgent,
     assignTask,
@@ -218,6 +313,8 @@ function createWorkforceRegistry(options = {}) {
     listAgents,
     getAgent,
     getAssignment,
+    exportState,
+    restoreState,
     listRoleTemplates: () => ROLE_TEMPLATES,
     getAgentStates: () => AGENT_STATES
   });
