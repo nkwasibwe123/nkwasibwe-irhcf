@@ -133,7 +133,7 @@ function evaluateResearchSources(sources = []) {
     normalized.map((source) => source.url).filter(Boolean)
   ).size;
   const uniqueDomains = new Set(normalized.map(source => {
-    try { return new URL(source.url).hostname.toLowerCase().replace(/^www\\./, ""); }
+    try { return new URL(source.url).hostname.toLowerCase().replace(/^www\./, ""); }
     catch { return ""; }
   }).filter(Boolean));
 
