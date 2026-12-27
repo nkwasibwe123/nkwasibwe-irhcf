@@ -10,6 +10,7 @@ function makePool() {
     id: 12, user_id: 7, platform: "github", status: "active",
     scopes: ["repo"], external_account_id: "acct-1"
   };
+  let approvalConsumed = false;
   const grantRow = {
     grant_id: "grant-1", owner_user_id: 7, connected_account_id: 12,
     provider: "github", resource_type: "repository", resource_id: "org/repo",
@@ -25,6 +26,17 @@ function makePool() {
     if (sql.includes("UPDATE external_access_grants")) return { rows: [{ ...grantRow, status: "revoked", revoked_at: new Date().toISOString() }] };
     if (sql.includes("SELECT * FROM external_access_grants")) return { rows: [grantRow] };
     if (sql.includes("SELECT grant_id, provider, resource_id")) return { rows: [grantRow] };
+    if (sql.includes("SELECT a.*")) return { rows: approvalConsumed ? [] : [{
+      approval_id: "approval-1", grant_id: "grant-1", owner_user_id: 7,
+      action: "deploy", resource_id: "org/repo",
+      approved_at: new Date(Date.now() - 1000).toISOString(),
+      expires_at: new Date(Date.now() + 240000).toISOString(),
+      provider: "github"
+    }] };
+    if (sql.includes("UPDATE external_access_approvals")) {
+      approvalConsumed = true;
+      return { rows: [{ consumed_at: new Date().toISOString() }] };
+    }
     if (sql.includes("INSERT INTO external_access_approvals")) return { rows: [{
       approval_id: "approval-1", grant_id: "grant-1", owner_user_id: 7,
       action: "deploy", resource_id: "org/repo",
@@ -248,6 +260,42 @@ test("provider scope mismatch does not consume a one-time approval", async () =>
   });
   assert.equal(approvalConsumed, false);
   assert.equal(executed, false);
+});
+
+test("high-impact action executes only after provider verification and one-time owner approval", async () => {
+  let executed = 0;
+  await withApp({
+    github: {
+      async verifyResourceAccess({ resourceId }) {
+        return { verified: resourceId === "org/repo", providerScopes: ["deploy"] };
+      },
+      async executeAction({ action, idempotencyKey }) {
+        executed += 1;
+        assert.equal(action, "deploy");
+        assert.equal(idempotencyKey, "deploy-verified-0001");
+        return { status: "deployment_queued" };
+      }
+    }
+  }, async base => {
+    const approvalResponse = await fetch(base + "/grants/grant-1/approvals", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "deploy", confirmAction: true })
+    });
+    assert.equal(approvalResponse.status, 201);
+    const { approval } = await approvalResponse.json();
+    const request = () => fetch(base + "/grants/grant-1/actions", {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "deploy-verified-0001" },
+      body: JSON.stringify({ action: "deploy", approvalId: approval.approvalId, payload: {} })
+    });
+    const first = await request();
+    assert.equal(first.status, 200);
+    assert.equal((await first.json()).result.status, "deployment_queued");
+    const replay = await request();
+    assert.equal(replay.status, 403);
+    assert.equal((await replay.json()).code, "FRESH_OWNER_APPROVAL_REQUIRED");
+  });
+  assert.equal(executed, 1);
 });
 
 test("high-impact action cannot execute without a fresh single-use owner approval", async () => {
