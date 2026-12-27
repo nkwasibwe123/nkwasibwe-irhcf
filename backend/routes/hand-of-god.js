@@ -24,7 +24,7 @@ function createHandOfGodRouter(options = {}) {
     return (req,res,next) => Promise.resolve(handler(req,res,next)).catch(error => {
       const message = String(error?.message || "HAND OF GOD request failed").slice(0,300);
       const status = error instanceof TypeError || error instanceof RangeError ? 400 :
-        /Only the authenticated platform owner|Only the assigned worker|Only the owner|Owner consent|independent verification|assigned worker/.test(message) ? 403 :
+        /Only the authenticated platform owner|Only the assigned worker|Only the owner|Owner consent|independent verification|assigned worker|No active worker identity/.test(message) ? 403 :
         error?.code === "STATE_REVISION_CONFLICT" ? 409 :
         /not initialized|not configured|not mounted|not available/.test(message) ? 503 : 409;
       return res.status(status).json({ success:false, error:message, code:error?.code || "HAND_OF_GOD_REQUEST_FAILED" });
