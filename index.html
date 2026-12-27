@@ -342,21 +342,6 @@
                 <section class="settings-group" data-settings-group="externalAccess" hidden>
                   <h4>HAND OF GOD · External access</h4>
                   <p>Manage permissions granted to NKWASIBWE IRHCF for connected external accounts. Each grant is limited to one exact resource, explicit permissions and an expiry. You can revoke a grant at any time.</p>
-                  <div class="settings-ai-card" id="platformOwnerCard">
-                    <div>
-                      <strong>Platform owner account</strong>
-                      <p id="platformOwnerStatus" role="status">Checking the protected owner registry...</p>
-                      <small>The owner is established once, using the configured email, deployment-only bootstrap token and current account password. Never share the token or password in chat.</small>
-                    </div>
-                    <button type="button" class="task-secondary-button" id="platformOwnerRefresh">Refresh owner status</button>
-                  </div>
-                  <form id="platformOwnerBootstrapForm" class="settings-ai-form" hidden>
-                    <h5>Establish the platform owner</h5>
-                    <label>Deployment bootstrap token<input name="bootstrapToken" type="password" autocomplete="off" minlength="32" maxlength="256" required></label>
-                    <label>Current account password<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
-                    <p class="settings-ai-status">This action can establish the single platform owner only if the deployment owner email and bootstrap token have been configured.</p>
-                    <button type="submit" class="task-primary-button">Establish owner account</button>
-                  </form>
                   <div class="settings-ai-card">
                     <div><strong>Provider verification status</strong><p>Every grant requires explicit consent, fresh password re-authentication and provider verification of the exact resource. External writes and sensitive actions require a separate one-time approval. Providers without a trusted adapter remain blocked.</p></div>
                     <button type="button" class="task-secondary-button" id="externalAccessRefresh">Refresh access grants</button>
