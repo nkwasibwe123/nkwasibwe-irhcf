@@ -16,7 +16,7 @@ function validateCandidateFiles(files){
     if(normalized!==name||normalized===".."||normalized.startsWith("../"))throw new Error("Candidate file path traversal is not allowed.");
     if(!ALLOWED_PREFIXES.some(prefix=>normalized.startsWith(prefix)))throw new Error("Candidate path is outside the approved source/documentation areas: "+normalized);
     const basename=path.posix.basename(normalized);
-    if(BLOCKED_BASENAMES.has(basename)||/(^|\/)\.git(\/|$)/.test(normalized)||/(^|\/)node_modules(\/|$)/.test(normalized))throw new Error("Candidate may not change protected project or dependency files.");
+    if(BLOCKED_BASENAMES.has(basename)||BLOCKED_NAME_PATTERN.test(basename)||/(^|\\/)\\.git(\\/|$)/.test(normalized)||/(^|\\/)node_modules(\\/|$)/.test(normalized))throw new Error("Candidate may not change protected project or dependency files.");
     if(seen.has(normalized))throw new Error("Candidate contains duplicate file paths.");
     if(!content.trim()||Buffer.byteLength(content,"utf8")>MAX_FILE_BYTES)throw new Error("Candidate file content is empty or too large.");
     total+=Buffer.byteLength(content,"utf8");
