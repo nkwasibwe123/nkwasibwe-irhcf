@@ -2207,6 +2207,33 @@ await pool.query(`
       ON self_improvement_proposals (build_status, created_at ASC);
   `);
 
+  // ------------------------------------------------------------
+  // HAND OF GOD — persisted, owner-scoped external access grants
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS external_access_grants (
+      grant_id TEXT PRIMARY KEY,
+      owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      connected_account_id INTEGER NOT NULL REFERENCES connected_accounts(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      resource_type TEXT NOT NULL,
+      resource_id TEXT NOT NULL,
+      scopes JSONB NOT NULL,
+      policy_version TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'revoked', 'expired')),
+      created_at TIMESTAMPTZ NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      revoked_at TIMESTAMPTZ,
+      CHECK (expires_at > created_at),
+      UNIQUE (owner_user_id, connected_account_id, resource_type, resource_id, grant_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_external_access_grants_owner_status
+      ON external_access_grants (owner_user_id, status, expires_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_external_access_grants_resource
+      ON external_access_grants (connected_account_id, resource_type, resource_id, status);
+  `);
+
   // ============================================================
   // SCHEMA VERIFICATION
   // ============================================================
@@ -2229,7 +2256,8 @@ await pool.query(`
     "system_settings",
     "schema_migrations",
     "system_logs",
-    "self_improvement_proposals"
+    "self_improvement_proposals",
+    "external_access_grants"
   ];
 
   for (const tableName of requiredTables) {
