@@ -253,6 +253,31 @@ function createDurableCollaborationService(options = {}) {
   async function listAgents(filter = {}) {
     return enqueue(async () => { assertReady(); return workforce.listAgents(filter); });
   }
+  async function reserveAgentTask(input = {}) {
+    const reservationId = validId(input.reservationId, "reservationId");
+    const agentId = validId(input.agentId, "agentId");
+    const departmentId = validId(input.departmentId, "departmentId");
+    if (!Array.isArray(input.capabilities) || input.capabilities.length < 1) {
+      throw new TypeError("At least one required worker capability is required");
+    }
+    return mutate("agent_capacity_reserved", async actorId => {
+      requireOwner(actorId);
+      workforce.assignTask({
+        taskId: reservationId,
+        agentId,
+        departmentId,
+        capabilities: input.capabilities
+      });
+      return { reservationId, agentId, departmentId };
+    });
+  }
+  async function releaseAgentTask(reservationIdValue) {
+    const reservationId = validId(reservationIdValue, "reservationId");
+    return mutate("agent_capacity_released", async actorId => {
+      requireOwner(actorId);
+      return workforce.releaseTask(reservationId);
+    });
+  }
   async function getAuditLog(afterSequence = 0) {
     return enqueue(async () => { assertReady(); return collaboration.getAuditLog(afterSequence); });
   }
@@ -262,7 +287,7 @@ function createDurableCollaborationService(options = {}) {
 
   return Object.freeze({
     initialize, getStatus, registerAgent, createTask, assign, transition, handoff,
-    getTask, listTasks, listAgents, getAuditLog, close
+    getTask, listTasks, listAgents, reserveAgentTask, releaseAgentTask, getAuditLog, close
   });
 }
 
