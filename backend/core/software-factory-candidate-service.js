@@ -238,10 +238,13 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
           stderr: String(result.stderr || "").slice(0, 5000)
         });
         if (result.passed !== true || result.exitCode !== 0) {
+          const failure = results[results.length - 1];
+          const diagnostic = String(failure.stderr || failure.stdout || "").trim().slice(0, 300);
           return {
             status: "failed",
             code: "SF_SANDBOX_TESTS_FAILED",
-            reason: "One or more isolated candidate test commands failed.",
+            reason: "Isolated candidate command " + command + " failed with exit code " + String(result.exitCode) +
+              (diagnostic ? ": " + diagnostic : "."),
             sandboxAttempted: true, sandboxExecuted: true, testsExecuted: true, results
           };
         }
