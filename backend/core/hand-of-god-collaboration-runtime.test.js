@@ -157,3 +157,27 @@ test("requires exact workforce assignment match before restoring assigned tasks"
   assert.throws(() => target.runtime.restoreState(source.runtime.exportState()), /does not match workforce registry/);
   assert.equal(target.runtime.listTasks().length, 0);
 });
+
+
+test("rejects forged completed state without independent verification in audit history", () => {
+  const source = pairedRuntime();
+  source.runtime.createTask({ taskId: "forged", title: "Forged", description: "Forged completion", departmentId: "software_systems", createdBy: "owner" });
+  const snapshot = structuredClone(source.runtime.exportState());
+  snapshot.runtime.tasks[0].state = "completed";
+  snapshot.runtime.tasks[0].assigneeId = "worker-a";
+  const target = pairedRuntime();
+  assert.throws(() => target.runtime.restoreState(snapshot), /state does not match its audit history|independent verification/);
+  assert.equal(target.runtime.listTasks().length, 0);
+});
+
+test("rejects completed task when its verification evidence is removed from audit", () => {
+  const source = pairedRuntime();
+  source.runtime.createTask({ taskId: "verified", title: "Verified", description: "Completed with evidence", departmentId: "software_systems", createdBy: "owner" });
+  source.runtime.assign("verified", "worker-a", "owner");
+  source.runtime.transition("verified", "active", "owner", { approved: true });
+  source.runtime.transition("verified", "review", "worker-a");
+  source.runtime.transition("verified", "completed", "reviewer", { verified: true, verifierId: "independent-reviewer", evidenceRef: "evidence://verified" });
+  const snapshot = structuredClone(source.runtime.exportState());
+  snapshot.runtime.audit.at(-1).details.evidenceRef = null;
+  assert.throws(() => pairedRuntime().runtime.restoreState(snapshot), /independent verification evidence/);
+});
