@@ -8513,7 +8513,7 @@ function renderActionCenter(actions = []) {
         let link = "";
         if (action.actionUrl) {
           const service = action?.metadata?.service;
-          if (service === "youtube" || service === "google_meet") {
+          if (service === "youtube" || service === "google_meet" || service === "google_drive") {
             link =
               '<button class="action-center-link action-center-action" type="button" data-oauth-service="' +
               escapeHtml(service) +
@@ -9027,6 +9027,8 @@ async function loadExternalAccessGrants() {
     setExternalAccessStatus(error?.message || "Could not load external access grants.");
   }
 }
+
+document.getElementById("externalAccessConnectDrive")?.addEventListener("click", () => startGoogleOAuth("google_drive"));
 
 function initializeExternalAccessSettings() {
   document.getElementById("connectGoogleDriveButton")?.addEventListener("click", async event => {
