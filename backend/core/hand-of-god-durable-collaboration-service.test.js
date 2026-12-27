@@ -45,15 +45,15 @@ test("durable collaboration service atomically persists and restores workforce p
  await service.createTask({taskId:"task-1",title:"Build API",description:"Implement the service API",departmentId:"software_systems",capabilities:["software"]});
  await service.assign("task-1","engineer-1");
  await service.transition("task-1","active");
- assert.equal(service.getStatus().workforceRevision,5);
- assert.equal(service.getStatus().collaborationRevision,5);
+ assert.equal((await service.getStatus()).workforceRevision,5);
+ assert.equal((await service.getStatus()).collaborationRevision,5);
  const activationEvent=(await service.getAuditLog()).find(entry=>entry.type==="task_state_changed"&&entry.details.to==="active");
  assert.equal(activationEvent.details.approvalGrantId,"grant-1");
  const restarted=make(repo);
  await restarted.initialize();
  assert.equal((await restarted.getTask("task-1")).state,"active");
  assert.equal((await restarted.listAgents())[0].activeAssignments,1);
- assert.equal(restarted.getStatus().assignmentCount,1);
+ assert.equal((await restarted.getStatus()).assignmentCount,1);
 });
 
 test("activation and completion require trusted approval and independent verification",async()=>{
@@ -73,7 +73,7 @@ test("failed atomic persistence rolls back both in-memory aggregates",async()=>{
  repo.fail();
  await assert.rejects(service.registerAgent({agentId:"rollback-agent",roleId:"implementation_engineer"}),/simulated transaction failure/);
  assert.equal((await service.listAgents()).length,0);
- assert.equal(service.getStatus().workforceRevision,1);
+ assert.equal((await service.getStatus()).workforceRevision,1);
  assert.equal(repo.rows.get("workforce_registry:wf-main").revision,1);
 });
 
