@@ -94,7 +94,8 @@ function evaluateControlRequest(request = {}, options = {}) {
   if (!Number.isFinite(estimatedCost) || estimatedCost < 0 || !Number.isFinite(availableBudget) || availableBudget < 0) {
     return deny("INVALID_COST_CONTEXT", "Cost and budget values must be finite non-negative amounts.");
   }
-  if (estimatedCost > 0 && (options.zeroCostMode !== false || request.paidUsageApproved !== true || availableBudget < estimatedCost)) {
+  if (estimatedCost > 0 && (options.zeroCostMode !== false || options.paidSpendGuardReady !== true ||
+      request.paidUsageApproved !== true || availableBudget < estimatedCost)) {
     return deny("COST_POLICY_BLOCKED", "Paid execution is blocked by the zero-cost or spending-limit policy.");
   }
 
