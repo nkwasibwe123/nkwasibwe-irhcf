@@ -189,6 +189,11 @@ jobs:
           node --check backend/core/hand-of-god-server-integration.js
           node --check backend/core/hand-of-god-server-integration.test.js
           node --test backend/core/hand-of-god-server-integration.test.js
+      - name: Run HAND OF GOD authenticated route tests
+        run: |
+          node --check backend/routes/hand-of-god.js
+          node --check backend/routes/hand-of-god.test.js
+          node --test backend/routes/hand-of-god.test.js
       - name: Run syntax checks and automated tests
         run: npm test
 
