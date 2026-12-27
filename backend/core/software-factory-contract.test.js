@@ -26,7 +26,7 @@ test("Software Factory contract requests complete implementation and real verifi
 
 test("Software Factory output contract requires complete bounded multi-file projects", () => {
   const prompt = buildSoftwareFactoryInstruction({ projectPlan: { type: "web_app" } });
-  assert.match(prompt, /entry points, UI assets, backend modules, schemas\\/migrations, tests/);
+  assert.match(prompt, /entry points, UI assets, backend modules, schemas\/migrations, tests/);
   assert.match(prompt, new RegExp(String(MAX_PROJECT_FILES) + " files"));
   assert.match(prompt, new RegExp(String(MAX_FILE_BYTES) + " bytes per file"));
   assert.match(prompt, new RegExp(String(MAX_PROJECT_BYTES) + " bytes total"));
@@ -45,7 +45,7 @@ test("Software Factory never treats model-suggested commands as executable autho
 
 test("Software Factory contract bounds and sanitizes untrusted metadata", () => {
   const prompt = buildSoftwareFactoryInstruction({
-    taskId: "x".repeat(500) + "\\u0000",
+    taskId: "x".repeat(500) + "\u0000",
     requirementManifest: {
       requirements: Array.from({ length: 250 }, (_, index) => ({
         id: String(index),
@@ -57,7 +57,7 @@ test("Software Factory contract bounds and sanitizes untrusted metadata", () => 
     }
   });
   assert.ok(prompt.length < 40000);
-  assert.ok(!prompt.includes("\\u0000"));
+  assert.ok(!prompt.includes("\u0000"));
   assert.ok(!prompt.includes("requirement 249"));
   assert.ok(!prompt.includes("cap-99"));
 });
