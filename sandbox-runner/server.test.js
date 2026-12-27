@@ -2,6 +2,7 @@
 
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const net = require("node:net");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
@@ -119,6 +120,19 @@ test("execution endpoint rejects commands outside the strict allowlist before Do
   assert.match(body.stderr, /Invalid protocol or command/);
   assert.equal(body.isolation, "unverified");
   assert.match(body.attestation, /^[a-f0-9]{64}$/);
+  const signedPayload = {
+    protocolVersion: 1,
+    passed: body.passed,
+    exitCode: body.exitCode,
+    stdout: String(body.stdout ?? "").replace(/\u0000/g, "").trim().slice(0, 20000),
+    stderr: String(body.stderr ?? "").replace(/\u0000/g, "").trim().slice(0, 20000),
+    durationMs: Number.isFinite(Number(body.durationMs)) ? Math.max(0, Number(body.durationMs)) : null,
+    timedOut: body.timedOut === true,
+    isolation: body.isolation === "microvm" || body.isolation === "hardened_container" ? body.isolation : "unverified",
+    runnerId: String(body.runnerId ?? "").replace(/\u0000/g, "").trim().slice(0, 200) || null
+  };
+  const expected = crypto.createHmac("sha256", ATTESTATION_SECRET).update(JSON.stringify(signedPayload)).digest("hex");
+  assert.equal(body.attestation, expected);
 });
 
 test("execution endpoint rejects path traversal and non-string file contents", async () => {
