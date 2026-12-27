@@ -328,6 +328,53 @@ function createSoftwareFactoryRepositoryAdapter({
     }
   }
 
+  async function readCandidateFiles(workspaceId, manifest = []) {
+    const safe = String(workspaceId || "");
+    if (!/^[A-Za-z0-9_-]{1,80}_[0-9a-f-]{36}$/i.test(safe)) {
+      throw Object.assign(new Error("Candidate workspace identifier is invalid."), { code: "SF_CANDIDATE_ID_INVALID" });
+    }
+    if (!Array.isArray(manifest) || manifest.length < 1 || manifest.length > caps.maxCandidateFiles) {
+      throw Object.assign(new Error("Candidate file manifest is empty or exceeds its read limit."), { code: "SF_CANDIDATE_MANIFEST_INVALID" });
+    }
+    const workspace = path.resolve(stagingRoot, safe);
+    if (!within(stagingRoot, workspace)) {
+      throw Object.assign(new Error("Candidate workspace escaped its staging root."), { code: "SF_CANDIDATE_PATH_ESCAPE" });
+    }
+    const canonicalRoot = await fs.realpath(stagingRoot);
+    const canonicalWorkspace = await fs.realpath(workspace);
+    if (!within(canonicalRoot, canonicalWorkspace)) {
+      throw Object.assign(new Error("Candidate workspace resolves outside its staging root."), { code: "SF_CANDIDATE_PATH_ESCAPE" });
+    }
+    const seen = new Set();
+    let total = 0;
+    const files = [];
+    for (const item of manifest) {
+      const relative = cleanCandidatePath(item?.path);
+      if (seen.has(relative)) throw Object.assign(new Error("Duplicate candidate read path."), { code: "SF_CANDIDATE_DUPLICATE_PATH" });
+      seen.add(relative);
+      const target = path.resolve(canonicalWorkspace, relative);
+      if (!within(canonicalWorkspace, target)) {
+        throw Object.assign(new Error("Candidate file escaped its workspace."), { code: "SF_CANDIDATE_PATH_ESCAPE" });
+      }
+      const parent = await fs.realpath(path.dirname(target));
+      if (parent !== canonicalWorkspace && !within(canonicalWorkspace, parent)) {
+        throw Object.assign(new Error("Candidate file parent resolves outside its workspace."), { code: "SF_CANDIDATE_PATH_ESCAPE" });
+      }
+      const stat = await fs.lstat(target);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > caps.maxCandidateFileBytes) {
+        throw Object.assign(new Error("Candidate file is not a bounded regular file."), { code: "SF_CANDIDATE_FILE_NOT_READABLE" });
+      }
+      const content = await fs.readFile(target, "utf8");
+      const bytes = Buffer.byteLength(content, "utf8");
+      total += bytes;
+      if (total > caps.maxCandidateBytes) {
+        throw Object.assign(new Error("Candidate source exceeds total read size limit."), { code: "SF_CANDIDATE_TOO_LARGE" });
+      }
+      files.push({ name: relative, content, bytes, sha256: digest(content) });
+    }
+    return files;
+  }
+
   async function discardCandidate(workspaceId) {
     const safe = String(workspaceId || "");
     if (!/^[A-Za-z0-9_-]{1,80}_[0-9a-f-]{36}$/i.test(safe)) {
@@ -341,7 +388,7 @@ function createSoftwareFactoryRepositoryAdapter({
     return true;
   }
 
-  return Object.freeze({ listFiles, readFile, searchText, getContext, stageCandidateFiles, stageCandidatePatch, discardCandidate });
+  return Object.freeze({ listFiles, readFile, searchText, getContext, stageCandidateFiles, stageCandidatePatch, readCandidateFiles, discardCandidate });
 }
 
 module.exports = {
