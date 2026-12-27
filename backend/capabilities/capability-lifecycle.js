@@ -73,7 +73,8 @@ async function runCapabilityLifecycle({
   maxRepairs = MAX_REPAIRS,
   clock = () => new Date().toISOString(),
   onCreated = null,
-  resumeRecord = null
+  resumeRecord = null,
+  shouldStop = () => false
 } = {}) {
   const normalized = validateRequest(request);
   if (!store || typeof store.create !== "function" || typeof store.update !== "function") {
@@ -141,6 +142,17 @@ async function runCapabilityLifecycle({
     await persist({ stage: name });
     await store.update(id, structuredClone(record));
     try {
+      let stopped = false;
+      try { stopped = typeof shouldStop === "function" && shouldStop() === true; }
+      catch { stopped = true; }
+      if (stopped) {
+        entry.status = "blocked";
+        entry.finishedAt = clock();
+        entry.error = "Autonomy emergency stop is active; no adapter was invoked for this stage.";
+        entry.errorCode = "EMERGENCY_STOP_ACTIVE";
+        await store.update(id, structuredClone(record));
+        return { passed: false, blocked: true, code: "EMERGENCY_STOP_ACTIVE", reason: entry.error };
+      }
       const result = await handler({ ...input, lifecycleId: id, capability: normalized.capability, goal: normalized.goal });
       entry.status = result?.passed === false ? "failed" : "completed";
       entry.finishedAt = clock(); entry.result = result ?? null;
