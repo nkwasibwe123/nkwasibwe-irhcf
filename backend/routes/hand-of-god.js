@@ -74,10 +74,13 @@ function createHandOfGodRouter(options = {}) {
     return res.status(201).json({ success:true, proposal });
   }));
 
-  router.post("/departments/proposals/:proposalId/transition", ownerOnly, asyncRoute(async (req,res) => {
+  router.post("/departments/proposals/:proposalId/transition", asyncRoute(async (req,res) => {
     const { departmentRegistry, authorizeDepartmentProposal, verifyProposalCompletion } = services();
     const nextState = req.body?.nextState;
     const evidence = {};
+    if (nextState !== "verified" && actorId(req) !== integration.getOwnerUserId()) {
+      throw new Error("Only the authenticated platform owner may change department proposal state");
+    }
     if (nextState === "in_progress") {
       if (typeof authorizeDepartmentProposal !== "function") throw new Error("Department proposal consent adapter is not configured");
       const approval = await authorizeDepartmentProposal({ actorId:actorId(req), taskId:req.params.proposalId });
