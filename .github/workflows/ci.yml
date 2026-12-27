@@ -114,7 +114,7 @@ jobs:
           node --check backend/core/hand-of-god-collaboration-runtime.js
           node --check backend/core/hand-of-god-collaboration-runtime.test.js
           node --test backend/core/hand-of-god-collaboration-runtime.test.js
-      - name: Run HAND OF GOD parallel work tests\n        run: |\n          node --check backend/core/hand-of-god-parallel-work-runtime.js\n          node --check backend/core/hand-of-god-parallel-work-runtime.test.js\n          node --test backend/core/hand-of-god-parallel-work-runtime.test.js\n      - name: Run HAND OF GOD owner consent tests
+      - name: Run HAND OF GOD parallel work tests\n        run: |\n          node --check backend/core/hand-of-god-parallel-work-runtime.js\n          node --check backend/core/hand-of-god-parallel-work-runtime.test.js\n          node --test backend/core/hand-of-god-parallel-work-runtime.test.js\n      - name: Run HAND OF GOD parallel executor tests\n        run: |\n          node --check backend/core/hand-of-god-parallel-executor.js\n          node --check backend/core/hand-of-god-parallel-executor.test.js\n          node --test backend/core/hand-of-god-parallel-executor.test.js\n      - name: Run HAND OF GOD owner consent tests
         run: |
           node --check backend/core/hand-of-god-consent-runtime.js
           node --check backend/core/hand-of-god-consent-runtime.test.js
