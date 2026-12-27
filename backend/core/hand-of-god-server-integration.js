@@ -91,6 +91,7 @@ function createHandOfGodServerIntegration(options = {}) {
             authorizeActivation: createTaskActivationConsentAdapter({ consentRepository }),
             verifyCompletion: options.verifyCompletion || (input => executionEvidenceRepository.verifyTaskEvidence({
               taskId:input.taskId, assigneeId:input.assigneeId, taskCreatorId:input.taskCreatorId,
+              partId:input.submittedEvidencePartId, grantId:input.submittedEvidenceGrantId,
               verifierId:input.actorId, evidenceRef:input.submittedEvidenceRef,
               isIndependentVerifier:options.isIndependentVerifier || (details => verifierRegistry.isAuthorizedVerifier(details))
             })),
