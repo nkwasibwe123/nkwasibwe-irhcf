@@ -9203,10 +9203,60 @@ async function loadPlatformOwnerStatus() {
   }
 }
 
+function initializePlatformOwnerRecoveryCodes() {
+  const openButton = document.getElementById("platformOwnerRecoveryCodesOpen");
+  const form = document.getElementById("platformOwnerRecoveryCodesForm");
+  const outputLabel = document.getElementById("platformOwnerRecoveryCodesLabel");
+  const output = document.getElementById("platformOwnerRecoveryCodesOutput");
+  if (!openButton || !form || !outputLabel || !output) return;
+  openButton.addEventListener("click", () => {
+    form.hidden = !form.hidden;
+    outputLabel.hidden = true;
+    output.value = "";
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!authToken) {
+      setExternalAccessStatus("Sign in as the verified owner to rotate recovery codes.");
+      showAuthenticationDialog();
+      return;
+    }
+    const data = new FormData(form);
+    const passwordInput = form.querySelector('[name="password"]');
+    let password = String(data.get("password") || "");
+    const confirmRotation = data.get("confirmRotation") === "on";
+    if (!password || !confirmRotation) return;
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    try {
+      const result = await apiRequest("/api/owner/recovery-codes", {
+        method: "POST",
+        body: JSON.stringify({ password, confirmRotation: true })
+      });
+      const codes = Array.isArray(result?.recoveryCodes) ? result.recoveryCodes : [];
+      if (result?.success !== true || codes.length !== 10) {
+        throw new Error("The server did not return the expected one-time recovery codes.");
+      }
+      output.value = codes.join("\n");
+      outputLabel.hidden = false;
+      form.reset();
+      form.hidden = true;
+      setExternalAccessStatus("Ten recovery codes generated. Save them offline now; they will not be shown again.");
+    } catch (error) {
+      setExternalAccessStatus(error?.message || "Recovery-code rotation failed.");
+    } finally {
+      password = "";
+      if (passwordInput) passwordInput.value = "";
+      if (submit) submit.disabled = false;
+    }
+  });
+}
+
 function initializePlatformOwnerSettings() {
   const form = document.getElementById("platformOwnerBootstrapForm");
   const status = document.getElementById("platformOwnerStatus");
   if (!form || !status) return;
+  initializePlatformOwnerRecoveryCodes();
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (!authToken) {
