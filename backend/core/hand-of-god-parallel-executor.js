@@ -59,7 +59,7 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
           runtime.submitResult(planId, part.partId, workerId, result.output, result.evidenceRef);
           const review = await verifierAdapter.verifyPart({
             planId, taskId, part, workerId, output: result.output,
-            evidenceRef: result.evidenceRef
+            evidenceRef: result.evidenceRef, grantId:result.grantId
           });
           if (!review || typeof review.accepted !== "boolean" || typeof review.verifierId !== "string") {
             throw new Error("Independent verifier returned an invalid decision for part " + part.partId);
