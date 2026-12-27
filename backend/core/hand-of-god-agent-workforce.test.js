@@ -93,3 +93,45 @@ test("validates agent state and capacity inputs", () => {
   registry.registerAgent({ agentId: "agent-valid", roleId: "research_analyst" });
   assert.throws(() => registry.setAgentState("agent-valid", "self_evolving"), /Unknown agent state/);
 });
+
+
+test("exports and restores workforce agents, assignments and capacity state",()=>{
+ const source=createWorkforceRegistry({now:clock()});
+ source.registerAgent({agentId:"worker-a",roleId:"research_analyst",capacity:2});
+ source.assignTask({taskId:"task-a",agentId:"worker-a",departmentId:"intelligence_research",capabilities:["research"]});
+ source.assignTask({taskId:"task-b",agentId:"worker-a",departmentId:"intelligence_research",capabilities:["source_evaluation"]});
+ source.setAgentState("worker-a","paused");
+ const dto=source.exportState();
+ assert.equal(dto.schemaVersion,1);
+ assert.equal(dto.aggregateType,"workforce_registry");
+ const restored=createWorkforceRegistry({now:clock()});
+ assert.deepEqual(restored.restoreState(dto),{agentCount:1,assignmentCount:2});
+ assert.equal(restored.getAgent("worker-a").activeAssignments,2);
+ assert.equal(restored.getAgent("worker-a").state,"paused");
+ assert.equal(restored.getAssignment("task-b").agentId,"worker-a");
+ assert.throws(()=>restored.assignTask({taskId:"task-c",agentId:"worker-a",capabilities:["research"]}),/not available/);
+});
+test("rejects forged workforce capacity, role and assignment snapshots without partial restore",()=>{
+ const source=createWorkforceRegistry();
+ source.registerAgent({agentId:"worker-a",roleId:"research_analyst",capacity:2});
+ source.assignTask({taskId:"task-a",agentId:"worker-a",capabilities:["research"]});
+ const dto=source.exportState();
+ const badCount=structuredClone(dto);
+ badCount.registry.agents[0].activeAssignments=0;
+ const target=createWorkforceRegistry();
+ assert.throws(()=>target.restoreState(badCount),/count does not match/);
+ assert.equal(target.listAgents().length,0);
+ const badRole=structuredClone(dto);
+ badRole.registry.agents[0].departmentId="cybersecurity";
+ assert.throws(()=>createWorkforceRegistry().restoreState(badRole),/role does not match/);
+ const badCapability=structuredClone(dto);
+ badCapability.registry.assignments[0].capabilities=["network_admin"];
+ assert.throws(()=>createWorkforceRegistry().restoreState(badCapability),/exceeds agent capabilities/);
+});
+test("rejects duplicate restore into a non-empty workforce registry",()=>{
+ const source=createWorkforceRegistry();
+ source.registerAgent({agentId:"worker-a",roleId:"research_analyst"});
+ const target=createWorkforceRegistry();
+ target.registerAgent({agentId:"existing",roleId:"research_analyst"});
+ assert.throws(()=>target.restoreState(source.exportState()),/empty before restore/);
+});
