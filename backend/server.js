@@ -138,6 +138,7 @@ const {
 const { ScheduleWorker } = require("./core/schedule-worker");
 const { requestedArtifact, requestedArtifacts, buildTaskArtifacts } = require("./core/task-artifacts");
 const { buildProjectPlan, shouldBecomeLongRunning } = require("./core/project-autopilot");
+const { buildSoftwareFactoryInstruction } = require("./core/software-factory-contract");
 const {
   buildCapabilityExpansionPlan
 } = require("./capabilities/discovery");
@@ -32888,6 +32889,16 @@ const persistentTaskEngine =
           });
         }
 
+        const softwareFactoryInstruction =
+          metadata?.source === "irhcf_software_factory_request" || metadata?.workspace === "build"
+            ? buildSoftwareFactoryInstruction({
+                taskId,
+                projectPlan,
+                requirementManifest,
+                capabilityPlan
+              })
+            : "";
+
         const masterTask =
           (specialistBriefs
             ? [
@@ -32899,7 +32910,7 @@ const persistentTaskEngine =
                 "MASTER AGENT INSTRUCTION:",
                 "Use the specialist briefs as internal working evidence. Resolve conflicts, verify important claims, and produce the final task result. Do not claim that specialist recommendations are external actions already performed."
               ].join("\n")
-            : executionTask) + requirementInstruction + capabilityExpansionInstruction + artifactInstruction;
+            : executionTask) + requirementInstruction + capabilityExpansionInstruction + artifactInstruction + softwareFactoryInstruction;
 
         let result;
         let providerExecutionFailure = null;
