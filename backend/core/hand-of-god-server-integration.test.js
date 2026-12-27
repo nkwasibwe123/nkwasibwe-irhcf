@@ -124,7 +124,7 @@ test("wires a trusted structured template resolver through the manifest planner"
   })
  });
  await integration.initialize();
- assert.equal(integration.getStatus().sandboxWorkerAdapter,"planner_ready_runner_unverified");\n assert.equal(integration.getStatus().sandboxRunner,"not_probed");\n assert.equal(integration.getStatus().parallelTaskCoordinator,"configured_execution_disabled");\n assert.equal(integration.getStatus().executionEnabled,false);
+ assert.equal(integration.getStatus().sandboxWorkerAdapter,"planner_ready_runner_unverified");\n assert.equal(integration.getStatus().sandboxRunner,"not_probed");\n assert.equal(integration.getStatus().parallelTaskCoordinator,"disabled");\n assert.equal(integration.getStatus().executionEnabled,false);
  assert.equal(typeof integration.getRuntimeServices().createSandboxWorkerAdapter,"function");
 });
 
@@ -134,4 +134,24 @@ test("rejects ambiguous direct planner and template resolver configuration", () 
   prepareSandboxJob:async()=>({}),
   sandboxTemplateResolver:async()=>({})
  }),/either prepareSandboxJob or sandboxTemplateResolver/);
+});
+
+
+test("does not enable parallel execution without a separately trusted reviewer identity resolver",async()=>{
+ const withoutReviewer=createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"123",
+  sandboxTemplateResolver:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"})
+ });
+ await withoutReviewer.initialize();
+ assert.equal(withoutReviewer.getStatus().parallelTaskCoordinator,"disabled");
+ assert.equal(withoutReviewer.getRuntimeServices().executeParallelPlan,null);
+ const withReviewer=createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"123",
+  sandboxTemplateResolver:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
+  resolveIndependentVerifierPrincipalId:async()=> "456"
+ });
+ await withReviewer.initialize();
+ assert.equal(withReviewer.getStatus().parallelTaskCoordinator,"configured_execution_disabled");
+ assert.equal(typeof withReviewer.getRuntimeServices().executeParallelPlan,"function");
+ assert.equal(withReviewer.getStatus().executionEnabled,false);
 });
