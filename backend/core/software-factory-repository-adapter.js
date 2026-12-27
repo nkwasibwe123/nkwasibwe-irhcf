@@ -161,29 +161,38 @@ function createSoftwareFactoryRepositoryAdapter({
   async function getContext({ task = "" } = {}) {
     const files = await listFiles();
     const terms = termsFor(task);
-    const ranked = files.map(item => {
+    const ranked = [];
+    let scanned = 0;
+    for (const item of files) {
+      if (scanned >= caps.maxScanBytes) break;
+      let file;
+      try { file = await readFile(item.path); } catch { continue; }
+      scanned += file.size;
       const lowerPath = item.path.toLowerCase();
-      const score = terms.reduce((sum, term) => sum + (lowerPath.includes(term) ? 5 : 0), 0);
-      return { ...item, score };
-    }).sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
-    const selected = ranked.slice(0, caps.maxContextFiles);
+      const lowerContent = file.content.toLowerCase();
+      const pathScore = terms.reduce((sum, term) => sum + (lowerPath.includes(term) ? 8 : 0), 0);
+      const contentScore = terms.reduce((sum, term) => {
+        const first = lowerContent.indexOf(term);
+        return sum + (first < 0 ? 0 : 1 + Math.min(3, lowerContent.split(term).length - 2));
+      }, 0);
+      ranked.push({ item, file, score: pathScore + contentScore });
+    }
+    ranked.sort((a, b) => b.score - a.score || a.item.path.localeCompare(b.item.path));
     const excerpts = [];
     let used = 0;
-    for (const item of selected) {
-      try {
-        const file = await readFile(item.path);
-        const content = file.content.slice(0, Math.max(0, caps.maxContextBytes - used));
-        if (!content) break;
-        excerpts.push({ path: file.path, sha256: file.sha256, content });
-        used += Buffer.byteLength(content);
-      } catch {}
+    for (const entry of ranked.slice(0, caps.maxContextFiles)) {
+      const content = entry.file.content.slice(0, Math.max(0, caps.maxContextBytes - used));
+      if (!content) break;
+      excerpts.push({ path: entry.file.path, sha256: entry.file.sha256, content });
+      used += Buffer.byteLength(content);
       if (used >= caps.maxContextBytes) break;
     }
     return {
       repositoryRootLabel: "assigned IRHCF repository (read-only view)",
       inventory: files.map(item => ({ path: item.path, size: item.size })),
       excerpts,
-      limits: { maxFiles: caps.maxFiles, maxContextFiles: caps.maxContextFiles, maxContextBytes: caps.maxContextBytes }
+      scannedBytes: scanned,
+      limits: { maxFiles: caps.maxFiles, maxScanBytes: caps.maxScanBytes, maxContextFiles: caps.maxContextFiles, maxContextBytes: caps.maxContextBytes }
     };
   }
 
