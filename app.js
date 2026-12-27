@@ -8923,6 +8923,22 @@ async function loadExternalAccessGrants() {
 }
 
 function initializeExternalAccessSettings() {
+  document.getElementById("connectGoogleDriveButton")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    setExternalAccessStatus("Opening Google's official Google Drive permission screen...");
+    try {
+      const result = await apiRequest("/api/integrations/google/authorize?platform=drive", { method: "GET" });
+      const authorizationUrl = new URL(String(result?.authorizationUrl || ""));
+      if (authorizationUrl.protocol !== "https:" || authorizationUrl.hostname !== "accounts.google.com") {
+        throw new Error("The Google authorization destination could not be verified.");
+      }
+      window.location.assign(authorizationUrl.toString());
+    } catch (error) {
+      setExternalAccessStatus(error?.message || "Could not start Google Drive authorization.");
+      button.disabled = false;
+    }
+  });
   document.getElementById("externalAccessRefresh")?.addEventListener("click", async () => {
     await loadConnectedAccountsForGrantForm();
     await loadExternalAccessGrants();
