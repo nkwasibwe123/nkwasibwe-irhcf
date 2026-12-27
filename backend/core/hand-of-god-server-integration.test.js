@@ -78,7 +78,9 @@ test("only enables independent task completion verification when trusted verifie
  });
  const status=await integration.initialize();
  assert.equal(status.executionEvidenceRepository,"ready");
- assert.equal(status.independentCompletionVerifier,"owner_managed_registry");\n assert.equal(status.parallelTaskCoordinator,"disabled");\n assert.equal(status.executionEnabled,false);
+ assert.equal(status.independentCompletionVerifier,"owner_managed_registry");
+ assert.equal(status.parallelTaskCoordinator,"disabled");
+ assert.equal(status.executionEnabled,false);
 });
 
 test("exposes sandbox worker factory only when trusted job planning is configured",async()=>{
@@ -124,7 +126,10 @@ test("wires a trusted structured template resolver through the manifest planner"
   })
  });
  await integration.initialize();
- assert.equal(integration.getStatus().sandboxWorkerAdapter,"planner_ready_runner_unverified");\n assert.equal(integration.getStatus().sandboxRunner,"not_probed");\n assert.equal(integration.getStatus().parallelTaskCoordinator,"disabled");\n assert.equal(integration.getStatus().executionEnabled,false);
+ assert.equal(integration.getStatus().sandboxWorkerAdapter,"planner_ready_runner_unverified");
+ assert.equal(integration.getStatus().sandboxRunner,"not_probed");
+ assert.equal(integration.getStatus().parallelTaskCoordinator,"disabled");
+ assert.equal(integration.getStatus().executionEnabled,false);
  assert.equal(typeof integration.getRuntimeServices().createSandboxWorkerAdapter,"function");
 });
 
