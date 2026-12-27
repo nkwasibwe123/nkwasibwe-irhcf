@@ -3,8 +3,10 @@ const express = require("express");
 const { buildImprovementProposal, evaluatePromotion, buildFailureImprovementProposal } = require("../core/self-improvement");
 const { listCapabilities } = require("../core/capability-engine");
 const { buildCapabilityAudit } = require("../core/capability-audit");
+const { authorizeCandidateBuild } = require("../core/autonomy-control-enforcement");
+const { capabilityName } = require("../core/self-improvement-build-worker");
 
-function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, selfImprovementWorker, selfImprovementBuildWorker } = {}) {
+function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, selfImprovementWorker, selfImprovementBuildWorker, zeroCostMode = true, emergencyStop = false } = {}) {
   if (!pool?.query || typeof authenticateToken !== "function" || !taskEngine?.getRuntimeState) throw new Error("Self-improvement routes require pool, authentication and task engine.");
   const router = express.Router();
 
@@ -35,7 +37,7 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
   router.get("/proposals", authenticateToken, async (req,res) => {
     try {
       const limit=Math.min(100,Math.max(1,Math.trunc(Number(req.query.limit)||30)));
-      const r=await pool.query("SELECT id,fingerprint,target,reason,changes,evidence,status,baseline,candidate,evaluation,build_status,build_task_id,build_lifecycle_id,build_requested_at,build_error,created_at,updated_at FROM self_improvement_proposals WHERE user_id=$1 ORDER BY updated_at DESC LIMIT $2",[req.user.id,limit]);
+      const r=await pool.query("SELECT id,fingerprint,target,reason,changes,evidence,status,baseline,candidate,evaluation,build_status,build_task_id,build_lifecycle_id,build_requested_at,build_error,build_approval,created_at,updated_at FROM self_improvement_proposals WHERE user_id=$1 ORDER BY updated_at DESC LIMIT $2",[req.user.id,limit]);
       return res.json({success:true,proposals:r.rows});
     } catch(error) {
       console.error("[SELF_IMPROVEMENT] List failed:",String(error?.message||error).slice(0,300));
@@ -91,6 +93,63 @@ function createSelfImprovementRouter({ pool, authenticateToken, taskEngine, self
     } catch(error) {
       console.error("[SELF_IMPROVEMENT] Scan failed:",String(error?.message||error).slice(0,300));
       return res.status(500).json({success:false,code:"SELF_IMPROVEMENT_SCAN_FAILED",error:"Could not scan task failures."});
+    }
+  });
+
+  router.post("/proposals/:id/approve-build", authenticateToken, async (req,res) => {
+    const id=String(req.params.id||"").slice(0,120);
+    if(req.body?.confirmCandidateBuild !== true) {
+      return res.status(428).json({success:false,code:"EXPLICIT_CONFIRMATION_REQUIRED",error:"Confirm this exact proposal build before authorizing it.",buildStarted:false});
+    }
+    try {
+      const found=await pool.query(
+        "SELECT id,user_id,target,build_status FROM self_improvement_proposals WHERE id=$1 AND user_id=$2 LIMIT 1",
+        [id,req.user.id]
+      );
+      if(!found.rows.length) return res.status(404).json({success:false,code:"IMPROVEMENT_PROPOSAL_NOT_FOUND",error:"Improvement proposal not found."});
+      const proposal=found.rows[0];
+      if(["RUNNING","CANDIDATE_READY_FOR_REVIEW"].includes(String(proposal.build_status||"").toUpperCase())) {
+        return res.status(409).json({success:false,code:"PROPOSAL_BUILD_ALREADY_ACTIVE",error:"This proposal already has an active or reviewable candidate."});
+      }
+      const decision=authorizeCandidateBuild({
+        actorId:req.user.id,
+        capability:capabilityName(proposal.target),
+        confirmed:true,
+        adapterAvailable:typeof selfImprovementBuildWorker?.lifecycleRuntime?.start==="function",
+        emergencyStop,
+        zeroCostMode
+      });
+      if(!decision.allowed) {
+        return res.status(decision.code==="ADAPTER_UNAVAILABLE"?503:403).json({
+          success:false,code:decision.code,error:decision.reason,buildStarted:false
+        });
+      }
+      const approval={
+        status:"approved",
+        controlId:decision.controlId,
+        action:decision.action,
+        resource:decision.resource,
+        ownerId:String(req.user.id),
+        approvedBy:String(req.user.id),
+        scopes:decision.scopes,
+        expiresAt:decision.expiresAt,
+        approvedAt:new Date().toISOString()
+      };
+      const updated=await pool.query(
+        "UPDATE self_improvement_proposals SET build_approval=$3::jsonb,build_status='NOT_REQUESTED',build_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND user_id=$2 AND build_status NOT IN ('RUNNING','CANDIDATE_READY_FOR_REVIEW') RETURNING id,target,build_status,build_approval,updated_at",
+        [id,req.user.id,JSON.stringify(approval)]
+      );
+      if(!updated.rows.length) return res.status(409).json({success:false,code:"PROPOSAL_BUILD_STATE_CHANGED",error:"The proposal changed while approval was being recorded."});
+      return res.json({
+        success:true,
+        proposal:updated.rows[0],
+        buildStarted:false,
+        productionChanged:false,
+        message:"A short-lived approval was recorded for this proposal's unpublished candidate only. The guarded worker may process it when its provider, sandbox and cost checks permit."
+      });
+    } catch(error) {
+      console.error("[SELF_IMPROVEMENT] Build approval failed:",String(error?.message||error).slice(0,300));
+      return res.status(500).json({success:false,code:"PROPOSAL_BUILD_APPROVAL_FAILED",error:"Could not record proposal build approval."});
     }
   });
 
