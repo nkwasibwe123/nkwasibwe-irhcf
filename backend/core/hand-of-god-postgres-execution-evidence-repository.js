@@ -123,7 +123,7 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     );
     const row = result.rows?.[0];
     if (!row || row.task_id !== taskId || row.worker_id !== assigneeId ||
-        row.exit_code !== 0 || !["hardened_container","microvm"].includes(row.isolation) ||
+        row.exit_code !== 0 || row.grant_id !== grantId || !["hardened_container","microvm"].includes(row.isolation) ||
         !/^[a-f0-9]{64}$/.test(row.output_digest || "")) {
       throw new Error("No matching successful sandbox evidence exists for this assigned task");
     }
