@@ -3,7 +3,7 @@ const path=require("node:path");
 const fs=require("node:fs");
 const ALLOWED_PREFIXES=["backend/core/","backend/routes/","backend/capabilities/","backend/agents/","docs/"];
 const BLOCKED_BASENAMES=new Set(["server.js","config.js","package.json","package-lock.json",".env",".env.local",".npmrc"]);
-const BLOCKED_NAME_PATTERN=/(^\\.env(?:\\.|$)|secret|credential|private[-_]?key|\\.(?:pem|key|p12|pfx))/i;
+const BLOCKED_NAME_PATTERN=/(^\.env(?:\.|$)|secret|credential|private[-_]?key|\.(?:pem|key|p12|pfx))/i;
 const MAX_FILES=8,MAX_FILE_BYTES=50000,MAX_TOTAL_BYTES=180000;
 function validateCandidateFiles(files){
   if(!Array.isArray(files)||files.length<1||files.length>MAX_FILES)throw new Error("Candidate must contain 1 to "+MAX_FILES+" files.");
@@ -66,7 +66,7 @@ function assertLocalModelEndpoint(value){
 }
 function buildLocalContext(root,goal,fileList){
   const tokens=String(goal||"").toLowerCase().match(/[a-z0-9_-]{4,}/g)||[];
-  const paths=(fileList||[]).filter(name=>ALLOWED_PREFIXES.some(prefix=>name.startsWith(prefix))&&!BLOCKED_BASENAMES.has(path.posix.basename(name)));
+  const paths=(fileList||[]).filter(name=>ALLOWED_PREFIXES.some(prefix=>name.startsWith(prefix))&&!BLOCKED_BASENAMES.has(path.posix.basename(name))&&!BLOCKED_NAME_PATTERN.test(path.posix.basename(name)));
   paths.sort((a,b)=>{
     const score=name=>tokens.reduce((n,t)=>n+(name.toLowerCase().includes(t)?1:0),0);
     return score(b)-score(a)||a.localeCompare(b);
