@@ -11,6 +11,8 @@ The server initializes PostgreSQL state and consent schemas before opening the H
 ## Endpoints
 
 - `GET /api/hand-of-god/status`
+- `GET /api/hand-of-god/departments/proposals`
+- `POST /api/hand-of-god/departments/proposals` (owner only)
 - `GET /api/hand-of-god/tasks`
 - `GET /api/hand-of-god/agents` (owner only)
 - `POST /api/hand-of-god/agents` (owner only)
