@@ -66,3 +66,14 @@ test("records expiration when listGrants discovers an expired grant", () => {
   assert.equal(runtime.listGrants()[0].state, "expired");
   assert.equal(runtime.getAuditLog().filter(event => event.event === "grant_expired").length, 1);
 });
+
+
+test("audits both allowed and denied authorization decisions", () => {
+  const { runtime } = setup();
+  request(runtime);
+  runtime.authorize({ grantId: "grant-1", requesterId: "owner-1", resource: "github_repo", targetId: "repo-1", action: "read" });
+  runtime.authorize({ grantId: "grant-1", requesterId: "other-agent", resource: "github_repo", targetId: "repo-1", action: "read" });
+  runtime.authorize({ grantId: "missing", requesterId: "other-agent", resource: "github_repo", targetId: "repo-1", action: "read" });
+  const decisions = runtime.getAuditLog().filter(event => event.event.startsWith("authorization_"));
+  assert.deepEqual(decisions.map(event => event.event), ["authorization_granted", "authorization_denied", "authorization_denied"]);
+});
