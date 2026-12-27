@@ -42,6 +42,7 @@ const { isZeroCostMode, isProviderAllowedByBudget, isPaidUsageAuthorized } = req
 const ZERO_COST_MODE = isZeroCostMode();
 const pool = require("./db/pool");
 const { createHandOfGodServerIntegration } = require("./core/hand-of-god-server-integration");
+const { createHandOfGodRouter } = require("./routes/hand-of-god");
 const handOfGodIntegration = createHandOfGodServerIntegration({
   pool,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
@@ -33061,13 +33062,11 @@ app.use(
   createMarketplaceChatRouter({ pool, authenticateToken })
 );
 
-// HAND OF GOD persistence and guarded capability readiness.
-app.get("/api/hand-of-god/status", authenticateToken, (_req, res) => {
-  return res.json({
-    success: true,
-    handOfGod: handOfGodIntegration.getStatus()
-  });
-});
+// HAND OF GOD authenticated task coordination and owner-consent API.
+app.use(
+  "/api/hand-of-god",
+  createHandOfGodRouter({ express, integration: handOfGodIntegration, authenticateToken })
+);
 
 // 404 HANDLER
 // ============================================================
