@@ -21,7 +21,7 @@ function fakePool() {
           if (/SELECT \* FROM hand_of_god_consent_grants WHERE/.test(sql)) return {rows:grants.has(params[0])?[grants.get(params[0])]:[]};
           if (/UPDATE hand_of_god_consent_grants SET state='revoked'/.test(sql)) {Object.assign(grants.get(params[0]),{state:"revoked",revoked_at:params[1],revoked_reason:params[2]});return {rows:[]};}
           if (/UPDATE hand_of_god_consent_grants SET state='expired'/.test(sql)) {grants.get(params[0]).state="expired";return {rows:[]};}
-          if (/^SELECT pg_advisory_xact_lock/.test(sql) || /^(BEGIN|COMMIT|ROLLBACK)$/.test(sql) || /^(CREATE|DO )/.test(sql) || /^(CREATE INDEX)/.test(sql)) return {rows:[]};
+          if (/SELECT pg_advisory_xact_lock|^(BEGIN|COMMIT|ROLLBACK)$|CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS|CREATE OR REPLACE FUNCTION|DO \\$\\$/.test(sql.trim())) return {rows:[]};
           if (/SELECT event_id,grant_id/.test(sql)) return {rows:events.filter(e=>e.grant_id===params[0]&&e.event_id>params[1])};
           throw new Error("Unexpected SQL: "+sql.slice(0,100));
         },
