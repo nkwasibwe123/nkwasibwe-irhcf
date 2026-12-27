@@ -3687,6 +3687,96 @@ app.get("/api/integrations/google/callback", async (req, res) => {
   }
 });
 
+app.get("/api/integrations/github/authorize", authenticateToken, async (req, res) => {
+  try {
+    const clientId = String(process.env.GITHUB_CLIENT_ID || "").trim();
+    const redirectUri = String(process.env.GITHUB_OAUTH_REDIRECT_URI || "").trim();
+    if (!clientId || !redirectUri) {
+      return res.status(503).json({
+        success: false,
+        code: "GITHUB_OAUTH_NOT_CONFIGURED",
+        error: "GitHub OAuth requires GITHUB_CLIENT_ID and GITHUB_OAUTH_REDIRECT_URI."
+      });
+    }
+    const scopes = ["public_repo", "read:user", "user:email"];
+    const state = crypto.randomBytes(32).toString("hex");
+    const stateHash = crypto.createHash("sha256").update(state).digest("hex");
+    await pool.query(
+      `INSERT INTO oauth_states
+        (user_id, platform, state_hash, scopes, redirect_uri, expires_at)
+       VALUES ($1, 'github', $2, $3::jsonb, $4, CURRENT_TIMESTAMP + INTERVAL '10 minutes')`,
+      [req.user.id, stateHash, JSON.stringify(scopes), redirectUri]
+    );
+    const authorization = buildGitHubAuthorizationUrl({ clientId, redirectUri, scopes, state });
+    return res.json({
+      success: true, platform: "github",
+      authorizationUrl: authorization.url, expiresInSeconds: 600,
+      requestedScopes: scopes
+    });
+  } catch {
+    return res.status(503).json({
+      success: false, code: "GITHUB_OAUTH_AUTHORIZE_FAILED",
+      error: "Could not start GitHub account authorization."
+    });
+  }
+});
+
+app.get("/api/integrations/github/callback", async (req, res) => {
+  try {
+    if (req.query?.error) return res.status(400).send("GitHub authorization was cancelled or denied.");
+    const code = String(req.query?.code || "").trim();
+    const state = String(req.query?.state || "").trim();
+    if (!code || !state || state.length > 256) {
+      return res.status(400).send("Missing or invalid GitHub authorization response.");
+    }
+    const stateHash = crypto.createHash("sha256").update(state).digest("hex");
+    const claimed = await pool.query(
+      `UPDATE oauth_states
+          SET consumed_at = CURRENT_TIMESTAMP
+        WHERE platform = 'github' AND state_hash = $1
+          AND consumed_at IS NULL AND expires_at > CURRENT_TIMESTAMP
+        RETURNING *`,
+      [stateHash]
+    );
+    const oauthState = claimed.rows[0];
+    if (!oauthState) return res.status(400).send("GitHub authorization state is invalid, expired or already used.");
+
+    const tokens = await exchangeGitHubAuthorizationCode({
+      code, redirectUri: oauthState.redirect_uri
+    });
+    const identity = await fetchGitHubUser({ accessToken: tokens.access_token });
+    const actualScopes = String(tokens.scope || (oauthState.scopes || []).join(" "))
+      .split(/[ ,]+/).map(scope => scope.trim()).filter(Boolean);
+    await pool.query(
+      `INSERT INTO connected_accounts
+        (user_id, platform, provider_type, external_account_id, display_name,
+         scopes, status, encrypted_credentials, metadata)
+       VALUES ($1, 'github', 'oauth', $2, $3, $4::jsonb, 'active', $5, $6::jsonb)
+       ON CONFLICT (user_id, platform, external_account_id)
+       DO UPDATE SET
+         provider_type = 'oauth',
+         display_name = EXCLUDED.display_name,
+         scopes = EXCLUDED.scopes,
+         status = 'active',
+         encrypted_credentials = EXCLUDED.encrypted_credentials,
+         metadata = EXCLUDED.metadata,
+         updated_at = CURRENT_TIMESTAMP`,
+      [
+        oauthState.user_id,
+        identity.id,
+        identity.login,
+        JSON.stringify(actualScopes),
+        encryptJson(tokens),
+        JSON.stringify({ connectedAt: new Date().toISOString(), providerLogin: identity.login })
+      ]
+    );
+    return res.send("GitHub connected successfully. Return to NKWASIBWE IRHCF and refresh connected accounts.");
+  } catch (error) {
+    console.error("[GITHUB_OAUTH] Callback failed:", String(error?.code || "unknown"));
+    return res.status(500).send("GitHub authorization failed. Return to NKWASIBWE IRHCF and try again.");
+  }
+});
+
 app.get("/api/integrations/accounts", authenticateToken, async (req, res) => {
   try {
     const result = await pool.query(
