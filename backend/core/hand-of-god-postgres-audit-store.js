@@ -155,6 +155,18 @@ function createPostgresAuditStore(pool) {
     }
   }
 
+  async function getCheckpoint(planIdValue) {
+    const planId = identifier(planIdValue, "planId");
+    const result = await pool.query(
+      "SELECT sequence, event_hash FROM hand_of_god_audit_events WHERE plan_id=$1 ORDER BY sequence DESC LIMIT 1",
+      [planId]
+    );
+    const row = result.rows?.[0];
+    return row
+      ? Object.freeze({ sequence: Number(row.sequence), hash: row.event_hash })
+      : Object.freeze({ sequence: 0, hash: "0".repeat(64) });
+  }
+
   async function list(planIdValue, options = {}) {
     const planId = identifier(planIdValue, "planId");
     const limit = options.limit === undefined ? 100 : options.limit;
@@ -193,7 +205,7 @@ function createPostgresAuditStore(pool) {
     return true;
   }
 
-  return Object.freeze({ append, list, verifyChain });
+  return Object.freeze({ append, list, getCheckpoint, verifyChain });
 }
 
 module.exports = { createPostgresAuditStore, normalizeEvent };
