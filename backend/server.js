@@ -38,6 +38,31 @@ const { getLocalImageServiceStatus } = require("./core/media-provider-status");
 // ============================================================
 
 const config = require("./config");
+
+const AUTH_CONFIG = Object.freeze({
+
+  TOKEN_EXPIRES_IN:
+    config.jwtExpiresIn ||
+    "7d",
+
+  BCRYPT_ROUNDS:
+    Number(config.bcryptRounds) >= 10
+      ? Number(config.bcryptRounds)
+      : 12,
+
+  MAX_NAME_LENGTH:
+    100,
+
+  MAX_EMAIL_LENGTH:
+    255,
+
+  MIN_PASSWORD_LENGTH:
+    8,
+
+  MAX_PASSWORD_LENGTH:
+    256
+
+});
 const { isZeroCostMode, isProviderAllowedByBudget, isPaidUsageAuthorized } = require("./core/cost-policy");
 const ZERO_COST_MODE = isZeroCostMode();
 const pool = require("./db/pool");
@@ -2330,30 +2355,7 @@ app.use(
 // AUTH CONFIGURATION
 // ============================================================
 
-const AUTH_CONFIG = Object.freeze({
 
-  TOKEN_EXPIRES_IN:
-    config.jwtExpiresIn ||
-    "7d",
-
-  BCRYPT_ROUNDS:
-    Number(config.bcryptRounds) >= 10
-      ? Number(config.bcryptRounds)
-      : 12,
-
-  MAX_NAME_LENGTH:
-    100,
-
-  MAX_EMAIL_LENGTH:
-    255,
-
-  MIN_PASSWORD_LENGTH:
-    8,
-
-  MAX_PASSWORD_LENGTH:
-    256
-
-});
 
 
 // ============================================================
