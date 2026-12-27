@@ -143,6 +143,7 @@ function createHandOfGodServerIntegration(options = {}) {
       independentCompletionVerifier: typeof options.verifyCompletion === "function" ? "custom_ready" : verifierRegistry ? "owner_managed_registry" : "disabled",
       reviewerSessionResolver: typeof options.resolveIndependentVerifierPrincipalId === "function" ? "configured" : "disabled",
       independentOutputReview: typeof options.reviewSandboxResult === "function" ? "configured" : "disabled",
+      reviewerEvidenceApi: ownerVerified && collaborationService && executionEvidenceRepository && independentVerifierPolicy ? "configured" : "disabled",
       consentApprovalApi: options.apiMounted === true ? "mounted" : "not_mounted",
       executionEnabled: false,
       error: initializationError
