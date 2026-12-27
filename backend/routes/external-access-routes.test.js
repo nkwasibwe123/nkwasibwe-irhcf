@@ -215,6 +215,27 @@ test("low-impact action executes only after live grant and provider resource ver
   assert.equal(executed, true);
 });
 
+test("provider scope mismatch does not consume a one-time approval", async () => {
+  let approvalConsumed = false;
+  let executed = false;
+  await withApp({
+    github: {
+      async verifyResourceAccess() { return { verified: true, providerScopes: ["read"] }; },
+      async executeAction() { executed = true; return { ok: true }; }
+    }
+  }, async (base, calls) => {
+    const response = await fetch(base + "/grants/grant-1/actions", {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": "deploy-test-000002" },
+      body: JSON.stringify({ action: "deploy", approvalId: "approval-1", payload: {} })
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, "PROVIDER_SCOPE_NOT_AUTHORIZED");
+    approvalConsumed = calls.some(call => call.sql.includes("FROM external_access_approvals"));
+  });
+  assert.equal(approvalConsumed, false);
+  assert.equal(executed, false);
+});
+
 test("high-impact action cannot execute without a fresh single-use owner approval", async () => {
   let executed = false;
   await withApp({
