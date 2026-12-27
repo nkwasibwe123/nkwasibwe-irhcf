@@ -13,6 +13,7 @@ const { createSandboxWorkerAdapter } = require("./hand-of-god-sandbox-worker-ada
 const { createManifestSandboxPlanner } = require("./hand-of-god-manifest-sandbox-planner");
 const { createDurableWorkforceWorkerAdapter } = require("./hand-of-god-durable-workforce-worker-adapter");
 const { createTaskExecutionCoordinator } = require("./hand-of-god-task-execution-coordinator");
+const { createIndependentVerifierPolicy } = require("./hand-of-god-independent-verifier-policy");
 const { createDurableParallelPlan } = require("./hand-of-god-durable-parallel-plan");
 const OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
 
@@ -39,6 +40,7 @@ function createHandOfGodServerIntegration(options = {}) {
   let agentIdentityRepository = null;
   let executionEvidenceRepository = null;
   let verifierRegistry = null;
+  let independentVerifierPolicy = null;
   let departmentRegistry = null;
   let collaborationService = null;
   let authorizeDepartmentProposal = null;
@@ -72,6 +74,11 @@ function createHandOfGodServerIntegration(options = {}) {
           await executionEvidenceRepository.ensureSchema();
           verifierRegistry = createPostgresVerifierRegistry(pool, { ownerId:String(result.rows[0].id) });
           await verifierRegistry.ensureSchema();
+          independentVerifierPolicy = createIndependentVerifierPolicy({
+            identityRepository:agentIdentityRepository,
+            isRegistryAuthorized:options.isIndependentVerifier ||
+              (details => verifierRegistry.isAuthorizedVerifier(details))
+          });
           authorizeDepartmentProposal = createTaskActivationConsentAdapter({
             consentRepository,
             resource: "hand_of_god_proposal"
@@ -93,7 +100,7 @@ function createHandOfGodServerIntegration(options = {}) {
               taskId:input.taskId, assigneeId:input.assigneeId, taskCreatorId:input.taskCreatorId,
               partId:input.submittedEvidencePartId, grantId:input.submittedEvidenceGrantId,
               verifierId:input.actorId, evidenceRef:input.submittedEvidenceRef,
-              isIndependentVerifier:options.isIndependentVerifier || (details => verifierRegistry.isAuthorizedVerifier(details))
+              isIndependentVerifier:details => independentVerifierPolicy.isAuthorizedVerifier(details)
             })),
             resolveWorkerAgentId: principalId => agentIdentityRepository.resolveAgentId(principalId)
           });
@@ -231,7 +238,7 @@ function createHandOfGodServerIntegration(options = {}) {
         consentRepository,
         workerAdapter:workforceWorker,
         evidenceRepository:executionEvidenceRepository,
-        verifierRegistry,
+        verifierRegistry:{isAuthorizedVerifier:details=>independentVerifierPolicy.isAuthorizedVerifier(details)},
         grantIdForPart,
         getOwnerActorId:()=>configuredOwnerId,
         getVerifierPrincipalId:context=>options.resolveIndependentVerifierPrincipalId(context),
