@@ -97,7 +97,7 @@ test("recovery-code rotation requires explicit confirmation", async () => {
 test("recovery-code rotation rolls back if audit persistence fails", async () => {
   const { handler, calls } = fixture({ failAudit: true });
   const res = response();
-  await handler({ user: { id: 7, is_owner: true }, body: { password: "correct-horse" } }, res);
+  await handler({ user: { id: 7, is_owner: true }, body: { password: "correct-horse", confirmRotation: true } }, res);
   assert.equal(res.statusCode, 503);
   assert.ok(calls.some(c => c.sql === "ROLLBACK"));
   assert.ok(!calls.some(c => c.sql === "COMMIT"));
