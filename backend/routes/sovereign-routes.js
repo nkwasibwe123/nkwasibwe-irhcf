@@ -3,7 +3,7 @@ const express=require("express");
 const {buildCapabilityMatrix}=require("../core/autonomy-governance");
 const defaultMeshStore=require("../core/private-mesh-store");
 
-function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=defaultMeshStore,securityMonitor=null,securityAdminUserIds=[]}={}) {
+function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=defaultMeshStore,securityMonitor=null,securityAdminUserIds=[],controlService=null}={}) {
   if(typeof authenticateToken!=="function" || typeof statusProvider!=="function") {
     throw new Error("Sovereign router requires authentication and a runtime status provider.");
   }
@@ -44,6 +44,52 @@ function createSovereignRouter({pool,authenticateToken,statusProvider,meshStore=
     }catch(error){
       console.error("[SOVEREIGN_CONTROL] Security alert update failed:",String(error?.message||error).slice(0,200));
       return res.status(503).json({success:false,code:"SECURITY_ALERT_UPDATE_FAILED",error:"Could not update the security alert."});
+    }
+  });
+  router.get("/connections",authenticateToken,async(req,res)=>{
+    if(typeof controlService?.listConnections!=="function")return res.status(503).json({success:false,code:"CONTROL_SERVICE_UNAVAILABLE",error:"External control connections are unavailable."});
+    try{return res.json({success:true,connections:await controlService.listConnections(req.user.id)});}
+    catch(error){console.error("[SOVEREIGN_CONTROL] Connection list failed:",String(error?.message||error).slice(0,200));return res.status(503).json({success:false,code:"CONTROL_CONNECTION_LIST_FAILED",error:"Could not load connected providers."});}
+  });
+  router.post("/connections/:platform",authenticateToken,async(req,res)=>{
+    if(typeof controlService?.connectAccount!=="function")return res.status(503).json({success:false,code:"CONTROL_SERVICE_UNAVAILABLE",error:"External control connections are unavailable."});
+    try{
+      const connection=await controlService.connectAccount({userId:req.user.id,platform:req.params.platform,token:req.body?.token,scopes:req.body?.scopes});
+      return res.status(201).json({success:true,connection});
+    }catch(error){
+      const status=error?.code==="CONTROL_PLATFORM_NOT_SUPPORTED"||error?.code==="CONTROL_SCOPES_INVALID"||error?.code==="CONTROL_TOKEN_INVALID"?400: error?.code==="CONNECTED_PROVIDER_REQUEST_FAILED"?401:503;
+      return res.status(status).json({success:false,code:error?.code||"CONTROL_CONNECTION_FAILED",error:"Provider connection could not be verified. Check the token and requested scopes."});
+    }
+  });
+  router.delete("/connections/:platform",authenticateToken,async(req,res)=>{
+    if(typeof controlService?.revokeConnection!=="function")return res.status(503).json({success:false,code:"CONTROL_SERVICE_UNAVAILABLE",error:"External control connections are unavailable."});
+    try{
+      const connection=await controlService.revokeConnection(req.user.id,req.params.platform);
+      if(!connection)return res.status(404).json({success:false,code:"CONTROL_CONNECTION_NOT_FOUND",error:"Active provider connection was not found."});
+      return res.json({success:true,connection});
+    }catch(error){console.error("[SOVEREIGN_CONTROL] Connection revoke failed:",String(error?.message||error).slice(0,200));return res.status(503).json({success:false,code:"CONTROL_CONNECTION_REVOKE_FAILED",error:"Could not revoke the provider connection."});}
+  });
+  router.get("/connections/:platform/resources",authenticateToken,async(req,res)=>{
+    if(typeof controlService?.listResources!=="function")return res.status(503).json({success:false,code:"CONTROL_SERVICE_UNAVAILABLE",error:"External control connections are unavailable."});
+    try{return res.json({success:true,resources:await controlService.listResources({userId:req.user.id,platform:req.params.platform})});}
+    catch(error){return res.status(error?.code==="ACCOUNT_CONNECTION_REQUIRED"?404:403).json({success:false,code:error?.code||"CONTROL_RESOURCE_LIST_FAILED",error:"Could not list resources from the connected provider."});}
+  });
+  router.post("/connections/:platform/actions",authenticateToken,async(req,res)=>{
+    if(typeof controlService?.executeAction!=="function")return res.status(503).json({success:false,code:"CONTROL_SERVICE_UNAVAILABLE",error:"External control connections are unavailable."});
+    try{
+      const result=await controlService.executeAction({
+        userId:req.user.id,platform:req.params.platform,operation:req.body?.operation,
+        scope:req.body?.scope,input:req.body?.input,approved:req.body?.approved===true,
+        idempotencyKey:req.get("Idempotency-Key")||""
+      });
+      return res.json({success:true,...result});
+    }catch(error){
+      if(error?.code==="ACCOUNT_APPROVAL_REQUIRED")return res.status(428).json({success:false,code:error.code,approval:error.approval,error:"Confirm this action explicitly before it is executed."});
+      const status=error?.code==="ACCOUNT_CONNECTION_REQUIRED"?404:
+        ["ACCOUNT_SCOPE_REQUIRED","CONTROL_SCOPE_MISMATCH","RESOURCE_OWNERSHIP_NOT_VERIFIED"].includes(error?.code)?403:
+        ["CONTROL_IDEMPOTENCY_KEY_REQUIRED","CONTROL_IDEMPOTENCY_CONFLICT","CONTROL_ACTION_NOT_REPLAYED"].includes(error?.code)?409:
+        ["CONTROL_OPERATION_NOT_ALLOWED","CONTROL_PLATFORM_NOT_SUPPORTED"].includes(error?.code)?400:502;
+      return res.status(status).json({success:false,code:error?.code||"CONTROL_ACTION_FAILED",error:"The connected-system action was not completed."});
     }
   });
   router.get("/status",authenticateToken,async(_req,res)=>{
