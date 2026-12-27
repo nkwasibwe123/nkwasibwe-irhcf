@@ -9028,8 +9028,6 @@ async function loadExternalAccessGrants() {
   }
 }
 
-document.getElementById("externalAccessConnectDrive")?.addEventListener("click", () => startGoogleOAuth("google_drive"));
-
 function initializeExternalAccessSettings() {
   document.getElementById("connectGoogleDriveButton")?.addEventListener("click", async event => {
     const button = event.currentTarget;
