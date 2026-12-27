@@ -106,6 +106,7 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
     const assigneeId = id(input.assigneeId, "assigneeId");
     const verifierId = id(input.verifierId, "verifierId");
     const evidenceRef = String(input.evidenceRef || "");
+    const grantId = id(input.grantId, "grantId");
     if (verifierId === assigneeId) throw new Error("The assigned worker cannot verify their own execution evidence");
     if (typeof input.isIndependentVerifier !== "function" ||
         await input.isIndependentVerifier({ verifierId, taskId, assigneeId, taskCreatorId:input.taskCreatorId || null }) !== true) {
