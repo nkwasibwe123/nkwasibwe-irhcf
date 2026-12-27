@@ -359,7 +359,7 @@
                   <div id="externalAccessGrantList" class="settings-actions" aria-live="polite"></div>
                   <form id="externalAccessGrantForm" class="settings-ai-form">
                     <h5>Request a new scoped grant</h5>
-                    <label>Connected account ID<input name="connectedAccountId" inputmode="numeric" pattern="[0-9]+" required placeholder="Connected account ID"></label>
+                    <label>Connected account<select name="connectedAccountId" required><option value="">Load your connected accounts first</option></select></label>
                     <label>Resource type<input name="resourceType" required maxlength="64" placeholder="e.g. repository"></label>
                     <label>Exact resource ID<input name="resourceId" required maxlength="180" placeholder="e.g. organization/project"></label>
                     <label>Permissions<select name="scopes" multiple required size="5">
