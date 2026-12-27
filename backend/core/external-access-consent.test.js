@@ -12,7 +12,7 @@ function grant(overrides = {}) {
     connectedAccountId: "gh-connection-1", resourceType: "repository",
     resourceId: "owner/project", requestedScopes: ["read", "security_test", "deploy"],
     providerScopes: ["read", "security_test", "deploy"],
-    consentAccepted: true, now: NOW, expiresAt: new Date(NOW + 60_000).toISOString(),
+    consentAccepted: true, resourceOwnershipVerified: true, now: NOW, expiresAt: new Date(NOW + 60_000).toISOString(),
     ...overrides
   });
 }
@@ -36,6 +36,7 @@ test("grant is owner-bound, account-bound, resource-bound and time-limited", () 
 
 test("no implicit, wildcard, unconsented or provider-escalating grants", () => {
   assert.throws(() => grant({ consentAccepted: false }), { code: "CONSENT_NOT_ACCEPTED" });
+  assert.throws(() => grant({ resourceOwnershipVerified: false }), { code: "VERIFIED_RESOURCE_OWNERSHIP_REQUIRED" });
   assert.throws(() => grant({ requestedScopes: ["*"] }), { code: "CONSENT_SCOPE_NOT_SUPPORTED" });
   assert.throws(() => grant({ requestedScopes: ["admin"], providerScopes: ["admin"] }), { code: "CONSENT_SCOPE_NOT_SUPPORTED" });
   assert.throws(() => grant({ requestedScopes: ["deploy"], providerScopes: ["read"] }), { code: "PROVIDER_SCOPE_EXCEEDS_GRANT" });
