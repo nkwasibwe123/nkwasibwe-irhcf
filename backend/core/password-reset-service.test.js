@@ -6,7 +6,7 @@ const crypto = require("node:crypto");
 const { createPasswordResetService, hashToken } = require("./password-reset-service");
 
 function makePool(options = {}) {
-  const state = { user: options.user || { id: 7, email: "person@example.com" }, token: null, used: false, tokenVersion: 0, queries: [] };
+  const state = { user: Object.prototype.hasOwnProperty.call(options, "user") ? options.user : { id: 7, email: "person@example.com" }, token: null, used: false, tokenVersion: 0, queries: [] };
   const client = {
     async query(sql, params = []) {
       state.queries.push({ sql, params });
