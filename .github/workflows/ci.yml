@@ -119,6 +119,11 @@ jobs:
           node --check backend/core/hand-of-god-parallel-work-runtime.js
           node --check backend/core/hand-of-god-parallel-work-runtime.test.js
           node --test backend/core/hand-of-god-parallel-work-runtime.test.js
+      - name: Run HAND OF GOD durable parallel plan tests
+        run: |
+          node --check backend/core/hand-of-god-durable-parallel-plan.js
+          node --check backend/core/hand-of-god-durable-parallel-plan.test.js
+          node --test backend/core/hand-of-god-durable-parallel-plan.test.js
       - name: Run HAND OF GOD parallel executor tests
         run: |
           node --check backend/core/hand-of-god-parallel-executor.js
