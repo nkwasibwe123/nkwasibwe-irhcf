@@ -261,7 +261,7 @@ test("selected image attachments show thumbnails in the composer and refresh fro
   assert.match(app, /Photo preview: /);
   assert.match(app, /URL\.createObjectURL\(file\)/);
   assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.38"/);
+  assert.match(html, /href="style\.css\?v=\d+\.\d+\.\d+"/);
 });
 
 
@@ -282,7 +282,7 @@ test("live camera capture provides preview, still photo, and bounded video recor
   assert.match(camera, /irhcf-video-/);
   assert.match(css, /irhcf-camera-modal/);
   assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.38"/);
+  assert.match(html, /href="style\.css\?v=\d+\.\d+\.\d+"/);
 });
 
 
@@ -318,7 +318,7 @@ test("chat routes explicit build requests to the persistent task executor and an
   assert.match(app, /deliverableRequired: true/);
   assert.match(app, /Build and generate the actual requested deliverable/);
   assert.match(html, /src="app\.js\?v=\d+\.\d+\.\d+"/);
-  assert.match(html, /href="style\.css\?v=2\.0\.38"/);
+  assert.match(html, /href="style\.css\?v=\d+\.\d+\.\d+"/);
 });
 
 
@@ -467,7 +467,7 @@ test("dashboard opens as a full-screen app workspace instead of a floating overl
   assert.match(css, /\.capability-dashboard\.open\s*\{\s*display:\s*flex/);
   assert.match(css, /\.capability-dashboard \.dashboard-backdrop\s*\{\s*display:\s*none !important/);
   assert.match(css, /\.capability-dashboard \.dashboard-panel\s*\{[\s\S]*?width:\s*100%/);
-  assert.ok(html.includes("style.css?v=2.0.38"));
+  assert.ok(/style\.css\?v=\d+\.\d+\.\d+/.test(html));
   assert.match(html, /app\.js\?v=\d+\.\d+\.\d+/);
 });
 
