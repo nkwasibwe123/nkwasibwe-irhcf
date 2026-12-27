@@ -1,0 +1,60 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {createPostgresStateRepository}=require("./hand-of-god-postgres-state-repository");
+
+function fakePool(){
+ const snapshots=new Map(),events=[];
+ function key(type,id){return type+":"+id;}
+ function run(sql,p=[]){
+  if(/SELECT pg_advisory_xact_lock/.test(sql)||/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)||/CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS/.test(sql))return {rows:[]};
+  if(/SELECT revision FROM hand_of_god_state_snapshots/.test(sql)){const row=snapshots.get(key(p[0],p[1]));return {rows:row?[{revision:row.revision}]:[]};}
+  if(/INSERT INTO hand_of_god_state_snapshots/.test(sql)){
+   const row={aggregate_type:p[0],aggregate_id:p[1],revision:p[2],schema_version:p[3],snapshot:JSON.parse(p[4]),snapshot_hash:p[5],updated_by:p[6],updated_at:new Date().toISOString()};
+   snapshots.set(key(p[0],p[1]),row);return {rows:[]};
+  }
+  if(/INSERT INTO hand_of_god_state_events/.test(sql)){events.push({event_id:events.length+1,aggregate_type:p[0],aggregate_id:p[1],revision:p[2],event_type:p[3],actor_id:p[4],details:JSON.parse(p[5])});return {rows:[]};}
+  throw new Error("Unexpected SQL "+sql.slice(0,100));
+ }
+ return {
+  async connect(){return {query:async(sql,p)=>run(sql,p),release(){}}},
+  async query(sql,p=[]){
+   if(/SELECT aggregate_type,aggregate_id,revision/.test(sql)){const row=snapshots.get(key(p[0],p[1]));return {rows:row?[row]:[]};}
+   if(/SELECT event_id,aggregate_type/.test(sql))return {rows:events.filter(e=>e.aggregate_type===p[0]&&e.aggregate_id===p[1]&&e.revision>p[2])};
+   throw new Error("Unexpected pool SQL "+sql.slice(0,100));
+  },
+  snapshots,events
+ };
+}
+test("saves, loads and versions snapshots with durable event rows",async()=>{
+ const pool=fakePool(),repo=createPostgresStateRepository(pool);
+ assert.equal(await repo.load("parallel_plan","plan-1"),null);
+ const first=await repo.save({aggregateType:"parallel_plan",aggregateId:"plan-1",snapshot:{state:"planned",parts:[{id:"a"}]},eventType:"plan_created"},"owner-1");
+ assert.equal(first.revision,1);
+ const loaded=await repo.load("parallel_plan","plan-1");
+ assert.equal(loaded.snapshot.state,"planned");
+ assert.equal(loaded.snapshot_hash,first.snapshotHash);
+ const second=await repo.save({aggregateType:"parallel_plan",aggregateId:"plan-1",expectedRevision:1,snapshot:{state:"running"}}, "owner-1");
+ assert.equal(second.revision,2);
+ assert.deepEqual((await repo.listEvents("parallel_plan","plan-1")).map(e=>e.revision),[1,2]);
+});
+test("rejects stale writes and unsupported aggregate types",async()=>{
+ const repo=createPostgresStateRepository(fakePool());
+ await repo.save({aggregateType:"collaboration_runtime",aggregateId:"collab-1",snapshot:{tasks:[]}},"owner-1");
+ await assert.rejects(repo.save({aggregateType:"collaboration_runtime",aggregateId:"collab-1",expectedRevision:0,snapshot:{tasks:[1]}},"owner-1"),e=>e.code==="STATE_REVISION_CONFLICT"&&e.actualRevision===1);
+ await assert.rejects(repo.load("arbitrary","x"),/Unsupported/);
+});
+test("rejects cycles, unsafe values, oversized and non-plain snapshots",async()=>{
+ const repo=createPostgresStateRepository(fakePool());
+ const cycle={};cycle.self=cycle;
+ await assert.rejects(repo.save({aggregateType:"department_runtime",aggregateId:"dept-1",snapshot:cycle},"owner-1"),/cycle/);
+ await assert.rejects(repo.save({aggregateType:"department_runtime",aggregateId:"dept-1",snapshot:{bad:NaN}},"owner-1"),/non-finite/);
+ await assert.rejects(repo.save({aggregateType:"department_runtime",aggregateId:"dept-1",snapshot:{date:new Date()}},"owner-1"),/plain objects/);
+ await assert.rejects(repo.save({aggregateType:"department_runtime",aggregateId:"dept-1",snapshot:{data:"x".repeat(2*1024*1024)}},"owner-1"),/2 MiB/);
+});
+test("refuses snapshots with unsupported schema versions",async()=>{
+ const pool=fakePool(),writer=createPostgresStateRepository(pool,{schemaVersion:1});
+ await writer.save({aggregateType:"workforce_registry",aggregateId:"workforce-1",snapshot:{agents:[]}},"owner-1");
+ const reader=createPostgresStateRepository(pool,{schemaVersion:2});
+ await assert.rejects(reader.load("workforce_registry","workforce-1"),/schema version/);
+});
