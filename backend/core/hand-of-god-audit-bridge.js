@@ -20,6 +20,13 @@ function createHandOfGodAuditBridge(runtime, options = {}) {
 
   const cursors = new Map();
   const initialCursor = Number.isSafeInteger(options.initialSequence) && options.initialSequence >= 0 ? options.initialSequence : 0;
+  if (options.initialSequences !== undefined) {
+    if (!options.initialSequences || typeof options.initialSequences !== "object" || Array.isArray(options.initialSequences)) throw new TypeError("initialSequences must be a partition-to-sequence object");
+    for (const [partition, sequence] of Object.entries(options.initialSequences)) {
+      if (!partition.trim() || !Number.isSafeInteger(sequence) || sequence < 0) throw new TypeError("Invalid initial audit partition checkpoint");
+      cursors.set(partition, sequence);
+    }
+  }
   let blocked = null;
   let tail = Promise.resolve();
   const wrapped = {};
