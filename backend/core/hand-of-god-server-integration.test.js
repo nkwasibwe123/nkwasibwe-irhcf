@@ -40,6 +40,8 @@ test("enables consent repository only after configured owner ID resolves to a re
  const runtimes=integration.getRuntimeServices();
  assert.ok(runtimes.departmentRegistry);
  assert.ok(runtimes.collaborationService);
+ assert.equal(typeof runtimes.authorizeDepartmentProposal,"function");
+ assert.equal(runtimes.verifyProposalCompletion,undefined);
  assert.equal((await runtimes.collaborationService.getStatus()).initialized,true);
  assert.equal(typeof integration.runWithActor,"function");
  assert.ok(pool.queries.some(q=>q.sql.includes("FROM users WHERE id=$1")));
