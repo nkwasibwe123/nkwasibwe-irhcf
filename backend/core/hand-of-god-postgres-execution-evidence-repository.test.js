@@ -9,7 +9,7 @@ function fakePool(){
   rows,
   async query(sql,values=[]){
    if(sql.includes("INSERT INTO hand_of_god_execution_evidence")){
-    const row={evidence_id:values[0],evidence_ref:values[1],task_id:values[2],part_id:values[3],worker_id:values[4],grant_id:values[5],runner_id:values[6],isolation:values[7],exit_code:values[8],output_digest:values[9],duration_ms:values[10],created_at:values[11]};
+    const row={evidence_id:values[0],evidence_ref:values[1],task_id:values[2],part_id:values[3],worker_id:values[4],grant_id:values[5],runner_id:values[6],isolation:values[7],exit_code:values[8],output_digest:values[9],review_output:JSON.parse(values[10]),duration_ms:values[11],created_at:values[12]};
     rows.set(values[1],row);return {rows:[row]};
    }
    if(sql.includes("FROM hand_of_god_execution_evidence WHERE evidence_ref=$1")){
@@ -41,6 +41,23 @@ test("records only successful hardened sandbox output and verifies exact task an
   taskId:"other-task",partId:"part-1",assigneeId:"agent-1",verifierId:"reviewer-1",grantId:"grant-1",
   evidenceRef:record.evidence_ref,isIndependentVerifier:async()=>true
  }),/No matching successful sandbox evidence/);
+});
+
+test("stores redacted review output and returns it only with a matching integrity digest",async()=>{
+ const pool=fakePool(),repo=createPostgresExecutionEvidenceRepository(pool);
+ const record=await repo.recordSandboxResult({
+  taskId:"task-review",partId:"part-review",workerId:"agent-review",grantId:"grant-review",
+  runnerId:"123e4567-e89b-12d3-a456-426614174055",passed:true,exitCode:0,
+  isolation:"hardened_container",stdout:"tests passed\\nAPI_KEY=sk-abcdefghijklmnopqrstu\\nAuthorization: Bearer abcdefghijklmnop",
+  stderr:"password=hunter2",durationMs:18
+ });
+ const review=await repo.getReviewPackage(record.evidence_ref);
+ assert.equal(review.taskId,"task-review");
+ assert.equal(review.partId,"part-review");
+ assert.match(review.output.stdout,/\\[REDACTED\\]/);
+ assert.doesNotMatch(review.output.stdout,/sk-abcdefghijklmnopqrstu|abcdefghijklmnop/);
+ assert.match(review.output.stderr,/\\[REDACTED\\]/);
+ assert.equal(review.outputDigest,record.output_digest);
 });
 
 test("rejects self-verification, unauthorized reviewers and failed or unisolated runs",async()=>{
