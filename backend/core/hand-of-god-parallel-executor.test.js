@@ -30,11 +30,12 @@ function fixture() {
 
 test("runs bounded parallel waves, checks consent, independently verifies and merges", async () => {
   const { runtime, consentRuntime } = fixture();
-  let active = 0, peak = 0;
+  let active = 0, peak = 0, receivedTaskId = null;
   const executor = createParallelWorkExecutor({
     runtime, consentRuntime, mergeActorId: "owner",
     grantIdForPart: (part, workerId) => workerId + "-" + part.partId,
-    workerAdapter: { async runPart({ part }) {
+    workerAdapter: { async runPart({ part, taskId }) {
+      receivedTaskId = taskId;
       active++; peak = Math.max(peak, active);
       await new Promise(resolve => setTimeout(resolve, 5));
       active--;
@@ -42,8 +43,9 @@ test("runs bounded parallel waves, checks consent, independently verifies and me
     }},
     verifierAdapter: { async verifyPart({ part }) { return { accepted: true, verifierId: "reviewer-" + part.partId, reason: "Evidence checked" }; }}
   });
-  const result = await executor.runPlan("plan", ["worker-1", "worker-2"]);
+  const result = await executor.runPlan("plan", ["worker-1", "worker-2"], "collaboration-task-9");
   assert.equal(peak, 2);
+  assert.equal(receivedTaskId, "collaboration-task-9");
   assert.equal(result.partCount, 3);
   assert.deepEqual(result.outputs, { a: "done", b: "done", c: "done" });
 });
