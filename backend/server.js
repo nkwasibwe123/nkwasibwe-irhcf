@@ -272,6 +272,7 @@ const { createExternalAccessStepUpMiddleware } = require("./core/external-access
 const { createExternalAccessStepUpIssuer } = require("./core/external-access-step-up-issuer");
 const { createPlatformOwnerBootstrapHandler } = require("./core/platform-owner-bootstrap");
 const { requirePlatformOwner } = require("./core/platform-owner-access");
+const { createPlatformOwnerRecoveryHandler } = require("./core/platform-owner-recovery");
 const { buildAIResearchContext, hasUsableLiveWebEvidence } = require("./core/search-ai-context");
 const {
   buildClaimVerificationPrompt,
@@ -461,6 +462,16 @@ app.get("/api/owner/security/audit", authenticateToken, requirePlatformOwner, as
     });
   }
 });
+
+// Public recovery is protected by a high-entropy one-time code; success revokes every existing JWT session.
+app.post("/api/owner/recover", createPlatformOwnerRecoveryHandler({
+  pool,
+  bcrypt,
+  rounds: AUTH_CONFIG.BCRYPT_ROUNDS,
+  validatePassword,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
+}));
+
 
 
 
