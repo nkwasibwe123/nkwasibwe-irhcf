@@ -13,7 +13,7 @@ function makePool() {
   const grantRow = {
     grant_id: "grant-1", owner_user_id: 7, connected_account_id: 12,
     provider: "github", resource_type: "repository", resource_id: "org/repo",
-    scopes: ["read"], policy_version: "1.0.0", status: "active",
+    scopes: ["read", "deploy"], policy_version: "1.0.0", status: "active",
     created_at: new Date().toISOString(),
     expires_at: new Date(Date.now() + 86400000).toISOString(), revoked_at: null
   };
@@ -23,7 +23,14 @@ function makePool() {
     if (sql.includes("FROM connected_accounts") && sql.includes("SELECT id, platform")) return { rows: [{ id: 12, platform: "github", status: "active" }] };
     if (sql.includes("INSERT INTO external_access_grants")) return { rows: [grantRow] };
     if (sql.includes("UPDATE external_access_grants")) return { rows: [{ ...grantRow, status: "revoked", revoked_at: new Date().toISOString() }] };
-    if (sql.includes("SELECT * FROM external_access_grants")) return { rows: [] };
+    if (sql.includes("SELECT * FROM external_access_grants")) return { rows: [grantRow] };
+    if (sql.includes("SELECT grant_id, provider, resource_id")) return { rows: [grantRow] };
+    if (sql.includes("INSERT INTO external_access_approvals")) return { rows: [{
+      approval_id: "approval-1", grant_id: "grant-1", owner_user_id: 7,
+      action: "deploy", resource_id: "org/repo",
+      approved_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 300000).toISOString(), consumed_at: null
+    }] };
     return { rows: [] };
   };
   return {
@@ -125,6 +132,30 @@ test("grant request requires explicit consent and exact resource identity", asyn
         connectedAccountId: 12, resourceType: "repository", resourceId: "*",
         scopes: ["read"], confirmAccess: false
       })
+    });
+    assert.equal(response.status, 400);
+  });
+});
+
+test("high-impact action approval requires explicit owner confirmation and is single-use", async () => {
+  await withApp({}, async base => {
+    const response = await fetch(base + "/grants/grant-1/approvals", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "deploy", confirmAction: true })
+    });
+    assert.equal(response.status, 201);
+    const payload = await response.json();
+    assert.equal(payload.approval.singleUse, true);
+    assert.equal(payload.approval.action, "deploy");
+    assert.ok(payload.approval.expiresAt);
+  });
+});
+
+test("high-impact action approval is not issued without explicit confirmation", async () => {
+  await withApp({}, async base => {
+    const response = await fetch(base + "/grants/grant-1/approvals", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "deploy", confirmAction: false })
     });
     assert.equal(response.status, 400);
   });
