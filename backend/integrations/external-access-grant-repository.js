@@ -1,0 +1,141 @@
+"use strict";
+
+/**
+ * PostgreSQL repository for HAND OF GOD external-access consent grants.
+ * This repository stores authorization decisions; it does not execute provider actions.
+ */
+function createExternalAccessGrantRepository(pool) {
+  if (!pool || typeof pool.connect !== "function") {
+    throw new TypeError("A PostgreSQL pool with connect() is required.");
+  }
+
+  async function withTransaction(work) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await work(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  function mapRow(row) {
+    if (!row) return null;
+    return {
+      grantId: row.grant_id,
+      policyVersion: row.policy_version,
+      ownerUserId: Number(row.owner_user_id),
+      provider: row.provider,
+      connectedAccountId: String(row.connected_account_id),
+      resourceType: row.resource_type,
+      resourceId: row.resource_id,
+      scopes: Array.isArray(row.scopes) ? row.scopes : [],
+      createdAt: new Date(row.created_at).toISOString(),
+      expiresAt: new Date(row.expires_at).toISOString(),
+      revokedAt: row.revoked_at ? new Date(row.revoked_at).toISOString() : null,
+      status: row.status
+    };
+  }
+
+  async function create(grant) {
+    if (!grant || !Number.isSafeInteger(Number(grant.ownerUserId)) ||
+        !Number.isSafeInteger(Number(grant.connectedAccountId)) ||
+        !grant.grantId || !Array.isArray(grant.scopes) || !grant.scopes.length) {
+      throw Object.assign(new Error("A validated owner-scoped grant is required."), { code: "INVALID_GRANT" });
+    }
+    return withTransaction(async client => {
+      const account = await client.query(
+        `SELECT id, platform, status
+           FROM connected_accounts
+          WHERE id = $1 AND user_id = $2
+          FOR UPDATE`,
+        [Number(grant.connectedAccountId), Number(grant.ownerUserId)]
+      );
+      if (!account.rows[0] || account.rows[0].status !== "active" ||
+          String(account.rows[0].platform).toLowerCase() !== String(grant.provider).toLowerCase()) {
+        throw Object.assign(new Error("The connected account is not active or is not owned by this user."), { code: "CONNECTED_ACCOUNT_NOT_OWNED" });
+      }
+      const inserted = await client.query(
+        `INSERT INTO external_access_grants
+          (grant_id, owner_user_id, connected_account_id, provider, resource_type,
+           resource_id, scopes, policy_version, status, created_at, expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,'active',$9,$10)
+         RETURNING *`,
+        [
+          grant.grantId, Number(grant.ownerUserId), Number(grant.connectedAccountId),
+          grant.provider, grant.resourceType, grant.resourceId,
+          JSON.stringify(grant.scopes), grant.policyVersion,
+          grant.createdAt, grant.expiresAt
+        ]
+      );
+      await client.query(
+        `INSERT INTO audit_events (user_id, action, platform, resource, status, risk, metadata)
+         VALUES ($1, 'external_access_grant_created', $2, $3, 'success', 'high', $4::jsonb)`,
+        [Number(grant.ownerUserId), grant.provider, grant.resourceId, JSON.stringify({
+          grantId: grant.grantId, connectedAccountId: Number(grant.connectedAccountId),
+          resourceType: grant.resourceType, scopes: grant.scopes, expiresAt: grant.expiresAt,
+          policyVersion: grant.policyVersion
+        })]
+      );
+      return mapRow(inserted.rows[0]);
+    });
+  }
+
+  async function get(grantId, ownerUserId) {
+    const result = await pool.query(
+      `SELECT * FROM external_access_grants
+        WHERE grant_id = $1 AND owner_user_id = $2`,
+      [String(grantId), Number(ownerUserId)]
+    );
+    return mapRow(result.rows[0]);
+  }
+
+  async function list(ownerUserId, { limit = 50, includeRevoked = true } = {}) {
+    const safeLimit = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 50));
+    const result = await pool.query(
+      `SELECT * FROM external_access_grants
+        WHERE owner_user_id = $1
+          AND ($2::boolean OR status = 'active')
+        ORDER BY created_at DESC
+        LIMIT $3`,
+      [Number(ownerUserId), Boolean(includeRevoked), safeLimit]
+    );
+    return result.rows.map(mapRow);
+  }
+
+  async function revoke(grantId, ownerUserId) {
+    return withTransaction(async client => {
+      const result = await client.query(
+        `UPDATE external_access_grants
+            SET status = 'revoked', revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+          WHERE grant_id = $1 AND owner_user_id = $2 AND status = 'active'
+          RETURNING *`,
+        [String(grantId), Number(ownerUserId)]
+      );
+      if (!result.rows[0]) {
+        const existing = await client.query(
+          `SELECT * FROM external_access_grants WHERE grant_id = $1 AND owner_user_id = $2 FOR UPDATE`,
+          [String(grantId), Number(ownerUserId)]
+        );
+        if (!existing.rows[0]) return null;
+        return mapRow(existing.rows[0]);
+      }
+      const row = result.rows[0];
+      await client.query(
+        `INSERT INTO audit_events (user_id, action, platform, resource, status, risk, metadata)
+         VALUES ($1, 'external_access_grant_revoked', $2, $3, 'success', 'high', $4::jsonb)`,
+        [Number(ownerUserId), row.provider, row.resource_id, JSON.stringify({ grantId: row.grant_id })]
+      );
+      return mapRow(row);
+    });
+  }
+
+  return Object.freeze({ create, get, list, revoke });
+}
+
+module.exports = { createExternalAccessGrantRepository };
