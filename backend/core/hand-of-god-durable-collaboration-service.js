@@ -160,6 +160,7 @@ function createDurableCollaborationService(options = {}) {
           throw new Error("Owner consent is required before activating this task");
         }
         trustedEvidence.approved = true;
+        trustedEvidence.approvalGrantId = approval.grantId;
       }
       if (nextState === "completed") {
         if (typeof verifyCompletion !== "function") throw new Error("Independent completion verifier is not configured");
