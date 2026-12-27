@@ -237,7 +237,8 @@ function createDepartmentRuntime(options = {}) {
       from: current.state, to: nextState,
       approved: evidence.approved === true,
       verifierId: next.verification?.verifierId || null,
-      evidenceRef: next.verification?.evidenceRef || null
+      evidenceRef: next.verification?.evidenceRef || null,
+      approvalGrantId: evidence.approvalGrantId || null
     });
     return next;
   }
