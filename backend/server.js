@@ -293,6 +293,12 @@ const { registerSearchRoutes, searchIRHCF } = require("./routes/search-routes");
 const { createCapabilityLifecycleRouter } = require("./routes/capability-lifecycle-routes");
 const { createExternalAccessRouter } = require("./routes/external-access-routes");
 const { createGoogleDriveAccessAdapter } = require("./integrations/google-drive-access-adapter");
+const { createGitHubAccessAdapter } = require("./integrations/github-access-adapter");
+const {
+  buildAuthorizationUrl: buildGitHubAuthorizationUrl,
+  exchangeAuthorizationCode: exchangeGitHubAuthorizationCode,
+  fetchGitHubUser
+} = require("./integrations/github-oauth");
 const { createExternalAccessStepUpMiddleware } = require("./core/external-access-step-up");
 const { createExternalAccessStepUpIssuer } = require("./core/external-access-step-up-issuer");
 const { createPlatformOwnerBootstrapHandler } = require("./core/platform-owner-bootstrap");
