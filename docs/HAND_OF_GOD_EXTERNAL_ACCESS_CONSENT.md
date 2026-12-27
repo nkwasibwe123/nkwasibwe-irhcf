@@ -19,9 +19,12 @@ This is the first working foundation for user-approved control of connected exte
 - `backend/integrations/external-access-grant-repository.js`: PostgreSQL persistence, owner-scoped reads, revocation, one-time approvals, idempotency claims and audit events.
 - `backend/integrations/google-drive-access-adapter.js`: Google Drive resource verification and bounded read/analyze/create/update/delete actions using encrypted OAuth credentials and live provider scopes. Create is restricted to a specifically granted folder; update/delete are restricted to a specifically granted file. Create payloads are limited to a safe file name and allowlisted MIME types; update only changes file name/description.
 - `backend/routes/external-access-routes.js`: authenticated grant/list/revoke/approval/action routes. Unsupported providers or operations fail closed.
-- `backend/server.js`: mounts the API, password step-up endpoint and Google Drive adapter.
+- `backend/server.js`: mounts the API, password step-up endpoint, Google Drive adapter and owner status/bootstrap endpoints.
+- `backend/core/platform-owner-bootstrap.js`: one-time bootstrap restricted by a high-entropy server environment token, matching configured owner email and current account password. It atomically claims the singleton owner slot and writes a critical audit event.
+- `backend/core/platform-owner-access.js`: reusable database-verified owner-only authorization middleware.
+- `backend/db/schema.js`: includes a singleton `platform_owners` table; the owner account is never selected automatically from registration order.
 - `backend/db/schema.js`: additive grant, approval, action-request and step-up-token tables with indexes; existing data is preserved.
-- `index.html` and `app.js`: Settings panel for Google Drive connection, scoped grant requests, action execution, password re-authentication and revocation.
+- `index.html` and `app.js`: Settings panels for Google Drive connection, scoped grant requests, action execution, password re-authentication, revocation and one-time owner bootstrap.
 - Unit and route tests cover consent, step-up, Google Drive scope/resource checks, idempotency, revocation and fail-closed behavior.
 
 ## Current provider coverage and limits
@@ -36,7 +39,7 @@ Other providers (GitHub, Google Meet, YouTube publishing, devices, messaging, fi
 2. Add MFA/passkey step-up in addition to password re-authentication.
 3. Implement and security-review more provider adapters, beginning with the providers the platform already connects.
 4. Add end-to-end tests against provider test environments and browser UI tests; current adapter tests use mocked provider responses.
-5. Complete verified owner bootstrap, MFA enrollment, recovery codes and secure recovery before owner-only administrative operations.
+5. Configure the owner bootstrap environment values through the hosting dashboard (never in chat or source), then establish the owner once. Add MFA/passkey enrollment, recovery codes and secure owner recovery before high-impact owner-only administration.
 6. Run production schema/deployment only after explicit approval and a verified backup/rollback plan.
 
 No external action is claimed complete until the provider reports success and the action audit is written. The server never fabricates a success result.
