@@ -183,7 +183,7 @@ function createExternalAccessRouter({ pool, authenticateToken, providerAdapters 
       const grant = await repository.get(grantId, req.user?.id);
       if (!grant) return res.status(404).json({ success: false, code: "EXTERNAL_ACCESS_GRANT_NOT_FOUND" });
       const accountResult = await pool.query(
-        `SELECT id, user_id, platform, status, scopes, external_account_id
+        `SELECT id, user_id, platform, status, scopes, external_account_id, encrypted_credentials
            FROM connected_accounts
           WHERE id = $1 AND user_id = $2 AND status = 'active'`,
         [Number(grant.connectedAccountId), Number(req.user?.id)]
