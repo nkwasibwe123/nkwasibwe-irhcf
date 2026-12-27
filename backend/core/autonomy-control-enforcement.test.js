@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { authorizeCandidateBuild, authorizeSoftwareProjectTask, revalidateCandidateBuildControl } = require("./autonomy-control-enforcement");
+const { authorizeCandidateBuild, authorizeSoftwareProjectTask, revalidateCandidateBuildControl, authorizeProposalBuild } = require("./autonomy-control-enforcement");
 
 const base = {
   actorId: 42,
@@ -146,4 +146,63 @@ test("tasks without candidate-control metadata retain legacy execution behavior"
   assert.deepEqual(revalidateCandidateBuildControl({ actorId: 42, control: null }), {
     allowed: true, legacy: true
   });
+});
+
+ 
+test("self-improvement worker requires a current exact owner approval", () => {
+  const issued = authorizeCandidateBuild({
+    actorId: 7, capability: "improvement_task_reliability",
+    confirmed: true, adapterAvailable: true, zeroCostMode: true,
+    now: 1800000000000
+  });
+  const approval = {
+    status: "approved",
+    controlId: issued.controlId,
+    action: issued.action,
+    resource: issued.resource,
+    ownerId: "7",
+    approvedBy: "7",
+    scopes: issued.scopes,
+    expiresAt: issued.expiresAt
+  };
+  const allowed = authorizeProposalBuild({
+    actorId: 7, capability: "improvement_task_reliability",
+    approval, adapterAvailable: true, zeroCostMode: true,
+    now: 1800000000000
+  });
+  assert.equal(allowed.allowed, true);
+
+  assert.equal(authorizeProposalBuild({
+    actorId: 7, capability: "improvement_task_reliability",
+    approval: null, adapterAvailable: true, now: 1800000000000
+  }).code, "EXACT_ACTION_APPROVAL_REQUIRED");
+
+  assert.equal(authorizeProposalBuild({
+    actorId: 8, capability: "improvement_task_reliability",
+    approval, adapterAvailable: true, now: 1800000000000
+  }).code, "EXACT_ACTION_APPROVAL_REQUIRED");
+
+  assert.equal(authorizeProposalBuild({
+    actorId: 7, capability: "improvement_task_reliability",
+    approval: { ...approval, expiresAt: new Date(1800000000000 - 1).toISOString() },
+    adapterAvailable: true, now: 1800000000000
+  }).code, "EXACT_ACTION_APPROVAL_REQUIRED");
+});
+
+test("self-improvement proposal approval is stopped by emergency stop", () => {
+  const issued = authorizeCandidateBuild({
+    actorId: 7, capability: "improvement_task_reliability",
+    confirmed: true, adapterAvailable: true, zeroCostMode: true,
+    now: 1800000000000
+  });
+  const approval = {
+    status: "approved", controlId: issued.controlId, action: issued.action,
+    resource: issued.resource, ownerId: "7", approvedBy: "7",
+    scopes: issued.scopes, expiresAt: issued.expiresAt
+  };
+  assert.equal(authorizeProposalBuild({
+    actorId: 7, capability: "improvement_task_reliability",
+    approval, adapterAvailable: true, emergencyStop: true,
+    now: 1800000000000
+  }).code, "EMERGENCY_STOP_ACTIVE");
 });
