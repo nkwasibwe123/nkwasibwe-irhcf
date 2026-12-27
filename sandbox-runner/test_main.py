@@ -1,4 +1,7 @@
 from types import SimpleNamespace
+import hashlib
+import hmac
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -48,6 +51,8 @@ def configured_environment(monkeypatch):
     monkeypatch.setenv("RENDER_API_KEY", "test-render-api-key")
     monkeypatch.setenv("RENDER_WORKSPACE_ID", "test-workspace")
     monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "true")
+    monkeypatch.setenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", "true")
+    monkeypatch.setenv("IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET", "test-attestation-secret-with-at-least-32-characters")
 
 
 def request_body(**overrides):
@@ -151,6 +156,26 @@ def test_executes_only_in_fresh_deny_all_microvm_and_cleans_up(monkeypatch):
     assert client.calls[-1] == ("terminate", "sandbox-test-1")
 
 
+def test_successful_and_failed_execution_results_are_hmac_attested(monkeypatch):
+    client = FakeSandboxClient(exit_code=2, output=[("stderr", "test failed")])
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=request_body(),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["attestation"]
+    payload = main._attestation_payload(result)
+    canonical = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    expected = hmac.new(
+        b"test-attestation-secret-with-at-least-32-characters",
+        canonical.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    assert hmac.compare_digest(result["attestation"], expected)
+
+
 def test_nonzero_exit_is_not_reported_as_pass(monkeypatch):
     client = FakeSandboxClient(exit_code=2, output=[("stderr", "test failed")])
     monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
@@ -233,3 +258,11 @@ def test_raw_request_body_limit_runs_before_json_parsing():
         },
     )
     assert response.status_code == 413
+
+
+def test_execution_enabled_requires_explicit_zero_cost_confirmation(monkeypatch):
+    monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "true")
+    monkeypatch.setenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", "false")
+    assert main._execution_enabled() is False
+    monkeypatch.setenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", "true")
+    assert main._execution_enabled() is True
