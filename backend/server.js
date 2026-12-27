@@ -33080,7 +33080,7 @@ app.use(
   createSelfImprovementRouter({
     pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker, selfImprovementBuildWorker,
     zeroCostMode: ZERO_COST_MODE,
-    emergencyStop: String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true"
+    emergencyStop: () => String(process.env.IRHCF_AUTONOMY_EMERGENCY_STOP || "").trim().toLowerCase() === "true"
   })
 );
 
