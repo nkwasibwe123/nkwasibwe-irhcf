@@ -135,7 +135,99 @@ function createExternalAccessGrantRepository(pool) {
     });
   }
 
-  return Object.freeze({ create, get, list, revoke });
+  async function issueApproval({ approvalId, grantId, ownerUserId, action, resourceId, approvedAt, expiresAt } = {}) {
+    if (!approvalId || !grantId || !Number.isSafeInteger(Number(ownerUserId)) ||
+        !action || !resourceId || !approvedAt || !expiresAt ||
+        Date.parse(expiresAt) <= Date.parse(approvedAt)) {
+      throw Object.assign(new Error("A valid single-action owner approval is required."), { code: "INVALID_OWNER_APPROVAL" });
+    }
+    return withTransaction(async client => {
+      const selected = await client.query(
+        `SELECT grant_id, provider, resource_id, status, expires_at, scopes
+           FROM external_access_grants
+          WHERE grant_id = $1 AND owner_user_id = $2
+          FOR UPDATE`,
+        [String(grantId), Number(ownerUserId)]
+      );
+      const grant = selected.rows[0];
+      if (!grant || grant.status !== "active" ||
+          new Date(grant.expires_at).getTime() <= Date.now() ||
+          String(grant.resource_id) !== String(resourceId)) {
+        throw Object.assign(new Error("An active owner grant for this exact resource is required."), { code: "ACTIVE_GRANT_REQUIRED" });
+      }
+      const inserted = await client.query(
+        `INSERT INTO external_access_approvals
+          (approval_id, grant_id, owner_user_id, action, resource_id, approved_at, expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         RETURNING *`,
+        [String(approvalId), String(grantId), Number(ownerUserId), String(action), String(resourceId), approvedAt, expiresAt]
+      );
+      await client.query(
+        `INSERT INTO audit_events (user_id, action, platform, resource, status, risk, metadata)
+         VALUES ($1, 'external_access_action_approved', $2, $3, 'success', 'high', $4::jsonb)`,
+        [Number(ownerUserId), grant.provider, resourceId, JSON.stringify({
+          approvalId, grantId, action, expiresAt, singleUse: true
+        })]
+      );
+      return {
+        approvalId: inserted.rows[0].approval_id,
+        grantId: inserted.rows[0].grant_id,
+        ownerUserId: Number(inserted.rows[0].owner_user_id),
+        action: inserted.rows[0].action,
+        resourceId: inserted.rows[0].resource_id,
+        approvedAt: new Date(inserted.rows[0].approved_at).toISOString(),
+        expiresAt: new Date(inserted.rows[0].expires_at).toISOString(),
+        consumedAt: null
+      };
+    });
+  }
+
+  async function consumeApproval({ approvalId, grantId, ownerUserId, action, resourceId } = {}) {
+    return withTransaction(async client => {
+      const selected = await client.query(
+        `SELECT a.*, g.provider
+           FROM external_access_approvals a
+           JOIN external_access_grants g ON g.grant_id = a.grant_id
+           JOIN connected_accounts ca ON ca.id = g.connected_account_id
+          WHERE a.approval_id = $1 AND a.grant_id = $2 AND a.owner_user_id = $3
+            AND a.action = $4 AND a.resource_id = $5
+            AND a.consumed_at IS NULL AND a.expires_at > CURRENT_TIMESTAMP
+            AND g.status = 'active' AND g.expires_at > CURRENT_TIMESTAMP
+            AND ca.status = 'active' AND ca.user_id = a.owner_user_id
+          FOR UPDATE OF a, g, ca`,
+        [String(approvalId), String(grantId), Number(ownerUserId), String(action), String(resourceId)]
+      );
+      const approval = selected.rows[0];
+      if (!approval) return null;
+      const consumed = await client.query(
+        `UPDATE external_access_approvals
+            SET consumed_at = CURRENT_TIMESTAMP
+          WHERE approval_id = $1 AND consumed_at IS NULL AND expires_at > CURRENT_TIMESTAMP
+          RETURNING consumed_at`,
+        [String(approvalId)]
+      );
+      if (!consumed.rows[0]) return null;
+      await client.query(
+        `INSERT INTO audit_events (user_id, action, platform, resource, status, risk, metadata)
+         VALUES ($1, 'external_access_approval_consumed', $2, $3, 'success', 'high', $4::jsonb)`,
+        [Number(ownerUserId), approval.provider, resourceId, JSON.stringify({
+          approvalId, grantId, action, singleUse: true
+        })]
+      );
+      return {
+        approved: true,
+        approverUserId: Number(approval.owner_user_id),
+        grantId: approval.grant_id,
+        action: approval.action,
+        resourceId: approval.resource_id,
+        approvedAt: new Date(approval.approved_at).toISOString(),
+        expiresAt: new Date(approval.expires_at).toISOString(),
+        consumedAt: new Date(consumed.rows[0].consumed_at).toISOString()
+      };
+    });
+  }
+
+  return Object.freeze({ create, get, list, revoke, issueApproval, consumeApproval);
 }
 
 module.exports = { createExternalAccessGrantRepository };
