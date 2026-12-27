@@ -210,6 +210,29 @@ function createHandOfGodServerIntegration(options = {}) {
       ]);
       return { snapshot, audit };
     }
+    async function getTaskReviewEvidence(input = {}) {
+      if (!ownerVerified || !collaborationService || !executionEvidenceRepository || !independentVerifierPolicy) {
+        throw new Error("Authenticated review evidence services are not configured");
+      }
+      const reviewerId = actorIdProvider();
+      if (!reviewerId) throw new Error("An authenticated reviewer session is required");
+      const taskId = typeof input.taskId === "string" ? input.taskId.trim() : "";
+      const evidenceRef = typeof input.evidenceRef === "string" ? input.evidenceRef.trim() : "";
+      if (!taskId || !evidenceRef) throw new TypeError("taskId and evidenceRef are required");
+      const task = await collaborationService.getTask(taskId);
+      if (!task || task.state !== "review" || !task.assigneeId || !task.createdBy) {
+        throw new Error("Task must be assigned and in review state before evidence can be inspected");
+      }
+      const authorized = await independentVerifierPolicy.isAuthorizedVerifier({
+        verifierId:reviewerId,taskId,assigneeId:task.assigneeId,taskCreatorId:task.createdBy
+      });
+      if (!authorized) throw new Error("An authenticated independent registered reviewer is required");
+      const review = await executionEvidenceRepository.getReviewPackage(evidenceRef);
+      if (review.taskId !== taskId || review.workerId !== task.assigneeId) {
+        throw new Error("Evidence does not belong to this task and its assigned worker");
+      }
+      return Object.freeze({ taskId,taskTitle:task.title,assigneeId:task.assigneeId,reviewerId,evidence:review });
+    }
     async function executeParallelPlan(planId, workerIds, taskId) {
       if (!coordinatorReady) throw new Error("Trusted sandbox planner, consent and independent verifier services are required");
       const actorId = actorIdProvider();
@@ -271,6 +294,7 @@ function createHandOfGodServerIntegration(options = {}) {
             evidenceRepository:executionEvidenceRepository
           })
         : null,
+      getTaskReviewEvidence: ownerVerified && collaborationService && executionEvidenceRepository && independentVerifierPolicy ? getTaskReviewEvidence : null,
       createParallelPlan: planPersistenceReady ? createParallelPlan : null,
       getParallelPlanStatus: planPersistenceReady ? getParallelPlanStatus : null,
       executeParallelPlan: coordinatorReady ? executeParallelPlan : null
