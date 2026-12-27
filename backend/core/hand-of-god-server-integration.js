@@ -6,6 +6,7 @@ const { createDurableDepartmentRegistry } = require("./hand-of-god-durable-depar
 const { createDurableCollaborationService } = require("./hand-of-god-durable-collaboration-service");
 const { createTaskActivationConsentAdapter } = require("./hand-of-god-task-consent-adapter");
 const { createPostgresConsentRepository } = require("./hand-of-god-postgres-consent-repository");
+const { createPostgresAgentIdentityRepository } = require("./hand-of-god-postgres-agent-identity-repository");
 const OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
 
 function createHandOfGodServerIntegration(options = {}) {
@@ -20,6 +21,7 @@ function createHandOfGodServerIntegration(options = {}) {
   }
   const actorContext = new AsyncLocalStorage();
   let consentRepository = null;
+  let agentIdentityRepository = null;
   let departmentRegistry = null;
   let collaborationService = null;
   let authorizeDepartmentProposal = null;
@@ -47,6 +49,8 @@ function createHandOfGodServerIntegration(options = {}) {
             ownerId: String(result.rows[0].id)
           });
           await consentRepository.ensureSchema();
+          agentIdentityRepository = createPostgresAgentIdentityRepository(pool, { ownerId:String(result.rows[0].id) });
+          await agentIdentityRepository.ensureSchema();
           authorizeDepartmentProposal = createTaskActivationConsentAdapter({
             consentRepository,
             resource: "hand_of_god_proposal"
@@ -64,7 +68,8 @@ function createHandOfGodServerIntegration(options = {}) {
             ownerActorId: configuredOwnerId,
             actorIdProvider,
             authorizeActivation: createTaskActivationConsentAdapter({ consentRepository }),
-            verifyCompletion: options.verifyCompletion
+            verifyCompletion: options.verifyCompletion,
+            resolveWorkerAgentId: principalId => agentIdentityRepository.resolveAgentId(principalId)
           });
           await collaborationService.initialize();
         } else {
@@ -91,6 +96,7 @@ function createHandOfGodServerIntegration(options = {}) {
       runtimePersistence: collaborationService && departmentRegistry ? "ready" : "disabled",
       runtimeSerializers: collaborationService && departmentRegistry ? "ready" : "not_connected",
       taskConsentAdapter: consentRepository ? "ready" : "disabled",
+      workerIdentityRepository: agentIdentityRepository ? "ready" : "disabled",
       independentCompletionVerifier: typeof options.verifyCompletion === "function" ? "ready" : "disabled",
       consentApprovalApi: options.apiMounted === true ? "mounted" : "not_mounted",
       executionEnabled: false,
@@ -102,7 +108,8 @@ function createHandOfGodServerIntegration(options = {}) {
     if (!initialized) throw new Error("HAND OF GOD persistence is not initialized");
     return Object.freeze({
       stateRepository,
-      consentRepository
+      consentRepository,
+      agentIdentityRepository
     });
   }
 
