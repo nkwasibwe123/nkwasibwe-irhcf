@@ -11931,7 +11931,7 @@ function showAuthenticationDialog(options = {}) {
           font-weight:600;
         "
       >
-        Injira
+        Sign in
       </button>
 
       <button
@@ -11947,7 +11947,7 @@ function showAuthenticationDialog(options = {}) {
           background:#eeeeee;
         "
       >
-        Iyandikishe
+        Sign up
       </button>
 
     </div>
@@ -12616,25 +12616,19 @@ async function initializeApp() {
       !authenticated
     ) {
 
-      if (
-        serverReady
-      ) {
-
+      if (serverReady) {
         setStatus(
           "Injira muri konti kugira ngo utangire.",
           "normal"
         );
-
-        showAuthenticationDialog();
-
       } else {
-
         setStatus(
-          "Server ntiraboneka. Gerageza kongera gufungura app.",
+          "Server ntiraboneka. Sign in na Sign up birahari; ongera ugerageze server imaze kuboneka.",
           "error"
         );
-
       }
+
+      showAuthenticationDialog();
 
     } else {
 
