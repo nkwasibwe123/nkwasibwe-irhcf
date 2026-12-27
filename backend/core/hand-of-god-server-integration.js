@@ -231,7 +231,7 @@ function createHandOfGodServerIntegration(options = {}) {
         verifierRegistry,
         grantIdForPart,
         getOwnerActorId:()=>configuredOwnerId,
-        getVerifierPrincipalId:()=>actorContext.getStore()?.actorId || null,
+        getVerifierPrincipalId:context=>options.resolveIndependentVerifierPrincipalId(context),
         getTaskCreatorPrincipalId:async requestedTaskId=>{
           const task=await collaborationService.getTask(requestedTaskId);
           if(!task)throw new Error("Collaboration task does not exist");
