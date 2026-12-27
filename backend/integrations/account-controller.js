@@ -14,6 +14,9 @@
 const ACTION_RISK = Object.freeze({
   read: "low",
   create: "medium",
+  create_branch: "high",
+  create_pull_request: "high",
+  trigger_deploy: "high",
   update: "medium",
   publish: "high",
   delete: "critical",
@@ -40,7 +43,7 @@ function requireConnection(connection) {
 
 function requireScope(connection, scope) {
   const scopes = Array.isArray(connection.scopes)
-    ? connection.scopes.map(clean)
+    ? connection.scopes.map(scope => clean(scope))
     : [];
 
   if (!scopes.includes(scope)) {
@@ -147,7 +150,7 @@ function createConnectionDescriptor({
     id: clean(id, 255),
     userId,
     platform: clean(platform, 100),
-    scopes: Array.from(new Set(scopes.map(clean).filter(Boolean))),
+    scopes: Array.from(new Set(scopes.map(scope => clean(scope)).filter(Boolean))),
     status: clean(status, 30).toLowerCase(),
     providerType: clean(providerType, 50).toLowerCase(),
     createdAt: new Date().toISOString()

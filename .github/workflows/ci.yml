@@ -136,6 +136,40 @@ jobs:
       - name: Run real PostgreSQL buyer/seller integration test
         run: npm run test:marketplace-chat-integration
 
+  sovereign-private-mesh-postgres-integration:
+    name: Sovereign mesh and connected-control PostgreSQL integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: irhcf_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d irhcf_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/irhcf_test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Verify mesh enrollment and connected-account control, ownership, approval, replay and revocation
+        run: npm run test:sovereign-postgres-integration
+
   sandbox-runner-tests:
     name: Python isolated sandbox runner tests
     runs-on: ubuntu-latest

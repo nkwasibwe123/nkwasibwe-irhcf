@@ -57,6 +57,10 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
+const { createSovereignRouter } = require("./routes/sovereign-routes");
+const { createSecurityMonitor } = require("./core/security-monitor");
+const { ensurePrivateMeshSchema } = require("./core/private-mesh-store");
+const { createSovereignControlService, ensureSovereignControlSchema } = require("./integrations/sovereign-control-service");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
 const { verifyRequirementCoverage } = require("./core/requirement-completion-verifier");
 const { SelfImprovementBuildWorker } = require("./core/self-improvement-build-worker");
@@ -179,6 +183,16 @@ const JWT_SECRET =
   config.jwtSecret ||
   process.env.JWT_SECRET ||
   "";
+
+const securityMonitor = createSecurityMonitor({ pool, secret: JWT_SECRET });
+const sovereignControlService = createSovereignControlService({ pool });
+const securityAdminUserIds = String(process.env.IRHCF_SECURITY_ADMIN_USER_IDS || "").split(",").map(value => Number(value.trim())).filter(value => Number.isSafeInteger(value) && value > 0);
+function captureAuthFailure(req, accountIdentifier) {
+  securityMonitor.recordAuthFailure({
+    source: getTrustedClientIP(req),
+    accountIdentifier
+  }).catch(error => console.warn("[SECURITY_MONITOR] Could not record authentication failure:", String(error?.message || error).slice(0, 200)));
+}
 
 const JWT_EXPIRES_IN =
   config.jwtExpiresIn ||
@@ -3179,6 +3193,7 @@ app.post(
 
       if (!isValidEmail(email)) {
 
+        captureAuthFailure(req, email);
         return res.status(401).json({
 
           success: false,
@@ -3196,6 +3211,7 @@ app.post(
 
       if (!password) {
 
+        captureAuthFailure(req, email);
         return res.status(401).json({
 
           success: false,
@@ -3247,6 +3263,7 @@ app.post(
   0
 ) {
 
+  captureAuthFailure(req, email);
   console.warn(
     "[AUTH] Login attempt for unknown account:",
     email
@@ -3286,6 +3303,7 @@ app.post(
 
 if (!validPassword) {
 
+  captureAuthFailure(req, email);
   console.warn(
     "[AUTH] Invalid password during login:",
     {
@@ -33043,6 +33061,45 @@ app.use(
 );
 
 app.use(
+  "/api/sovereign",
+  createSovereignRouter({
+    pool,
+    authenticateToken,
+    controlService: sovereignControlService,
+    securityMonitor,
+    securityAdminUserIds,
+    statusProvider: async (userId) => {
+      let sandbox = { configured: false, ready: false, zeroCostVerified: false };
+      try {
+        sandbox = await checkSandboxRunner();
+      } catch (error) {
+        sandbox = { configured: false, ready: false, zeroCostVerified: false, reason: String(error?.message || error).slice(0, 200) };
+      }
+      const [connections, meshNodes] = await Promise.all([
+        sovereignControlService.listConnections(userId),
+        pool.query("SELECT COUNT(*)::int AS count FROM irhcf_mesh_nodes WHERE owner_user_id=$1 AND status='active' AND expires_at>CURRENT_TIMESTAMP", [Number(userId)])
+      ]);
+      return {
+        externalSystems: { connectedPlatforms: connections.filter(item => item.status === "active").map(item => item.platform) },
+        network: { meshReady: false, ownedNodeCount: Number(meshNodes.rows?.[0]?.count || 0) },
+        autonomy: {
+          zeroCostMode: ZERO_COST_MODE,
+          monthlyBudgetRwf: Number(process.env.IRHCF_AI_MONTHLY_BUDGET_RWF || 0),
+          localModelReady: localModelConfigured,
+          sandboxReady: sandbox.ready === true,
+          sandboxZeroCostVerified: sandbox.zeroCostVerified === true,
+          lifecycleReady: typeof selfImprovementLifecycleRuntime?.run === "function",
+          buildWorkerEnabled: autonomousBuildEnabled
+        },
+        security: { monitoringReady: (() => { const state = securityMonitor.getRuntimeState(); return state.ready && state.hasHmacSecret; })(), alertDeliveryReady: false },
+        camera: { verifiedOwnerCameraCount: 0 },
+        satellite: { licensedFeedReady: false }
+      };
+    }
+  })
+);
+
+app.use(
   "/api/tasks",
   createTaskRouter({
     engine:
@@ -33315,6 +33372,14 @@ async function startServer() {
       );
 
       await createSchema();
+      await securityMonitor.ensureSchema();
+      console.log("[SECURITY_MONITOR] Durable security-event storage ready.");
+      await ensurePrivateMeshSchema(pool);
+      console.log("[PRIVATE_MESH] Owner-scoped node identity registry ready.");
+      await ensureSovereignControlSchema(pool);
+      console.log("[SOVEREIGN_CONTROL] Idempotent external-control action ledger ready.");
+      await ensureSovereignControlSchema(pool);
+      console.log("[SOVEREIGN_CONTROL] Idempotent external-control action ledger ready.");
 
       await ensureCommerceSchema(pool);
       await ensureMarketplaceChatSchema(pool);

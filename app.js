@@ -8775,6 +8775,7 @@ function showSettingsCategory(category) {
   generalSettingsPanel.querySelectorAll("[data-settings-group]").forEach(group => {
     group.hidden = group.dataset.settingsGroup !== category;
   });
+  if (category === "sovereign") refreshSovereignPanel();
 }
 function applySettingsRequest(request) {
   const q = String(request || "").toLowerCase().trim();
@@ -8900,6 +8901,188 @@ function initializeGeneralSettings() {
   });
 }
 initializeGeneralSettings();
+
+function sovereignElement(id) { return document.getElementById(id); }
+function sovereignStatus(message) {
+  const node=sovereignElement("sovereignStatus");
+  if(node)node.textContent=String(message||"");
+}
+function sovereignIdempotencyKey() {
+  return globalThis.crypto?.randomUUID?.() || (Date.now()+"-"+Math.random().toString(36).slice(2));
+}
+function sovereignButton(label,handler,variant="task-secondary-button") {
+  const button=document.createElement("button");
+  button.type="button";button.className=variant;button.textContent=label;
+  button.addEventListener("click",handler);
+  return button;
+}
+function sovereignItem(title,detail) {
+  const item=document.createElement("div");item.className="sovereign-resource-item";
+  const text=document.createElement("div");
+  const strong=document.createElement("strong");strong.textContent=String(title||"");
+  const small=document.createElement("small");small.textContent=String(detail||"");
+  text.append(strong,document.createElement("br"),small);item.append(text);
+  const actions=document.createElement("div");actions.className="sovereign-resource-actions";item.append(actions);
+  return {item,actions};
+}
+function renderSovereignStatus(capabilities) {
+  const c=capabilities||{},lines=[
+    "Autonomy: "+(c.autonomy?.mode||"NOT_CONFIGURED"),
+    "Connected systems: "+((c.externalSystems?.connectedPlatforms||[]).join(", ")||"none"),
+    "Private mesh: "+(c.privateNetwork?.status||"NOT_CONFIGURED")+" • enrolled nodes: "+(c.privateNetwork?.ownedNodes||0),
+    "Security monitoring: "+(c.defensiveSecurity?.status||"NOT_CONFIGURED"),
+    "Owner cameras: "+(c.cameras?.status||"NOT_CONFIGURED"),
+    "Satellite feeds: "+(c.satellite?.status||"NOT_CONFIGURED")
+  ];
+  sovereignStatus(lines.join("\n"));
+}
+async function performSovereignAction(platform,operation,scope,input,confirmationText) {
+  if(!window.confirm(confirmationText))return;
+  try{
+    sovereignStatus("Sending owner-approved "+operation+" action…");
+    const result=await apiRequest("/api/sovereign/connections/"+encodeURIComponent(platform)+"/actions",{
+      method:"POST",headers:{"Idempotency-Key":sovereignIdempotencyKey()},
+      body:JSON.stringify({operation,scope,input,approved:true})
+    });
+    sovereignStatus("Action confirmed by provider: "+JSON.stringify(result.result||result));
+    await refreshSovereignPanel();
+    await loadSovereignResources(platform);
+  }catch(error){sovereignStatus("Action not completed: "+String(error?.message||error));}
+}
+function renderSovereignResources(platform,resources,connection) {
+  const container=sovereignElement("sovereignResources");if(!container)return;
+  const rows=Array.isArray(resources)?resources:[];
+  container.replaceChildren();
+  if(!rows.length){const p=document.createElement("p");p.textContent="No resources were returned for this connection.";container.append(p);return;}
+  const scopes=new Set(connection?.scopes||[]);
+  for(const resource of rows){
+    const isGithub=platform==="github";
+    const title=isGithub?(resource.fullName||resource.name):(resource.name||resource.id);
+    const detail=isGithub?"Default branch: "+(resource.defaultBranch||"unknown")+" • "+(resource.private?"private":"public"):"Type: "+(resource.type||"service")+" • ID: "+(resource.id||"");
+    const {item,actions}=sovereignItem(title,detail);
+    if(isGithub&&scopes.has("repo:write")){
+      actions.append(sovereignButton("Create branch",async()=>{
+        const branchName=window.prompt("New branch name (example: irhcf/feature-name):");
+        if(!branchName)return;
+        await performSovereignAction("github","create_branch","repo:write",{owner:resource.owner,repo:resource.name,baseRef:resource.defaultBranch||"main",branchName},"Create branch "+branchName+" in "+resource.fullName+"?");
+      }));
+    }
+    if(isGithub&&scopes.has("pull_request:write")){
+      actions.append(sovereignButton("Open draft PR",async()=>{
+        const headBranch=window.prompt("Existing head branch name:");
+        if(!headBranch)return;
+        const titleText=window.prompt("Draft pull request title:");
+        if(!titleText)return;
+        await performSovereignAction("github","create_pull_request","pull_request:write",{owner:resource.owner,repo:resource.name,headBranch,baseBranch:resource.defaultBranch||"main",title:titleText,body:"Draft created from Nkwasibwe IRHCF control center."},"Open a draft pull request in "+resource.fullName+"?");
+      }));
+    }
+    if(!isGithub&&scopes.has("render:deploy")){
+      actions.append(sovereignButton("Deploy",async()=>{
+        await performSovereignAction("render","trigger_deploy","render:deploy",{serviceId:resource.id},"Trigger a new deployment for "+(resource.name||resource.id)+"?");
+      }));
+    }
+    container.append(item);
+  }
+}
+async function loadSovereignResources(platform) {
+  try{
+    const [resourceResult,connectionResult]=await Promise.all([
+      apiRequest("/api/sovereign/connections/"+encodeURIComponent(platform)+"/resources"),
+      apiRequest("/api/sovereign/connections")
+    ]);
+    const connection=(connectionResult.connections||[]).find(item=>item.platform===platform&&item.status==="active");
+    renderSovereignResources(platform,resourceResult.resources||[],connection);
+  }catch(error){const container=sovereignElement("sovereignResources");if(container)container.textContent="Could not load resources: "+String(error?.message||error);}
+}
+function renderSovereignConnections(connections) {
+  const container=sovereignElement("sovereignConnections");if(!container)return;
+  container.replaceChildren();
+  const active=(connections||[]).filter(item=>item.status==="active");
+  if(!active.length){container.textContent="No connected providers yet.";return;}
+  for(const connection of active){
+    const {item,actions}=sovereignItem(connection.display_name||connection.platform,(connection.platform||"")+" • "+(connection.scopes||[]).join(", "));
+    actions.append(sovereignButton("Load resources",()=>loadSovereignResources(connection.platform)));
+    actions.append(sovereignButton("Revoke",async()=>{
+      if(!window.confirm("Revoke "+connection.platform+" connection and erase its encrypted token?"))return;
+      try{await apiRequest("/api/sovereign/connections/"+encodeURIComponent(connection.platform),{method:"DELETE"});sovereignStatus(connection.platform+" connection revoked.");await refreshSovereignPanel();}
+      catch(error){sovereignStatus("Could not revoke connection: "+String(error?.message||error));}
+    }));
+    container.append(item);
+  }
+}
+function renderSovereignNodes(nodes) {
+  const container=sovereignElement("sovereignNodes");if(!container)return;
+  container.replaceChildren();
+  if(!Array.isArray(nodes)||!nodes.length){container.textContent="No enrolled private mesh nodes.";return;}
+  for(const node of nodes){
+    const {item,actions}=sovereignItem(node.node_label||String(node.node_id||"").slice(0,12),node.status+" • "+(node.scopes||[]).join(", ")+" • last seen: "+(node.last_seen_at||"never"));
+    if(node.status==="active")actions.append(sovereignButton("Revoke node",async()=>{
+      if(!window.confirm("Revoke this node identity? It will no longer be allowed to send heartbeats."))return;
+      try{await apiRequest("/api/sovereign/nodes/"+encodeURIComponent(node.node_id)+"/revoke",{method:"POST",body:JSON.stringify({})});await refreshSovereignPanel();}
+      catch(error){sovereignStatus("Could not revoke node: "+String(error?.message||error));}
+    }));
+    container.append(item);
+  }
+}
+function renderSovereignAlerts(alerts) {
+  const container=sovereignElement("sovereignAlerts");if(!container)return;
+  container.replaceChildren();
+  if(!Array.isArray(alerts)||!alerts.length){container.textContent="No open security alerts, or this account is not a configured security administrator.";return;}
+  for(const alert of alerts){
+    const {item,actions}=sovereignItem(alert.alert_code,alert.severity+" • events: "+alert.event_count+" • "+alert.status);
+    if(alert.status==="open")actions.append(sovereignButton("Acknowledge",async()=>{
+      try{await apiRequest("/api/sovereign/security/alerts/"+alert.id,{method:"PATCH",body:JSON.stringify({status:"acknowledged"})});await refreshSovereignPanel();}
+      catch(error){sovereignStatus("Could not update alert: "+String(error?.message||error));}
+    }));
+    container.append(item);
+  }
+}
+async function refreshSovereignPanel() {
+  if(!authToken){sovereignStatus("Sign in to view connected systems, private mesh nodes and security status.");return;}
+  sovereignStatus("Checking owner-scoped capabilities…");
+  try{
+    const [status,connections,nodes]=await Promise.all([
+      apiRequest("/api/sovereign/status"),
+      apiRequest("/api/sovereign/connections"),
+      apiRequest("/api/sovereign/nodes")
+    ]);
+    renderSovereignStatus(status.capabilities);
+    renderSovereignConnections(connections.connections||[]);
+    renderSovereignNodes(nodes.nodes||[]);
+    try{
+      const alerts=await apiRequest("/api/sovereign/security/alerts");
+      renderSovereignAlerts(alerts.alerts||[]);
+    }catch(error){
+      const box=sovereignElement("sovereignAlerts");
+      if(box)box.textContent=error.status===403?"Security alerts are restricted to configured security administrators.":"Security alert review is not available.";
+    }
+  }catch(error){sovereignStatus("Could not load sovereign status: "+String(error?.message||error));}
+}
+function initializeSovereignPanel() {
+  const bindConnect=(platform,formId,inputId)=>{
+    const form=sovereignElement(formId),tokenInput=sovereignElement(inputId);
+    form?.addEventListener("submit",async event=>{
+      event.preventDefault();
+      if(!authToken){showAuthenticationDialog();sovereignStatus("Sign in before connecting a provider.");return;}
+      const token=String(tokenInput?.value||"").trim();
+      const scopes=[...form.querySelectorAll('input[type="checkbox"]:checked')].map(input=>input.value);
+      if(!token||!scopes.length){sovereignStatus("Provide a token and select at least one permission.");return;}
+      const button=form.querySelector('button[type="submit"]');if(button)button.disabled=true;
+      try{
+        await apiRequest("/api/sovereign/connections/"+platform,{method:"POST",body:JSON.stringify({token,scopes})});
+        sovereignStatus(platform+" account verified and connected. The token has been cleared from this form.");
+        if(tokenInput)tokenInput.value="";
+        await refreshSovereignPanel();
+      }catch(error){sovereignStatus("Connection failed: "+String(error?.message||error));}
+      finally{if(tokenInput)tokenInput.value="";if(button)button.disabled=false;}
+    });
+  };
+  bindConnect("github","sovereignGithubForm","sovereignGithubToken");
+  bindConnect("render","sovereignRenderForm","sovereignRenderToken");
+  sovereignElement("sovereignRefreshButton")?.addEventListener("click",refreshSovereignPanel);
+}
+initializeSovereignPanel();
+
 
 function showDashboardHome() {
   activeDashboardCategory = null;

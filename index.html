@@ -20,7 +20,7 @@
 
   <link
     rel="stylesheet"
-    href="style.css?v=2.0.38"
+    href="style.css?v=2.0.39"
   >
 
 </head>
@@ -300,6 +300,7 @@
                 <button type="button" class="settings-category-button" data-settings-category="accessibility">♿ Accessibility</button>
                 <button type="button" class="settings-category-button" data-settings-category="account">👤 Account & session</button>
                 <button type="button" class="settings-category-button" data-settings-category="advanced">⚙️ Advanced</button>
+                <button type="button" class="settings-category-button" data-settings-category="sovereign">🛡️ Connected systems</button>
               </nav>
               <div class="settings-category-content">
                 <section class="settings-group" data-settings-group="appearance"><h4>Appearance</h4>
@@ -341,6 +342,46 @@
                   <label class="settings-row"><span><strong>Confirm before risky actions</strong><small>Keep confirmation prompts enabled for sensitive operations.</small></span><input type="checkbox" data-account-setting="confirmRiskyActions" checked></label>
                   <label class="settings-row"><span><strong>Experimental features</strong><small>Show only experiments explicitly enabled by the service.</small></span><input type="checkbox" data-account-setting="experimentalFeatures"></label>
                   <div class="settings-actions"><button type="button" class="task-secondary-button" id="settingsResetButton">Reset preferences</button><button type="button" class="task-primary-button" id="settingsExportButton">Export settings</button></div>
+                </section>
+                <section class="settings-group sovereign-control-panel" data-settings-group="sovereign" hidden>
+                  <h4>Connected systems & private mesh</h4>
+                  <p class="sovereign-intro">Connect only accounts and devices you own or are authorized to administer. Server-side credential encryption must be configured; verified provider credentials are encrypted and never shown again.</p>
+                  <div id="sovereignStatus" class="sovereign-status" role="status" aria-live="polite">Sign in to check sovereign control readiness.</div>
+                  <div class="sovereign-connect-grid">
+                    <form id="sovereignGithubForm" class="sovereign-connect-card">
+                      <h5>GitHub</h5>
+                      <label>Personal access token
+                        <input id="sovereignGithubToken" type="password" autocomplete="off" spellcheck="false" maxlength="8000" placeholder="Paste GitHub token">
+                      </label>
+                      <div class="sovereign-scope-list">
+                        <label><input type="checkbox" value="repo:read" checked> Read repositories</label>
+                        <label><input type="checkbox" value="workflow:read" checked> Read workflows</label>
+                        <label><input type="checkbox" value="repo:write"> Create branches</label>
+                        <label><input type="checkbox" value="pull_request:write"> Create draft pull requests</label>
+                      </div>
+                      <button type="submit" class="task-primary-button">Verify & connect GitHub</button>
+                    </form>
+                    <form id="sovereignRenderForm" class="sovereign-connect-card">
+                      <h5>Render</h5>
+                      <label>API key
+                        <input id="sovereignRenderToken" type="password" autocomplete="off" spellcheck="false" maxlength="8000" placeholder="Paste Render API key">
+                      </label>
+                      <div class="sovereign-scope-list">
+                        <label><input type="checkbox" value="render:read" checked> Read services & deployments</label>
+                        <label><input type="checkbox" value="render:deploy"> Trigger deployments (requires confirmation)</label>
+                      </div>
+                      <button type="submit" class="task-primary-button">Verify & connect Render</button>
+                    </form>
+                  </div>
+                  <div class="sovereign-section-heading"><h5>Connected accounts</h5><button type="button" id="sovereignRefreshButton" class="task-secondary-button">Refresh</button></div>
+                  <div id="sovereignConnections" class="sovereign-resource-list"><p>No provider connections loaded.</p></div>
+                  <div class="sovereign-section-heading"><h5>Provider resources</h5></div>
+                  <div id="sovereignResources" class="sovereign-resource-list"><p>Connect an account, then load its resources.</p></div>
+                  <div class="sovereign-section-heading"><h5>Private mesh nodes</h5></div>
+                  <div id="sovereignNodes" class="sovereign-resource-list"><p>No enrolled nodes loaded.</p></div>
+                  <p class="sovereign-help">To enroll this Android device, use the Termux commands in <strong>docs/TERMUX_SELF_BUILDER.md</strong>. Node enrollment and signed heartbeat do not yet provide peer-to-peer traffic routing or remote command execution.</p>
+                  <div class="sovereign-section-heading"><h5>Security alerts</h5></div>
+                  <div id="sovereignAlerts" class="sovereign-resource-list"><p>Security alerts are visible only to configured security administrators.</p></div>
                 </section>
               </div>
             </div>
@@ -921,7 +962,7 @@ STATUS BAR
     });
   </script>
   <script
-        src="app.js?v=2.0.63"
+        src="app.js?v=2.0.64"
   ></script>
   <script
     src="voice-client.js?v=2.0.29"
