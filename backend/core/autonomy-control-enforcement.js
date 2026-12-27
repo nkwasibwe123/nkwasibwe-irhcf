@@ -40,7 +40,7 @@ function authorizeCandidateBuild({
   const resource = "workspace:" + actor + "/capability:" + name;
   const expiresAt = new Date(now + 60_000).toISOString();
   const scopes = ["candidate:build"];
-  return evaluateControlRequest({
+  const decision = evaluateControlRequest({
     action: SAFE_ACTIONS.BUILD_CANDIDATE,
     resource,
     actorId: actor,
@@ -72,6 +72,7 @@ function authorizeCandidateBuild({
     zeroCostMode: zeroCostMode !== false,
     paidSpendGuardReady: false
   });
+  return { ...decision, expiresAt };
 }
 
 /**
@@ -149,4 +150,59 @@ function revalidateCandidateBuildControl({
   return decision.allowed ? { ...decision, controlId: control.controlId, revalidated: true } : decision;
 }
 
-module.exports = { authorizeCandidateBuild, authorizeSoftwareProjectTask, revalidateCandidateBuildControl, SOFTWARE_BUILD_TYPES };
+
+/**
+ * Validate an owner-issued, persisted approval before the self-improvement
+ * worker builds an unpublished candidate from a proposal.
+ */
+function authorizeProposalBuild({
+  actorId,
+  capability,
+  approval,
+  adapterAvailable = false,
+  emergencyStop = false,
+  zeroCostMode = true,
+  now = Date.now()
+} = {}) {
+  const actor = actorId == null ? "" : String(actorId).trim();
+  const name = String(capability || "").trim().toLowerCase();
+  const resource = "workspace:" + actor + "/capability:" + name;
+  const scopes = Array.isArray(approval?.scopes) ? approval.scopes : [];
+  if (!/^([1-9][0-9]{0,19})$/.test(actor) ||
+      !/^[a-z][a-z0-9_]{1,63}$/.test(name) ||
+      !/^ctl_[a-f0-9]{16}$/.test(String(approval?.controlId || "")) ||
+      approval?.status !== "approved" ||
+      approval?.action !== SAFE_ACTIONS.BUILD_CANDIDATE ||
+      approval?.resource !== resource ||
+      String(approval?.ownerId) !== actor ||
+      String(approval?.approvedBy) !== actor ||
+      scopes.length !== 1 || scopes[0] !== "candidate:build") {
+    return { allowed: false, code: "EXACT_ACTION_APPROVAL_REQUIRED", reason: "A valid owner approval for this exact proposal build is required." };
+  }
+  return evaluateControlRequest({
+    action: SAFE_ACTIONS.BUILD_CANDIDATE,
+    resource,
+    actorId: actor,
+    adapterAvailable: adapterAvailable === true,
+    requestedScopes: scopes,
+    grantedScopes: scopes,
+    ownerAuthorization: {
+      status: "approved",
+      resource,
+      ownerId: actor,
+      approvedBy: actor,
+      expiresAt: approval.expiresAt
+    },
+    approval,
+    estimatedCostRwf: 0,
+    availableBudgetRwf: 0,
+    paidUsageApproved: false
+  }, {
+    now,
+    emergencyStop: emergencyStop === true,
+    zeroCostMode: zeroCostMode !== false,
+    paidSpendGuardReady: false
+  });
+}
+
+module.exports = { authorizeCandidateBuild, authorizeSoftwareProjectTask, revalidateCandidateBuildControl, authorizeProposalBuild, SOFTWARE_BUILD_TYPES };
