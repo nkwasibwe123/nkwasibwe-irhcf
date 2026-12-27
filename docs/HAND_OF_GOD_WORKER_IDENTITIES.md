@@ -70,11 +70,13 @@ The factory being available does not start a worker or enable task execution. Th
 
 ## Owner-only parallel task dispatch
 
-The server integration can expose `getRuntimeServices().taskExecutionCoordinator()` only when all trusted host dependencies are injected: a durable parallel-plan runtime, the initialized collaboration service, a trusted sandbox planner/runner, PostgreSQL owner consent, immutable execution evidence, the owner-managed verifier registry, an exact per-part grant resolver, and a trusted task-creator identity resolver.
+The server integration exposes durable plan creation, status and dispatch only when a trusted sandbox job planner/runner is injected and the PostgreSQL consent, immutable evidence, verifier registry and collaboration services have initialized. Plan snapshots are persisted through the shared PostgreSQL state repository; per-part grants are resolved by exact requester, plan, action and part ID. The task creator is read from the durable collaboration task, which must already be owner-approved and active.
 
 The owner-only endpoint is:
 
-- `POST /api/hand-of-god/plans/:planId/execute`
+- `POST /api/hand-of-god/plans` — create a durable plan with a unique `planId`, title, description, parts and optional bounded concurrency.
+- `GET /api/hand-of-god/plans/:planId` — read the durable plan snapshot and audit log.
+- `POST /api/hand-of-god/plans/:planId/execute` — execute a previously created plan.
 
 Example body:
 
@@ -85,6 +87,6 @@ Example body:
 }
 ```
 
-The plan must already exist in the injected durable plan runtime. The executor claims bounded work, checks each exact consent grant, reserves specialist capacity through durable workforce mutations before dispatch, runs the trusted sandbox adapter, records immutable evidence bound to the collaboration task, checks the authenticated reviewer against the verifier registry, and merges only independently accepted parts. Capacity is released after each sandbox run, including failed runs. A failed part cancels the remaining plan. The logical maximum of 256 parts is not a promise of 256 physical sandboxes; actual parallelism is limited by the plan's configured concurrency and the sandbox runner's capacity.
+The collaboration task must already be owner-approved and active. The executor claims bounded work, checks each exact per-part consent grant, reserves specialist capacity through durable workforce mutations before dispatch, runs the trusted sandbox adapter, records immutable evidence bound to the collaboration task, checks the authenticated reviewer against the verifier registry, and merges only independently accepted parts. Capacity is released after each sandbox run, including failed runs. A failed part cancels the remaining plan. The logical maximum of 256 parts is not a promise of 256 physical sandboxes; actual parallelism is limited by the plan's configured concurrency and the sandbox runner's capacity.
 
-This route is intentionally unavailable unless every host dependency is configured. The current production server startup does not inject a trusted parallel-plan runtime, planner, runner, grant resolver or task-creator resolver, so this branch does not claim that live dispatch is enabled. No shell command is generated from user text, and no paid infrastructure is enabled by this change.
+These routes are intentionally unavailable unless the trusted host planner and runner are configured. The current production server startup does not inject a trusted sandbox planner/runner, so this branch does not claim that live dispatch is enabled. No shell command is generated from user text, and no paid infrastructure is enabled by this change.
