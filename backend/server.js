@@ -328,7 +328,8 @@ app.use(
       "Authorization",
       "Idempotency-Key",
       "X-Request-ID",
-      "X-Session-ID"
+      "X-Session-ID",
+      "X-IRHCF-Step-Up"
     ]
   })
 );
