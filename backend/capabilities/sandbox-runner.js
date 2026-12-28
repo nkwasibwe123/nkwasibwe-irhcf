@@ -9,9 +9,6 @@ const MAX_TIMEOUT_MS = 120000;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const ALLOWED_COMMANDS = Object.freeze([
   "node --test",
-  "npm test",
-  "npm run build",
-  "python -m pytest",
   "python -m unittest"
 ]);
 
