@@ -203,7 +203,11 @@ function createPostgresResearchQueueRepository(pool, options = {}) {
             job.last_error ILIKE '%fetch failed%' OR
             job.last_error ILIKE '%ENOTFOUND%' OR
             job.last_error ILIKE '%ZERO_COST_PROVIDER_UNAVAILABLE%' OR
+            job.last_error ILIKE '%AI_PROVIDERS_UNAVAILABLE%' OR
+            job.last_error ILIKE '%AI_PROVIDER_UNAVAILABLE%' OR
             job.last_error ILIKE '%ALL_ADAPTERS_FAILED%' OR
+            job.last_error ILIKE '%HTTP 429%' OR
+            job.last_error ILIKE '%RESOURCE_EXHAUSTED%' OR
             job.last_error ILIKE '%GROQ_PROVIDER_ERROR%' OR
             job.last_error ILIKE '%GEMINI_PROVIDER_ERROR%' OR
             job.last_error ILIKE '%GEMINI_PROVIDER_TIMEOUT%'
