@@ -257,8 +257,8 @@ function createNRenderingPowerRouter({
 
   router.post("/blueprints/validate", async (req, res) => {
     const yaml = typeof req.body?.yaml === "string" ? req.body.yaml : "";
-    if (!yaml.trim() || Buffer.byteLength(yaml, "utf8") > 10 * 1024 * 1024) {
-      return res.status(400).json({ success: false, code: "INVALID_BLUEPRINT_SIZE", error: "Provide a non-empty render.yaml file no larger than 10 MB." });
+    if (!yaml.trim() || Buffer.byteLength(yaml, "utf8") > 8 * 1024 * 1024) {
+      return res.status(400).json({ success: false, code: "INVALID_BLUEPRINT_SIZE", error: "Provide a non-empty render.yaml file no larger than 8 MB." });
     }
     if (typeof FormData === "undefined" || typeof Blob === "undefined") {
       return res.status(503).json({ success: false, code: "MULTIPART_UNAVAILABLE", error: "This server runtime does not support secure Blueprint validation uploads." });
