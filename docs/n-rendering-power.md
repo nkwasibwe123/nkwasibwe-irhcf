@@ -72,3 +72,7 @@ Render's own product limits and pricing apply when Render is the provider. The N
 The first action adapter intentionally exposes only deploy, restart, suspend and resume for an existing service. Each action writes a durable `requested` audit record before calling Render and an `accepted` record after Render accepts the request; the authenticated owner can inspect the latest 100 records. Every action requires the exact phrase `CONFIRM ACTION SERVICE_ID`; the backend independently validates the phrase and checks the service's owner workspace before sending a fixed Render API request. Deploys do not clear the build cache. Suspend is disruptive and the UI adds an additional warning. The action adapter does not expose arbitrary API paths, generic HTTP proxying, resource deletion, scaling, secret mutation, rollback, billing or workspace administration.
 
 The migration dependency analyzer maps discovered resources to proposed IRHCF-native capabilities and lists blockers. It does not export database contents, transfer files, provision targets, or switch DNS. Each blocker must be resolved and verified before any migration is treated as complete.
+
+## Blueprint validation
+
+POST /api/n-rendering-power/blueprints/validate accepts a bounded render.yaml payload (8 MB maximum) and sends it as multipart form data to Render's validation-only endpoint. It returns the validation result and planned resource summary. It does not create a Blueprint, approve a sync, or change any Render resource. The editor does not persist YAML in browser storage.
