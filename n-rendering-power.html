@@ -43,6 +43,11 @@
       <button data-tab="migration" type="button">Migration to IRHCF</button>
     </nav>
 
+    <section class="nr-panel nr-live-scope" aria-label="Integration status">
+      <strong>LIVE INTEGRATION:</strong> workspace inventory, deploy history, CPU/memory/latency metrics and logs (read-only).
+      <strong>CATALOGUE / NOT YET CONNECTED:</strong> resource creation, scaling, deploy/restart/rollback actions, SSH, preview environments, billing, networking changes and full Render-to-IRHCF migration. These remain unavailable until separately implemented, authorized and tested.
+    </section>
+
     <section class="nr-tab-panel" data-panel="overview">
       <div class="nr-stat-grid">
         <article class="nr-stat"><span>Resources found</span><strong id="totalResources">—</strong><small>Across connected workspace</small></article>
@@ -135,6 +140,6 @@
 
     <footer class="nr-footer"><span>Nkwasibwe IRHCF · N rendering power</span><span id="footerStatus">Provider not connected</span></footer>
   </main>
-  <script src="n-rendering-power.js?v=1.0.0" defer></script>
+  <script src="n-rendering-power.js?v=1.0.5" defer></script>
 </body>
 </html>
