@@ -165,6 +165,64 @@ test("runner waits for Docker daemon confirmation after guest timeout", async ()
   }
 });
 
+test("runner reserves capacity before concurrent Docker readiness probes", async () => {
+  const port = await unusedPort();
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-capacity-docker-"));
+  const dockerPath = path.join(tempDir, "docker");
+  const script = [
+    "#!/bin/sh",
+    'case "$1" in',
+    "  info) echo fake-engine ;;",
+    "  image) echo fake-image ;;",
+    "  run) sleep 3 ;;",
+    "  *) exit 0 ;;",
+    "esac",
+    ""
+  ].join("\n");
+  await fs.writeFile(dockerPath, script, { mode: 0o755 });
+  const probe = spawn(process.execPath, [path.join(__dirname, "server.js")], {
+    env: {
+      ...process.env, PORT: String(port),
+      IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN,
+      IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET,
+      IRHCF_SANDBOX_EXECUTION_ENABLED: "true",
+      IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true",
+      IRHCF_SANDBOX_IMAGE: "irhcf-sandbox:test",
+      IRHCF_SANDBOX_MAX_CONCURRENT_RUNS: "1",
+      PATH: tempDir + path.delimiter + (process.env.PATH || ""),
+      NODE_ENV: "test"
+    },
+    stdio: ["ignore", "ignore", "ignore"]
+  });
+  const url = "http://127.0.0.1:" + port;
+  try {
+    let ready = false;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try { const response = await fetch(url + "/health"); if (response.ok) { ready = true; break; } } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true);
+    const send = requestId => fetch(url + "/v1/execute", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+      body: JSON.stringify({
+        protocolVersion: 2, requestId, command: "node --test",
+        timeoutMs: 10000, files: [{ name: "test.js", content: "" }]
+      })
+    });
+    const firstPromise = send(crypto.randomUUID());
+    await new Promise(resolve => setTimeout(resolve, 30));
+    const second = await send(crypto.randomUUID());
+    assert.equal(second.status, 429);
+    assert.equal((await second.json()).error, "runner_at_capacity");
+    const first = await firstPromise;
+    assert.equal(first.status, 200);
+  } finally {
+    probe.kill("SIGTERM");
+    await fs.rm(tempDir, { recursive: true, force: true });
+  }
+});
+
 test("execution endpoint binds responses to request IDs and rejects malformed IDs", async () => {
   const valid = await fetch(baseUrl + "/v1/execute", {
     method: "POST",
