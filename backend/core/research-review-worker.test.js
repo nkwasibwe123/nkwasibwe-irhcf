@@ -65,12 +65,18 @@ test("worker schedules bounded retry after a specialist failure", async () => {
   const worker = createResearchReviewWorker({
     repository, workerId: "research-worker-a",
     enabled: true, trustedWorker: true,
-    dispatchReviewJob: async () => { throw new Error("provider unavailable"); }
+    dispatchReviewJob: async () => {
+      const error = new Error("fetch failed");
+      error.cause = { code: "ECONNREFUSED" };
+      throw error;
+    }
   });
   const result = await worker.processNext();
   assert.equal(result.status, "failed");
   assert.equal(result.retryScheduled, true);
+  assert.equal(result.error, "Network request failed (ECONNREFUSED)");
   const failure = repository.calls.find(call => call[0] === "fail");
+  assert.equal(failure[3], "Network request failed (ECONNREFUSED)");
   assert.equal(failure[4].retry, true);
 });
 
