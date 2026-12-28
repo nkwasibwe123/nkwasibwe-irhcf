@@ -130,7 +130,11 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
 
   const boundedTimeout = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(timeoutMs) || 30000));
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), boundedTimeout);
+  // The runner needs bounded time to provision a disposable VM, wait for readiness,
+  // execute the guest command and confirm cleanup. Do not abandon it at the guest
+  // command deadline or create an orphaned billable workload.
+  const requestDeadlineMs = Math.min(300000, boundedTimeout + 150000);
+  const timer = setTimeout(() => controller.abort(), requestDeadlineMs);
   const requestId = crypto.randomUUID();
   if (typeof timer.unref === "function") timer.unref();
   try {
