@@ -42,3 +42,27 @@ jobs:
           path: research-output/
           if-no-files-found: error
           retention-days: 30
+      - name: Submit review queue to IRHCF
+        if: ${{ vars.IRHCF_RESEARCH_REVIEW_INGEST_URL != '' && secrets.IRHCF_RESEARCH_REVIEW_INGEST_TOKEN != '' }}
+        env:
+          INGEST_URL: ${{ vars.IRHCF_RESEARCH_REVIEW_INGEST_URL }}
+          INGEST_TOKEN: ${{ secrets.IRHCF_RESEARCH_REVIEW_INGEST_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request
+          with open("research-output/review-queue.json", "rb") as f:
+              body = f.read()
+          request = urllib.request.Request(
+              os.environ["INGEST_URL"].rstrip("/") + "/ingest",
+              data=body,
+              headers={
+                  "Content-Type": "application/json",
+                  "Authorization": "Bearer " + os.environ["INGEST_TOKEN"],
+                  "User-Agent": "Nkwasibwe-IRHCF-Research-Ingest/1.0",
+              },
+              method="POST",
+          )
+          with urllib.request.urlopen(request, timeout=20) as response:
+              print("IRHCF ingestion HTTP", response.status)
+              print(response.read(2000).decode("utf-8", "replace"))
+          PY
