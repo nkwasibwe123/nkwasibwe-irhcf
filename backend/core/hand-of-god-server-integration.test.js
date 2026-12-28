@@ -134,12 +134,13 @@ test("exposes sandbox worker factory only when trusted job planning is configure
 test("sandbox worker factory wires the durable execution evidence repository",async()=>{
  const integration=createHandOfGodServerIntegration({
   pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
+  sandboxEnv:{IRHCF_SANDBOX_EXECUTION_ENABLED:"true",IRHCF_SANDBOX_ZERO_COST_CONFIRMED:"true"},
   prepareSandboxJob:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
   runSandboxCommand:async()=>({
    passed:true,exitCode:0,isolation:"hardened_container",
    runnerId:"123e4567-e89b-12d3-a456-426614174000",
    stdout:"ok",stderr:"",durationMs:1,
-   verification:{attestationVerifiedByClient:true,attestationProtocol:"hmac-sha256-v1"}
+   verification:{attestationVerifiedByClient:true,attestationProtocol:"hmac-sha256-v2"}
   })
  });
  await integration.initialize();
