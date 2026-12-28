@@ -37,7 +37,7 @@ test("sandbox rejects traversal, hidden files, duplicates and invalid entries", 
   );
   assert.throws(
     () => validateFiles([{ name: ".env", content: "secret" }]),
-    /Hidden sandbox files/
+    /Unsafe sandbox file name|Hidden sandbox files/
   );
   assert.throws(
     () => validateFiles([
@@ -54,6 +54,13 @@ test("sandbox rejects traversal, hidden files, duplicates and invalid entries", 
     () => validateFiles([{ name: "index.js", content: "" }], "missing.js"),
     /entry must name one of the supplied files/
   );
+});
+
+test("sandbox path segments match the runner's bounded filename policy", () => {
+  for (const name of ["-leading.js", ".gitignore", "a".repeat(101) + ".js", "backend/" + "b".repeat(101) + ".js"]) {
+    assert.throws(() => validateFiles([{ name, content: "" }]), /Unsafe sandbox file name/);
+  }
+  validateFiles([{ name: "backend/core/engine.test.js", content: "" }]);
 });
 
 test("sandbox accepts safe nested source and test paths while rejecting nested traversal and secrets", async () => {
