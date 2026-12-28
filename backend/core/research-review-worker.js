@@ -56,6 +56,11 @@ function createResearchReviewWorker(options = {}) {
         schemaVersion: 1,
         taskId: claimed.task_id,
         completedBy: workerId,
+        source: {
+          title: String(payload.source_title || "").slice(0, 500),
+          url: String(payload.source_url || "").slice(0, 1000),
+          summary: String(payload.source_summary || "").slice(0, 4000)
+        },
         reviews: plan.jobs.map((job, index) => ({
           jobId: job.jobId,
           reviewRole: job.reviewRole,
