@@ -1361,7 +1361,7 @@ test("observability log output redacts embedded API tokens, passwords, URLs and 
   assert.equal(response.status, 200);
   const body = await response.json();
   const output = JSON.stringify(body.logs);
-  for (const secret of ["secretvalue", "supersecret", "dbuser", "dbpass", "user:pass", "hidden-token", "hidden-command"]) {
+  for (const secret of ["secretvalue", "supersecret", "dbuser", "dbpass", "user:pass", "hidden-token", "hidden-command", "example.org/log"]) {
     assert.equal(output.includes(secret), false, "log output must redact " + secret);
   }
   assert.match(output, /REDACTED/);
