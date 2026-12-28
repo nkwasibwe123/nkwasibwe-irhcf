@@ -408,11 +408,11 @@ function createNRenderingPowerRouter({
   router.post("/service/:serviceId/domains", async (req, res) => {
     const serviceId = String(req.params.serviceId || "");
     const inputDomain = typeof req.body?.domain === "string" ? req.body.domain.trim().toLowerCase() : "";
-    const domain = domainToASCII(inputDomain.replace(/\\.$/, ""));
+    const domain = domainToASCII(inputDomain.replace(/\.$/, ""));
     if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
       return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
     }
-    if (!domain || domain.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/i.test(domain)) {
+    if (!domain || domain.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(domain)) {
       return res.status(400).json({ success: false, code: "INVALID_CUSTOM_DOMAIN", error: "Enter a valid fully-qualified domain name." });
     }
     const confirmation = String(req.body?.confirmation || "");
