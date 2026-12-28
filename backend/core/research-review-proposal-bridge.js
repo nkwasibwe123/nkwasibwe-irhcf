@@ -53,6 +53,22 @@ function createResearchReviewProposalBridge({ pool, ownerEmail = "", minConfiden
 
     const saved = [];
     const ignored = [];
+    const securityReview = result.reviews.find(item => item?.reviewRole === "independent-security-review");
+    const securityRecommendation = normalizeRecommendation(securityReview?.result?.recommendation);
+    const specialistRejected = result.reviews.some(item =>
+      normalizeRecommendation(item?.result?.recommendation)?.decision === "reject");
+    if (!securityReview || !securityRecommendation || securityRecommendation.decision !== "implement" ||
+        securityRecommendation.confidence < threshold || specialistRejected) {
+      return Object.freeze({
+        taskId: String(result.taskId || "").slice(0, 100),
+        proposalsSaved: 0,
+        reviewsIgnored: result.reviews.length,
+        blockedBySecurity: !securityReview || !securityRecommendation ||
+          securityRecommendation.decision !== "implement" || securityRecommendation.confidence < threshold,
+        blockedBySpecialist: specialistRejected,
+        proposals: Object.freeze([])
+      });
+    }
     for (const review of result.reviews) {
       const recommendation = normalizeRecommendation(review?.result?.recommendation);
       if (!recommendation || recommendation.decision !== "implement" ||
