@@ -282,6 +282,8 @@ jobs:
         run: node --test backend/core/hand-of-god-postgres-state-repository.integration.test.js
       - name: Run real PostgreSQL research review queue integration test
         run: node --test backend/core/research-review-postgres-queue.integration.test.js
+      - name: Run real PostgreSQL owner-approved Software Factory handoff integration test
+        run: node --test backend/core/research-implementation-approval.integration.test.js
 
   sandbox-runner-tests:
     name: Python isolated sandbox runner tests
