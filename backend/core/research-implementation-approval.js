@@ -67,11 +67,17 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
       throw Object.assign(new Error("Explicit implementation approval phrase is required"), { code: "RESEARCH_IMPLEMENTATION_APPROVAL_REQUIRED" });
     }
     if (configuredOwnerEmail) {
+      const authenticatedDatabaseUserId = userId;
       const ownerAccount = await pool.query(
         "SELECT id FROM users WHERE lower(email)=lower($1) LIMIT 1",
         [configuredOwnerEmail]
       );
       userId = Number(ownerAccount.rows?.[0]?.id);
+      if (!Number.isSafeInteger(userId) || userId < 1 || userId !== authenticatedDatabaseUserId) {
+        throw Object.assign(new Error("Configured owner account does not match the authenticated database account"), {
+          code: "RESEARCH_OWNER_ACCOUNT_MISMATCH"
+        });
+      }
     }
     if (!Number.isSafeInteger(userId) || userId < 1 || userId > 2147483647) {
       throw new TypeError("Authenticated database user ID must be a valid PostgreSQL user ID");
