@@ -14,7 +14,7 @@ const RESOURCE_PATHS = Object.freeze({
   disks: "/disks",
   maintenance: "/maintenance"
 });
-const SECRET_KEY_PATTERN = /password|secret|token|connection.?string|private.?key|envvars|secretfiles/i;
+const SECRET_KEY_PATTERN = /api.?key|credential|password|secret|token|connection.?string|private.?key|envvars|secretfiles/i;
 
 function sanitize(value) {
   if (Array.isArray(value)) return value.map(sanitize);
