@@ -34,7 +34,8 @@ function safeEqual(a, b) {
 }
 function buildAttestationPayload(result) {
   return {
-    protocolVersion: 1,
+    protocolVersion: 2,
+    requestId: String(result.requestId || "").slice(0, 36),
     passed: result.passed,
     exitCode: result.exitCode,
     stdout: String(result.stdout ?? "").replace(/\u0000/g, "").trim().slice(0, 20000),
@@ -61,7 +62,7 @@ async function readBody(req) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 function validate(payload) {
-  if (!payload || payload.protocolVersion !== 1 || !ALLOWED.has(payload.command)) throw Object.assign(new Error("Invalid protocol or command"), { status: 400 });
+  if (!payload || payload.protocolVersion !== 2 || !ALLOWED.has(payload.command) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(payload.requestId || ""))) throw Object.assign(new Error("Invalid protocol, request ID or command"), { status: 400 });
   if (!Array.isArray(payload.files) || payload.files.length < 1 || payload.files.length > MAX_FILES) throw Object.assign(new Error("Invalid file count"), { status: 400 });
   const seen = new Set();
   for (const file of payload.files) {
@@ -78,7 +79,7 @@ function validate(payload) {
     seen.add(name);
   }
   const timeoutMs = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(payload.timeoutMs) || 30000));
-  return { files: payload.files, command: payload.command, timeoutMs };
+  return { requestId: payload.requestId, files: payload.files, command: payload.command, timeoutMs };
 }
 
 function probeDocker(args, timeoutMs = 2500) {
@@ -188,7 +189,7 @@ async function runDocker(payload) {
       child.on("error", error => { stderr += String(error.message).slice(0, 1000); finish({ exitCode: 127 }); });
       child.on("close", code => finish({ exitCode: Number.isInteger(code) ? code : 1 }));
     });
-    return { protocolVersion: 1, passed: outcome.exitCode === 0 && !timedOut, exitCode: outcome.exitCode, stdout, stderr, durationMs: Date.now() - started, timedOut, isolation: "hardened_container", runnerId };
+    return { protocolVersion: 2, requestId: payload.requestId, passed: outcome.exitCode === 0 && !timedOut, exitCode: outcome.exitCode, stdout, stderr, durationMs: Date.now() - started, timedOut, isolation: "hardened_container", runnerId };
   } finally {
     await fs.chmod(dir, 0o755).catch(() => {});
     await fs.rm(dir, { recursive: true, force: true });
@@ -202,7 +203,7 @@ const server = http.createServer(async (req, res) => {
     const reason = !credentialsReady
       ? "Runner token, separate 32-character attestation secret, execution enablement and explicit zero-cost confirmation are required."
       : !dockerReady ? "Docker engine or the configured sandbox image is unavailable." : null;
-    return send(res, 200, { ok: true, ready, executionEnabled: ready, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1", reason });
+    return send(res, 200, { ok: true, ready, executionEnabled: ready, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v2", reason });
   }
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
   if (!TOKEN || ATTESTATION_SECRET.length < 32) return send(res, 503, { error: "runner_authentication_or_attestation_not_configured" });
@@ -211,14 +212,15 @@ const server = http.createServer(async (req, res) => {
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
   if (activeRuns >= MAX_CONCURRENT_RUNS) return send(res, 429, { error: "runner_at_capacity", retryAfterSeconds: 5 });
   activeRuns += 1;
+  let payload;
   try {
-    const payload = validate(await readBody(req));
+    payload = validate(await readBody(req));
     const result = await runDocker(payload);
     // Sign successful and failed executions alike; the client must verify the
     // exact bounded output before treating any test result as evidence.
     return send(res, 200, signResult(result));
   } catch (error) {
-    const failure = { protocolVersion: 1, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null };
+    const failure = { protocolVersion: 2, requestId: payload?.requestId || "", passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null };
     return send(res, error.status || 500, ATTESTATION_SECRET.length >= 32 ? signResult(failure) : failure);
   } finally {
     activeRuns = Math.max(0, activeRuns - 1);
