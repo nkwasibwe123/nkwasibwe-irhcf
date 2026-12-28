@@ -28,8 +28,10 @@ This catalogue is intentionally broader than the currently implemented adapter. 
 - GET /api/n-rendering-power/status reports whether the authenticated owner has a saved Render connection.
 - POST /api/n-rendering-power/connect validates a supplied Render API key against GET /v1/owners, selects a workspace returned by that key, and stores the key encrypted using IRHCF_CREDENTIALS_KEY.
 - DELETE /api/n-rendering-power/connect removes the encrypted connection only. It does not delete or alter Render resources.
-- GET /api/n-rendering-power/inventory reads services, Postgres, Key Value, environment groups, projects, Workflows, disks and maintenance records.
-- The inventory sanitizer removes secret-shaped fields before returning resource data to the browser.
+- GET /api/n-rendering-power/inventory reads services, Postgres, Key Value, environment groups, projects, Workflows, disks and maintenance records, with bounded cursor pagination (up to 1,000 records per collection).
+- GET /api/n-rendering-power/service/:serviceId/deploys reads recent deploy history for a service.
+- GET /api/n-rendering-power/observability?resourceId=... reads a bounded CPU, memory, HTTP latency (web services only) and logs window for a selected resource.
+- The inventory and observability sanitizers remove secret-shaped fields before returning resource data to the browser.
 - The browser can export a metadata-only migration manifest. It excludes credentials and does not transfer live data or workloads.
 
 ## Security model
