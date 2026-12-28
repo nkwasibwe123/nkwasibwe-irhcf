@@ -110,7 +110,10 @@
           <select id="resourceSelect" disabled><option value="">Connect Render first</option></select>
           <button id="loadDeploysButton" class="nr-button nr-secondary" type="button" disabled>Load deploy history</button>
           <button id="loadObservabilityButton" class="nr-button nr-secondary" type="button" disabled>Load metrics & logs</button>
+          <button id="restartServiceButton" class="nr-button nr-secondary" type="button" disabled>Restart free service</button>
+          <button id="deployServiceButton" class="nr-button" type="button" disabled>Deploy latest commit</button>
         </div>
+        <p class="nr-help">Deploy and restart are available only for verified free services. Each action requires typing its exact confirmation phrase. No resources can be created, deleted, scaled or charged from this control.</p>
         <pre id="operationsOutput" class="nr-output" aria-live="polite">Choose a resource to inspect deployments, metrics and logs.</pre></div>
     </section>
 

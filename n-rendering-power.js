@@ -6,6 +6,7 @@
   let inventory = null;
   let connected = false;
   let pendingApiKey = "";
+  let actionInProgress = false;
 
   async function api(path, options = {}) {
     const response = await fetch(API + path, {
@@ -90,6 +91,7 @@
     select.disabled = choices.length === 0;
     $("loadObservabilityButton").disabled = choices.length === 0;
     $("loadDeploysButton").disabled = !choices.some(choice => choice.id.startsWith("srv-"));
+    updateServiceActionButtons();
     if (choices.length) select.value = choices[0].id;
     $("exportMigrationButton").disabled = false;
     $("migrationMessage").textContent = "Inventory is ready. The manifest contains metadata only; it excludes secrets and does not move live data.";
@@ -99,6 +101,45 @@
     ready[2].lastElementChild.textContent = "Manifest preparation available";
     ready[3].lastElementChild.textContent = "Read-only inventory";
   }
+  function updateServiceActionButtons() {
+    const selected = $("resourceSelect")?.value || "";
+    const isService = selected.startsWith("srv-");
+    if ($("restartServiceButton")) $("restartServiceButton").disabled = !isService || actionInProgress;
+    if ($("deployServiceButton")) $("deployServiceButton").disabled = !isService || actionInProgress;
+  }
+  async function runServiceAction(action) {
+    const serviceId = $("resourceSelect").value;
+    if (!serviceId.startsWith("srv-") || actionInProgress) return;
+    const phrase = action.toUpperCase() + " " + serviceId;
+    const entered = window.prompt(
+      (action === "deploy" ? "Deploy the latest commit for this existing free service?" : "Restart this existing free service?") +
+      " This can briefly interrupt the service. Type exactly: " + phrase
+    );
+    if (entered !== phrase) {
+      $("operationsOutput").textContent = "Action cancelled. No Render change was requested.";
+      return;
+    }
+    actionInProgress = true;
+    updateServiceActionButtons();
+    $("operationsOutput").textContent = "Verifying workspace, free plan and owner confirmation…";
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/actions", {
+        method: "POST",
+        body: JSON.stringify({ action, confirmation: entered })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result, null, 2);
+      if (action === "deploy") {
+        const deploys = await api("/service/" + encodeURIComponent(serviceId) + "/deploys");
+        $("operationsOutput").textContent += "\n\nLatest deploy history:\n" + JSON.stringify(deploys.deploys || [], null, 2);
+      }
+    } catch (error) {
+      $("operationsOutput").textContent = error.message;
+    } finally {
+      actionInProgress = false;
+      updateServiceActionButtons();
+    }
+  }
+
   async function refreshInventory() {
     if (!token) throw new Error("Injira muri konti ya Nkwasibwe IRHCF mbere yo guhuza Render.");
     const data = await api("/inventory");
@@ -183,6 +224,9 @@
       $("operationsOutput").textContent = JSON.stringify(data.deploys || [], null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
   });
+  $("resourceSelect").addEventListener("change", updateServiceActionButtons);
+  $("restartServiceButton").addEventListener("click", () => runServiceAction("restart"));
+  $("deployServiceButton").addEventListener("click", () => runServiceAction("deploy"));
   $("loadObservabilityButton").addEventListener("click", async () => {
     const id = $("resourceSelect").value;
     if (!id) return;
