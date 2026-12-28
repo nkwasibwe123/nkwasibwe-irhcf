@@ -269,12 +269,14 @@ const server = http.createServer(async (req, res) => {
   if (!TOKEN || ATTESTATION_SECRET.length < 32) return send(res, 503, { error: "runner_authentication_or_attestation_not_configured" });
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
   if (!RUNNER_EXECUTION_ENABLED) return send(res, 403, { error: "sandbox_execution_disabled" });
-  if (!await checkDockerReady()) return send(res, 503, { error: "sandbox_engine_or_image_unavailable" });
   if (activeRuns >= MAX_CONCURRENT_RUNS) return send(res, 429, { error: "runner_at_capacity", retryAfterSeconds: 5 });
+  // Reserve capacity before any awaited Docker probe so concurrent requests
+  // cannot all pass the capacity check and fan out unbounded daemon probes.
   activeRuns += 1;
   let payload;
   let requestId = "";
   try {
+    if (!await checkDockerReady()) return send(res, 503, { error: "sandbox_engine_or_image_unavailable" });
     const rawPayload = await readBody(req);
     requestId = String(rawPayload?.requestId || "").slice(0, 36);
     payload = validate(rawPayload);
