@@ -25,7 +25,8 @@
       <div class="nr-section-heading"><div><p class="nr-kicker">PROVIDER CONNECTION</p><h2 id="connectTitle">Huza Render workspace</h2><p id="connectionMessage">API key ibikwa encrypted kuri server. Nta key igaragara muri dashboard nyuma yo kuyibika.</p></div><button id="refreshButton" class="nr-button nr-secondary" type="button">Refresh</button></div>
       <form id="connectForm" class="nr-connect-form">
         <label for="renderApiKey">Render API key</label>
-        <div class="nr-key-row"><input id="renderApiKey" type="password" autocomplete="off" minlength="20" maxlength="5000" placeholder="Paste Render API key here" required><button class="nr-button nr-primary" type="submit">Verify & connect</button></div>
+        <div class="nr-key-row"><input id="renderApiKey" type="password" autocomplete="off" minlength="20" maxlength="5000" placeholder="Paste Render API key here" required><button id="verifyRenderButton" class="nr-button nr-primary" type="submit">Verify API key</button></div>
+        <div id="workspacePicker" class="nr-workspace-picker" hidden><label for="renderWorkspaceSelect">Choose Render workspace</label><select id="renderWorkspaceSelect" required></select></div>
         <small>Jya muri Render Dashboard → Account Settings → API Keys. Hitamo key ifite uburenganzira bukenewe gusa. Ntuyisangize umuntu cyangwa ngo uyishyire muri GitHub.</small>
       </form>
       <div id="workspaceInfo" class="nr-workspace-info" hidden></div>
