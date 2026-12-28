@@ -33244,7 +33244,7 @@ const researchReviewWorker = researchReviewAgentEnabled
         if (typeof rawReview !== "string" || !rawReview.trim()) {
           throw new Error("Local research reviewer returned no usable report");
         }
-        const reviewText = rawReview.trim().replace(/^```(?:json)?\\s*/i, "").replace(/\\s*```$/, "");
+        const reviewText = rawReview.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
         let recommendation;
         try {
           recommendation = JSON.parse(reviewText);
