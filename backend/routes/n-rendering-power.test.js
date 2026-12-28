@@ -1187,3 +1187,69 @@ test("Postgres diagnostics rejects resources outside the connected workspace", a
   assert.equal(response.status, 404);
   assert.equal(diagnosticCalled, false);
 });
+
+
+test("service runtime details show instances, outbound IPs and safe one-off job summaries", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const serviceId = "srv-1234567890abcd123456";
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
+      if (path.endsWith("/instances")) return new Response(JSON.stringify([{ id: "ins-1", status: "running", region: "frankfurt" }]), { status: 200 });
+      if (path.endsWith("/outbound-ips")) return new Response(JSON.stringify({ ips: ["192.0.2.1"] }), { status: 200 });
+      if (path.endsWith("/jobs")) return new Response(JSON.stringify([{ job: { id: "job-12345678901234567890", status: "succeeded", startCommand: "echo private", createdAt: "2026-12-28T00:00:00Z" } }]), { status: 200 });
+      throw new Error("Unexpected path " + path);
+    }
+  }));
+  const response = await request(app, "/service/" + serviceId + "/runtime-details");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.runtime.instances[0].status, "running");
+  assert.deepEqual(body.runtime.outboundIPs, ["192.0.2.1"]);
+  assert.equal(body.runtime.jobs[0].status, "succeeded");
+  assert.equal("startCommand" in body.runtime.jobs[0], false);
+});
+
+test("build source history verifies workspace ownership and summarizes nested build runs", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const buildSourceId = "bsc-1234567890";
+  const paths = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      paths.push(path);
+      if (path === "/v1/build-sources/" + buildSourceId) return new Response(JSON.stringify({ id: buildSourceId, ownerId: "tea-test" }), { status: 200 });
+      if (path.endsWith("/builds")) return new Response(JSON.stringify([{ build: { id: "bld-1234567890", createdAt: "2026-12-28T00:00:00Z", buildRun: { status: "succeeded", commitId: "abc123", buildStartedAt: "2026-12-28T00:01:00Z" }, image: { imageUrl: "https://registry.example/private" } } }]), { status: 200 });
+      throw new Error("Unexpected path " + path);
+    }
+  }));
+  const response = await request(app, "/build-source/" + buildSourceId + "/builds");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.builds[0].status, "succeeded");
+  assert.equal(body.builds[0].commitId, "abc123");
+  assert.equal(paths.length, 2);
+});
