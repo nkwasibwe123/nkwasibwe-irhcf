@@ -73,7 +73,8 @@ test("provider failures do not bypass the execution authorization gate", async (
   }), error => error.code === "AUTHORIZATION_REQUIRED");
 });
 
-test("zero-cost execution uses only the local adapter and never fails over to cloud providers", async () => {
+
+test("zero-cost execution falls back only to explicitly verified free-quota providers", async () => {
   const adapters = [
     { name: "local-text", provider: "local" },
     { name: "groq-text", provider: "groq" },
@@ -81,24 +82,46 @@ test("zero-cost execution uses only the local adapter and never fails over to cl
   ];
   const attempted = [];
   const engine = new ExecutionEngine({
+    costPolicyEnv: {
+      IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:11434",
+      IRHCF_LOCAL_LLM_MODEL: "test-model",
+      IRHCF_GROQ_COST_CLASS: "free_quota",
+      IRHCF_GROQ_FREE_QUOTA_AVAILABLE: "true",
+      IRHCF_GROQ_TERMS_VERIFIED: "true",
+      IRHCF_GEMINI_COST_CLASS: "paid",
+      IRHCF_GEMINI_FREE_QUOTA_AVAILABLE: "true",
+      IRHCF_GEMINI_TERMS_VERIFIED: "true"
+    },
     adapterRegistry: registry(adapters, async ({ adapter }) => {
       attempted.push(adapter);
       if (adapter === "local-text") throw new Error("local model unavailable");
-      return { provider: "cloud", result: { choices: [{ message: { content: "must not run" } }] } };
+      return { provider: "groq", result: { choices: [{ message: { content: "free result" } }] } };
     })
   });
-  await assert.rejects(engine.execute({
+  const result = await engine.execute({
     ...request,
     metadata: { zeroCostOnly: true, researchAutoBuild: { enabled: true } }
-  }), error => error.code === "ALL_ADAPTERS_FAILED");
-  assert.deepEqual(attempted, ["local-text"]);
+  });
+  assert.deepEqual(attempted, ["local-text", "groq-text"]);
+  assert.equal(result.provider, "groq");
 });
 
-test("zero-cost execution fails closed when no local adapter exists", async () => {
-  const adapters = [{ name: "groq-text", provider: "groq" }];
+test("zero-cost execution fails closed when no verified free-quota adapter exists", async () => {
+  const adapters = [
+    { name: "groq-text", provider: "groq" },
+    { name: "gemini-text", provider: "gemini" }
+  ];
   let calls = 0;
   const engine = new ExecutionEngine({
-    adapterRegistry: registry(adapters, async () => { calls += 1; return { result: "no" }; })
+    costPolicyEnv: {
+      IRHCF_GROQ_COST_CLASS: "free_quota",
+      IRHCF_GROQ_FREE_QUOTA_AVAILABLE: "true",
+      IRHCF_GROQ_TERMS_VERIFIED: "false",
+      IRHCF_GEMINI_COST_CLASS: "paid",
+      IRHCF_GEMINI_FREE_QUOTA_AVAILABLE: "true",
+      IRHCF_GEMINI_TERMS_VERIFIED: "true"
+    },
+    adapterRegistry: registry(adapters, async () => { calls += 1; return { result: "must not run" }; })
   });
   await assert.rejects(engine.execute({
     ...request,
