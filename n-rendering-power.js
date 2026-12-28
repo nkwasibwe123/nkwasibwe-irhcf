@@ -960,41 +960,8 @@
         for (const blocker of rows[rows.length - 1].blockers) blockers.add(blocker);
       }
     }
-    const byId = new Map(rows.filter(row => row.sourceId).map(row => [String(row.sourceId), row]));
-    const indegree = new Map(rows.map(row => [row, 0]));
-    const outgoing = new Map(rows.map(row => [row, []]));
-    const unresolvedDependencies = [];
-    for (const row of rows) {
-      const seen = new Set();
-      for (const dependency of row.dependencies) {
-        const id = String(dependency.id || "");
-        if (!id || seen.has(id)) continue;
-        seen.add(id);
-        const parent = byId.get(id);
-        if (!parent || parent === row) {
-          if (parent !== row) unresolvedDependencies.push({
-            resourceId: row.sourceId, resourceName: row.sourceName,
-            dependencyType: dependency.type, dependencyId: id
-          });
-          continue;
-        }
-        outgoing.get(parent).push(row);
-        indegree.set(row, indegree.get(row) + 1);
-      }
-    }
-    const ready = rows.filter(row => indegree.get(row) === 0);
-    const dependencyOrder = [];
-    while (ready.length) {
-      const row = ready.shift();
-      dependencyOrder.push({ sourceId: row.sourceId, sourceName: row.sourceName, sourceType: row.sourceType });
-      for (const dependent of outgoing.get(row)) {
-        indegree.set(dependent, indegree.get(dependent) - 1);
-        if (indegree.get(dependent) === 0) ready.push(dependent);
-      }
-    }
-    const dependencyCycles = rows.filter(row => indegree.get(row) > 0).map(row => ({
-      sourceId: row.sourceId, sourceName: row.sourceName, sourceType: row.sourceType
-    }));
+    const dependencyAnalysis = window.NRenderingPowerMigration.analyzeDependencies(rows);
+    const { dependencyOrder, dependencyCycles, unresolvedDependencies, dependencyOrderComplete } = dependencyAnalysis;
     if (dependencyCycles.length) blockers.add("dependency_graph_has_cycles");
     if (unresolvedDependencies.length) blockers.add("unresolved_dependencies_require_review");
     const plan = {
