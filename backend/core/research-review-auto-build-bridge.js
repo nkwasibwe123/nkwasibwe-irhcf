@@ -5,7 +5,7 @@ const MAX_REVIEWS = 8;
 const MAX_TASK_BYTES = 80000;
 
 function createResearchReviewAutoBuildBridge({
-  pool, taskEngine, ownerUserId, ownerEmail = "", minConfidence = MIN_CONFIDENCE
+  pool, taskEngine, ownerUserId, minConfidence = MIN_CONFIDENCE
 } = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
     throw new TypeError("Research auto-build bridge requires a PostgreSQL pool");
@@ -14,10 +14,10 @@ function createResearchReviewAutoBuildBridge({
     throw new TypeError("Research auto-build bridge requires the persistent task engine");
   }
   const configuredOwnerId = String(ownerUserId || "").trim();
-  const configuredOwnerEmail = String(ownerEmail || "").trim().toLowerCase();
-  if (!/^[0-9]{1,32}$/.test(configuredOwnerId)) throw new Error("Configured owner ID must be a numeric account identifier");
-  if (!configuredOwnerEmail || configuredOwnerEmail.length > 320 || !configuredOwnerEmail.includes("@")) {
-    throw new Error("Owner email is required only to resolve the existing PostgreSQL account ID");
+  const configuredOwnerDbId = Number(configuredOwnerId);
+  if (!/^[0-9]{1,10}$/.test(configuredOwnerId) || !Number.isSafeInteger(configuredOwnerDbId) ||
+      configuredOwnerDbId < 1 || configuredOwnerDbId > 2147483647) {
+    throw new Error("Configured owner ID must be the existing PostgreSQL Principal/user ID");
   }
   const threshold = Number(minConfidence);
   if (!Number.isFinite(threshold) || threshold < MIN_CONFIDENCE || threshold > 1) {
@@ -83,12 +83,12 @@ function createResearchReviewAutoBuildBridge({
     await ensureSchema();
 
     const owner = await pool.query(
-      "SELECT id FROM users WHERE lower(email)=lower($1) LIMIT 1",
-      [configuredOwnerEmail]
+      "SELECT id FROM users WHERE id=$1 LIMIT 1",
+      [configuredOwnerDbId]
     );
     const userId = Number(owner.rows?.[0]?.id);
-    if (!Number.isSafeInteger(userId) || userId < 1 || userId > 2147483647) {
-      throw new Error("Configured owner account could not be resolved to a valid PostgreSQL user ID");
+    if (!Number.isSafeInteger(userId) || userId !== configuredOwnerDbId) {
+      throw new Error("Configured Principal/user ID does not match an existing PostgreSQL users account");
     }
 
     const client = await pool.connect();
@@ -181,7 +181,43 @@ function createResearchReviewAutoBuildBridge({
     }
   }
 
-  return Object.freeze({ ensureSchema, evaluateConsensus, persist });
+  async function replayBlockedHandoffs(limit = 100) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+      throw new RangeError("Auto-build replay limit must be between 1 and 500");
+    }
+    await ensureSchema();
+    const pending = await pool.query(`
+      SELECT task_id, result
+      FROM irhcf_research_review_jobs
+      WHERE state = 'completed'
+        AND (result->'autoBuild' IS NULL OR result->'autoBuild'->>'reason' = 'owner_identity_not_configured')
+      ORDER BY completed_at ASC
+      LIMIT $1
+    `, [limit]);
+    let replayed = 0;
+    let taskCreated = 0;
+    for (const row of pending.rows || []) {
+      const priorResult = typeof row.result === "string" ? JSON.parse(row.result) : row.result;
+      if (!priorResult || typeof priorResult !== "object") continue;
+      let handoff;
+      try {
+        handoff = await persist(priorResult);
+      } catch (error) {
+        handoff = { status: "blocked", reason: String(error?.message || error).slice(0, 500), taskCreated: false };
+      }
+      const updatedResult = { ...priorResult, autoBuild: handoff };
+      await pool.query(`
+        UPDATE irhcf_research_review_jobs
+        SET result=$2::jsonb, updated_at=CURRENT_TIMESTAMP
+        WHERE task_id=$1 AND state='completed'
+      `, [row.task_id, JSON.stringify(updatedResult)]);
+      replayed += 1;
+      if (handoff?.taskCreated === true) taskCreated += 1;
+    }
+    return Object.freeze({ replayed, taskCreated });
+  }
+
+  return Object.freeze({ ensureSchema, evaluateConsensus, persist, replayBlockedHandoffs });
 }
 
 module.exports = { MIN_CONFIDENCE, createResearchReviewAutoBuildBridge };
