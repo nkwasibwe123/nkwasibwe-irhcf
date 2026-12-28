@@ -89,7 +89,7 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
   };
   const fetchImpl = async url => {
     const path = new URL(url).pathname;
-    if (path.endsWith("/services")) return new Response(JSON.stringify([{ service: { id: "srv-1", name: "api", envVars: [{ key: "SECRET", value: "hidden" }] } }]), { status: 200 });
+    if (path.endsWith("/services")) return new Response(JSON.stringify([{ service: { id: "srv-1", name: "api", apiKey: "hidden-api-key", credential: "hidden-credential", envVars: [{ key: "SECRET", value: "hidden" }] } }]), { status: 200 });
     return new Response("[]", { status: 200 });
   };
   const app = express();
@@ -103,6 +103,8 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
   const body = await response.json();
   assert.equal(body.resources.services.items[0].id, "srv-1");
   assert.equal("envVars" in body.resources.services.items[0], false);
+  assert.equal("apiKey" in body.resources.services.items[0], false);
+  assert.equal("credential" in body.resources.services.items[0], false);
   assert.equal(body.totalResources, 1);
 });
 
