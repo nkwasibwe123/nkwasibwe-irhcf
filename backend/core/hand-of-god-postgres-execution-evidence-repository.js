@@ -62,7 +62,7 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
             BEGIN
               RAISE EXCEPTION 'HAND OF GOD evidence access log is append-only';
             END;
-            $ LANGUAGE plpgsql
+            $$ LANGUAGE plpgsql
           `);
           await client.query("DROP TRIGGER IF EXISTS hand_of_god_evidence_access_no_mutation ON hand_of_god_execution_evidence_access");
           await client.query(`
