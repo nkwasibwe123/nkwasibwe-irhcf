@@ -887,3 +887,26 @@ test("Render workspace audit log is read-only and redacts actor identity and sec
   assert.equal(JSON.stringify(body).includes("private@example.com"), false);
   assert.equal(requestedPath, "/v1/owners/tea-test/audit-logs?limit=100&direction=backward");
 });
+
+
+test("workspace verification lists accessible workspaces without persisting the API key", async () => {
+  const { app, rows } = makeHarness({
+    fetchImpl: async url => {
+      assert.equal(url, "https://api.render.com/v1/owners?limit=100");
+      return new Response(JSON.stringify([
+        { owner: { id: "tea-one", name: "Personal" } },
+        { owner: { id: "tea-two", name: "Company" } }
+      ]), { status: 200 });
+    }
+  });
+  const response = await request(app, "/workspaces", {
+    method: "POST", body: JSON.stringify({ apiKey: "render_test_api_key_1234567890" })
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.workspaces, [
+    { id: "tea-one", name: "Personal" },
+    { id: "tea-two", name: "Company" }
+  ]);
+  assert.equal(rows.size, 0);
+});
