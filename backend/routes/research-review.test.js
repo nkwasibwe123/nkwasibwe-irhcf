@@ -141,3 +141,22 @@ test("maps an authenticated owner email to the configured owner identity and dat
     assert.equal(approvals[0].userId, "7");
   }, null, approvalService);
 });
+
+test("research ingestion accepts the collector's direct review-queue JSON document", async () => {
+  await withServer(async base => {
+    const response = await fetch(base + "/api/research-review/ingest", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer signed-oidc-token" },
+      body: JSON.stringify({
+        schema_version: 1,
+        tasks: [{ task_id: "direct-queue-task" }]
+      })
+    });
+    assert.equal(response.status, 202);
+    const body = await response.json();
+    assert.equal(body.received, 1);
+    assert.equal(body.queuedForReview, true);
+  }, async token => token === "signed-oidc-token"
+    ? { verified: true, repository: "nkwasibwe123/nkwasibwe-irhcf" }
+    : { verified: false });
+});
