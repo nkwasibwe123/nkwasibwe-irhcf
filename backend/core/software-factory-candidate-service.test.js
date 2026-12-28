@@ -196,7 +196,7 @@ test("runs only fixed recognized test commands and requires attested isolation",
       return {
         passed: true, exitCode: 0, durationMs: 12, isolation: "hardened_container",
         runnerId: "runner-test-1", stdout: "tests passed", stderr: "",
-        verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" }
+        verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v2" }
       };
     }
   });
@@ -268,7 +268,7 @@ test("reports failed isolated tests without treating the candidate as verified",
     sandboxEnv: { IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true" },
     sandboxRunner: async () => ({
       passed: false, exitCode: 1, isolation: "hardened_container", runnerId: "runner-fail",
-      verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" },
+      verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v2" },
       stderr: "Assertion failed"
     })
   });
