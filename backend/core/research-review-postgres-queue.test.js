@@ -104,3 +104,17 @@ test("failed jobs can be terminal or safely rescheduled", async () => {
   const update = pool.calls.find(call => call.sql.includes("RETURNING task_id,state,attempts,available_at"));
   assert.equal(update.params[5], true);
 });
+
+test("recovery requeues only audited transient provider failures", async () => {
+  const pool = mockPool();
+  const repository = createPostgresResearchQueueRepository(pool);
+  const result = await repository.requeueTransientFailures(100);
+  assert.equal(result.requeued, 0);
+  const recovery = pool.calls.find(call => call.sql.includes("verified_zero_cost_provider_available"));
+  assert.ok(recovery);
+  assert.match(recovery.sql, /AI_PROVIDERS_UNAVAILABLE/);
+  assert.match(recovery.sql, /ZERO_COST_PROVIDER_UNAVAILABLE/);
+  assert.match(recovery.sql, /HTTP 429/);
+  assert.match(recovery.sql, /system-provider-recovery/);
+  assert.match(recovery.sql, /COUNT\(\*\).*< 3/s);
+});
