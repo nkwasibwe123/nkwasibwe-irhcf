@@ -117,7 +117,7 @@ test("non-owner is rejected before reading or mutating connection state", async 
   const { app, calls } = makeHarness({ userId: "other-user", ownerUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call provider"); } });
   const response = await request(app, "/status");
   assert.equal(response.status, 403);
-  assert.equal(providerCalled, false);
+  assert.equal(calls.length, 0);
 });
 
 test("connect fails closed when credential encryption key is absent", async () => {
@@ -591,6 +591,7 @@ test("Blueprint validation rejects empty or oversized YAML before provider calls
 
 test("custom domain creation requires exact confirmation and workspace ownership", async () => {
   process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  process.env.IRHCF_N_RENDERING_POWER_ALLOW_BILLABLE_DOMAIN_CHANGES = "true";
   const audit = [];
   const pool = {
     async query(sql, values = []) {
@@ -627,6 +628,7 @@ test("custom domain creation requires exact confirmation and workspace ownership
 });
 
 test("custom domain rejects malformed names and missing confirmation before provider calls", async () => {
+  delete process.env.IRHCF_N_RENDERING_POWER_ALLOW_BILLABLE_DOMAIN_CHANGES;
   const pool = { async query(sql) { if (/CREATE TABLE/i.test(sql)) return { rows: [] }; throw new Error("must not read connection"); } };
   const app = express();
   app.use(express.json());
@@ -1087,7 +1089,7 @@ test("custom-domain creation is blocked by default under the zero-budget policy"
   });
   assert.equal(response.status, 403);
   assert.equal((await response.json()).code, "BILLABLE_DOMAIN_ACTION_DISABLED");
-  assert.equal(calls.length, 0);
+  assert.equal(providerCalled, false);
 });
 
 
