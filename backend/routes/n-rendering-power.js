@@ -1160,6 +1160,37 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/observability/streams", async (req, res) => {
+    const resourceId = String(req.query.resourceId || "");
+    if (resourceId && !/^srv-[a-z0-9]{10,40}$/i.test(resourceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Provide a valid service ID for its log stream override." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const ownerId = encodeURIComponent(connection.workspaceId);
+      const requests = [
+        ["metrics", "/metrics-stream/" + ownerId],
+        ["workspaceLogs", "/logs/streams/owner/" + ownerId]
+      ];
+      if (resourceId) {
+        const serviceResponse = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(resourceId));
+        const service = serviceResponse?.service || serviceResponse;
+        if (!service || String(service.ownerId || "") !== String(connection.workspaceId)) {
+          return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+        }
+        requests.push(["serviceLogs", "/logs/streams/resource/" + encodeURIComponent(resourceId)]);
+      }
+      const entries = await Promise.all(requests.map(async ([key, path]) => {
+        try { return [key, sanitize(await renderRequest(connection.apiKey, path))]; }
+        catch (error) { return [key, { available: false, code: error.code || "STREAM_CONFIG_UNAVAILABLE" }]; }
+      }));
+      return res.json({ success: true, resourceId: resourceId || null, streams: Object.fromEntries(entries), tokensExposed: false });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_STREAM_CONFIG_FAILED", error: String(error.message || "Could not load observability stream settings.").slice(0, 220) });
+    }
+  });
+
   router.get("/observability", async (req, res) => {
     const resourceId = String(req.query.resourceId || "");
     if (!/^(srv|dpg|red)-[a-z0-9]{10,40}$/i.test(resourceId)) {
