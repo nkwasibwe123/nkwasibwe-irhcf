@@ -314,7 +314,7 @@ function createHandOfGodServerIntegration(options = {}) {
   }
 
   function getOwnerUserId() {
-    return initialized && ownerVerified ? configuredOwnerId : null;
+    return initialized && ownerVerified ? resolvedOwnerId : null;
   }
 
   return Object.freeze({ initialize, getStatus, getRepositories, getRuntimeServices, getOwnerUserId, runWithActor });
