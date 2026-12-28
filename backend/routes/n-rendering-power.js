@@ -163,6 +163,31 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.post("/workspaces", async (req, res) => {
+    const apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
+    if (apiKey.length < 20 || apiKey.length > 5000 || /[\\r\\n]/.test(apiKey)) {
+      return res.status(400).json({ success: false, code: "INVALID_RENDER_API_KEY", error: "Enter a valid Render API key." });
+    }
+    try {
+      const owners = unwrapRows(await renderRequest(apiKey, "/owners?limit=100"), "owner")
+        .filter(item => item && typeof item.id === "string" && item.id);
+      if (!owners.length) {
+        return res.status(403).json({ success: false, code: "RENDER_WORKSPACE_NOT_AVAILABLE", error: "The API key did not expose a Render workspace." });
+      }
+      return res.json({
+        success: true,
+        workspaces: owners.map(item => ({ id: item.id, name: String(item.name || "Render workspace") }))
+      });
+    } catch (error) {
+      const status = error.status || 502;
+      return res.status(status).json({
+        success: false,
+        code: error.code || "RENDER_WORKSPACE_LOOKUP_FAILED",
+        error: String(error.message || "Could not verify Render workspaces.").slice(0, 220)
+      });
+    }
+  });
+
   router.post("/connect", async (req, res) => {
     const apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
     const requestedWorkspaceId = typeof req.body?.workspaceId === "string" ? req.body.workspaceId.trim() : "";
@@ -175,6 +200,14 @@ function createNRenderingPowerRouter({
     try {
       const ownersResponse = await renderRequest(apiKey, "/owners?limit=100");
       const owners = unwrapRows(ownersResponse, "owner");
+      if (!requestedWorkspaceId && owners.length > 1) {
+        return res.status(409).json({
+          success: false,
+          code: "RENDER_WORKSPACE_SELECTION_REQUIRED",
+          error: "Choose the Render workspace to connect.",
+          workspaces: owners.map(item => ({ id: item.id, name: String(item.name || "Render workspace") }))
+        });
+      }
       const workspace = requestedWorkspaceId
         ? owners.find(item => String(item?.id || "") === requestedWorkspaceId)
         : owners[0];
