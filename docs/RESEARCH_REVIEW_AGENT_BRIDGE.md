@@ -14,7 +14,7 @@ never executes downloaded code.
 
 ## 2. Authenticated delivery
 
-On scheduled or manually dispatched runs from main only, the workflow requests
+On scheduled, manually dispatched, or trusted main-push runs, the workflow requests
 a short-lived GitHub Actions OIDC token. The backend verifies the signature
 against GitHub's public JWKS and checks issuer, audience, repository, repository
 owner, main branch, event type, and exact workflow reference. Pull-request
@@ -34,15 +34,21 @@ OIDC is limited to research ingestion and status and cannot approve builds.
 - research-review-worker.js polls continuously while its supervised process is
   running. It retries transient failures up to three times.
 - research-review-agent-bridge.js maps source signals to bounded specialist
-  jobs. Specialists run in parallel batches of at most two.
-- The server uses the configured local-model adapter for reviews. Role-specific
-  prompts require evidence, confidence, risks, licensing and cost assessment,
-  and testable recommendations. No paid hosted model or paid search is called
-  by this review worker.
+  jobs. Specialist roles are dispatched sequentially per source; durable queue
+  claims allow safe horizontal scaling when additional workers are configured.
+- The server permits only a local endpoint that passes the local-endpoint policy
+  or a provider explicitly marked free_quota with both remaining-quota and
+  terms-verification flags. Zero-cost tasks never fall back to paid providers.
+- Role-specific prompts require evidence, confidence, risks, licensing and cost
+  assessment, and testable recommendations. No paid hosted model or paid search
+  is called by this review worker.
 
-The worker is enabled only when IRHCF_RESEARCH_REVIEW_AGENT_ENABLED=true and a
-local-model endpoint is configured. The endpoint must be verified as genuinely
-local and free before enabling it.
+The worker is enabled only when IRHCF_RESEARCH_REVIEW_AGENT_ENABLED=true and at
+least one provider is currently eligible under the zero-cost policy. Supported
+free-quota providers require IRHCF_<PROVIDER>_COST_CLASS=free_quota,
+IRHCF_<PROVIDER>_FREE_QUOTA_AVAILABLE=true, and
+IRHCF_<PROVIDER>_TERMS_VERIFIED=true. These flags must be set only after the
+provider account's actual free quota and terms have been checked.
 
 ## 4. Automatic research-to-Software-Factory candidate handoff
 
@@ -66,8 +72,11 @@ filters available providers through the configured cost policy; if no allowed
 provider is available, the task must fail rather than bypass the budget gate.
 
 This is autonomous candidate creation, not permission to alter production.
-Candidates do not modify main, merge, deploy, publish, spend money, or change
-credentials. Human review and a separate promotion gate remain mandatory.
+Candidates are staged outside the production checkout and, after static
+validation, are published to a dedicated research branch as a GitHub draft PR.
+GitHub Actions CI then runs against that draft. No candidate is merged or
+deployed automatically, no money is spent, and no credentials are changed.
+Human review and a separate promotion gate remain mandatory.
 
 ## 5. Manual owner approval endpoint
 
@@ -103,15 +112,20 @@ Example request body:
   compute. GitHub may delay or disable schedules under platform conditions.
 - Render Free services may sleep. A scheduled ingestion request wakes the
   backend, but cold starts and model latency can delay work.
-- Configure IRHCF_LOCAL_LLM_BASE_URL and IRHCF_LOCAL_LLM_MODEL to a verified
-  local/free endpoint. Then set IRHCF_RESEARCH_REVIEW_AGENT_ENABLED=true.
+- Configure IRHCF_LOCAL_LLM_BASE_URL and IRHCF_LOCAL_LLM_MODEL only for a
+  verified private/authenticated local endpoint, or configure explicit free-
+  quota eligibility and terms flags for Groq, Gemini, or OpenRouter. Then set
+  IRHCF_RESEARCH_REVIEW_AGENT_ENABLED=true.
 - HAND_OF_GOD_OWNER_USER_ID and HAND_OF_GOD_OWNER_EMAIL must identify the
   intended platform owner and corresponding database account for automatic
   task attribution.
-- The paid Render Sandbox is not enabled. If the existing zero-cost isolated
-  runner is unavailable, the candidate service must report static checks
-  separately and must not claim isolated tests passed.
-- This PR has not been merged or deployed. After deployment, verify the
-  backend health endpoint, OIDC ingestion, worker state, queue counts, local
-  model status, and candidate task lifecycle before declaring production
-  operation successful.
+- The paid Render Sandbox is not enabled. If a verified zero-cost isolated
+  runner is unavailable, IRHCF performs static checks, publishes a draft PR,
+  and relies on GitHub Actions CI. It must not claim isolated sandbox tests
+  passed.
+- The production deployment is live. The collector has successfully submitted
+  42 review tasks through GitHub OIDC; the worker status endpoint is used to
+  report queue counts and the latest processing outcome. A first processing
+  attempt failed with a network fetch error on the configured local model, so
+  zero-cost provider fallback is being enabled and must be verified before
+  claiming that specialist reviews are completing.
