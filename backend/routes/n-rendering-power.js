@@ -988,6 +988,30 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/webhook/:webhookId/events", async (req, res) => {
+    const webhookId = String(req.params.webhookId || "");
+    if (!/^whk-[a-z0-9]{20}$/i.test(webhookId)) {
+      return res.status(400).json({ success: false, code: "INVALID_WEBHOOK_ID", error: "Invalid Render webhook ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const webhooks = await renderList(connection.apiKey, "/webhooks", connection.workspaceId, "webhook");
+      if (!webhooks.items.some(item => String(item.id || "") === webhookId)) {
+        return res.status(404).json({ success: false, code: "WEBHOOK_NOT_IN_CONNECTED_WORKSPACE", error: "Webhook was not found in the connected workspace." });
+      }
+      const data = await renderRequest(connection.apiKey, "/webhooks/" + encodeURIComponent(webhookId) + "/events?limit=50");
+      const events = unwrapRows(data, "webhookEvent").map(item => ({
+        id: item.id || null, eventId: item.eventId || null,
+        eventType: item.eventType || null, sentAt: item.sentAt || null,
+        statusCode: item.statusCode ?? null
+      }));
+      return res.json({ success: true, webhookId, events, responseBodiesExposed: false, errorDetailsExposed: false });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_WEBHOOK_EVENTS_FAILED", error: String(error.message || "Could not load webhook delivery history.").slice(0, 220) });
+    }
+  });
+
   router.get("/render-audit", async (req, res) => {
     try {
       const connection = await getConnection(String(req.user.id));
