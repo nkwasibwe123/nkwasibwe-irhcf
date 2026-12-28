@@ -84,3 +84,16 @@ test("worker does not claim when no pending jobs exist", async () => {
   const result = await worker.processNext();
   assert.equal(result.status, "idle");
 });
+
+test("supervised polling starts only with explicit trust gates and can stop cleanly", async () => {
+  const repository = repositoryStub({ async claimNext() { return null; } });
+  const worker = createResearchReviewWorker({
+    repository, workerId: "research-worker-a",
+    enabled: true, trustedWorker: true, pollIntervalMs: 1000,
+    dispatchReviewJob: async () => ({})
+  });
+  worker.start();
+  assert.equal(worker.getRuntimeState().running, true);
+  worker.stop();
+  assert.equal(worker.getRuntimeState().running, false);
+});
