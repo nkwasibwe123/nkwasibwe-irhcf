@@ -671,7 +671,7 @@
         postgres: "IRHCF-managed PostgreSQL or compatible database",
         key_value: "IRHCF-managed Redis-compatible store",
         build_sources: "IRHCF shared build and source pipeline",
-        dedicated_i_ps: "IRHCF egress IP and network policy layer",
+        dedicated_ips: "IRHCF egress IP and network policy layer",
         webhooks: "IRHCF event delivery and webhook gateway",
         registry_credentials: "IRHCF secret vault and registry credential broker",
         workflow: "IRHCF durable workflow engine",
