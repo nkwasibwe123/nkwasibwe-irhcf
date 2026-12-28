@@ -69,8 +69,8 @@ test("installation token is cached and repository access is restricted", async (
   assert.equal(created.full_name, "nkwasibwe123/nkwasibwe-irhcf");
   assert.equal(calls, 3);
   await assert.rejects(
-    () => client.request?.("/repos/another-owner/other-repo"),
-    { code: "GITHUB_APP_REPOSITORY_FORBIDDEN" }
+    () => client.createBranch({ branch: "../escape", fromSha: "a".repeat(40) }),
+    /invalid/
   );
   assert.equal(client.getStatus().configured, true);
 });
