@@ -102,35 +102,50 @@ function createResearchReviewWorker(options = {}) {
         reviewCount: plan.jobCount
       });
     } catch (error) {
-      const retry = Number(claimed.attempts || 0) < MAX_ATTEMPTS;
       const cause = error?.cause || error?.errors?.[0] || null;
       const errorCode = String(cause?.code || error?.code || "").slice(0, 80);
       const rawMessage = String(error?.message || error);
       const safeError = rawMessage === "fetch failed" && errorCode
         ? "Network request failed (" + errorCode + ")"
         : (errorCode ? rawMessage + " (" + errorCode + ")" : rawMessage);
-      if (["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "ZERO_COST_PROVIDER_UNAVAILABLE", "ALL_ADAPTERS_FAILED", "AI_PROVIDER_UNAVAILABLE", "ADAPTER_UNAVAILABLE"].includes(errorCode)) {
+      const failures = Array.isArray(error?.failures) ? error.failures : [];
+      const rateLimitFailure = failures.find(item => Number(item?.status) === 429 || /HTTP 429/i.test(String(item?.message || ""))) ||
+        (Number(error?.status) === 429 ? error : null);
+      const providerUnavailable = ["ZERO_COST_PROVIDER_UNAVAILABLE", "AI_PROVIDERS_UNAVAILABLE", "AI_PROVIDER_UNAVAILABLE", "ADAPTER_UNAVAILABLE"].includes(errorCode);
+      const attempts = Number(claimed.attempts || 0);
+      const retry = Boolean(rateLimitFailure || providerUnavailable) || attempts < MAX_ATTEMPTS;
+      let retryDelaySeconds = retry ? Math.min(300, 15 * (2 ** Math.max(0, attempts - 1))) : 0;
+      if (rateLimitFailure) {
+        const provider = String(rateLimitFailure.provider || "").toLowerCase();
+        const defaultDelay = provider === "openrouter" ? 3600 : 120;
+        retryDelaySeconds = Math.max(30, Math.min(86400, Number(rateLimitFailure.retryAfterSeconds) || defaultDelay));
+        circuitErrorCode = provider ? provider.toUpperCase() + "_RATE_LIMITED" : "PROVIDER_RATE_LIMITED";
+        circuitOpenUntil = nowMs() + retryDelaySeconds * 1000;
+      } else if (providerUnavailable) {
+        retryDelaySeconds = 15 * 60;
+        circuitErrorCode = errorCode;
+        circuitOpenUntil = nowMs() + retryDelaySeconds * 1000;
+      } else if (["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "ALL_ADAPTERS_FAILED"].includes(errorCode)) {
         networkFailureCount += 1;
         circuitErrorCode = errorCode;
-        const permanentProviderFailure = ["ENOTFOUND", "ZERO_COST_PROVIDER_UNAVAILABLE", "ADAPTER_UNAVAILABLE"].includes(errorCode);
-        const baseDelay = permanentProviderFailure ? 15 * 60 * 1000 : 60 * 1000;
-        const delay = Math.min(15 * 60 * 1000, baseDelay * (2 ** Math.max(0, networkFailureCount - 1)));
+        const delay = Math.min(15 * 60 * 1000, 60 * 1000 * (2 ** Math.max(0, networkFailureCount - 1)));
         circuitOpenUntil = nowMs() + delay;
       }
       try {
         await repository.fail(claimed.task_id, claimed.lease_token, safeError, {
           retry,
-          retryDelaySeconds: retry ? Math.min(300, 15 * (2 ** Math.max(0, Number(claimed.attempts || 1) - 1))) : 0
+          retryDelaySeconds
         });
       } catch (leaseError) {
         if (leaseError?.code !== "RESEARCH_JOB_LEASE_LOST") throw leaseError;
       }
       return Object.freeze({
-        status: "failed",
+        status: rateLimitFailure ? "rate_limited" : providerUnavailable ? "provider_unavailable" : "failed",
         claimed: true,
         dispatched: true,
         taskId: claimed.task_id,
         retryScheduled: retry,
+        retryDelaySeconds,
         error: safeError.slice(0, 500),
         circuitOpen: circuitOpenUntil > nowMs(),
         circuitOpenUntil: circuitOpenUntil > nowMs() ? new Date(circuitOpenUntil).toISOString() : null,
