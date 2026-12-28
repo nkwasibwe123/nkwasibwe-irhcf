@@ -281,7 +281,7 @@
     $("actionConfirmationHint").textContent = paidActionBlocked
       ? "Blocked by the zero-budget policy: this service has a paid or unverified plan. Only free-plan deploy/resume/rollback is enabled unless the owner separately approves paid operations."
       : phrase
-        ? "To proceed, type exactly: " + phrase + (action === "suspend" ? " · This will take the service offline." : action === "rollback" ? " · This changes the running version and Render disables automatic deploys for this service, even if rollback fails." : "")
+        ? "To proceed, type exactly: " + phrase + (action === "suspend" ? " · This will take the service offline." : action === "rollback" ? " · This changes the running version; automatic deploys remain enabled." : "")
         : action === "rollback" ? "Load deploy history and choose the previous deploy first." : "Choose a service and action.";
     $("actionConfirmation").value = "";
     $("executeServiceActionButton").disabled = !serviceId || (action === "rollback" && !deployId) || paidActionBlocked;
