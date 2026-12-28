@@ -100,6 +100,7 @@ async function checkSandboxRunner({ env = process.env, fetchImpl = globalThis.fe
     if (!response?.ok) return { configured: true, ready: false, reason: "Sandbox health endpoint returned HTTP " + (response?.status || "unknown") + "." };
     const payload = await response.json();
     const ready = payload?.ok === true && payload?.ready === true &&
+      payload?.controlPlaneReady === true && payload?.executionVerified === true &&
       payload?.executionEnabled === true && payload?.runner === "irhcf-sandbox-runner" &&
       payload?.attestationProtocol === ATTESTATION_PROTOCOL;
     return { configured: true, ready, reason: ready ? null : cleanText(payload?.reason, 300) || "Sandbox runner is live but not execution-ready." };
