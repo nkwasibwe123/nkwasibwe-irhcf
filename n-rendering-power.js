@@ -111,6 +111,7 @@
     }
     buildSelect.disabled = buildSelect.options.length === 0;
     $("loadBuildHistoryButton").disabled = buildSelect.options.length === 0;
+    $("loadBuildConfigButton").disabled = buildSelect.options.length === 0;
     const actionSelect = $("actionServiceSelect");
     actionSelect.replaceChildren();
     const serviceChoices = (r.services?.items || []).filter(item => item && /^srv-[a-z0-9]{10,40}$/i.test(item.id || ""));
@@ -319,6 +320,15 @@
       const data = await api("/service/" + encodeURIComponent(id) + "/runtime-details");
       $("runtimeDetailsOutput").textContent = JSON.stringify(data.runtime || {}, null, 2);
     } catch (error) { $("runtimeDetailsOutput").textContent = error.message; }
+  });
+  $("loadBuildConfigButton").addEventListener("click", async () => {
+    const id = $("buildSourceSelect").value;
+    if (!id) return;
+    $("buildConfigOutput").textContent = "Loading build source settings; environment values and secret file contents remain hidden…";
+    try {
+      const data = await api("/build-source/" + encodeURIComponent(id) + "/configuration");
+      $("buildConfigOutput").textContent = JSON.stringify(data.buildSource || {}, null, 2);
+    } catch (error) { $("buildConfigOutput").textContent = error.message; }
   });
   $("loadBuildHistoryButton").addEventListener("click", async () => {
     const id = $("buildSourceSelect").value;
