@@ -255,6 +255,44 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/automation/runs", async (req, res) => {
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const endpoints = [
+        ["tasks", "/tasks?ownerId=" + encodeURIComponent(connection.workspaceId) + "&limit=50"],
+        ["flows", "/flows?ownerId=" + encodeURIComponent(connection.workspaceId) + "&limit=50"],
+        ["taskRuns", "/task-runs?ownerId=" + encodeURIComponent(connection.workspaceId) + "&limit=50"],
+        ["flowRuns", "/flow-runs?ownerId=" + encodeURIComponent(connection.workspaceId) + "&limit=50"]
+      ];
+      const results = await Promise.all(endpoints.map(async ([key, path]) => {
+        try {
+          const data = await renderRequest(connection.apiKey, path);
+          const rows = unwrapRows(data, key === "tasks" ? "task" : key === "flows" ? "flow" : key === "taskRuns" ? "taskRun" : "flowRun");
+          return [key, rows.map(item => ({
+            id: item.id || null,
+            name: item.name || null,
+            slug: item.slug || null,
+            status: item.status || null,
+            workflowId: item.workflowId || null,
+            taskId: item.taskId || null,
+            flowId: item.flowId || null,
+            workflowVersionId: item.workflowVersionId || null,
+            createdAt: item.createdAt || null,
+            startedAt: item.startedAt || null,
+            completedAt: item.completedAt || null,
+            attemptsCount: Array.isArray(item.attempts) ? item.attempts.length : undefined
+          }))];
+        } catch (error) {
+          return [key, { unavailable: true, code: error.code || "RESOURCE_UNAVAILABLE" }];
+        }
+      }));
+      return res.json({ success: true, fetchedAt: new Date().toISOString(), automation: Object.fromEntries(results) });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_AUTOMATION_RUNS_FAILED", error: String(error.message || "Could not load workflow run history.").slice(0, 220) });
+    }
+  });
+
   router.get("/postgres/:postgresId/backups", async (req, res) => {
     const postgresId = String(req.params.postgresId || "");
     if (!/^dpg-[a-z0-9]{10,40}$/i.test(postgresId)) {
