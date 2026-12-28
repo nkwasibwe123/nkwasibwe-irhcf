@@ -202,7 +202,8 @@ function createNRenderingPowerRouter({
         connected: Boolean(connection),
         workspace: connection ? { id: connection.workspaceId, name: connection.workspaceName } : null,
         credentialEncryptionReady: Boolean(process.env.IRHCF_CREDENTIALS_KEY),
-        billableDomainChangesEnabled: process.env.IRHCF_N_RENDERING_POWER_ALLOW_BILLABLE_DOMAIN_CHANGES === "true"
+        billableDomainChangesEnabled: process.env.IRHCF_N_RENDERING_POWER_ALLOW_BILLABLE_DOMAIN_CHANGES === "true",
+        paidOperationsEnabled: process.env.IRHCF_N_RENDERING_POWER_ALLOW_PAID_OPERATIONS === "true"
       });
     } catch (error) {
       return res.status(503).json({ success: false, code: error.code || "N_RENDERING_POWER_STATUS_FAILED", error: "Could not read secure Render connection status." });
@@ -1190,6 +1191,11 @@ function createNRenderingPowerRouter({
       const service = serviceResponse?.service || serviceResponse;
       if (!service || String(service.ownerId || "") !== String(connection.workspaceId)) {
         return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      const servicePlan = String(service.plan || service.serviceDetails?.plan || "").toLowerCase();
+      if (["deploy", "resume", "rollback"].includes(action) && servicePlan !== "free" &&
+          process.env.IRHCF_N_RENDERING_POWER_ALLOW_PAID_OPERATIONS !== "true") {
+        return res.status(403).json({ success: false, code: "PAID_OPERATION_DISABLED", error: "Deploy, resume and rollback are blocked for paid or unverified plans under the zero-budget policy. Enable only after explicit budget approval." });
       }
       if (action === "rollback") {
         const deploy = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/deploys/" + encodeURIComponent(deployId));
