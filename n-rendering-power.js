@@ -89,6 +89,28 @@
       option.textContent = choice.label;
       select.append(option);
     }
+    const runtimeSelect = $("runtimeServiceSelect");
+    runtimeSelect.replaceChildren();
+    for (const item of (r.services?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      runtimeSelect.append(option);
+    }
+    runtimeSelect.disabled = runtimeSelect.options.length === 0;
+    $("loadRuntimeDetailsButton").disabled = runtimeSelect.options.length === 0;
+    const buildSelect = $("buildSourceSelect");
+    buildSelect.replaceChildren();
+    for (const item of (r.buildSources?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      buildSelect.append(option);
+    }
+    buildSelect.disabled = buildSelect.options.length === 0;
+    $("loadBuildHistoryButton").disabled = buildSelect.options.length === 0;
     const actionSelect = $("actionServiceSelect");
     actionSelect.replaceChildren();
     const serviceChoices = (r.services?.items || []).filter(item => item && /^srv-[a-z0-9]{10,40}$/i.test(item.id || ""));
@@ -288,6 +310,24 @@
   });
   $("refreshButton").addEventListener("click", async () => {
     try { await refreshStatus(); } catch (error) { showError(error); }
+  });
+  $("loadRuntimeDetailsButton").addEventListener("click", async () => {
+    const id = $("runtimeServiceSelect").value;
+    if (!id) return;
+    $("runtimeDetailsOutput").textContent = "Loading runtime instances, outbound IPs and one-off job summaries…";
+    try {
+      const data = await api("/service/" + encodeURIComponent(id) + "/runtime-details");
+      $("runtimeDetailsOutput").textContent = JSON.stringify(data.runtime || {}, null, 2);
+    } catch (error) { $("runtimeDetailsOutput").textContent = error.message; }
+  });
+  $("loadBuildHistoryButton").addEventListener("click", async () => {
+    const id = $("buildSourceSelect").value;
+    if (!id) return;
+    $("buildHistoryOutput").textContent = "Loading recent shared build history…";
+    try {
+      const data = await api("/build-source/" + encodeURIComponent(id) + "/builds");
+      $("buildHistoryOutput").textContent = JSON.stringify(data.builds || [], null, 2);
+    } catch (error) { $("buildHistoryOutput").textContent = error.message; }
   });
   $("loadDeploysButton").addEventListener("click", async () => {
     const id = $("actionServiceSelect").value;
