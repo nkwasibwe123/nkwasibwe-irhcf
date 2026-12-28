@@ -675,6 +675,7 @@
       });
       $("renderAuditOutput").textContent = JSON.stringify(result.settings || {}, null, 2);
       $("workspaceNotificationConfirmation").value = "";
+      await refreshInventory();
     } catch (error) { $("renderAuditOutput").textContent = error.message; }
     finally { updateNotificationHints(); }
   });
@@ -696,6 +697,7 @@
       });
       $("renderAuditOutput").textContent = JSON.stringify(result.settings || {}, null, 2);
       $("serviceNotificationConfirmation").value = "";
+      await refreshInventory();
     } catch (error) { $("renderAuditOutput").textContent = error.message; }
     finally { updateNotificationHints(); }
   });
