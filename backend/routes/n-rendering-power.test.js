@@ -939,3 +939,46 @@ test("connection refuses a workspace not returned by the supplied API key", asyn
   assert.equal(response.status, 403);
   assert.equal(rows.size, 0);
 });
+
+
+test("custom-domain DNS verification requires exact confirmation and workspace ownership", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const auditOutcomes = [];
+  const pool = {
+    async query(sql, values = []) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { auditOutcomes.push(values[5]); return { rows: [] }; }
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const serviceId = "srv-1234567890abcd123456";
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async (url, options = {}) => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
+      if (path.endsWith("/verify") && options.method === "POST") return new Response("", { status: 202 });
+      throw new Error("Unexpected provider path " + path);
+    }
+  }));
+  const domain = "app.example.com";
+  const response = await request(app, "/service/" + serviceId + "/domains/" + domain + "/verify", {
+    method: "POST", body: JSON.stringify({ confirmation: "CONFIRM VERIFY DOMAIN " + serviceId + " " + domain })
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).success, true);
+  assert.deepEqual(auditOutcomes, ["requested", "accepted"]);
+});
+
+test("custom-domain DNS verification rejects a missing confirmation phrase", async () => {
+  const { app } = makeHarness({ fetchImpl: async () => { throw new Error("must not call Render"); } });
+  const serviceId = "srv-1234567890abcd123456";
+  const response = await request(app, "/service/" + serviceId + "/domains/app.example.com/verify", {
+    method: "POST", body: JSON.stringify({ confirmation: "wrong" })
+  });
+  assert.equal(response.status, 428);
+});
