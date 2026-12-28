@@ -33253,9 +33253,13 @@ const researchReviewWorker = researchReviewAgentEnabled
           throw new Error("Local research reviewer did not return valid structured JSON");
         }
         if (!recommendation || typeof recommendation !== "object" ||
-            !["implement", "monitor", "reject"].includes(String(recommendation.decision || "").toLowerCase())) {
+            !["implement", "monitor", "reject"].includes(String(recommendation.decision || "").toLowerCase()) ||
+            !Number.isFinite(Number(recommendation.confidence)) ||
+            Number(recommendation.confidence) < 0 || Number(recommendation.confidence) > 1) {
           throw new Error("Local research reviewer returned an invalid recommendation schema");
         }
+        recommendation.decision = String(recommendation.decision).toLowerCase();
+        recommendation.confidence = Number(recommendation.confidence);
         return {
           reviewRole: job.reviewRole,
           report: reviewText.slice(0, 12000),
