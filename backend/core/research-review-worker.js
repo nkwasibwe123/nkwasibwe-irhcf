@@ -60,6 +60,8 @@ function createResearchReviewWorker(options = {}) {
         {
           dispatchEnabled: true,
           trustedWorker: true,
+          maxConcurrent: options.maxConcurrent || 1,
+          minIntervalMs: options.minIntervalMs || 0,
           dispatchReviewJob
         }
       );
