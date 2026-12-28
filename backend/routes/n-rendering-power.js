@@ -447,6 +447,41 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/service/:serviceId/routing", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const service = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      if (String((service?.service || service)?.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      const [headersResponse, routesResponse] = await Promise.all([
+        renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/headers?limit=100"),
+        renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/routes?limit=100")
+      ]);
+      const headers = unwrapRows(headersResponse, "header").map(item => ({
+        id: item.id || null,
+        name: item.name || null,
+        path: item.path || null,
+        value: /authorization|cookie|token|secret|key/i.test(String(item.name || "")) ? "[REDACTED]" : item.value || null
+      }));
+      const routes = unwrapRows(routesResponse, "route").map(item => ({
+        id: item.id || null,
+        type: item.type || null,
+        source: item.source || null,
+        destination: item.destination || null,
+        priority: item.priority ?? null
+      }));
+      return res.json({ success: true, serviceId, headers, routes });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_ROUTING_CONFIG_FAILED", error: String(error.message || "Could not load routing configuration.").slice(0, 220) });
+    }
+  });
+
   router.get("/service/:serviceId/configuration", async (req, res) => {
     const serviceId = String(req.params.serviceId || "");
     if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
