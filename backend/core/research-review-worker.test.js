@@ -97,3 +97,21 @@ test("supervised polling starts only with explicit trust gates and can stop clea
   worker.stop();
   assert.equal(worker.getRuntimeState().running, false);
 });
+
+test("persists the reviewed recommendation bridge before acknowledging the queue item", async () => {
+  const repository = repositoryStub();
+  let persisted = null;
+  const worker = createResearchReviewWorker({
+    repository, workerId: "research-worker-a",
+    enabled: true, trustedWorker: true,
+    onReviewComplete: async (result) => { persisted = result; return { proposalsSaved: 1 }; },
+    dispatchReviewJob: async () => ({
+      recommendation: { decision: "implement", confidence: 0.9, target: "agent-runtime" },
+      report: "evidence-backed review"
+    })
+  });
+  const result = await worker.processNext();
+  assert.equal(result.status, "completed");
+  assert.equal(persisted.taskId, payload.task_id);
+  assert.equal(repository.calls.findIndex(call => call[0] === "complete") > -1, true);
+});
