@@ -33214,7 +33214,7 @@ const capabilityDiscoveryWorker = capabilityDiscoveryEnabled
 
 const researchReviewAgentEnabled =
   String(process.env.IRHCF_RESEARCH_REVIEW_AGENT_ENABLED || "").toLowerCase() === "true" &&
-  Boolean(localModelConfigured);
+  getAvailableProviders().length > 0;
 const researchReviewRepository = createPostgresResearchQueueRepository(pool);
 const researchReviewAutoBuildBridge = String(process.env.HAND_OF_GOD_OWNER_EMAIL || "").trim() &&
   String(process.env.HAND_OF_GOD_OWNER_USER_ID || "").trim()
@@ -33238,8 +33238,8 @@ const researchReviewWorker = researchReviewAgentEnabled
         : Promise.resolve({ status: "blocked", reason: "owner_identity_not_configured", taskCreated: false }),
       logger: console,
       dispatchReviewJob: async (job) => {
-        // Only public research signals and the configured local model are used.
-        // No hosted model, repository write, shell, deployment, or payment tool.
+        // Only local or explicitly verified free-quota providers are eligible.
+        // Paid providers, repository writes, shell, deployment, and payment tools are blocked.
         const roleFocus = {
           "agent-architecture-review": "Review agent architecture, task routing, coordination, reliability, and compatibility with existing IRHCF modules.",
           "software-factory-research": "Review code-generation workflows, repository integration, structured patches, test strategy, and candidate lifecycle.",
@@ -33254,7 +33254,7 @@ const researchReviewWorker = researchReviewAgentEnabled
           url: job.source.url,
           snippet: job.source.summary
         }].filter(item => typeof item.url === "string" && /^https?:\/\//i.test(item.url));
-        const response = await localModelGenerator.generateText([
+        const response = await executeAIProvider([
           {
             role: "system",
             content: [
@@ -33280,23 +33280,23 @@ const researchReviewWorker = researchReviewAgentEnabled
               acceptanceChecks: job.acceptanceChecks
             })
           }
-        ], { temperature: 0.1, maxTokens: 1100 });
+        ], { temperature: 0.1, maxTokens: 1100, zeroCostOnly: true });
         const rawReview = response?.choices?.[0]?.message?.content;
         if (typeof rawReview !== "string" || !rawReview.trim()) {
-          throw new Error("Local research reviewer returned no usable report");
+          throw new Error("Zero-cost research reviewer returned no usable report");
         }
         const reviewText = rawReview.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
         let recommendation;
         try {
           recommendation = JSON.parse(reviewText);
         } catch {
-          throw new Error("Local research reviewer did not return valid structured JSON");
+          throw new Error("Zero-cost research reviewer did not return valid structured JSON");
         }
         if (!recommendation || typeof recommendation !== "object" ||
             !["implement", "monitor", "reject"].includes(String(recommendation.decision || "").toLowerCase()) ||
             !Number.isFinite(Number(recommendation.confidence)) ||
             Number(recommendation.confidence) < 0 || Number(recommendation.confidence) > 1) {
-          throw new Error("Local research reviewer returned an invalid recommendation schema");
+          throw new Error("Zero-cost research reviewer returned an invalid recommendation schema");
         }
         recommendation.decision = String(recommendation.decision).toLowerCase();
         recommendation.confidence = Number(recommendation.confidence);
