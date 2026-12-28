@@ -30,6 +30,8 @@ This catalogue is intentionally broader than the currently implemented adapter. 
 - DELETE /api/n-rendering-power/connect removes the encrypted connection only. It does not delete or alter Render resources.
 - GET /api/n-rendering-power/inventory reads services, Postgres, Key Value, environment groups, projects, Workflows, disks, maintenance records and Blueprints, with bounded cursor pagination (up to 1,000 records per collection).
 - GET /api/n-rendering-power/service/:serviceId/deploys reads recent deploy history for a service.
+- GET /api/n-rendering-power/service/:serviceId/events and /domains read service events and custom-domain inventory.
+- POST /api/n-rendering-power/service/:serviceId/actions supports deploy (without cache clear), restart, suspend and resume only after an exact typed confirmation phrase. It fetches the service first and verifies that the resource belongs to the connected workspace. Delete, scaling, secret edits, rollback and billing changes are not exposed.
 - GET /api/n-rendering-power/observability?resourceId=... reads a bounded CPU, memory, HTTP latency (web services only) and logs window for a selected resource.
 - The inventory and observability sanitizers remove secret-shaped fields before returning resource data to the browser.
 - The browser can export a metadata-only migration manifest. It excludes credentials and does not transfer live data or workloads.
@@ -55,8 +57,14 @@ The migration workflow is deliberately staged:
 5. Restore and verify data integrity, functional parity, load, recovery and security.
 6. Require explicit owner approval for traffic/DNS cutover and keep a tested rollback path.
 
-The current manifest is an assessment artifact only. It is not a migration engine. Do not claim a Render resource has been moved until the destination is live, data integrity is verified and the owner approves cutover.
+The current manifest and browser-side dependency analysis are assessment artifacts only. They are not a migration engine. Do not claim a Render resource has been moved until the destination is live, data integrity is verified and the owner approves cutover.
 
 ## Cost and availability
 
 Render's own product limits and pricing apply when Render is the provider. The Nkwasibwe deployment budget remains 0 RWF/month unless the owner explicitly authorizes a budget. Do not create paid resources, Sandboxes, disks, database upgrades or extra instances under a zero-budget policy. Build IRHCF-native alternatives using available free/local infrastructure and report any capacity limits honestly.
+
+## Service actions and operational safety
+
+The first action adapter intentionally exposes only deploy, restart, suspend and resume for an existing service. Every action requires the exact phrase `CONFIRM ACTION SERVICE_ID`; the backend independently validates the phrase and checks the service's owner workspace before sending a fixed Render API request. Deploys do not clear the build cache. Suspend is disruptive and the UI adds an additional warning. The action adapter does not expose arbitrary API paths, generic HTTP proxying, resource deletion, scaling, secret mutation, rollback, billing or workspace administration.
+
+The migration dependency analyzer maps discovered resources to proposed IRHCF-native capabilities and lists blockers. It does not export database contents, transfer files, provision targets, or switch DNS. Each blocker must be resolved and verified before any migration is treated as complete.
