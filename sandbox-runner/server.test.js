@@ -11,6 +11,7 @@ const os = require("node:os");
 
 const TOKEN = "test-only-runner-token";
 const ATTESTATION_SECRET = "test-attestation-secret-with-at-least-32-characters";
+const REQUEST_ID = "123e4567-e89b-42d3-a456-426614174000";
 let child;
 let baseUrl;
 let startupError = "";
@@ -60,7 +61,7 @@ after(async () => {
 test("health endpoint reports runner identity without exposing secrets", async () => {
   const response = await fetch(baseUrl + "/health");
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, ready: true, executionEnabled: true, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1", reason: null });
+  assert.deepEqual(await response.json(), { ok: true, ready: true, executionEnabled: true, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v2", reason: null });
 });
 
 test("runner refuses execution when zero-cost confirmation is absent", async () => {
@@ -89,7 +90,7 @@ test("runner refuses execution when zero-cost confirmation is absent", async () 
     const response = await fetch(`http://127.0.0.1:${port}/v1/execute`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
-      body: JSON.stringify({ protocolVersion: 1, command: "node --test", files: [{ name: "test.js", content: "" }] })
+      body: JSON.stringify({ protocolVersion: 2, requestId: REQUEST_ID, command: "node --test", files: [{ name: "test.js", content: "" }] })
     });
     assert.equal(response.status, 403);
     assert.deepEqual(await response.json(), { error: "sandbox_execution_disabled" });
@@ -98,11 +99,29 @@ test("runner refuses execution when zero-cost confirmation is absent", async () 
   }
 });
 
+test("execution endpoint binds responses to request IDs and rejects malformed IDs", async () => {
+  const valid = await fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify({ protocolVersion: 2, requestId: REQUEST_ID, command: "node --test", files: [{ name: "test.js", content: "" }] })
+  });
+  assert.equal(valid.status, 200);
+  const result = await valid.json();
+  assert.equal(result.requestId, REQUEST_ID);
+  const replayed = await fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify({ protocolVersion: 2, requestId: "not-a-uuid", command: "node --test", files: [{ name: "test.js", content: "" }] })
+  });
+  assert.equal(replayed.status, 400);
+  assert.equal((await replayed.json()).passed, false);
+});
+
 test("execution endpoint rejects missing credentials", async () => {
   const response = await fetch(baseUrl + "/v1/execute", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ protocolVersion: 1, command: "node --test", files: [{ name: "test.js", content: "" }] })
+    body: JSON.stringify({ protocolVersion: 2, requestId: REQUEST_ID, command: "node --test", files: [{ name: "test.js", content: "" }] })
   });
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { error: "unauthorized" });
@@ -112,7 +131,7 @@ test("execution endpoint rejects commands outside the strict allowlist before Do
   const response = await fetch(baseUrl + "/v1/execute", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
-    body: JSON.stringify({ protocolVersion: 1, command: "sh -c 'echo unsafe'", files: [{ name: "test.js", content: "" }] })
+    body: JSON.stringify({ protocolVersion: 2, requestId: REQUEST_ID, command: "sh -c 'echo unsafe'", files: [{ name: "test.js", content: "" }] })
   });
   assert.equal(response.status, 400);
   const body = await response.json();
@@ -121,7 +140,7 @@ test("execution endpoint rejects commands outside the strict allowlist before Do
   assert.equal(body.isolation, "unverified");
   assert.match(body.attestation, /^[a-f0-9]{64}$/);
   const signedPayload = {
-    protocolVersion: 1,
+    protocolVersion: 2, requestId: body.requestId,
     passed: body.passed,
     exitCode: body.exitCode,
     stdout: String(body.stdout ?? "").replace(/\u0000/g, "").trim().slice(0, 20000),
@@ -142,14 +161,14 @@ test("execution endpoint rejects path traversal and non-string file contents", a
     body: JSON.stringify(payload)
   });
   const traversal = await send({
-    protocolVersion: 1, command: "node --test",
+    protocolVersion: 2, requestId: REQUEST_ID, command: "node --test",
     files: [{ name: "../escape.js", content: "x" }]
   });
   assert.equal(traversal.status, 400);
   assert.match((await traversal.json()).stderr, /Unsafe or duplicate filename/);
 
   const wrongType = await send({
-    protocolVersion: 1, command: "node --test",
+    protocolVersion: 2, requestId: REQUEST_ID, command: "node --test",
     files: [{ name: "test.js", content: { unexpected: true } }]
   });
   assert.equal(wrongType.status, 400);
@@ -161,7 +180,7 @@ test("execution endpoint accepts safe nested project files", async () => {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
     body: JSON.stringify({
-      protocolVersion: 1, command: "node --test",
+      protocolVersion: 2, requestId: REQUEST_ID, command: "node --test",
       files: [
         { name: "backend/core/engine.js", content: "module.exports = 1;" },
         { name: "backend/core/engine.test.js", content: "const engine = require('./engine');" }
@@ -180,7 +199,7 @@ test("execution endpoint rejects nested hidden or sensitive paths", async () => 
     const response = await fetch(baseUrl + "/v1/execute", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
-      body: JSON.stringify({ protocolVersion: 1, command: "node --test", files: [{ name, content: "x" }] })
+      body: JSON.stringify({ protocolVersion: 2, requestId: REQUEST_ID, command: "node --test", files: [{ name, content: "x" }] })
     });
     assert.equal(response.status, 400);
     assert.match((await response.json()).stderr, /Unsafe or duplicate filename/);
@@ -192,7 +211,7 @@ test("execution endpoint rejects duplicate filenames", async () => {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
     body: JSON.stringify({
-      protocolVersion: 1, command: "node --test",
+      protocolVersion: 2, requestId: REQUEST_ID, command: "node --test",
       files: [{ name: "same.js", content: "one" }, { name: "same.js", content: "two" }]
     })
   });
