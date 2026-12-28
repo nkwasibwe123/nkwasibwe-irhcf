@@ -293,6 +293,73 @@ function createNRenderingPowerRouter({
     }
   });
 
+
+  // Owner-confirmed actions are limited to existing free services. Resource creation,
+  // deletion, scaling, environment changes and paid-plan operations remain unavailable.
+  router.post("/service/:serviceId/actions", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    }
+    const action = String(req.body?.action || "");
+    if (!["deploy", "restart"].includes(action) ||
+        Object.keys(req.body || {}).some(key => !["action", "confirmation"].includes(key))) {
+      return res.status(400).json({ success: false, code: "RENDER_ACTION_NOT_ALLOWED", error: "Only deploy and restart actions are available." });
+    }
+    const expectedConfirmation = action.toUpperCase() + " " + serviceId;
+    if (req.body?.confirmation !== expectedConfirmation) {
+      return res.status(400).json({
+        success: false,
+        code: "RENDER_ACTION_CONFIRMATION_REQUIRED",
+        error: "Type the exact confirmation phrase before this service action.",
+        requiredPhrase: expectedConfirmation
+      });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+
+      const serviceResponse = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      const service = serviceResponse?.service || serviceResponse;
+      const serviceOwnerId = String(service?.ownerId || service?.owner?.id || "");
+      if (!service || String(service.id || "") !== serviceId || !serviceOwnerId || serviceOwnerId !== connection.workspaceId) {
+        return res.status(404).json({ success: false, code: "RENDER_SERVICE_NOT_IN_SELECTED_WORKSPACE", error: "The service could not be verified in the selected workspace." });
+      }
+      const plan = String(service.plan || service.serviceDetails?.plan || "").toLowerCase();
+      if (plan !== "free") {
+        return res.status(409).json({ success: false, code: "RENDER_FREE_PLAN_REQUIRED", error: "This action is blocked unless Render confirms the service is on the free plan." });
+      }
+      if (service.type === "cron_job") {
+        return res.status(409).json({ success: false, code: "RENDER_ACTION_UNSUPPORTED_FOR_CRON", error: "Render does not support this action for cron jobs." });
+      }
+      if (service.suspended === "suspended") {
+        return res.status(409).json({ success: false, code: "RENDER_SERVICE_SUSPENDED", error: "Resume the service in Render before deploying or restarting it." });
+      }
+
+      const result = action === "deploy"
+        ? await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/deploys", {
+            method: "POST",
+            body: { clearCache: "do_not_clear" }
+          })
+        : await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/restart", { method: "POST" });
+
+      return res.status(action === "deploy" ? 201 : 200).json({
+        success: true,
+        action,
+        service: { id: serviceId, name: String(service.name || serviceId) },
+        result: sanitize(result),
+        ownerConfirmationRequired: true,
+        costPolicy: "free_plan_only"
+      });
+    } catch (error) {
+      return res.status(error.status || 502).json({
+        success: false,
+        code: error.code || "RENDER_SERVICE_ACTION_FAILED",
+        error: String(error.message || "Render service action failed.").slice(0, 220)
+      });
+    }
+  });
+
   router.get("/observability", async (req, res) => {
     const resourceId = String(req.query.resourceId || "");
     if (!/^(srv|dpg|red)-[a-z0-9]{10,40}$/i.test(resourceId)) {
