@@ -1366,3 +1366,39 @@ test("observability log output redacts embedded API tokens, passwords, URLs and 
   }
   assert.match(output, /REDACTED/);
 });
+
+
+test("observability stream settings omit tokens and endpoint paths", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const serviceId = "srv-1234567890abcd123456";
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/metrics-stream/tea-test") return new Response(JSON.stringify({ provider: "DATADOG", url: "https://metrics.example.org/private/path", token: "private-metrics-token" }), { status: 200 });
+      if (path === "/v1/logs/streams/owner/tea-test") return new Response(JSON.stringify({ setting: "enabled", endpoint: "https://logs.example.org/private/path", token: "private-logs-token" }), { status: 200 });
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
+      if (path === "/v1/logs/streams/resource/" + serviceId) return new Response(JSON.stringify({ setting: "enabled", endpoint: "https://service-logs.example.org/private/path", token: "private-service-token" }), { status: 200 });
+      throw new Error("Unexpected path " + path);
+    }
+  }));
+  const response = await request(app, "/observability/streams?resourceId=" + serviceId);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.streams.metrics.url, "https://metrics.example.org");
+  assert.equal(body.streams.workspaceLogs.endpoint, "https://logs.example.org");
+  assert.equal(body.streams.serviceLogs.endpoint, "https://service-logs.example.org");
+  assert.equal(JSON.stringify(body).includes("private-metrics-token"), false);
+  assert.equal(JSON.stringify(body).includes("private-logs-token"), false);
+  assert.equal(JSON.stringify(body).includes("/private/path"), false);
+});
