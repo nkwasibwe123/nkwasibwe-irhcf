@@ -105,8 +105,12 @@
     select.disabled = choices.length === 0;
     $("loadObservabilityButton").disabled = choices.length === 0;
     $("loadDeploysButton").disabled = !choices.some(choice => choice.id.startsWith("srv-"));
+    const hasService = serviceChoices.length > 0;
+    $("loadEventsButton").disabled = !hasService;
+    $("loadDomainsButton").disabled = !hasService;
     if (choices.length) select.value = choices[0].id;
     $("exportMigrationButton").disabled = false;
+    $("analyzeMigrationButton").disabled = false;
     $("migrationMessage").textContent = "Inventory is ready. The manifest contains metadata only; it excludes secrets and does not move live data.";
     const ready = $("readinessList").querySelectorAll("div");
     ready[0].lastElementChild.textContent = "Connected";
@@ -195,6 +199,24 @@
       $("operationsOutput").textContent = JSON.stringify(data, null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
   });
+  $("loadEventsButton").addEventListener("click", async () => {
+    const id = $("actionServiceSelect").value;
+    if (!id) return;
+    $("operationsOutput").textContent = "Loading service events…";
+    try {
+      const data = await api("/service/" + encodeURIComponent(id) + "/events");
+      $("operationsOutput").textContent = JSON.stringify(data.events || [], null, 2);
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  $("loadDomainsButton").addEventListener("click", async () => {
+    const id = $("actionServiceSelect").value;
+    if (!id) return;
+    $("operationsOutput").textContent = "Loading custom domains…";
+    try {
+      const data = await api("/service/" + encodeURIComponent(id) + "/domains");
+      $("operationsOutput").textContent = JSON.stringify(data.domains || [], null, 2);
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
   $("actionServiceSelect").addEventListener("change", updateActionConfirmation);
   $("serviceActionSelect").addEventListener("change", updateActionConfirmation);
   $("executeServiceActionButton").addEventListener("click", async () => {
@@ -243,6 +265,58 @@
       badge("unknown", "Disconnected");
       $("connectionMessage").textContent = "Render connection removed. Render resources were not changed.";
     } catch (error) { showError(error); }
+  });
+  $("analyzeMigrationButton").addEventListener("click", () => {
+    if (!inventory) return;
+    const resources = inventory.resources || {};
+    const targetByType = {
+      web_service: "IRHCF native web/container runtime",
+      static_site: "IRHCF static hosting + CDN",
+      private_service: "IRHCF private service network",
+      background_worker: "IRHCF worker + queue runtime",
+      cron_job: "IRHCF scheduler",
+      postgres: "IRHCF PostgreSQL adapter",
+      key_value: "IRHCF Redis-compatible storage",
+      workflow: "IRHCF durable workflow engine",
+      disk: "IRHCF persistent storage adapter",
+      envGroup: "IRHCF encrypted configuration vault",
+      blueprint: "IRHCF infrastructure-as-code compiler"
+    };
+    const rows = [];
+    const blockers = new Set();
+    for (const [kind, group] of Object.entries(resources)) {
+      for (const item of (group?.items || [])) {
+        const type = String(item.type || item.serviceType || kind).toLowerCase();
+        const target = targetByType[type] || targetByType[kind] || "Manual architecture review required";
+        const dependencies = [];
+        for (const key of ["serviceId", "postgresId", "keyValueId", "diskId", "envGroupId", "environmentId", "projectId", "blueprintId"]) {
+          if (item[key]) dependencies.push({ type: key, id: String(item[key]) });
+        }
+        rows.push({
+          sourceType: kind,
+          sourceId: item.id || null,
+          sourceName: item.name || item.id || "Unnamed resource",
+          target,
+          dependencies,
+          status: "assessment_only",
+          blockers: ["native_target_not_provisioned", "data_export_import_not_implemented", "zero_cost_capacity_not_verified", "functional_parity_not_tested"]
+        });
+        for (const blocker of ["native_target_not_provisioned", "data_export_import_not_implemented", "zero_cost_capacity_not_verified", "functional_parity_not_tested"]) blockers.add(blocker);
+      }
+    }
+    const plan = {
+      format: "irhcf-migration-plan",
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      source: inventory.workspace,
+      status: "assessment_only_not_migrated",
+      resourcesAnalyzed: rows.length,
+      blockers: Array.from(blockers),
+      resources: rows,
+      safety: { secretsIncluded: false, liveDataMoved: false, sourceResourcesChanged: false, cutoverAllowed: false, ownerApprovalRequired: true }
+    };
+    $("migrationPlanOutput").textContent = JSON.stringify(plan, null, 2);
+    $("migrationMessage").textContent = "Dependency analysis completed. This is a plan only; no resource or data has been moved.";
   });
   $("exportMigrationButton").addEventListener("click", () => {
     if (!inventory) return;
