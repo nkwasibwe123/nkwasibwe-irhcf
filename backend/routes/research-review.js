@@ -3,13 +3,18 @@
 const crypto = require("node:crypto");
 const express = require("express");
 
-function createResearchReviewRouter({ repository, worker = null, getWorkerState = null, implementationApprovalService = null, verifyGitHubActionsToken = null, authenticateToken, ownerUserId = "", ingestToken = "" } = {}) {
+function createResearchReviewRouter({ repository, worker = null, getWorkerState = null, implementationApprovalService = null, verifyGitHubActionsToken = null, authenticateToken, ownerUserId = "", ownerEmail = "", ingestToken = "" } = {}) {
   if (!repository || typeof repository.ingest !== "function" ||
       typeof repository.getCounts !== "function" ||
       typeof authenticateToken !== "function") {
     throw new TypeError("Research review routes require a repository and authentication middleware");
   }
   const ownerId = String(ownerUserId || "").trim();
+  const configuredOwnerEmail = String(ownerEmail || "").trim().toLowerCase();
+  const isOwnerSession = (user) => Boolean(user && ownerId && (
+    String(user.id || "") === ownerId ||
+    (configuredOwnerEmail && String(user.email || "").trim().toLowerCase() === configuredOwnerEmail)
+  ));
   const router = express.Router();
 
   const serviceToken = String(ingestToken || "").trim();
@@ -34,7 +39,7 @@ function createResearchReviewRouter({ repository, worker = null, getWorkerState 
       }
     }
     return authenticateToken(req, res, () => {
-      if (!ownerId || String(req.user?.id || "") !== ownerId) {
+      if (!isOwnerSession(req.user)) {
         return res.status(403).json({
           success: false, code: "RESEARCH_REVIEW_OWNER_ONLY",
           error: "Only the configured platform owner or trusted research workflow may access this endpoint."
@@ -66,7 +71,7 @@ function createResearchReviewRouter({ repository, worker = null, getWorkerState 
   router.post("/:taskId/approve-implementation", (req, res, next) => {
     // Workflow OIDC and service tokens can ingest/read research only. They can
     // never approve a build; approval requires an authenticated owner session.
-    if (!req.user || !ownerId || String(req.user.id || "") !== ownerId) {
+    if (!isOwnerSession(req.user)) {
       return res.status(403).json({
         success: false, code: "RESEARCH_IMPLEMENTATION_OWNER_REQUIRED",
         error: "An authenticated platform-owner session is required to approve implementation."
@@ -83,7 +88,7 @@ function createResearchReviewRouter({ repository, worker = null, getWorkerState 
     try {
       const result = await implementationApprovalService.approve({
         researchTaskId: String(req.params.taskId || ""),
-        authenticatedOwnerId: String(req.user.id),
+        authenticatedOwnerId: ownerId,
         userId: req.user.id,
         approvalPhrase: req.body?.approvalPhrase,
         scope: req.body?.scope
