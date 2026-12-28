@@ -96,6 +96,12 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
       assert.equal(parsed.searchParams.get("projectId"), "prj-1234567890");
       return new Response(JSON.stringify([{ environment: { id: "evn-1234567890", name: "production", projectId: "prj-1234567890" } }]), { status: 200 });
     }
+    if (path.endsWith("/build-sources")) return new Response(JSON.stringify([{ buildSource: { id: "bld-1234567890", name: "shared-build", envVars: [{ key: "SECRET", value: "hidden" }] } }]), { status: 200 });
+    if (path.endsWith("/dedicated-ips")) return new Response(JSON.stringify([{ dedicatedIP: { id: "dip-1234567890", status: "RUNNING", ips: ["192.0.2.1"] } }]), { status: 200 });
+    if (path.endsWith("/webhooks")) return new Response(JSON.stringify([{ webhook: { id: "whk-12345678901234567890", name: "deploy-events", secret: "private-secret", url: "https://example.org/hook" } }]), { status: 200 });
+    if (path.endsWith("/registrycredentials")) return new Response(JSON.stringify([{ registryCredential: { id: "rcg-1234567890", name: "docker", authToken: "private-token", username: "user" } }]), { status: 200 });
+    if (path.endsWith("/notification-settings/overrides")) return new Response(JSON.stringify([{ notificationOverride: { serviceId: "srv-1", notificationsToSend: "failure" } }]), { status: 200 });
+    if (path.endsWith("/notification-settings/owners/tea-test")) return new Response(JSON.stringify({ ownerId: "tea-test", emailEnabled: true, notificationsToSend: "failure" }), { status: 200 });
     return new Response("[]", { status: 200 });
   };
   const app = express();
@@ -110,7 +116,14 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
   assert.equal(body.resources.services.items[0].id, "srv-1");
   assert.equal("envVars" in body.resources.services.items[0], false);
   assert.equal(body.resources.environments.items[0].name, "production");
-  assert.equal(body.totalResources, 3);
+  assert.equal(body.resources.buildSources.items[0].id, "bld-1234567890");
+  assert.equal("envVars" in body.resources.buildSources.items[0], false);
+  assert.equal(body.resources.dedicatedIPs.items[0].status, "RUNNING");
+  assert.equal("secret" in body.resources.webhooks.items[0], false);
+  assert.equal("authToken" in body.resources.registryCredentials.items[0], false);
+  assert.equal(body.resources.notificationSettings.items[0].emailEnabled, true);
+  assert.equal(body.resources.notificationOverrides.items[0].notificationsToSend, "failure");
+  assert.equal(body.totalResources, 9);
 });
 
 test("non-owner is rejected before reading or mutating connection state", async () => {
