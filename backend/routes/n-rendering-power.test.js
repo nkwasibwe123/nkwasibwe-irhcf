@@ -991,3 +991,40 @@ test("custom-domain DNS verification rejects a missing confirmation phrase", asy
   });
   assert.equal(response.status, 428);
 });
+
+
+test("environment group inspection exposes names and links but never secret values or file contents", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const envGroupId = "evg-1234567890abcd123456";
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      assert.equal(new URL(url).pathname, "/v1/env-groups/" + envGroupId);
+      return new Response(JSON.stringify({ envGroup: {
+        id: envGroupId, ownerId: "tea-test", name: "production",
+        envVars: [{ key: "DATABASE_URL", value: "postgres://private" }, { key: "PUBLIC_FLAG", value: "true" }],
+        secretFiles: [{ name: "service-account.json", content: "{private}" }],
+        serviceLinks: [{ id: "srv-1234567890abcd123456", name: "api", type: "web" }]
+      } }), { status: 200 });
+    }
+  }));
+  const response = await request(app, "/env-group/" + envGroupId + "/configuration");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.envVars.map(item => item.key), ["DATABASE_URL", "PUBLIC_FLAG"]);
+  assert.equal(body.envVars[0].valueConfigured, true);
+  assert.equal(body.secretFiles[0].name, "service-account.json");
+  assert.equal(body.envGroup.serviceLinks[0].id, "srv-1234567890abcd123456");
+  assert.equal(JSON.stringify(body).includes("postgres://private"), false);
+  assert.equal(JSON.stringify(body).includes("{private}"), false);
+});
