@@ -1127,7 +1127,13 @@ class TaskEngine {
                 ? "static_checks_passed_review_required"
                 : candidateValidation?.status === "static_failed"
                   ? "static_checks_failed"
-                  : candidate.status;
+                  : candidateValidation?.status === "blocked"
+                    ? "validation_blocked"
+                    : candidateValidation?.status === "not_run"
+                      ? "static_checks_passed_tests_not_run"
+                      : candidateValidation?.status === "cancelled"
+                        ? "validation_cancelled"
+                        : candidate.status;
           executionResult.softwareFactoryCandidate = {
             status: visibleCandidateStatus,
             validation: candidateValidation ? {
