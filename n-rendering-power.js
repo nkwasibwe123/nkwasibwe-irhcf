@@ -133,6 +133,7 @@
     const hasService = serviceChoices.length > 0;
     $("loadEventsButton").disabled = !hasService;
     $("loadConfigurationButton").disabled = !hasService;
+    $("loadRoutingConfigButton").disabled = !hasService;
     $("envVarKey").disabled = !hasService;
     $("envVarValue").disabled = !hasService;
     $("envConfirmation").disabled = !hasService;
@@ -373,6 +374,15 @@
       button.disabled = false;
       button.textContent = "Update environment variable";
     }
+  });
+  $("loadRoutingConfigButton").addEventListener("click", async () => {
+    const id = $("actionServiceSelect").value;
+    if (!id) return;
+    $("operationsOutput").textContent = "Loading response headers and redirect/rewrite rules…";
+    try {
+      const data = await api("/service/" + encodeURIComponent(id) + "/routing");
+      $("operationsOutput").textContent = JSON.stringify(data, null, 2);
+    } catch (error) { $("operationsOutput").textContent = error.message; }
   });
   $("loadConfigurationButton").addEventListener("click", async () => {
     const id = $("actionServiceSelect").value;
