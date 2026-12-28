@@ -144,7 +144,7 @@ test("reuses an existing approved task instead of creating a duplicate", async (
   assert.equal(calls, 0);
 });
 
-test("maps the external owner identity to the internal PostgreSQL user ID", async () => {
+test("fails closed when configured owner identity does not match authenticated database user", async () => {
   const pool = makePool();
   let taskInput = null;
   const service = createResearchImplementationApprovalService({
@@ -153,15 +153,14 @@ test("maps the external owner identity to the internal PostgreSQL user ID", asyn
     ownerUserId: ownerId,
     ownerEmail: "owner@example.test"
   });
-  const result = await service.approve({
+  await assert.rejects(() => service.approve({
     researchTaskId: taskId,
     authenticatedOwnerId: ownerId,
     userId: ownerId,
     approvalPhrase: "APPROVE_IMPLEMENTATION",
     scope: "Implement the reviewed, zero-cost capability improvement."
-  });
-  assert.equal(result.taskId, 988);
-  assert.equal(taskInput.userId, 7);
+  }), error => error.code === "RESEARCH_OWNER_ACCOUNT_MISMATCH");
+  assert.equal(taskInput, null);
 });
 
 test("blocks implementation when the independent security specialist rejects it", async () => {
