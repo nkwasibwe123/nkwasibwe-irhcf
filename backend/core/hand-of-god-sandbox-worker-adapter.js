@@ -8,12 +8,15 @@ const { runIsolatedCommand, ALLOWED_COMMANDS, MAX_TIMEOUT_MS } = require("../cap
  * The injected planner is trusted application code, not user-controlled shell.
  * The sandbox client enforces its configured zero-spend and runner gates.
  */
-function createSandboxWorkerAdapter({ prepareSandboxJob, runCommand = runIsolatedCommand, evidenceRepository } = {}) {
+function createSandboxWorkerAdapter({ prepareSandboxJob, runCommand = runIsolatedCommand, sandboxOrchestrator = null, evidenceRepository } = {}) {
   if (typeof prepareSandboxJob !== "function") {
     throw new TypeError("A trusted sandbox job planner is required");
   }
   if (typeof runCommand !== "function") {
     throw new TypeError("A sandbox command runner is required");
+  }
+  if (sandboxOrchestrator && typeof sandboxOrchestrator.run !== "function") {
+    throw new TypeError("Sandbox orchestrator must expose run()");
   }
 
   async function runPart(input = {}) {
@@ -52,12 +55,43 @@ function createSandboxWorkerAdapter({ prepareSandboxJob, runCommand = runIsolate
       throw new RangeError("Sandbox timeout is outside the approved range");
     }
 
-    const result = await runCommand({
-      files: job.files,
-      command: job.command,
-      entry: job.entry || null,
-      timeoutMs
-    });
+    let result;
+    if (sandboxOrchestrator) {
+      const profile = job.command === "node --test" ? "node_tests" : "python_tests";
+      const outcome = await sandboxOrchestrator.run({
+        profile,
+        files: job.files,
+        entry: job.entry || null,
+        timeoutMs
+      });
+      if (outcome?.status !== "passed") {
+        throw Object.assign(
+          new Error("HAND OF GOD sandbox job " + String(outcome?.status || "unknown") + ": " + String(outcome?.reason || "execution was not verified").slice(0, 400)),
+          { code: outcome?.code || "HAND_OF_GOD_SANDBOX_NOT_PASSED", executionOutcome: outcome?.executionOutcome || "not_verified" }
+        );
+      }
+      result = {
+        passed: true,
+        exitCode: outcome.exitCode,
+        timedOut: outcome.timedOut === true,
+        stdout: outcome.stdout,
+        stderr: outcome.stderr,
+        durationMs: outcome.durationMs,
+        isolation: outcome.isolation,
+        runnerId: outcome.runnerId,
+        verification: {
+          attestationVerifiedByClient: outcome.attestationVerified === true,
+          attestationProtocol: "hmac-sha256-v2"
+        }
+      };
+    } else {
+      result = await runCommand({
+        files: job.files,
+        command: job.command,
+        entry: job.entry || null,
+        timeoutMs
+      });
+    }
     if (!result || result.passed !== true || !Number.isInteger(result.exitCode) || result.exitCode !== 0) {
       throw new Error("Isolated sandbox job did not pass: " + String(result?.stderr || "execution failed").slice(0, 500));
     }
