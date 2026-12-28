@@ -33299,6 +33299,7 @@ app.use("/api/research-review", createResearchReviewRouter({
   verifyGitHubActionsToken: (token) => githubActionsOidcVerifier.verify(token),
   authenticateToken,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
+  ownerEmail: process.env.HAND_OF_GOD_OWNER_EMAIL || "",
   ingestToken: process.env.IRHCF_RESEARCH_REVIEW_INGEST_TOKEN || ""
 }));
 
