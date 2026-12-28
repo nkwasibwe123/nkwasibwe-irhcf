@@ -1005,6 +1005,10 @@
       status: "assessment_only_not_migrated",
       resourcesAnalyzed: rows.length,
       blockers: Array.from(blockers),
+      dependencyOrder,
+      dependencyCycles,
+      unresolvedDependencies,
+      dependencyOrderComplete: dependencyCycles.length === 0 && unresolvedDependencies.length === 0,
       resources: rows,
       safety: { secretsIncluded: false, liveDataMoved: false, sourceResourcesChanged: false, cutoverAllowed: false, ownerApprovalRequired: true }
     };
