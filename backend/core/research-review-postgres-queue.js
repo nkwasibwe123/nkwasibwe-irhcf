@@ -163,12 +163,13 @@ function createPostgresResearchQueueRepository(pool, options = {}) {
     const message = String(errorValue?.message || errorValue || "Review failed").slice(0, 1000);
     const result = await pool.query(`
       UPDATE irhcf_research_review_jobs
-      SET state='failed', last_error=$3, available_at=$4 + ($5 * INTERVAL '1 second'),
+      SET state=CASE WHEN $6 THEN 'awaiting_review' ELSE 'failed' END,
+          last_error=$3, available_at=$4 + ($5 * INTERVAL '1 second'),
           updated_at=$4, lease_owner=NULL, lease_token=NULL, lease_expires_at=NULL
       WHERE task_id=$1 AND state='claimed' AND lease_token=$2
         AND lease_expires_at > $4
       RETURNING task_id,state,attempts,available_at
-    `, [taskId, leaseToken, message, now().toISOString(), retryDelaySeconds]);
+    `, [taskId, leaseToken, message, now().toISOString(), retryDelaySeconds, options.retry === true]);
     if (!result.rows?.[0]) {
       const error = new Error("Research job lease is missing, expired, or no longer owned");
       error.code = "RESEARCH_JOB_LEASE_LOST";
