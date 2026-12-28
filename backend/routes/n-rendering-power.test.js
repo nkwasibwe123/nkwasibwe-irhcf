@@ -212,10 +212,12 @@ test("service action requires exact confirmation before contacting Render", asyn
 
 test("service action verifies workspace ownership before sending deploy", async () => {
   process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const auditOutcomes = [];
   const pool = {
-    async query(sql) {
+    async query(sql, values = []) {
       if (/CREATE TABLE/i.test(sql)) return { rows: [] };
       if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { auditOutcomes.push(values[5]); return { rows: [] }; }
       throw new Error("Unexpected SQL");
     }
   };
@@ -251,6 +253,7 @@ test("service action verifies workspace ownership before sending deploy", async 
     "/v1/services/" + serviceId + "/deploys"
   ]);
   assert.deepEqual(JSON.parse(seen[1].body), { clearCache: "do_not_clear" });
+  assert.deepEqual(auditOutcomes, ["requested", "accepted"]);
 });
 
 test("service actions reject resources outside the connected workspace", async () => {
