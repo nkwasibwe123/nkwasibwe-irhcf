@@ -112,7 +112,8 @@ function createResearchReviewRouter({ repository, worker = null, getWorkerState 
 
   router.post("/ingest", async (req, res) => {
     try {
-      const result = await repository.ingest(req.body?.queue);
+      const queue = req.body?.queue && typeof req.body.queue === "object" ? req.body.queue : req.body;
+      const result = await repository.ingest(queue);
       return res.status(202).json({
         success: true, ...result,
         queuedForReview: true,
