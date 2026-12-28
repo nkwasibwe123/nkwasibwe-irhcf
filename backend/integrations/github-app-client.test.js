@@ -65,12 +65,13 @@ test("installation token is cached and repository access is restricted", async (
   assert.equal(calls, 1);
   const repository = await client.getRepository();
   assert.equal(repository.full_name, env.GITHUB_APP_REPOSITORY);
+  const created = await client.createBranch({ branch: "test/branch", fromSha: "a".repeat(40) });
+  assert.equal(created.full_name, "nkwasibwe123/nkwasibwe-irhcf");
+  assert.equal(calls, 3);
   await assert.rejects(
-    () => client.createBranch({ branch: "main", fromSha: "a".repeat(40) }).then(() => {
-      // The mocked token response is reused; the API call itself is allowed.
-    }),
-    /$^/
-  ).catch(() => {});
+    () => client.request?.("/repos/another-owner/other-repo"),
+    { code: "GITHUB_APP_REPOSITORY_FORBIDDEN" }
+  );
   assert.equal(client.getStatus().configured, true);
 });
 
