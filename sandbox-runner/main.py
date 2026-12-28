@@ -164,6 +164,7 @@ class RequestBodyLimitMiddleware:
 app = FastAPI(title="Nkwasibwe IRHCF Isolated Sandbox Runner", version="1.0.0")
 app.add_middleware(RequestBodyLimitMiddleware)
 _EXECUTION_SEMAPHORE = asyncio.Semaphore(1)
+_EXECUTION_VERIFIED = False
 
 
 def _execution_enabled() -> bool:
@@ -339,7 +340,8 @@ async def health():
     # while billable microVM execution is deliberately disabled.
     if not _execution_enabled():
         return {
-            "ok": True, "ready": False, "executionEnabled": False,
+            "ok": True, "ready": False, "controlPlaneReady": False,
+            "executionVerified": False, "executionEnabled": False,
             "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
             "attestationProtocol": "hmac-sha256-v2",
             "reason": "Sandbox execution is disabled by the zero-spend budget policy.",
@@ -350,14 +352,17 @@ async def health():
         sandboxes = _get_sandboxes()
         await asyncio.wait_for(sandboxes.list_groups(), timeout=8)
         return {
-            "ok": True, "ready": True, "executionEnabled": True,
+            "ok": True, "ready": _EXECUTION_VERIFIED, "controlPlaneReady": True,
+            "executionVerified": _EXECUTION_VERIFIED, "executionEnabled": True,
             "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
             "attestationProtocol": "hmac-sha256-v2",
+            "reason": None if _EXECUTION_VERIFIED else "Provider control plane is reachable; a completed disposable microVM execution has not yet been verified.",
         }
     except Exception as error:
         LOGGER.warning("Sandbox runner not ready: %s", str(error)[:300])
         return {
-            "ok": True, "ready": False, "executionEnabled": True,
+            "ok": True, "ready": False, "controlPlaneReady": False,
+            "executionVerified": False, "executionEnabled": True,
             "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
             "attestationProtocol": "hmac-sha256-v2",
             "reason": "Render Sandboxes API is not ready.",
@@ -379,6 +384,9 @@ async def execute(payload: ExecuteRequest, authorization: str | None = Header(de
         ) from error
     try:
         result = await _run_request(payload, _get_sandboxes())
+        global _EXECUTION_VERIFIED
+        if result.get("isolation") == "microvm" and result.get("runnerId") and isinstance(result.get("exitCode"), int):
+            _EXECUTION_VERIFIED = True
         return _sign_result(result)
     except HTTPException:
         raise
