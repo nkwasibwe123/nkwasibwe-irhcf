@@ -52,6 +52,13 @@ The repository also contains the isolated runner service under `sandbox-runner/`
 
 The runner service remains separate from the main web process because untrusted code must never execute inside the production API process. Its deployment is intentionally not auto-triggered and its execution flags remain false until the provider and all execution costs are independently verified as zero.
 
+
+## Request-bound attestation protocol v2
+
+Both Python microVM broker and the optional Docker-host runner use protocol version 2. Every backend dispatch generates a fresh UUID request ID. The runner includes that ID in the HMAC-SHA256 attestation payload, and the backend requires an exact match with the request it sent. A valid old signed result therefore cannot be replayed as the response to a new job. Unknown JSON fields are rejected; source files and total request bytes are bounded. The backend also rejects an otherwise correctly signed response when the request ID differs.
+
+This correlation prevents cross-request replay; it is not a durable idempotency ledger across runner restarts. Clients must not automatically retry an ambiguous execution request as if it had never run. Such outcomes remain unknown and require reconciliation before another attempt.
+
 ## Local test
 
 Run:
