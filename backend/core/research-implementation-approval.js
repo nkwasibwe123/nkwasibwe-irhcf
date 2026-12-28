@@ -153,23 +153,6 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
         );
       }
       await client.query("COMMIT");
-        return Object.freeze({ status: "created", taskId: approval.task_id, reused: true });
-      }
-      if (approval.status === "creating" && approval.lease_expires_at &&
-          Date.parse(approval.lease_expires_at) > Date.parse(approvedAt) &&
-          approval.lease_token !== leaseToken) {
-        await client.query("ROLLBACK");
-        throw Object.assign(new Error("Implementation approval is already being processed"), { code: "RESEARCH_IMPLEMENTATION_IN_PROGRESS" });
-      }
-      await client.query(
-        `UPDATE irhcf_research_implementation_approvals
-         SET approved_by=$2,user_id=$3,approval_scope=$4,status='creating',
-             lease_token=$5,lease_expires_at=$6::timestamptz + INTERVAL '5 minutes',
-             attempts=attempts+1,last_error=NULL,updated_at=$6
-         WHERE research_task_id=$1`,
-        [researchTaskId, configuredOwnerId, userId, scope, leaseToken, approvedAt]
-      );
-      await client.query("COMMIT");
     } catch (error) {
       try { await client.query("ROLLBACK"); } catch {}
       throw error;
