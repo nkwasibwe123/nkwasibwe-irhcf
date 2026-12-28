@@ -30,7 +30,7 @@ The current Render service uses main.py and the render Python SDK; it does not u
 
 The broker's /health endpoint is a liveness endpoint for Render. It can return HTTP 200 while reporting ready:false and executionEnabled:false; that is intentional while execution is disabled. Readiness requires the API credentials and attestation secret and a successful Render Sandbox API probe.
 
-The broker accepts only a fixed command allowlist, at most 100 files, bounded per-file/total source size, bounded execution time and output, and safe relative paths. It creates a fresh microVM with NetworkPolicy(type="deny-all"), never forwards the Render API key into the guest, and terminates the microVM even when execution fails. Successful and nonzero-exit results are HMAC-SHA256 attested. The backend verifies the exact bounded result before recording test evidence.
+The broker accepts only a fixed command allowlist, at most 100 files, bounded per-file/total source size, bounded execution time and output, and safe relative paths. The current execution profiles are deliberately limited to dependency-free `node --test` and `python -m unittest`. Package-install/build commands are not enabled because guest egress is deny-all and candidate-supplied package installation would require a separately reviewed, pinned offline dependency image or snapshot. It creates a fresh microVM with NetworkPolicy(type="deny-all"), never forwards the Render API key into the guest, and terminates the microVM even when execution fails. Successful and nonzero-exit results are HMAC-SHA256 attested. The backend verifies the exact bounded result before recording test evidence.
 
 ## Self-hosted Docker alternative
 
