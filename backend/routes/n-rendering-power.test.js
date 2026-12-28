@@ -433,3 +433,27 @@ test("service action rejects missing or incorrect typed confirmation before call
   assert.equal((await response.json()).code, "RENDER_ACTION_CONFIRMATION_REQUIRED");
   assert.equal(called, false);
 });
+
+
+test("restart action succeeds only after the exact service-specific confirmation", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const serviceId = "srv-1234567890abcd123456";
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    const parsed = new URL(url);
+    calls.push({ path: parsed.pathname, method: options.method || "GET" });
+    if (parsed.pathname === "/v1/services/" + serviceId) {
+      return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", type: "web_service", plan: "free", name: "api" }), { status: 200 });
+    }
+    if (parsed.pathname === "/v1/services/" + serviceId + "/restart") return new Response("{}", { status: 200 });
+    throw new Error("Unexpected Render API request: " + parsed.pathname);
+  };
+  const { app } = makeHarness({ seedConnection: true, fetchImpl });
+  const response = await request(app, "/service/" + serviceId + "/actions", {
+    method: "POST",
+    body: JSON.stringify({ action: "restart", confirmation: "RESTART " + serviceId })
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).action, "restart");
+  assert.deepEqual(calls.map(item => item.path), ["/v1/services/" + serviceId, "/v1/services/" + serviceId + "/restart"]);
+});
