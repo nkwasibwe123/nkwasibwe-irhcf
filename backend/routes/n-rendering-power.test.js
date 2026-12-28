@@ -6,8 +6,13 @@ const express = require("express");
 const { createNRenderingPowerRouter } = require("./n-rendering-power");
 const { encryptJson } = require("../core/secure-credentials");
 
-function makeHarness({ userId = "owner-1", ownerUserId = "owner-1", ownerDbUserId = userId, fetchImpl } = {}) {
+function makeHarness({ userId = "owner-1", ownerUserId = "owner-1", ownerDbUserId = userId, fetchImpl, seedConnection = false } = {}) {
   const rows = new Map();
+  if (seedConnection) rows.set(userId, {
+    encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }),
+    workspace_id: "tea-test",
+    workspace_name: "Test Workspace"
+  });
   const calls = [];
   const pool = {
     async query(sql, values = []) {
@@ -281,3 +286,77 @@ test("observability rejects malformed resource IDs before contacting Render", as
   assert.equal(response.status, 400);
   assert.equal((await response.json()).code, "INVALID_RESOURCE_ID");
 });
+
+
+test("deploy action requires typed owner confirmation and only targets a verified free service", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const serviceId = "srv-1234567890abcd123456";
+  const seen = [];
+  const fetchImpl = async (url, options = {}) => {
+    const parsed = new URL(url);
+    seen.push({ path: parsed.pathname, method: options.method || "GET", body: options.body || null });
+    if (parsed.pathname === "/v1/services/" + serviceId) {
+      return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", type: "web_service", plan: "free", name: "api" }), { status: 200 });
+    }
+    if (parsed.pathname === "/v1/services/" + serviceId + "/deploys") {
+      return new Response(JSON.stringify({ id: "dep-1", status: "created", secretValue: "must-not-leak" }), { status: 201 });
+    }
+    throw new Error("Unexpected Render API request: " + parsed.pathname);
+  };
+  const { app } = makeHarness({ seedConnection: true, fetchImpl });
+  const response = await request(app, "/service/" + serviceId + "/actions", {
+    method: "POST",
+    body: JSON.stringify({ action: "deploy", confirmation: "DEPLOY " + serviceId })
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.success, true);
+  assert.equal(body.action, "deploy");
+  assert.equal(body.result.id, "dep-1");
+  assert.equal("secretValue" in body.result, false);
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1].method, "POST");
+  assert.deepEqual(JSON.parse(seen[1].body), { clearCache: "do_not_clear" });
+});
+
+test("restart action is blocked for paid or unverified services and for other workspaces", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const serviceId = "srv-1234567890abcd123456";
+  for (const service of [
+    { id: serviceId, ownerId: "tea-test", type: "web_service", plan: "starter" },
+    { id: serviceId, ownerId: "tea-other", type: "web_service", plan: "free" },
+    { id: serviceId, ownerId: "tea-test", type: "cron_job", plan: "free" }
+  ]) {
+    let actionCalled = false;
+    const fetchImpl = async (url, options = {}) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/v1/services/" + serviceId) return new Response(JSON.stringify(service), { status: 200 });
+      if (parsed.pathname.endsWith("/restart")) { actionCalled = true; return new Response("{}", { status: 200 }); }
+      throw new Error("Unexpected Render API request: " + parsed.pathname);
+    };
+    const { app } = makeHarness({ seedConnection: true, fetchImpl });
+    const response = await request(app, "/service/" + serviceId + "/actions", {
+      method: "POST",
+      body: JSON.stringify({ action: "restart", confirmation: "RESTART " + serviceId })
+    });
+    assert.equal(response.status, 409);
+    assert.equal(actionCalled, false);
+  }
+});
+
+test("service action rejects missing or incorrect typed confirmation before calling Render", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  let called = false;
+  const { app } = makeHarness({
+    seedConnection: true,
+    fetchImpl: async () => { called = true; throw new Error("Render must not be called"); }
+  });
+  const response = await request(app, "/service/srv-1234567890abcd123456/actions", {
+    method: "POST",
+    body: JSON.stringify({ action: "restart", confirmation: "yes" })
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).code, "RENDER_ACTION_CONFIRMATION_REQUIRED");
+  assert.equal(called, false);
+});
+
