@@ -76,6 +76,18 @@
     setRows("automationInventory", { workflows: r.workflows || { available: false, items: [] } });
     setRows("blueprintInventory", { blueprints: r.blueprints || { available: false, items: [] } });
     setRows("operationsInventory", { maintenance: r.maintenance || { available: false, items: [] }, projects: r.projects || { available: false, items: [] } });
+    setRows("sandboxInventory", { sandboxes: r.sandboxes || { available: false, items: [] }, sandboxGroups: r.sandboxGroups || { available: false, items: [] } });
+    const sandboxGroupSelect = $("sandboxGroupSelect");
+    sandboxGroupSelect.replaceChildren();
+    for (const item of (r.sandboxGroups?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + (item.region || "region unknown");
+      sandboxGroupSelect.append(option);
+    }
+    sandboxGroupSelect.disabled = sandboxGroupSelect.options.length === 0;
+    $("loadSandboxResourcesButton").disabled = sandboxGroupSelect.options.length === 0;
     setRows("platformIntegrationsInventory", { buildSources: r.buildSources || { available: false, items: [] }, dedicatedIPs: r.dedicatedIPs || { available: false, items: [] }, webhooks: r.webhooks || { available: false, items: [] }, registryCredentials: r.registryCredentials || { available: false, items: [] }, notificationSettings: r.notificationSettings || { available: false, items: [] }, notificationOverrides: r.notificationOverrides || { available: false, items: [] } });
     const workspaceNotifications = (r.notificationSettings?.items || [])[0];
     if (workspaceNotifications) {
@@ -456,6 +468,15 @@
       button.disabled = false;
       button.textContent = "Validate Blueprint only";
     }
+  });
+  $("loadSandboxResourcesButton").addEventListener("click", async () => {
+    const id = $("sandboxGroupSelect").value;
+    if (!id) return;
+    $("sandboxResourcesOutput").textContent = "Loading sandbox builds, snapshots and credential metadata; no sandbox actions will run…";
+    try {
+      const data = await api("/sandbox-group/" + encodeURIComponent(id) + "/resources");
+      $("sandboxResourcesOutput").textContent = JSON.stringify(data.resources || {}, null, 2);
+    } catch (error) { $("sandboxResourcesOutput").textContent = error.message; }
   });
   $("loadAutomationRunsButton").addEventListener("click", async () => {
     $("automationOutput").textContent = "Loading workflow tasks, flows and recent runs…";
