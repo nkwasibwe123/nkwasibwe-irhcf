@@ -150,3 +150,19 @@ test("rejects missing owner identity and billable-style confidence settings", ()
     ownerUserId: "1", minConfidence: 0.5
   }), /between 0.8 and 1/);
 });
+
+test("replays completed specialist reports after owner identity becomes available", async () => {
+  const pool = makePool({
+    pendingResults: [{ task_id: "a".repeat(64), result: validResult() }]
+  });
+  let createCalls = 0;
+  const bridge = createResearchReviewAutoBuildBridge({
+    pool,
+    taskEngine: { async createTask() { createCalls += 1; return { id: 77 }; } },
+    ownerUserId: "1"
+  });
+  const result = await bridge.replayBlockedHandoffs(100);
+  assert.deepEqual(result, { replayed: 1, taskCreated: 1 });
+  assert.equal(createCalls, 1);
+  assert.ok(pool.calls.some(call => call.sql?.includes("UPDATE irhcf_research_review_jobs")));
+});
