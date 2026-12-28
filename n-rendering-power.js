@@ -134,6 +134,7 @@
     }
     postgresSelect.disabled = postgresSelect.options.length === 0;
     $("loadPostgresBackupsButton").disabled = postgresSelect.options.length === 0;
+    $("loadPostgresDiagnosticsButton").disabled = postgresSelect.options.length === 0;
     const diskSelect = $("diskSelect");
     diskSelect.replaceChildren();
     for (const item of (r.disks?.items || [])) {
@@ -397,6 +398,15 @@
       const data = await api("/postgres/" + encodeURIComponent(id) + "/backups");
       $("dataOutput").textContent = JSON.stringify(data, null, 2);
     } catch (error) { $("dataOutput").textContent = error.message; }
+  });
+  $("loadPostgresDiagnosticsButton").addEventListener("click", async () => {
+    const id = $("postgresSelect").value;
+    if (!id) return;
+    $("postgresDiagnosticsOutput").textContent = "Loading Postgres performance diagnostics. SQL statements and client IP addresses are excluded…";
+    try {
+      const data = await api("/postgres/" + encodeURIComponent(id) + "/diagnostics");
+      $("postgresDiagnosticsOutput").textContent = JSON.stringify(data.diagnostics || {}, null, 2);
+    } catch (error) { $("postgresDiagnosticsOutput").textContent = error.message; }
   });
   $("loadDiskSnapshotsButton").addEventListener("click", async () => {
     const id = $("diskSelect").value;
