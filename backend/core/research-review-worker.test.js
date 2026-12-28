@@ -80,6 +80,40 @@ test("worker schedules bounded retry after a specialist failure", async () => {
   assert.equal(failure[4].retry, true);
 });
 
+test("opens a circuit on DNS failure and preserves the remaining queue", async () => {
+  let now = 1000;
+  let claims = 0;
+  const repository = repositoryStub({
+    async claimNext() {
+      claims += 1;
+      return { task_id: payload.task_id, payload, lease_token: "lease-token-123456789", attempts: 1 };
+    }
+  });
+  const worker = createResearchReviewWorker({
+    repository, workerId: "research-worker-a",
+    enabled: true, trustedWorker: true,
+    now: () => now,
+    dispatchReviewJob: async () => {
+      const error = new Error("fetch failed");
+      error.cause = { code: "ENOTFOUND" };
+      throw error;
+    }
+  });
+  const failed = await worker.processNext();
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.circuitOpen, true);
+  assert.equal(failed.errorCode, "ENOTFOUND");
+  const paused = await worker.processNext();
+  assert.equal(paused.status, "paused");
+  assert.equal(paused.reason, "local_model_network_unavailable");
+  assert.equal(claims, 1);
+  assert.equal(worker.getRuntimeState().networkFailureCount, 1);
+  now += 15 * 60 * 1000;
+  const retried = await worker.processNext();
+  assert.equal(retried.status, "failed");
+  assert.equal(claims, 2);
+});
+
 test("worker does not claim when no pending jobs exist", async () => {
   const repository = repositoryStub({ async claimNext() { return null; } });
   const worker = createResearchReviewWorker({
