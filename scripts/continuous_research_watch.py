@@ -163,5 +163,5 @@ queue = {
 queue_lines = ["# IRHCF Research Review Queue", "", "- Generated: " + now, "- Review tasks: " + str(len(tasks)), "", "> Routing is deterministic metadata only. No agent was dispatched and no implementation was authorized.", ""]
 for task in tasks:
     queue_lines += ["## " + task["source_title"], "- Task: " + task["task_id"], "- Review roles: " + ", ".join(task["assigned_review_roles"]), "- State: awaiting_review", "- Source: " + task["source_url"], ""]
-(OUT / "review-queue.md").write_text("\\n".join(queue_lines), encoding="utf-8")
+(OUT / "review-queue.md").write_text("\n".join(queue_lines), encoding="utf-8")
 print("Collected", len(records), "research signals and created", len(tasks), "non-executable review tasks.")
