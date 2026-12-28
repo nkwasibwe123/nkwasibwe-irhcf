@@ -124,7 +124,8 @@ now = datetime.now(timezone.utc).isoformat()
 report = {
     "schema_version": 1, "generated_at": now, "repository": REPO,
     "workflow_run": RUN, "source_count": len(PROJECTS) + 1,
-    "record_count": len(records), "records": records,\n    "review_queue_count": len(tasks), "review_queue": tasks,
+    "record_count": len(records), "records": records,
+    "review_queue_count": len(tasks), "review_queue": tasks,
     "safety": {
         "downloaded_code_executed": False, "production_changed": False,
         "secrets_sent_to_sources": False, "automatic_promotion": False,
@@ -158,7 +159,7 @@ queue = {
         "human_approval_required_before_implementation": True
     }
 }
-(OUT / "review-queue.json").write_text(json.dumps(queue, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+(OUT / "review-queue.json").write_text(json.dumps(queue, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 queue_lines = ["# IRHCF Research Review Queue", "", "- Generated: " + now, "- Review tasks: " + str(len(tasks)), "", "> Routing is deterministic metadata only. No agent was dispatched and no implementation was authorized.", ""]
 for task in tasks:
     queue_lines += ["## " + task["source_title"], "- Task: " + task["task_id"], "- Review roles: " + ", ".join(task["assigned_review_roles"]), "- State: awaiting_review", "- Source: " + task["source_url"], ""]
