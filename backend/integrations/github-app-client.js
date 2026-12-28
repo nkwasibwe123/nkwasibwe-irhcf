@@ -53,6 +53,7 @@ function createGitHubAppClient({
   const config = readConfig(env);
   let cachedToken = null;
   let cachedUntil = 0;
+  let cachedPermissions = null;
 
   async function loadPrivateKey() {
     if (typeof injectedPrivateKey === "string" && injectedPrivateKey) return injectedPrivateKey;
@@ -97,6 +98,7 @@ function createGitHubAppClient({
     }
     cachedToken = body.token;
     cachedUntil = expiry;
+    cachedPermissions = body.permissions && typeof body.permissions === "object" ? body.permissions : null;
     return cachedToken;
   }
 
@@ -141,6 +143,27 @@ function createGitHubAppClient({
     getInstallationToken: installationToken,
     async getRepository() {
       return request("/repos/" + config.repository);
+    },
+    async verifyInstallation() {
+      await installationToken();
+      const repository = await request("/repos/" + config.repository);
+      const permissions = cachedPermissions || {};
+      const required = { contents: "write", pull_requests: "write", metadata: "read" };
+      const rank = { none: 0, read: 1, write: 2, admin: 3 };
+      const missingPermissions = Object.entries(required)
+        .filter(([name, level]) => (rank[String(permissions[name] || "none").toLowerCase()] || 0) < rank[level])
+        .map(([name, level]) => ({ permission: name, required: level }));
+      if (missingPermissions.length) {
+        throw Object.assign(new Error("GitHub App installation is missing required repository permissions."), {
+          code: "GITHUB_APP_PERMISSIONS_INSUFFICIENT",
+          missingPermissions
+        });
+      }
+      return {
+        verified: true,
+        repository: repository?.full_name || config.repository,
+        permissions: { contents: permissions.contents, pull_requests: permissions.pull_requests, metadata: permissions.metadata }
+      };
     },
     async createBranch({ branch, fromSha }) {
       const safeBranch = clean(branch, 120);
