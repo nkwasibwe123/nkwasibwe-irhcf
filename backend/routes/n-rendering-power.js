@@ -36,6 +36,7 @@ function createNRenderingPowerRouter({
   pool,
   authenticateToken,
   ownerUserId = "",
+  ownerDbUserId = "",
   fetchImpl = globalThis.fetch
 } = {}) {
   if (!pool?.query || typeof authenticateToken !== "function" || typeof fetchImpl !== "function") {
@@ -43,6 +44,7 @@ function createNRenderingPowerRouter({
   }
   const router = express.Router();
   const configuredOwnerId = String(ownerUserId || "").trim();
+  const configuredOwnerDbUserId = String(ownerDbUserId || "").trim();
   let schemaPromise = null;
 
   async function ensureSchema() {
@@ -130,7 +132,7 @@ function createNRenderingPowerRouter({
   }
 
   router.use(authenticateToken, async (req, res, next) => {
-    if (!configuredOwnerId || String(req.user?.id || "") !== configuredOwnerId) {
+    if (!configuredOwnerId || !configuredOwnerDbUserId || String(req.user?.id || "") !== configuredOwnerDbUserId) {
       return res.status(403).json({
         success: false,
         code: "N_RENDERING_POWER_OWNER_ONLY",
