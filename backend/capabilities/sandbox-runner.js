@@ -22,6 +22,12 @@ function isSandboxExecutionEnabled(env = process.env) {
   return explicitlyEnabled && zeroCostConfirmed;
 }
 
+function getRequestDeadlineMs(timeoutMs) {
+  const boundedTimeout = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(timeoutMs) || 30000));
+  // Cover VM provisioning/readiness, guest execution and confirmed termination.
+  return Math.min(300000, boundedTimeout + 180000);
+}
+
 function cleanText(value, max = 2000) {
   return String(value ?? "").replace(/\u0000/g, "").trim().slice(0, max);
 }
@@ -130,7 +136,7 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
   // The runner needs bounded time to provision a disposable VM, wait for readiness,
   // execute the guest command and confirm cleanup. Do not abandon it at the guest
   // command deadline or create an orphaned billable workload.
-  const requestDeadlineMs = Math.min(300000, boundedTimeout + 180000);
+  const requestDeadlineMs = getRequestDeadlineMs(boundedTimeout);
   const timer = setTimeout(() => controller.abort(), requestDeadlineMs);
   const requestId = crypto.randomUUID();
   if (typeof timer.unref === "function") timer.unref();
@@ -188,5 +194,5 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
 module.exports = {
   PROTOCOL_VERSION, ATTESTATION_PROTOCOL, MAX_TIMEOUT_MS, MAX_RESPONSE_BYTES, ALLOWED_COMMANDS,
   isSandboxExecutionEnabled, getRunnerConfig, checkSandboxRunner,
-  buildAttestationPayload, verifyRunnerAttestation, runIsolatedCommand
+  getRequestDeadlineMs, buildAttestationPayload, verifyRunnerAttestation, runIsolatedCommand
 };
