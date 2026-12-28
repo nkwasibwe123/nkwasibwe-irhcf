@@ -642,6 +642,44 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/build-source/:buildSourceId/configuration", async (req, res) => {
+    const buildSourceId = String(req.params.buildSourceId || "");
+    if (!/^[a-z0-9-]{6,64}$/i.test(buildSourceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_BUILD_SOURCE_ID", error: "Invalid Render build source ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const response = await renderRequest(connection.apiKey, "/build-sources/" + encodeURIComponent(buildSourceId));
+      const source = response?.buildSource || response;
+      if (!source || String(source.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "BUILD_SOURCE_NOT_IN_CONNECTED_WORKSPACE", error: "Build source was not found in the connected workspace." });
+      }
+      const git = source.git || {};
+      let repoHost = null;
+      try { repoHost = new URL(git.repoUrl || "").hostname || null; } catch (_) {}
+      const envVars = Array.isArray(source.envVars) ? source.envVars.map(item => ({
+        key: item.key || null, valueConfigured: typeof item.value === "string" && item.value.length > 0
+      })) : [];
+      const secretFiles = Array.isArray(source.secretFiles) ? source.secretFiles.map(item => ({
+        name: item.name || null, createdAt: item.createdAt || null, updatedAt: item.updatedAt || null
+      })) : [];
+      return res.json({
+        success: true,
+        buildSource: {
+          id: source.id, name: source.name || null, ownerId: source.ownerId,
+          projectId: source.projectId || null, repoHost, runtime: git.runtime || source.image?.imageUrl ? (git.runtime || "image") : null,
+          branch: git.branch || null, region: git.region || null, rootDir: git.rootDir || null,
+          buildCommandConfigured: Boolean(git.buildCommand), linkedServiceIds: Array.isArray(source.serviceLinks) ? source.serviceLinks.map(item => item.id).filter(Boolean) : [],
+          envGroupIds: Array.isArray(source.envGroupIds) ? source.envGroupIds : [],
+          envVars, secretFiles, valuesExposed: false, secretFileContentsExposed: false
+        }
+      });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_BUILD_SOURCE_CONFIGURATION_FAILED", error: String(error.message || "Could not inspect build source configuration.").slice(0, 220) });
+    }
+  });
+
   router.get("/build-source/:buildSourceId/builds", async (req, res) => {
     const buildSourceId = String(req.params.buildSourceId || "");
     if (!/^[a-z0-9-]{6,64}$/i.test(buildSourceId)) {
