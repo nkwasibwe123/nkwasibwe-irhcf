@@ -129,6 +129,10 @@ report = {
     "safety": {
         "downloaded_code_executed": False, "production_changed": False,
         "secrets_sent_to_sources": False, "automatic_promotion": False,
+        "candidate_build_requires_specialist_consensus": True,
+        "independent_security_approval_required": True,
+        "human_approval_required_before_candidate_build": False,
+        "human_review_required_before_production_promotion": True,
         "review_and_tests_required": True
     }
 }
@@ -156,11 +160,15 @@ queue = {
         "tasks_are_review_requests_only": True,
         "agents_may_not_execute_source_code": True,
         "no_production_write_authority": True,
-        "human_approval_required_before_implementation": True
+        "candidate_build_requires_specialist_consensus": True,
+        "independent_security_approval_required": True,
+        "human_approval_required_before_candidate_build": False,
+        "human_review_required_before_production_promotion": True,
+        "automatic_merge_or_deployment": False
     }
 }
 (OUT / "review-queue.json").write_text(json.dumps(queue, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-queue_lines = ["# IRHCF Research Review Queue", "", "- Generated: " + now, "- Review tasks: " + str(len(tasks)), "", "> Routing is deterministic metadata only. No agent was dispatched and no implementation was authorized.", ""]
+queue_lines = ["# IRHCF Research Review Queue", "", "- Generated: " + now, "- Review tasks: " + str(len(tasks)), "", "> No source code was executed during collection. Authenticated ingestion dispatches specialist reviews. Only high-confidence consensus with independent security approval may create a local-only candidate task; production promotion remains human-reviewed.", ""]
 for task in tasks:
     queue_lines += ["## " + task["source_title"], "- Task: " + task["task_id"], "- Review roles: " + ", ".join(task["assigned_review_roles"]), "- State: awaiting_review", "- Source: " + task["source_url"], ""]
 (OUT / "review-queue.md").write_text("\n".join(queue_lines), encoding="utf-8")
