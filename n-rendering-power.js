@@ -811,19 +811,41 @@
         const type = String(item.type || item.serviceType || kind).toLowerCase();
         const target = targetByType[type] || targetByType[kind] || "Manual architecture review required";
         const dependencies = [];
-        for (const key of ["serviceId", "postgresId", "keyValueId", "diskId", "envGroupId", "environmentId", "projectId", "blueprintId"]) {
+        for (const key of ["serviceId", "postgresId", "keyValueId", "diskId", "envGroupId", "environmentId", "projectId", "blueprintId", "buildSourceId"]) {
           if (item[key]) dependencies.push({ type: key, id: String(item[key]) });
         }
+        for (const id of Array.isArray(item.envGroupIds) ? item.envGroupIds : []) dependencies.push({ type: "envGroupId", id: String(id) });
+        for (const link of Array.isArray(item.serviceLinks) ? item.serviceLinks : []) {
+          if (link?.id) dependencies.push({ type: "serviceId", id: String(link.id) });
+        }
+        const diskId = item.serviceDetails?.disk?.id || item.disk?.id;
+        if (diskId) dependencies.push({ type: "diskId", id: String(diskId) });
+        const buildSourceId = item.serviceDetails?.buildSourceId || item.buildSourceId;
+        if (buildSourceId && !dependencies.some(dep => dep.type === "buildSourceId" && dep.id === String(buildSourceId))) {
+          dependencies.push({ type: "buildSourceId", id: String(buildSourceId) });
+        }
+        const blockersForResource = [
+          "native_target_not_provisioned",
+          "zero_cost_capacity_not_verified",
+          "functional_parity_not_tested"
+        ];
+        if (["postgres", "disk", "keyValue"].includes(kind) || ["postgres", "disk", "key_value"].includes(type)) {
+          blockersForResource.push("data_export_import_and_integrity_test_not_completed");
+        }
+        if (item.envVars || item.secretFiles || item.envGroupIds) blockersForResource.push("secret_rotation_and_configuration_rebinding_required");
         rows.push({
           sourceType: kind,
           sourceId: item.id || null,
           sourceName: item.name || item.id || "Unnamed resource",
+          sourcePlan: item.plan || item.serviceDetails?.plan || null,
+          sourceRegion: item.region || item.serviceDetails?.region || null,
+          sourceStatus: item.status || item.suspended || null,
           target,
           dependencies,
           status: "assessment_only",
-          blockers: ["native_target_not_provisioned", "data_export_import_not_implemented", "zero_cost_capacity_not_verified", "functional_parity_not_tested"]
+          blockers: blockersForResource
         });
-        for (const blocker of ["native_target_not_provisioned", "data_export_import_not_implemented", "zero_cost_capacity_not_verified", "functional_parity_not_tested"]) blockers.add(blocker);
+        for (const blocker of rows[rows.length - 1].blockers) blockers.add(blocker);
       }
     }
     const plan = {
