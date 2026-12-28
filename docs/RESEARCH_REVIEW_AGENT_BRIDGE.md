@@ -47,3 +47,57 @@ change code.
 This bridge alone does not create continuously running agents. The scheduled
 GitHub collector produces periodic research signals; a durable IRHCF worker
 and supported compute provider are still required for sustained parallel work.
+
+
+## Durable queue and optional automatic ingestion
+
+The backend now includes:
+
+- `backend/core/research-review-postgres-queue.js`: PostgreSQL persistence,
+  unique task IDs, idempotent ingestion, bounded JSON payloads, worker leases,
+  `FOR UPDATE SKIP LOCKED` claims, lease-token-guarded completion, bounded
+  retry scheduling, and queue counts.
+- `backend/core/research-review-worker.js`: one-shot and supervised polling
+  worker. It processes one task per poll, retries temporary failures up to
+  three attempts, and stores specialist reports. It cannot edit code or deploy.
+- `backend/routes/research-review.js`: owner-authenticated queue status and
+  ingestion endpoints under `/api/research-review`. An optional service bearer
+  token is compared in constant time.
+- `backend/server.js`: the worker is included in the existing worker
+  supervisor only when explicitly enabled and when a local LLM and self-hosted
+  SearXNG are configured.
+
+### Required configuration to enable scheduled ingestion and review
+
+1. In Render backend environment, set `IRHCF_RESEARCH_REVIEW_INGEST_TOKEN` to
+   a newly generated high-entropy secret (at least 32 random bytes). Do not
+   reuse the GitHub App private key, Render API key, or any other credential.
+2. In GitHub repository Actions variables, set
+   `IRHCF_RESEARCH_REVIEW_INGEST_URL` to
+   `https://nkwasibwe-irhcf.onrender.com/api/research-review` (or the actual
+   backend URL).
+3. In GitHub repository Actions secrets, set
+   `IRHCF_RESEARCH_REVIEW_INGEST_TOKEN` to the exact same secret value.
+4. In Render backend environment, configure a supported local-model endpoint
+   with `IRHCF_LOCAL_LLM_BASE_URL` and `IRHCF_LOCAL_LLM_MODEL`, plus
+   self-hosted `SEARXNG_BASE_URL`.
+5. Only after verifying the model endpoint is genuinely local/free and the
+   search service is self-hosted, set
+   `IRHCF_RESEARCH_REVIEW_AGENT_ENABLED=true`. The worker remains disabled
+   otherwise. No billable hosted LLM is called by this review adapter.
+
+The GitHub workflow attempts delivery only when the repository URL variable is
+set and skips safely when the secret is absent. The schedule runs every five
+minutes when GitHub Actions permits scheduled execution; GitHub may delay or
+disable schedules under platform/repository conditions. This is periodic
+research, not a guarantee of uninterrupted 24/7 compute.
+
+### Current limitations
+
+- The API and scheduled workflow now have a defined delivery path, but actual
+  automatic delivery requires the two GitHub settings and the Render secret.
+- Agent review requires a configured local LLM and self-hosted SearXNG; no
+  provider credentials or paid services are assumed.
+- Specialist reports are persisted as review results. They are not converted
+  into software changes. A separate evidence review, security review, tests,
+  candidate build, and human approval remain mandatory.
