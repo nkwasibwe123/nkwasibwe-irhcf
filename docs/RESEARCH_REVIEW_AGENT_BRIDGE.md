@@ -102,3 +102,27 @@ research, not a guarantee of uninterrupted 24/7 compute.
 - Specialist reports are persisted as review results. They are not converted
   into software changes. A separate evidence review, security review, tests,
   candidate build, and human approval remain mandatory.
+
+
+## Owner-approved handoff to Software Factory
+
+Completed research reviews can now be handed to the existing task engine through
+`POST /api/research-review/:taskId/approve-implementation`. This endpoint
+requires an authenticated platform-owner session (not a GitHub OIDC workflow
+token), the exact approval phrase `APPROVE_IMPLEMENTATION`, and a bounded
+owner-written implementation scope. It also requires a completed specialist
+review set including an independent security report.
+
+The approval service records the owner, scope, source review, and resulting task
+in PostgreSQL. It uses a unique task metadata key to recover safely after a
+process restart and prevent duplicate Software Factory tasks. It creates a
+normal IRHCF task tagged `source=irhcf_software_factory_request` and
+`workspace=build`, which routes into the existing Software Factory candidate
+pipeline. The task prompt requires inspected base-file SHA-256 fingerprints,
+a complete structured patch, tests, and documentation.
+
+This handoff only creates a candidate build task. The existing candidate
+service stages patches outside the production repository. Its validation
+reports whether static checks ran, whether an isolated runner was available,
+and whether attested tests passed. It does not merge or deploy. Human review
+and a separate promotion gate remain required.
