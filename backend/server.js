@@ -33230,13 +33230,11 @@ const researchReviewAgentEnabled =
   String(process.env.IRHCF_RESEARCH_REVIEW_AGENT_ENABLED || "").toLowerCase() === "true" &&
   getAvailableProviders().length > 0;
 const researchReviewRepository = createPostgresResearchQueueRepository(pool);
-const researchReviewAutoBuildBridge = String(process.env.HAND_OF_GOD_OWNER_EMAIL || "").trim() &&
-  String(process.env.HAND_OF_GOD_OWNER_USER_ID || "").trim()
+const researchReviewAutoBuildBridge = String(process.env.HAND_OF_GOD_OWNER_USER_ID || "").trim()
   ? createResearchReviewAutoBuildBridge({
       pool,
       taskEngine: persistentTaskEngine,
-      ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID,
-      ownerEmail: process.env.HAND_OF_GOD_OWNER_EMAIL
+      ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID
     })
   : null;
 const researchReviewWorker = researchReviewAgentEnabled
@@ -33692,6 +33690,10 @@ async function startServer() {
         capabilityDiscoveryWorker.start();
       } else {
         console.log("[CAPABILITY_DISCOVERY] Disabled: set IRHCF_CAPABILITY_DISCOVERY_ENABLED=true and configure self-hosted SEARXNG_BASE_URL to enable free, evidence-backed scans.");
+      }
+      if (researchReviewAutoBuildBridge) {
+        const replayed = await researchReviewAutoBuildBridge.replayBlockedHandoffs(100);
+        console.log("[RESEARCH_AUTO_BUILD] Replayed completed research handoffs:", replayed);
       }
       if (researchReviewWorker) {
         await researchReviewRepository.ensureSchema();
