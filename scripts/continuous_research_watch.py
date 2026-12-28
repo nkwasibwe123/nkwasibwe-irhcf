@@ -69,6 +69,8 @@ try:
         title = clean(entry.findtext("a:title", "", ns))
         abstract = clean(entry.findtext("a:summary", "", ns))
         link = next((x.attrib.get("href", "") for x in entry.findall("a:link", ns) if x.attrib.get("rel") == "alternate"), "")
+        if link.startswith("http://arxiv.org/"):
+            link = "https://arxiv.org/" + link[len("http://arxiv.org/"):]
         records.append({
             "source_type": "arxiv-paper", "source": "arXiv", "title": title,
             "summary": abstract, "url": link,
