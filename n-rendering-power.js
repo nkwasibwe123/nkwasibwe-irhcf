@@ -103,7 +103,7 @@
     $("loadActionAuditButton").disabled = false;
     $("loadAutomationRunsButton").disabled = false;
     $("validateBlueprintButton").disabled = false;
-    if (serviceChoices.length) updateActionConfirmation();
+    if (serviceChoices.length) { updateActionConfirmation(); updateDomainConfirmation(); }
     else $("actionConfirmationHint").textContent = "No Render services available for actions.";
     const postgresSelect = $("postgresSelect");
     postgresSelect.replaceChildren();
@@ -148,7 +148,7 @@
   }
   function updateDomainConfirmation() {
     const serviceId = $("actionServiceSelect").value;
-    const domain = $("customDomainName").value.trim().toLowerCase().replace(/\\.$/, "");
+    const domain = $("customDomainName").value.trim().toLowerCase().replace(/\.$/, "");
     const phrase = serviceId && domain ? "CONFIRM ADD DOMAIN " + serviceId + " " + domain : "";
     $("domainConfirmationHint").textContent = phrase
       ? "To proceed, type exactly: " + phrase + ". DNS must be configured at your domain registrar."
@@ -302,7 +302,7 @@
   $("actionServiceSelect").addEventListener("change", updateDomainConfirmation);
   $("addCustomDomainButton").addEventListener("click", async () => {
     const serviceId = $("actionServiceSelect").value;
-    const domain = $("customDomainName").value.trim().toLowerCase().replace(/\\.$/, "");
+    const domain = $("customDomainName").value.trim().toLowerCase().replace(/\.$/, "");
     const confirmation = $("domainConfirmation").value.trim();
     if (!serviceId || !domain) return;
     const expected = "CONFIRM ADD DOMAIN " + serviceId + " " + domain;
