@@ -5,6 +5,7 @@
   const $ = id => document.getElementById(id);
   let inventory = null;
   let connected = false;
+  let billableDomainChangesEnabled = false;
 
   async function api(path, options = {}) {
     const response = await fetch(API + path, {
@@ -188,7 +189,8 @@
       ? "To proceed, type exactly: " + phrase + ". DNS must be configured at your domain registrar."
       : "Choose a service and enter a domain name.";
     $("domainConfirmation").value = "";
-    $("addCustomDomainButton").disabled = !serviceId || !domain;
+    $("addCustomDomainButton").disabled = !billableDomainChangesEnabled || !serviceId || !domain;
+    if (!billableDomainChangesEnabled) $("domainConfirmationHint").textContent = "Custom-domain creation is disabled under the current zero-budget policy.";
   }
   function updateActionConfirmation() {
     const serviceId = $("actionServiceSelect").value;
@@ -217,6 +219,7 @@
     }
     const status = await api("/status");
     connected = status.connected;
+    billableDomainChangesEnabled = status.billableDomainChangesEnabled === true;
     if (status.workspace) {
       $("workspaceInfo").hidden = false;
       $("workspaceInfo").textContent = "Connected workspace: " + status.workspace.name + " (" + status.workspace.id + ")";
