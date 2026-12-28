@@ -78,4 +78,15 @@ jobs:
           with urllib.request.urlopen(request, timeout=20) as response:
               print("IRHCF ingestion HTTP", response.status)
               print(response.read(2000).decode("utf-8", "replace"))
+          status_request = urllib.request.Request(
+              os.environ["INGEST_URL"].rstrip("/") + "/status",
+              headers={
+                  "Authorization": "Bearer " + oidc_token,
+                  "User-Agent": "Nkwasibwe-IRHCF-Research-Status/1.0",
+              },
+              method="GET",
+          )
+          with urllib.request.urlopen(status_request, timeout=15) as response:
+              print("IRHCF research worker status HTTP", response.status)
+              print(response.read(3000).decode("utf-8", "replace"))
           PY
