@@ -150,6 +150,7 @@ function createResearchReviewAutoBuildBridge({
         metadata: {
           source: "irhcf_software_factory_request",
           workspace: "build",
+          zeroCostOnly: true,
           researchReviewTaskId: taskId,
           researchSourceUrl: String(source.url || "").slice(0, 1000),
           researchAutoBuild: {
