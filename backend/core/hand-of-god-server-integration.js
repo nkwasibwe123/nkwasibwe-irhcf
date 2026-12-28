@@ -191,7 +191,7 @@ function createHandOfGodServerIntegration(options = {}) {
     async function createParallelPlan(input = {}) {
       if (!planPersistenceReady) throw new Error("Verified owner identity and durable plan storage are required");
       const actorId = actorIdProvider();
-      if (actorId !== configuredOwnerId) throw new Error("Only the authenticated platform owner may create parallel plans");
+      if (actorId !== resolvedOwnerId) throw new Error("Only the authenticated platform owner may create parallel plans");
       const planId = typeof input.planId === "string" ? input.planId.trim() : "";
       const plan = createDurableParallelPlan({
         repository:stateRepository,
@@ -201,12 +201,12 @@ function createHandOfGodServerIntegration(options = {}) {
         maxParts:256
       });
       await plan.initialize();
-      return plan.createPlan({ ...input, createdBy:configuredOwnerId });
+      return plan.createPlan({ ...input, createdBy:resolvedOwnerId });
     }
     async function getParallelPlanStatus(planId) {
       if (!planPersistenceReady) throw new Error("Verified owner identity and durable plan storage are required");
       const actorId = actorIdProvider();
-      if (actorId !== configuredOwnerId) throw new Error("Only the authenticated platform owner may read parallel plans");
+      if (actorId !== resolvedOwnerId) throw new Error("Only the authenticated platform owner may read parallel plans");
       const plan = createDurableParallelPlan({
         repository:stateRepository,
         planId,
@@ -248,7 +248,7 @@ function createHandOfGodServerIntegration(options = {}) {
     async function executeParallelPlan(planId, workerIds, taskId) {
       if (!coordinatorReady) throw new Error("Trusted sandbox planner, consent and independent verifier services are required");
       const actorId = actorIdProvider();
-      if (actorId !== configuredOwnerId) throw new Error("Only the authenticated platform owner may dispatch parallel plans");
+      if (actorId !== resolvedOwnerId) throw new Error("Only the authenticated platform owner may dispatch parallel plans");
       const plan = createDurableParallelPlan({
         repository:stateRepository,
         planId,
