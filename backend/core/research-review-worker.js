@@ -107,10 +107,11 @@ function createResearchReviewWorker(options = {}) {
       const safeError = rawMessage === "fetch failed" && errorCode
         ? "Network request failed (" + errorCode + ")"
         : (errorCode ? rawMessage + " (" + errorCode + ")" : rawMessage);
-      if (["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT"].includes(errorCode)) {
+      if (["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "ZERO_COST_PROVIDER_UNAVAILABLE", "ALL_ADAPTERS_FAILED", "AI_PROVIDER_UNAVAILABLE", "ADAPTER_UNAVAILABLE"].includes(errorCode)) {
         networkFailureCount += 1;
         circuitErrorCode = errorCode;
-        const baseDelay = errorCode === "ENOTFOUND" ? 15 * 60 * 1000 : 60 * 1000;
+        const permanentProviderFailure = ["ENOTFOUND", "ZERO_COST_PROVIDER_UNAVAILABLE", "ADAPTER_UNAVAILABLE"].includes(errorCode);
+        const baseDelay = permanentProviderFailure ? 15 * 60 * 1000 : 60 * 1000;
         const delay = Math.min(15 * 60 * 1000, baseDelay * (2 ** Math.max(0, networkFailureCount - 1)));
         circuitOpenUntil = nowMs() + delay;
       }
