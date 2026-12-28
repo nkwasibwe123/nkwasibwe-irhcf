@@ -15,7 +15,12 @@ const RESOURCE_PATHS = Object.freeze({
   workflows: "/workflows",
   disks: "/disks",
   maintenance: "/maintenance",
-  blueprints: "/blueprints"
+  blueprints: "/blueprints",
+  buildSources: "/build-sources",
+  dedicatedIPs: "/dedicated-ips",
+  webhooks: "/webhooks",
+  registryCredentials: "/registrycredentials",
+  notificationOverrides: "/notification-settings/overrides"
 });
 const SECRET_KEY_PATTERN = /api.?key|\bauth(?:entication|orization|token|header)?\b|credential|password|secret|token|connection.?string|connection.?info|private.?key|envvars|secretfiles|database.?url|redis.?url/i;
 
@@ -251,13 +256,23 @@ function createNRenderingPowerRouter({
           const itemKey = key === "postgres" ? "postgres" : key === "keyValue" ? "keyValue" :
             key === "envGroups" ? "envGroup" : key === "workflows" ? "workflow" :
             key === "disks" ? "disk" : key === "maintenance" ? "maintenance" :
-            key === "projects" ? "project" : key === "blueprints" ? "blueprint" : "service";
+            key === "projects" ? "project" : key === "blueprints" ? "blueprint" :
+            key === "buildSources" ? "buildSource" : key === "dedicatedIPs" ? "dedicatedIP" :
+            key === "webhooks" ? "webhook" : key === "registryCredentials" ? "registryCredential" :
+            key === "notificationOverrides" ? "notificationOverride" : "service";
           return [key, await renderList(connection.apiKey, path, connection.workspaceId, itemKey)];
         } catch (error) {
           return [key, { available: false, items: [], truncated: false, code: error.code || "RESOURCE_UNAVAILABLE", message: String(error.message || "Unavailable").slice(0, 180) }];
         }
       }));
       const result = Object.fromEntries(resources);
+      try {
+        const notificationSettings = await renderRequest(connection.apiKey,
+          "/notification-settings/owners/" + encodeURIComponent(connection.workspaceId));
+        result.notificationSettings = { available: true, items: [sanitize(notificationSettings)], truncated: false };
+      } catch (error) {
+        result.notificationSettings = { available: false, items: [], truncated: false, code: error.code || "RESOURCE_UNAVAILABLE", message: String(error.message || "Unavailable").slice(0, 180) };
+      }
       const projectRows = result.projects?.items || [];
       const environmentProjectRows = await Promise.all(projectRows.slice(0, 20).filter(project => project?.id).map(async project => {
         try {
