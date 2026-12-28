@@ -127,7 +127,10 @@ async function dispatchResearchReviewJobs(queue, options = {}) {
   const results = [];
   for (let index = 0; index < plan.jobs.length; index += maxConcurrent) {
     const batch = plan.jobs.slice(index, index + maxConcurrent);
-    results.push(...await Promise.all(batch.map(job => options.dispatchReviewJob(job))));
+    const settled = await Promise.allSettled(batch.map(job => options.dispatchReviewJob(job)));
+    const failed = settled.find(item => item.status === "rejected");
+    if (failed) throw failed.reason;
+    results.push(...settled.map(item => item.value));
   }
   return Object.freeze({
     ...plan,
