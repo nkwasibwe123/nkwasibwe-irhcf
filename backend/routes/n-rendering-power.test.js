@@ -282,3 +282,42 @@ test("service actions reject resources outside the connected workspace", async (
   assert.equal((await response.json()).code, "SERVICE_NOT_IN_CONNECTED_WORKSPACE");
   assert.equal(actionSent, false);
 });
+
+
+test("service events and custom domains are restricted to the connected workspace", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const paths = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      paths.push(path);
+      if (path === "/v1/services/srv-1234567890abcd123456") {
+        return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test", name: "api" }), { status: 200 });
+      }
+      if (path.endsWith("/events")) return new Response(JSON.stringify([{ event: { id: "evt-1", type: "deploy_live" } }]), { status: 200 });
+      if (path.endsWith("/custom-domains")) return new Response(JSON.stringify([{ customDomain: { id: "dom-1", name: "example.com", token: "never-return" } }]), { status: 200 });
+      throw new Error("Unexpected provider path " + path);
+    }
+  }));
+  const id = "srv-1234567890abcd123456";
+  const events = await request(app, "/service/" + id + "/events");
+  assert.equal(events.status, 200);
+  assert.equal((await events.json()).events[0].type, "deploy_live");
+  const domains = await request(app, "/service/" + id + "/domains");
+  assert.equal(domains.status, 200);
+  const domain = (await domains.json()).domains[0];
+  assert.equal(domain.name, "example.com");
+  assert.equal("token" in domain, false);
+  assert.equal(paths.filter(path => path === "/v1/services/" + id).length, 2);
+});
