@@ -99,11 +99,17 @@ function createProviderUnavailableError(cause) {
   );
   error.code = "AI_PROVIDERS_UNAVAILABLE";
   error.status = 503;
-  error.providerFailures = failures.map(item => ({
-    provider: String(item?.provider || item?.adapter || "unknown").slice(0, 40),
-    code: String(item?.code || "PROVIDER_FAILED").slice(0, 80),
-    status: Number.isFinite(Number(item?.status)) ? Number(item.status) : null
-  }));
+  error.providerFailures = failures.map(item => {
+    const retryAfterSeconds = Number.isFinite(Number(item?.retryAfterSeconds))
+      ? Math.max(0, Math.min(86400, Number(item.retryAfterSeconds)))
+      : null;
+    return {
+      provider: String(item?.provider || item?.adapter || "unknown").slice(0, 40),
+      code: String(item?.code || "PROVIDER_FAILED").slice(0, 80),
+      status: Number.isFinite(Number(item?.status)) ? Number(item.status) : null,
+      ...(retryAfterSeconds === null ? {} : { retryAfterSeconds })
+    };
+  });
   return error;
 }
 
