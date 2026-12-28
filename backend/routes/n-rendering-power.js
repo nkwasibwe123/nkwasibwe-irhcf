@@ -114,9 +114,9 @@ function createNRenderingPowerRouter({
         headers: {
           Accept: "application/json",
           Authorization: "Bearer " + apiKey,
-          ...(body === undefined ? {} : { "Content-Type": "application/json" })
+          ...(body === undefined || (typeof FormData !== "undefined" && body instanceof FormData) ? {} : { "Content-Type": "application/json" })
         },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(body === undefined ? {} : { body: typeof FormData !== "undefined" && body instanceof FormData ? body : JSON.stringify(body) }),
         signal: controller.signal
       });
       const raw = await response.text();
@@ -252,6 +252,27 @@ function createNRenderingPowerRouter({
         code: error.code || "RENDER_INVENTORY_FAILED",
         error: String(error.message || "Could not load Render inventory.").slice(0, 220)
       });
+    }
+  });
+
+  router.post("/blueprints/validate", async (req, res) => {
+    const yaml = typeof req.body?.yaml === "string" ? req.body.yaml : "";
+    if (!yaml.trim() || Buffer.byteLength(yaml, "utf8") > 10 * 1024 * 1024) {
+      return res.status(400).json({ success: false, code: "INVALID_BLUEPRINT_SIZE", error: "Provide a non-empty render.yaml file no larger than 10 MB." });
+    }
+    if (typeof FormData === "undefined" || typeof Blob === "undefined") {
+      return res.status(503).json({ success: false, code: "MULTIPART_UNAVAILABLE", error: "This server runtime does not support secure Blueprint validation uploads." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const form = new FormData();
+      form.append("ownerId", connection.workspaceId);
+      form.append("file", new Blob([yaml], { type: "application/yaml" }), "render.yaml");
+      const result = await renderRequest(connection.apiKey, "/blueprints/validate", { method: "POST", body: form });
+      return res.json({ success: true, validation: sanitize(result) });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_BLUEPRINT_VALIDATION_FAILED", error: String(error.message || "Blueprint validation failed.").slice(0, 220) });
     }
   });
 
