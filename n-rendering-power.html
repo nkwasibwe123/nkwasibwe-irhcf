@@ -113,6 +113,14 @@
           <button id="loadDeploysButton" class="nr-button nr-secondary" type="button" disabled>Load deploy history</button>
           <button id="loadObservabilityButton" class="nr-button nr-secondary" type="button" disabled>Load metrics & logs</button>
           <button id="loadEventsButton" class="nr-button nr-secondary" type="button" disabled>Load service events</button><button id="loadConfigurationButton" class="nr-button nr-secondary" type="button" disabled>Inspect env names & secret files (values hidden)</button>
+        <div class="nr-env-controls">
+          <h3 class="nr-subheading">Update one service environment variable</h3>
+          <label for="envVarKey">Variable key</label><input id="envVarKey" type="text" autocomplete="off" placeholder="MY_SETTING" disabled>
+          <label for="envVarValue">New value (not saved in IRHCF)</label><input id="envVarValue" type="password" autocomplete="new-password" placeholder="Enter new value" disabled>
+          <p id="envConfirmationHint" class="nr-note">Choose a service and enter the variable key.</p>
+          <input id="envConfirmation" type="text" autocomplete="off" placeholder="Type exact confirmation phrase" disabled>
+          <button id="updateEnvVarButton" class="nr-button nr-secondary" type="button" disabled>Update environment variable</button>
+        </div>
           <button id="loadDomainsButton" class="nr-button nr-secondary" type="button" disabled>Load custom domains</button>
         <div class="nr-domain-controls">
           <h3 class="nr-subheading">Add custom domain</h3>
