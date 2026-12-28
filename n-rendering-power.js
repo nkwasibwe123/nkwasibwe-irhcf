@@ -75,6 +75,17 @@
     setRows("blueprintInventory", { blueprints: r.blueprints || { available: false, items: [] } });
     setRows("operationsInventory", { maintenance: r.maintenance || { available: false, items: [] }, projects: r.projects || { available: false, items: [] } });
     setRows("platformIntegrationsInventory", { buildSources: r.buildSources || { available: false, items: [] }, dedicatedIPs: r.dedicatedIPs || { available: false, items: [] }, webhooks: r.webhooks || { available: false, items: [] }, registryCredentials: r.registryCredentials || { available: false, items: [] }, notificationSettings: r.notificationSettings || { available: false, items: [] }, notificationOverrides: r.notificationOverrides || { available: false, items: [] } });
+    const webhookSelect = $("webhookSelect");
+    webhookSelect.replaceChildren();
+    for (const item of (r.webhooks?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      webhookSelect.append(option);
+    }
+    webhookSelect.disabled = webhookSelect.options.length === 0;
+    $("loadWebhookEventsButton").disabled = webhookSelect.options.length === 0;
     const select = $("resourceSelect");
     select.replaceChildren();
     const choices = [];
@@ -593,6 +604,15 @@
       const data = await api("/service/" + encodeURIComponent(id) + "/domains");
       $("operationsOutput").textContent = JSON.stringify(data.domains || [], null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  $("loadWebhookEventsButton").addEventListener("click", async () => {
+    const id = $("webhookSelect").value;
+    if (!id) return;
+    $("webhookEventsOutput").textContent = "Loading webhook delivery events; response bodies and error details are omitted…";
+    try {
+      const data = await api("/webhook/" + encodeURIComponent(id) + "/events");
+      $("webhookEventsOutput").textContent = JSON.stringify(data.events || [], null, 2);
+    } catch (error) { $("webhookEventsOutput").textContent = error.message; }
   });
   $("loadRenderAuditButton").addEventListener("click", async () => {
     $("renderAuditOutput").textContent = "Loading Render workspace audit logs…";
