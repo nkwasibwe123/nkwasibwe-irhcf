@@ -61,7 +61,7 @@ function createSandboxWorkerAdapter({ prepareSandboxJob, runCommand = runIsolate
     if (!result || result.passed !== true || !Number.isInteger(result.exitCode) || result.exitCode !== 0) {
       throw new Error("Isolated sandbox job did not pass: " + String(result?.stderr || "execution failed").slice(0, 500));
     }
-    if (result.verification?.attestationVerifiedByClient !== true || result.verification?.attestationProtocol !== "hmac-sha256-v1") {
+    if (result.verification?.attestationVerifiedByClient !== true || result.verification?.attestationProtocol !== "hmac-sha256-v2") {
       throw new Error("Sandbox runner result lacks a verified cryptographic attestation");
     }
     if (result.isolation !== "hardened_container" && result.isolation !== "microvm") {
