@@ -89,6 +89,7 @@ const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worke
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
 const { createPostgresResearchQueueRepository } = require("./core/research-review-postgres-queue");
 const { createResearchReviewWorker } = require("./core/research-review-worker");
+const { createResearchReviewRouter } = require("./routes/research-review");
 
 const { AdapterRegistry } = require("./core/adapter-registry");
 const { ExecutionEngine } = require("./core/execution-engine");
@@ -389,6 +390,13 @@ app.use(
 // ============================================================
 
 registerSearchRoutes(app, authenticateToken);
+
+// Research review ingestion is owner-only. Submitted items remain proposals only.
+app.use("/api/research-review", createResearchReviewRouter({
+  repository: researchReviewRepository,
+  authenticateToken,
+  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
+}));
 
 // GitHub App integration is owner-only and creates candidate branches/files and
 // draft PRs. It never merges or deploys; the private key is read from a Render Secret File.
@@ -33184,9 +33192,7 @@ const researchReviewAgentEnabled =
   String(process.env.IRHCF_RESEARCH_REVIEW_AGENT_ENABLED || "").toLowerCase() === "true" &&
   Boolean(localModelConfigured) &&
   Boolean(String(process.env.SEARXNG_BASE_URL || "").trim());
-const researchReviewRepository = researchReviewAgentEnabled
-  ? createPostgresResearchQueueRepository(pool)
-  : null;
+const researchReviewRepository = createPostgresResearchQueueRepository(pool);
 const researchReviewWorker = researchReviewAgentEnabled
   ? createResearchReviewWorker({
       repository: researchReviewRepository,
