@@ -442,6 +442,8 @@ const openai =
     : null;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || "";
+const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || "openrouter/free";
 
 function providerFreeQuotaSettings(name) {
   const prefix = `IRHCF_${String(name || "").toUpperCase()}_`;
@@ -561,6 +563,16 @@ providerState.groq =
     model: GROQ_MODEL,
     priority: 10,
     ...providerFreeQuotaSettings("groq")
+  });
+
+providerState.openrouter =
+  createProviderState({
+    name: "openrouter",
+    configured: Boolean(OPENROUTER_API_KEY),
+    available: Boolean(OPENROUTER_API_KEY),
+    model: OPENROUTER_MODEL,
+    priority: 15,
+    ...providerFreeQuotaSettings("openrouter")
   });
 
 // Kept for backward compatibility with existing
