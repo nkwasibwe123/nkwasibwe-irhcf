@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="rw">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="N rendering power — Nkwasibwe IRHCF cloud infrastructure control plane">
+  <title>N rendering power · Nkwasibwe IRHCF</title>
+  <link rel="stylesheet" href="n-rendering-power.css?v=1.0.0">
+</head>
+<body>
+  <main class="nr-shell">
+    <header class="nr-topbar">
+      <a class="nr-back" href="index.html" aria-label="Back to Nkwasibwe IRHCF">← IRHCF</a>
+      <div class="nr-brand"><span class="nr-cloud">☁</span><div><strong>N rendering power</strong><small>Cloud & Infrastructure Control Plane</small></div></div>
+      <div id="connectionBadge" class="nr-badge" data-state="unknown">Checking connection…</div>
+    </header>
+
+    <section class="nr-hero">
+      <div><p class="nr-kicker">NKWASIBWE IRHCF · CLOUD PLATFORM</p><h1>Build. Run. Observe. Migrate.</h1>
+      <p>Genzura ibikorwa bya cloud, services, data, deployments n'umutekano ahantu hamwe. Render ni provider ushobora guhuza; Nkwasibwe-native infrastructure izajya isimbura buri gice nyuma yo kugeragezwa no kwemezwa.</p></div>
+      <div class="nr-hero-mark" aria-hidden="true">N<span>∞</span></div>
+    </section>
+
+    <section class="nr-connect nr-panel" aria-labelledby="connectTitle">
+      <div class="nr-section-heading"><div><p class="nr-kicker">PROVIDER CONNECTION</p><h2 id="connectTitle">Huza Render workspace</h2><p id="connectionMessage">API key ibikwa encrypted kuri server. Nta key igaragara muri dashboard nyuma yo kuyibika.</p></div><button id="refreshButton" class="nr-button nr-secondary" type="button">Refresh</button></div>
+      <form id="connectForm" class="nr-connect-form">
+        <label for="renderApiKey">Render API key</label>
+        <div class="nr-key-row"><input id="renderApiKey" type="password" autocomplete="off" minlength="20" maxlength="5000" placeholder="Paste Render API key here" required><button class="nr-button nr-primary" type="submit">Verify & connect</button></div>
+        <small>Jya muri Render Dashboard → Account Settings → API Keys. Hitamo key ifite uburenganzira bukenewe gusa. Ntuyisangize umuntu cyangwa ngo uyishyire muri GitHub.</small>
+      </form>
+      <div id="workspaceInfo" class="nr-workspace-info" hidden></div>
+      <button id="disconnectButton" class="nr-button nr-danger" type="button" hidden>Disconnect Render</button>
+    </section>
+
+    <nav class="nr-tabs" aria-label="Cloud platform sections">
+      <button class="active" data-tab="overview" type="button">Overview</button>
+      <button data-tab="compute" type="button">Compute</button>
+      <button data-tab="data" type="button">Data & storage</button>
+      <button data-tab="automation" type="button">Automation</button>
+      <button data-tab="operations" type="button">Operations</button>
+      <button data-tab="security" type="button">Security</button>
+      <button data-tab="migration" type="button">Migration to IRHCF</button>
+    </nav>
+
+    <section class="nr-tab-panel" data-panel="overview">
+      <div class="nr-stat-grid">
+        <article class="nr-stat"><span>Resources found</span><strong id="totalResources">—</strong><small>Across connected workspace</small></article>
+        <article class="nr-stat"><span>Compute services</span><strong id="serviceCount">—</strong><small>Web, static, private, workers, cron</small></article>
+        <article class="nr-stat"><span>Data stores</span><strong id="dataCount">—</strong><small>Postgres & Key Value</small></article>
+        <article class="nr-stat"><span>Automation</span><strong id="automationCount">—</strong><small>Workflows & maintenance</small></article>
+      </div>
+      <div class="nr-two-col">
+        <article class="nr-panel"><div class="nr-section-heading"><div><h2>Workspace inventory</h2><p>Amakuru asomwa kuri Render API, ntabwo ari imibare yahimbwe.</p></div><span id="inventoryTime" class="nr-muted">Not loaded</span></div><div id="inventorySummary" class="nr-resource-list"><p class="nr-empty">Huza Render maze ukande Refresh kugira ngo ubone resources.</p></div></article>
+        <article class="nr-panel"><h2>Platform readiness</h2><div id="readinessList" class="nr-readiness"><div><span>Render API connection</span><b>Not connected</b></div><div><span>Encrypted credential storage</span><b>Server check required</b></div><div><span>IRHCF-native migration</span><b>Design phase</b></div><div><span>Production actions</span><b>Not enabled here</b></div></div><p class="nr-note">Iyi dashboard ntihindura settings za Render cyangwa ngo ikore deploy itabanje kubisaba no kubyemeza.</p></article>
+      </div>
+    </section>
+
+    <section class="nr-tab-panel" data-panel="compute" hidden>
+      <div class="nr-feature-grid">
+        <article class="nr-feature"><span>🌐</span><h3>Web services</h3><p>Public APIs, backend apps, runtimes, Docker, ports, health checks, TLS, deploys and autoscaling.</p></article>
+        <article class="nr-feature"><span>🧩</span><h3>Static sites</h3><p>Global CDN, build/publish commands, redirects, rewrites, headers, previews and custom domains.</p></article>
+        <article class="nr-feature"><span>🔒</span><h3>Private services</h3><p>Internal-only services, private DNS, service discovery and restricted inbound traffic.</p></article>
+        <article class="nr-feature"><span>⚙️</span><h3>Background workers</h3><p>Queue consumers, long-running processes, job supervision and worker scaling.</p></article>
+        <article class="nr-feature"><span>🕒</span><h3>Cron jobs</h3><p>Scheduled tasks, cron expressions, run history, cancellation and logs.</p></article>
+        <article class="nr-feature"><span>📦</span><h3>Docker & native runtimes</h3><p>Dockerfiles, image registries, build commands, runtime selection, environment and release commands.</p></article>
+        <article class="nr-feature"><span>📈</span><h3>Scaling & compute plans</h3><p>Vertical plans, instance counts, load-based autoscaling and capacity limits.</p></article>
+        <article class="nr-feature"><span>🧪</span><h3>Pull request previews</h3><p>Ephemeral preview environments, preview services and isolated testing flows.</p></article>
+      </div>
+      <div class="nr-panel"><h2>Live compute inventory</h2><div id="computeInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load services.</p></div></div>
+    </section>
+
+    <section class="nr-tab-panel" data-panel="data" hidden>
+      <div class="nr-feature-grid">
+        <article class="nr-feature"><span>🗄️</span><h3>Managed PostgreSQL</h3><p>Databases, credentials, connection pooling, storage, backups, point-in-time recovery, replicas and high availability.</p></article>
+        <article class="nr-feature"><span>⚡</span><h3>Key Value</h3><p>Redis-compatible cache, queues, persistence options, memory policies and connection controls.</p></article>
+        <article class="nr-feature"><span>💾</span><h3>Persistent disks</h3><p>Mount paths, sizing, snapshots, capacity, disk constraints and data-preserving migrations.</p></article>
+        <article class="nr-feature"><span>📁</span><h3>Shared filesystems</h3><p>Shared persistent file access for supported compute and sandbox workloads.</p></article>
+        <article class="nr-feature"><span>🔐</span><h3>Environment groups</h3><p>Reusable variables, secret files, resource links and controlled configuration propagation.</p></article>
+      </div>
+      <div class="nr-panel"><h2>Live data inventory</h2><div id="dataInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load databases and storage.</p></div></div>
+    </section>
+
+    <section class="nr-tab-panel" data-panel="automation" hidden>
+      <div class="nr-feature-grid">
+        <article class="nr-feature"><span>🧠</span><h3>Workflows</h3><p>Durable task orchestration, distributed compute, retries, task runs, versions and execution history.</p></article>
+        <article class="nr-feature"><span>🧰</span><h3>Sandboxes</h3><p>Disposable Linux microVMs, isolation policies, snapshots, file transfer, resource limits and cleanup.</p></article>
+        <article class="nr-feature"><span>🔁</span><h3>One-off jobs</h3><p>On-demand tasks, bounded execution, status and job logs.</p></article>
+        <article class="nr-feature"><span>🧱</span><h3>Infrastructure as code</h3><p>Blueprints, render.yaml, Terraform, plan previews, sync approvals and drift awareness.</p></article>
+      </div>
+      <div class="nr-panel"><h2>Live automation inventory</h2><div id="automationInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load workflows and scheduled operations.</p></div></div>
+    </section>
+
+    <section class="nr-tab-panel" data-panel="operations" hidden>
+      <div class="nr-feature-grid">
+        <article class="nr-feature"><span>🚀</span><h3>Deployments & rollbacks</h3><p>Git/image deploys, build logs, deploy history, health checks, zero-downtime deploys and rollback.</p></article>
+        <article class="nr-feature"><span>📊</span><h3>Metrics & logs</h3><p>CPU, memory, latency, request counts, database metrics, application/build/request logs and streaming.</p></article>
+        <article class="nr-feature"><span>🔔</span><h3>Notifications & events</h3><p>Deploy events, failure alerts, maintenance notices, email/Slack and webhook integrations.</p></article>
+        <article class="nr-feature"><span>🖥️</span><h3>SSH & troubleshooting</h3><p>Interactive diagnostics, service shell, logs, health and performance analysis.</p></article>
+        <article class="nr-feature"><span>🧾</span><h3>Audit & usage</h3><p>Audit logs, resource usage, billing signals, workspace limits and operational history.</p></article>
+      </div>
+      <div class="nr-panel"><h2>Maintenance & service status</h2><div id="operationsInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load operational records.</p></div>
+        <div class="nr-observe-controls">
+          <label for="resourceSelect">Choose service or datastore</label>
+          <select id="resourceSelect" disabled><option value="">Connect Render first</option></select>
+          <button id="loadDeploysButton" class="nr-button nr-secondary" type="button" disabled>Load deploy history</button>
+          <button id="loadObservabilityButton" class="nr-button nr-secondary" type="button" disabled>Load metrics & logs</button>
+        </div>
+        <pre id="operationsOutput" class="nr-output" aria-live="polite">Choose a resource to inspect deployments, metrics and logs.</pre></div>
+    </section>
+
+    <section class="nr-tab-panel" data-panel="security" hidden>
+      <div class="nr-feature-grid">
+        <article class="nr-feature"><span>🛡️</span><h3>Identity & access</h3><p>Workspace roles, scoped API keys, least privilege, owner-only controls and MFA awareness.</p></article>
+        <article class="nr-feature"><span>🔑</span><h3>Secrets & secret files</h3><p>Encrypted-at-rest credentials, environment variables, rotation and redacted output.</p></article>
+        <article class="nr-feature"><span>🌍</span><h3>Network boundaries</h3><p>Private networking, IP allowlists, outbound IPs, network isolation and restricted sandbox egress.</p></article>
+        <article class="nr-feature"><span>🌐</span><h3>Domains & TLS</h3><p>DNS verification, custom domains, automatic certificates, HTTPS and edge protection.</p></article>
+        <article class="nr-feature"><span>🧯</span><h3>Recovery & safety</h3><p>Backups, restore plans, deployment rollback, change review and audit evidence.</p></article>
+      </div>
+      <div class="nr-panel"><h2>Security rules in N rendering power</h2><ul class="nr-security-list"><li>Owner-authenticated access; no client-supplied owner identity.</li><li>Render API key encrypted on the backend using IRHCF credential encryption key.</li><li>API key is never returned to the browser, logs, inventory or migration package.</li><li>Provider requests use a fixed Render API origin and a fixed resource allowlist.</li><li>Resource inventory is read-only in this first integration; no silent deploys, deletion or billing changes.</li><li>Unavailable APIs are reported as unavailable, not marked as successful.</li></ul></div>
+    </section>
+
+    <section class="nr-tab-panel" data-panel="migration" hidden>
+      <div class="nr-migration-hero nr-panel"><p class="nr-kicker">LONG-TERM GOAL</p><h2>Render → Nkwasibwe IRHCF</h2><p>Intego ni uko Nkwasibwe izagira native compute, storage, networking, deployments, monitoring n'ibindi, kugira ngo imirimo itaguma kuri Render. Buri resource igomba kubanza gusesengurwa, kubikwa neza, kwimurwa, kugeragezwa no kwemezwa mbere yo guhindura traffic.</p><button id="exportMigrationButton" class="nr-button nr-primary" type="button" disabled>Prepare migration manifest</button><p id="migrationMessage" class="nr-muted">Connect Render and load inventory before preparing a manifest.</p></div>
+      <div class="nr-migration-steps">
+        <article><b>01 · Discover</b><span>Read resources, dependencies, regions, runtime and current configuration.</span></article>
+        <article><b>02 · Map</b><span>Map each Render resource to an IRHCF-native provider or compatible open-source component.</span></article>
+        <article><b>03 · Export</b><span>Export application code and permitted data. Secrets are excluded and rotated separately.</span></article>
+        <article><b>04 · Rebuild</b><span>Provision the target infrastructure only after zero-cost and capacity checks.</span></article>
+        <article><b>05 · Verify</b><span>Run security, data-integrity, load, recovery and parity tests against acceptance criteria.</span></article>
+        <article><b>06 · Cut over</b><span>Require owner approval, backup, reversible DNS/traffic switch and rollback plan.</span></article>
+      </div>
+      <div class="nr-panel"><h2>Migration boundaries</h2><p>Blueprints and configuration can often be translated; databases, disks, secrets, DNS, network policies, build environments and running workloads require separate export/import and validation. This version creates a safe inventory manifest only. It does not claim to migrate live workloads automatically.</p></div>
+    </section>
+
+    <footer class="nr-footer"><span>Nkwasibwe IRHCF · N rendering power</span><span id="footerStatus">Provider not connected</span></footer>
+  </main>
+  <script src="n-rendering-power.js?v=1.0.0" defer></script>
+</body>
+</html>
