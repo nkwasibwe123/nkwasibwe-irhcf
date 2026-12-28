@@ -98,7 +98,14 @@
         <article class="nr-feature"><span>🖥️</span><h3>SSH & troubleshooting</h3><p>Interactive diagnostics, service shell, logs, health and performance analysis.</p></article>
         <article class="nr-feature"><span>🧾</span><h3>Audit & usage</h3><p>Audit logs, resource usage, billing signals, workspace limits and operational history.</p></article>
       </div>
-      <div class="nr-panel"><h2>Maintenance & service status</h2><div id="operationsInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load operational records.</p></div></div>
+      <div class="nr-panel"><h2>Maintenance & service status</h2><div id="operationsInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load operational records.</p></div>
+        <div class="nr-observe-controls">
+          <label for="resourceSelect">Choose service or datastore</label>
+          <select id="resourceSelect" disabled><option value="">Connect Render first</option></select>
+          <button id="loadDeploysButton" class="nr-button nr-secondary" type="button" disabled>Load deploy history</button>
+          <button id="loadObservabilityButton" class="nr-button nr-secondary" type="button" disabled>Load metrics & logs</button>
+        </div>
+        <pre id="operationsOutput" class="nr-output" aria-live="polite">Choose a resource to inspect deployments, metrics and logs.</pre></div>
     </section>
 
     <section class="nr-tab-panel" data-panel="security" hidden>
