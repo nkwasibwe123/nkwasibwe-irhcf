@@ -1188,16 +1188,16 @@ function createNRenderingPowerRouter({
         latency: "/metrics/http-latency" + query
       };
       const [cpu, memory, latency, logs] = await Promise.all([
-        renderRequest(connection.apiKey, metricPaths.cpu).then(sanitize).catch(error => ({ unavailable: true, message: error.message })),
-        renderRequest(connection.apiKey, metricPaths.memory).then(sanitize).catch(error => ({ unavailable: true, message: error.message })),
+        renderRequest(connection.apiKey, metricPaths.cpu).then(sanitize).catch(error => ({ unavailable: true, message: redactLogText(error.message) })),
+        renderRequest(connection.apiKey, metricPaths.memory).then(sanitize).catch(error => ({ unavailable: true, message: redactLogText(error.message) })),
         resourceId.startsWith("srv-")
-          ? renderRequest(connection.apiKey, metricPaths.latency).then(sanitize).catch(error => ({ unavailable: true, message: error.message }))
+          ? renderRequest(connection.apiKey, metricPaths.latency).then(sanitize).catch(error => ({ unavailable: true, message: redactLogText(error.message) }))
           : Promise.resolve({ unavailable: true, message: "HTTP latency applies to web services." }),
         renderRequest(connection.apiKey, "/logs?ownerId=" + encodeURIComponent(connection.workspaceId) +
           "&resource=" + encodeURIComponent(resourceId) +
           "&startTime=" + encodeURIComponent(start.toISOString()) +
           "&endTime=" + encodeURIComponent(end.toISOString()) + "&limit=50")
-          .then(value => sanitizeLogs(value)).catch(error => ({ unavailable: true, message: error.message }))
+          .then(value => sanitizeLogs(value)).catch(error => ({ unavailable: true, message: redactLogText(error.message) }))
       ]);
       return res.json({ success: true, resourceId, window: { start: start.toISOString(), end: end.toISOString() }, metrics: { cpu, memory, latency }, logs });
     } catch (error) {
