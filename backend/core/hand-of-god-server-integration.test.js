@@ -135,6 +135,7 @@ test("exposes sandbox worker factory only when trusted job planning is configure
 test("sandbox worker factory wires the durable execution evidence repository",async()=>{
  const integration=createHandOfGodServerIntegration({
   pool:fakePool(true),ownerUserId:"123",
+  sandboxEnv:{IRHCF_SANDBOX_EXECUTION_ENABLED:"true",IRHCF_SANDBOX_ZERO_COST_CONFIRMED:"true"},
   prepareSandboxJob:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
   runSandboxCommand:async()=>({
    passed:true,exitCode:0,isolation:"hardened_container",
