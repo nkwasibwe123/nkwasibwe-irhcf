@@ -83,9 +83,15 @@ test("real PostgreSQL requeues only transient provider failures and records an a
       await repository.ensureSchema();
       await repository.ingest(queue);
       const first = await repository.claimNext("recovery-worker-a", 60);
-      await repository.fail(first.task_id, first.lease_token, "Network request failed (ENOTFOUND)", { retry: false });
+      const firstError = first.task_id === transientId
+        ? "Network request failed (ENOTFOUND)"
+        : "Invalid specialist JSON response";
+      await repository.fail(first.task_id, first.lease_token, firstError, { retry: false });
       const second = await repository.claimNext("recovery-worker-b", 60);
-      await repository.fail(second.task_id, second.lease_token, "Invalid specialist JSON response", { retry: false });
+      const secondError = second.task_id === transientId
+        ? "Network request failed (ENOTFOUND)"
+        : "Invalid specialist JSON response";
+      await repository.fail(second.task_id, second.lease_token, secondError, { retry: false });
 
       const recovered = await repository.requeueTransientFailures(10);
       assert.equal(recovered.requeued, 1);
