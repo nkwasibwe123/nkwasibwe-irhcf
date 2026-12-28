@@ -218,7 +218,7 @@
       const rollback = $("rollbackDeploySelect");
       rollback.replaceChildren();
       for (const deploy of deploys) {
-        if (!deploy?.id || !["live", "deactivated", "build_failed", "update_failed"].includes(String(deploy.status || ""))) continue;
+        if (!deploy?.id || !["deactivated"].includes(String(deploy.status || ""))) continue;
         const option = document.createElement("option");
         option.value = deploy.id;
         option.textContent = (deploy.status || "unknown") + " · " + deploy.id + (deploy.createdAt ? " · " + new Date(deploy.createdAt).toLocaleString() : "");
