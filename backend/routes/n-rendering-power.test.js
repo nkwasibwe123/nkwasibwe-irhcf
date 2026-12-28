@@ -759,3 +759,89 @@ test("service routing inventory redacts sensitive header values", async () => {
   assert.equal(body.routes[0].destination, "/new");
   assert.equal(JSON.stringify(body).includes("private-token"), false);
 });
+
+
+test("deploy history refuses a service outside the connected workspace", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  let deployListCalled = false;
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/services/srv-1234567890abcd123456") return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "other-workspace" }), { status: 200 });
+      if (path.endsWith("/deploys")) deployListCalled = true;
+      throw new Error("Unexpected provider path " + path);
+    }
+  }));
+  const response = await request(app, "/service/srv-1234567890abcd123456/deploys");
+  assert.equal(response.status, 404);
+  assert.equal(deployListCalled, false);
+});
+
+test("observability refuses a resource outside the connected workspace", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  let metricsCalled = false;
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/services/srv-1234567890abcd123456") return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "other-workspace" }), { status: 200 });
+      if (path.startsWith("/v1/metrics/") || path === "/v1/logs") metricsCalled = true;
+      throw new Error("Unexpected provider path " + path);
+    }
+  }));
+  const response = await request(app, "/observability?resourceId=srv-1234567890abcd123456");
+  assert.equal(response.status, 404);
+  assert.equal(metricsCalled, false);
+});
+
+test("rollback refuses a deploy with no verified service ownership", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const serviceId = "srv-1234567890abcd123456";
+  const deployId = "dep-1234567890abcd123456";
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
+      if (path.endsWith("/deploys/" + deployId)) return new Response(JSON.stringify({ id: deployId, status: "deactivated" }), { status: 200 });
+      throw new Error("Rollback must not be called");
+    }
+  }));
+  const response = await request(app, "/service/" + serviceId + "/actions", {
+    method: "POST",
+    body: JSON.stringify({ action: "rollback", deployId, confirmation: "CONFIRM ROLLBACK " + serviceId + " " + deployId })
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).code, "DEPLOY_SERVICE_MISMATCH");
+});
