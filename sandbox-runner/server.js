@@ -21,6 +21,7 @@ const MAX_FILE_BYTES = 500000;
 const MAX_TIMEOUT_MS = 120000;
 const MAX_CONCURRENT_RUNS = Math.max(1, Math.min(8, Number(process.env.IRHCF_SANDBOX_MAX_CONCURRENT_RUNS) || 2));
 let activeRuns = 0;
+let executionVerified = false;
 const ALLOWED = new Set(["node --test", "npm test", "npm run build", "python -m pytest", "python -m unittest"]);
 
 function send(res, status, data) {
@@ -208,11 +209,12 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/health") {
     const credentialsReady = Boolean(TOKEN && ATTESTATION_SECRET.length >= 32 && RUNNER_EXECUTION_ENABLED);
     const dockerReady = credentialsReady ? await checkDockerReady() : false;
-    const ready = credentialsReady && dockerReady;
+    const ready = credentialsReady && dockerReady && executionVerified;
     const reason = !credentialsReady
       ? "Runner token, separate 32-character attestation secret, execution enablement and explicit zero-cost confirmation are required."
-      : !dockerReady ? "Docker engine or the configured sandbox image is unavailable." : null;
-    return send(res, 200, { ok: true, ready, executionEnabled: ready, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v2", reason });
+      : !dockerReady ? "Docker engine or the configured sandbox image is unavailable."
+      : !executionVerified ? "Docker control plane is reachable; a completed isolated container execution has not yet been verified." : null;
+    return send(res, 200, { ok: true, ready, controlPlaneReady: credentialsReady && dockerReady, executionVerified, executionEnabled: credentialsReady, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v2", reason });
   }
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
   if (!TOKEN || ATTESTATION_SECRET.length < 32) return send(res, 503, { error: "runner_authentication_or_attestation_not_configured" });
@@ -228,6 +230,7 @@ const server = http.createServer(async (req, res) => {
     requestId = String(rawPayload?.requestId || "").slice(0, 36);
     payload = validate(rawPayload);
     const result = await runDocker(payload);
+    if (result.isolation === "hardened_container" && result.runnerId && Number.isInteger(result.exitCode)) executionVerified = true;
     // Sign successful and failed executions alike; the client must verify the
     // exact bounded output before treating any test result as evidence.
     return send(res, 200, signResult(result));
