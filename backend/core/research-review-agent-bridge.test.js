@@ -93,3 +93,27 @@ test("runs specialist reviews in bounded parallel batches", async () => {
   assert.equal(peak, 2);
   assert.equal(plan.dispatchResults.length, 4);
 });
+
+test("paces sequential specialist calls to respect free-provider request limits", async () => {
+  const queue = sampleQueue();
+  queue.tasks[0].assigned_review_roles = [
+    "agent-architecture-review",
+    "independent-security-review",
+    "research-methods-review"
+  ];
+  let now = 0;
+  const waits = [];
+  const plan = await dispatchResearchReviewJobs(queue, {
+    dispatchEnabled: true,
+    trustedWorker: true,
+    maxConcurrent: 1,
+    minIntervalMs: 100,
+    now: () => now,
+    async sleep(ms) { waits.push(ms); now += ms; },
+    async dispatchReviewJob(job) { now += 10; return { jobId: job.jobId }; }
+  });
+  assert.equal(plan.maxConcurrent, 1);
+  assert.equal(plan.minIntervalMs, 100);
+  assert.deepEqual(waits, [90, 90]);
+  assert.equal(plan.dispatchResults.length, 3);
+});
