@@ -77,7 +77,7 @@ function validate(payload) {
     if (!file || typeof file !== "object" || Array.isArray(file) || Object.keys(file).some(key => !["name", "content"].includes(key))) throw Object.assign(new Error("Unknown or invalid file fields"), { status: 400 });
     const name = String(file?.name || "");
     const parts = name.split("/");
-    if (!name || name.includes("\\") ||
+    if (!name || name.length > 240 || name.includes("\\") ||
         parts.some(part => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(part)) ||
         /(^|\/)(node_modules|\.git|\.env|\.secrets|secrets|credentials|private|coverage|dist|build)(\/|$)/i.test(name) ||
         /(^|\/)(id_rsa|.*\.(pem|key|p12|pfx))$/i.test(name) ||
