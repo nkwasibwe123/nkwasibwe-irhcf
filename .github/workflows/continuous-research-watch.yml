@@ -100,6 +100,7 @@ jobs:
           baseline = json.loads(baseline_payload)
           baseline_worker = baseline.get("worker") or {}
           baseline_last_run = baseline_worker.get("lastRunAt")
+          baseline_pending = int((baseline.get("queue") or {}).get("awaiting_review", 0) or 0)
 
           request = urllib.request.Request(
               base_url + "/ingest",
@@ -118,10 +119,11 @@ jobs:
               for attempt in range(12):
                   worker = status.get("worker") or {}
                   outcome = worker.get("lastOutcome") or {}
+                  pending_now = int((status.get("queue") or {}).get("awaiting_review", 0) or 0)
                   progressed = (
                       worker.get("active") is True or
-                      (worker.get("lastRunAt") != baseline_last_run and
-                       (outcome.get("claimed") is True or outcome.get("status") not in (None, "idle")))
+                      outcome.get("claimed") is True or
+                      pending_now < baseline_pending
                   )
                   if progressed:
                       print("Research review worker accepted a task:", outcome.get("status"),
