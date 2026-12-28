@@ -33591,6 +33591,22 @@ async function startServer() {
             "Status: ONLINE"
           );
 
+          // Verify the configured GitHub App installation in the background.
+          // This reports only safe metadata and never logs private keys or tokens.
+          if (typeof githubAppClient.verifyInstallation === "function") {
+            githubAppClient.verifyInstallation()
+              .then(verification => {
+                console.log("[GITHUB_APP] Installation verified:", JSON.stringify(verification));
+              })
+              .catch(error => {
+                console.warn("[GITHUB_APP] Installation verification failed:", JSON.stringify({
+                  code: error?.code || "GITHUB_APP_VERIFICATION_FAILED",
+                  message: String(error?.message || error).slice(0, 240),
+                  missingPermissions: Array.isArray(error?.missingPermissions) ? error.missingPermissions : []
+                }));
+              });
+          }
+
           // Verify the running process can see the installed local ASR binary/model,
           // not merely that the build command printed successful output.
           console.log(

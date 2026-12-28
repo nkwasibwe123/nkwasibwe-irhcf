@@ -50,7 +50,8 @@ test("installation token is cached and repository access is restricted", async (
       assert.equal(options.method, "POST");
       return { ok: true, status: 201, json: async () => ({
         token: "test-installation-token",
-        expires_at: new Date(1_800_000_600_000).toISOString()
+        expires_at: new Date(1_800_000_600_000).toISOString(),
+        permissions: { contents: "write", pull_requests: "write", metadata: "read" }
       }) };
     }
     assert.equal(options.headers.authorization, "Bearer test-installation-token");
@@ -65,9 +66,12 @@ test("installation token is cached and repository access is restricted", async (
   assert.equal(calls, 1);
   const repository = await client.getRepository();
   assert.equal(repository.full_name, env.GITHUB_APP_REPOSITORY);
+  const verification = await client.verifyInstallation();
+  assert.equal(verification.verified, true);
+  assert.equal(verification.permissions.contents, "write");
   const created = await client.createBranch({ branch: "test/branch", fromSha: "a".repeat(40) });
   assert.equal(created.full_name, "nkwasibwe123/nkwasibwe-irhcf");
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
   await assert.rejects(
     () => client.createBranch({ branch: "../escape", fromSha: "a".repeat(40) }),
     /invalid/
