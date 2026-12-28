@@ -71,6 +71,7 @@
     setRows("computeInventory", { services: r.services || { available: true, items: [] } });
     setRows("dataInventory", { postgres: r.postgres || { available: false, items: [] }, keyValue: r.keyValue || { available: false, items: [] }, disks: r.disks || { available: false, items: [] }, envGroups: r.envGroups || { available: false, items: [] } });
     setRows("automationInventory", { workflows: r.workflows || { available: false, items: [] } });
+    setRows("blueprintInventory", { blueprints: r.blueprints || { available: false, items: [] } });
     setRows("operationsInventory", { maintenance: r.maintenance || { available: false, items: [] }, projects: r.projects || { available: false, items: [] } });
     const select = $("resourceSelect");
     select.replaceChildren();
