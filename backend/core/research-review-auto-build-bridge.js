@@ -154,6 +154,7 @@ function createResearchReviewAutoBuildBridge({
           researchSourceUrl: String(source.url || "").slice(0, 1000),
           researchAutoBuild: {
             enabled: true,
+            zeroCostOnly: true,
             policy: "specialist_consensus_candidate_only",
             configuredOwnerId,
             confidenceThreshold: threshold,
