@@ -160,6 +160,7 @@
         <article class="nr-feature"><span>🌐</span><h3>Domains & TLS</h3><p>DNS verification, custom domains, automatic certificates, HTTPS and edge protection.</p></article>
         <article class="nr-feature"><span>🧯</span><h3>Recovery & safety</h3><p>Backups, restore plans, deployment rollback, change review and audit evidence.</p></article>
       </div>
+      <div class="nr-panel"><h2>Render workspace audit log</h2><p>Read-only recent events from Render. Personal email fields and secret-shaped metadata are omitted.</p><button id="loadRenderAuditButton" class="nr-button nr-secondary" type="button" disabled>Load Render audit log</button><pre id="renderAuditOutput" class="nr-output" aria-live="polite">Render audit log has not been loaded.</pre></div>
       <div class="nr-panel"><h2>Security rules in N rendering power</h2><ul class="nr-security-list"><li>Owner-authenticated access; no client-supplied owner identity.</li><li>Render API key encrypted on the backend using IRHCF credential encryption key.</li><li>API key is never returned to the browser, logs, inventory or migration package.</li><li>Provider requests use a fixed Render API origin and a fixed resource allowlist.</li><li>Resource inventory is read-only in this first integration; no silent deploys, deletion or billing changes.</li><li>Unavailable APIs are reported as unavailable, not marked as successful.</li></ul></div>
     </section>
 
