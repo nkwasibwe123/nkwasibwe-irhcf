@@ -322,11 +322,12 @@ test("deploy action requires typed owner confirmation and only targets a verifie
 test("restart action is blocked for paid or unverified services and for other workspaces", async () => {
   process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
   const serviceId = "srv-1234567890abcd123456";
-  for (const service of [
-    { id: serviceId, ownerId: "tea-test", type: "web_service", plan: "starter" },
-    { id: serviceId, ownerId: "tea-other", type: "web_service", plan: "free" },
-    { id: serviceId, ownerId: "tea-test", type: "cron_job", plan: "free" }
+  for (const item of [
+    { service: { id: serviceId, ownerId: "tea-test", type: "web_service", plan: "starter" }, expectedStatus: 409 },
+    { service: { id: serviceId, ownerId: "tea-other", type: "web_service", plan: "free" }, expectedStatus: 404 },
+    { service: { id: serviceId, ownerId: "tea-test", type: "cron_job", plan: "free" }, expectedStatus: 409 }
   ]) {
+    const service = item.service;
     let actionCalled = false;
     const fetchImpl = async (url, options = {}) => {
       const parsed = new URL(url);
@@ -339,7 +340,7 @@ test("restart action is blocked for paid or unverified services and for other wo
       method: "POST",
       body: JSON.stringify({ action: "restart", confirmation: "RESTART " + serviceId })
     });
-    assert.equal(response.status, 409);
+    assert.equal(response.status, item.expectedStatus);
     assert.equal(actionCalled, false);
   }
 });
