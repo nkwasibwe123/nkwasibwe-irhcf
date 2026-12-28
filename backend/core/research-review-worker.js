@@ -35,6 +35,8 @@ function createResearchReviewWorker(options = {}) {
   let circuitErrorCode = null;
   let lastRecoveryScanAt = 0;
   let lastRecoveryCount = 0;
+  let lastHandoffReplayAt = 0;
+  let lastHandoffReplayCount = 0;
   const nowMs = typeof options.now === "function" ? options.now : () => Date.now();
 
   async function processNext() {
@@ -62,6 +64,15 @@ function createResearchReviewWorker(options = {}) {
       requeuedFailedJobs = Number(recovery?.requeued) || 0;
       lastRecoveryCount = requeuedFailedJobs;
       lastRecoveryScanAt = currentTime;
+      if (typeof options.replayBlockedHandoffs === "function") {
+        try {
+          const replay = await options.replayBlockedHandoffs();
+          lastHandoffReplayCount = Number(replay?.taskCreated) || 0;
+          lastHandoffReplayAt = currentTime;
+        } catch (replayError) {
+          logger.warn?.("[RESEARCH_REVIEW] Blocked handoff replay deferred:", String(replayError?.message || replayError).slice(0, 240));
+        }
+      }
     }
     const claimed = await repository.claimNext(workerId, options.leaseSeconds || 900);
     if (!claimed) return Object.freeze({ status: "idle", claimed: false, dispatched: false });
@@ -214,6 +225,8 @@ function createResearchReviewWorker(options = {}) {
       networkFailureCount,
       lastRecoveryScanAt: lastRecoveryScanAt ? new Date(lastRecoveryScanAt).toISOString() : null,
       lastRecoveryCount,
+      lastHandoffReplayAt: lastHandoffReplayAt ? new Date(lastHandoffReplayAt).toISOString() : null,
+      lastHandoffReplayCount,
       mode: "read_only_research_review",
       implementationAuthorized: false,
       productionChangeAllowed: false
