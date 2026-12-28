@@ -1402,3 +1402,69 @@ test("observability stream settings omit tokens and endpoint paths", async () =>
   assert.equal(JSON.stringify(body).includes("private-logs-token"), false);
   assert.equal(JSON.stringify(body).includes("/private/path"), false);
 });
+
+
+test("workspace and service notification settings require exact confirmation and audit accepted changes", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const audit = [];
+  const pool = {
+    async query(sql, values = []) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { audit.push(values); return { rows: [] }; }
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const serviceId = "srv-1234567890abcd123456";
+  const requests = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async (url, options = {}) => {
+      const parsed = new URL(url);
+      requests.push({ path: parsed.pathname, method: options.method || "GET", body: options.body });
+      if (parsed.pathname === "/v1/notification-settings/owners/tea-test") return new Response(JSON.stringify({ ownerId: "tea-test", emailEnabled: false, notificationsToSend: "failure" }), { status: 200 });
+      if (parsed.pathname === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
+      if (parsed.pathname === "/v1/notification-settings/overrides/services/" + serviceId) return new Response(JSON.stringify({ serviceId, notificationsToSend: "none" }), { status: 200 });
+      throw new Error("Unexpected path " + parsed.pathname);
+    }
+  }));
+  const workspace = await request(app, "/notifications/workspace", {
+    method: "POST", body: JSON.stringify({ emailEnabled: false, notificationsToSend: "failure", confirmation: "CONFIRM WORKSPACE NOTIFICATIONS tea-test" })
+  });
+  assert.equal(workspace.status, 200);
+  const service = await request(app, "/notifications/service/" + serviceId, {
+    method: "POST", body: JSON.stringify({ notificationsToSend: "none", confirmation: "CONFIRM SERVICE NOTIFICATIONS " + serviceId })
+  });
+  assert.equal(service.status, 200);
+  assert.deepEqual(requests.map(x => x.method), ["PATCH", "GET", "PATCH"]);
+  assert.deepEqual(JSON.parse(requests[0].body), { emailEnabled: false, notificationsToSend: "failure" });
+  assert.deepEqual(JSON.parse(requests[2].body), { notificationsToSend: "none" });
+  assert.equal(audit.length, 2);
+});
+
+test("notification setting updates reject missing typed confirmation before provider mutation", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  let providerCalled = false;
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async () => { providerCalled = true; throw new Error("must not mutate Render"); }
+  }));
+  const response = await request(app, "/notifications/workspace", {
+    method: "POST", body: JSON.stringify({ emailEnabled: true })
+  });
+  assert.equal(response.status, 428);
+  assert.equal(providerCalled, false);
+});
