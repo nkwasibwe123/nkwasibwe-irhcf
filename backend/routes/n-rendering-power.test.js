@@ -232,7 +232,7 @@ test("service action verifies workspace ownership before sending deploy", async 
     async query(sql, values = []) {
       if (/CREATE TABLE/i.test(sql)) return { rows: [] };
       if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
-      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { auditOutcomes.push(values[5]); return { rows: [] }; }
+      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { auditOutcomes.push(values[6]); return { rows: [] }; }
       throw new Error("Unexpected SQL");
     }
   };
@@ -434,7 +434,7 @@ test("rollback requires a verified successful previous deploy and records audit"
     async query(sql, values = []) {
       if (/CREATE TABLE/i.test(sql)) return { rows: [] };
       if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
-      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { auditOutcomes.push(values[5]); return { rows: [] }; }
+      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { auditOutcomes.push(values[6]); return { rows: [] }; }
       throw new Error("Unexpected SQL");
     }
   };
@@ -596,7 +596,7 @@ test("custom domain creation requires exact confirmation and workspace ownership
     async query(sql, values = []) {
       if (/CREATE TABLE/i.test(sql)) return { rows: [] };
       if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
-      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { audit.push(values[5]); return { rows: [] }; }
+      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { audit.push(values[6]); return { rows: [] }; }
       throw new Error("Unexpected SQL");
     }
   };
@@ -957,7 +957,7 @@ test("custom-domain DNS verification requires exact confirmation and workspace o
     async query(sql, values = []) {
       if (/CREATE TABLE/i.test(sql)) return { rows: [] };
       if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
-      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { auditOutcomes.push(values[5]); return { rows: [] }; }
+      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { auditOutcomes.push(values[6]); return { rows: [] }; }
       throw new Error("Unexpected SQL");
     }
   };
