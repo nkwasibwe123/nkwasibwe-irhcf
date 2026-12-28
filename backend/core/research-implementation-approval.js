@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 const TASK_ID = /^[a-f0-9]{64}$/;
 const MAX_SCOPE_LENGTH = 3000;
 
-function createResearchImplementationApprovalService({ pool, taskEngine, ownerUserId, ownerEmail = "", now = () => new Date() } = {}) {
+function createResearchImplementationApprovalService({ pool, taskEngine, ownerUserId, ownerDbUserId = "", ownerEmail = "", now = () => new Date() } = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
     throw new TypeError("A PostgreSQL pool is required");
   }
@@ -13,8 +13,13 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
     throw new TypeError("The persistent task engine is required");
   }
   const configuredOwnerId = String(ownerUserId || "").trim();
+  const configuredOwnerDbId = String(ownerDbUserId || "").trim();
   const configuredOwnerEmail = String(ownerEmail || "").trim().toLowerCase();
-  if (!configuredOwnerId) throw new Error("Research implementation approval owner is not configured");
+  if (!/^[0-9]{1,32}$/.test(configuredOwnerId)) throw new Error("Research implementation approval external owner ID is not configured");
+  if (configuredOwnerDbId && (!/^[0-9]{1,10}$/.test(configuredOwnerDbId) ||
+      Number(configuredOwnerDbId) < 1 || Number(configuredOwnerDbId) > 2147483647)) {
+    throw new Error("Research implementation approval database user ID is invalid");
+  }
   let schemaPromise;
 
   async function ensureSchema() {
@@ -66,7 +71,19 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
     if (input.approvalPhrase !== "APPROVE_IMPLEMENTATION") {
       throw Object.assign(new Error("Explicit implementation approval phrase is required"), { code: "RESEARCH_IMPLEMENTATION_APPROVAL_REQUIRED" });
     }
-    if (configuredOwnerEmail) {
+    if (configuredOwnerDbId) {
+      if (userId !== Number(configuredOwnerDbId)) {
+        throw Object.assign(new Error("Configured owner database ID does not match the authenticated account"), {
+          code: "RESEARCH_OWNER_ACCOUNT_MISMATCH"
+        });
+      }
+      const ownerAccount = await pool.query("SELECT id FROM users WHERE id=$1 LIMIT 1", [userId]);
+      if (Number(ownerAccount.rows?.[0]?.id) !== userId) {
+        throw Object.assign(new Error("Configured owner database account does not exist"), {
+          code: "RESEARCH_OWNER_ACCOUNT_MISMATCH"
+        });
+      }
+    } else if (configuredOwnerEmail) {
       const authenticatedDatabaseUserId = userId;
       const ownerAccount = await pool.query(
         "SELECT id FROM users WHERE lower(email)=lower($1) LIMIT 1",
@@ -78,6 +95,10 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
           code: "RESEARCH_OWNER_ACCOUNT_MISMATCH"
         });
       }
+    } else {
+      throw Object.assign(new Error("Owner database account mapping is required for manual approval"), {
+        code: "RESEARCH_OWNER_ACCOUNT_MAPPING_REQUIRED"
+      });
     }
     if (!Number.isSafeInteger(userId) || userId < 1 || userId > 2147483647) {
       throw new TypeError("Authenticated database user ID must be a valid PostgreSQL user ID");
