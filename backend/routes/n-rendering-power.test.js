@@ -697,6 +697,8 @@ test("service configuration inspection returns variable names but never secret v
   assert.equal(body.valuesExposed, false);
   assert.equal(JSON.stringify(body).includes("postgres://private-secret"), false);
   assert.equal(JSON.stringify(body).includes("private-file-content"), false);
+  assert.equal(JSON.stringify(body).includes("hidden"), false);
+  assert.equal(JSON.stringify(body).includes("secret-command"), false);
 });
 
 
