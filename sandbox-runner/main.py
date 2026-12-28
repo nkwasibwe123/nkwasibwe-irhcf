@@ -341,7 +341,7 @@ async def health():
         return {
             "ok": True, "ready": False, "executionEnabled": False,
             "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
-            "attestationProtocol": "hmac-sha256-v1",
+            "attestationProtocol": "hmac-sha256-v2",
             "reason": "Sandbox execution is disabled by the zero-spend budget policy.",
         }
     try:
@@ -352,14 +352,14 @@ async def health():
         return {
             "ok": True, "ready": True, "executionEnabled": True,
             "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
-            "attestationProtocol": "hmac-sha256-v1",
+            "attestationProtocol": "hmac-sha256-v2",
         }
     except Exception as error:
         LOGGER.warning("Sandbox runner not ready: %s", str(error)[:300])
         return {
             "ok": True, "ready": False, "executionEnabled": True,
             "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
-            "attestationProtocol": "hmac-sha256-v1",
+            "attestationProtocol": "hmac-sha256-v2",
             "reason": "Render Sandboxes API is not ready.",
         }
 
