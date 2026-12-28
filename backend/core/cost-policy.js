@@ -42,6 +42,7 @@ function isLocalEndpointAllowed(env) {
     if (isPrivateOrLoopbackHost(endpoint.hostname)) return true;
     return endpoint.protocol === "https:" &&
       isExplicitTrue(env.IRHCF_LOCAL_LLM_ALLOW_REMOTE_HTTPS) &&
+      isExplicitTrue(env.IRHCF_LOCAL_LLM_ZERO_COST_CONFIRMED) &&
       Boolean(String(env.IRHCF_LOCAL_LLM_API_KEY || "").trim());
   } catch {
     return false;
