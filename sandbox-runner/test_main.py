@@ -48,6 +48,7 @@ class FakeSandboxClient:
 @pytest.fixture(autouse=True)
 def configured_environment(monkeypatch):
     monkeypatch.setattr(main, "_EXECUTION_VERIFIED", False)
+    main._SEEN_REQUEST_IDS.clear()
     monkeypatch.setenv("IRHCF_SANDBOX_RUNNER_TOKEN", "test-runner-token")
     monkeypatch.setenv("RENDER_API_KEY", "test-render-api-key")
     monkeypatch.setenv("RENDER_WORKSPACE_ID", "test-workspace")
@@ -145,6 +146,22 @@ def test_successful_microvm_execution_promotes_health_to_execution_verified(monk
     assert health.json()["executionVerified"] is True
     assert health.json()["ready"] is True
 
+
+def test_duplicate_request_id_is_rejected_without_creating_a_second_microvm(monkeypatch):
+    client = FakeSandboxClient(exit_code=0)
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    first = TestClient(main.app).post(
+        "/v1/execute", json=request_body(),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert first.status_code == 200
+    second = TestClient(main.app).post(
+        "/v1/execute", json=request_body(),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert second.status_code == 409
+    assert "Duplicate request ID" in second.json()["detail"]
+    assert len([call for call in client.calls if call[0] == "create"]) == 1
 
 def test_execute_requires_bearer_token():
     response = TestClient(main.app).post("/v1/execute", json=request_body())
