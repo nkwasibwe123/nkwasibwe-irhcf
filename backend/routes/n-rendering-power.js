@@ -172,7 +172,8 @@ function createNRenderingPowerRouter({
         success: true,
         connected: Boolean(connection),
         workspace: connection ? { id: connection.workspaceId, name: connection.workspaceName } : null,
-        credentialEncryptionReady: Boolean(process.env.IRHCF_CREDENTIALS_KEY)
+        credentialEncryptionReady: Boolean(process.env.IRHCF_CREDENTIALS_KEY),
+        billableDomainChangesEnabled: process.env.IRHCF_N_RENDERING_POWER_ALLOW_BILLABLE_DOMAIN_CHANGES === "true"
       });
     } catch (error) {
       return res.status(503).json({ success: false, code: error.code || "N_RENDERING_POWER_STATUS_FAILED", error: "Could not read secure Render connection status." });
