@@ -202,6 +202,7 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
           metadata: {
             source: "irhcf_software_factory_request",
             workspace: "build",
+            zeroCostOnly: true,
             researchReviewTaskId: researchTaskId,
             researchSourceUrl: String(payload?.source_url || "").slice(0, 1000),
             researchApproval: {
