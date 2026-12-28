@@ -661,3 +661,66 @@ test("service configuration inspection returns variable names but never secret v
   assert.equal(JSON.stringify(body).includes("postgres://private-secret"), false);
   assert.equal(JSON.stringify(body).includes("private-file-content"), false);
 });
+
+
+test("environment variable update is typed-confirmed, workspace-scoped and never persisted in audit", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const audit = [];
+  const pool = {
+    async query(sql, values = []) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { audit.push(values.slice(3)); return { rows: [] }; }
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const serviceId = "srv-1234567890abcd123456";
+  const secretValue = "do-not-persist-this-secret";
+  const seen = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async (url, options = {}) => {
+      const path = new URL(url).pathname;
+      seen.push({ path, method: options.method || "GET", body: options.body });
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
+      if (path.endsWith("/env-vars/DATABASE_URL")) return new Response(JSON.stringify({ key: "DATABASE_URL" }), { status: 200 });
+      throw new Error("Unexpected provider path " + path);
+    }
+  }));
+  const response = await request(app, "/service/" + serviceId + "/env-vars/DATABASE_URL", {
+    method: "PUT",
+    body: JSON.stringify({ value: secretValue, confirmation: "CONFIRM UPDATE ENV " + serviceId + " DATABASE_URL" })
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.valueExposed, false);
+  assert.equal(JSON.stringify(body).includes(secretValue), false);
+  assert.equal(JSON.parse(seen[1].body).value, secretValue);
+  assert.deepEqual(audit, [
+    [serviceId, "env_update:DATABASE_URL", "requested"],
+    [serviceId, "env_update:DATABASE_URL", "accepted"]
+  ]);
+  assert.equal(JSON.stringify(audit).includes(secretValue), false);
+});
+
+test("environment variable update rejects invalid keys and missing confirmation", async () => {
+  const pool = { async query(sql) { if (/CREATE TABLE/i.test(sql)) return { rows: [] }; throw new Error("must not read connection"); } };
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call Render"); }
+  }));
+  const id = "srv-1234567890abcd123456";
+  const invalid = await request(app, "/service/" + id + "/env-vars/BAD%20KEY", {
+    method: "PUT", body: JSON.stringify({ value: "x", confirmation: "CONFIRM UPDATE ENV " + id + " BAD KEY" })
+  });
+  assert.equal(invalid.status, 400);
+  const noConfirm = await request(app, "/service/" + id + "/env-vars/KEY", {
+    method: "PUT", body: JSON.stringify({ value: "x" })
+  });
+  assert.equal(noConfirm.status, 428);
+});
