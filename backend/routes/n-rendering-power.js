@@ -1014,6 +1014,60 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.post("/notifications/workspace", async (req, res) => {
+    const connection = await getConnection(String(req.user.id)).catch(() => null);
+    if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+    const { emailEnabled, previewNotificationsEnabled, notificationsToSend, confirmation } = req.body || {};
+    const body = {};
+    if (typeof emailEnabled === "boolean") body.emailEnabled = emailEnabled;
+    if (typeof previewNotificationsEnabled === "boolean") body.previewNotificationsEnabled = previewNotificationsEnabled;
+    if (["none", "failure", "all"].includes(notificationsToSend)) body.notificationsToSend = notificationsToSend;
+    if (!Object.keys(body).length) return res.status(400).json({ success: false, code: "INVALID_NOTIFICATION_SETTINGS", error: "Provide at least one supported notification setting." });
+    if (confirmation !== "CONFIRM WORKSPACE NOTIFICATIONS " + connection.workspaceId) {
+      return res.status(428).json({ success: false, code: "EXPLICIT_CONFIRMATION_REQUIRED", error: "Type the exact workspace notification confirmation phrase." });
+    }
+    try {
+      const result = await renderRequest(connection.apiKey, "/notification-settings/owners/" + encodeURIComponent(connection.workspaceId), { method: "PATCH", body });
+      let auditStatus = "complete";
+      try {
+        await recordActionAudit({ ownerUserId: String(req.user.id), workspaceId: connection.workspaceId, resourceId: connection.workspaceId, action: "workspace_notification_settings_update", outcome: "accepted" });
+      } catch (_) { auditStatus = "pending_reconciliation"; }
+      return res.json({ success: true, auditStatus, settings: sanitize(result), message: "Render accepted the notification settings update." });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_NOTIFICATION_SETTINGS_UPDATE_FAILED", error: String(error.message || "Could not update notification settings.").slice(0, 220) });
+    }
+  });
+
+  router.post("/notifications/service/:serviceId", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    const { previewNotificationsEnabled, notificationsToSend, confirmation } = req.body || {};
+    const body = {};
+    if (["default", "true", "false"].includes(previewNotificationsEnabled)) body.previewNotificationsEnabled = previewNotificationsEnabled;
+    if (["default", "none", "failure", "all"].includes(notificationsToSend)) body.notificationsToSend = notificationsToSend;
+    if (!Object.keys(body).length) return res.status(400).json({ success: false, code: "INVALID_NOTIFICATION_OVERRIDE", error: "Provide at least one supported service notification override." });
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const serviceResponse = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      const service = serviceResponse?.service || serviceResponse;
+      if (!service || String(service.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      if (confirmation !== "CONFIRM SERVICE NOTIFICATIONS " + serviceId) {
+        return res.status(428).json({ success: false, code: "EXPLICIT_CONFIRMATION_REQUIRED", error: "Type the exact service notification confirmation phrase." });
+      }
+      const result = await renderRequest(connection.apiKey, "/notification-settings/overrides/services/" + encodeURIComponent(serviceId), { method: "PATCH", body });
+      let auditStatus = "complete";
+      try {
+        await recordActionAudit({ ownerUserId: String(req.user.id), workspaceId: connection.workspaceId, resourceId: serviceId, action: "service_notification_override_update", outcome: "accepted" });
+      } catch (_) { auditStatus = "pending_reconciliation"; }
+      return res.json({ success: true, serviceId, auditStatus, settings: sanitize(result), message: "Render accepted the service notification override update." });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_NOTIFICATION_OVERRIDE_UPDATE_FAILED", error: String(error.message || "Could not update service notification overrides.").slice(0, 220) });
+    }
+  });
+
   router.get("/webhook/:webhookId/events", async (req, res) => {
     const webhookId = String(req.params.webhookId || "");
     if (!/^whk-[a-z0-9]{20}$/i.test(webhookId)) {
