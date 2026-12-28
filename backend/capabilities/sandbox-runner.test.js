@@ -100,7 +100,7 @@ test("runner sends bounded requests and accepts only cryptographically attested 
   assert.equal(request.body.protocolVersion, PROTOCOL_VERSION);
   assert.match(request.body.requestId, /^[0-9a-f-]{36}$/i);
   assert.equal(Object.hasOwn(request.body, "limits"), false);
-  assert.deepEqual(Object.keys(request.body).sort(), ["command", "entry", "files", "protocolVersion", "timeoutMs"].sort());
+  assert.deepEqual(Object.keys(request.body).sort(), ["command", "entry", "files", "protocolVersion", "requestId", "timeoutMs"].sort());
   assert.deepEqual(request.body.files, files);
   assert.equal(result.passed, true);
   assert.equal(result.requestId, request.body.requestId);
