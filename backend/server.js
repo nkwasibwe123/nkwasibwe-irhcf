@@ -13661,6 +13661,24 @@ async function executeAIProvider(
 
   const normalizedMessages = Array.isArray(messages) ? messages : [];
 
+  if (options.zeroCostOnly === true) {
+    if (localModelGenerator?.configured !== true) {
+      const error = new Error("Research-driven Software Factory tasks require the configured local model; billable providers are blocked.");
+      error.code = "LOCAL_MODEL_REQUIRED_FOR_ZERO_COST_TASK";
+      error.status = 503;
+      throw error;
+    }
+    const localResponse = await localModelGenerator.generateText(normalizedMessages, options);
+    Object.defineProperty(localResponse, "__agentProvider", {
+      value: "local", enumerable: false, configurable: true
+    });
+    Object.defineProperty(localResponse, "__agentModel", {
+      value: localModelGenerator.model || "configured-local-model",
+      enumerable: false, configurable: true
+    });
+    return localResponse;
+  }
+
   // Basic conversational turns must remain conversational even when no
   // model endpoint is configured. Check this before the provider preflight:
   // otherwise a simple "Hi" incorrectly becomes a technical 503 error.
@@ -13775,7 +13793,8 @@ async function executeNkwasibweAgent(
       AGENT_CONFIG.TEMPERATURE,
 
     chatProfile = null,
-    onToken = null
+    onToken = null,
+    zeroCostOnly = false
 
   } =
     options || {};
@@ -14278,7 +14297,9 @@ if (
             chatProfile?.maxResponseTokens || 1500,
 
           onToken:
-            typeof onToken === "function" ? onToken : undefined
+            typeof onToken === "function" ? onToken : undefined,
+
+          zeroCostOnly: zeroCostOnly === true
 
         }
 
@@ -32839,7 +32860,8 @@ const persistentTaskEngine =
               repairContext ||
               "Long-running IRHCF project execution.",
             maxSpecialists:
-              recommendedSpecialistCount(taskAnalysis.agentTeam)
+              recommendedSpecialistCount(taskAnalysis.agentTeam),
+            zeroCostOnly: metadata?.researchAutoBuild?.zeroCostOnly === true
           });
 
         await updateProgress({
@@ -32973,7 +32995,8 @@ const persistentTaskEngine =
           result = await executeNkwasibweAgent({
             userId,
             task: masterTask,
-            sessionId
+            sessionId,
+            zeroCostOnly: metadata?.researchAutoBuild?.zeroCostOnly === true
           });
         } catch (error) {
           // Keep deterministic multi-file website delivery available when
