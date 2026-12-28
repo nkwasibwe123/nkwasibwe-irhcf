@@ -266,7 +266,7 @@ async def _claim_request_id(request_id: str) -> bool:
         return True
 
 async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any]:
-    timeout_seconds = min(300, max(180, (payload.timeoutMs + 999) // 1000 + 150))
+    timeout_seconds = min(300, max(210, (payload.timeoutMs + 999) // 1000 + 180))
     sandbox = await sandboxes.create(
         timeout_seconds=timeout_seconds,
         network_policy=NetworkPolicy(type="deny-all"),
