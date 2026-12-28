@@ -32,3 +32,5 @@ jobs:
       - name: Test N rendering power routes and security guards
         working-directory: backend
         run: node --test routes/n-rendering-power.test.js
+      - name: Test N rendering power migration dependency analyzer
+        run: node --test n-rendering-power-migration.test.js
