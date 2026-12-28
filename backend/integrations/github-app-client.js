@@ -144,6 +144,19 @@ function createGitHubAppClient({
     async getRepository() {
       return request("/repos/" + config.repository);
     },
+    async getBranchRef({ branch } = {}) {
+      const safeBranch = clean(branch, 120);
+      if (!/^[A-Za-z0-9._/-]+$/.test(safeBranch) || safeBranch.includes("..")) throw new Error("Branch name is invalid.");
+      return request("/repos/" + config.repository + "/git/ref/heads/" + encodeURIComponent(safeBranch));
+    },
+    async getFile({ path, ref } = {}) {
+      const safePath = clean(path, 240);
+      const safeRef = clean(ref, 120);
+      if (!safePath || safePath.startsWith("/") || safePath.split("/").some(part => !part || part === "." || part === ".." || part.startsWith(".") || /^(\.env|.*\.(pem|key|p12|pfx))$/i.test(part)) || !safeRef || !/^[A-Za-z0-9._/-]+$/.test(safeRef) || safeRef.includes("..")) throw new Error("File path or Git reference is invalid.");
+      const pathPart = safePath.split("/").map(encodeURIComponent).join("/");
+      try { return await request("/repos/" + config.repository + "/contents/" + pathPart + "?ref=" + encodeURIComponent(safeRef)); }
+      catch (error) { if (error?.status === 404) return null; throw error; }
+    },
     async verifyInstallation() {
       await installationToken();
       const repository = await request("/repos/" + config.repository);
