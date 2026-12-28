@@ -1,0 +1,65 @@
+"use strict";
+
+const express = require("express");
+
+function createResearchReviewRouter({ repository, authenticateToken, ownerUserId = "" } = {}) {
+  if (!repository || typeof repository.ingest !== "function" ||
+      typeof repository.getCounts !== "function" ||
+      typeof authenticateToken !== "function") {
+    throw new TypeError("Research review routes require a repository and authentication middleware");
+  }
+  const ownerId = String(ownerUserId || "").trim();
+  const router = express.Router();
+
+  router.use(authenticateToken, (req, res, next) => {
+    if (!ownerId || String(req.user?.id || "") !== ownerId) {
+      return res.status(403).json({
+        success: false, code: "RESEARCH_REVIEW_OWNER_ONLY",
+        error: "Only the configured platform owner may ingest research review tasks."
+      });
+    }
+    return next();
+  });
+
+  router.get("/status", async (_req, res) => {
+    try {
+      const counts = await repository.getCounts();
+      return res.json({
+        success: true,
+        queue: counts,
+        dispatchMode: "read_only_research_review",
+        implementationAuthorized: false,
+        productionChangeAllowed: false
+      });
+    } catch (error) {
+      return res.status(503).json({
+        success: false, code: "RESEARCH_REVIEW_STATUS_UNAVAILABLE",
+        error: String(error?.message || error).slice(0, 300)
+      });
+    }
+  });
+
+  router.post("/ingest", async (req, res) => {
+    try {
+      const result = await repository.ingest(req.body?.queue);
+      return res.status(202).json({
+        success: true, ...result,
+        queuedForReview: true,
+        agentsDispatched: false,
+        implementationAuthorized: false,
+        productionChangeAllowed: false
+      });
+    } catch (error) {
+      const status = error instanceof TypeError || error instanceof RangeError ? 400 : 503;
+      return res.status(status).json({
+        success: false,
+        code: error?.code || "RESEARCH_REVIEW_INGEST_FAILED",
+        error: String(error?.message || error).slice(0, 300)
+      });
+    }
+  });
+
+  return router;
+}
+
+module.exports = { createResearchReviewRouter };
