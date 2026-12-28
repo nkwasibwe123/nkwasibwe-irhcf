@@ -49,6 +49,15 @@ function redactLogText(value) {
     .replace(/([?&](?:token|key|secret|password|signature)=)[^&#\s]+/gi, "$1[REDACTED]");
 }
 
+function isSafeLocalRulePath(value) {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") ||
+      value.length > 1024 || /[?#\r\n\\]/.test(value)) return false;
+  let decoded;
+  try { decoded = decodeURIComponent(value); } catch (_) { return false; }
+  return !decoded.startsWith("//") && !decoded.includes("\\") &&
+    !/[\u0000-\u001f]/.test(decoded) && !decoded.split("/").includes("..");
+}
+
 function sanitizeLogs(value, key = "") {
   if (Array.isArray(value)) return value.map(item => sanitizeLogs(item));
   if (typeof value === "string") return redactLogText(value);
@@ -1071,7 +1080,7 @@ function createNRenderingPowerRouter({
     const value = String(req.body?.value || "");
     const confirmation = String(req.body?.confirmation || "");
     if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
-    if (!path.startsWith("/") || path.startsWith("//") || path.length > 1024 || /[?#\r\n]/.test(path) || path.split("/").includes("..")) {
+    if (!isSafeLocalRulePath(path)) {
       return res.status(400).json({ success: false, code: "INVALID_HEADER_PATH", error: "Header path must be a safe absolute request path without query strings, fragments or parent traversal." });
     }
     if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/.test(name) || !value || value.length > 4096 || /[\r\n]/.test(value)) {
@@ -1106,7 +1115,7 @@ function createNRenderingPowerRouter({
     const destination = String(req.body?.destination || "");
     const priority = req.body?.priority;
     const confirmation = String(req.body?.confirmation || "");
-    const validPath = value => value.startsWith("/") && !value.startsWith("//") && value.length <= 1024 && !/[?#\r\n]/.test(value) && !value.split("/").includes("..");
+    const validPath = isSafeLocalRulePath;
     if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
     if (!["redirect", "rewrite"].includes(type) || !validPath(source) || !validPath(destination) ||
         (priority !== undefined && (!Number.isInteger(priority) || priority < 0 || priority > 10000))) {
