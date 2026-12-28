@@ -644,7 +644,7 @@ function createNRenderingPowerRouter({
 
   router.get("/build-source/:buildSourceId/builds", async (req, res) => {
     const buildSourceId = String(req.params.buildSourceId || "");
-    if (!/^bld-[a-z0-9]{10,40}$/i.test(buildSourceId)) {
+    if (!/^[a-z0-9-]{6,64}$/i.test(buildSourceId)) {
       return res.status(400).json({ success: false, code: "INVALID_BUILD_SOURCE_ID", error: "Invalid Render build source ID." });
     }
     try {
@@ -657,9 +657,10 @@ function createNRenderingPowerRouter({
       }
       const data = await renderRequest(connection.apiKey, "/build-sources/" + encodeURIComponent(buildSourceId) + "/builds?limit=20");
       const builds = unwrapRows(data, "build").map(item => ({
-        id: item.id || null, status: item.status || null,
-        createdAt: item.createdAt || null, startedAt: item.startedAt || null,
-        finishedAt: item.finishedAt || null, commitId: item.commitId || item.commit?.id || null
+        id: item.id || null, status: item.buildRun?.status || item.status || null,
+        createdAt: item.createdAt || null, startedAt: item.buildRun?.buildStartedAt || item.startedAt || null,
+        finishedAt: item.buildRun?.buildFinishedAt || item.finishedAt || null,
+        commitId: item.buildRun?.commitId || item.commitId || item.commit?.id || null
       }));
       return res.json({ success: true, buildSourceId, builds });
     } catch (error) {
