@@ -86,7 +86,6 @@ test("creates one candidate-only Software Factory task from approved research co
     pool,
     taskEngine: { async createTask(input) { taskInput = input; return { id: 42 }; } },
     ownerUserId: "1",
-    ownerEmail: "owner@example.test"
   });
   const result = await bridge.persist(validResult());
   assert.equal(result.status, "candidate_task_created");
