@@ -102,6 +102,7 @@
     $("executeServiceActionButton").disabled = serviceChoices.length === 0;
     $("loadActionAuditButton").disabled = false;
     $("loadAutomationRunsButton").disabled = false;
+    $("validateBlueprintButton").disabled = false;
     if (serviceChoices.length) updateActionConfirmation();
     else $("actionConfirmationHint").textContent = "No Render services available for actions.";
     const postgresSelect = $("postgresSelect");
@@ -238,6 +239,26 @@
       const data = await api("/observability?resourceId=" + encodeURIComponent(id));
       $("operationsOutput").textContent = JSON.stringify(data, null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  $("validateBlueprintButton").addEventListener("click", async () => {
+    const yaml = $("blueprintYaml").value;
+    if (!yaml.trim()) {
+      $("blueprintValidationOutput").textContent = "Paste render.yaml content before validating.";
+      return;
+    }
+    const button = $("validateBlueprintButton");
+    button.disabled = true;
+    button.textContent = "Validating…";
+    $("blueprintValidationOutput").textContent = "Sending YAML to Render's validation endpoint. No resources will be created or changed.";
+    try {
+      const result = await api("/blueprints/validate", { method: "POST", body: JSON.stringify({ yaml }) });
+      $("blueprintValidationOutput").textContent = JSON.stringify(result.validation || {}, null, 2);
+    } catch (error) {
+      $("blueprintValidationOutput").textContent = error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Validate Blueprint only";
+    }
   });
   $("loadAutomationRunsButton").addEventListener("click", async () => {
     $("automationOutput").textContent = "Loading workflow tasks, flows and recent runs…";
