@@ -32,19 +32,23 @@ function createHandOfGodServerIntegration(options = {}) {
       ? createManifestSandboxPlanner({ resolveTemplate: options.sandboxTemplateResolver })
       : null;
   const configuredOwnerId = typeof options.ownerUserId === "string" ? options.ownerUserId.trim() : "";
+  const configuredOwnerDbUserId = typeof options.ownerDbUserId === "string"
+    ? options.ownerDbUserId.trim()
+    : "";
   const configuredOwnerEmail = typeof options.ownerUserEmail === "string"
     ? options.ownerUserEmail.trim().toLowerCase()
     : "";
   if (configuredOwnerId && !OWNER_ID.test(configuredOwnerId)) {
-    throw new TypeError("HAND_OF_GOD_OWNER_USER_ID must be a valid user ID");
+    throw new TypeError("HAND_OF_GOD_OWNER_USER_ID must be a valid external owner identity");
+  }
+  if (configuredOwnerDbUserId && (!/^[0-9]{1,10}$/.test(configuredOwnerDbUserId) ||
+      Number(configuredOwnerDbUserId) < 1 || Number(configuredOwnerDbUserId) > 2147483647)) {
+    throw new TypeError("HAND_OF_GOD_OWNER_DB_USER_ID must be a valid PostgreSQL users.id");
   }
   if (configuredOwnerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(configuredOwnerEmail)) {
     throw new TypeError("HAND_OF_GOD_OWNER_EMAIL must be a valid email address");
   }
-  if (configuredOwnerId && configuredOwnerEmail) {
-    throw new TypeError("Configure HAND_OF_GOD_OWNER_USER_ID or HAND_OF_GOD_OWNER_EMAIL, not both");
-  }
-  let resolvedOwnerId = configuredOwnerId;
+  let resolvedOwnerId = null;
   const actorContext = new AsyncLocalStorage();
   let consentRepository = null;
   let agentIdentityRepository = null;
@@ -66,10 +70,10 @@ function createHandOfGodServerIntegration(options = {}) {
   async function initialize() {
     try {
       await stateRepository.ensureSchema();
-      ownerConfigured = Boolean(configuredOwnerId || configuredOwnerEmail);
-      if (ownerConfigured) {
-        const result = configuredOwnerId
-          ? await pool.query("SELECT id FROM users WHERE id=$1 LIMIT 1", [configuredOwnerId])
+      ownerConfigured = Boolean(configuredOwnerId || configuredOwnerDbUserId || configuredOwnerEmail);
+      if (ownerConfigured && (configuredOwnerDbUserId || configuredOwnerEmail)) {
+        const result = configuredOwnerDbUserId
+          ? await pool.query("SELECT id FROM users WHERE id=$1 LIMIT 1", [Number(configuredOwnerDbUserId)])
           : await pool.query("SELECT id FROM users WHERE LOWER(email)=LOWER($1) LIMIT 1", [configuredOwnerEmail]);
         ownerVerified = Boolean(result.rows && result.rows.length === 1);
         if (ownerVerified) resolvedOwnerId = String(result.rows[0].id);
@@ -283,7 +287,7 @@ function createHandOfGodServerIntegration(options = {}) {
         evidenceRepository:executionEvidenceRepository,
         verifierRegistry:{isAuthorizedVerifier:details=>independentVerifierPolicy.isAuthorizedVerifier(details)},
         grantIdForPart,
-        getOwnerActorId:()=>configuredOwnerId,
+        getOwnerActorId:()=>configuredOwnerId || resolvedOwnerId,
         getVerifierPrincipalId:context=>options.resolveIndependentVerifierPrincipalId(context),
         reviewSandboxResult:input=>options.reviewSandboxResult(input),
         getTaskCreatorPrincipalId:async requestedTaskId=>{
