@@ -46,7 +46,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Submit review queue to IRHCF
-        if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push') }}
         env:
           INGEST_URL: ${{ vars.IRHCF_RESEARCH_REVIEW_INGEST_URL || 'https://nkwasibwe-irhcf.onrender.com/api/research-review' }}
         run: |
