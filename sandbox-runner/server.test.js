@@ -61,7 +61,12 @@ after(async () => {
 test("health endpoint reports runner identity without exposing secrets", async () => {
   const response = await fetch(baseUrl + "/health");
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, ready: true, executionEnabled: true, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v2", reason: null });
+  assert.deepEqual(await response.json(), {
+    ok: true, ready: false, controlPlaneReady: true, executionVerified: false,
+    executionEnabled: true, runner: "irhcf-sandbox-runner",
+    attestationProtocol: "hmac-sha256-v2",
+    reason: "Docker control plane is reachable; a completed isolated container execution has not yet been verified."
+  });
 });
 
 test("runner refuses execution when zero-cost confirmation is absent", async () => {
@@ -214,6 +219,23 @@ test("execution endpoint accepts safe nested project files", async () => {
   assert.match(body.attestation, /^[a-f0-9]{64}$/);
 });
 
+test("successful container execution upgrades readiness from control-plane-only to verified", async () => {
+  const response = await fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify({
+      protocolVersion: 2, requestId: REQUEST_ID, command: "node --test",
+      files: [{ name: "test.js", content: "" }]
+    })
+  });
+  assert.equal(response.status, 200);
+  const health = await fetch(baseUrl + "/health");
+  const status = await health.json();
+  assert.equal(status.controlPlaneReady, true);
+  assert.equal(status.executionVerified, true);
+  assert.equal(status.ready, true);
+});
+
 test("execution endpoint rejects nested hidden or sensitive paths", async () => {
   for (const name of ["backend/.env", "backend/node_modules/pkg.js", "backend/.git/config", "backend/../escape.js"]) {
     const response = await fetch(baseUrl + "/v1/execute", {
@@ -262,7 +284,9 @@ test("health endpoint refuses readiness when Docker image is unavailable", async
     assert.ok(response);
     const body = await response.json();
     assert.equal(body.ready, false);
-    assert.equal(body.executionEnabled, false);
+    assert.equal(body.controlPlaneReady, false);
+    assert.equal(body.executionVerified, false);
+    assert.equal(body.executionEnabled, true);
     assert.match(body.reason, /sandbox image is unavailable/);
   } finally {
     probe.kill("SIGTERM");
