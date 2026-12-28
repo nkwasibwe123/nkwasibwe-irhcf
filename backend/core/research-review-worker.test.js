@@ -222,3 +222,28 @@ test("zero-cost provider cooldown does not terminally discard pending research",
   assert.equal(failure[4].retry, true);
   assert.equal(failure[4].retryDelaySeconds, 900);
 });
+
+test("requeues transient failures only when a zero-cost provider is available", async () => {
+  let now = 1000000;
+  let recoveryCalls = 0;
+  const repository = repositoryStub({
+    async requeueTransientFailures(limit) {
+      recoveryCalls += 1;
+      assert.equal(limit, 100);
+      return { requeued: 2, taskIds: ["a".repeat(64), "b".repeat(64)] };
+    }
+  });
+  const worker = createResearchReviewWorker({
+    repository, workerId: "research-worker-recovery",
+    enabled: true, trustedWorker: true,
+    now: () => now,
+    canDispatch: () => true,
+    dispatchReviewJob: async job => ({ jobId: job.jobId, report: "read-only review" })
+  });
+  const first = await worker.processNext();
+  assert.equal(first.status, "completed");
+  assert.equal(first.requeuedFailedJobs, 2);
+  await worker.processNext();
+  assert.equal(recoveryCalls, 1);
+  assert.equal(worker.getRuntimeState().lastRecoveryCount, 2);
+});
