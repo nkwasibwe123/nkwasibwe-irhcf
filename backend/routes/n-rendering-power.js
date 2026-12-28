@@ -77,6 +77,22 @@ function createNRenderingPowerRouter({
     return { ...credentials, workspaceId: row.workspace_id, workspaceName: row.workspace_name };
   }
 
+  async function renderList(apiKey, path, workspaceId, itemKey) {
+    const items = [];
+    let cursor = "";
+    let pages = 0;
+    do {
+      const params = new URLSearchParams({ ownerId: workspaceId, limit: "100" });
+      if (cursor) params.set("cursor", cursor);
+      const data = await renderRequest(apiKey, path + "?" + params.toString());
+      items.push(...unwrapRows(data, itemKey));
+      const last = Array.isArray(data) ? data[data.length - 1] : null;
+      cursor = typeof last?.cursor === "string" ? last.cursor : "";
+      pages += 1;
+    } while (cursor && pages < 10);
+    return { available: true, items: items.map(sanitize), truncated: Boolean(cursor) };
+  }
+
   async function renderRequest(apiKey, path, { method = "GET", body } = {}) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
@@ -200,13 +216,13 @@ function createNRenderingPowerRouter({
       const ownerId = encodeURIComponent(connection.workspaceId);
       const resources = await Promise.all(Object.entries(RESOURCE_PATHS).map(async ([key, path]) => {
         try {
-          const query = key === "maintenance"
-            ? "?ownerId=" + ownerId
-            : "?ownerId=" + ownerId + "&limit=100";
-          const data = await renderRequest(connection.apiKey, path + query);
-          return [key, { available: true, items: unwrapRows(data, key === "postgres" ? "postgres" : key === "keyValue" ? "keyValue" : key === "envGroups" ? "envGroup" : key === "workflows" ? "workflow" : key === "disks" ? "disk" : key === "maintenance" ? "maintenance" : key === "projects" ? "project" : "service").map(sanitize) }];
+          const itemKey = key === "postgres" ? "postgres" : key === "keyValue" ? "keyValue" :
+            key === "envGroups" ? "envGroup" : key === "workflows" ? "workflow" :
+            key === "disks" ? "disk" : key === "maintenance" ? "maintenance" :
+            key === "projects" ? "project" : "service";
+          return [key, await renderList(connection.apiKey, path, connection.workspaceId, itemKey)];
         } catch (error) {
-          return [key, { available: false, items: [], code: error.code || "RESOURCE_UNAVAILABLE", message: String(error.message || "Unavailable").slice(0, 180) }];
+          return [key, { available: false, items: [], truncated: false, code: error.code || "RESOURCE_UNAVAILABLE", message: String(error.message || "Unavailable").slice(0, 180) }];
         }
       }));
       const result = Object.fromEntries(resources);
