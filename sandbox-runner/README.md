@@ -32,7 +32,7 @@ The broker's /health endpoint is a liveness endpoint for Render. It can return H
 
 The broker accepts only a fixed command allowlist, at most 100 files, bounded per-file/total source size, bounded execution time and output, and safe relative paths. The current execution profiles are deliberately limited to dependency-free `node --test` and `python -m unittest`. Package-install/build commands are not enabled because guest egress is deny-all and candidate-supplied package installation would require a separately reviewed, pinned offline dependency image or snapshot. It creates a fresh microVM with NetworkPolicy(type="deny-all"), never forwards the Render API key into the guest, and terminates the microVM even when execution fails. Successful and nonzero-exit results are HMAC-SHA256 attested. The backend verifies the exact bounded result before recording test evidence.
 
-The broker uses request-bound protocol v2: each dispatch carries a fresh UUID included in the HMAC-SHA256 signature. The backend rejects mismatched/replayed response IDs, and the Python broker keeps a bounded 10,000-ID in-process replay cache. The cache is not durable across restarts or multiple replicas. HMAC authenticates the broker's result; it is not hardware-backed independent remote attestation.
+Both brokers use request-bound protocol v2: each dispatch carries a fresh UUID included in the HMAC-SHA256 signature. The backend rejects mismatched response IDs; the Python and Docker brokers each keep a bounded 10,000-ID in-process replay cache. These caches are not durable across restarts or multiple replicas. HMAC authenticates the broker's result; it is not hardware-backed independent remote attestation.
 
 ## Self-hosted Docker alternative
 
