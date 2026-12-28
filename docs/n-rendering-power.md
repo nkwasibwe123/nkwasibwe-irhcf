@@ -30,6 +30,7 @@ This catalogue is intentionally broader than the currently implemented adapter. 
 - DELETE /api/n-rendering-power/connect removes the encrypted connection only. It does not delete or alter Render resources.
 - GET /api/n-rendering-power/inventory reads services, Postgres, Key Value, environment groups, projects, Workflows, disks, maintenance records and Blueprints, with bounded cursor pagination (up to 1,000 records per collection).
 - GET /api/n-rendering-power/service/:serviceId/deploys reads recent deploy history for a service.
+- GET /api/n-rendering-power/service/:serviceId/configuration reads environment-variable names and secret-file names only; values and file contents are never returned to the browser.
 - GET /api/n-rendering-power/service/:serviceId/events and /domains read service events and custom-domain inventory.
 - POST /api/n-rendering-power/service/:serviceId/domains creates an ASCII/punycode custom-domain mapping only after exact typed confirmation, verifies the service belongs to the connected workspace and writes an audit record. The owner must configure DNS with the registrar.
 - GET /api/n-rendering-power/postgres/:postgresId/backups reads export metadata and point-in-time recovery availability without returning signed download URLs.
