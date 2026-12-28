@@ -114,6 +114,14 @@
           <button id="loadObservabilityButton" class="nr-button nr-secondary" type="button" disabled>Load metrics & logs</button>
           <button id="loadEventsButton" class="nr-button nr-secondary" type="button" disabled>Load service events</button>
           <button id="loadDomainsButton" class="nr-button nr-secondary" type="button" disabled>Load custom domains</button>
+        <div class="nr-domain-controls">
+          <h3 class="nr-subheading">Add custom domain</h3>
+          <label for="customDomainName">Domain name</label>
+          <input id="customDomainName" type="text" autocomplete="off" placeholder="app.example.com" disabled>
+          <p id="domainConfirmationHint" class="nr-note">Choose a service and enter a domain name.</p>
+          <input id="domainConfirmation" type="text" autocomplete="off" placeholder="Type exact confirmation phrase" disabled>
+          <button id="addCustomDomainButton" class="nr-button nr-secondary" type="button" disabled>Add custom domain</button>
+        </div>
         </div>
         <div class="nr-action-controls">
           <h3 class="nr-subheading">Service actions (owner confirmation required)</h3>
