@@ -30,7 +30,8 @@ This catalogue is intentionally broader than the currently implemented adapter. 
 - DELETE /api/n-rendering-power/connect removes the encrypted connection only. It does not delete or alter Render resources.
 - GET /api/n-rendering-power/inventory reads services, Postgres, Key Value, environment groups, projects and up to 20 projects' environments, Workflows, disks, maintenance records and Blueprints, with bounded cursor pagination (up to 1,000 records per collection).
 - GET /api/n-rendering-power/service/:serviceId/deploys reads recent deploy history for a service.
-- GET /api/n-rendering-power/service/:serviceId/configuration reads environment-variable names and secret-file names only; values and file contents are never returned to the browser.
+- GET /api/n-rendering-power/service/:serviceId/configuration reads service environment-variable names and secret-file names only; values and file contents are never returned to the browser.
+- GET /api/n-rendering-power/env-group/:envGroupId/configuration reads environment-group variable names, secret-file names and linked-service metadata only; values and file contents are never returned to the browser.
 - GET /api/n-rendering-power/service/:serviceId/routing reads response-header and redirect/rewrite rule metadata; values for authorization/cookie/token/secret/key headers are redacted.
 - PUT /api/n-rendering-power/service/:serviceId/env-vars/:envVarKey updates one environment variable after exact typed confirmation and service-workspace verification. The value is sent directly to Render, is not written to IRHCF storage or audit rows, and is not returned to the browser. Render may trigger a deploy or restart.
 - GET /api/n-rendering-power/service/:serviceId/events and /domains read service events and custom-domain inventory.
