@@ -91,7 +91,7 @@ test("requires a completed review and an independent security report", async () 
     pool, taskEngine: { createTask: async () => ({ id: 9 }) }, ownerUserId: ownerId, ownerDbUserId: "7"
   });
   await assert.rejects(() => service.approve({
-    researchTaskId: taskId, authenticatedOwnerId: ownerId, userId: 1,
+    researchTaskId: taskId, authenticatedOwnerId: ownerId, userId: 7,
     approvalPhrase: "APPROVE_IMPLEMENTATION", scope: "Implement the requested safe feature."
   }), error => error.code === "RESEARCH_SECURITY_REVIEW_REQUIRED");
 });
@@ -106,7 +106,7 @@ test("creates an idempotent Software Factory task only after owner approval", as
     }
   };
   const service = createResearchImplementationApprovalService({
-    pool, taskEngine, ownerUserId: ownerId,
+    pool, taskEngine, ownerUserId: ownerId, ownerDbUserId: "7",
     now: () => new Date("2026-12-28T12:00:00.000Z")
   });
   const result = await service.approve({
@@ -182,7 +182,7 @@ test("blocks implementation when the independent security specialist rejects it"
     pool, taskEngine: { createTask: async () => ({ id: 9 }) }, ownerUserId: ownerId, ownerDbUserId: "7"
   });
   await assert.rejects(() => service.approve({
-    researchTaskId: taskId, authenticatedOwnerId: ownerId, userId: 1,
+    researchTaskId: taskId, authenticatedOwnerId: ownerId, userId: 7,
     approvalPhrase: "APPROVE_IMPLEMENTATION", scope: "Implement the reviewed safe feature."
   }), error => error.code === "RESEARCH_SECURITY_REVIEW_BLOCKED");
 });
