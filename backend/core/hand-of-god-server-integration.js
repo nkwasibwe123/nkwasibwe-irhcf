@@ -32,18 +32,19 @@ function createHandOfGodServerIntegration(options = {}) {
       ? createManifestSandboxPlanner({ resolveTemplate: options.sandboxTemplateResolver })
       : null;
   const configuredOwnerId = typeof options.ownerUserId === "string" ? options.ownerUserId.trim() : "";
-  const configuredOwnerDbUserId = typeof options.ownerDbUserId === "string"
+  const rawOwnerDbUserId = typeof options.ownerDbUserId === "string"
     ? options.ownerDbUserId.trim()
     : "";
+  const configuredOwnerDbUserId = /^[0-9]{1,10}$/.test(rawOwnerDbUserId) &&
+    Number(rawOwnerDbUserId) >= 1 && Number(rawOwnerDbUserId) <= 2147483647
+    ? rawOwnerDbUserId
+    : "";
+  const ownerDbMappingInvalid = Boolean(rawOwnerDbUserId && !configuredOwnerDbUserId);
   const configuredOwnerEmail = typeof options.ownerUserEmail === "string"
     ? options.ownerUserEmail.trim().toLowerCase()
     : "";
   if (configuredOwnerId && !OWNER_ID.test(configuredOwnerId)) {
     throw new TypeError("HAND_OF_GOD_OWNER_USER_ID must be a valid external owner identity");
-  }
-  if (configuredOwnerDbUserId && (!/^[0-9]{1,10}$/.test(configuredOwnerDbUserId) ||
-      Number(configuredOwnerDbUserId) < 1 || Number(configuredOwnerDbUserId) > 2147483647)) {
-    throw new TypeError("HAND_OF_GOD_OWNER_DB_USER_ID must be a valid PostgreSQL users.id");
   }
   if (configuredOwnerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(configuredOwnerEmail)) {
     throw new TypeError("HAND_OF_GOD_OWNER_EMAIL must be a valid email address");
