@@ -14,7 +14,7 @@ function attestedResult(overrides = {}) {
   return {
     passed: true, exitCode: 0, timedOut: false,
     isolation: "microvm", runnerId: "runner-job-1",
-    verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" },
+    verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v2" },
     ...overrides
   };
 }
