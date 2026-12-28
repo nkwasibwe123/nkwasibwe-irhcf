@@ -391,14 +391,6 @@ app.use(
 
 registerSearchRoutes(app, authenticateToken);
 
-// Research review ingestion is owner-only. Submitted items remain proposals only.
-app.use("/api/research-review", createResearchReviewRouter({
-  repository: researchReviewRepository,
-  authenticateToken,
-  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
-  ingestToken: process.env.IRHCF_RESEARCH_REVIEW_INGEST_TOKEN || ""
-}));
-
 // GitHub App integration is owner-only and creates candidate branches/files and
 // draft PRs. It never merges or deploys; the private key is read from a Render Secret File.
 app.use("/api/github-app", createGitHubAppRouter({
@@ -33250,6 +33242,16 @@ const researchReviewWorker = researchReviewAgentEnabled
       }
     })
   : null;
+
+// Research review ingestion is owner-only. Submitted items remain proposals only.
+app.use("/api/research-review", createResearchReviewRouter({
+  repository: researchReviewRepository,
+  worker: researchReviewWorker,
+  getWorkerState: () => researchReviewWorker?.getRuntimeState?.() || { running: false, enabled: false },
+  authenticateToken,
+  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
+  ingestToken: process.env.IRHCF_RESEARCH_REVIEW_INGEST_TOKEN || ""
+}));
 
 const scheduleWorker =
   new ScheduleWorker({
