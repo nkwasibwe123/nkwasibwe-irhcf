@@ -6,6 +6,7 @@
   let inventory = null;
   let connected = false;
   let billableDomainChangesEnabled = false;
+  let paidOperationsEnabled = false;
   let connectedWorkspaceId = "";
 
   async function api(path, options = {}) {
@@ -148,7 +149,8 @@
     for (const item of serviceChoices) {
       const option = document.createElement("option");
       option.value = item.id;
-      option.textContent = (item.name || item.id) + " · " + item.id;
+      option.dataset.plan = String(item.plan || item.serviceDetails?.plan || "").toLowerCase();
+      option.textContent = (item.name || item.id) + " · " + item.id + " · " + (option.dataset.plan || "plan unknown");
       actionSelect.append(option);
     }
     actionSelect.disabled = serviceChoices.length === 0;
@@ -271,14 +273,18 @@
     const serviceId = $("actionServiceSelect").value;
     const action = $("serviceActionSelect").value;
     const deployId = $("rollbackDeploySelect").value;
+    const selectedPlan = $("actionServiceSelect").selectedOptions[0]?.dataset.plan || "";
+    const paidActionBlocked = ["deploy", "resume", "rollback"].includes(action) && selectedPlan !== "free" && !paidOperationsEnabled;
     const phrase = serviceId && (action !== "rollback" || deployId)
       ? "CONFIRM " + action.toUpperCase() + " " + serviceId + (action === "rollback" ? " " + deployId : "")
       : "";
-    $("actionConfirmationHint").textContent = phrase
-      ? "To proceed, type exactly: " + phrase + (action === "suspend" ? " · This will take the service offline." : action === "rollback" ? " · This changes the running version and Render disables automatic deploys for this service, even if rollback fails." : "")
-      : action === "rollback" ? "Load deploy history and choose the previous deploy first." : "Choose a service and action.";
+    $("actionConfirmationHint").textContent = paidActionBlocked
+      ? "Blocked by the zero-budget policy: this service has a paid or unverified plan. Only free-plan deploy/resume/rollback is enabled unless the owner separately approves paid operations."
+      : phrase
+        ? "To proceed, type exactly: " + phrase + (action === "suspend" ? " · This will take the service offline." : action === "rollback" ? " · This changes the running version and Render disables automatic deploys for this service, even if rollback fails." : "")
+        : action === "rollback" ? "Load deploy history and choose the previous deploy first." : "Choose a service and action.";
     $("actionConfirmation").value = "";
-    $("executeServiceActionButton").disabled = !serviceId || (action === "rollback" && !deployId);
+    $("executeServiceActionButton").disabled = !serviceId || (action === "rollback" && !deployId) || paidActionBlocked;
   }
   async function refreshInventory() {
     if (!token) throw new Error("Injira muri konti ya Nkwasibwe IRHCF mbere yo guhuza Render.");
@@ -296,6 +302,7 @@
     connected = status.connected;
     connectedWorkspaceId = status.workspace?.id || "";
     billableDomainChangesEnabled = status.billableDomainChangesEnabled === true;
+    paidOperationsEnabled = status.paidOperationsEnabled === true;
     if (status.workspace) {
       $("workspaceInfo").hidden = false;
       $("workspaceInfo").textContent = "Connected workspace: " + status.workspace.name + " (" + status.workspace.id + ")";
