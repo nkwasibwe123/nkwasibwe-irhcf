@@ -140,6 +140,8 @@
     $("envConfirmation").disabled = !hasService;
     $("updateEnvVarButton").disabled = !hasService;
     $("loadDomainsButton").disabled = !hasService;
+    $("verifyDomainRef").disabled = !hasService;
+    $("verifyDomainConfirmation").disabled = !hasService;
     $("customDomainName").disabled = !hasService;
     $("domainConfirmation").disabled = !hasService;
     $("addCustomDomainButton").disabled = !hasService;
@@ -429,6 +431,36 @@
       const data = await api("/service/" + encodeURIComponent(id) + "/events");
       $("operationsOutput").textContent = JSON.stringify(data.events || [], null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  function updateVerifyDomainConfirmation() {
+    const serviceId = $("actionServiceSelect").value;
+    const domainRef = $("verifyDomainRef").value.trim();
+    const phrase = serviceId && domainRef ? "CONFIRM VERIFY DOMAIN " + serviceId + " " + domainRef : "";
+    $("verifyDomainHint").textContent = phrase ? "To proceed, type exactly: " + phrase : "Choose a service and enter a custom-domain ID or name.";
+    $("verifyCustomDomainButton").disabled = !serviceId || !domainRef;
+  }
+  $("verifyDomainRef").addEventListener("input", updateVerifyDomainConfirmation);
+  $("actionServiceSelect").addEventListener("change", updateVerifyDomainConfirmation);
+  $("verifyCustomDomainButton").addEventListener("click", async () => {
+    const serviceId = $("actionServiceSelect").value;
+    const domainRef = $("verifyDomainRef").value.trim();
+    const confirmation = $("verifyDomainConfirmation").value.trim();
+    const expected = "CONFIRM VERIFY DOMAIN " + serviceId + " " + domainRef;
+    if (!serviceId || !domainRef || confirmation !== expected) {
+      $("operationsOutput").textContent = "DNS verification confirmation does not match. No request was sent.";
+      return;
+    }
+    const button = $("verifyCustomDomainButton");
+    button.disabled = true;
+    button.textContent = "Verifying DNS…";
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/domains/" + encodeURIComponent(domainRef) + "/verify", {
+        method: "POST", body: JSON.stringify({ confirmation })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result, null, 2);
+      $("verifyDomainConfirmation").value = "";
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+    finally { button.disabled = false; button.textContent = "Trigger DNS verification"; }
   });
   $("loadDomainsButton").addEventListener("click", async () => {
     const id = $("actionServiceSelect").value;
