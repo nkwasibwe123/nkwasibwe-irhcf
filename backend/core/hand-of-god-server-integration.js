@@ -10,6 +10,7 @@ const { createPostgresAgentIdentityRepository } = require("./hand-of-god-postgre
 const { createPostgresExecutionEvidenceRepository } = require("./hand-of-god-postgres-execution-evidence-repository");
 const { createPostgresVerifierRegistry } = require("./hand-of-god-postgres-verifier-registry");
 const { createSandboxWorkerAdapter } = require("./hand-of-god-sandbox-worker-adapter");
+const { createSandboxOrchestrator } = require("../capabilities/sandbox-orchestrator");
 const { createManifestSandboxPlanner } = require("./hand-of-god-manifest-sandbox-planner");
 const { createDurableWorkforceWorkerAdapter } = require("./hand-of-god-durable-workforce-worker-adapter");
 const { createTaskExecutionCoordinator } = require("./hand-of-god-task-execution-coordinator");
@@ -23,6 +24,15 @@ function createHandOfGodServerIntegration(options = {}) {
     throw new TypeError("A PostgreSQL pool is required");
   }
   const stateRepository = createPostgresStateRepository(pool);
+  const sandboxOrchestrator = options.sandboxOrchestrator || createSandboxOrchestrator({
+    env: options.sandboxEnv || process.env,
+    isolatedRunner: options.runSandboxCommand,
+    maxConcurrentJobs: options.sandboxMaxConcurrentJobs,
+    maxQueuedJobs: options.sandboxMaxQueuedJobs
+  });
+  if (!sandboxOrchestrator || typeof sandboxOrchestrator.run !== "function" || typeof sandboxOrchestrator.status !== "function") {
+    throw new TypeError("A trusted sandbox orchestrator with run() and status() is required");
+  }
   if (options.prepareSandboxJob && options.sandboxTemplateResolver) {
     throw new TypeError("Configure either prepareSandboxJob or sandboxTemplateResolver, not both");
   }
@@ -144,6 +154,7 @@ function createHandOfGodServerIntegration(options = {}) {
       verifierRegistry: verifierRegistry ? "ready" : "disabled",
       sandboxWorkerAdapter: typeof trustedPrepareSandboxJob === "function" ? "planner_ready_runner_unverified" : "disabled",
       sandboxRunner: "not_probed",
+      sandboxOrchestrator: sandboxOrchestrator.status(),
       parallelPlanPersistence: initialized && ownerVerified && stateRepository ? "ready" : "disabled",
       parallelTaskCoordinator: Boolean(consentRepository && verifierRegistry &&
         executionEvidenceRepository && collaborationService &&
@@ -260,6 +271,7 @@ function createHandOfGodServerIntegration(options = {}) {
       const sandboxWorker = createSandboxWorkerAdapter({
         prepareSandboxJob:trustedPrepareSandboxJob,
         runCommand:options.runSandboxCommand,
+        sandboxOrchestrator,
         evidenceRepository:executionEvidenceRepository
       });
       const workforceWorker = createDurableWorkforceWorkerAdapter({
@@ -303,6 +315,7 @@ function createHandOfGodServerIntegration(options = {}) {
         ? () => createSandboxWorkerAdapter({
             prepareSandboxJob:trustedPrepareSandboxJob,
             runCommand:options.runSandboxCommand,
+            sandboxOrchestrator,
             evidenceRepository:executionEvidenceRepository
           })
         : null,
