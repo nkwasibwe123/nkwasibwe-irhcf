@@ -102,6 +102,22 @@ test("workspace lookup returns safe choices without persisting the API key", asy
   assert.equal(rows.size, 0);
 });
 
+test("connect stores only the explicitly selected Render workspace", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const fetchImpl = async () => new Response(JSON.stringify([
+    { owner: { id: "tea-one", name: "Workspace One" } },
+    { owner: { id: "tea-two", name: "Workspace Two" } }
+  ]), { status: 200 });
+  const { app, rows } = makeHarness({ fetchImpl });
+  const response = await request(app, "/connect", {
+    method: "POST",
+    body: JSON.stringify({ apiKey: "render_test_api_key_1234567890", workspaceId: "tea-two" })
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).workspace.id, "tea-two");
+  assert.equal(rows.get("owner-1").workspace_id, "tea-two");
+});
+
 test("connect requires explicit workspace choice when API key exposes multiple workspaces", async () => {
   process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
   const fetchImpl = async () => new Response(JSON.stringify([
