@@ -102,6 +102,28 @@
     $("executeServiceActionButton").disabled = serviceChoices.length === 0;
     if (serviceChoices.length) updateActionConfirmation();
     else $("actionConfirmationHint").textContent = "No Render services available for actions.";
+    const postgresSelect = $("postgresSelect");
+    postgresSelect.replaceChildren();
+    for (const item of (r.postgres?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      postgresSelect.append(option);
+    }
+    postgresSelect.disabled = postgresSelect.options.length === 0;
+    $("loadPostgresBackupsButton").disabled = postgresSelect.options.length === 0;
+    const diskSelect = $("diskSelect");
+    diskSelect.replaceChildren();
+    for (const item of (r.disks?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      diskSelect.append(option);
+    }
+    diskSelect.disabled = diskSelect.options.length === 0;
+    $("loadDiskSnapshotsButton").disabled = diskSelect.options.length === 0;
     select.disabled = choices.length === 0;
     $("loadObservabilityButton").disabled = choices.length === 0;
     $("loadDeploysButton").disabled = !choices.some(choice => choice.id.startsWith("srv-"));
@@ -198,6 +220,24 @@
       const data = await api("/observability?resourceId=" + encodeURIComponent(id));
       $("operationsOutput").textContent = JSON.stringify(data, null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  $("loadPostgresBackupsButton").addEventListener("click", async () => {
+    const id = $("postgresSelect").value;
+    if (!id) return;
+    $("dataOutput").textContent = "Loading backup and recovery metadata…";
+    try {
+      const data = await api("/postgres/" + encodeURIComponent(id) + "/backups");
+      $("dataOutput").textContent = JSON.stringify(data, null, 2);
+    } catch (error) { $("dataOutput").textContent = error.message; }
+  });
+  $("loadDiskSnapshotsButton").addEventListener("click", async () => {
+    const id = $("diskSelect").value;
+    if (!id) return;
+    $("dataOutput").textContent = "Loading disk snapshots…";
+    try {
+      const data = await api("/disk/" + encodeURIComponent(id) + "/snapshots");
+      $("dataOutput").textContent = JSON.stringify(data, null, 2);
+    } catch (error) { $("dataOutput").textContent = error.message; }
   });
   $("loadEventsButton").addEventListener("click", async () => {
     const id = $("actionServiceSelect").value;
