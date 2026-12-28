@@ -112,6 +112,7 @@ function createNRenderingPowerRouter({
     try {
       const response = await fetchImpl(API_BASE + path, {
         method,
+        redirect: "error",
         headers: {
           Accept: "application/json",
           Authorization: "Bearer " + apiKey,
@@ -143,6 +144,8 @@ function createNRenderingPowerRouter({
   }
 
   router.use(authenticateToken, async (req, res, next) => {
+    res.set("Cache-Control", "no-store, max-age=0");
+    res.set("Pragma", "no-cache");
     if (!configuredOwnerId || String(req.user?.id || "") !== configuredOwnerId) {
       return res.status(403).json({
         success: false,
