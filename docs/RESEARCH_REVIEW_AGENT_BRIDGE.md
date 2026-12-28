@@ -89,13 +89,11 @@ implementation recommendation.
 
 GitHub OIDC and service tokens are explicitly denied on this route. The
 approval service records the approval and task in PostgreSQL and prevents
-duplicate task creation. The authenticated owner ID must match
-HAND_OF_GOD_OWNER_USER_ID exactly; there is no email-only authorization
-fallback. If the configured numeric owner ID is not the ID emitted by IRHCF
-authentication, a verified account-ID mapping is required before manual
-approval can work. The owner email, if configured, is used only to resolve
-the database account that owns a background-created task, not to authorize a
-request.
+duplicate task creation. HAND_OF_GOD_OWNER_USER_ID remains the external owner
+identity. The authenticated session must match HAND_OF_GOD_OWNER_DB_USER_ID,
+which maps that external identity to the existing PostgreSQL users.id account.
+The email mapping, if used as a legacy fallback for background task attribution,
+does not authorize owner actions.
 
 Example request body:
 
@@ -116,9 +114,15 @@ Example request body:
   verified private/authenticated local endpoint, or configure explicit free-
   quota eligibility and terms flags for Groq, Gemini, or OpenRouter. Then set
   IRHCF_RESEARCH_REVIEW_AGENT_ENABLED=true.
-- HAND_OF_GOD_OWNER_USER_ID must match the existing PostgreSQL Principal/users.id
-  account used by the authenticated owner. Automatic research task attribution
-  verifies that exact database row; an owner email is not required.
+- Keep HAND_OF_GOD_OWNER_USER_ID set to the external platform-owner identity
+  (the configured 16-digit value); do not replace it with a PostgreSQL serial ID.
+- Set HAND_OF_GOD_OWNER_DB_USER_ID to the internal `users.id` returned by
+  GET /api/me while signed in to the intended IRHCF owner account. This is the
+  authenticated account mapping used for task attribution and owner-only routes.
+- HAND_OF_GOD_OWNER_EMAIL is an optional legacy account-resolution fallback
+  for automatic task attribution only. It is not an authorization identity.
+- If no database mapping is present, completed reviews remain safely stored and
+  blocked handoffs are replayed after the mapping is configured.
 - The paid Render Sandbox is not enabled. If a verified zero-cost isolated
   runner is unavailable, IRHCF performs static checks, publishes a draft PR,
   and relies on GitHub Actions CI. It must not claim isolated sandbox tests
