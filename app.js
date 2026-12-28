@@ -300,6 +300,12 @@ const dashboardBackButton = document.getElementById("dashboardBackButton");
 let activeDashboardCategory = null;
 
 const DASHBOARD_WORKSPACES = Object.freeze({
+  handOfGodOwner: {
+    title: "HAND OF GOD – Owner Status",
+    description: "Authenticated owner identity and verification status.",
+    agentName: "HAND OF GOD Security",
+    agentMandate: "Display authenticated owner status only."
+  },
   mainControl: {
     title: "Main Auto N Control",
     description: "Central command for coordinating departments, supervising work, discovering capability gaps and governing safe system improvement.",
@@ -8914,6 +8920,8 @@ function showDashboardHome() {
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
   if (workspaceChatPanel) workspaceChatPanel.hidden = true;
   if (workspaceActivityCenter) workspaceActivityCenter.hidden = true;
+  const ownerPanel = document.getElementById("handOfGodOwnerPanel");
+  if (ownerPanel) ownerPanel.hidden = true;
   if (dashboardCategories) dashboardCategories.hidden = false;
   if (dashboardGrid) dashboardGrid.hidden = true;
   if (dashboardWorkspaceHeading) dashboardWorkspaceHeading.hidden = true;
@@ -9004,6 +9012,8 @@ function showDashboardWorkspace(category) {
   activeDashboardCategory = category;
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
   if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings";
+  const ownerPanel = document.getElementById("handOfGodOwnerPanel");
+  if (ownerPanel) ownerPanel.hidden = category !== "handOfGodOwner";
   if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings";
   const workspaceChatTitle = document.getElementById("workspaceChatTitle");
   const workspaceChatDescription = document.getElementById("workspaceChatDescription");
@@ -9027,8 +9037,46 @@ function showDashboardWorkspace(category) {
   }
   if (taskManager) taskManager.hidden = true;
   setDashboardStatus("Workspace: " + workspace.title);
-  void refreshWorkspaceActivities();
+  if (category === "handOfGodOwner") void refreshHandOfGodOwnerStatus();
+  if (category !== "handOfGodOwner") void refreshWorkspaceActivities();
 }
+
+async function refreshHandOfGodOwnerStatus() {
+  const panel = document.getElementById("handOfGodOwnerPanel");
+  const auth = document.getElementById("handOfGodAuthState");
+  const principal = document.getElementById("handOfGodPrincipalId");
+  const configured = document.getElementById("handOfGodOwnerConfigured");
+  const verified = document.getElementById("handOfGodOwnerVerified");
+  const isOwner = document.getElementById("handOfGodCurrentUserOwner");
+  const message = document.getElementById("handOfGodOwnerMessage");
+  if (!panel) return;
+  const set = (el, value) => { if (el) el.textContent = value; };
+  if (!authToken) {
+    set(auth, "Ntabwo winjiye"); set(principal, "—");
+    set(configured, "—"); set(verified, "—"); set(isOwner, "—");
+    set(message, "Banza winjire muri konti yawe ya Nkwasibwe IRHCF, hanyuma wongere ugerageze.");
+    return;
+  }
+  set(auth, "Igenzura rirakomeje…"); set(message, "Server iri kugenzura session yawe…");
+  try {
+    const data = await apiRequest("/api/hand-of-god/me", { method: "GET" });
+    if (!data?.success || !data.principalId) throw new Error("Server ntiyagaruye principal ID yemewe.");
+    set(auth, "Yemejwe – winjiye"); set(principal, String(data.principalId));
+    set(configured, data.ownerConfigured === true ? "Yego" : "Oya");
+    set(verified, data.ownerVerified === true ? "Yego" : "Oya");
+    set(isOwner, data.currentUserIsOwner === true ? "Yego" : "Oya");
+    set(message, data.currentUserIsOwner === true
+      ? "Konti yawe ihuye na Owner ID yashyizweho na server."
+      : "Konti yawe yamenyekanye. Owner ntarashyirwaho cyangwa iyi konti ntiragenwa nka Owner. Nta burenganzira bwahinduwe.");
+  } catch (error) {
+    set(auth, "Igenzura ryanze"); set(principal, "Ntibonetse");
+    set(configured, "—"); set(verified, "—"); set(isOwner, "—");
+    set(message, String(error?.message || "Ntibyashobotse kugenzura konti.").slice(0, 300));
+  }
+}
+
+const handOfGodOwnerRefresh = document.getElementById("handOfGodOwnerRefresh");
+if (handOfGodOwnerRefresh) handOfGodOwnerRefresh.addEventListener("click", () => void refreshHandOfGodOwnerStatus());
 
 function setDashboardOpen(open) {
   if (!capabilityDashboard) return;
