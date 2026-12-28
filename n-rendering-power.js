@@ -144,11 +144,15 @@
   function updateActionConfirmation() {
     const serviceId = $("actionServiceSelect").value;
     const action = $("serviceActionSelect").value;
-    const phrase = serviceId ? "CONFIRM " + action.toUpperCase() + " " + serviceId : "";
+    const deployId = $("rollbackDeploySelect").value;
+    const phrase = serviceId && (action !== "rollback" || deployId)
+      ? "CONFIRM " + action.toUpperCase() + " " + serviceId + (action === "rollback" ? " " + deployId : "")
+      : "";
     $("actionConfirmationHint").textContent = phrase
-      ? "To proceed, type exactly: " + phrase + (action === "suspend" ? " · This will take the service offline." : "")
-      : "Choose a service and action.";
+      ? "To proceed, type exactly: " + phrase + (action === "suspend" ? " · This will take the service offline." : action === "rollback" ? " · This changes the running version to the selected previous deploy." : "")
+      : action === "rollback" ? "Load deploy history and choose the previous deploy first." : "Choose a service and action.";
     $("actionConfirmation").value = "";
+    $("executeServiceActionButton").disabled = !serviceId || (action === "rollback" && !deployId);
   }
   async function refreshInventory() {
     if (!token) throw new Error("Injira muri konti ya Nkwasibwe IRHCF mbere yo guhuza Render.");
@@ -210,7 +214,19 @@
     $("operationsOutput").textContent = "Loading deploy history…";
     try {
       const data = await api("/service/" + encodeURIComponent(id) + "/deploys");
-      $("operationsOutput").textContent = JSON.stringify(data.deploys || [], null, 2);
+      const deploys = data.deploys || [];
+      const rollback = $("rollbackDeploySelect");
+      rollback.replaceChildren();
+      for (const deploy of deploys) {
+        if (!deploy?.id || !["live", "deactivated", "build_failed", "update_failed"].includes(String(deploy.status || ""))) continue;
+        const option = document.createElement("option");
+        option.value = deploy.id;
+        option.textContent = (deploy.status || "unknown") + " · " + deploy.id + (deploy.createdAt ? " · " + new Date(deploy.createdAt).toLocaleString() : "");
+        rollback.append(option);
+      }
+      rollback.disabled = rollback.options.length === 0;
+      $("operationsOutput").textContent = JSON.stringify(deploys, null, 2);
+      updateActionConfirmation();
     } catch (error) { $("operationsOutput").textContent = error.message; }
   });
   $("loadObservabilityButton").addEventListener("click", async () => {
@@ -265,14 +281,16 @@
       $("operationsOutput").textContent = JSON.stringify(data.audit || [], null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
   });
-  $("actionServiceSelect").addEventListener("change", updateActionConfirmation);
+  $("actionServiceSelect").addEventListener("change", () => { $("rollbackDeploySelect").replaceChildren(); $("rollbackDeploySelect").disabled = true; updateActionConfirmation(); });
   $("serviceActionSelect").addEventListener("change", updateActionConfirmation);
+  $("rollbackDeploySelect").addEventListener("change", updateActionConfirmation);
   $("executeServiceActionButton").addEventListener("click", async () => {
     const serviceId = $("actionServiceSelect").value;
     const action = $("serviceActionSelect").value;
     const confirmation = $("actionConfirmation").value.trim();
     if (!serviceId || !action) return;
-    const expected = "CONFIRM " + action.toUpperCase() + " " + serviceId;
+    const deployId = action === "rollback" ? $("rollbackDeploySelect").value : "";
+    const expected = "CONFIRM " + action.toUpperCase() + " " + serviceId + (action === "rollback" ? " " + deployId : "");
     if (confirmation !== expected) {
       $("operationsOutput").textContent = "Confirmation phrase does not match. No action was sent.";
       return;
@@ -285,7 +303,7 @@
     try {
       const result = await api("/service/" + encodeURIComponent(serviceId) + "/actions", {
         method: "POST",
-        body: JSON.stringify({ action, confirmation })
+        body: JSON.stringify({ action, confirmation, ...(deployId ? { deployId } : {}) })
       });
       $("operationsOutput").textContent = JSON.stringify(result, null, 2);
       $("actionConfirmation").value = "";
