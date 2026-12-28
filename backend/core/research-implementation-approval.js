@@ -60,9 +60,6 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
     if (authenticatedOwnerId !== configuredOwnerId) {
       throw Object.assign(new Error("Only the authenticated platform owner may approve implementation"), { code: "RESEARCH_IMPLEMENTATION_OWNER_REQUIRED" });
     }
-    if (!Number.isSafeInteger(userId) || userId < 1 || userId > 2147483647) {
-      throw new TypeError("Authenticated database user ID must be a valid PostgreSQL user ID");
-    }
     if (scope.length < 20 || scope.length > MAX_SCOPE_LENGTH) {
       throw new TypeError("Owner-approved implementation scope must be 20 to 3000 characters");
     }
