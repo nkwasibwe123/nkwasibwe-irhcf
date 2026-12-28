@@ -845,3 +845,38 @@ test("rollback refuses a deploy with no verified service ownership", async () =>
   assert.equal(response.status, 400);
   assert.equal((await response.json()).code, "DEPLOY_SERVICE_MISMATCH");
 });
+
+
+test("Render workspace audit log is read-only and redacts actor identity and secret metadata", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  let requestedPath = "";
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      requestedPath = new URL(url).pathname + new URL(url).search;
+      return new Response(JSON.stringify([{ cursor: "next", auditLog: {
+        id: "aud-123456789", timestamp: "2026-12-28T00:00:00Z", event: "UpdateServiceEvent", status: "success",
+        actor: { type: "user", id: "usr-123456789", email: "private@example.com" },
+        metadata: { service: "srv-1234567890abcd123456", apiKey: "private", field: "env_vars" }
+      } }]), { status: 200 });
+    }
+  }));
+  const response = await request(app, "/render-audit");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.logs[0].event, "UpdateServiceEvent");
+  assert.deepEqual(body.logs[0].actor, { type: "user", id: "usr-123456789" });
+  assert.equal("apiKey" in body.logs[0].metadata, false);
+  assert.equal(JSON.stringify(body).includes("private@example.com"), false);
+  assert.equal(requestedPath, "/v1/owners/tea-test/audit-logs?limit=100&direction=backward");
+});
