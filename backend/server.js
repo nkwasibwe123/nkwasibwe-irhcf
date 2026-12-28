@@ -89,7 +89,7 @@ const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worke
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
 const { createPostgresResearchQueueRepository } = require("./core/research-review-postgres-queue");
 const { createResearchReviewWorker } = require("./core/research-review-worker");
-const { createResearchReviewProposalBridge } = require("./core/research-review-proposal-bridge");
+const { createResearchReviewAutoBuildBridge } = require("./core/research-review-auto-build-bridge");
 const { createResearchReviewRouter } = require("./routes/research-review");
 const { createGitHubActionsOidcVerifier } = require("./core/github-actions-oidc");
 const { createResearchImplementationApprovalService } = require("./core/research-implementation-approval");
@@ -33192,8 +33192,14 @@ const researchReviewAgentEnabled =
   String(process.env.IRHCF_RESEARCH_REVIEW_AGENT_ENABLED || "").toLowerCase() === "true" &&
   Boolean(localModelConfigured);
 const researchReviewRepository = createPostgresResearchQueueRepository(pool);
-const researchReviewProposalBridge = String(process.env.HAND_OF_GOD_OWNER_EMAIL || "").trim()
-  ? createResearchReviewProposalBridge({ pool, ownerEmail: process.env.HAND_OF_GOD_OWNER_EMAIL })
+const researchReviewAutoBuildBridge = String(process.env.HAND_OF_GOD_OWNER_EMAIL || "").trim() &&
+  String(process.env.HAND_OF_GOD_OWNER_USER_ID || "").trim()
+  ? createResearchReviewAutoBuildBridge({
+      pool,
+      taskEngine: persistentTaskEngine,
+      ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID,
+      ownerEmail: process.env.HAND_OF_GOD_OWNER_EMAIL
+    })
   : null;
 const researchReviewWorker = researchReviewAgentEnabled
   ? createResearchReviewWorker({
@@ -33203,9 +33209,9 @@ const researchReviewWorker = researchReviewAgentEnabled
       trustedWorker: true,
       pollIntervalMs: Number(process.env.IRHCF_RESEARCH_REVIEW_POLL_INTERVAL_MS) || 5000,
       leaseSeconds: Number(process.env.IRHCF_RESEARCH_REVIEW_LEASE_SECONDS) || 900,
-      onReviewComplete: (result) => researchReviewProposalBridge
-        ? researchReviewProposalBridge.persist(result)
-        : Promise.resolve({ disabled: true, reason: "owner_email_not_configured" }),
+      onReviewComplete: (result) => researchReviewAutoBuildBridge
+        ? researchReviewAutoBuildBridge.persist(result)
+        : Promise.resolve({ status: "blocked", reason: "owner_identity_not_configured", taskCreated: false }),
       logger: console,
       dispatchReviewJob: async (job) => {
         // Only public search snippets and a local model are used. No billable
