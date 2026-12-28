@@ -36,7 +36,7 @@ function createResearchReviewWorker(options = {}) {
         typeof dispatchReviewJob !== "function") {
       return Object.freeze({ status: "disabled", claimed: false, dispatched: false });
     }
-    const claimed = await repository.claimNext(workerId, options.leaseSeconds || 180);
+    const claimed = await repository.claimNext(workerId, options.leaseSeconds || 900);
     if (!claimed) return Object.freeze({ status: "idle", claimed: false, dispatched: false });
 
     try {
