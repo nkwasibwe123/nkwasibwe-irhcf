@@ -141,7 +141,7 @@ test("execution endpoint rejects commands outside the strict allowlist before Do
   assert.equal(response.status, 400);
   const body = await response.json();
   assert.equal(body.passed, false);
-  assert.match(body.stderr, /Invalid protocol or command/);
+  assert.match(body.stderr, /Invalid protocol, request ID or command/);
   assert.equal(body.isolation, "unverified");
   assert.match(body.attestation, /^[a-f0-9]{64}$/);
   const signedPayload = {
