@@ -6,6 +6,7 @@
   let inventory = null;
   let connected = false;
   let billableDomainChangesEnabled = false;
+  let connectedWorkspaceId = "";
 
   async function api(path, options = {}) {
     const response = await fetch(API + path, {
@@ -75,6 +76,17 @@
     setRows("blueprintInventory", { blueprints: r.blueprints || { available: false, items: [] } });
     setRows("operationsInventory", { maintenance: r.maintenance || { available: false, items: [] }, projects: r.projects || { available: false, items: [] } });
     setRows("platformIntegrationsInventory", { buildSources: r.buildSources || { available: false, items: [] }, dedicatedIPs: r.dedicatedIPs || { available: false, items: [] }, webhooks: r.webhooks || { available: false, items: [] }, registryCredentials: r.registryCredentials || { available: false, items: [] }, notificationSettings: r.notificationSettings || { available: false, items: [] }, notificationOverrides: r.notificationOverrides || { available: false, items: [] } });
+    const notificationServiceSelect = $("notificationServiceSelect");
+    notificationServiceSelect.replaceChildren();
+    for (const item of (r.services?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      notificationServiceSelect.append(option);
+    }
+    notificationServiceSelect.disabled = notificationServiceSelect.options.length === 0;
+    updateNotificationHints();
     const webhookSelect = $("webhookSelect");
     webhookSelect.replaceChildren();
     for (const item of (r.webhooks?.items || [])) {
@@ -229,6 +241,19 @@
     $("addCustomDomainButton").disabled = !billableDomainChangesEnabled || !serviceId || !domain;
     if (!billableDomainChangesEnabled) $("domainConfirmationHint").textContent = "Custom-domain creation is disabled under the current zero-budget policy.";
   }
+  function updateNotificationHints() {
+    const workspacePhrase = connectedWorkspaceId ? "CONFIRM WORKSPACE NOTIFICATIONS " + connectedWorkspaceId : "";
+    $("workspaceNotificationHint").textContent = workspacePhrase
+      ? "Type exactly: " + workspacePhrase
+      : "Connect a Render workspace first.";
+    const serviceId = $("notificationServiceSelect").value;
+    const servicePhrase = serviceId ? "CONFIRM SERVICE NOTIFICATIONS " + serviceId : "";
+    $("serviceNotificationHint").textContent = servicePhrase
+      ? "Type exactly: " + servicePhrase
+      : "Choose a service.";
+    $("updateWorkspaceNotificationsButton").disabled = !connectedWorkspaceId || $("workspaceNotificationConfirmation").value.trim() !== workspacePhrase;
+    $("updateServiceNotificationsButton").disabled = !serviceId || $("serviceNotificationConfirmation").value.trim() !== servicePhrase;
+  }
   function updateActionConfirmation() {
     const serviceId = $("actionServiceSelect").value;
     const action = $("serviceActionSelect").value;
@@ -256,6 +281,7 @@
     }
     const status = await api("/status");
     connected = status.connected;
+    connectedWorkspaceId = status.workspace?.id || "";
     billableDomainChangesEnabled = status.billableDomainChangesEnabled === true;
     if (status.workspace) {
       $("workspaceInfo").hidden = false;
@@ -266,6 +292,7 @@
     badge(connected ? "connected" : "unknown", connected ? "Connected · " + status.workspace.name : "Not connected");
     if (!status.credentialEncryptionReady) $("connectionMessage").textContent = "Server-side IRHCF_CREDENTIALS_KEY ntirashyizweho. Render API key ntishobora kubikwa neza kugeza secret encryption ibonetse.";
     else if (!connected) $("connectionMessage").textContent = "API key ibikwa encrypted kuri server. Nta key igaragara muri dashboard nyuma yo kuyibika.";
+    updateNotificationHints();
     if (connected) await refreshInventory();
   }
 
@@ -614,6 +641,51 @@
       const data = await api("/service/" + encodeURIComponent(id) + "/domains");
       $("operationsOutput").textContent = JSON.stringify(data.domains || [], null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  ["workspaceNotificationConfirmation", "serviceNotificationConfirmation", "notificationServiceSelect"].forEach(id => {
+    $(id).addEventListener(id.includes("Confirmation") ? "input" : "change", updateNotificationHints);
+  });
+  $("updateWorkspaceNotificationsButton").addEventListener("click", async () => {
+    const confirmation = $("workspaceNotificationConfirmation").value.trim();
+    const expected = "CONFIRM WORKSPACE NOTIFICATIONS " + connectedWorkspaceId;
+    if (!connectedWorkspaceId || confirmation !== expected) return;
+    const button = $("updateWorkspaceNotificationsButton");
+    button.disabled = true;
+    try {
+      const result = await api("/notifications/workspace", {
+        method: "POST",
+        body: JSON.stringify({
+          emailEnabled: $("workspaceEmailEnabled").value === "true",
+          previewNotificationsEnabled: $("workspacePreviewEnabled").value === "true",
+          notificationsToSend: $("workspaceNotificationsToSend").value,
+          confirmation
+        })
+      });
+      $("renderAuditOutput").textContent = JSON.stringify(result.settings || {}, null, 2);
+      $("workspaceNotificationConfirmation").value = "";
+    } catch (error) { $("renderAuditOutput").textContent = error.message; }
+    finally { updateNotificationHints(); }
+  });
+  $("updateServiceNotificationsButton").addEventListener("click", async () => {
+    const serviceId = $("notificationServiceSelect").value;
+    const confirmation = $("serviceNotificationConfirmation").value.trim();
+    const expected = "CONFIRM SERVICE NOTIFICATIONS " + serviceId;
+    if (!serviceId || confirmation !== expected) return;
+    const button = $("updateServiceNotificationsButton");
+    button.disabled = true;
+    try {
+      const result = await api("/notifications/service/" + encodeURIComponent(serviceId), {
+        method: "POST",
+        body: JSON.stringify({
+          previewNotificationsEnabled: $("servicePreviewNotifications").value,
+          notificationsToSend: $("serviceNotificationsToSend").value,
+          confirmation
+        })
+      });
+      $("renderAuditOutput").textContent = JSON.stringify(result.settings || {}, null, 2);
+      $("serviceNotificationConfirmation").value = "";
+    } catch (error) { $("renderAuditOutput").textContent = error.message; }
+    finally { updateNotificationHints(); }
   });
   $("loadWebhookEventsButton").addEventListener("click", async () => {
     const id = $("webhookSelect").value;
