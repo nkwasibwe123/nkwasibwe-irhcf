@@ -33276,11 +33276,14 @@ const researchReviewWorker = researchReviewAgentEnabled
     })
   : null;
 
-const researchImplementationApprovalService = createResearchImplementationApprovalService({
-  pool,
-  taskEngine: persistentTaskEngine,
-  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
-});
+const researchImplementationApprovalOwnerId = String(process.env.HAND_OF_GOD_OWNER_USER_ID || "").trim();
+const researchImplementationApprovalService = researchImplementationApprovalOwnerId
+  ? createResearchImplementationApprovalService({
+      pool,
+      taskEngine: persistentTaskEngine,
+      ownerUserId: researchImplementationApprovalOwnerId
+    })
+  : null;
 
 // Research review ingestion is owner-only. Submitted items remain proposals only.
 app.use("/api/research-review", createResearchReviewRouter({
