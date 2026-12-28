@@ -715,8 +715,8 @@ test("environment variable update is typed-confirmed, workspace-scoped and never
   assert.equal(JSON.stringify(body).includes(secretValue), false);
   assert.equal(JSON.parse(seen[1].body).value, secretValue);
   assert.deepEqual(audit, [
-    [serviceId, "env_update:DATABASE_URL", "requested"],
-    [serviceId, "env_update:DATABASE_URL", "accepted"]
+    ["service", serviceId, "env_update:DATABASE_URL", "requested"],
+    ["service", serviceId, "env_update:DATABASE_URL", "accepted"]
   ]);
   assert.equal(JSON.stringify(audit).includes(secretValue), false);
 });
