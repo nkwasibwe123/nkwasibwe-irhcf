@@ -69,6 +69,7 @@ const { createSelfImprovementRouter } = require("./routes/self-improvement-route
 const { createGitHubAppClient } = require("./integrations/github-app-client");
 const { createSoftwareFactoryCandidatePublisher } = require("./core/software-factory-candidate-publisher");
 const { createGitHubAppRouter } = require("./routes/github-app");
+const { createNRenderingPowerRouter } = require("./routes/n-rendering-power");
 const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
@@ -406,6 +407,14 @@ app.use("/api/github-app", createGitHubAppRouter({
   client: githubAppClient,
   authenticateToken,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
+}));
+
+// N rendering power: owner-only Render control-plane connector. API keys are encrypted at rest.
+app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+  pool,
+  authenticateToken,
+  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
+  ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || ""
 }));
 
 // Capability lifecycle: authenticated, persisted, and fail-closed when the isolated runner is not configured.
