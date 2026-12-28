@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 const TASK_ID = /^[a-f0-9]{64}$/;
 const MAX_TASKS_PER_INGEST = 500;
 const MAX_JSON_BYTES = 64 * 1024;
-const DEFAULT_LEASE_SECONDS = 180;
+const DEFAULT_LEASE_SECONDS = 900;
 
 function validateQueue(queue) {
   if (!queue || queue.schema_version !== 1 || !Array.isArray(queue.tasks)) {
