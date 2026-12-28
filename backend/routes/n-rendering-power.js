@@ -244,6 +244,58 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/postgres/:postgresId/backups", async (req, res) => {
+    const postgresId = String(req.params.postgresId || "");
+    if (!/^dpg-[a-z0-9]{10,40}$/i.test(postgresId)) {
+      return res.status(400).json({ success: false, code: "INVALID_POSTGRES_ID", error: "Invalid Postgres resource ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const database = await renderRequest(connection.apiKey, "/postgres/" + encodeURIComponent(postgresId));
+      if (String((database?.postgres || database)?.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "POSTGRES_NOT_IN_CONNECTED_WORKSPACE", error: "Database was not found in the connected workspace." });
+      }
+      const [exportsResponse, recovery] = await Promise.all([
+        renderRequest(connection.apiKey, "/postgres/" + encodeURIComponent(postgresId) + "/export"),
+        renderRequest(connection.apiKey, "/postgres/" + encodeURIComponent(postgresId) + "/recovery")
+      ]);
+      const exports = Array.isArray(exportsResponse) ? exportsResponse.map(item => ({
+        id: item.id || null,
+        createdAt: item.createdAt || null,
+        downloadAvailable: Boolean(item.url)
+      })) : [];
+      return res.json({ success: true, postgresId, exports, recovery: sanitize(recovery) });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_POSTGRES_BACKUPS_FAILED", error: String(error.message || "Could not load Postgres backup information.").slice(0, 220) });
+    }
+  });
+
+  router.get("/disk/:diskId/snapshots", async (req, res) => {
+    const diskId = String(req.params.diskId || "");
+    if (!/^dsk-[a-z0-9]{10,40}$/i.test(diskId)) {
+      return res.status(400).json({ success: false, code: "INVALID_DISK_ID", error: "Invalid disk resource ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const disk = await renderRequest(connection.apiKey, "/disks/" + encodeURIComponent(diskId));
+      if (String((disk?.disk || disk)?.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "DISK_NOT_IN_CONNECTED_WORKSPACE", error: "Disk was not found in the connected workspace." });
+      }
+      const snapshotsResponse = await renderRequest(connection.apiKey, "/disks/" + encodeURIComponent(diskId) + "/snapshots");
+      const snapshots = Array.isArray(snapshotsResponse) ? snapshotsResponse.map(item => ({
+        id: item.id || null,
+        createdAt: item.createdAt || null,
+        sizeGB: item.sizeGB ?? null,
+        restoreAvailable: Boolean(item.key || item.snapshotKey)
+      })) : [];
+      return res.json({ success: true, diskId, snapshots });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_DISK_SNAPSHOTS_FAILED", error: String(error.message || "Could not load disk snapshots.").slice(0, 220) });
+    }
+  });
+
   router.get("/service/:serviceId", async (req, res) => {
     const serviceId = String(req.params.serviceId || "");
     if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
