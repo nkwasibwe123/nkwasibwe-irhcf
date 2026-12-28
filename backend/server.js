@@ -67,6 +67,7 @@ const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createGitHubAppClient } = require("./integrations/github-app-client");
 const { createGitHubAppRouter } = require("./routes/github-app");
+const { createNRenderingPowerRouter } = require("./routes/n-rendering-power");
 const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
@@ -392,6 +393,13 @@ registerSearchRoutes(app, authenticateToken);
 // draft PRs. It never merges or deploys; the private key is read from a Render Secret File.
 app.use("/api/github-app", createGitHubAppRouter({
   client: githubAppClient,
+  authenticateToken,
+  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
+}));
+
+// N rendering power: owner-only Render control-plane connector. API keys are encrypted at rest.
+app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+  pool,
   authenticateToken,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
 }));
