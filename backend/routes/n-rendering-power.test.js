@@ -120,3 +120,67 @@ test("connect fails closed when credential encryption key is absent", async () =
   assert.equal(response.status, 503);
   assert.equal((await response.json()).code, "CREDENTIAL_KEY_MISSING");
 });
+
+test("deploy history is read-only and redacts secret-shaped fields", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql, values = []) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const fetchImpl = async url => {
+    assert.equal(new URL(url).pathname, "/v1/services/srv-1234567890abcd123456/deploys");
+    return new Response(JSON.stringify([{ deploy: { id: "dep-1", status: "live", secretValue: "must-not-leak" } }]), { status: 200 });
+  };
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1", fetchImpl
+  }));
+  const response = await request(app, "/service/srv-1234567890abcd123456/deploys");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.deploys[0].status, "live");
+  assert.equal("secretValue" in body.deploys[0], false);
+});
+
+test("observability reads bounded metrics and logs for a resource", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql, values = []) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const seen = [];
+  const fetchImpl = async url => {
+    const parsed = new URL(url);
+    seen.push(parsed.pathname);
+    if (parsed.pathname === "/v1/logs") return new Response(JSON.stringify({ hasMore: false, logs: [{ id: "log-1", message: "service started", timestamp: "2026-12-28T00:00:00Z" }] }), { status: 200 });
+    return new Response(JSON.stringify([{ labels: [], values: [{ timestamp: "2026-12-28T00:00:00Z", value: 12 }], unit: "percent" }]), { status: 200 });
+  };
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1", fetchImpl
+  }));
+  const response = await request(app, "/observability?resourceId=srv-1234567890abcd123456");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.resourceId, "srv-1234567890abcd123456");
+  assert.equal(body.metrics.cpu[0].values[0].value, 12);
+  assert.equal(body.logs.logs[0].message, "service started");
+  assert.deepEqual(seen.sort(), ["/v1/logs", "/v1/metrics/cpu", "/v1/metrics/http-latency", "/v1/metrics/memory"].sort());
+});
+
+test("observability rejects malformed resource IDs before contacting Render", async () => {
+  const { app } = makeHarness({ fetchImpl: async () => { throw new Error("must not call provider"); } });
+  const response = await request(app, "/observability?resourceId=https://example.com");
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).code, "INVALID_RESOURCE_ID");
+});
