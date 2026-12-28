@@ -122,6 +122,8 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
   assert.equal(body.resources.dedicatedIPs.items[0].status, "RUNNING");
   assert.equal(body.resources.maintenance.items[0].state, "scheduled");
   assert.equal("secret" in body.resources.webhooks.items[0], false);
+  assert.equal("url" in body.resources.webhooks.items[0], false);
+  assert.equal(body.resources.webhooks.items[0].urlHost, "example.org");
   assert.equal("authToken" in body.resources.registryCredentials.items[0], false);
   assert.equal(body.resources.notificationSettings.items[0].emailEnabled, true);
   assert.equal(body.resources.notificationOverrides.items[0].notificationsToSend, "failure");
