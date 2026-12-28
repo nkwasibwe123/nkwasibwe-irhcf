@@ -1,0 +1,31 @@
+name: Backend Node Tests
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-node-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-node-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backend-node-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci --ignore-scripts
+      - name: Test GitHub App client and routes
+        working-directory: backend
+        run: node --test integrations/github-app-client.test.js routes/github-app.test.js
