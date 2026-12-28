@@ -58,7 +58,7 @@ function createPostgresExecutionEvidenceRepository(pool, options = {}) {
           await client.query("CREATE INDEX IF NOT EXISTS idx_hog_evidence_access_task ON hand_of_god_execution_evidence_access(task_id,accessed_at)");
           await client.query(`
             CREATE OR REPLACE FUNCTION hand_of_god_evidence_access_immutable()
-            RETURNS trigger AS $
+            RETURNS trigger AS $$
             BEGIN
               RAISE EXCEPTION 'HAND OF GOD evidence access log is append-only';
             END;
