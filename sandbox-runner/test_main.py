@@ -47,6 +47,7 @@ class FakeSandboxClient:
 
 @pytest.fixture(autouse=True)
 def configured_environment(monkeypatch):
+    monkeypatch.setattr(main, "_EXECUTION_VERIFIED", False)
     monkeypatch.setenv("IRHCF_SANDBOX_RUNNER_TOKEN", "test-runner-token")
     monkeypatch.setenv("RENDER_API_KEY", "test-render-api-key")
     monkeypatch.setenv("RENDER_WORKSPACE_ID", "test-workspace")
@@ -74,8 +75,11 @@ def test_health_checks_render_sandbox_api(monkeypatch):
     assert response.status_code == 200
     assert response.json()["ok"] is True
     assert response.json()["runner"] == "irhcf-sandbox-runner"
-    assert response.json()["ready"] is True
+    assert response.json()["ready"] is False
+    assert response.json()["controlPlaneReady"] is True
+    assert response.json()["executionVerified"] is False
     assert response.json()["executionEnabled"] is True
+    assert "not yet been verified" in response.json()["reason"]
     assert response.json()["attestationProtocol"] == "hmac-sha256-v2"
     assert client.calls == [("list_groups",)]
 
@@ -106,6 +110,8 @@ def test_health_is_not_ready_when_zero_spend_policy_disables_execution(monkeypat
     assert response.status_code == 200
     assert response.json()["ok"] is True
     assert response.json()["ready"] is False
+    assert response.json()["controlPlaneReady"] is False
+    assert response.json()["executionVerified"] is False
     assert response.json()["executionEnabled"] is False
     assert response.json()["attestationProtocol"] == "hmac-sha256-v2"
     assert "zero-spend" in response.json()["reason"]
@@ -122,6 +128,22 @@ def test_execute_is_rejected_before_microvm_creation_when_zero_spend(monkeypatch
     assert response.status_code == 403
     assert "zero-spend" in response.json()["detail"]
     assert client.calls == []
+
+
+def test_successful_microvm_execution_promotes_health_to_execution_verified(monkeypatch):
+    client = FakeSandboxClient(exit_code=0)
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=request_body(),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 200
+    assert response.json()["passed"] is True
+    health = TestClient(main.app).get("/health")
+    assert health.status_code == 200
+    assert health.json()["controlPlaneReady"] is True
+    assert health.json()["executionVerified"] is True
+    assert health.json()["ready"] is True
 
 
 def test_execute_requires_bearer_token():
