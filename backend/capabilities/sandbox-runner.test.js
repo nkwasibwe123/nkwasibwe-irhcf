@@ -168,12 +168,27 @@ test("sandbox health probe validates dedicated runner identity and attestation p
       assert.equal(options.method, "GET");
       assert.equal(options.redirect, "error");
       return { ok: true, status: 200, json: async () => ({
-        ok: true, ready: true, executionEnabled: true,
+        ok: true, ready: true, controlPlaneReady: true, executionVerified: true, executionEnabled: true,
         runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v2"
       }) };
     }
   });
-  assert.deepEqual(result, { configured: true, ready: true, reason: null });
+  assert.deepEqual(result, { configured: true, ready: true, controlPlaneReady: true, executionVerified: true, reason: null });
+});
+
+test("sandbox health probe does not confuse provider API access with proven microVM execution", async () => {
+  const result = await checkSandboxRunner({
+    env: configuredEnv,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({
+      ok: true, ready: false, controlPlaneReady: true, executionVerified: false,
+      executionEnabled: true, runner: "irhcf-sandbox-runner",
+      attestationProtocol: "hmac-sha256-v2",
+      reason: "A completed disposable microVM execution has not yet been verified."
+    }) })
+  });
+  assert.equal(result.controlPlaneReady, true);
+  assert.equal(result.executionVerified, false);
+  assert.equal(result.ready, false);
 });
 
 test("sandbox health probe fails closed on wrong identity, protocol or unreachable runner", async () => {
