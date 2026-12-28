@@ -45,44 +45,51 @@ function createSandboxOrchestrator({
   const concurrency = boundedInteger(maxConcurrentJobs, 1, 1, 4);
   const queueLimit = boundedInteger(maxQueuedJobs, 4, 0, 20);
   let active = 0;
-  let queued = 0;
+
+  const waiters = [];
+
+  function makeRelease() {
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      active = Math.max(0, active - 1);
+      while (active < concurrency && waiters.length) {
+        const waiter = waiters.shift();
+        if (waiter.signal) waiter.signal.removeEventListener("abort", waiter.onAbort);
+        if (waiter.signal?.aborted) {
+          waiter.reject(Object.assign(new Error("Sandbox job cancelled while queued."), { code: "SANDBOX_JOB_CANCELLED" }));
+          continue;
+        }
+        active += 1;
+        waiter.resolve(makeRelease());
+      }
+    };
+  }
 
   async function acquire(signal) {
-    if (signal?.aborted) throw Object.assign(new Error("Sandbox job cancelled before admission."), { code: "SANDBOX_JOB_CANCELLED" });
-    if (active < concurrency) {
-      active += 1;
-      return () => { active = Math.max(0, active - 1); };
+    if (signal?.aborted) {
+      throw Object.assign(new Error("Sandbox job cancelled before admission."), { code: "SANDBOX_JOB_CANCELLED" });
     }
-    if (queued >= queueLimit) {
+    if (active < concurrency && waiters.length === 0) {
+      active += 1;
+      return makeRelease();
+    }
+    if (waiters.length >= queueLimit) {
       throw Object.assign(new Error("Sandbox capacity is full; retry after an active job completes."), { code: "SANDBOX_CAPACITY_FULL" });
     }
-    queued += 1;
-    try {
-      await new Promise((resolve, reject) => {
-        let settled = false;
-        let timer;
-        const finish = error => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          if (signal) signal.removeEventListener("abort", onAbort);
-          if (error) reject(error); else resolve();
-        };
-        const onAbort = () => finish(Object.assign(new Error("Sandbox job cancelled while queued."), { code: "SANDBOX_JOB_CANCELLED" }));
-        const poll = () => {
-          if (signal?.aborted) return onAbort();
-          if (active < concurrency) return finish();
-          timer = setTimeout(poll, 20);
-        };
-        if (signal) signal.addEventListener("abort", onAbort, { once: true });
-        poll();
-      });
-    } finally {
-      queued = Math.max(0, queued - 1);
-    }
-    if (signal?.aborted) throw Object.assign(new Error("Sandbox job cancelled before admission."), { code: "SANDBOX_JOB_CANCELLED" });
-    active += 1;
-    return () => { active = Math.max(0, active - 1); };
+    return new Promise((resolve, reject) => {
+      const waiter = { resolve, reject, signal, onAbort: null };
+      waiter.onAbort = () => {
+        const index = waiters.indexOf(waiter);
+        if (index >= 0) waiters.splice(index, 1);
+        if (signal) signal.removeEventListener("abort", waiter.onAbort);
+        reject(Object.assign(new Error("Sandbox job cancelled while queued."), { code: "SANDBOX_JOB_CANCELLED" }));
+      };
+      waiters.push(waiter);
+      if (signal) signal.addEventListener("abort", waiter.onAbort, { once: true });
+      if (signal?.aborted) waiter.onAbort();
+    });
   }
 
   async function run({ profile: profileId = "static_validation", files, entry = null, timeoutMs = 30000, signal = null } = {}) {
@@ -173,7 +180,7 @@ function createSandboxOrchestrator({
       return {
         profiles: Object.keys(PROFILES),
         activeJobs: active,
-        queuedJobs: queued,
+        queuedJobs: waiters.length,
         maxConcurrentJobs: concurrency,
         maxQueuedJobs: queueLimit,
         isolatedExecutionAuthorized: isSandboxExecutionEnabled(env),
