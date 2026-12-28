@@ -216,7 +216,13 @@ test("runs only fixed recognized test commands and requires attested isolation",
 test("never claims tests passed when no zero-cost runner or no test files are available", async t => {
   const { adapter, original } = await fixture(t);
   const noRunner = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
-  const candidate = await noRunner.prepare({ taskId: 50, metadata: { workspace: "build" }, result: { softwareFactoryPatch: manifest(original) } });
+  const candidate = await noRunner.prepare({
+    taskId: 50, metadata: { workspace: "build" },
+    result: { softwareFactoryPatch: manifest(original, [
+      { path: "backend/core/sample.js", expectedSha256: hash(original), content: "module.exports = 2;" },
+      { path: "backend/core/sample.test.js", expectedSha256: null, content: "require('node:assert');" }
+    ]) }
+  });
   const blocked = await noRunner.validate(candidate);
   assert.equal(blocked.status, "static_checks_passed_sandbox_blocked");
   assert.equal(blocked.staticChecksExecuted, true);
@@ -290,7 +296,7 @@ test("static candidate validation parses JavaScript without executing candidate 
     ]) }
   });
   const validation = await service.validate(candidate);
-  assert.equal(validation.status, "static_checks_passed_sandbox_blocked");
+  assert.equal(validation.status, "not_run");
   assert.equal(validation.staticChecksExecuted, true);
   assert.equal(validation.testsExecuted, false);
   assert.ok(validation.syntaxChecked.includes("backend/core/sample.js"));
