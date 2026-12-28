@@ -13708,7 +13708,8 @@ async function executeAIProvider(
         options
       },
       metadata: {
-        providerOptions: options
+        providerOptions: options,
+        ...(options.zeroCostOnly === true ? { zeroCostOnly: true } : {})
       }
     });
   } catch (providerError) {
