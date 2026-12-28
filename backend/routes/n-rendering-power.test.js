@@ -525,3 +525,44 @@ test("workflow automation history returns safe run summaries without input or re
   assert.equal("error" in body.automation.taskRuns[0], false);
   assert.deepEqual(paths.sort(), ["/v1/flows", "/v1/task-runs", "/v1/tasks", "/v1/flow-runs"].sort());
 });
+
+
+test("Blueprint validation uploads YAML to Render without applying infrastructure", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  let requestOptions;
+  const app = express();
+  app.use(express.json({ limit: "11mb" }));
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async (url, options) => {
+      assert.equal(url, "https://api.render.com/v1/blueprints/validate");
+      requestOptions = options;
+      return new Response(JSON.stringify({ valid: true, plan: { services: ["api"], totalActions: 1 } }), { status: 200 });
+    }
+  }));
+  const response = await request(app, "/blueprints/validate", {
+    method: "POST", body: JSON.stringify({ yaml: "services:\n  - type: web\n    name: api\n    plan: free\n" })
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).validation.valid, true);
+  assert.equal(requestOptions.body instanceof FormData, true);
+  assert.equal(requestOptions.headers["Content-Type"], undefined);
+  assert.equal(requestOptions.body.get("ownerId"), "tea-test");
+  assert.match(await requestOptions.body.get("file").text(), /name: api/);
+});
+
+test("Blueprint validation rejects empty or oversized YAML before provider calls", async () => {
+  const { app } = makeHarness({ fetchImpl: async () => { throw new Error("must not call Render"); } });
+  const empty = await request(app, "/blueprints/validate", { method: "POST", body: JSON.stringify({ yaml: "  " }) });
+  assert.equal(empty.status, 400);
+  const large = await request(app, "/blueprints/validate", { method: "POST", body: JSON.stringify({ yaml: "x".repeat(10 * 1024 * 1024 + 1) }) });
+  assert.equal(large.status, 400);
+});
