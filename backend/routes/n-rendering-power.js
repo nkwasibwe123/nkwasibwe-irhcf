@@ -20,7 +20,8 @@ const RESOURCE_PATHS = Object.freeze({
   registryCredentials: "/registrycredentials",
   notificationOverrides: "/notification-settings/overrides"
 });
-const SECRET_KEY_PATTERN = /api.?key|\bauth(?:entication|orization|token|header)?\b|credential|password|secret|token|connection.?string|connection.?info|private.?key|envvars|secretfiles|database.?url|redis.?url/i;
+const SECRET_KEY_PATTERN = /api.?key|\bauth(?:entication|orization|token|header)?\b|credential|password|secret|token|connection.?string|connection.?info|private.?key|envvars|secretfiles|database.?url|redis.?url|command|script|sql|query|response.?body/i;
+const URL_FIELD_PATTERN = /(?:url|uri|repo)$/i;
 
 function sanitize(value) {
   if (Array.isArray(value)) return value.map(sanitize);
@@ -28,7 +29,32 @@ function sanitize(value) {
   const result = {};
   for (const [key, child] of Object.entries(value)) {
     if (SECRET_KEY_PATTERN.test(key)) continue;
+    if (URL_FIELD_PATTERN.test(key) && typeof child === "string") {
+      try { result[key] = new URL(child).origin; } catch (_) { result[key] = "[REDACTED_URL]"; }
+      continue;
+    }
     result[key] = sanitize(child);
+  }
+  return result;
+}
+
+function redactLogText(value) {
+  return String(value)
+    .replace(/-----BEGIN [^-]+-----[\\s\\S]*?-----END [^-]+-----/gi, "[REDACTED PEM]")
+    .replace(/\\bBearer\\s+[A-Za-z0-9._~+\\/-]+=*/gi, "Bearer [REDACTED]")
+    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret|authorization|private[_-]?key|database[_-]?url|redis[_-]?url)\\s*[:=]\\s*)(["']?)[^\\s"'&,;]+/gi, "$1[REDACTED]")
+    .replace(/https?:\\/\\/[^\\s:@/]+:[^\\s@/]+@[^\\s]+/gi, "[REDACTED_URL]")
+    .replace(/([?&](?:token|key|secret|password|signature)=)[^&#\\s]+/gi, "$1[REDACTED]");
+}
+
+function sanitizeLogs(value, key = "") {
+  if (Array.isArray(value)) return value.map(item => sanitizeLogs(item));
+  if (typeof value === "string") return redactLogText(value);
+  if (!value || typeof value !== "object") return value;
+  const result = {};
+  for (const [childKey, child] of Object.entries(value)) {
+    if (SECRET_KEY_PATTERN.test(childKey)) continue;
+    result[childKey] = sanitizeLogs(child, childKey);
   }
   return result;
 }
@@ -1171,7 +1197,7 @@ function createNRenderingPowerRouter({
           "&resource=" + encodeURIComponent(resourceId) +
           "&startTime=" + encodeURIComponent(start.toISOString()) +
           "&endTime=" + encodeURIComponent(end.toISOString()) + "&limit=50")
-          .then(value => sanitize(value)).catch(error => ({ unavailable: true, message: error.message }))
+          .then(value => sanitizeLogs(value)).catch(error => ({ unavailable: true, message: error.message }))
       ]);
       return res.json({ success: true, resourceId, window: { start: start.toISOString(), end: end.toISOString() }, metrics: { cpu, memory, latency }, logs });
     } catch (error) {
