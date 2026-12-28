@@ -78,4 +78,12 @@ jobs:
           with urllib.request.urlopen(request, timeout=20) as response:
               print("IRHCF ingestion HTTP", response.status)
               print(response.read(2000).decode("utf-8", "replace"))
+          status_request = urllib.request.Request(
+              os.environ["INGEST_URL"].rstrip("/") + "/status",
+              headers={"Authorization": "Bearer " + oidc_token},
+              method="GET",
+          )
+          with urllib.request.urlopen(status_request, timeout=20) as response:
+              print("IRHCF review queue status HTTP", response.status)
+              print(response.read(2000).decode("utf-8", "replace"))
           PY
