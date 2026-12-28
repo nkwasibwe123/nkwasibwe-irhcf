@@ -18,6 +18,14 @@ Remote execution requires both \`IRHCF_SANDBOX_EXECUTION_ENABLED=true\` and \`IR
 
 When execution is disabled, remote test profiles return BLOCKED without making a network request. Static validation remains available.
 
+For a live connection, configure the following on both the backend and runner service:
+- `IRHCF_SANDBOX_RUNNER_URL` (backend only): the HTTPS runner endpoint.
+- `IRHCF_SANDBOX_RUNNER_TOKEN`: the same high-entropy bearer token on both services.
+- `IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET`: the same separate high-entropy HMAC secret (at least 32 characters) on both services.
+- `IRHCF_SANDBOX_EXECUTION_ENABLED=false` and `IRHCF_SANDBOX_ZERO_COST_CONFIRMED=false` until the provider is independently verified to have no charges.
+
+Do not generate unrelated HMAC secrets on the two services; signatures will not verify. Do not enable execution merely because the broker health endpoint returns HTTP 200.
+
 ## Resource and evidence controls
 
 - At most 100 candidate files, 500 KB per file and 5 MB total, enforced by the existing sandbox input validator.
