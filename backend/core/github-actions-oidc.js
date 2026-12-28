@@ -92,7 +92,7 @@ function createGitHubActionsOidcVerifier(options = {}) {
         claims.repository !== repository ||
         claims.repository_owner !== repositoryOwner ||
         claims.ref !== "refs/heads/main" ||
-        !["schedule", "workflow_dispatch"].includes(claims.event_name) ||
+        !["schedule", "workflow_dispatch", "push"].includes(claims.event_name) ||
         claims.workflow_ref !== workflowRef) {
       throw Object.assign(new Error("GitHub Actions OIDC claims do not match the trusted research workflow"), {
         code: "GITHUB_OIDC_CLAIMS_REJECTED"
