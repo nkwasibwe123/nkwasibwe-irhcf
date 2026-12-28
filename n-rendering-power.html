@@ -56,7 +56,7 @@
     </section>
 
     <section class="nr-tab-panel" data-panel="compute" hidden>
-      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Service inventory and deploy history. <strong>NOT YET WIRED:</strong> resource creation, scaling, rollback, SSH/shell, custom-domain changes and PR preview management.</p>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Service inventory, deploy history, confirmed deploy/restart/suspend/resume actions. <strong>NOT YET WIRED:</strong> resource creation, scaling, rollback, SSH/shell, custom-domain changes and PR preview management.</p>
       <div class="nr-feature-grid">
         <article class="nr-feature"><span>🌐</span><h3>Web services</h3><p>Public APIs, backend apps, runtimes, Docker, ports, health checks, TLS, deploys and autoscaling.</p></article>
         <article class="nr-feature"><span>🧩</span><h3>Static sites</h3><p>Global CDN, build/publish commands, redirects, rewrites, headers, previews and custom domains.</p></article>
@@ -95,7 +95,7 @@
     </section>
 
     <section class="nr-tab-panel" data-panel="operations" hidden>
-      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Deploy history, CPU/memory/HTTP-latency metrics and logs (read-only). <strong>NOT YET WIRED:</strong> deploy, rollback, suspend/resume, live log streaming and alerts configuration.</p>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Deploy history, confirmed service actions, service events, custom-domain inventory, CPU/memory/HTTP-latency metrics and logs (read-only). <strong>NOT YET WIRED:</strong> rollback, live log streaming and alerts configuration.</p>
       <div class="nr-feature-grid">
         <article class="nr-feature"><span>🚀</span><h3>Deployments & rollbacks</h3><p>Git/image deploys, build logs, deploy history, health checks, zero-downtime deploys and rollback.</p></article>
         <article class="nr-feature"><span>📊</span><h3>Metrics & logs</h3><p>CPU, memory, latency, request counts, database metrics, application/build/request logs and streaming.</p></article>
@@ -143,7 +143,7 @@
     </section>
 
     <section class="nr-tab-panel" data-panel="migration" hidden>
-      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Sanitized inventory manifest export. <strong>NOT YET WIRED:</strong> automatic source export, target provisioning, data restore, parity verification and traffic cutover.</p>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Sanitized inventory manifest and dependency/blocker analysis. <strong>NOT YET WIRED:</strong> automatic source export, target provisioning, data restore, parity verification and traffic cutover.</p>
       <div class="nr-migration-hero nr-panel"><p class="nr-kicker">LONG-TERM GOAL</p><h2>Render → Nkwasibwe IRHCF</h2><p>Intego ni uko Nkwasibwe izagira native compute, storage, networking, deployments, monitoring n'ibindi, kugira ngo imirimo itaguma kuri Render. Buri resource igomba kubanza gusesengurwa, kubikwa neza, kwimurwa, kugeragezwa no kwemezwa mbere yo guhindura traffic.</p><button id="exportMigrationButton" class="nr-button nr-primary" type="button" disabled>Prepare migration manifest</button><button id="analyzeMigrationButton" class="nr-button nr-secondary" type="button" disabled>Analyze dependencies & migration blockers</button><p id="migrationMessage" class="nr-muted">Connect Render and load inventory before preparing a manifest.</p><pre id="migrationPlanOutput" class="nr-output" aria-live="polite">Migration analysis has not run.</pre></div>
       <div class="nr-migration-steps">
         <article><b>01 · Discover</b><span>Read resources, dependencies, regions, runtime and current configuration.</span></article>
