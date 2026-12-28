@@ -52,12 +52,14 @@ function createSoftwareFactoryCandidatePublisher({ githubClient, repositoryAdapt
       }
       const branch = "research/irhcf-candidate-" + id;
       if (signal?.aborted) return Object.freeze({ status: "cancelled", reason: "Candidate publication was cancelled." });
+      let existingBranchSha = baseSha;
       try {
         await githubClient.createBranch({ branch, fromSha: baseSha });
       } catch (error) {
         if (Number(error?.status) !== 422) throw error;
         const existing = await githubClient.getBranchRef({ branch });
-        if (!HASH.test(String(existing?.object?.sha || ""))) throw error;
+        existingBranchSha = String(existing?.object?.sha || "");
+        if (!HASH.test(existingBranchSha)) throw error;
       }
 
       const files = await repositoryAdapter.readCandidateFiles(candidate.candidateId, candidate.files || []);
@@ -86,7 +88,7 @@ function createSoftwareFactoryCandidatePublisher({ githubClient, repositoryAdapt
         });
         commits.push({ path, sha: written?.commit?.sha || null });
       }
-      if (!files.length || !commits.length) {
+      if (!files.length || (!commits.length && existingBranchSha === baseSha)) {
         return Object.freeze({ status: "blocked", code: "SF_PUBLISH_NO_CHANGES", branch, reason: "No new candidate file changes were available to publish." });
       }
 
