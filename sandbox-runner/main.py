@@ -38,9 +38,6 @@ SAFE_FILENAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 SENSITIVE_PATH_PARTS = frozenset({"node_modules", ".git", ".env", ".secrets", "secrets", "credentials", "private", "coverage", "dist", "build"})
 ALLOWED_COMMANDS = frozenset({
     "node --test",
-    "npm test",
-    "npm run build",
-    "python -m pytest",
     "python -m unittest",
 })
 
