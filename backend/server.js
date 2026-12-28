@@ -13968,8 +13968,10 @@ let liveResearch = {
 };
 
 const researchRequired =
-  Boolean(chatProfile && chatProfile.requiresLiveResearch) ||
-  taskNeedsLiveResearch(validatedTask);
+  zeroCostOnly !== true && (
+    Boolean(chatProfile && chatProfile.requiresLiveResearch) ||
+    taskNeedsLiveResearch(validatedTask)
+  );
 
 liveResearch.required =
   researchRequired;
