@@ -113,5 +113,7 @@ test("persists the reviewed recommendation bridge before acknowledging the queue
   const result = await worker.processNext();
   assert.equal(result.status, "completed");
   assert.equal(persisted.taskId, payload.task_id);
+  assert.equal(persisted.source.url, payload.source_url);
+  assert.equal(persisted.source.title, payload.source_title);
   assert.equal(repository.calls.findIndex(call => call[0] === "complete") > -1, true);
 });
