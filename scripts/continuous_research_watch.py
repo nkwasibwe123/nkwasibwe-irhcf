@@ -85,11 +85,46 @@ for r in records:
     r["triage_status"] = "RESEARCH_SIGNAL_ONLY"
     r["implementation_status"] = "NOT_AUTHORIZED"
 
+# Deterministic routing creates review tasks, never executable commands.
+ROLE_BY_TOPIC = {
+    "agent-orchestration": "agent-architecture-review",
+    "software-factory": "software-factory-research",
+    "security": "independent-security-review",
+    "research-reasoning": "research-methods-review",
+    "media": "media-capabilities-review",
+    "infrastructure": "platform-infrastructure-review",
+    "general-ai": "general-research-triage"
+}
+tasks = []
+for record in records:
+    roles = sorted({ROLE_BY_TOPIC.get(topic, "general-research-triage") for topic in record["topics"]})
+    tasks.append({
+        "task_id": hashlib.sha256((record["fingerprint"] + "|triage-v1").encode()).hexdigest(),
+        "source_fingerprint": record["fingerprint"],
+        "source_url": record["url"],
+        "source_title": record["title"],
+        "source_summary": record["summary"],
+        "topics": record["topics"],
+        "assigned_review_roles": roles,
+        "priority": "normal",
+        "state": "awaiting_review",
+        "task_kind": "research_signal_review",
+        "acceptance_checks": [
+            "verify source credibility and publication context",
+            "check license and reuse restrictions",
+            "assess relevance to current IRHCF architecture",
+            "estimate zero-cost compatibility and security impact",
+            "write evidence-backed recommendation and tests"
+        ],
+        "execution_authorized": False,
+        "production_change_allowed": False
+    })
+
 now = datetime.now(timezone.utc).isoformat()
 report = {
     "schema_version": 1, "generated_at": now, "repository": REPO,
     "workflow_run": RUN, "source_count": len(PROJECTS) + 1,
-    "record_count": len(records), "records": records,
+    "record_count": len(records), "records": records,\n    "review_queue_count": len(tasks), "review_queue": tasks,
     "safety": {
         "downloaded_code_executed": False, "production_changed": False,
         "secrets_sent_to_sources": False, "automatic_promotion": False,
@@ -113,4 +148,19 @@ for i, r in enumerate(records, 1):
         r["summary"] or "No abstract or release notes supplied.", ""
     ]
 (OUT / "latest.md").write_text("\n".join(lines), encoding="utf-8")
-print("Collected", len(records), "deduplicated source-linked research signals.")
+queue = {
+    "schema_version": 1, "generated_at": now, "repository": REPO,
+    "workflow_run": RUN, "task_count": len(tasks), "tasks": tasks,
+    "policy": {
+        "tasks_are_review_requests_only": True,
+        "agents_may_not_execute_source_code": True,
+        "no_production_write_authority": True,
+        "human_approval_required_before_implementation": True
+    }
+}
+(OUT / "review-queue.json").write_text(json.dumps(queue, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+queue_lines = ["# IRHCF Research Review Queue", "", "- Generated: " + now, "- Review tasks: " + str(len(tasks)), "", "> Routing is deterministic metadata only. No agent was dispatched and no implementation was authorized.", ""]
+for task in tasks:
+    queue_lines += ["## " + task["source_title"], "- Task: " + task["task_id"], "- Review roles: " + ", ".join(task["assigned_review_roles"]), "- State: awaiting_review", "- Source: " + task["source_url"], ""]
+(OUT / "review-queue.md").write_text("\\n".join(queue_lines), encoding="utf-8")
+print("Collected", len(records), "research signals and created", len(tasks), "non-executable review tasks.")
