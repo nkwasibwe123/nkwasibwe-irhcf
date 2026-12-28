@@ -92,7 +92,7 @@
       notificationServiceSelect.append(option);
     }
     notificationServiceSelect.disabled = notificationServiceSelect.options.length === 0;
-    updateNotificationHints();
+    syncServiceNotificationInputs();
     const webhookSelect = $("webhookSelect");
     webhookSelect.replaceChildren();
     for (const item of (r.webhooks?.items || [])) {
