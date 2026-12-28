@@ -51,7 +51,7 @@ jobs:
           INGEST_URL: ${{ vars.IRHCF_RESEARCH_REVIEW_INGEST_URL || 'https://nkwasibwe-irhcf.onrender.com/api/research-review' }}
         run: |
           python - <<'PY'
-          import json, os, urllib.parse, urllib.request
+          import json, os, time, urllib.error, urllib.parse, urllib.request
           audience = "https://nkwasibwe-irhcf.onrender.com"
           parts = urllib.parse.urlsplit(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"])
           query = dict(urllib.parse.parse_qsl(parts.query))
@@ -65,6 +65,27 @@ jobs:
               oidc_token = json.loads(response.read().decode("utf-8"))["value"]
           with open("research-output/review-queue.json", "rb") as f:
               body = f.read()
+
+          def send_with_retry(request, label, attempts=3):
+              last_error = None
+              for attempt in range(attempts):
+                  try:
+                      with urllib.request.urlopen(request, timeout=45) as response:
+                          print(label + " HTTP", response.status)
+                          print(response.read(2000).decode("utf-8", "replace"))
+                      return
+                  except urllib.error.HTTPError as error:
+                      if error.code not in (429, 500, 502, 503, 504) or attempt + 1 >= attempts:
+                          raise
+                      last_error = error
+                  except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+                      if attempt + 1 >= attempts:
+                          raise
+                      last_error = error
+                  delay = 5 * (attempt + 1)
+                  print(label + " transient failure; retrying after", delay, "seconds:", type(last_error).__name__)
+                  time.sleep(delay)
+              raise last_error
           request = urllib.request.Request(
               os.environ["INGEST_URL"].rstrip("/") + "/ingest",
               data=body,
@@ -75,15 +96,12 @@ jobs:
               },
               method="POST",
           )
-          with urllib.request.urlopen(request, timeout=20) as response:
-              print("IRHCF ingestion HTTP", response.status)
-              print(response.read(2000).decode("utf-8", "replace"))
+          # The queue uses task IDs as unique keys, so POST retries are idempotent.
+          send_with_retry(request, "IRHCF ingestion")
           status_request = urllib.request.Request(
               os.environ["INGEST_URL"].rstrip("/") + "/status",
               headers={"Authorization": "Bearer " + oidc_token},
               method="GET",
           )
-          with urllib.request.urlopen(status_request, timeout=20) as response:
-              print("IRHCF review queue status HTTP", response.status)
-              print(response.read(2000).decode("utf-8", "replace"))
+          send_with_retry(status_request, "IRHCF review queue status")
           PY
