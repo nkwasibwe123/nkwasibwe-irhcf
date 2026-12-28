@@ -1089,3 +1089,13 @@ test("custom-domain creation is blocked by default under the zero-budget policy"
   assert.equal((await response.json()).code, "BILLABLE_DOMAIN_ACTION_DISABLED");
   assert.equal(calls.length, 0);
 });
+
+
+test("status reports custom-domain creation disabled by default under zero-budget policy", async () => {
+  delete process.env.IRHCF_N_RENDERING_POWER_ALLOW_BILLABLE_DOMAIN_CHANGES;
+  const { app } = makeHarness({ fetchImpl: async () => { throw new Error("Render must not be called"); } });
+  const response = await request(app, "/status");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.billableDomainChangesEnabled, false);
+});
