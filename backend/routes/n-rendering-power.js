@@ -405,6 +405,38 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/service/:serviceId/configuration", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const service = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      if (String((service?.service || service)?.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      const [envResponse, secretFileResponse] = await Promise.all([
+        renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/env-vars?limit=100"),
+        renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/secret-files?limit=100")
+      ]);
+      const envVars = unwrapRows(envResponse, "envVar").map(item => ({
+        key: item.key || null,
+        valueConfigured: typeof item.value === "string" && item.value.length > 0,
+        generateValue: Boolean(item.generateValue)
+      }));
+      const secretFiles = unwrapRows(secretFileResponse, "secretFile").map(item => ({
+        name: item.name || null,
+        createdAt: item.createdAt || null,
+        updatedAt: item.updatedAt || null
+      }));
+      return res.json({ success: true, serviceId, envVars, secretFiles, valuesExposed: false, secretFileContentsExposed: false });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_CONFIGURATION_FAILED", error: String(error.message || "Could not load service configuration metadata.").slice(0, 220) });
+    }
+  });
+
   router.post("/service/:serviceId/domains", async (req, res) => {
     const serviceId = String(req.params.serviceId || "");
     const inputDomain = typeof req.body?.domain === "string" ? req.body.domain.trim().toLowerCase() : "";
