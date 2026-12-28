@@ -1028,3 +1028,49 @@ test("environment group inspection exposes names and links but never secret valu
   assert.equal(JSON.stringify(body).includes("postgres://private"), false);
   assert.equal(JSON.stringify(body).includes("{private}"), false);
 });
+
+
+test("environment group variable update requires confirmation and never records its value", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const auditRows = [];
+  const pool = {
+    async query(sql, values = []) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { auditRows.push(values); return { rows: [] }; }
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const envGroupId = "evg-1234567890abcd123456";
+  let updateBody;
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async (url, options = {}) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/v1/env-groups/" + envGroupId) {
+        return new Response(JSON.stringify({ id: envGroupId, ownerId: "tea-test", name: "production" }), { status: 200 });
+      }
+      if (parsed.pathname === "/v1/env-groups/" + envGroupId + "/env-vars/DATABASE_URL" && options.method === "PUT") {
+        updateBody = JSON.parse(options.body);
+        return new Response(JSON.stringify({ id: envGroupId, ownerId: "tea-test" }), { status: 200 });
+      }
+      throw new Error("Unexpected provider path " + parsed.pathname);
+    }
+  }));
+  const response = await request(app, "/env-group/" + envGroupId + "/env-vars/DATABASE_URL", {
+    method: "PUT",
+    body: JSON.stringify({ value: "postgres://private", confirmation: "CONFIRM UPDATE ENV GROUP " + envGroupId + " DATABASE_URL" })
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.valueExposed, false);
+  assert.equal(updateBody.value, "postgres://private");
+  assert.equal(JSON.stringify(auditRows).includes("postgres://private"), false);
+  assert.deepEqual(auditRows.map(row => [row[3], row[4], row[5]]), [
+    ["environment_group", "DATABASE_URL", "requested"],
+    ["environment_group", "DATABASE_URL", "accepted"]
+  ]);
+});
