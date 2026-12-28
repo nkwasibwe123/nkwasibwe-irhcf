@@ -108,7 +108,7 @@
         <article class="nr-feature"><span>🧾</span><h3>Audit & usage</h3><p>Audit logs, resource usage, billing signals, workspace limits and operational history.</p></article>
       </div>
       <div class="nr-panel"><h2>Maintenance & service status</h2><div id="operationsInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load operational records.</p></div>
-        <div class="nr-observe-controls"><h3 class="nr-subheading">Service runtime and one-off jobs</h3><label for="runtimeServiceSelect">Service</label><select id="runtimeServiceSelect" disabled><option value="">Connect Render first</option></select><button id="loadRuntimeDetailsButton" class="nr-button nr-secondary" type="button" disabled>Load instances, outbound IPs & jobs</button><pre id="runtimeDetailsOutput" class="nr-output" aria-live="polite">Runtime details have not been loaded.</pre>
+        <div class="nr-observe-controls"><h3 class="nr-subheading">Service runtime and one-off jobs</h3><label for="runtimeServiceSelect">Service</label><select id="runtimeServiceSelect" disabled><option value="">Connect Render first</option></select><button id="loadRuntimeDetailsButton" class="nr-button nr-secondary" type="button" disabled>Load instances, outbound IPs & jobs</button><button id="loadObservabilityStreamsButton" class="nr-button nr-secondary" type="button" disabled>Inspect metrics/log stream settings</button><pre id="observabilityStreamsOutput" class="nr-output" aria-live="polite">Observability stream settings have not been loaded.</pre><pre id="runtimeDetailsOutput" class="nr-output" aria-live="polite">Runtime details have not been loaded.</pre>
           <h3 class="nr-subheading">Shared build source history</h3><label for="buildSourceSelect">Build source</label><select id="buildSourceSelect" disabled><option value="">Connect Render first</option></select><button id="loadBuildHistoryButton" class="nr-button nr-secondary" type="button" disabled>Load recent builds</button><button id="loadBuildConfigButton" class="nr-button nr-secondary" type="button" disabled>Inspect build configuration (secrets hidden)</button><pre id="buildConfigOutput" class="nr-output" aria-live="polite">Build source configuration has not been loaded.</pre><pre id="buildHistoryOutput" class="nr-output" aria-live="polite">Build history has not been loaded.</pre></div>
         <div class="nr-observe-controls">
           <label for="resourceSelect">Choose service or datastore</label>
@@ -185,6 +185,6 @@
 
     <footer class="nr-footer"><span>Nkwasibwe IRHCF · N rendering power</span><span id="footerStatus">Provider not connected</span></footer>
   </main>
-  <script src="n-rendering-power.js?v=1.0.9" defer></script>
+  <script src="n-rendering-power.js?v=1.0.10" defer></script>
 </body>
 </html>
