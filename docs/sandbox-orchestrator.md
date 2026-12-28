@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The orchestrator selects a bounded capability profile for each candidate task. It is a policy and routing layer, not an execution-isolation boundary by itself.
+The orchestrator selects a bounded capability profile for each candidate task. It is a policy and routing layer, not an execution-isolation boundary by itself. It is wired into Software Factory candidate validation for both static checks and the Node.js/Python isolated test profiles.
 
 ## Profiles
 
