@@ -27,7 +27,12 @@ function makePool({ state = "completed", result = reviewResult, existingApproval
       calls.push({ target: "client", sql, params });
       if (sql.includes("INSERT INTO irhcf_research_implementation_approvals")) {
         leaseToken = params[4];
-        return { rows: [], rowCount: 1 };
+        if (existingApproval) return { rows: [], rowCount: 0 };
+        return { rows: [{
+          research_task_id: taskId, status: "creating", task_id: null,
+          lease_token: leaseToken,
+          lease_expires_at: "2026-12-28T12:05:00.000Z"
+        }], rowCount: 1 };
       }
       if (sql.includes("SELECT research_task_id,approved_by")) {
         return { rows: [existingApproval || {
