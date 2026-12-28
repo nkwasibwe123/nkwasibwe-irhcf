@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const {
   PROTOCOL_VERSION, ATTESTATION_PROTOCOL, getRunnerConfig, isSandboxExecutionEnabled, checkSandboxRunner,
-  runIsolatedCommand, ALLOWED_COMMANDS, MAX_TIMEOUT_MS,
+  runIsolatedCommand, ALLOWED_COMMANDS, MAX_TIMEOUT_MS, getRequestDeadlineMs,
   buildAttestationPayload
 } = require("./sandbox-runner");
 
@@ -32,6 +32,12 @@ function signedResult(overrides = {}) {
     .digest("hex");
   return result;
 }
+
+test("backend deadline covers the complete bounded microVM lifecycle", () => {
+  assert.equal(getRequestDeadlineMs(30000), 210000);
+  assert.equal(getRequestDeadlineMs(MAX_TIMEOUT_MS), 300000);
+  assert.equal(getRequestDeadlineMs(MAX_TIMEOUT_MS * 10), 300000);
+});
 
 test("execution enablement alone is insufficient without explicit zero-cost confirmation", async () => {
   assert.equal(isSandboxExecutionEnabled({ IRHCF_SANDBOX_EXECUTION_ENABLED: "true" }), false);
