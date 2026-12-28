@@ -39,6 +39,7 @@ function makePool({ state = "completed", result = reviewResult, existingApproval
     calls,
     async query(sql, params = []) {
       calls.push({ target: "pool", sql, params });
+      if (sql.includes("SELECT id FROM users WHERE lower(email)")) return { rows: [{ id: 7 }] };
       if (sql.includes("SELECT state,payload,result FROM irhcf_research_review_jobs")) {
         return { rows: [{ state, payload: {
           source_url: "https://github.com/example/project/releases/tag/v1",
@@ -128,4 +129,24 @@ test("reuses an existing approved task instead of creating a duplicate", async (
   });
   assert.deepEqual(result, { status: "created", taskId: 987, reused: true });
   assert.equal(calls, 0);
+});
+
+test("maps the external owner identity to the internal PostgreSQL user ID", async () => {
+  const pool = makePool();
+  let taskInput = null;
+  const service = createResearchImplementationApprovalService({
+    pool,
+    taskEngine: { async createTask(input) { taskInput = input; return { id: 988 }; } },
+    ownerUserId: ownerId,
+    ownerEmail: "owner@example.test"
+  });
+  const result = await service.approve({
+    researchTaskId: taskId,
+    authenticatedOwnerId: ownerId,
+    userId: ownerId,
+    approvalPhrase: "APPROVE_IMPLEMENTATION",
+    scope: "Implement the reviewed, zero-cost capability improvement."
+  });
+  assert.equal(result.taskId, 988);
+  assert.equal(taskInput.userId, 7);
 });
