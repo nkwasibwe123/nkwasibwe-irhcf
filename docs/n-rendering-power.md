@@ -31,6 +31,7 @@ This catalogue is intentionally broader than the currently implemented adapter. 
 - GET /api/n-rendering-power/inventory reads services, Postgres, Key Value, environment groups, projects, Workflows, disks, maintenance records and Blueprints, with bounded cursor pagination (up to 1,000 records per collection).
 - GET /api/n-rendering-power/service/:serviceId/deploys reads recent deploy history for a service.
 - GET /api/n-rendering-power/service/:serviceId/events and /domains read service events and custom-domain inventory.
+- POST /api/n-rendering-power/service/:serviceId/domains creates an ASCII/punycode custom-domain mapping only after exact typed confirmation, verifies the service belongs to the connected workspace and writes an audit record. The owner must configure DNS with the registrar.
 - GET /api/n-rendering-power/postgres/:postgresId/backups reads export metadata and point-in-time recovery availability without returning signed download URLs.
 - GET /api/n-rendering-power/disk/:diskId/snapshots reads snapshot metadata without returning short-lived restore keys.
 - GET /api/n-rendering-power/automation/runs reads bounded task, flow, task-run and flow-run summaries. Input, result and error payloads are deliberately omitted from this view.
