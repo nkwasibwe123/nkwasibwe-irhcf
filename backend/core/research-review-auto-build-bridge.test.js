@@ -94,6 +94,7 @@ test("creates one candidate-only Software Factory task from approved research co
   assert.equal(result.deployed, false);
   assert.equal(taskInput.userId, 7);
   assert.equal(taskInput.metadata.workspace, "build");
+  assert.equal(taskInput.metadata.zeroCostOnly, true);
   assert.equal(taskInput.metadata.researchReviewTaskId, "a".repeat(64));
   assert.equal(taskInput.metadata.researchAutoBuild.policy, "specialist_consensus_candidate_only");
   assert.match(taskInput.task, /https:\/\/github\.com\/example\/agents/);
