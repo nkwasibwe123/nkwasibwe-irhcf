@@ -38,7 +38,7 @@ function createHandOfGodServerIntegration(options = {}) {
   if (configuredOwnerId && !OWNER_ID.test(configuredOwnerId)) {
     throw new TypeError("HAND_OF_GOD_OWNER_USER_ID must be a valid user ID");
   }
-  if (configuredOwnerEmail && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(configuredOwnerEmail)) {
+  if (configuredOwnerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(configuredOwnerEmail)) {
     throw new TypeError("HAND_OF_GOD_OWNER_EMAIL must be a valid email address");
   }
   if (configuredOwnerId && configuredOwnerEmail) {
