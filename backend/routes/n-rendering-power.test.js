@@ -138,7 +138,12 @@ test("deploy history is read-only and redacts secret-shaped fields", async () =>
     }
   };
   const fetchImpl = async url => {
-    assert.equal(new URL(url).pathname, "/v1/services/srv-1234567890abcd123456/deploys");
+    const parsed = new URL(url);
+    if (parsed.pathname === "/v1/services/srv-1234567890abcd123456") {
+      return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test" }), { status: 200 });
+    }
+    assert.equal(parsed.pathname, "/v1/services/srv-1234567890abcd123456/deploys");
+    assert.equal(parsed.searchParams.get("limit"), "20");
     return new Response(JSON.stringify([{ deploy: { id: "dep-1", status: "live", secretValue: "must-not-leak" } }]), { status: 200 });
   };
   const app = express();
@@ -167,6 +172,9 @@ test("observability reads bounded metrics and logs for a resource", async () => 
   const fetchImpl = async url => {
     const parsed = new URL(url);
     seen.push(parsed.pathname);
+    if (parsed.pathname === "/v1/services/srv-1234567890abcd123456") {
+      return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test" }), { status: 200 });
+    }
     if (parsed.pathname === "/v1/logs") return new Response(JSON.stringify({ hasMore: false, logs: [{ id: "log-1", message: "service started", timestamp: "2026-12-28T00:00:00Z" }] }), { status: 200 });
     return new Response(JSON.stringify([{ labels: [], values: [{ timestamp: "2026-12-28T00:00:00Z", value: 12 }], unit: "percent" }]), { status: 200 });
   };
@@ -182,7 +190,7 @@ test("observability reads bounded metrics and logs for a resource", async () => 
   assert.equal(body.resourceId, "srv-1234567890abcd123456");
   assert.equal(body.metrics.cpu[0].values[0].value, 12);
   assert.equal(body.logs.logs[0].message, "service started");
-  assert.deepEqual(seen.sort(), ["/v1/logs", "/v1/metrics/cpu", "/v1/metrics/http-latency", "/v1/metrics/memory"].sort());
+  assert.deepEqual(seen.sort(), ["/v1/logs", "/v1/metrics/cpu", "/v1/metrics/http-latency", "/v1/metrics/memory", "/v1/services/srv-1234567890abcd123456"].sort());
 });
 
 test("observability rejects malformed resource IDs before contacting Render", async () => {
