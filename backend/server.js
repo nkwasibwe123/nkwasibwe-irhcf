@@ -395,7 +395,8 @@ registerSearchRoutes(app, authenticateToken);
 app.use("/api/research-review", createResearchReviewRouter({
   repository: researchReviewRepository,
   authenticateToken,
-  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
+  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
+  ingestToken: process.env.IRHCF_RESEARCH_REVIEW_INGEST_TOKEN || ""
 }));
 
 // GitHub App integration is owner-only and creates candidate branches/files and
