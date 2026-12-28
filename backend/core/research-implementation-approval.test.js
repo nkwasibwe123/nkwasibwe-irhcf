@@ -50,6 +50,7 @@ function makePool({ state = "completed", result = reviewResult, existingApproval
     calls,
     async query(sql, params = []) {
       calls.push({ target: "pool", sql, params });
+      if (sql.includes("SELECT id FROM users WHERE id=$1")) return { rows: [{ id: Number(params[0]) }] };
       if (sql.includes("SELECT id FROM users WHERE lower(email)")) return { rows: [{ id: 7 }] };
       if (sql.includes("SELECT state,payload,result FROM irhcf_research_review_jobs")) {
         return { rows: [{ state, payload: {
