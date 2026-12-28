@@ -1269,3 +1269,12 @@ test("pause and cancel abort active execution as intentional interruptions", asy
     assert.match(abortReason?.message || "", /Task (paused|cancelled) by user/);
   }
 });
+
+test("TaskEngine accepts an optional verified Software Factory candidate publisher", () => {
+  const publisher = { async publish() { return { status: "draft_pr_created", merged: false, deployed: false }; } };
+  const engine = new TaskEngine({
+    pool: { async query() { return { rows: [] }; } },
+    softwareFactoryCandidatePublisher: publisher
+  });
+  assert.equal(engine.softwareFactoryCandidatePublisher, publisher);
+});

@@ -214,6 +214,46 @@ jobs:
           node --check backend/routes/hand-of-god.js
           node --check backend/routes/hand-of-god.test.js
           node --test backend/routes/hand-of-god.test.js
+      - name: Run durable research review queue and worker tests
+        run: |
+          node --check backend/core/github-actions-oidc.js
+          node --check backend/core/github-actions-oidc.test.js
+          node --test backend/core/github-actions-oidc.test.js
+          node --check backend/core/research-review-agent-bridge.js
+          node --check backend/core/research-review-agent-bridge.test.js
+          node --test backend/core/research-review-agent-bridge.test.js
+          node --check backend/core/research-review-postgres-queue.js
+          node --check backend/core/research-review-postgres-queue.test.js
+          node --test backend/core/research-review-postgres-queue.test.js
+          node --check backend/core/research-review-worker.js
+          node --check backend/core/research-review-worker.test.js
+          node --test backend/core/research-review-worker.test.js
+          node --check backend/core/research-review-auto-build-bridge.js
+          node --check backend/core/research-review-auto-build-bridge.test.js
+          node --test backend/core/research-review-auto-build-bridge.test.js
+          node --check backend/core/software-factory-candidate-publisher.js
+          node --check backend/core/software-factory-candidate-publisher.test.js
+          node --test backend/core/software-factory-candidate-publisher.test.js
+          node --check backend/integrations/github-app-client.js
+          node --check backend/integrations/github-app-client.test.js
+          node --test backend/integrations/github-app-client.test.js
+          node --check backend/server.js
+          node --check backend/core/task-engine.js
+          node --check backend/core/task-engine.test.js
+          node --test backend/core/task-engine.test.js
+          node --check backend/core/execution-engine.js
+          node --check backend/core/execution-engine.test.js
+          node --test backend/core/execution-engine.test.js
+          node --check backend/core/multi-agent-engine.js
+          node --check backend/core/multi-agent-engine.test.js
+          node --test backend/core/multi-agent-engine.test.js
+          node --check backend/core/research-implementation-approval.js
+          node --check backend/core/research-implementation-approval.test.js
+          node --test backend/core/research-implementation-approval.test.js
+          node --check backend/routes/research-review.js
+          node --check backend/routes/research-review.test.js
+          node --test backend/routes/research-review.test.js
+          node --check backend/server.js
       - name: Run syntax checks and automated tests
         run: npm test
 
@@ -256,6 +296,10 @@ jobs:
         run: node --test backend/core/hand-of-god-postgres-consent-repository.integration.test.js
       - name: Run real PostgreSQL HAND OF GOD state repository integration test
         run: node --test backend/core/hand-of-god-postgres-state-repository.integration.test.js
+      - name: Run real PostgreSQL research review queue integration test
+        run: node --test backend/core/research-review-postgres-queue.integration.test.js
+      - name: Run real PostgreSQL owner-approved Software Factory handoff integration test
+        run: node --test backend/core/research-implementation-approval.integration.test.js
 
   sandbox-runner-tests:
     name: Python isolated sandbox runner tests

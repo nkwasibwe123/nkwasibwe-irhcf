@@ -103,6 +103,10 @@ class ExecutionEngine {
         );
     }
 
+    if (metadata?.zeroCostOnly === true) {
+      candidates = candidates.filter(item => normalizeProvider(item.provider) === "local");
+    }
+
     if (!candidates.length) {
       return [];
     }
@@ -157,7 +161,9 @@ class ExecutionEngine {
         action,
         capabilities,
         authorized,
-        adapterAvailable: false
+        // Evaluate authorization and capability policy before checking adapter
+        // availability so an unavailable adapter cannot mask a denied action.
+        adapterAvailable: true
       });
 
     if (
@@ -198,9 +204,11 @@ class ExecutionEngine {
     const attempted = [];
 
     const maxAttempts =
-      this.allowFailover
-        ? candidates.length
-        : 1;
+      metadata?.zeroCostOnly === true
+        ? 1
+        : this.allowFailover
+          ? candidates.length
+          : 1;
 
     for (
       let index = 0;

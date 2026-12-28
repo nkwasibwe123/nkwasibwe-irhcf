@@ -85,3 +85,39 @@ test("missing configuration never attempts a network request", async () => {
   await assert.rejects(client.getInstallationToken(), { code: "GITHUB_APP_NOT_CONFIGURED" });
   assert.equal(calls, 0);
 });
+
+test("reads only safe Git references and returns null for missing candidate files", async () => {
+  const { env, privateKey } = fixture();
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push(url);
+    if (url.includes("/access_tokens")) {
+      return { ok: true, status: 201, json: async () => ({
+        token: "test-token",
+        expires_at: new Date(1_800_000_600_000).toISOString(),
+        permissions: { contents: "write", pull_requests: "write", metadata: "read" }
+      }) };
+    }
+    if (url.includes("/git/ref/heads/main")) {
+      return { ok: true, status: 200, json: async () => ({ object: { sha: "a".repeat(40) } }) };
+    }
+    if (url.includes("/contents/backend/core/existing.js")) {
+      return { ok: true, status: 200, json: async () => ({
+        sha: "b".repeat(40), content: Buffer.from("module.exports = 1;").toString("base64")
+      }) };
+    }
+    if (url.includes("/contents/backend/core/new.js")) {
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
+    throw new Error("Unexpected GitHub API URL: " + url);
+  };
+  const client = createGitHubAppClient({ env, privateKey, fetchImpl, now: () => 1_800_000_000_000 });
+  const ref = await client.getBranchRef({ branch: "main" });
+  assert.equal(ref.object.sha, "a".repeat(40));
+  const existing = await client.getFile({ path: "backend/core/existing.js", ref: "main" });
+  assert.equal(existing.sha, "b".repeat(40));
+  const missing = await client.getFile({ path: "backend/core/new.js", ref: "main" });
+  assert.equal(missing, null);
+  await assert.rejects(() => client.getFile({ path: "../secret", ref: "main" }), /invalid/);
+  assert.equal(calls.length, 4);
+});

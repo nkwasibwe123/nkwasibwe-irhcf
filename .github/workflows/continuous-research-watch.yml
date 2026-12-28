@@ -1,0 +1,79 @@
+name: IRHCF Continuous Research Watch
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/continuous-research-watch.yml'
+      - 'scripts/continuous_research_watch.py'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: irhcf-continuous-research
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate collector syntax
+        run: python -m py_compile scripts/continuous_research_watch.py
+      - name: Collect public research signals
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python scripts/continuous_research_watch.py
+      - name: Upload research evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: irhcf-research-${{ github.run_id }}
+          path: research-output/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Submit review queue to IRHCF
+        if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        env:
+          INGEST_URL: ${{ vars.IRHCF_RESEARCH_REVIEW_INGEST_URL || 'https://nkwasibwe-irhcf.onrender.com/api/research-review' }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          audience = "https://nkwasibwe-irhcf.onrender.com"
+          parts = urllib.parse.urlsplit(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"])
+          query = dict(urllib.parse.parse_qsl(parts.query))
+          query["audience"] = audience
+          oidc_url = urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, urllib.parse.urlencode(query), parts.fragment))
+          token_request = urllib.request.Request(
+              oidc_url,
+              headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]},
+          )
+          with urllib.request.urlopen(token_request, timeout=15) as response:
+              oidc_token = json.loads(response.read().decode("utf-8"))["value"]
+          with open("research-output/review-queue.json", "rb") as f:
+              body = f.read()
+          request = urllib.request.Request(
+              os.environ["INGEST_URL"].rstrip("/") + "/ingest",
+              data=body,
+              headers={
+                  "Content-Type": "application/json",
+                  "Authorization": "Bearer " + oidc_token,
+                  "User-Agent": "Nkwasibwe-IRHCF-Research-Ingest/1.0",
+              },
+              method="POST",
+          )
+          with urllib.request.urlopen(request, timeout=20) as response:
+              print("IRHCF ingestion HTTP", response.status)
+              print(response.read(2000).decode("utf-8", "replace"))
+          PY

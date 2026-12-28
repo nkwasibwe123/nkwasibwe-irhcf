@@ -72,3 +72,37 @@ test("provider failures do not bypass the execution authorization gate", async (
     authorized: false
   }), error => error.code === "AUTHORIZATION_REQUIRED");
 });
+
+test("zero-cost execution uses only the local adapter and never fails over to cloud providers", async () => {
+  const adapters = [
+    { name: "local-text", provider: "local" },
+    { name: "groq-text", provider: "groq" },
+    { name: "gemini-text", provider: "gemini" }
+  ];
+  const attempted = [];
+  const engine = new ExecutionEngine({
+    adapterRegistry: registry(adapters, async ({ adapter }) => {
+      attempted.push(adapter);
+      if (adapter === "local-text") throw new Error("local model unavailable");
+      return { provider: "cloud", result: { choices: [{ message: { content: "must not run" } }] } };
+    })
+  });
+  await assert.rejects(engine.execute({
+    ...request,
+    metadata: { zeroCostOnly: true, researchAutoBuild: { enabled: true } }
+  }), error => error.code === "ALL_ADAPTERS_FAILED");
+  assert.deepEqual(attempted, ["local-text"]);
+});
+
+test("zero-cost execution fails closed when no local adapter exists", async () => {
+  const adapters = [{ name: "groq-text", provider: "groq" }];
+  let calls = 0;
+  const engine = new ExecutionEngine({
+    adapterRegistry: registry(adapters, async () => { calls += 1; return { result: "no" }; })
+  });
+  await assert.rejects(engine.execute({
+    ...request,
+    metadata: { zeroCostOnly: true }
+  }), error => error.code === "ADAPTER_UNAVAILABLE");
+  assert.equal(calls, 0);
+});

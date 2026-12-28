@@ -103,7 +103,8 @@ async function runSpecialistTeam({
   taskId = null,
   taskRunId = null,
   sharedContext = "",
-  maxSpecialists = 6
+  maxSpecialists = 6,
+  zeroCostOnly = false
 } = {}) {
   if (!executionEngine || typeof executionEngine.execute !== "function") {
     throw new Error("Multi-agent execution requires the central execution engine.");
@@ -129,7 +130,7 @@ async function runSpecialistTeam({
           messages: buildSpecialistMessages(task, specialist, sharedContext),
           options: { temperature: 0.2, maxTokens: softwareBuild ? 500 : 350 }
         },
-        metadata: { source: "multi-agent-team", specialist: specialist.id }
+        metadata: { source: "multi-agent-team", specialist: specialist.id, ...(zeroCostOnly === true ? { zeroCostOnly: true } : {}) }
       });
 
       // A provider can return diagnostic text alongside a failure envelope.

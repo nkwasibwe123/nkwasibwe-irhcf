@@ -1,0 +1,119 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createResearchReviewWorker } = require("./research-review-worker");
+
+const payload = {
+  task_id: "c".repeat(64),
+  source_url: "https://arxiv.org/abs/2601.12345",
+  source_title: "Agent research paper",
+  source_summary: "A paper abstract.",
+  topics: ["agent-orchestration"],
+  assigned_review_roles: ["agent-architecture-review"],
+  execution_authorized: false,
+  production_change_allowed: false
+};
+
+function repositoryStub(overrides = {}) {
+  const calls = [];
+  return {
+    calls,
+    async claimNext(workerId) {
+      calls.push(["claim", workerId]);
+      return { task_id: payload.task_id, payload, lease_token: "lease-token-123456789", attempts: 1 };
+    },
+    async complete(...args) { calls.push(["complete", ...args]); },
+    async fail(...args) { calls.push(["fail", ...args]); },
+    ...overrides
+  };
+}
+
+test("worker remains disabled unless both server-side trust gates are enabled", async () => {
+  const repository = repositoryStub();
+  const worker = createResearchReviewWorker({
+    repository, workerId: "research-worker-a",
+    dispatchReviewJob: async () => ({ summary: "reviewed" })
+  });
+  const result = await worker.processNext();
+  assert.equal(result.status, "disabled");
+  assert.equal(repository.calls.length, 0);
+});
+
+test("trusted worker dispatches read-only review and persists result", async () => {
+  const repository = repositoryStub();
+  const worker = createResearchReviewWorker({
+    repository, workerId: "research-worker-a",
+    enabled: true, trustedWorker: true,
+    dispatchReviewJob: async (job) => ({
+      jobId: job.jobId,
+      recommendation: "monitor",
+      evidence: [job.source.url],
+      implementationAuthorized: false
+    })
+  });
+  const result = await worker.processNext();
+  assert.equal(result.status, "completed");
+  assert.equal(result.reviewCount, 1);
+  const completion = repository.calls.find(call => call[0] === "complete");
+  assert.ok(completion);
+  assert.equal(completion[3].reviews[0].result.recommendation, "monitor");
+});
+
+test("worker schedules bounded retry after a specialist failure", async () => {
+  const repository = repositoryStub();
+  const worker = createResearchReviewWorker({
+    repository, workerId: "research-worker-a",
+    enabled: true, trustedWorker: true,
+    dispatchReviewJob: async () => { throw new Error("provider unavailable"); }
+  });
+  const result = await worker.processNext();
+  assert.equal(result.status, "failed");
+  assert.equal(result.retryScheduled, true);
+  const failure = repository.calls.find(call => call[0] === "fail");
+  assert.equal(failure[4].retry, true);
+});
+
+test("worker does not claim when no pending jobs exist", async () => {
+  const repository = repositoryStub({ async claimNext() { return null; } });
+  const worker = createResearchReviewWorker({
+    repository, workerId: "research-worker-a",
+    enabled: true, trustedWorker: true,
+    dispatchReviewJob: async () => ({})
+  });
+  const result = await worker.processNext();
+  assert.equal(result.status, "idle");
+});
+
+test("supervised polling starts only with explicit trust gates and can stop cleanly", async () => {
+  const repository = repositoryStub({ async claimNext() { return null; } });
+  const worker = createResearchReviewWorker({
+    repository, workerId: "research-worker-a",
+    enabled: true, trustedWorker: true, pollIntervalMs: 1000,
+    dispatchReviewJob: async () => ({})
+  });
+  worker.start();
+  assert.equal(worker.getRuntimeState().running, true);
+  worker.stop();
+  assert.equal(worker.getRuntimeState().running, false);
+});
+
+test("persists the reviewed recommendation bridge before acknowledging the queue item", async () => {
+  const repository = repositoryStub();
+  let persisted = null;
+  const worker = createResearchReviewWorker({
+    repository, workerId: "research-worker-a",
+    enabled: true, trustedWorker: true,
+    onReviewComplete: async (result) => { persisted = result; return { proposalsSaved: 1 }; },
+    dispatchReviewJob: async () => ({
+      recommendation: { decision: "implement", confidence: 0.9, target: "agent-runtime" },
+      report: "evidence-backed review"
+    })
+  });
+  const result = await worker.processNext();
+  assert.equal(result.status, "completed");
+  assert.equal(persisted.taskId, payload.task_id);
+  assert.equal(persisted.source.url, payload.source_url);
+  assert.equal(persisted.source.title, payload.source_title);
+  assert.equal(repository.calls.findIndex(call => call[0] === "complete") > -1, true);
+});

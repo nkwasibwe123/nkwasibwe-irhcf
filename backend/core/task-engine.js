@@ -169,6 +169,10 @@ class TaskEngine {
         repositoryAdapter: softwareFactoryRepositoryAdapter,
         sandboxRunner: options.softwareFactorySandboxRunner || null
       });
+    this.softwareFactoryCandidatePublisher = options.softwareFactoryCandidatePublisher &&
+      typeof options.softwareFactoryCandidatePublisher.publish === "function"
+      ? options.softwareFactoryCandidatePublisher
+      : null;
 
     this.pollIntervalMs =
       Number(options.pollIntervalMs) > 0
@@ -1076,6 +1080,7 @@ class TaskEngine {
             stagedCandidateId = candidate.candidateId;
           }
           let candidateValidation = null;
+          let candidatePublication = null;
           if (candidate.status === "staged_for_review" && typeof this.softwareFactoryCandidateService.validate === "function") {
             candidateValidation = await this.softwareFactoryCandidateService.validate(candidate, { signal: controller.signal });
             candidate.validation = candidateValidation;
@@ -1089,6 +1094,28 @@ class TaskEngine {
               executionResult.error = {
                 code: candidateValidation.code || "SF_SANDBOX_TESTS_FAILED",
                 message: String(candidateValidation.reason || "Isolated candidate tests failed.").slice(0, 500)
+              };
+            }
+          }
+          if (candidate.status === "staged_for_review" &&
+              candidateValidation?.staticChecksExecuted === true &&
+              ["passed", "static_checks_passed_sandbox_blocked"].includes(candidateValidation.status) &&
+              this.softwareFactoryCandidatePublisher) {
+            try {
+              candidatePublication = await this.softwareFactoryCandidatePublisher.publish({
+                taskId: task.id,
+                metadata: task.metadata || {},
+                candidate,
+                validation: candidateValidation,
+                signal: controller.signal
+              });
+            } catch (publicationError) {
+              candidatePublication = {
+                status: "blocked",
+                code: publicationError?.code || "SF_CANDIDATE_PUBLISH_FAILED",
+                reason: String(publicationError?.message || publicationError).slice(0, 500),
+                merged: false,
+                deployed: false
               };
             }
           }
@@ -1124,6 +1151,7 @@ class TaskEngine {
             changedFileCount: candidate.changedFileCount || 0,
             totalBytes: candidate.totalBytes || 0,
             files: candidate.files || [],
+            publication: candidatePublication,
             productionRepositoryModified: false,
             sandboxExecuted: candidateValidation?.sandboxExecuted === true,
             testsExecuted: candidateValidation?.testsExecuted === true
@@ -1166,8 +1194,10 @@ class TaskEngine {
           }
           await this.updateProgress(task.id, {
             progress: 66,
-            message: candidateValidation?.status === "passed"
-              ? "Software Factory candidate tests passed in an attested isolated sandbox; human review is still required."
+            message: candidatePublication?.status === "draft_pr_created"
+              ? "Software Factory candidate was staged and opened as a draft pull request; GitHub CI and human review are required before promotion."
+              : candidateValidation?.status === "passed"
+                ? "Software Factory candidate tests passed in an attested isolated sandbox; human review is still required."
               : candidateValidation?.status === "failed"
                 ? "Software Factory candidate tests failed; the task will enter the bounded repair and re-test flow."
                 : candidateValidation?.status === "static_checks_passed_sandbox_blocked"
