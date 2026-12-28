@@ -1253,3 +1253,43 @@ test("build source history verifies workspace ownership and summarizes nested bu
   assert.equal(body.builds[0].commitId, "abc123");
   assert.equal(paths.length, 2);
 });
+
+
+test("build source configuration shows names and metadata without env values or secret file contents", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const buildSourceId = "bsc-1234567890";
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      assert.equal(new URL(url).pathname, "/v1/build-sources/" + buildSourceId);
+      return new Response(JSON.stringify({
+        id: buildSourceId, name: "shared", ownerId: "tea-test", projectId: "prj-1",
+        git: { runtime: "node", branch: "main", repoUrl: "https://private-user:private-token@git.example.org/org/repo?access_token=hidden", buildCommand: "npm run build" },
+        envVars: [{ key: "API_SECRET", value: "do-not-return" }, { key: "MODE", value: "production" }],
+        secretFiles: [{ name: "private.pem", content: "private-content" }],
+        envGroupIds: ["evg-1234567890"], serviceLinks: [{ id: "srv-1234567890abcd123456", name: "api" }]
+      }), { status: 200 });
+    }
+  }));
+  const response = await request(app, "/build-source/" + buildSourceId + "/configuration");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.buildSource.repoHost, "git.example.org");
+  assert.equal(body.buildSource.runtime, "node");
+  assert.equal(body.buildSource.envVars[0].valueConfigured, true);
+  assert.equal(body.buildSource.secretFiles[0].name, "private.pem");
+  assert.deepEqual(body.buildSource.linkedServiceIds, ["srv-1234567890abcd123456"]);
+  assert.equal(JSON.stringify(body).includes("do-not-return"), false);
+  assert.equal(JSON.stringify(body).includes("private-token"), false);
+  assert.equal(JSON.stringify(body).includes("private-content"), false);
+});
