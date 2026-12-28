@@ -21,7 +21,7 @@ const RESOURCE_PATHS = Object.freeze({
   notificationOverrides: "/notification-settings/overrides"
 });
 const SECRET_KEY_PATTERN = /api.?key|\bauth(?:entication|orization|token|header)?\b|credential|password|secret|token|connection.?string|connection.?info|private.?key|envvars|secretfiles|database.?url|redis.?url|command|script|sql|query|response.?body/i;
-const URL_FIELD_PATTERN = /(?:url|uri|repo)$/i;
+const URL_FIELD_PATTERN = /(?:url|uri|repo|endpoint)$/i;
 
 function sanitize(value) {
   if (Array.isArray(value)) return value.map(sanitize);
