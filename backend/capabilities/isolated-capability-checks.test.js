@@ -15,7 +15,7 @@ test("sends workspace file content to isolated runner and requires zero exit", a
     const run = createIsolatedTestAdapter({ runner: async value => {
       request = value; return {
         passed: true, exitCode: 0, timedOut: false, isolation: "hardened_container", runnerId: "runner-test",
-        verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" }
+        verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v2" }
       };
     }});
     const result = await run({ root, files: ["index.test.js"] });
