@@ -73,11 +73,12 @@ jobs:
               for attempt in range(attempts):
                   try:
                       with urllib.request.urlopen(request, timeout=45) as response:
+                          payload = response.read(2000).decode("utf-8", "replace")
                           print(label + " HTTP", response.status)
-                          print(response.read(2000).decode("utf-8", "replace"))
-                      return
+                          print(payload)
+                          return payload
                   except urllib.error.HTTPError as error:
-                      if error.code not in (429, 500, 502, 503, 504) or attempt + 1 >= attempts:
+                      if error.code not in (408, 429, 500, 502, 503, 504) or attempt + 1 >= attempts:
                           raise
                       last_error = error
                   except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
@@ -88,22 +89,48 @@ jobs:
                   print(label + " transient failure; retrying after", delay, "seconds:", type(last_error).__name__)
                   time.sleep(delay)
               raise last_error
+
+          base_url = os.environ["INGEST_URL"].rstrip("/")
+          common_headers = {
+              "Authorization": "Bearer " + oidc_token,
+              "User-Agent": "Nkwasibwe-IRHCF-Research-Ingest/1.0",
+          }
+          status_request = urllib.request.Request(base_url + "/status", headers=common_headers, method="GET")
+          baseline_payload = send_with_retry(status_request, "IRHCF review queue baseline")
+          baseline = json.loads(baseline_payload)
+          baseline_worker = baseline.get("worker") or {}
+          baseline_last_run = baseline_worker.get("lastRunAt")
+
           request = urllib.request.Request(
-              os.environ["INGEST_URL"].rstrip("/") + "/ingest",
+              base_url + "/ingest",
               data=body,
-              headers={
-                  "Content-Type": "application/json",
-                  "Authorization": "Bearer " + oidc_token,
-                  "User-Agent": "Nkwasibwe-IRHCF-Research-Ingest/1.0",
-              },
+              headers={**common_headers, "Content-Type": "application/json"},
               method="POST",
           )
           # The queue uses task IDs as unique keys, so POST retries are idempotent.
-          send_with_retry(request, "IRHCF ingestion")
-          status_request = urllib.request.Request(
-              os.environ["INGEST_URL"].rstrip("/") + "/status",
-              headers={"Authorization": "Bearer " + oidc_token},
-              method="GET",
-          )
-          send_with_retry(status_request, "IRHCF review queue status")
-          PY
+          ingest_payload = send_with_retry(request, "IRHCF ingestion")
+          ingest_result = json.loads(ingest_payload)
+          status_payload = send_with_retry(status_request, "IRHCF review queue status")
+          status = json.loads(status_payload)
+
+          inserted = int(ingest_result.get("inserted", 0) or 0)
+          if inserted > 0 or int((status.get("queue") or {}).get("awaiting_review", 0) or 0) > 0:
+              for attempt in range(12):
+                  worker = status.get("worker") or {}
+                  outcome = worker.get("lastOutcome") or {}
+                  progressed = (
+                      worker.get("active") is True or
+                      (worker.get("lastRunAt") != baseline_last_run and
+                       (outcome.get("claimed") is True or outcome.get("status") not in (None, "idle")))
+                  )
+                  if progressed:
+                      print("Research review worker accepted a task:", outcome.get("status"),
+                            "claimed=", outcome.get("claimed"), "remaining=", status.get("queue", {}).get("awaiting_review"))
+                      break
+                  time.sleep(5)
+                  status_payload = send_with_retry(status_request, "IRHCF review queue worker poll")
+                  status = json.loads(status_payload)
+              else:
+                  print("WARNING: research tasks were ingested, but the review worker did not claim a task within 60 seconds.")
+                  print("Worker state:", json.dumps(status.get("worker") or {}, sort_keys=True))
+                    PY
