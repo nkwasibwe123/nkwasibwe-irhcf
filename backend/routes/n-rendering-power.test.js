@@ -724,3 +724,38 @@ test("environment variable update rejects invalid keys and missing confirmation"
   });
   assert.equal(noConfirm.status, 428);
 });
+
+
+test("service routing inventory redacts sensitive header values", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/services/srv-1234567890abcd123456") return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test" }), { status: 200 });
+      if (path.endsWith("/headers")) return new Response(JSON.stringify([
+        { header: { id: "hdr-1", name: "Authorization", value: "Bearer private-token", path: "/*" } },
+        { header: { id: "hdr-2", name: "X-Frame-Options", value: "DENY", path: "/*" } }
+      ]), { status: 200 });
+      if (path.endsWith("/routes")) return new Response(JSON.stringify([{ route: { id: "rte-1", type: "redirect", source: "/old", destination: "/new", priority: 0 } }]), { status: 200 });
+      throw new Error("Unexpected provider path " + path);
+    }
+  }));
+  const response = await request(app, "/service/srv-1234567890abcd123456/routing");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.headers[0].value, "[REDACTED]");
+  assert.equal(body.headers[1].value, "DENY");
+  assert.equal(body.routes[0].destination, "/new");
+  assert.equal(JSON.stringify(body).includes("private-token"), false);
+});
