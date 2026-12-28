@@ -138,7 +138,7 @@ test("fails closed when the configured owner account cannot be resolved", async 
     pool, taskEngine: { async createTask() { return { id: 1 }; } },
     ownerUserId: "1"
   });
-  await assert.rejects(() => bridge.persist(validResult()), /owner account could not be resolved/);
+  await assert.rejects(() => bridge.persist(validResult()), /does not match an existing PostgreSQL users account/);
 });
 
 test("rejects missing owner identity and billable-style confidence settings", () => {
