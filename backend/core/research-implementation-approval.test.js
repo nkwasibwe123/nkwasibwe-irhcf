@@ -178,7 +178,7 @@ test("blocks implementation when the independent security specialist rejects it"
   };
   const pool = makePool({ result: blockedResult });
   const service = createResearchImplementationApprovalService({
-    pool, taskEngine: { createTask: async () => ({ id: 9 }) }, ownerUserId: ownerId
+    pool, taskEngine: { createTask: async () => ({ id: 9 }) }, ownerUserId: ownerId, ownerDbUserId: "7"
   });
   await assert.rejects(() => service.approve({
     researchTaskId: taskId, authenticatedOwnerId: ownerId, userId: 1,
