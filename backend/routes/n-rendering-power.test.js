@@ -625,3 +625,39 @@ test("custom domain rejects malformed names and missing confirmation before prov
   const noConfirm = await request(app, "/service/" + id + "/domains", { method: "POST", body: JSON.stringify({ domain: "app.example.com" }) });
   assert.equal(noConfirm.status, 428);
 });
+
+
+test("service configuration inspection returns variable names but never secret values or file contents", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/services/srv-1234567890abcd123456") return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test" }), { status: 200 });
+      if (path.endsWith("/env-vars")) return new Response(JSON.stringify([{ envVar: { key: "DATABASE_URL", value: "postgres://private-secret" } }, { envVar: { key: "FEATURE_FLAG", value: "on" } }]), { status: 200 });
+      if (path.endsWith("/secret-files")) return new Response(JSON.stringify([{ secretFile: { name: "service.json", content: "private-file-content", createdAt: "2026-12-28T00:00:00Z" } }]), { status: 200 });
+      throw new Error("Unexpected provider path " + path);
+    }
+  }));
+  const response = await request(app, "/service/srv-1234567890abcd123456/configuration");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.envVars[0].key, "DATABASE_URL");
+  assert.equal(body.envVars[0].valueConfigured, true);
+  assert.equal("value" in body.envVars[0], false);
+  assert.equal(body.secretFiles[0].name, "service.json");
+  assert.equal("content" in body.secretFiles[0], false);
+  assert.equal(body.valuesExposed, false);
+  assert.equal(JSON.stringify(body).includes("postgres://private-secret"), false);
+  assert.equal(JSON.stringify(body).includes("private-file-content"), false);
+});
