@@ -78,8 +78,7 @@ function validate(payload) {
     const name = String(file?.name || "");
     const parts = name.split("/");
     if (!name || name.includes("\\") ||
-        parts.some(part => !part || part === "." || part === ".." ||
-          !/^[A-Za-z0-9._-]+$/.test(part) || part.startsWith(".")) ||
+        parts.some(part => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(part)) ||
         /(^|\/)(node_modules|\.git|\.env|\.secrets|secrets|credentials|private|coverage|dist|build)(\/|$)/i.test(name) ||
         /(^|\/)(id_rsa|.*\.(pem|key|p12|pfx))$/i.test(name) ||
         seen.has(name)) throw Object.assign(new Error("Unsafe or duplicate filename"), { status: 400 });
