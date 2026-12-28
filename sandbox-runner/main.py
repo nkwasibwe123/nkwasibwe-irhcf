@@ -270,6 +270,8 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
     sandbox = await sandboxes.create(
         timeout_seconds=timeout_seconds,
         network_policy=NetworkPolicy(type="deny-all"),
+        # Never inherit or forward broker environment variables into untrusted code.
+        env={},
     )
     sandbox_id = str(getattr(sandbox, "id", "") or "")
     if not sandbox_id:
@@ -301,8 +303,8 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
             await sandboxes.copy_to(sandbox_id, str(root), "/workspace")
 
         guest_command = (
-            f"timeout -k 2 {max(1, payload.timeoutMs // 1000)}s "
-            f"sh -lc 'cd /workspace && {payload.command}'"
+            f"timeout -s KILL {max(1, payload.timeoutMs // 1000)}s "
+            f"sh -lc 'cd /workspace && {payload.command}' < /dev/null"
         )
 
         async def consume_events():
