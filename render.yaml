@@ -23,13 +23,13 @@ services:
     autoDeploy: false
     envVars:
       - key: IRHCF_SANDBOX_RUNNER_TOKEN
-        sync: false
+        generateValue: true
       - key: RENDER_API_KEY
         sync: false
       - key: RENDER_WORKSPACE_ID
         value: tea-da05gdtbedkc739v3frg
       - key: IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET
-        sync: false
+        generateValue: true
       - key: IRHCF_SANDBOX_EXECUTION_ENABLED
         value: "false"
       - key: IRHCF_SANDBOX_ZERO_COST_CONFIRMED
