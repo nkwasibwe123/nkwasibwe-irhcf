@@ -26,7 +26,8 @@ This catalogue is intentionally broader than the currently implemented adapter. 
 ## Current adapter behavior
 
 - GET /api/n-rendering-power/status reports whether the authenticated owner has a saved Render connection.
-- POST /api/n-rendering-power/connect validates a supplied Render API key against GET /v1/owners, selects a workspace returned by that key, and stores the key encrypted using IRHCF_CREDENTIALS_KEY.
+- POST /api/n-rendering-power/workspaces validates a supplied Render API key and returns only safe workspace IDs/names; it does not persist the key.
+- POST /api/n-rendering-power/connect requires the selected workspace ID when the key exposes multiple workspaces, then stores the key encrypted using IRHCF_CREDENTIALS_KEY.
 - DELETE /api/n-rendering-power/connect removes the encrypted connection only. It does not delete or alter Render resources.
 - GET /api/n-rendering-power/inventory reads services, Postgres, Key Value, environment groups, projects, Workflows, disks and maintenance records, with bounded cursor pagination (up to 1,000 records per collection).
 - GET /api/n-rendering-power/service/:serviceId/deploys reads recent deploy history for a service.
