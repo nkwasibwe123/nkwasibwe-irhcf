@@ -35,7 +35,7 @@ function createCapabilityLifecycleRouter({ pool, search, generateText, runner = 
         name: "Nkwasibwe IRHCF Isolated Runner",
         implementation: "sandbox-runner/main.py",
         controlPlane: "backend/capabilities/sandbox-runner.js",
-        protocol: "hmac-sha256-v1",
+        protocol: "hmac-sha256-v2",
         configured: configuration.configured === true,
         endpointConfigured: Boolean(configuration.endpoint),
         ready: health.ready === true && executionEnabled,
