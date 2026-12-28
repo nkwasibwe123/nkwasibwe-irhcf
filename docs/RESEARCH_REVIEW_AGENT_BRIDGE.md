@@ -69,25 +69,26 @@ The backend now includes:
 
 ### Required configuration to enable scheduled ingestion and review
 
-1. In Render backend environment, set `IRHCF_RESEARCH_REVIEW_INGEST_TOKEN` to
-   a newly generated high-entropy secret (at least 32 random bytes). Do not
-   reuse the GitHub App private key, Render API key, or any other credential.
-2. In GitHub repository Actions variables, set
-   `IRHCF_RESEARCH_REVIEW_INGEST_URL` to
-   `https://nkwasibwe-irhcf.onrender.com/api/research-review` (or the actual
-   backend URL).
-3. In GitHub repository Actions secrets, set
-   `IRHCF_RESEARCH_REVIEW_INGEST_TOKEN` to the exact same secret value.
-4. In Render backend environment, configure a supported local-model endpoint
+1. The workflow now requests a short-lived GitHub Actions OIDC token
+   (no long-lived GitHub secret is required) and sends the queue to
+   `https://nkwasibwe-irhcf.onrender.com/api/research-review/ingest`.
+   The backend verifies the JWT signature against GitHub's public JWKS and
+   checks the issuer, audience, exact repository, main branch, scheduled or
+   manual event, and exact workflow file. Pull-request runs and other workflows
+   are rejected.
+2. If using a different backend domain, set the matching
+   `IRHCF_RESEARCH_REVIEW_OIDC_AUDIENCE` in Render and update the workflow's
+   OIDC audience and ingestion URL consistently.
+3. In Render backend environment, configure a supported local-model endpoint
    with `IRHCF_LOCAL_LLM_BASE_URL` and `IRHCF_LOCAL_LLM_MODEL`.
-5. Only after verifying the model endpoint is genuinely local/free, set
+4. Only after verifying the model endpoint is genuinely local/free, set
    `IRHCF_RESEARCH_REVIEW_AGENT_ENABLED=true`. The worker remains disabled
    otherwise. The collector already gathers public GitHub release notes and
    arXiv abstracts; the review worker analyzes those supplied signals using
    only the configured local model. It does not make extra paid search calls.
 
-The GitHub workflow attempts delivery only when the repository URL variable is
-set and skips safely when the secret is absent. The schedule runs every five
+The GitHub workflow delivers on scheduled or manual runs on the main branch.
+It does not send queue contents from pull-request builds. The schedule runs every five
 minutes when GitHub Actions permits scheduled execution; GitHub may delay or
 disable schedules under platform/repository conditions. This is periodic
 research, not a guarantee of uninterrupted 24/7 compute.
