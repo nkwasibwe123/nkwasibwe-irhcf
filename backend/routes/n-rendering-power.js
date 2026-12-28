@@ -40,11 +40,11 @@ function sanitize(value) {
 
 function redactLogText(value) {
   return String(value)
-    .replace(/-----BEGIN [^-]+-----[\\s\\S]*?-----END [^-]+-----/gi, "[REDACTED PEM]")
-    .replace(/\\bBearer\\s+[A-Za-z0-9._~+\\/-]+=*/gi, "Bearer [REDACTED]")
-    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret|authorization|private[_-]?key|database[_-]?url|redis[_-]?url)\\s*[:=]\\s*)(["']?)[^\\s"'&,;]+/gi, "$1[REDACTED]")
-    .replace(/https?:\\/\\/[^\\s:@/]+:[^\\s@/]+@[^\\s]+/gi, "[REDACTED_URL]")
-    .replace(/([?&](?:token|key|secret|password|signature)=)[^&#\\s]+/gi, "$1[REDACTED]");
+    .replace(/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/gi, "[REDACTED PEM]")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]")
+    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret|authorization|private[_-]?key|database[_-]?url|redis[_-]?url)\s*[:=]\s*)(["']?)[^\s"'&,;]+/gi, "$1[REDACTED]")
+    .replace(/https?:\/\/[^\s:@/]+:[^\s@/]+@[^\s]+/gi, "[REDACTED_URL]")
+    .replace(/([?&](?:token|key|secret|password|signature)=)[^&#\s]+/gi, "$1[REDACTED]");
 }
 
 function sanitizeLogs(value, key = "") {
