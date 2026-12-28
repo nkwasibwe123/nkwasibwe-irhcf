@@ -220,7 +220,7 @@ test("zero-cost provider cooldown does not terminally discard pending research",
   const result = await worker.processNext();
   assert.equal(result.status, "provider_unavailable");
   assert.equal(result.retryScheduled, true);
-  assert.equal(result.retryDelaySeconds, 900);
+  assert.equal(result.retryDelaySeconds, 60);
   const failure = repository.calls.find(call => call[0] === "fail");
   assert.equal(failure[4].retry, true);
   assert.equal(failure[4].retryDelaySeconds, 900);
@@ -249,4 +249,33 @@ test("requeues transient failures only when a zero-cost provider is available", 
   await worker.processNext();
   assert.equal(recoveryCalls, 1);
   assert.equal(worker.getRuntimeState().lastRecoveryCount, 2);
+});
+
+
+test("providerFailures from aggregate provider errors preserve rate-limit backoff and safe diagnostics", async () => {
+  const repository = repositoryStub();
+  const worker = createResearchReviewWorker({
+    repository,
+    workerId: "research-worker-aggregate-rate-limit",
+    enabled: true,
+    trustedWorker: true,
+    dispatchReviewJob: async () => {
+      const error = new Error("All zero-cost AI providers are unavailable.");
+      error.code = "AI_PROVIDERS_UNAVAILABLE";
+      error.providerFailures = [
+        { provider: "groq", code: "GROQ_PROVIDER_ERROR", status: 429, retryAfterSeconds: 95 },
+        { provider: "gemini", code: "GEMINI_PROVIDER_TIMEOUT", status: 504, message: "private detail must not be exposed" }
+      ];
+      throw error;
+    }
+  });
+  const result = await worker.processNext();
+  assert.equal(result.status, "rate_limited");
+  assert.equal(result.retryDelaySeconds, 95);
+  assert.equal(result.errorCode, "AI_PROVIDERS_UNAVAILABLE");
+  assert.deepEqual(result.providerFailures, [
+    { provider: "groq", code: "GROQ_PROVIDER_ERROR", status: 429 },
+    { provider: "gemini", code: "GEMINI_PROVIDER_TIMEOUT", status: 504 }
+  ]);
+  assert.doesNotMatch(JSON.stringify(result.providerFailures), /private detail/);
 });
