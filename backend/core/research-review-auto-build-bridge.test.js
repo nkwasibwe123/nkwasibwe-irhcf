@@ -107,7 +107,8 @@ test("reuses an existing candidate task without creating a duplicate", async () 
   let createCalls = 0;
   const bridge = createResearchReviewAutoBuildBridge({
     pool, taskEngine: { async createTask() { createCalls += 1; return { id: 100 }; } },
-    ownerUserId: "1"
+    ownerUserId: "1200680182921081",
+    ownerDbUserId: "1"
   });
   const result = await bridge.persist(validResult());
   assert.equal(result.status, "candidate_task_exists");
@@ -147,7 +148,7 @@ test("rejects missing owner identity and billable-style confidence settings", ()
   }), /owner ID/);
   assert.throws(() => createResearchReviewAutoBuildBridge({
     pool: makePool(), taskEngine: { async createTask() {} },
-    ownerUserId: "1", minConfidence: 0.5
+    ownerUserId: "1200680182921081", minConfidence: 0.5
   }), /between 0.8 and 1/);
 });
 
