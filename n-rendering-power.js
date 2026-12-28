@@ -117,6 +117,10 @@
     }
     envGroupSelect.disabled = envGroupSelect.options.length === 0;
     $("loadEnvGroupConfigButton").disabled = envGroupSelect.options.length === 0;
+    $("envGroupVarKey").disabled = envGroupSelect.options.length === 0;
+    $("envGroupVarValue").disabled = envGroupSelect.options.length === 0;
+    $("envGroupConfirmation").disabled = envGroupSelect.options.length === 0;
+    $("updateEnvGroupVarButton").disabled = envGroupSelect.options.length === 0;
     const postgresSelect = $("postgresSelect");
     postgresSelect.replaceChildren();
     for (const item of (r.postgres?.items || [])) {
@@ -336,6 +340,41 @@
       const data = await api("/automation/runs");
       $("automationOutput").textContent = JSON.stringify(data.automation || {}, null, 2);
     } catch (error) { $("automationOutput").textContent = error.message; }
+  });
+  function updateEnvGroupConfirmation() {
+    const groupId = $("envGroupSelect").value;
+    const key = $("envGroupVarKey").value.trim();
+    const phrase = groupId && key ? "CONFIRM UPDATE ENV GROUP " + groupId + " " + key : "";
+    $("envGroupConfirmationHint").textContent = phrase
+      ? "To proceed, type exactly: " + phrase + ". Linked services may need a separate deploy to receive changes."
+      : "Choose an environment group and enter the variable key.";
+    $("updateEnvGroupVarButton").disabled = !groupId || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key);
+  }
+  $("envGroupSelect").addEventListener("change", updateEnvGroupConfirmation);
+  $("envGroupVarKey").addEventListener("input", updateEnvGroupConfirmation);
+  $("updateEnvGroupVarButton").addEventListener("click", async () => {
+    const groupId = $("envGroupSelect").value;
+    const key = $("envGroupVarKey").value.trim();
+    const value = $("envGroupVarValue").value;
+    const confirmation = $("envGroupConfirmation").value.trim();
+    const expected = "CONFIRM UPDATE ENV GROUP " + groupId + " " + key;
+    if (!groupId || !key || confirmation !== expected) {
+      $("dataOutput").textContent = "Environment group update confirmation does not match. No change was sent.";
+      return;
+    }
+    if (!window.confirm("Update this environment-group variable? Linked services may require a separate deploy. The value will not be stored by IRHCF.")) return;
+    const button = $("updateEnvGroupVarButton");
+    button.disabled = true;
+    button.textContent = "Updating…";
+    try {
+      const result = await api("/env-group/" + encodeURIComponent(groupId) + "/env-vars/" + encodeURIComponent(key), {
+        method: "PUT", body: JSON.stringify({ value, confirmation })
+      });
+      $("dataOutput").textContent = JSON.stringify(result, null, 2);
+      $("envGroupVarValue").value = "";
+      $("envGroupConfirmation").value = "";
+    } catch (error) { $("dataOutput").textContent = error.message; }
+    finally { button.disabled = false; button.textContent = "Update environment-group variable"; }
   });
   $("loadEnvGroupConfigButton").addEventListener("click", async () => {
     const id = $("envGroupSelect").value;
