@@ -6,7 +6,7 @@ const express = require("express");
 const { createNRenderingPowerRouter } = require("./n-rendering-power");
 const { encryptJson } = require("../core/secure-credentials");
 
-function makeHarness({ userId = "owner-1", ownerUserId = "owner-1", fetchImpl } = {}) {
+function makeHarness({ userId = "owner-1", ownerUserId = "owner-1", ownerDbUserId = userId, fetchImpl } = {}) {
   const rows = new Map();
   const calls = [];
   const pool = {
@@ -34,6 +34,7 @@ function makeHarness({ userId = "owner-1", ownerUserId = "owner-1", fetchImpl } 
     pool,
     authenticateToken: (req, res, next) => { req.user = { id: userId }; next(); },
     ownerUserId,
+    ownerDbUserId,
     fetchImpl
   }));
   return { app, rows, calls };
@@ -178,7 +179,7 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1", fetchImpl
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl
   }));
   const response = await request(app, "/inventory");
   assert.equal(response.status, 200);
@@ -188,6 +189,18 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
   assert.equal("apiKey" in body.resources.services.items[0], false);
   assert.equal("credential" in body.resources.services.items[0], false);
   assert.equal(body.totalResources, 1);
+});
+
+test("owner authorization uses the internal database principal while retaining the external owner identity", async () => {
+  const { app } = makeHarness({
+    userId: "7",
+    ownerUserId: "1200680182921081",
+    ownerDbUserId: "7",
+    fetchImpl: async () => { throw new Error("status must not call provider"); }
+  });
+  const response = await request(app, "/status");
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).connected, false);
 });
 
 test("non-owner is rejected before reading or mutating connection state", async () => {
