@@ -595,6 +595,78 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/service/:serviceId/runtime-details", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const serviceResponse = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      const service = serviceResponse?.service || serviceResponse;
+      if (!service || String(service.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      const requests = [
+        ["instances", "/services/" + encodeURIComponent(serviceId) + "/instances"],
+        ["outboundIPs", "/services/" + encodeURIComponent(serviceId) + "/outbound-ips"],
+        ["jobs", "/services/" + encodeURIComponent(serviceId) + "/jobs?limit=20"]
+      ];
+      const entries = await Promise.all(requests.map(async ([key, path]) => {
+        try {
+          const data = await renderRequest(connection.apiKey, path);
+          if (key === "instances") {
+            return [key, unwrapRows(data, "instance").map(item => ({
+              id: item.id || null, status: item.status || null,
+              region: item.region || null, createdAt: item.createdAt || null,
+              startedAt: item.startedAt || null, updatedAt: item.updatedAt || null
+            }))];
+          }
+          if (key === "outboundIPs") {
+            const source = data?.outboundIPs || data?.ips || data;
+            return [key, Array.isArray(source) ? source : []];
+          }
+          return [key, unwrapRows(data, "job").map(item => ({
+            id: item.id || null, status: item.status || null,
+            createdAt: item.createdAt || null, startedAt: item.startedAt || null,
+            finishedAt: item.finishedAt || null, planId: item.planId || null
+          }))];
+        } catch (error) {
+          return [key, { unavailable: true, code: error.code || "RESOURCE_UNAVAILABLE" }];
+        }
+      }));
+      return res.json({ success: true, serviceId, fetchedAt: new Date().toISOString(), runtime: Object.fromEntries(entries) });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_SERVICE_RUNTIME_DETAILS_FAILED", error: String(error.message || "Could not load service runtime details.").slice(0, 220) });
+    }
+  });
+
+  router.get("/build-source/:buildSourceId/builds", async (req, res) => {
+    const buildSourceId = String(req.params.buildSourceId || "");
+    if (!/^bld-[a-z0-9]{10,40}$/i.test(buildSourceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_BUILD_SOURCE_ID", error: "Invalid Render build source ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const sourceResponse = await renderRequest(connection.apiKey, "/build-sources/" + encodeURIComponent(buildSourceId));
+      const source = sourceResponse?.buildSource || sourceResponse;
+      if (!source || String(source.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "BUILD_SOURCE_NOT_IN_CONNECTED_WORKSPACE", error: "Build source was not found in the connected workspace." });
+      }
+      const data = await renderRequest(connection.apiKey, "/build-sources/" + encodeURIComponent(buildSourceId) + "/builds?limit=20");
+      const builds = unwrapRows(data, "build").map(item => ({
+        id: item.id || null, status: item.status || null,
+        createdAt: item.createdAt || null, startedAt: item.startedAt || null,
+        finishedAt: item.finishedAt || null, commitId: item.commitId || item.commit?.id || null
+      }));
+      return res.json({ success: true, buildSourceId, builds });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_BUILD_SOURCE_BUILDS_FAILED", error: String(error.message || "Could not load build source history.").slice(0, 220) });
+    }
+  });
+
   router.get("/service/:serviceId/events", async (req, res) => {
     const serviceId = String(req.params.serviceId || "");
     if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
