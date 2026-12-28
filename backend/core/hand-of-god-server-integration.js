@@ -32,9 +32,19 @@ function createHandOfGodServerIntegration(options = {}) {
       ? createManifestSandboxPlanner({ resolveTemplate: options.sandboxTemplateResolver })
       : null;
   const configuredOwnerId = typeof options.ownerUserId === "string" ? options.ownerUserId.trim() : "";
+  const configuredOwnerEmail = typeof options.ownerUserEmail === "string"
+    ? options.ownerUserEmail.trim().toLowerCase()
+    : "";
   if (configuredOwnerId && !OWNER_ID.test(configuredOwnerId)) {
     throw new TypeError("HAND_OF_GOD_OWNER_USER_ID must be a valid user ID");
   }
+  if (configuredOwnerEmail && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(configuredOwnerEmail)) {
+    throw new TypeError("HAND_OF_GOD_OWNER_EMAIL must be a valid email address");
+  }
+  if (configuredOwnerId && configuredOwnerEmail) {
+    throw new TypeError("Configure HAND_OF_GOD_OWNER_USER_ID or HAND_OF_GOD_OWNER_EMAIL, not both");
+  }
+  let resolvedOwnerId = configuredOwnerId;
   const actorContext = new AsyncLocalStorage();
   let consentRepository = null;
   let agentIdentityRepository = null;
@@ -50,19 +60,19 @@ function createHandOfGodServerIntegration(options = {}) {
   let initializationError = null;
 
   function actorIdProvider() {
-    return actorContext.getStore()?.actorId || configuredOwnerId || null;
+    return actorContext.getStore()?.actorId || resolvedOwnerId || null;
   }
 
   async function initialize() {
     try {
       await stateRepository.ensureSchema();
-      ownerConfigured = Boolean(configuredOwnerId);
+      ownerConfigured = Boolean(configuredOwnerId || configuredOwnerEmail);
       if (ownerConfigured) {
-        const result = await pool.query(
-          "SELECT id FROM users WHERE id=$1 LIMIT 1",
-          [configuredOwnerId]
-        );
+        const result = configuredOwnerId
+          ? await pool.query("SELECT id FROM users WHERE id=$1 LIMIT 1", [configuredOwnerId])
+          : await pool.query("SELECT id FROM users WHERE LOWER(email)=LOWER($1) LIMIT 1", [configuredOwnerEmail]);
         ownerVerified = Boolean(result.rows && result.rows.length === 1);
+        if (ownerVerified) resolvedOwnerId = String(result.rows[0].id);
         if (ownerVerified) {
           consentRepository = createPostgresConsentRepository(pool, {
             ownerId: String(result.rows[0].id)
@@ -93,7 +103,7 @@ function createHandOfGodServerIntegration(options = {}) {
             repository: stateRepository,
             workforceId: "hand-of-god-workforce",
             collaborationId: "hand-of-god-collaboration",
-            ownerActorId: configuredOwnerId,
+            ownerActorId: resolvedOwnerId,
             actorIdProvider,
             authorizeActivation: createTaskActivationConsentAdapter({ consentRepository }),
             verifyCompletion: options.verifyCompletion || (input => executionEvidenceRepository.verifyTaskEvidence({
