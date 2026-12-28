@@ -33247,6 +33247,8 @@ const researchReviewWorker = researchReviewAgentEnabled
       trustedWorker: true,
       pollIntervalMs: Number(process.env.IRHCF_RESEARCH_REVIEW_POLL_INTERVAL_MS) || 5000,
       leaseSeconds: Number(process.env.IRHCF_RESEARCH_REVIEW_LEASE_SECONDS) || 900,
+      maxConcurrent: 1,
+      minIntervalMs: Math.max(5000, Math.min(60000, Number(process.env.IRHCF_RESEARCH_REVIEW_MIN_INTERVAL_MS) || 15000)),
       onReviewComplete: (result) => researchReviewAutoBuildBridge
         ? researchReviewAutoBuildBridge.persist(result)
         : Promise.resolve({ status: "blocked", reason: "owner_identity_not_configured", taskCreated: false }),
@@ -33294,7 +33296,7 @@ const researchReviewWorker = researchReviewAgentEnabled
               acceptanceChecks: job.acceptanceChecks
             })
           }
-        ], { temperature: 0.1, maxTokens: 1100, zeroCostOnly: true });
+        ], { temperature: 0.1, maxTokens: 700, zeroCostOnly: true });
         const rawReview = response?.choices?.[0]?.message?.content;
         if (typeof rawReview !== "string" || !rawReview.trim()) {
           throw new Error("Zero-cost research reviewer returned no usable report");
