@@ -86,7 +86,7 @@ function createOpenAICompatibleGenerator({
         }
         if (!response.ok) {
           const retryAfterHeader = response.headers?.get?.("retry-after");
-          const retryAfterSeconds = retryAfterHeader && /^\\d+(?:\\.\\d+)?$/.test(retryAfterHeader)
+          const retryAfterSeconds = retryAfterHeader && /^\d+(?:\.\d+)?$/.test(retryAfterHeader)
             ? Number(retryAfterHeader)
             : retryAfterHeader
               ? Math.max(0, Math.ceil((Date.parse(retryAfterHeader) - Date.now()) / 1000))
