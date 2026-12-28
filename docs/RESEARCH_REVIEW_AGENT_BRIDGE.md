@@ -59,7 +59,7 @@ security reviewer recommends implement with confidence at least 0.8, and at
 least one non-security specialist independently recommends implement with
 confidence at least 0.8.
 
-The bridge resolves the configured owner account for task attribution, creates
+The bridge validates the configured PostgreSQL Principal ID against an existing `users.id` row, resolves the same ID for task attribution, and creates
 a task tagged source=irhcf_software_factory_request and workspace=build, and
 records the research task ID and consensus policy in task metadata. A unique
 metadata index plus a PostgreSQL advisory lock prevents duplicate candidate
@@ -116,9 +116,9 @@ Example request body:
   verified private/authenticated local endpoint, or configure explicit free-
   quota eligibility and terms flags for Groq, Gemini, or OpenRouter. Then set
   IRHCF_RESEARCH_REVIEW_AGENT_ENABLED=true.
-- HAND_OF_GOD_OWNER_USER_ID and HAND_OF_GOD_OWNER_EMAIL must identify the
-  intended platform owner and corresponding database account for automatic
-  task attribution.
+- HAND_OF_GOD_OWNER_USER_ID must match the existing PostgreSQL Principal/users.id
+  account used by the authenticated owner. Automatic research task attribution
+  verifies that exact database row; an owner email is not required.
 - The paid Render Sandbox is not enabled. If a verified zero-cost isolated
   runner is unavailable, IRHCF performs static checks, publishes a draft PR,
   and relies on GitHub Actions CI. It must not claim isolated sandbox tests
