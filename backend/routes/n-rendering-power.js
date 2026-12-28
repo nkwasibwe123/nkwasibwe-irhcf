@@ -373,7 +373,7 @@ function createNRenderingPowerRouter({
       }
       await recordActionAudit({
         ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
-        resourceId: envGroupId, action: "env_group_update:" + key, outcome: "requested"
+        resourceId: envGroupId, resourceType: "environment_group", action: "env_group_update:" + key, outcome: "requested"
       });
       const result = await renderRequest(connection.apiKey,
         "/env-groups/" + encodeURIComponent(envGroupId) + "/env-vars/" + encodeURIComponent(key),
@@ -383,7 +383,7 @@ function createNRenderingPowerRouter({
       try {
         await recordActionAudit({
           ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
-          resourceId: envGroupId, action: "env_group_update:" + key, outcome: "accepted"
+          resourceId: envGroupId, resourceType: "environment_group", action: "env_group_update:" + key, outcome: "accepted"
         });
       } catch (_) { auditStatus = "pending_reconciliation"; }
       return res.json({
@@ -770,12 +770,12 @@ function createNRenderingPowerRouter({
     }
   });
 
-  async function recordActionAudit({ ownerUserId, workspaceId, resourceId, action, outcome }) {
+  async function recordActionAudit({ ownerUserId, workspaceId, resourceId, resourceType = "service", action, outcome }) {
     await pool.query(
       `INSERT INTO irhcf_n_rendering_power_action_audit
         (id, owner_user_id, workspace_id, resource_type, resource_id, action, outcome)
-       VALUES ($1, $2, $3, 'service', $4, $5, $6)`,
-      [randomUUID(), ownerUserId, workspaceId, resourceId, action, outcome]
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [randomUUID(), ownerUserId, workspaceId, resourceType, resourceId, action, outcome]
     );
   }
   router.post("/service/:serviceId/actions", async (req, res) => {
