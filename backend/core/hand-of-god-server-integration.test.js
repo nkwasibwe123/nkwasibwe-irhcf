@@ -32,7 +32,7 @@ test("initializes durable state schema but leaves consent disabled without confi
  assert.equal(integration.getRepositories().consentRepository,null);
 });
 test("enables consent repository only after configured owner ID resolves to a real user",async()=>{
- const pool=fakePool(true),integration=createHandOfGodServerIntegration({pool,ownerUserId:"123"});
+ const pool=fakePool(true),integration=createHandOfGodServerIntegration({pool,ownerUserId:"1200680182921081",ownerDbUserId:"123"});
  const status=await integration.initialize();
  assert.equal(status.ownerConfigured,true);
  assert.equal(status.ownerVerified,true);
@@ -56,7 +56,7 @@ test("enables consent repository only after configured owner ID resolves to a re
  assert.ok(pool.queries.some(q=>q.sql.includes("FROM users WHERE id=$1")));
 });
 test("keeps durable plan creation and status available without enabling sandbox execution",async()=>{
- const integration=createHandOfGodServerIntegration({pool:fakePool(true),ownerUserId:"123"});
+ const integration=createHandOfGodServerIntegration({pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123"});
  const status=await integration.initialize();
  const services=integration.getRuntimeServices();
  assert.equal(status.parallelPlanPersistence,"ready");
@@ -86,7 +86,7 @@ test("fails closed when the configured owner email does not resolve",async()=>{
 });
 test("rejects malformed or ambiguous owner email configuration",()=>{
  assert.throws(()=>createHandOfGodServerIntegration({pool:fakePool(),ownerUserEmail:"not-an-email"}),/valid email address/);
- assert.throws(()=>createHandOfGodServerIntegration({pool:fakePool(),ownerUserId:"123",ownerUserEmail:"owner@example.com"}),/not both/);
+ assert.throws(()=>createHandOfGodServerIntegration({pool:fakePool(),ownerUserId:"1200680182921081",ownerDbUserId:"123",ownerUserEmail:"owner@example.com"}),/not both/);
 });
 test("fails closed when configured owner does not exist",async()=>{
  const integration=createHandOfGodServerIntegration({pool:fakePool(false),ownerUserId:"missing-owner"});
@@ -98,7 +98,7 @@ test("fails closed when configured owner does not exist",async()=>{
  assert.equal(integration.getRepositories().agentIdentityRepository,null);
 });
 test("rejects malformed configured owner identifiers",()=>{
- assert.throws(()=>createHandOfGodServerIntegration({pool:fakePool(),ownerUserId:"*"}),/valid user ID/);
+ assert.throws(()=>createHandOfGodServerIntegration({pool:fakePool(),ownerUserId:"*"}),/valid external owner identity/);
 });
 test("does not expose repositories before successful initialization",()=>{
  const integration=createHandOfGodServerIntegration({pool:fakePool()});
@@ -107,7 +107,7 @@ test("does not expose repositories before successful initialization",()=>{
 
 test("only enables independent task completion verification when trusted verifier policy is injected",async()=>{
  const integration=createHandOfGodServerIntegration({
-  pool:fakePool(true),ownerUserId:"123",
+  pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
   isIndependentVerifier:async({verifierId,assigneeId})=>verifierId==="reviewer-9"&&verifierId!==assigneeId
  });
  const status=await integration.initialize();
@@ -118,12 +118,12 @@ test("only enables independent task completion verification when trusted verifie
 });
 
 test("exposes sandbox worker factory only when trusted job planning is configured",async()=>{
- const withoutPlanner=createHandOfGodServerIntegration({pool:fakePool(true),ownerUserId:"123"});
+ const withoutPlanner=createHandOfGodServerIntegration({pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123"});
  await withoutPlanner.initialize();
  assert.equal(withoutPlanner.getStatus().sandboxWorkerAdapter,"disabled");
  assert.equal(withoutPlanner.getRuntimeServices().createSandboxWorkerAdapter,null);
  const withPlanner=createHandOfGodServerIntegration({
-  pool:fakePool(true),ownerUserId:"123",
+  pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
   prepareSandboxJob:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
   runSandboxCommand:async()=>({passed:true,exitCode:0,isolation:"hardened_container",runnerId:"123e4567-e89b-12d3-a456-426614174000"})
  });
@@ -134,7 +134,7 @@ test("exposes sandbox worker factory only when trusted job planning is configure
 
 test("sandbox worker factory wires the durable execution evidence repository",async()=>{
  const integration=createHandOfGodServerIntegration({
-  pool:fakePool(true),ownerUserId:"123",
+  pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
   prepareSandboxJob:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
   runSandboxCommand:async()=>({
    passed:true,exitCode:0,isolation:"hardened_container",
@@ -153,7 +153,7 @@ test("sandbox worker factory wires the durable execution evidence repository",as
 
 test("wires a trusted structured template resolver through the manifest planner", async () => {
  const integration=createHandOfGodServerIntegration({
-  pool:fakePool(true),ownerUserId:"123",
+  pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
   sandboxTemplateResolver:async context=>({
    files:[{name:"smoke.test.js",content:"require('node:assert').ok(true);"}],
    command:"node --test",timeoutMs:5000
@@ -178,14 +178,14 @@ test("rejects ambiguous direct planner and template resolver configuration", () 
 
 test("does not enable parallel execution without a separately trusted reviewer identity resolver",async()=>{
  const withoutReviewer=createHandOfGodServerIntegration({
-  pool:fakePool(true),ownerUserId:"123",
+  pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
   sandboxTemplateResolver:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"})
  });
  await withoutReviewer.initialize();
  assert.equal(withoutReviewer.getStatus().parallelTaskCoordinator,"disabled");
  assert.equal(withoutReviewer.getRuntimeServices().executeParallelPlan,null);
  const reviewerWithoutQualityCheck=createHandOfGodServerIntegration({
-  pool:fakePool(true),ownerUserId:"123",
+  pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
   sandboxTemplateResolver:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
   resolveIndependentVerifierPrincipalId:async()=> "456"
  });
@@ -193,7 +193,7 @@ test("does not enable parallel execution without a separately trusted reviewer i
  assert.equal(reviewerWithoutQualityCheck.getStatus().parallelTaskCoordinator,"disabled");
  assert.equal(reviewerWithoutQualityCheck.getRuntimeServices().executeParallelPlan,null);
  const withReviewer=createHandOfGodServerIntegration({
-  pool:fakePool(true),ownerUserId:"123",
+  pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
   sandboxTemplateResolver:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
   resolveIndependentVerifierPrincipalId:async()=> "456",
   reviewSandboxResult:async()=>({accepted:true,reason:"approved"})
