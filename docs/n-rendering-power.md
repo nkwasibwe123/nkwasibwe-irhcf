@@ -31,6 +31,7 @@ This catalogue is intentionally broader than the currently implemented adapter. 
 - GET /api/n-rendering-power/inventory reads services, Postgres, Key Value, environment groups, projects, Workflows, disks, maintenance records and Blueprints, with bounded cursor pagination (up to 1,000 records per collection).
 - GET /api/n-rendering-power/service/:serviceId/deploys reads recent deploy history for a service.
 - GET /api/n-rendering-power/service/:serviceId/configuration reads environment-variable names and secret-file names only; values and file contents are never returned to the browser.
+- GET /api/n-rendering-power/service/:serviceId/routing reads response-header and redirect/rewrite rule metadata; values for authorization/cookie/token/secret/key headers are redacted.
 - PUT /api/n-rendering-power/service/:serviceId/env-vars/:envVarKey updates one environment variable after exact typed confirmation and service-workspace verification. The value is sent directly to Render, is not written to IRHCF storage or audit rows, and is not returned to the browser. Render may trigger a deploy or restart.
 - GET /api/n-rendering-power/service/:serviceId/events and /domains read service events and custom-domain inventory.
 - POST /api/n-rendering-power/service/:serviceId/domains creates an ASCII/punycode custom-domain mapping only after exact typed confirmation, verifies the service belongs to the connected workspace and writes an audit record. The owner must configure DNS with the registrar.
