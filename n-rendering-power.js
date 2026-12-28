@@ -226,8 +226,35 @@
     button.disabled = true;
     button.textContent = "Verifying…";
     try {
-      const result = await api("/connect", { method: "POST", body: JSON.stringify({ apiKey }) });
-      input.value = "";
+      const result = await api("/workspaces", { method: "POST", body: JSON.stringify({ apiKey }) });
+      const select = $("renderWorkspaceSelect");
+      select.replaceChildren();
+      for (const workspace of result.workspaces || []) {
+        const option = document.createElement("option");
+        option.value = workspace.id;
+        option.textContent = workspace.name + " · " + workspace.id;
+        select.append(option);
+      }
+      select.disabled = select.options.length === 0;
+      $("saveRenderConnectionButton").disabled = select.options.length === 0;
+      $("connectionMessage").textContent = select.options.length
+        ? "API key verified. Choose the exact workspace to connect; the key has not been saved yet."
+        : "This API key did not return an accessible Render workspace.";
+    } catch (error) { showError(error); }
+    finally { button.disabled = false; button.textContent = "Verify key"; }
+  });
+  $("saveRenderConnectionButton").addEventListener("click", async () => {
+    const apiKey = $("renderApiKey").value.trim();
+    const workspaceId = $("renderWorkspaceSelect").value;
+    if (!apiKey || !workspaceId) return;
+    const button = $("saveRenderConnectionButton");
+    button.disabled = true;
+    button.textContent = "Connecting…";
+    try {
+      const result = await api("/connect", { method: "POST", body: JSON.stringify({ apiKey, workspaceId }) });
+      $("renderApiKey").value = "";
+      $("renderWorkspaceSelect").replaceChildren();
+      $("renderWorkspaceSelect").disabled = true;
       $("workspaceInfo").hidden = false;
       $("workspaceInfo").textContent = "Connected workspace: " + result.workspace.name + " (" + result.workspace.id + ")";
       $("connectForm").hidden = true;
@@ -235,7 +262,7 @@
       $("connectionMessage").textContent = "Render API key verified and stored encrypted. Key is not returned to this browser.";
       await refreshInventory();
     } catch (error) { showError(error); }
-    finally { button.disabled = false; button.textContent = "Verify & connect"; }
+    finally { button.disabled = false; button.textContent = "Connect selected workspace"; }
   });
   $("refreshButton").addEventListener("click", async () => {
     try { await refreshStatus(); } catch (error) { showError(error); }
