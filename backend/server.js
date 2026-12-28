@@ -13662,24 +13662,6 @@ async function executeAIProvider(
 
   const normalizedMessages = Array.isArray(messages) ? messages : [];
 
-  if (options.zeroCostOnly === true) {
-    if (localModelGenerator?.configured !== true) {
-      const error = new Error("Research-driven Software Factory tasks require the configured local model; billable providers are blocked.");
-      error.code = "LOCAL_MODEL_REQUIRED_FOR_ZERO_COST_TASK";
-      error.status = 503;
-      throw error;
-    }
-    const localResponse = await localModelGenerator.generateText(normalizedMessages, options);
-    Object.defineProperty(localResponse, "__agentProvider", {
-      value: "local", enumerable: false, configurable: true
-    });
-    Object.defineProperty(localResponse, "__agentModel", {
-      value: localModelGenerator.model || "configured-local-model",
-      enumerable: false, configurable: true
-    });
-    return localResponse;
-  }
-
   // Basic conversational turns must remain conversational even when no
   // model endpoint is configured. Check this before the provider preflight:
   // otherwise a simple "Hi" incorrectly becomes a technical 503 error.
@@ -13688,7 +13670,15 @@ async function executeAIProvider(
 
   // Substantive questions still require a real model. Never pretend that a
   // greeting template is a substitute for full reasoning or factual answers.
-  if (!Object.values(configured).some(Boolean) && localModelGenerator?.configured !== true) {
+  if (options.zeroCostOnly === true && getAvailableProviders().length === 0) {
+    const error = new Error("No explicitly verified zero-cost AI provider is currently available.");
+    error.code = "ZERO_COST_PROVIDER_UNAVAILABLE";
+    error.status = 503;
+    throw error;
+  }
+  if (options.zeroCostOnly !== true &&
+      !Object.values(configured).some(Boolean) &&
+      !(localModelGenerator?.configured === true && isProviderAllowedByBudget("local"))) {
     const error = new Error("No AI provider is configured");
     error.code = "AI_PROVIDER_NOT_CONFIGURED";
     error.status = 503;
@@ -13716,7 +13706,9 @@ async function executeAIProvider(
   } catch (providerError) {
     // Use a configured local OpenAI-compatible model only after all cloud
     // adapters fail. It must be explicitly configured by the administrator.
-    if (localModelGenerator?.configured === true) {
+    if (options.zeroCostOnly !== true &&
+        localModelGenerator?.configured === true &&
+        isProviderAllowedByBudget("local")) {
       try {
         const localResponse = await localModelGenerator.generateText(normalizedMessages, options);
         Object.defineProperty(localResponse, "__agentProvider", {
