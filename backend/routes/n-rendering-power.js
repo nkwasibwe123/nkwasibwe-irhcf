@@ -244,6 +244,95 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/service/:serviceId", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const service = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      const resource = service?.service || service;
+      if (!resource || String(resource.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      return res.json({ success: true, service: sanitize(resource) });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_SERVICE_FAILED", error: String(error.message || "Could not load service details.").slice(0, 220) });
+    }
+  });
+
+  router.get("/service/:serviceId/events", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const service = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      if (String((service?.service || service)?.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      const events = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/events?limit=50");
+      return res.json({ success: true, events: sanitize(unwrapRows(events, "event")) });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_EVENTS_FAILED", error: String(error.message || "Could not load service events.").slice(0, 220) });
+    }
+  });
+
+  router.get("/service/:serviceId/domains", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const service = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      if (String((service?.service || service)?.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      const domains = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/custom-domains?limit=100");
+      return res.json({ success: true, domains: sanitize(unwrapRows(domains, "customDomain")) });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_DOMAINS_FAILED", error: String(error.message || "Could not load custom domains.").slice(0, 220) });
+    }
+  });
+
+  router.post("/service/:serviceId/actions", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    const action = String(req.body?.action || "");
+    const confirmation = String(req.body?.confirmation || "");
+    const allowed = new Set(["deploy", "restart", "suspend", "resume"]);
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    }
+    if (!allowed.has(action)) {
+      return res.status(400).json({ success: false, code: "ACTION_NOT_ALLOWED", error: "This service action is not enabled." });
+    }
+    if (confirmation !== "CONFIRM " + action.toUpperCase() + " " + serviceId) {
+      return res.status(428).json({ success: false, code: "EXPLICIT_CONFIRMATION_REQUIRED", error: "Type the exact confirmation phrase shown in the dashboard." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const serviceResponse = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      const service = serviceResponse?.service || serviceResponse;
+      if (!service || String(service.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      const method = "POST";
+      const suffix = action === "deploy" ? "/deploys" : "/" + action;
+      const body = action === "deploy" ? { clearCache: "do_not_clear" } : undefined;
+      const result = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + suffix, { method, body });
+      return res.json({ success: true, action, serviceId, serviceName: service.name || serviceId, result: sanitize(result), message: "Render accepted the request. Check deploys and events for its final status." });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_ACTION_FAILED", error: String(error.message || "Render action failed.").slice(0, 220) });
+    }
+  });
+
   router.get("/service/:serviceId/deploys", async (req, res) => {
     const serviceId = String(req.params.serviceId || "");
     if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
