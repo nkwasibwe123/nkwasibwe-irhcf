@@ -190,6 +190,7 @@ test("runs only fixed recognized test commands and requires attested isolation",
   const calls = [];
   const service = createSoftwareFactoryCandidateService({
     repositoryAdapter: adapter,
+    sandboxEnv: { IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true" },
     sandboxRunner: async input => {
       calls.push(input);
       return {
@@ -225,6 +226,7 @@ test("never claims tests passed when no zero-cost runner or no test files are av
 
   const withRunner = createSoftwareFactoryCandidateService({
     repositoryAdapter: adapter,
+    sandboxEnv: { IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true" },
     sandboxRunner: async () => { throw new Error("must not run without test files"); }
   });
   const noTestsCandidate = await withRunner.prepare({ taskId: 51, metadata: { workspace: "build" }, result: { softwareFactoryPatch: manifest(original) } });
@@ -238,6 +240,7 @@ test("rejects an unattested sandbox result even when it claims success", async t
   const { adapter, original } = await fixture(t);
   const service = createSoftwareFactoryCandidateService({
     repositoryAdapter: adapter,
+    sandboxEnv: { IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true" },
     sandboxRunner: async () => ({ passed: true, exitCode: 0, isolation: "hardened_container", runnerId: "fake" })
   });
   const candidate = await service.prepare({
@@ -256,6 +259,7 @@ test("reports failed isolated tests without treating the candidate as verified",
   const { adapter, original } = await fixture(t);
   const service = createSoftwareFactoryCandidateService({
     repositoryAdapter: adapter,
+    sandboxEnv: { IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true" },
     sandboxRunner: async () => ({
       passed: false, exitCode: 1, isolation: "hardened_container", runnerId: "runner-fail",
       verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" },
