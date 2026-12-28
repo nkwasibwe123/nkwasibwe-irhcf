@@ -163,6 +163,7 @@ app = FastAPI(title="Nkwasibwe IRHCF Isolated Sandbox Runner", version="1.0.0")
 app.add_middleware(RequestBodyLimitMiddleware)
 _EXECUTION_SEMAPHORE = asyncio.Semaphore(1)
 _EXECUTION_VERIFIED = False
+_RENDER_CLIENT = None
 _REQUEST_ID_LOCK = asyncio.Lock()
 _SEEN_REQUEST_IDS: OrderedDict[str, float] = OrderedDict()
 MAX_SEEN_REQUEST_IDS = 10_000
@@ -222,9 +223,12 @@ def _required_environment() -> tuple[str, str, str]:
 
 
 def _get_sandboxes():
+    global _RENDER_CLIENT
     _required_environment()
-    from render import RenderAsync
-    return RenderAsync().sandboxes
+    if _RENDER_CLIENT is None:
+        from render import RenderAsync
+        _RENDER_CLIENT = RenderAsync()
+    return _RENDER_CLIENT.sandboxes
 
 
 def _authorize(authorization: str | None) -> None:
