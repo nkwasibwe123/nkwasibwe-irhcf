@@ -1071,10 +1071,10 @@ function createNRenderingPowerRouter({
     const value = String(req.body?.value || "");
     const confirmation = String(req.body?.confirmation || "");
     if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
-    if (!path.startsWith("/") || path.startsWith("//") || path.length > 1024 || /[?#\\r\\n]/.test(path) || path.split("/").includes("..")) {
+    if (!path.startsWith("/") || path.startsWith("//") || path.length > 1024 || /[?#\r\n]/.test(path) || path.split("/").includes("..")) {
       return res.status(400).json({ success: false, code: "INVALID_HEADER_PATH", error: "Header path must be a safe absolute request path without query strings, fragments or parent traversal." });
     }
-    if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/.test(name) || !value || value.length > 4096 || /[\\r\\n]/.test(value)) {
+    if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/.test(name) || !value || value.length > 4096 || /[\r\n]/.test(value)) {
       return res.status(400).json({ success: false, code: "INVALID_HEADER_RULE", error: "Provide a valid header name and a single-line value up to 4096 characters." });
     }
     if (confirmation !== "CONFIRM ADD HEADER " + serviceId + " " + path + " " + name) {
@@ -1106,7 +1106,7 @@ function createNRenderingPowerRouter({
     const destination = String(req.body?.destination || "");
     const priority = req.body?.priority;
     const confirmation = String(req.body?.confirmation || "");
-    const validPath = value => value.startsWith("/") && !value.startsWith("//") && value.length <= 1024 && !/[?#\\r\\n]/.test(value) && !value.split("/").includes("..");
+    const validPath = value => value.startsWith("/") && !value.startsWith("//") && value.length <= 1024 && !/[?#\r\n]/.test(value) && !value.split("/").includes("..");
     if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
     if (!["redirect", "rewrite"].includes(type) || !validPath(source) || !validPath(destination) ||
         (priority !== undefined && (!Number.isInteger(priority) || priority < 0 || priority > 10000))) {
