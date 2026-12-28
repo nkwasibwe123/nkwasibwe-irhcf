@@ -33,6 +33,8 @@ function createResearchReviewWorker(options = {}) {
   let networkFailureCount = 0;
   let circuitOpenUntil = 0;
   let circuitErrorCode = null;
+  let lastRecoveryScanAt = 0;
+  let lastRecoveryCount = 0;
   const nowMs = typeof options.now === "function" ? options.now : () => Date.now();
 
   async function processNext() {
@@ -49,6 +51,17 @@ function createResearchReviewWorker(options = {}) {
         retryAfterMs: circuitOpenUntil - currentTime,
         errorCode: circuitErrorCode
       });
+    }
+    let requeuedFailedJobs = 0;
+    const recoveryIntervalMs = Math.max(60000, Math.min(30 * 60 * 1000,
+      Number(options.recoveryScanIntervalMs) || 5 * 60 * 1000));
+    if (typeof repository.requeueTransientFailures === "function" &&
+        typeof options.canDispatch === "function" && options.canDispatch() &&
+        currentTime - lastRecoveryScanAt >= recoveryIntervalMs) {
+      const recovery = await repository.requeueTransientFailures(options.requeueLimit || 100);
+      requeuedFailedJobs = Number(recovery?.requeued) || 0;
+      lastRecoveryCount = requeuedFailedJobs;
+      lastRecoveryScanAt = currentTime;
     }
     const claimed = await repository.claimNext(workerId, options.leaseSeconds || 900);
     if (!claimed) return Object.freeze({ status: "idle", claimed: false, dispatched: false });
@@ -99,7 +112,8 @@ function createResearchReviewWorker(options = {}) {
         claimed: true,
         dispatched: true,
         taskId: claimed.task_id,
-        reviewCount: plan.jobCount
+        reviewCount: plan.jobCount,
+        requeuedFailedJobs
       });
     } catch (error) {
       const cause = error?.cause || error?.errors?.[0] || null;
@@ -195,6 +209,8 @@ function createResearchReviewWorker(options = {}) {
       circuitOpen: circuitOpenUntil > nowMs(),
       circuitOpenUntil: circuitOpenUntil > nowMs() ? new Date(circuitOpenUntil).toISOString() : null,
       networkFailureCount,
+      lastRecoveryScanAt: lastRecoveryScanAt ? new Date(lastRecoveryScanAt).toISOString() : null,
+      lastRecoveryCount,
       mode: "read_only_research_review",
       implementationAuthorized: false,
       productionChangeAllowed: false
