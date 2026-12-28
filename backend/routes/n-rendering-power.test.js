@@ -1293,3 +1293,38 @@ test("build source configuration shows names and metadata without env values or 
   assert.equal(JSON.stringify(body).includes("private-token"), false);
   assert.equal(JSON.stringify(body).includes("private-content"), false);
 });
+
+
+test("webhook delivery history exposes event status but omits response bodies and errors", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const webhookId = "whk-12345678901234567890";
+  const paths = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      paths.push(parsed.pathname);
+      if (parsed.pathname === "/v1/webhooks") return new Response(JSON.stringify([{ webhook: { id: webhookId, name: "deploy", secret: "private" } }]), { status: 200 });
+      if (parsed.pathname === "/v1/webhooks/" + webhookId + "/events") return new Response(JSON.stringify([{ webhookEvent: { id: "whe-1", eventId: "evt-1", eventType: "deploy_ended", sentAt: "2026-12-28T00:00:00Z", statusCode: 500, responseBody: "private response", error: "private failure" } }]), { status: 200 });
+      throw new Error("Unexpected path " + parsed.pathname);
+    }
+  }));
+  const response = await request(app, "/webhook/" + webhookId + "/events");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.events[0].statusCode, 500);
+  assert.equal("responseBody" in body.events[0], false);
+  assert.equal("error" in body.events[0], false);
+  assert.equal(body.responseBodiesExposed, false);
+  assert.deepEqual(paths, ["/v1/webhooks", "/v1/webhooks/" + webhookId + "/events"]);
+});
