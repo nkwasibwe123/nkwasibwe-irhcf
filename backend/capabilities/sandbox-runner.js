@@ -87,9 +87,9 @@ function verifyRunnerAttestation(result, secret) {
 
 async function checkSandboxRunner({ env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 4000 } = {}) {
   const config = getRunnerConfig(env);
-  if (!config.configured) return { configured: false, ready: false, reason: "Sandbox runner URL, bearer token and 32-character attestation secret are required." };
-  if (!isSandboxExecutionEnabled(env)) return { configured: true, ready: false, reason: "Sandbox execution is disabled by the zero-spend budget policy." };
-  if (typeof fetchImpl !== "function") return { configured: true, ready: false, reason: "Fetch is unavailable." };
+  if (!config.configured) return { configured: false, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Sandbox runner URL, bearer token and 32-character attestation secret are required." };
+  if (!isSandboxExecutionEnabled(env)) return { configured: true, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Sandbox execution is disabled by the zero-spend budget policy." };
+  if (typeof fetchImpl !== "function") return { configured: true, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Fetch is unavailable." };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(500, Math.min(10000, Number(timeoutMs) || 4000)));
   if (typeof timer.unref === "function") timer.unref();
@@ -97,15 +97,15 @@ async function checkSandboxRunner({ env = process.env, fetchImpl = globalThis.fe
     const response = await fetchImpl(config.endpoint + "/health", {
       method: "GET", headers: { accept: "application/json" }, redirect: "error", signal: controller.signal
     });
-    if (!response?.ok) return { configured: true, ready: false, reason: "Sandbox health endpoint returned HTTP " + (response?.status || "unknown") + "." };
+    if (!response?.ok) return { configured: true, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Sandbox health endpoint returned HTTP " + (response?.status || "unknown") + "." };
     const payload = await response.json();
     const ready = payload?.ok === true && payload?.ready === true &&
       payload?.controlPlaneReady === true && payload?.executionVerified === true &&
       payload?.executionEnabled === true && payload?.runner === "irhcf-sandbox-runner" &&
       payload?.attestationProtocol === ATTESTATION_PROTOCOL;
-    return { configured: true, ready, reason: ready ? null : cleanText(payload?.reason, 300) || "Sandbox runner is live but not execution-ready." };
+    return { configured: true, ready, controlPlaneReady: payload?.controlPlaneReady === true, executionVerified: payload?.executionVerified === true, reason: ready ? null : cleanText(payload?.reason, 300) || "Sandbox runner is live but not execution-ready." };
   } catch (error) {
-    return { configured: true, ready: false, reason: String(error?.message || error).slice(0, 300) };
+    return { configured: true, ready: false, controlPlaneReady: false, executionVerified: false, reason: String(error?.message || error).slice(0, 300) };
   } finally {
     clearTimeout(timer);
   }
