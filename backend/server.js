@@ -66,6 +66,7 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createGitHubAppClient } = require("./integrations/github-app-client");
+const { createSoftwareFactoryCandidatePublisher } = require("./core/software-factory-candidate-publisher");
 const { createGitHubAppRouter } = require("./routes/github-app");
 const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
@@ -32782,6 +32783,11 @@ let server = null;
 const persistentTaskEngine =
   new TaskEngine({
     pool,
+    softwareFactoryRepositoryAdapter: softwareFactoryRepository,
+    softwareFactoryCandidatePublisher: createSoftwareFactoryCandidatePublisher({
+      githubClient: githubAppClient,
+      repositoryAdapter: softwareFactoryRepository
+    }),
     // Only permit candidate test execution after an explicit owner-confirmed
     // zero-cost sandbox declaration. The runner still enforces its own enablement,
     // authentication, attestation and health checks.
