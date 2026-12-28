@@ -165,7 +165,7 @@
         <article class="nr-feature"><span>🧯</span><h3>Recovery & safety</h3><p>Backups, restore plans, deployment rollback, change review and audit evidence.</p></article>
       </div>
       <div class="nr-panel"><h2>Render workspace audit log</h2><p>Read-only recent events from Render. Personal email fields and secret-shaped metadata are omitted.</p><button id="loadRenderAuditButton" class="nr-button nr-secondary" type="button" disabled>Load Render audit log</button><pre id="renderAuditOutput" class="nr-output" aria-live="polite">Render audit log has not been loaded.</pre></div>
-      <div class="nr-panel"><h2>Build, network & integration resources</h2><p>Read-only metadata for shared build sources, dedicated IP sets, webhooks, registry credentials and notification settings. Secret values are removed.</p><div id="platformIntegrationsInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load integration resources.</p></div></div>
+      <div class="nr-panel"><h2>Build, network & integration resources</h2><p>Read-only metadata for shared build sources, dedicated IP sets, webhooks, registry credentials and notification settings. Secret values are removed.</p><div id="platformIntegrationsInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load integration resources.</p></div><div class="nr-observe-controls"><label for="webhookSelect">Webhook</label><select id="webhookSelect" disabled><option value="">Connect Render first</option></select><button id="loadWebhookEventsButton" class="nr-button nr-secondary" type="button" disabled>Inspect delivery history (payloads hidden)</button><pre id="webhookEventsOutput" class="nr-output" aria-live="polite">Webhook delivery history has not been loaded.</pre></div></div>
       <div class="nr-panel"><h2>Security rules in N rendering power</h2><ul class="nr-security-list"><li>Owner-authenticated access; no client-supplied owner identity.</li><li>Render API key encrypted on the backend using IRHCF credential encryption key.</li><li>API key is never returned to the browser, logs, inventory or migration package.</li><li>Provider requests use a fixed Render API origin and a fixed resource allowlist.</li><li>All resource mutations require owner authentication and exact typed confirmation; destructive database/disk restores and billing changes are not exposed.</li><li>Authenticated control-plane responses are marked no-store and provider redirects are rejected.</li><li>Unavailable APIs are reported as unavailable, not marked as successful.</li></ul></div>
     </section>
 
@@ -185,6 +185,6 @@
 
     <footer class="nr-footer"><span>Nkwasibwe IRHCF · N rendering power</span><span id="footerStatus">Provider not connected</span></footer>
   </main>
-  <script src="n-rendering-power.js?v=1.0.7" defer></script>
+  <script src="n-rendering-power.js?v=1.0.8" defer></script>
 </body>
 </html>
