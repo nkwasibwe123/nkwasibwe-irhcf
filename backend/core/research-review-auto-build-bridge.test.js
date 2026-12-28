@@ -85,7 +85,7 @@ test("creates one candidate-only Software Factory task from approved research co
   const bridge = createResearchReviewAutoBuildBridge({
     pool,
     taskEngine: { async createTask(input) { taskInput = input; return { id: 42 }; } },
-    ownerUserId: "1200680182921081",
+    ownerUserId: "1",
     ownerEmail: "owner@example.test"
   });
   const result = await bridge.persist(validResult());
@@ -108,7 +108,7 @@ test("reuses an existing candidate task without creating a duplicate", async () 
   let createCalls = 0;
   const bridge = createResearchReviewAutoBuildBridge({
     pool, taskEngine: { async createTask() { createCalls += 1; return { id: 100 }; } },
-    ownerUserId: "1200680182921081", ownerEmail: "owner@example.test"
+    ownerUserId: "1"
   });
   const result = await bridge.persist(validResult());
   assert.equal(result.status, "candidate_task_exists");
@@ -122,7 +122,7 @@ test("blocks rejected or incomplete consensus before creating a task", async () 
   let createCalls = 0;
   const bridge = createResearchReviewAutoBuildBridge({
     pool, taskEngine: { async createTask() { createCalls += 1; return { id: 1 }; } },
-    ownerUserId: "1200680182921081", ownerEmail: "owner@example.test"
+    ownerUserId: "1"
   });
   const result = await bridge.persist(validResult({
     reviews: [review("agent-architecture-review"), review("independent-security-review", { decision: "reject" })]
@@ -137,7 +137,7 @@ test("fails closed when the configured owner account cannot be resolved", async 
   const pool = makePool({ ownerRows: [] });
   const bridge = createResearchReviewAutoBuildBridge({
     pool, taskEngine: { async createTask() { return { id: 1 }; } },
-    ownerUserId: "1200680182921081", ownerEmail: "owner@example.test"
+    ownerUserId: "1"
   });
   await assert.rejects(() => bridge.persist(validResult()), /owner account could not be resolved/);
 });
