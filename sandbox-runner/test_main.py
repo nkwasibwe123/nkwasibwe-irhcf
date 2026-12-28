@@ -282,6 +282,24 @@ def test_request_id_is_required_and_validated_before_sandbox_creation(monkeypatc
     assert len([call for call in client.calls if call[0] == "create"]) == 1
 
 
+def test_unknown_request_and_candidate_file_fields_are_rejected(monkeypatch):
+    client = FakeSandboxClient()
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    extra_request = request_body(unexpected="must be rejected")
+    response = TestClient(main.app).post(
+        "/v1/execute", json=extra_request,
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 422
+    extra_file = request_body(files=[{"name": "index.test.js", "content": "ok", "env": {"SECRET": "x"}}])
+    response = TestClient(main.app).post(
+        "/v1/execute", json=extra_file,
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 422
+    assert client.calls == []
+
+
 def test_protocol_version_is_enforced():
     body = request_body(protocolVersion=99)
     response = TestClient(main.app).post(
