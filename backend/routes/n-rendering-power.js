@@ -2,6 +2,7 @@
 
 const express = require("express");
 const { randomUUID } = require("node:crypto");
+const { domainToASCII } = require("node:url");
 const { encryptJson, decryptJson } = require("../core/secure-credentials");
 
 const API_BASE = "https://api.render.com/v1";
@@ -401,6 +402,45 @@ function createNRenderingPowerRouter({
       return res.json({ success: true, events: sanitize(unwrapRows(events, "event")) });
     } catch (error) {
       return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_EVENTS_FAILED", error: String(error.message || "Could not load service events.").slice(0, 220) });
+    }
+  });
+
+  router.post("/service/:serviceId/domains", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    const inputDomain = typeof req.body?.domain === "string" ? req.body.domain.trim().toLowerCase() : "";
+    const domain = domainToASCII(inputDomain.replace(/\\.$/, ""));
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    }
+    if (!domain || domain.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/i.test(domain)) {
+      return res.status(400).json({ success: false, code: "INVALID_CUSTOM_DOMAIN", error: "Enter a valid fully-qualified domain name." });
+    }
+    const confirmation = String(req.body?.confirmation || "");
+    if (confirmation !== "CONFIRM ADD DOMAIN " + serviceId + " " + domain) {
+      return res.status(428).json({ success: false, code: "EXPLICIT_CONFIRMATION_REQUIRED", error: "Type the exact domain confirmation phrase shown in the dashboard." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const serviceResponse = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      const service = serviceResponse?.service || serviceResponse;
+      if (!service || String(service.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      await recordActionAudit({
+        ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
+        resourceId: serviceId, action: "domain_add:" + domain, outcome: "requested"
+      });
+      const result = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/custom-domains", {
+        method: "POST", body: { name: domain }
+      });
+      await recordActionAudit({
+        ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
+        resourceId: serviceId, action: "domain_add:" + domain, outcome: "accepted"
+      });
+      return res.json({ success: true, serviceId, domain, result: sanitize(result), message: "Render accepted the custom domain. Configure DNS at your domain provider and then verify it." });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_DOMAIN_CREATE_FAILED", error: String(error.message || "Could not add custom domain.").slice(0, 220) });
     }
   });
 
