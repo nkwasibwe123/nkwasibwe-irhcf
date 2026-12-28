@@ -39,6 +39,7 @@ This catalogue is intentionally broader than the currently implemented adapter. 
 - GET /api/n-rendering-power/disk/:diskId/snapshots reads snapshot metadata without returning short-lived restore keys.
 - GET /api/n-rendering-power/automation/runs reads bounded task, flow, task-run and flow-run summaries. Input, result and error payloads are deliberately omitted from this view.
 - GET /api/n-rendering-power/audit reads the authenticated owner's last 100 action-audit entries.
+- GET /api/n-rendering-power/render-audit reads the last 100 Render workspace audit events, omitting actor email addresses and secret-shaped metadata.
 - POST /api/n-rendering-power/service/:serviceId/actions supports deploy (without cache clear), restart, suspend and resume only after an exact typed confirmation phrase. It fetches the service first and verifies that the resource belongs to the connected workspace. Delete, scaling, secret edits, rollback and billing changes are not exposed.
 - GET /api/n-rendering-power/observability?resourceId=... reads a bounded CPU, memory, HTTP latency (web services only) and logs window for a selected resource.
 - The inventory and observability sanitizers remove secret-shaped fields before returning resource data to the browser.
