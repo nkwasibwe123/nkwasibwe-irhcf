@@ -228,6 +228,9 @@ jobs:
           node --check backend/core/research-review-worker.js
           node --check backend/core/research-review-worker.test.js
           node --test backend/core/research-review-worker.test.js
+          node --check backend/core/research-review-proposal-bridge.js
+          node --check backend/core/research-review-proposal-bridge.test.js
+          node --test backend/core/research-review-proposal-bridge.test.js
           node --check backend/routes/research-review.js
           node --check backend/routes/research-review.test.js
           node --test backend/routes/research-review.test.js
