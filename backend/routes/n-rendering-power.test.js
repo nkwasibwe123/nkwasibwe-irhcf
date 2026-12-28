@@ -101,6 +101,8 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
     if (path.endsWith("/maintenance")) { assert.equal(parsed.searchParams.get("ownerId"), "tea-test"); assert.equal(parsed.searchParams.has("limit"), false); return new Response(JSON.stringify([{ id: "mrn-12345678901234567890", state: "scheduled" }]), { status: 200 }); }
     if (path.endsWith("/webhooks")) return new Response(JSON.stringify([{ webhook: { id: "whk-12345678901234567890", name: "deploy-events", secret: "private-secret", url: "https://example.org/hook" } }]), { status: 200 });
     if (path.endsWith("/registrycredentials")) return new Response(JSON.stringify([{ registryCredential: { id: "rcg-1234567890", name: "docker", authToken: "private-token", username: "user" } }]), { status: 200 });
+    if (path.endsWith("/sandboxes")) return new Response(JSON.stringify([{ sandbox: { id: "sbx-1234567890123456789012345", name: "test-agent", status: "suspended", sandboxGroupId: "sbg-12345678901234567890", env: { API_KEY: "private" }, command: "echo private" } }]), { status: 200 });
+    if (path.endsWith("/sandbox-groups")) return new Response(JSON.stringify([{ sandboxGroup: { id: "sbg-12345678901234567890", name: "agents", region: "frankfurt", isDefault: true, concurrencyLimit: 2, credentials: ["private"] } }]), { status: 200 });
     if (path.endsWith("/notification-settings/overrides")) return new Response(JSON.stringify([{ notificationOverride: { serviceId: "srv-1", notificationsToSend: "failure" } }]), { status: 200 });
     if (path.endsWith("/notification-settings/owners/tea-test")) return new Response(JSON.stringify({ ownerId: "tea-test", emailEnabled: true, notificationsToSend: "failure" }), { status: 200 });
     return new Response("[]", { status: 200 });
@@ -127,7 +129,12 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
   assert.equal("authToken" in body.resources.registryCredentials.items[0], false);
   assert.equal(body.resources.notificationSettings.items[0].emailEnabled, true);
   assert.equal(body.resources.notificationOverrides.items[0].notificationsToSend, "failure");
-  assert.equal(body.totalResources, 10);
+  assert.equal(body.resources.sandboxes.items[0].status, "suspended");
+  assert.equal("env" in body.resources.sandboxes.items[0], false);
+  assert.equal("command" in body.resources.sandboxes.items[0], false);
+  assert.equal(body.resources.sandboxGroups.items[0].concurrencyLimit, 2);
+  assert.equal("credentials" in body.resources.sandboxGroups.items[0], false);
+  assert.equal(body.totalResources, 12);
 });
 
 test("non-owner is rejected before reading or mutating connection state", async () => {
