@@ -3,18 +3,16 @@
 const crypto = require("node:crypto");
 const express = require("express");
 
-function createResearchReviewRouter({ repository, worker = null, getWorkerState = null, implementationApprovalService = null, verifyGitHubActionsToken = null, authenticateToken, ownerUserId = "", ownerEmail = "", ingestToken = "" } = {}) {
+function createResearchReviewRouter({ repository, worker = null, getWorkerState = null, implementationApprovalService = null, verifyGitHubActionsToken = null, authenticateToken, ownerUserId = "", ownerDbUserId = "", ownerEmail = "", ingestToken = "" } = {}) {
   if (!repository || typeof repository.ingest !== "function" ||
       typeof repository.getCounts !== "function" ||
       typeof authenticateToken !== "function") {
     throw new TypeError("Research review routes require a repository and authentication middleware");
   }
   const ownerId = String(ownerUserId || "").trim();
-  const configuredOwnerEmail = String(ownerEmail || "").trim().toLowerCase();
-  const isOwnerSession = (user) => Boolean(user && ownerId && (
-    String(user.id || "") === ownerId ||
-    (configuredOwnerEmail && String(user.email || "").trim().toLowerCase() === configuredOwnerEmail)
-  ));
+  const ownerDbId = String(ownerDbUserId || "").trim();
+  const isOwnerSession = (user) => Boolean(user && ownerId && ownerDbId &&
+    String(user.id || "") === ownerDbId);
   const router = express.Router();
 
   const serviceToken = String(ingestToken || "").trim();
