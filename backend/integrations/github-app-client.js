@@ -150,6 +150,30 @@ function createGitHubAppClient({
         method: "POST", body: { ref: "refs/heads/" + safeBranch, sha: fromSha }
       });
     },
+    async putFile({ branch, path, content, message, sha = null }) {
+      const safeBranch = clean(branch, 120);
+      const safePath = clean(path, 240);
+      const safeMessage = clean(message, 200);
+      const source = String(content ?? "");
+      if (!/^[A-Za-z0-9._/-]+$/.test(safeBranch) || safeBranch.includes("..") ||
+          !safePath || safePath.startsWith("/") || safePath.split("/").some(part =>
+            !part || part === "." || part === ".." || part.startsWith(".") ||
+            /^(\.env|.*\.(pem|key|p12|pfx))$/i.test(part)) ||
+          !safeMessage || Buffer.byteLength(source, "utf8") > 256 * 1024 ||
+          (sha !== null && !/^[a-f0-9]{40}$/i.test(String(sha)))) {
+        throw new Error("Candidate file path, branch, message, size or SHA is invalid.");
+      }
+      const allowedRoots = ["backend/", "public/", "scripts/", "sandbox-runner/"];
+      const allowedRootFiles = new Set(["package.json", "README.md", "server.js", "app.js", "index.html"]);
+      if (!allowedRoots.some(root => safePath.startsWith(root)) && !allowedRootFiles.has(safePath)) {
+        throw Object.assign(new Error("Candidate file is outside approved repository source roots."), { code: "GITHUB_APP_PATH_FORBIDDEN" });
+      }
+      const payload = { message: safeMessage, content: Buffer.from(source, "utf8").toString("base64"), branch: safeBranch };
+      if (sha) payload.sha = sha;
+      return request("/repos/" + config.repository + "/contents/" + safePath.split("/").map(encodeURIComponent).join("/"), {
+        method: "PUT", body: payload
+      });
+    },
     async createPullRequest({ title, head, base = "main", body = "" }) {
       const safeTitle = clean(title, 200);
       const safeHead = clean(head, 120);
