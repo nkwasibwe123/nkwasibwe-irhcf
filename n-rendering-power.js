@@ -106,6 +106,17 @@
     $("validateBlueprintButton").disabled = false;
     if (serviceChoices.length) { updateActionConfirmation(); updateDomainConfirmation(); }
     else $("actionConfirmationHint").textContent = "No Render services available for actions.";
+    const envGroupSelect = $("envGroupSelect");
+    envGroupSelect.replaceChildren();
+    for (const item of (r.envGroups?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      envGroupSelect.append(option);
+    }
+    envGroupSelect.disabled = envGroupSelect.options.length === 0;
+    $("loadEnvGroupConfigButton").disabled = envGroupSelect.options.length === 0;
     const postgresSelect = $("postgresSelect");
     postgresSelect.replaceChildren();
     for (const item of (r.postgres?.items || [])) {
@@ -325,6 +336,15 @@
       const data = await api("/automation/runs");
       $("automationOutput").textContent = JSON.stringify(data.automation || {}, null, 2);
     } catch (error) { $("automationOutput").textContent = error.message; }
+  });
+  $("loadEnvGroupConfigButton").addEventListener("click", async () => {
+    const id = $("envGroupSelect").value;
+    if (!id) return;
+    $("dataOutput").textContent = "Loading environment group names and linked services; values remain hidden…";
+    try {
+      const data = await api("/env-group/" + encodeURIComponent(id) + "/configuration");
+      $("dataOutput").textContent = JSON.stringify(data, null, 2);
+    } catch (error) { $("dataOutput").textContent = error.message; }
   });
   $("loadPostgresBackupsButton").addEventListener("click", async () => {
     const id = $("postgresSelect").value;
