@@ -1118,3 +1118,72 @@ test("status reports custom-domain creation disabled by default under zero-budge
   const body = await response.json();
   assert.equal(body.billableDomainChangesEnabled, false);
 });
+
+
+test("Postgres diagnostics expose performance metadata but omit SQL text and client addresses", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const postgresId = "dpg-1234567890abcd123456";
+  const paths = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      paths.push(path);
+      if (path === "/v1/postgres/" + postgresId) return new Response(JSON.stringify({ id: postgresId, ownerId: "tea-test" }), { status: 200 });
+      if (path.endsWith("/query/processes")) return new Response(JSON.stringify({ processes: [{ pid: 12, state: "active", query: "SELECT * FROM private_table", clientAddr: "203.0.113.7", duration: 3.5 }] }), { status: 200 });
+      if (path.endsWith("/query/top-queries")) return new Response(JSON.stringify({ topQueries: [{ queryId: "q1", calls: 7, totalTimeMs: 100, query: "SELECT secret FROM users" }] }), { status: 200 });
+      if (path.endsWith("/query/sizes")) return new Response(JSON.stringify({ sizes: [{ Database: "app", Bytes: 4096 }] }), { status: 200 });
+      if (path.endsWith("/query/table-scans")) return new Response(JSON.stringify({ tableScans: [{ Table: "orders", Scans: 9 }] }), { status: 200 });
+      throw new Error("Unexpected path " + path);
+    }
+  }));
+  const response = await request(app, "/postgres/" + postgresId + "/diagnostics");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.diagnostics.processes[0].duration, 3.5);
+  assert.equal("query" in body.diagnostics.processes[0], false);
+  assert.equal("clientAddr" in body.diagnostics.processes[0], false);
+  assert.equal("query" in body.diagnostics.topQueries[0], false);
+  assert.equal(body.diagnostics.sizes[0].Bytes, 4096);
+  assert.equal(body.diagnostics.tableScans[0].Scans, 9);
+  assert.equal(body.sqlTextExposed, false);
+  assert.equal(body.clientAddressesExposed, false);
+  assert.equal(paths.length, 5);
+});
+
+test("Postgres diagnostics rejects resources outside the connected workspace", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  let diagnosticCalled = false;
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/postgres/dpg-1234567890abcd123456") return new Response(JSON.stringify({ id: "dpg-1234567890abcd123456", ownerId: "other-workspace" }), { status: 200 });
+      if (path.includes("/query/")) diagnosticCalled = true;
+      throw new Error("Unexpected path " + path);
+    }
+  }));
+  const response = await request(app, "/postgres/dpg-1234567890abcd123456/diagnostics");
+  assert.equal(response.status, 404);
+  assert.equal(diagnosticCalled, false);
+});
