@@ -93,8 +93,23 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
       throw Object.assign(new Error("An independent security review is required before implementation"), { code: "RESEARCH_SECURITY_REVIEW_REQUIRED" });
     }
     if (!reviews.length || reviews.length > 8 || reviews.some(item =>
-      typeof item?.result?.report !== "string" || !item.result.report.trim())) {
-      throw Object.assign(new Error("All specialist review reports must be present and complete"), { code: "RESEARCH_REVIEWS_INCOMPLETE" });
+      typeof item?.result?.report !== "string" || !item.result.report.trim() ||
+      !item.result?.recommendation || !["implement", "monitor", "reject"].includes(item.result.recommendation.decision) ||
+      !Number.isFinite(Number(item.result.recommendation.confidence)) ||
+      Number(item.result.recommendation.confidence) < 0 || Number(item.result.recommendation.confidence) > 1)) {
+      throw Object.assign(new Error("All specialist reports and structured recommendations must be complete"), { code: "RESEARCH_REVIEWS_INCOMPLETE" });
+    }
+    const securityRecommendation = securityReview.result.recommendation;
+    if (securityRecommendation.decision !== "implement" || Number(securityRecommendation.confidence) < 0.8) {
+      throw Object.assign(new Error("Independent security review did not approve this implementation with at least 0.8 confidence"), { code: "RESEARCH_SECURITY_REVIEW_BLOCKED" });
+    }
+    if (reviews.some(item => item.result.recommendation.decision === "reject")) {
+      throw Object.assign(new Error("A specialist rejected the proposed implementation; resolve the concern before approval"), { code: "RESEARCH_SPECIALIST_REJECTED" });
+    }
+    if (!reviews.some(item => item.reviewRole !== "independent-security-review" &&
+        item.result.recommendation.decision === "implement" &&
+        Number(item.result.recommendation.confidence) >= 0.8)) {
+      throw Object.assign(new Error("At least one non-security specialist must recommend implementation with at least 0.8 confidence"), { code: "RESEARCH_IMPLEMENTATION_NOT_RECOMMENDED" });
     }
 
     const client = await pool.connect();
