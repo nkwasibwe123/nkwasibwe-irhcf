@@ -216,6 +216,9 @@ jobs:
           node --test backend/routes/hand-of-god.test.js
       - name: Run durable research review queue and worker tests
         run: |
+          node --check backend/core/github-actions-oidc.js
+          node --check backend/core/github-actions-oidc.test.js
+          node --test backend/core/github-actions-oidc.test.js
           node --check backend/core/research-review-agent-bridge.js
           node --check backend/core/research-review-agent-bridge.test.js
           node --test backend/core/research-review-agent-bridge.test.js
