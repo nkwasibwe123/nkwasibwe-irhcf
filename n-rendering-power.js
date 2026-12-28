@@ -129,7 +129,7 @@
     $("loadDiskSnapshotsButton").disabled = diskSelect.options.length === 0;
     select.disabled = choices.length === 0;
     $("loadObservabilityButton").disabled = choices.length === 0;
-    $("loadDeploysButton").disabled = !choices.some(choice => choice.id.startsWith("srv-"));
+    $("loadDeploysButton").disabled = serviceChoices.length === 0;
     const hasService = serviceChoices.length > 0;
     $("loadEventsButton").disabled = !hasService;
     $("loadConfigurationButton").disabled = !hasService;
@@ -240,7 +240,7 @@
     try { await refreshStatus(); } catch (error) { showError(error); }
   });
   $("loadDeploysButton").addEventListener("click", async () => {
-    const id = $("resourceSelect").value;
+    const id = $("actionServiceSelect").value;
     if (!id || !id.startsWith("srv-")) return;
     $("operationsOutput").textContent = "Loading deploy history…";
     try {
