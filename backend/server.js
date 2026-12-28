@@ -33274,7 +33274,8 @@ const researchImplementationApprovalService = researchImplementationApprovalOwne
   ? createResearchImplementationApprovalService({
       pool,
       taskEngine: persistentTaskEngine,
-      ownerUserId: researchImplementationApprovalOwnerId
+      ownerUserId: researchImplementationApprovalOwnerId,
+      ownerEmail: process.env.HAND_OF_GOD_OWNER_EMAIL || ""
     })
   : null;
 
