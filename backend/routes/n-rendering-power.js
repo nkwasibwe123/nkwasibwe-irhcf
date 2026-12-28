@@ -228,6 +228,58 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/service/:serviceId/deploys", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const data = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/deploys?limit=20");
+      return res.json({ success: true, deploys: sanitize(unwrapRows(data, "deploy")) });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_DEPLOYS_FAILED", error: String(error.message || "Could not load deploy history.").slice(0, 220) });
+    }
+  });
+
+  router.get("/observability", async (req, res) => {
+    const resourceId = String(req.query.resourceId || "");
+    if (!/^(srv|dpg|red)-[a-z0-9]{10,40}$/i.test(resourceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_RESOURCE_ID", error: "Choose a valid service or datastore resource ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const end = new Date();
+      const start = new Date(end.getTime() - 60 * 60 * 1000);
+      const query = "?resource=" + encodeURIComponent(resourceId) +
+        "&startTime=" + encodeURIComponent(start.toISOString()) +
+        "&endTime=" + encodeURIComponent(end.toISOString()) +
+        "&resolutionSeconds=60";
+      const metricPaths = {
+        cpu: "/metrics/cpu" + query,
+        memory: "/metrics/memory" + query,
+        latency: "/metrics/http-latency" + query
+      };
+      const [cpu, memory, latency, logs] = await Promise.all([
+        renderRequest(connection.apiKey, metricPaths.cpu).then(sanitize).catch(error => ({ unavailable: true, message: error.message })),
+        renderRequest(connection.apiKey, metricPaths.memory).then(sanitize).catch(error => ({ unavailable: true, message: error.message })),
+        resourceId.startsWith("srv-")
+          ? renderRequest(connection.apiKey, metricPaths.latency).then(sanitize).catch(error => ({ unavailable: true, message: error.message }))
+          : Promise.resolve({ unavailable: true, message: "HTTP latency applies to web services." }),
+        renderRequest(connection.apiKey, "/logs?ownerId=" + encodeURIComponent(connection.workspaceId) +
+          "&resource=" + encodeURIComponent(resourceId) +
+          "&startTime=" + encodeURIComponent(start.toISOString()) +
+          "&endTime=" + encodeURIComponent(end.toISOString()) + "&limit=50")
+          .then(value => sanitize(value)).catch(error => ({ unavailable: true, message: error.message }))
+      ]);
+      return res.json({ success: true, resourceId, window: { start: start.toISOString(), end: end.toISOString() }, metrics: { cpu, memory, latency }, logs });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_OBSERVABILITY_FAILED", error: String(error.message || "Could not load metrics and logs.").slice(0, 220) });
+    }
+  });
+
   return router;
 }
 
