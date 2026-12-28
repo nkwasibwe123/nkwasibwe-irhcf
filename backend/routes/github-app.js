@@ -16,6 +16,24 @@ function createGitHubAppRouter({ client, authenticateToken, ownerUserId = "" } =
     return next();
   });
 
+  router.post("/verify", async (req, res) => {
+    try {
+      if (typeof client.verifyInstallation !== "function") {
+        return res.status(501).json({ success: false, code: "GITHUB_APP_VERIFICATION_UNAVAILABLE" });
+      }
+      const verification = await client.verifyInstallation();
+      return res.json({ success: true, verification });
+    } catch (error) {
+      return res.status(error?.code === "GITHUB_APP_NOT_CONFIGURED" ? 503 :
+        error?.code === "GITHUB_APP_PERMISSIONS_INSUFFICIENT" ? 409 : 502).json({
+        success: false,
+        code: error?.code || "GITHUB_APP_VERIFICATION_FAILED",
+        error: String(error?.message || error).slice(0, 300),
+        missingPermissions: Array.isArray(error?.missingPermissions) ? error.missingPermissions : undefined
+      });
+    }
+  });
+
   router.get("/status", (req, res) => res.json({
     success: true,
     githubApp: client.getStatus(),
