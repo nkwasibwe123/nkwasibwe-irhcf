@@ -1080,6 +1080,7 @@ class TaskEngine {
             stagedCandidateId = candidate.candidateId;
           }
           let candidateValidation = null;
+          let candidatePublication = null;
           if (candidate.status === "staged_for_review" && typeof this.softwareFactoryCandidateService.validate === "function") {
             candidateValidation = await this.softwareFactoryCandidateService.validate(candidate, { signal: controller.signal });
             candidate.validation = candidateValidation;
