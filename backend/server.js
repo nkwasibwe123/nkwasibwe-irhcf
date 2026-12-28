@@ -13670,7 +13670,9 @@ async function executeAIProvider(
 
   // Substantive questions still require a real model. Never pretend that a
   // greeting template is a substitute for full reasoning or factual answers.
-  if (options.zeroCostOnly === true && getAvailableProviders().length === 0) {
+  const zeroCostProviderAvailable = getAvailableProviders().length > 0 ||
+    (localModelGenerator?.configured === true && isProviderAllowedByBudget("local"));
+  if (options.zeroCostOnly === true && !zeroCostProviderAvailable) {
     const error = new Error("No explicitly verified zero-cost AI provider is currently available.");
     error.code = "ZERO_COST_PROVIDER_UNAVAILABLE";
     error.status = 503;
