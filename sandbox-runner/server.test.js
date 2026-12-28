@@ -174,6 +174,13 @@ test("execution endpoint binds responses to request IDs and rejects malformed ID
   assert.equal(valid.status, 200);
   const result = await valid.json();
   assert.equal(result.requestId, REQUEST_ID);
+  const duplicate = await fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify({ protocolVersion: 2, requestId: REQUEST_ID, command: "node --test", files: [{ name: "test.js", content: "" }] })
+  });
+  assert.equal(duplicate.status, 409);
+  assert.match((await duplicate.json()).stderr, /Duplicate request ID/);
   const replayed = await fetch(baseUrl + "/v1/execute", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
