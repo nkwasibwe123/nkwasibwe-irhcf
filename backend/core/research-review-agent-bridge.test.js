@@ -114,6 +114,6 @@ test("paces sequential specialist calls to respect free-provider request limits"
   });
   assert.equal(plan.maxConcurrent, 1);
   assert.equal(plan.minIntervalMs, 100);
-  assert.deepEqual(waits, [90, 90]);
+  assert.deepEqual(waits, [100, 90, 90]);
   assert.equal(plan.dispatchResults.length, 3);
 });
