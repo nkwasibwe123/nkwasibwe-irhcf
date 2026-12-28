@@ -101,7 +101,8 @@ function createGitHubAppClient({
   }
 
   async function request(path, { method = "GET", body } = {}) {
-    if (!String(path).startsWith("/repos/" + config.repository + "/")) {
+    const repositoryPath = "/repos/" + config.repository;
+    if (String(path) !== repositoryPath && !String(path).startsWith(repositoryPath + "/")) {
       throw Object.assign(new Error("GitHub App client is restricted to its configured repository."), {
         code: "GITHUB_APP_REPOSITORY_FORBIDDEN"
       });
