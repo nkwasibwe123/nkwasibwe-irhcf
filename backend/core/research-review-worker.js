@@ -25,6 +25,12 @@ function createResearchReviewWorker(options = {}) {
     throw new TypeError("workerId must be a valid identifier");
   }
 
+  let running = false;
+  let active = false;
+  let timer = null;
+  let lastRunAt = null;
+  let lastOutcome = null;
+
   async function processNext() {
     if (options.enabled !== true || options.trustedWorker !== true ||
         typeof dispatchReviewJob !== "function") {
@@ -89,7 +95,50 @@ function createResearchReviewWorker(options = {}) {
     }
   }
 
-  return Object.freeze({ processNext });
+  function start(startOptions = {}) {
+    if (running) return;
+    if (options.enabled !== true || options.trustedWorker !== true ||
+        typeof dispatchReviewJob !== "function") {
+      return;
+    }
+    const pollIntervalMs = Math.max(1000, Math.min(60000,
+      Number(startOptions.pollIntervalMs || options.pollIntervalMs) || 5000));
+    running = true;
+    const tick = async () => {
+      if (!running || active) return;
+      active = true;
+      try {
+        lastOutcome = await processNext();
+        lastRunAt = new Date().toISOString();
+      } catch (error) {
+        lastOutcome = { status: "error", error: String(error?.message || error).slice(0, 500) };
+        options.logger?.error?.("[RESEARCH_REVIEW_WORKER] Tick failed:", lastOutcome.error);
+      } finally {
+        active = false;
+      }
+    };
+    timer = setInterval(tick, pollIntervalMs);
+    if (typeof timer.unref === "function") timer.unref();
+    tick().catch(() => {});
+  }
+
+  function stop() {
+    running = false;
+    if (timer) clearInterval(timer);
+    timer = null;
+  }
+
+  function getRuntimeState() {
+    return Object.freeze({
+      running, active, pollIntervalMs: Number(options.pollIntervalMs) || 5000,
+      lastRunAt, lastOutcome,
+      mode: "read_only_research_review",
+      implementationAuthorized: false,
+      productionChangeAllowed: false
+    });
+  }
+
+  return Object.freeze({ processNext, start, stop, getRuntimeState });
 }
 
 module.exports = { createResearchReviewWorker, MAX_ATTEMPTS };
