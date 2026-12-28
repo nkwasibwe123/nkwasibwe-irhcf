@@ -195,8 +195,12 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
         };
       }
       const syntaxChecked = staticValidation.syntaxChecked || [];
-      const jsTests = files.some(file => /\.(?:test|spec)\.(?:c|m)?js$/i.test(String(file.name || file.path || "")));
-      const pythonTests = files.some(file => /(^|\/)test_[^/]+\.py$/i.test(String(file.name || file.path || "")) || /_test\.py$/i.test(String(file.name || file.path || "")));
+      const candidatePaths = [
+        ...(Array.isArray(candidate.files) ? candidate.files : []).map(file => String(file.path || file.name || "")),
+        ...files.map(file => String(file.name || file.path || ""))
+      ];
+      const jsTests = candidatePaths.some(name => /\.(?:test|spec)\.(?:c|m)?js$/i.test(name));
+      const pythonTests = candidatePaths.some(name => /(^|\/)test_[^/]+\.py$/i.test(name) || /_test\.py$/i.test(name));
       const profiles = [];
       if (jsTests) profiles.push("node_tests");
       if (pythonTests) profiles.push("python_tests");
