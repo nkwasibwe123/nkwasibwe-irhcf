@@ -1,7 +1,7 @@
 "use strict";
 
 const { cleanRelativePath } = require("./software-factory-repository-adapter");
-const { buildSandbox, cleanupSandbox } = require("../capabilities/sandbox");
+const { createSandboxOrchestrator } = require("../capabilities/sandbox-orchestrator");
 
 const MAX_PATCH_BYTES = 350000;
 const MAX_PATCH_FILES = 100;
@@ -85,6 +85,9 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
   if (!repositoryAdapter || typeof repositoryAdapter.stageCandidatePatch !== "function") {
     throw new Error("Software Factory candidate service requires a repository adapter.");
   }
+  const sandboxOrchestrator = createSandboxOrchestrator({
+    isolatedRunner: typeof sandboxRunner === "function" ? sandboxRunner : undefined
+  });
 
   async function prepare({ taskId, metadata = {}, result = {}, signal = null } = {}) {
     if (!isSoftwareFactoryMetadata(metadata)) return null;
@@ -179,28 +182,18 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
     }
     try {
       const files = await repositoryAdapter.readCandidateFiles(candidate.candidateId, candidate.files || []);
-      let staticWorkspace;
-      try {
-        staticWorkspace = await buildSandbox({ files });
-      } catch (error) {
+      const staticValidation = await sandboxOrchestrator.run({ profile: "static_validation", files, signal });
+      if (staticValidation.status !== "static_checks_passed") {
         return {
-          status: "static_failed",
-          code: error?.code || "SF_STATIC_VALIDATION_FAILED",
-          reason: String(error?.message || "Candidate static validation failed.").slice(0, 500),
-          staticChecksExecuted: true, syntaxChecked: [], sandboxAttempted: false,
-          sandboxExecuted: false, testsExecuted: false, sourceFileCount: files.length
+          status: staticValidation.status === "cancelled" ? "cancelled" : "static_failed",
+          code: staticValidation.code || "SF_STATIC_VALIDATION_FAILED",
+          reason: String(staticValidation.reason || "Candidate static validation failed.").slice(0, 500),
+          staticChecksExecuted: staticValidation.staticChecksExecuted === true,
+          syntaxChecked: staticValidation.syntaxChecked || [],
+          sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false, sourceFileCount: files.length
         };
       }
-      const syntaxChecked = staticWorkspace.syntaxChecked || [];
-      const cleaned = await cleanupSandbox(staticWorkspace.root);
-      if (!cleaned) {
-        return {
-          status: "blocked", code: "SF_STATIC_WORKSPACE_CLEANUP_FAILED",
-          reason: "Static validation completed but its temporary workspace cleanup was not confirmed.",
-          staticChecksExecuted: true, syntaxChecked, sandboxAttempted: false,
-          sandboxExecuted: false, testsExecuted: false
-        };
-      }
+      const syntaxChecked = staticValidation.syntaxChecked || [];
       const jsTests = files.some(file => /\.(?:test|spec)\.(?:c|m)?js$/i.test(file.name));
       const pythonTests = files.some(file => /(^|\/)test_[^/]+\.py$/i.test(file.name) || /_test\.py$/i.test(file.name));
       const commands = [];
