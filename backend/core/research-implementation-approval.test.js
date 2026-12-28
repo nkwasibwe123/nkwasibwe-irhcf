@@ -117,6 +117,7 @@ test("creates an idempotent Software Factory task only after owner approval", as
   assert.equal(createdInput.userId, 7);
   assert.equal(createdInput.metadata.source, "irhcf_software_factory_request");
   assert.equal(createdInput.metadata.workspace, "build");
+  assert.equal(createdInput.metadata.zeroCostOnly, true);
   assert.equal(createdInput.metadata.researchReviewTaskId, taskId);
   assert.match(createdInput.task, /Independent security review report/);
   assert.match(createdInput.task, /never modify main, merge, deploy/);
