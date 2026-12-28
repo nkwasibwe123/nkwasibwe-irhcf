@@ -51,6 +51,8 @@ function normalizeProvider(value) {
 function toErrorRecord(error) {
   return {
     code: error?.code || "EXECUTION_FAILED",
+    status: Number.isInteger(Number(error?.status)) ? Number(error.status) : null,
+    retryAfterSeconds: Number.isFinite(Number(error?.retryAfterSeconds)) ? Number(error.retryAfterSeconds) : null,
     message: String(
       error?.message || "Execution adapter failed."
     ).slice(0, 1000)
