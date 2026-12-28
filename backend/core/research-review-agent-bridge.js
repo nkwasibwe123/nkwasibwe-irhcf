@@ -123,10 +123,22 @@ async function dispatchResearchReviewJobs(queue, options = {}) {
   const requestedConcurrency = Number(options.maxConcurrent);
   const maxConcurrent = Number.isFinite(requestedConcurrency)
     ? Math.max(1, Math.min(4, Math.trunc(requestedConcurrency)))
-    : 2;
+    : 1;
+  const requestedInterval = Number(options.minIntervalMs);
+  const minIntervalMs = Number.isFinite(requestedInterval)
+    ? Math.max(0, Math.min(60000, Math.trunc(requestedInterval)))
+    : 0;
+  const sleep = typeof options.sleep === "function"
+    ? options.sleep
+    : (ms) => new Promise(resolve => setTimeout(resolve, ms));
+  const now = typeof options.now === "function" ? options.now : () => Date.now();
+  let lastStartedAt = 0;
   const results = [];
   for (let index = 0; index < plan.jobs.length; index += maxConcurrent) {
     const batch = plan.jobs.slice(index, index + maxConcurrent);
+    const delay = Math.max(0, lastStartedAt + minIntervalMs - now());
+    if (delay > 0) await sleep(delay);
+    lastStartedAt = now();
     const settled = await Promise.allSettled(batch.map(job => options.dispatchReviewJob(job)));
     const failed = settled.find(item => item.status === "rejected");
     if (failed) throw failed.reason;
@@ -137,6 +149,7 @@ async function dispatchResearchReviewJobs(queue, options = {}) {
     mode: "trusted_review_dispatch",
     dispatched: results.length > 0,
     maxConcurrent,
+    minIntervalMs,
     dispatchResults: Object.freeze(results)
   });
 }
