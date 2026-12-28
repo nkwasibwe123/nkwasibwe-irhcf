@@ -1069,8 +1069,8 @@ test("environment group variable update requires confirmation and never records 
   assert.equal(body.valueExposed, false);
   assert.equal(updateBody.value, "postgres://private");
   assert.equal(JSON.stringify(auditRows).includes("postgres://private"), false);
-  assert.deepEqual(auditRows.map(row => [row[3], row[4], row[5]]), [
-    ["environment_group", "DATABASE_URL", "requested"],
-    ["environment_group", "DATABASE_URL", "accepted"]
+  assert.deepEqual(auditRows.map(row => [row[3], row[5], row[6]]), [
+    ["environment_group", "env_group_update:DATABASE_URL", "requested"],
+    ["environment_group", "env_group_update:DATABASE_URL", "accepted"]
   ]);
 });
