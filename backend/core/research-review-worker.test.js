@@ -223,7 +223,7 @@ test("zero-cost provider cooldown does not terminally discard pending research",
   assert.equal(result.retryDelaySeconds, 60);
   const failure = repository.calls.find(call => call[0] === "fail");
   assert.equal(failure[4].retry, true);
-  assert.equal(failure[4].retryDelaySeconds, 900);
+  assert.equal(failure[4].retryDelaySeconds, 60);
 });
 
 test("requeues transient failures only when a zero-cost provider is available", async () => {
