@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const express = require("express");
 const { createResearchReviewRouter } = require("./research-review");
 
-async function withServer(handler) {
+async function withServer(handler, verifyGitHubActionsToken = null) {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
   const repository = {
@@ -14,6 +14,7 @@ async function withServer(handler) {
   };
   app.use("/api/research-review", createResearchReviewRouter({
     repository,
+    verifyGitHubActionsToken,
     authenticateToken(req, _res, next) {
       req.user = { id: String(req.headers["x-test-user"] || "") };
       return next();
@@ -73,4 +74,18 @@ test("research status is visible to the authenticated owner only", async () => {
     assert.equal(allowed.status, 200);
     assert.deepEqual((await allowed.json()).queue, { awaiting_review: 3, claimed: 1 });
   });
+});
+
+test("research ingestion accepts only a verified GitHub Actions workflow identity", async () => {
+  await withServer(async base => {
+    const response = await fetch(base + "/api/research-review/ingest", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer signed-oidc-token" },
+      body: JSON.stringify({ queue: { schema_version: 1, tasks: [{ task_id: "x" }] } })
+    });
+    assert.equal(response.status, 202);
+    assert.equal((await response.json()).queuedForReview, true);
+  }, async token => token === "signed-oidc-token"
+    ? { verified: true, repository: "nkwasibwe123/nkwasibwe-irhcf" }
+    : { verified: false });
 });
