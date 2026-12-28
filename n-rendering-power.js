@@ -198,7 +198,7 @@
       ? "CONFIRM " + action.toUpperCase() + " " + serviceId + (action === "rollback" ? " " + deployId : "")
       : "";
     $("actionConfirmationHint").textContent = phrase
-      ? "To proceed, type exactly: " + phrase + (action === "suspend" ? " · This will take the service offline." : action === "rollback" ? " · This changes the running version to the selected previous deploy." : "")
+      ? "To proceed, type exactly: " + phrase + (action === "suspend" ? " · This will take the service offline." : action === "rollback" ? " · This changes the running version and Render disables automatic deploys for this service, even if rollback fails." : "")
       : action === "rollback" ? "Load deploy history and choose the previous deploy first." : "Choose a service and action.";
     $("actionConfirmation").value = "";
     $("executeServiceActionButton").disabled = !serviceId || (action === "rollback" && !deployId);
