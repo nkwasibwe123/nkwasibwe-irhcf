@@ -5,7 +5,8 @@ const MAX_REVIEWS = 8;
 const MAX_TASK_BYTES = 80000;
 
 function createResearchReviewAutoBuildBridge({
-  pool, taskEngine, ownerUserId, minConfidence = MIN_CONFIDENCE
+  pool, taskEngine, ownerUserId, ownerDbUserId = "", ownerEmail = "",
+  minConfidence = MIN_CONFIDENCE
 } = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
     throw new TypeError("Research auto-build bridge requires a PostgreSQL pool");
@@ -14,10 +15,17 @@ function createResearchReviewAutoBuildBridge({
     throw new TypeError("Research auto-build bridge requires the persistent task engine");
   }
   const configuredOwnerId = String(ownerUserId || "").trim();
-  const configuredOwnerDbId = Number(configuredOwnerId);
-  if (!/^[0-9]{1,10}$/.test(configuredOwnerId) || !Number.isSafeInteger(configuredOwnerDbId) ||
-      configuredOwnerDbId < 1 || configuredOwnerDbId > 2147483647) {
-    throw new Error("Configured owner ID must be the existing PostgreSQL Principal/user ID");
+  const configuredOwnerDbId = String(ownerDbUserId || "").trim();
+  const configuredOwnerEmail = String(ownerEmail || "").trim().toLowerCase();
+  if (!/^[0-9]{1,32}$/.test(configuredOwnerId)) {
+    throw new Error("Configured owner ID must be the numeric external owner identity");
+  }
+  if (configuredOwnerDbId && (!/^[0-9]{1,10}$/.test(configuredOwnerDbId) ||
+      Number(configuredOwnerDbId) < 1 || Number(configuredOwnerDbId) > 2147483647)) {
+    throw new Error("Owner database user ID must be a valid PostgreSQL users.id");
+  }
+  if (configuredOwnerEmail && (configuredOwnerEmail.length > 320 || !configuredOwnerEmail.includes("@"))) {
+    throw new Error("Owner email mapping is invalid");
   }
   const threshold = Number(minConfidence);
   if (!Number.isFinite(threshold) || threshold < MIN_CONFIDENCE || threshold > 1) {
@@ -82,13 +90,27 @@ function createResearchReviewAutoBuildBridge({
     }
     await ensureSchema();
 
-    const owner = await pool.query(
-      "SELECT id FROM users WHERE id=$1 LIMIT 1",
-      [configuredOwnerDbId]
-    );
+    let owner = { rows: [] };
+    if (configuredOwnerDbId) {
+      owner = await pool.query(
+        "SELECT id FROM users WHERE id=$1 LIMIT 1",
+        [Number(configuredOwnerDbId)]
+      );
+    } else if (configuredOwnerEmail) {
+      owner = await pool.query(
+        "SELECT id FROM users WHERE lower(email)=lower($1) LIMIT 1",
+        [configuredOwnerEmail]
+      );
+    }
     const userId = Number(owner.rows?.[0]?.id);
-    if (!Number.isSafeInteger(userId) || userId !== configuredOwnerDbId) {
-      throw new Error("Configured Principal/user ID does not match an existing PostgreSQL users account");
+    if (!Number.isSafeInteger(userId) || userId < 1 || userId > 2147483647) {
+      return Object.freeze({
+        status: "blocked",
+        taskId,
+        reason: "owner_database_mapping_missing",
+        configuredOwnerId,
+        taskCreated: false
+      });
     }
 
     const client = await pool.connect();
@@ -190,7 +212,7 @@ function createResearchReviewAutoBuildBridge({
       SELECT task_id, result
       FROM irhcf_research_review_jobs
       WHERE state = 'completed'
-        AND (result->'autoBuild' IS NULL OR result->'autoBuild'->>'reason' = 'owner_identity_not_configured')
+        AND (result->'autoBuild' IS NULL OR result->'autoBuild'->>'reason' IN ('owner_identity_not_configured','owner_database_mapping_missing'))
       ORDER BY completed_at ASC
       LIMIT $1
     `, [limit]);
