@@ -65,6 +65,9 @@ const {
 const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerce-routes");
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
+const { createGitHubAppClient } = require("./integrations/github-app-client");
+const { createGitHubAppRouter } = require("./routes/github-app");
+const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
 const { verifyRequirementCoverage } = require("./core/requirement-completion-verifier");
@@ -384,6 +387,14 @@ app.use(
 // ============================================================
 
 registerSearchRoutes(app, authenticateToken);
+
+// GitHub App integration is owner-only and creates candidate branches/files and
+// draft PRs. It never merges or deploys; the private key is read from a Render Secret File.
+app.use("/api/github-app", createGitHubAppRouter({
+  client: githubAppClient,
+  authenticateToken,
+  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
+}));
 
 // Capability lifecycle: authenticated, persisted, and fail-closed when the isolated runner is not configured.
 app.use("/api/capabilities/lifecycle", createCapabilityLifecycleRouter({
