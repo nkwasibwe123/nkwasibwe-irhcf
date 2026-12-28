@@ -3,13 +3,53 @@
 const express = require("express");
 const { createCapabilityLifecycleRuntime } = require("../capabilities/capability-lifecycle-runtime");
 const { createCapabilityLifecycleAdapters } = require("../capabilities/lifecycle-ai-adapters");
-const { runIsolatedCommand } = require("../capabilities/sandbox-runner");
+const { runIsolatedCommand, getRunnerConfig, isSandboxExecutionEnabled, checkSandboxRunner } = require("../capabilities/sandbox-runner");
 
 function createCapabilityLifecycleRouter({ pool, search, generateText, runner = runIsolatedCommand, authenticateToken } = {}) {
   if (typeof authenticateToken !== "function") throw new TypeError("Authentication middleware is required.");
   const router = express.Router();
   const adapters = createCapabilityLifecycleAdapters({ search, generateText, runner });
   const runtime = createCapabilityLifecycleRuntime({ pool, adapters });
+
+  // Internal runner control-plane status. This endpoint never returns secrets,
+  // never enables execution, and does not probe a billable provider while the
+  // zero-spend execution gate is closed.
+  router.get("/runner/status", authenticateToken, async (_req, res) => {
+    const env = process.env;
+    let configuration = { configured: false, endpoint: null };
+    let health = { configured: false, ready: false, reason: "Runner is not configured." };
+    try {
+      configuration = getRunnerConfig(env);
+      health = await checkSandboxRunner({ env });
+    } catch (error) {
+      health = {
+        configured: configuration.configured === true,
+        ready: false,
+        reason: String(error?.message || "Runner configuration is invalid.").slice(0, 300)
+      };
+    }
+    const executionEnabled = isSandboxExecutionEnabled(env);
+    return res.json({
+      success: true,
+      runner: {
+        name: "Nkwasibwe IRHCF Isolated Runner",
+        implementation: "sandbox-runner/main.py",
+        controlPlane: "backend/capabilities/sandbox-runner.js",
+        protocol: "hmac-sha256-v1",
+        configured: configuration.configured === true,
+        endpointConfigured: Boolean(configuration.endpoint),
+        ready: health.ready === true && executionEnabled,
+        healthReason: health.reason || null,
+        executionEnabled,
+        zeroCostConfirmed: String(env.IRHCF_SANDBOX_ZERO_COST_CONFIRMED || "false").trim().toLowerCase() === "true",
+        staticValidationAvailable: true,
+        isolatedExecutionAvailable: health.ready === true && executionEnabled,
+        executionPolicy: "fail_closed_zero_spend",
+        promotionPolicy: "human_review_required",
+        secretsExposed: false
+      }
+    });
+  });
 
   router.post("/", authenticateToken, async (req, res) => {
     const capability = String(req.body?.capability || "").trim().toLowerCase();
