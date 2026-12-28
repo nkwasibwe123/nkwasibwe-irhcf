@@ -590,6 +590,48 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.post("/service/:serviceId/domains/:domainRef/verify", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    const domainRef = String(req.params.domainRef || "");
+    const confirmation = String(req.body?.confirmation || "");
+    const isDomainId = /^cdm-[a-z0-9]{10,40}$/i.test(domainRef);
+    const normalizedDomain = domainToASCII(domainRef.toLowerCase().replace(/\.$/, ""));
+    const isDomainName = normalizedDomain && normalizedDomain.length <= 253 &&
+      /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(normalizedDomain);
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId) || (!isDomainId && !isDomainName)) {
+      return res.status(400).json({ success: false, code: "INVALID_DOMAIN_REFERENCE", error: "Provide a valid custom-domain ID or fully-qualified domain name." });
+    }
+    if (confirmation !== "CONFIRM VERIFY DOMAIN " + serviceId + " " + domainRef) {
+      return res.status(428).json({ success: false, code: "EXPLICIT_CONFIRMATION_REQUIRED", error: "Type the exact DNS verification confirmation phrase." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const serviceResponse = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      if (String((serviceResponse?.service || serviceResponse)?.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      await recordActionAudit({
+        ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
+        resourceId: serviceId, action: "domain_verify:" + domainRef, outcome: "requested"
+      });
+      const result = await renderRequest(connection.apiKey,
+        "/services/" + encodeURIComponent(serviceId) + "/custom-domains/" + encodeURIComponent(domainRef) + "/verify",
+        { method: "POST" }
+      );
+      let auditStatus = "complete";
+      try {
+        await recordActionAudit({
+          ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
+          resourceId: serviceId, action: "domain_verify:" + domainRef, outcome: "accepted"
+        });
+      } catch (_) { auditStatus = "pending_reconciliation"; }
+      return res.json({ success: true, serviceId, domainRef, auditStatus, result: sanitize(result), message: "Render accepted the DNS verification request." });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_DOMAIN_VERIFY_FAILED", error: String(error.message || "Could not trigger DNS verification.").slice(0, 220) });
+    }
+  });
+
   router.get("/service/:serviceId/domains", async (req, res) => {
     const serviceId = String(req.params.serviceId || "");
     if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
