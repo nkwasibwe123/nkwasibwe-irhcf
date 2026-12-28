@@ -331,7 +331,7 @@ test("execution endpoint accepts safe nested project files", async () => {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
     body: JSON.stringify({
-      protocolVersion: 2, requestId: REQUEST_ID, command: "node --test",
+      protocolVersion: 2, requestId: crypto.randomUUID(), command: "node --test",
       files: [
         { name: "backend/core/engine.js", content: "module.exports = 1;" },
         { name: "backend/core/engine.test.js", content: "const engine = require('./engine');" }
@@ -350,7 +350,7 @@ test("successful container execution upgrades readiness from control-plane-only 
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
     body: JSON.stringify({
-      protocolVersion: 2, requestId: REQUEST_ID, command: "node --test",
+      protocolVersion: 2, requestId: crypto.randomUUID(), command: "node --test",
       files: [{ name: "test.js", content: "" }]
     })
   });
