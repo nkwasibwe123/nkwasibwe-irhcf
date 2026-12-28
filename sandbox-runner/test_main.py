@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 import sys
+import asyncio
 import hashlib
 import hmac
 import json
@@ -187,6 +188,34 @@ def test_duplicate_request_id_is_rejected_without_creating_a_second_microvm(monk
 def test_execute_requires_bearer_token():
     response = TestClient(main.app).post("/v1/execute", json=request_body())
     assert response.status_code == 401
+
+
+def test_unauthorized_request_is_rejected_before_body_is_buffered():
+    async def run():
+        received = False
+        sent = []
+
+        async def app(scope, receive, send):
+            raise AssertionError("Unauthenticated request must not reach FastAPI.")
+
+        async def receive():
+            nonlocal received
+            received = True
+            return {"type": "http.request", "body": b"x" * 1000, "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        middleware = main.RequestBodyLimitMiddleware(app)
+        await middleware(
+            {"type": "http", "path": "/v1/execute", "method": "POST",
+             "headers": [(b"authorization", b"Bearer wrong-token")]},
+            receive, send,
+        )
+        assert received is False
+        assert sent[0]["status"] == 401
+
+    asyncio.run(run())
 
 
 def test_accepts_safe_nested_source_and_test_paths(monkeypatch):
