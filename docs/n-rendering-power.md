@@ -91,3 +91,14 @@ No generic Render API proxy, resource deletion, database restore, disk restore, 
 ## Blueprint validation
 
 POST /api/n-rendering-power/blueprints/validate accepts a bounded render.yaml payload (8 MB maximum) and sends it as multipart form data to Render's validation-only endpoint. It returns the validation result and planned resource summary. It does not create a Blueprint, approve a sync, or change any Render resource. The editor does not persist YAML in browser storage.
+
+
+## Official Render references
+
+- [Render service types](https://render.com/docs/service-types)
+- [Render REST API](https://render.com/docs/api)
+- [Render deploys](https://render.com/docs/deploys)
+- [Render rollback behavior and eligibility](https://render.com/docs/rollbacks)
+- [Render pricing and workspace limits](https://render.com/pricing)
+
+Recheck these provider contracts before adding new write operations; pricing, eligibility and API behavior can change.
