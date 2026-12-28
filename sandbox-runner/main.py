@@ -72,7 +72,7 @@ class CandidateFile(BaseModel):
 
 
 class ExecuteRequest(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
     protocolVersion: int
     requestId: str = Field(min_length=36, max_length=36)
     command: str = Field(min_length=1, max_length=100)
