@@ -65,3 +65,31 @@ test("does not dispatch unless every explicit trust gate is enabled", async () =
   assert.equal(allowed.dispatched, true);
   assert.equal(calls, 2);
 });
+
+test("runs specialist reviews in bounded parallel batches", async () => {
+  const queue = sampleQueue();
+  queue.tasks[0].assigned_review_roles = [
+    "agent-architecture-review",
+    "independent-security-review",
+    "research-methods-review",
+    "software-factory-research"
+  ];
+  let active = 0;
+  let peak = 0;
+  const plan = await dispatchResearchReviewJobs(queue, {
+    dispatchEnabled: true,
+    trustedWorker: true,
+    maxConcurrent: 2,
+    async dispatchReviewJob(job) {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      active -= 1;
+      return { jobId: job.jobId };
+    }
+  });
+  assert.equal(plan.jobCount, 4);
+  assert.equal(plan.maxConcurrent, 2);
+  assert.equal(peak, 2);
+  assert.equal(plan.dispatchResults.length, 4);
+});
