@@ -66,6 +66,9 @@ function createResearchReviewWorker(options = {}) {
       if (Buffer.byteLength(json, "utf8") > MAX_RESULT_BYTES) {
         throw new RangeError("Specialist review results exceed 64 KiB");
       }
+      if (typeof options.onReviewComplete === "function") {
+        await options.onReviewComplete(result);
+      }
       await repository.complete(claimed.task_id, claimed.lease_token, result);
       return Object.freeze({
         status: "completed",
