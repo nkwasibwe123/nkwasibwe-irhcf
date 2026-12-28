@@ -85,9 +85,16 @@ function createOpenAICompatibleGenerator({
           });
         }
         if (!response.ok) {
+          const retryAfterHeader = response.headers?.get?.("retry-after");
+          const retryAfterSeconds = retryAfterHeader && /^\\d+(?:\\.\\d+)?$/.test(retryAfterHeader)
+            ? Number(retryAfterHeader)
+            : retryAfterHeader
+              ? Math.max(0, Math.ceil((Date.parse(retryAfterHeader) - Date.now()) / 1000))
+              : null;
           throw Object.assign(new Error(provider + " returned HTTP " + response.status + "."), {
             code: provider.toUpperCase() + "_HTTP_ERROR",
             status: response.status,
+            retryAfterSeconds: Number.isFinite(retryAfterSeconds) ? retryAfterSeconds : null,
             retryable: response.status === 408 || response.status === 409 ||
               response.status === 425 || response.status === 429 || response.status >= 500
           });
