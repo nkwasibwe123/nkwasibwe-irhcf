@@ -157,3 +157,68 @@ test("persists the reviewed recommendation bridge before acknowledging the queue
   assert.equal(persisted.source.title, payload.source_title);
   assert.equal(repository.calls.findIndex(call => call[0] === "complete") > -1, true);
 });
+
+test("free-provider rate limits pause the worker and keep review tasks queued", async () => {
+  const repository = repositoryStub({
+    async claimNext() {
+      return {
+        task_id: payload.task_id,
+        payload,
+        lease_token: "lease-token-123456789",
+        attempts: 5
+      };
+    }
+  });
+  const worker = createResearchReviewWorker({
+    repository,
+    workerId: "research-worker-rate-limit",
+    enabled: true,
+    trustedWorker: true,
+    dispatchReviewJob: async () => {
+      throw Object.assign(new Error("openrouter returned HTTP 429."), {
+        status: 429,
+        retryAfterSeconds: 180,
+        provider: "openrouter"
+      });
+    }
+  });
+  const result = await worker.processNext();
+  assert.equal(result.status, "rate_limited");
+  assert.equal(result.retryScheduled, true);
+  assert.equal(result.retryDelaySeconds, 180);
+  assert.equal(result.circuitOpen, true);
+  const failure = repository.calls.find(call => call[0] === "fail");
+  assert.equal(failure[4].retry, true);
+  assert.equal(failure[4].retryDelaySeconds, 180);
+});
+
+test("zero-cost provider cooldown does not terminally discard pending research", async () => {
+  const repository = repositoryStub({
+    async claimNext() {
+      return {
+        task_id: payload.task_id,
+        payload,
+        lease_token: "lease-token-123456789",
+        attempts: 7
+      };
+    }
+  });
+  const worker = createResearchReviewWorker({
+    repository,
+    workerId: "research-worker-quota-pause",
+    enabled: true,
+    trustedWorker: true,
+    dispatchReviewJob: async () => {
+      throw Object.assign(new Error("No explicitly verified zero-cost AI provider is currently available."), {
+        code: "ZERO_COST_PROVIDER_UNAVAILABLE"
+      });
+    }
+  });
+  const result = await worker.processNext();
+  assert.equal(result.status, "provider_unavailable");
+  assert.equal(result.retryScheduled, true);
+  assert.equal(result.retryDelaySeconds, 900);
+  const failure = repository.calls.find(call => call[0] === "fail");
+  assert.equal(failure[4].retry, true);
+  assert.equal(failure[4].retryDelaySeconds, 900);
+});
