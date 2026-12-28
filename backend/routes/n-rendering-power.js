@@ -12,7 +12,8 @@ const RESOURCE_PATHS = Object.freeze({
   projects: "/projects",
   workflows: "/workflows",
   disks: "/disks",
-  maintenance: "/maintenance"
+  maintenance: "/maintenance",
+  blueprints: "/blueprints"
 });
 const SECRET_KEY_PATTERN = /api.?key|credential|password|secret|token|connection.?string|private.?key|envvars|secretfiles/i;
 
@@ -218,7 +219,7 @@ function createNRenderingPowerRouter({
           const itemKey = key === "postgres" ? "postgres" : key === "keyValue" ? "keyValue" :
             key === "envGroups" ? "envGroup" : key === "workflows" ? "workflow" :
             key === "disks" ? "disk" : key === "maintenance" ? "maintenance" :
-            key === "projects" ? "project" : "service";
+            key === "projects" ? "project" : key === "blueprints" ? "blueprint" : "service";
           return [key, await renderList(connection.apiKey, path, connection.workspaceId, itemKey)];
         } catch (error) {
           return [key, { available: false, items: [], truncated: false, code: error.code || "RESOURCE_UNAVAILABLE", message: String(error.message || "Unavailable").slice(0, 180) }];
