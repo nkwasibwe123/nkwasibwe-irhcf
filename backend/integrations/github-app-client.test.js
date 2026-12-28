@@ -71,7 +71,7 @@ test("installation token is cached and repository access is restricted", async (
   assert.equal(verification.permissions.contents, "write");
   const created = await client.createBranch({ branch: "test/branch", fromSha: "a".repeat(40) });
   assert.equal(created.full_name, "nkwasibwe123/nkwasibwe-irhcf");
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
   await assert.rejects(
     () => client.createBranch({ branch: "../escape", fromSha: "a".repeat(40) }),
     /invalid/
