@@ -33198,7 +33198,7 @@ const researchReviewWorker = researchReviewAgentEnabled
       enabled: true,
       trustedWorker: true,
       pollIntervalMs: Number(process.env.IRHCF_RESEARCH_REVIEW_POLL_INTERVAL_MS) || 5000,
-      leaseSeconds: Number(process.env.IRHCF_RESEARCH_REVIEW_LEASE_SECONDS) || 180,
+      leaseSeconds: Number(process.env.IRHCF_RESEARCH_REVIEW_LEASE_SECONDS) || 900,
       logger: console,
       dispatchReviewJob: async (job) => {
         // Only public search snippets and a local model are used. No billable
