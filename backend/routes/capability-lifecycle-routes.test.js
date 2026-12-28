@@ -41,7 +41,7 @@ test("runner status is authenticated and exposes only safe control-plane metadat
     globalThis.fetch = async () => { fetchCalls += 1; throw new Error("must not contact runner while disabled"); };
 
     const router = createCapabilityLifecycleRouter({
-      pool: {},
+      pool: { query: async () => ({ rows: [] }) },
       search: async () => [],
       generateText: async () => "",
       authenticateToken: auth
