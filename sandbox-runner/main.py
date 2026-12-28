@@ -151,7 +151,12 @@ _EXECUTION_SEMAPHORE = asyncio.Semaphore(1)
 
 
 def _execution_enabled() -> bool:
-    return os.getenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    # Two independent opt-ins are required. The second is an explicit owner
+    # declaration that the provider execution path has been verified as
+    # genuinely zero-cost. A free broker plan is not sufficient evidence.
+    execution_opt_in = os.getenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    zero_cost_confirmed = os.getenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", "false").strip().lower() == "true"
+    return execution_opt_in and zero_cost_confirmed
 
 
 def _required_environment() -> tuple[str, str, str]:
