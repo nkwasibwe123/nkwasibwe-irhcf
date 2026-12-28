@@ -1074,3 +1074,17 @@ test("environment group variable update requires confirmation and never records 
     ["environment_group", "env_group_update:DATABASE_URL", "accepted"]
   ]);
 });
+
+
+test("custom-domain creation is blocked by default under the zero-budget policy", async () => {
+  delete process.env.IRHCF_N_RENDERING_POWER_ALLOW_BILLABLE_DOMAIN_CHANGES;
+  const { app, calls } = makeHarness({ fetchImpl: async () => { throw new Error("must not call Render"); } });
+  const serviceId = "srv-1234567890abcd123456";
+  const response = await request(app, "/service/" + serviceId + "/domains", {
+    method: "POST",
+    body: JSON.stringify({ domain: "example.org", confirmation: "CONFIRM ADD DOMAIN " + serviceId + " example.org" })
+  });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).code, "BILLABLE_DOMAIN_ACTION_DISABLED");
+  assert.equal(calls.length, 0);
+});
