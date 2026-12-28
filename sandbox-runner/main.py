@@ -15,6 +15,7 @@ import os
 import re
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,7 @@ logging.basicConfig(level=logging.INFO)
 LOGGER = logging.getLogger("irhcf-sandbox-runner")
 
 RUNNER_ID = "irhcf-sandbox-runner"
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 MAX_FILES = 100
 MAX_FILE_BYTES = 500_000
 MAX_TOTAL_FILE_BYTES = 5_000_000
@@ -73,6 +74,7 @@ class CandidateFile(BaseModel):
 class ExecuteRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     protocolVersion: int
+    requestId: str = Field(min_length=36, max_length=36)
     command: str = Field(min_length=1, max_length=100)
     entry: str | None = Field(default=None, max_length=240)
     timeoutMs: int = Field(default=30_000, ge=1_000, le=MAX_TIMEOUT_MS)
@@ -82,6 +84,10 @@ class ExecuteRequest(BaseModel):
     def validate_request(self):
         if self.protocolVersion != PROTOCOL_VERSION:
             raise ValueError("Unsupported runner protocol version.")
+        try:
+            uuid.UUID(self.requestId)
+        except (ValueError, TypeError, AttributeError) as error:
+            raise ValueError("A valid request ID is required.") from error
         if self.command not in ALLOWED_COMMANDS:
             raise ValueError("Command is not in the runner allowlist.")
         names = [item.name for item in self.files]
@@ -176,7 +182,8 @@ def _attestation_payload(result: dict[str, Any]) -> dict[str, Any]:
     runner_id = _clean_attestation_text(result.get("runnerId"), 200) or None
     duration = result.get("durationMs")
     return {
-        "protocolVersion": 1,
+        "protocolVersion": PROTOCOL_VERSION,
+        "requestId": _clean_attestation_text(result.get("requestId"), 36),
         "passed": result.get("passed"),
         "exitCode": result.get("exitCode"),
         "stdout": _clean_attestation_text(result.get("stdout"), 20_000),
@@ -295,6 +302,7 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
         guest_timed_out = exit_code in {124, 137}
         return {
             "protocolVersion": PROTOCOL_VERSION,
+            "requestId": payload.requestId,
             "passed": exit_code == 0 and not guest_timed_out,
             "exitCode": exit_code,
             "stdout": "".join(stdout_parts)[-200_000:],
