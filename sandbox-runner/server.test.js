@@ -154,6 +154,26 @@ test("execution endpoint rejects commands outside the strict allowlist before Do
   assert.equal(body.attestation, expected);
 });
 
+test("execution endpoint rejects unknown request and file fields", async () => {
+  const send = payload => fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify(payload)
+  });
+  const extraRequest = await send({
+    protocolVersion: 2, requestId: REQUEST_ID, command: "node --test",
+    unexpected: "must be rejected", files: [{ name: "test.js", content: "" }]
+  });
+  assert.equal(extraRequest.status, 400);
+  assert.match((await extraRequest.json()).stderr, /Unknown or invalid request fields/);
+  const extraFile = await send({
+    protocolVersion: 2, requestId: REQUEST_ID, command: "node --test",
+    files: [{ name: "test.js", content: "", env: { SECRET: "not-allowed" } }]
+  });
+  assert.equal(extraFile.status, 400);
+  assert.match((await extraFile.json()).stderr, /Unknown or invalid file fields/);
+});
+
 test("execution endpoint rejects path traversal and non-string file contents", async () => {
   const send = payload => fetch(baseUrl + "/v1/execute", {
     method: "POST",
