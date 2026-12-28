@@ -179,6 +179,22 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.post("/workspaces", async (req, res) => {
+    const apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
+    if (apiKey.length < 20 || apiKey.length > 5000 || /[\r\n]/.test(apiKey)) {
+      return res.status(400).json({ success: false, code: "INVALID_RENDER_API_KEY", error: "Enter a valid Render API key." });
+    }
+    try {
+      const ownersResponse = await renderRequest(apiKey, "/owners?limit=100");
+      const workspaces = unwrapRows(ownersResponse, "owner")
+        .filter(item => item?.id)
+        .map(item => ({ id: String(item.id), name: String(item.name || "Render workspace") }));
+      return res.json({ success: true, workspaces });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_WORKSPACE_LOOKUP_FAILED", error: String(error.message || "Could not verify Render API key.").slice(0, 220) });
+    }
+  });
+
   router.post("/connect", async (req, res) => {
     const apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
     const requestedWorkspaceId = typeof req.body?.workspaceId === "string" ? req.body.workspaceId.trim() : "";
