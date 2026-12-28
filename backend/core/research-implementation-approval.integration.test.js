@@ -26,7 +26,7 @@ test("real PostgreSQL owner approval creates exactly one Software Factory task",
       }
     };
     const service = createResearchImplementationApprovalService({
-      pool, taskEngine, ownerUserId: ownerId
+      pool, taskEngine, ownerUserId: ownerId, ownerDbUserId: "1"
     });
     const queue = {
       schema_version: 1,
@@ -39,6 +39,13 @@ test("real PostgreSQL owner approval creates exactly one Software Factory task",
       }]
     };
     try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS users (
+          id INTEGER PRIMARY KEY,
+          email TEXT UNIQUE
+        )
+      `);
+      await pool.query("INSERT INTO users(id,email) VALUES(1,'irhcf-owner-integration@example.test') ON CONFLICT(id) DO NOTHING");
       await pool.query(`
         CREATE TABLE IF NOT EXISTS tasks (
           id SERIAL PRIMARY KEY,
