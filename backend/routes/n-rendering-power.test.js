@@ -184,3 +184,101 @@ test("observability rejects malformed resource IDs before contacting Render", as
   assert.equal(response.status, 400);
   assert.equal((await response.json()).code, "INVALID_RESOURCE_ID");
 });
+
+
+test("service action requires exact confirmation before contacting Render", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  let providerCalls = 0;
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1", fetchImpl: async () => { providerCalls += 1; throw new Error("must not contact Render"); }
+  }));
+  const response = await request(app, "/service/srv-1234567890abcd123456/actions", {
+    method: "POST", body: JSON.stringify({ action: "deploy", confirmation: "yes" })
+  });
+  assert.equal(response.status, 428);
+  assert.equal((await response.json()).code, "EXPLICIT_CONFIRMATION_REQUIRED");
+  assert.equal(providerCalls, 0);
+});
+
+test("service action verifies workspace ownership before sending deploy", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const seen = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async (url, options = {}) => {
+      const parsed = new URL(url);
+      seen.push({ path: parsed.pathname, method: options.method || "GET", body: options.body });
+      if (parsed.pathname === "/v1/services/srv-1234567890abcd123456") {
+        return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test", name: "staging-api" }), { status: 200 });
+      }
+      if (parsed.pathname === "/v1/services/srv-1234567890abcd123456/deploys") {
+        return new Response(JSON.stringify({ id: "dep-new", status: "build_in_progress" }), { status: 201 });
+      }
+      throw new Error("Unexpected Render request: " + parsed.pathname);
+    }
+  }));
+  const serviceId = "srv-1234567890abcd123456";
+  const response = await request(app, "/service/" + serviceId + "/actions", {
+    method: "POST",
+    body: JSON.stringify({ action: "deploy", confirmation: "CONFIRM DEPLOY " + serviceId })
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.success, true);
+  assert.equal(body.action, "deploy");
+  assert.deepEqual(seen.map(item => item.path), [
+    "/v1/services/" + serviceId,
+    "/v1/services/" + serviceId + "/deploys"
+  ]);
+  assert.deepEqual(JSON.parse(seen[1].body), { clearCache: "do_not_clear" });
+});
+
+test("service actions reject resources outside the connected workspace", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  let actionSent = false;
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async (url, options = {}) => {
+      if ((options.method || "GET") === "POST") actionSent = true;
+      return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "another-workspace", name: "foreign-service" }), { status: 200 });
+    }
+  }));
+  const serviceId = "srv-1234567890abcd123456";
+  const response = await request(app, "/service/" + serviceId + "/actions", {
+    method: "POST",
+    body: JSON.stringify({ action: "restart", confirmation: "CONFIRM RESTART " + serviceId })
+  });
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).code, "SERVICE_NOT_IN_CONNECTED_WORKSPACE");
+  assert.equal(actionSent, false);
+});
