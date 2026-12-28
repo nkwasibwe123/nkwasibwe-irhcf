@@ -3,7 +3,7 @@
 const crypto = require("node:crypto");
 const express = require("express");
 
-function createResearchReviewRouter({ repository, worker = null, authenticateToken, ownerUserId = "", ingestToken = "" } = {}) {
+function createResearchReviewRouter({ repository, worker = null, getWorkerState = null, authenticateToken, ownerUserId = "", ingestToken = "" } = {}) {
   if (!repository || typeof repository.ingest !== "function" ||
       typeof repository.getCounts !== "function" ||
       typeof authenticateToken !== "function") {
@@ -38,7 +38,7 @@ function createResearchReviewRouter({ repository, worker = null, authenticateTok
       return res.json({
         success: true,
         queue: counts,
-        worker: worker?.getRuntimeState?.() || { running: false, enabled: false },
+        worker: getWorkerState?.() || worker?.getRuntimeState?.() || { running: false, enabled: false },
         dispatchMode: "read_only_research_review",
         implementationAuthorized: false,
         productionChangeAllowed: false
