@@ -41,6 +41,10 @@ test("persists only high-confidence implementation proposals for the owner", asy
   const result = await bridge.persist({
     taskId: "a".repeat(64),
     reviews: [
+      { jobId: "job-security", reviewRole: "independent-security-review", result: {
+        recommendation: recommendation({ target: "security-review", changes: ["Validate the candidate in isolation."] }),
+        report: "Independent security approval"
+      }},
       { jobId: "job-a", reviewRole: "software-factory-research", result: {
         recommendation: recommendation(), report: "review evidence"
       }},
@@ -53,7 +57,7 @@ test("persists only high-confidence implementation proposals for the owner", asy
     ]
   });
   assert.equal(result.proposalsSaved, 1);
-  assert.equal(result.reviewsIgnored, 2);
+  assert.equal(result.reviewsIgnored, 3);
   const insert = calls.find(call => call.sql.includes("INSERT INTO self_improvement_proposals"));
   assert.ok(insert);
   assert.equal(insert.params[1], 7);
@@ -74,4 +78,30 @@ test("requires a valid owner email and confidence threshold", () => {
   assert.throws(() => createResearchReviewProposalBridge({
     pool: { query() {} }, ownerEmail: "owner@example.test", minConfidence: 0.5
   }), /between 0.8 and 1/);
+});
+
+test("blocks every candidate proposal when independent security rejects the research", async () => {
+  let inserts = 0;
+  const pool = {
+    async query(sql) {
+      if (sql.includes("SELECT id FROM users")) return { rows: [{ id: 7 }] };
+      if (sql.includes("INSERT INTO self_improvement_proposals")) inserts += 1;
+      return { rows: [] };
+    }
+  };
+  const bridge = createResearchReviewProposalBridge({ pool, ownerEmail: "owner@example.test" });
+  const result = await bridge.persist({
+    taskId: "b".repeat(64),
+    reviews: [
+      { jobId: "job-a", reviewRole: "software-factory-research", result: {
+        recommendation: recommendation(), report: "Build this."
+      }},
+      { jobId: "job-security", reviewRole: "independent-security-review", result: {
+        recommendation: recommendation({ decision: "reject", confidence: 0.99 }), report: "Security veto."
+      }}
+    ]
+  });
+  assert.equal(result.proposalsSaved, 0);
+  assert.equal(result.blockedBySecurity, true);
+  assert.equal(inserts, 0);
 });
