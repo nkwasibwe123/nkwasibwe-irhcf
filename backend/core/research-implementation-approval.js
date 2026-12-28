@@ -118,21 +118,41 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
     let approval;
     try {
       await client.query("BEGIN");
-      await client.query(
+      const inserted = await client.query(
         `INSERT INTO irhcf_research_implementation_approvals
           (research_task_id,approved_by,user_id,approval_scope,status,lease_token,lease_expires_at)
          VALUES($1,$2,$3,$4,'creating',$5,$6::timestamptz + INTERVAL '5 minutes')
-         ON CONFLICT(research_task_id) DO NOTHING`,
+         ON CONFLICT(research_task_id) DO NOTHING
+         RETURNING research_task_id,approved_by,user_id,approval_scope,status,task_id,lease_token,lease_expires_at`,
         [researchTaskId, configuredOwnerId, userId, scope, leaseToken, approvedAt]
       );
-      const existing = await client.query(
-        "SELECT research_task_id,approved_by,user_id,approval_scope,status,task_id,lease_token,lease_expires_at FROM irhcf_research_implementation_approvals WHERE research_task_id=$1 FOR UPDATE",
-        [researchTaskId]
-      );
-      approval = existing.rows?.[0];
-      if (!approval) throw new Error("Implementation approval record could not be locked");
-      if (approval.status === "created" && approval.task_id) {
-        await client.query("COMMIT");
+      approval = inserted.rows?.[0] || null;
+      if (!approval) {
+        const existing = await client.query(
+          "SELECT research_task_id,approved_by,user_id,approval_scope,status,task_id,lease_token,lease_expires_at FROM irhcf_research_implementation_approvals WHERE research_task_id=$1 FOR UPDATE",
+          [researchTaskId]
+        );
+        approval = existing.rows?.[0];
+        if (!approval) throw new Error("Implementation approval record could not be locked");
+        if (approval.status === "created" && approval.task_id) {
+          await client.query("COMMIT");
+          return Object.freeze({ status: "created", taskId: approval.task_id, reused: true });
+        }
+        if (approval.status === "creating" && approval.lease_expires_at &&
+            Date.parse(approval.lease_expires_at) > Date.parse(approvedAt)) {
+          await client.query("ROLLBACK");
+          throw Object.assign(new Error("Implementation approval is already being processed"), { code: "RESEARCH_IMPLEMENTATION_IN_PROGRESS" });
+        }
+        await client.query(
+          `UPDATE irhcf_research_implementation_approvals
+           SET approved_by=$2,user_id=$3,approval_scope=$4,status='creating',
+               lease_token=$5,lease_expires_at=$6::timestamptz + INTERVAL '5 minutes',
+               attempts=attempts+1,last_error=NULL,updated_at=$6
+           WHERE research_task_id=$1`,
+          [researchTaskId, configuredOwnerId, userId, scope, leaseToken, approvedAt]
+        );
+      }
+      await client.query("COMMIT");
         return Object.freeze({ status: "created", taskId: approval.task_id, reused: true });
       }
       if (approval.status === "creating" && approval.lease_expires_at &&
