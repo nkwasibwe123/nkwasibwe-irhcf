@@ -30,7 +30,9 @@ Do not generate unrelated HMAC secrets on the two services; signatures will not 
 
 - At most 100 candidate files, 500 KB per file and 5 MB total, enforced by the existing sandbox input validator.
 - At most 4 active jobs and 20 queued jobs; defaults are one active and four queued.
-- Per-profile time limits are bounded; isolated commands are fixed by profile.
+- Per-profile time limits are bounded; isolated commands are fixed by profile. The backend request deadline includes bounded VM provisioning, guest execution and cleanup headroom.
+- The microVM receives an explicit empty environment (`env={}`), deny-all egress, no inherited broker credentials, and `/dev/null` stdin. The guest command has a hard `SIGKILL` timeout.
+- HAND OF GOD refuses to dispatch unless a durable execution-evidence repository is available, and only accepts the result after its evidence reference is confirmed.
 - Isolated success requires a verified HMAC attestation, an accepted isolation type, a runner ID, exit code zero and no timeout.
 - Ambiguous transport failures are reported as unknown after request, not falsely described as “not executed”.
 - Every outcome remains NOT_APPROVED. Human review is required before promotion, merge or deployment.
