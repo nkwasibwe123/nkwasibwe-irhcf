@@ -451,7 +451,7 @@ test("owner action audit returns metadata only and is isolated by authenticated 
 });
 
 
-test("rollback requires a verified successful previous deploy and records audit", async () => {
+test("rollback passes a deactivated deploy for the same service to Render and records audit", async () => {
   process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
   const auditOutcomes = [];
   const pool = {
