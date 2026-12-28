@@ -1194,8 +1194,10 @@ class TaskEngine {
           }
           await this.updateProgress(task.id, {
             progress: 66,
-            message: candidateValidation?.status === "passed"
-              ? "Software Factory candidate tests passed in an attested isolated sandbox; human review is still required."
+            message: candidatePublication?.status === "draft_pr_created"
+              ? "Software Factory candidate was staged and opened as a draft pull request; GitHub CI and human review are required before promotion."
+              : candidateValidation?.status === "passed"
+                ? "Software Factory candidate tests passed in an attested isolated sandbox; human review is still required."
               : candidateValidation?.status === "failed"
                 ? "Software Factory candidate tests failed; the task will enter the bounded repair and re-test flow."
                 : candidateValidation?.status === "static_checks_passed_sandbox_blocked"
