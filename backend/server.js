@@ -33677,9 +33677,9 @@ async function startServer() {
       if (researchReviewWorker) {
         await researchReviewRepository.ensureSchema();
         researchReviewWorker.start();
-        console.log("[RESEARCH_REVIEW] Local-only specialist review worker is enabled.");
+        console.log("[RESEARCH_REVIEW] Zero-cost specialist review worker is enabled; eligible providers:", getAvailableProviders().map(provider => provider.name).join(", "));
       } else {
-        console.log("[RESEARCH_REVIEW] Disabled: requires IRHCF_RESEARCH_REVIEW_AGENT_ENABLED=true and a configured local LLM endpoint.");
+        console.log("[RESEARCH_REVIEW] Disabled: requires IRHCF_RESEARCH_REVIEW_AGENT_ENABLED=true and at least one explicitly verified zero-cost provider.");
       }
 
       console.log(
