@@ -283,6 +283,19 @@ function createNRenderingPowerRouter({
       } catch (error) {
         result.notificationSettings = { available: false, items: [], truncated: false, code: error.code || "RESOURCE_UNAVAILABLE", message: String(error.message || "Unavailable").slice(0, 180) };
       }
+      if (result.webhooks?.available) {
+        result.webhooks.items = result.webhooks.items.map(item => {
+          let urlHost = null;
+          try { urlHost = new URL(item?.url).hostname || null; } catch (_) {}
+          return {
+            id: item?.id || null,
+            name: item?.name || null,
+            enabled: item?.enabled === true,
+            eventFilter: Array.isArray(item?.eventFilter) ? item.eventFilter : [],
+            urlHost
+          };
+        });
+      }
       const projectRows = result.projects?.items || [];
       const environmentProjectRows = await Promise.all(projectRows.slice(0, 20).filter(project => project?.id).map(async project => {
         try {
