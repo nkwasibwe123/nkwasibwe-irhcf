@@ -35,6 +35,20 @@ Do not generate unrelated HMAC secrets on the two services; signatures will not 
 - Ambiguous transport failures are reported as unknown after request, not falsely described as “not executed”.
 - Every outcome remains NOT_APPROVED. Human review is required before promotion, merge or deployment.
 
+## What IRHCF adds around the provider
+
+This is intentionally more than a raw sandbox create/execute API. The IRHCF control plane adds:
+
+- Explicit static, Node.js-test and Python-test profiles rather than accepting caller-selected shell commands.
+- A FIFO admission queue with bounded active and waiting jobs, plus cancellation while queued.
+- Strict path/file/total-request limits, execution deadlines and bounded captured output.
+- Request-bound HMAC-SHA256 result verification and duplicate request-ID rejection in both broker implementations.
+- Explicit distinction between liveness, provider control-plane reachability and a completed execution with confirmed cleanup.
+- Durable execution-evidence recording in HAND OF GOD, owner-consent checks, independent review and a NOT_APPROVED promotion gate.
+- Fail-closed zero-spend policy so static validation works without invoking a billable runner.
+
+These are orchestration, safety and governance capabilities layered around the provider. They do not make Render's underlying microVM hypervisor stronger than Render's own implementation, and they do not make its usage free. The optional Docker adapter has different isolation controls but requires an independently secured dedicated Docker host.
+
 ## Important deployment gap
 
 The Python Render broker uses Render Sandbox microVMs with deny-all network policy, but those microVMs may incur charges. The separate Node runner expects a Docker daemon and a prebuilt hardened image; it is not equivalent to a free Render web service and must not be assumed available on the current host. The current production configuration therefore stays execution-disabled.
@@ -59,7 +73,7 @@ The microVM lifetime and client request deadline include bounded provisioning, g
 
 Both Python microVM broker and the optional Docker-host runner use protocol version 2. Every backend dispatch generates a fresh UUID request ID. The runner includes that ID in the HMAC-SHA256 attestation payload, and the backend requires an exact match with the request it sent. A valid old signed result therefore cannot be replayed as the response to a new job. Unknown JSON fields are rejected; source files and total request bytes are bounded. The backend also rejects an otherwise correctly signed response when the request ID differs. The HMAC proves that the configured runner broker signed the bounded result and that it is bound to this request; it is not hardware-backed remote attestation and does not independently prove the hypervisor or host isolation implementation. The isolation label is a broker assertion backed by the selected provider adapter and must not be described as a third-party attestation.
 
-The Python broker also rejects duplicate request IDs within the running process using a bounded 10,000-entry replay cache. This is not a durable idempotency ledger across runner restarts or multiple replicas. Clients must not automatically retry an ambiguous execution request as if it had never run. Such outcomes remain unknown and require reconciliation before another attempt.
+Both the Python and Docker brokers reject duplicate request IDs within the running process using bounded 10,000-entry replay caches. These are not durable idempotency ledgers across runner restarts or multiple replicas. Clients must not automatically retry an ambiguous execution request as if it had never run. Such outcomes remain unknown and require reconciliation before another attempt.
 
 ## Local test
 
