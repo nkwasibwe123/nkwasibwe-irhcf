@@ -18,7 +18,9 @@ const RESOURCE_PATHS = Object.freeze({
   buildSources: "/build-sources",
   webhooks: "/webhooks",
   registryCredentials: "/registrycredentials",
-  notificationOverrides: "/notification-settings/overrides"
+  notificationOverrides: "/notification-settings/overrides",
+  sandboxes: "/sandboxes",
+  sandboxGroups: "/sandbox-groups"
 });
 const SECRET_KEY_PATTERN = /api.?key|\bauth(?:entication|orization|token|header)?\b|credential|password|secret|token|connection.?string|connection.?info|private.?key|envvars|secretfiles|database.?url|redis.?url|command|script|sql|query|response.?body/i;
 const URL_FIELD_PATTERN = /(?:url|uri|repo|endpoint)$/i;
@@ -284,7 +286,8 @@ function createNRenderingPowerRouter({
             key === "projects" ? "project" : key === "blueprints" ? "blueprint" :
             key === "buildSources" ? "buildSource" : key === "dedicatedIPs" ? "dedicatedIP" :
             key === "webhooks" ? "webhook" : key === "registryCredentials" ? "registryCredential" :
-            key === "notificationOverrides" ? "notificationOverride" : "service";
+            key === "notificationOverrides" ? "notificationOverride" :
+            key === "sandboxes" ? "sandbox" : key === "sandboxGroups" ? "sandboxGroup" : "service";
           return [key, await renderList(connection.apiKey, path, connection.workspaceId, itemKey)];
         } catch (error) {
           return [key, { available: false, items: [], truncated: false, code: error.code || "RESOURCE_UNAVAILABLE", message: String(error.message || "Unavailable").slice(0, 180) }];
@@ -309,6 +312,23 @@ function createNRenderingPowerRouter({
         result.notificationSettings = { available: true, items: [sanitize(notificationSettings)], truncated: false };
       } catch (error) {
         result.notificationSettings = { available: false, items: [], truncated: false, code: error.code || "RESOURCE_UNAVAILABLE", message: String(error.message || "Unavailable").slice(0, 180) };
+      }
+      if (result.sandboxes?.available) {
+        result.sandboxes.items = result.sandboxes.items.map(item => ({
+          id: item?.id || null, name: item?.name || null, status: item?.status || null,
+          sandboxGroupId: item?.sandboxGroupId || item?.groupId || null,
+          buildId: item?.buildId || null, snapshotId: item?.snapshotId || null,
+          region: item?.region || null, createdAt: item?.createdAt || null,
+          updatedAt: item?.updatedAt || null, expiresAt: item?.expiresAt || null
+        }));
+      }
+      if (result.sandboxGroups?.available) {
+        result.sandboxGroups.items = result.sandboxGroups.items.map(item => ({
+          id: item?.id || null, name: item?.name || null, region: item?.region || null,
+          isDefault: item?.isDefault === true, environmentId: item?.environmentId || null,
+          concurrencyLimit: item?.concurrencyLimit ?? null,
+          createdAt: item?.createdAt || null, updatedAt: item?.updatedAt || null
+        }));
       }
       if (result.webhooks?.available) {
         result.webhooks.items = result.webhooks.items.map(item => {
