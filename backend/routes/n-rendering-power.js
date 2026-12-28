@@ -17,7 +17,7 @@ const RESOURCE_PATHS = Object.freeze({
   maintenance: "/maintenance",
   blueprints: "/blueprints"
 });
-const SECRET_KEY_PATTERN = /api.?key|credential|password|secret|token|connection.?string|connection.?info|private.?key|envvars|secretfiles|database.?url|redis.?url/i;
+const SECRET_KEY_PATTERN = /api.?key|auth|credential|password|secret|token|connection.?string|connection.?info|private.?key|envvars|secretfiles|database.?url|redis.?url/i;
 
 function sanitize(value) {
   if (Array.isArray(value)) return value.map(sanitize);
@@ -501,7 +501,7 @@ function createNRenderingPowerRouter({
         id: item.id || null,
         name: item.name || null,
         path: item.path || null,
-        value: /authorization|cookie|token|secret|key/i.test(String(item.name || "")) ? "[REDACTED]" : item.value || null
+        value: /authorization|auth|cookie|token|secret|key/i.test(String(item.name || "")) ? "[REDACTED]" : item.value || null
       }));
       const routes = unwrapRows(routesResponse, "route").map(item => ({
         id: item.id || null,
