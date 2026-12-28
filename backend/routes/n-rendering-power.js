@@ -90,12 +90,12 @@ function createNRenderingPowerRouter({
     return { ...credentials, workspaceId: row.workspace_id, workspaceName: row.workspace_name };
   }
 
-  async function renderList(apiKey, path, workspaceId, itemKey) {
+  async function renderList(apiKey, path, workspaceId, itemKey, extraParams = {}) {
     const items = [];
     let cursor = "";
     let pages = 0;
     do {
-      const params = new URLSearchParams({ ownerId: workspaceId, limit: "100" });
+      const params = new URLSearchParams({ ownerId: workspaceId, limit: "100", ...extraParams });
       if (cursor) params.set("cursor", cursor);
       const data = await renderRequest(apiKey, path + "?" + params.toString());
       items.push(...unwrapRows(data, itemKey));
@@ -241,6 +241,18 @@ function createNRenderingPowerRouter({
         }
       }));
       const result = Object.fromEntries(resources);
+      const projectRows = result.projects?.items || [];
+      const environmentProjectRows = await Promise.all(projectRows.slice(0, 20).filter(project => project?.id).map(async project => {
+        try {
+          return await renderList(connection.apiKey, "/environments", connection.workspaceId, "environment", { projectId: project.id });
+        } catch (_) { return { available: false, items: [], truncated: false }; }
+      }));
+      const environmentItems = environmentProjectRows.flatMap(group => group.items || []);
+      result.environments = {
+        available: environmentProjectRows.length === 0 || environmentProjectRows.some(group => group.available),
+        items: environmentItems,
+        truncated: projectRows.length > 20 || environmentProjectRows.some(group => group.truncated)
+      };
       const total = Object.values(result).reduce((sum, item) => sum + item.items.length, 0);
       return res.json({
         success: true,
