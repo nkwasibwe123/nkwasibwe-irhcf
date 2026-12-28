@@ -199,7 +199,6 @@ function createHandOfGodServerIntegration(options = {}) {
       if (actorId !== configuredOwnerId) throw new Error("Only the authenticated platform owner may read parallel plans");
       const plan = createDurableParallelPlan({
         repository:stateRepository,
-        planId,
         actorIdProvider,
         maxConcurrency:32,
         maxParts:256
