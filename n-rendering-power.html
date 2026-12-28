@@ -110,6 +110,21 @@
           <button id="loadDeploysButton" class="nr-button nr-secondary" type="button" disabled>Load deploy history</button>
           <button id="loadObservabilityButton" class="nr-button nr-secondary" type="button" disabled>Load metrics & logs</button>
         </div>
+        <div class="nr-action-controls">
+          <h3 class="nr-subheading">Service actions (owner confirmation required)</h3>
+          <label for="actionServiceSelect">Service</label>
+          <select id="actionServiceSelect" disabled><option value="">No services loaded</option></select>
+          <label for="serviceActionSelect">Action</label>
+          <select id="serviceActionSelect" disabled>
+            <option value="deploy">Deploy latest configured commit</option>
+            <option value="restart">Restart</option>
+            <option value="resume">Resume</option>
+            <option value="suspend">Suspend (causes downtime)</option>
+          </select>
+          <p id="actionConfirmationHint" class="nr-note">Choose a service and action to see the exact confirmation phrase.</p>
+          <input id="actionConfirmation" type="text" autocomplete="off" placeholder="Type exact confirmation phrase" disabled>
+          <button id="executeServiceActionButton" class="nr-button nr-primary" type="button" disabled>Run confirmed action</button>
+        </div>
         <pre id="operationsOutput" class="nr-output" aria-live="polite">Choose a resource to inspect deployments, metrics and logs.</pre></div>
     </section>
 
