@@ -21,6 +21,7 @@ async function withServer(handler, verifyGitHubActionsToken = null, implementati
       return next();
     },
     ownerUserId: "1200680182921081",
+    ownerDbUserId: "7",
     ownerEmail: "owner@example.test",
     ingestToken: "high-entropy-test-ingest-token-123456789"
   }));
@@ -71,7 +72,7 @@ test("research status is visible to the authenticated owner only", async () => {
     });
     assert.equal(denied.status, 403);
     const allowed = await fetch(base + "/api/research-review/status", {
-      headers: { "x-test-user": "1200680182921081" }
+      headers: { "x-test-user": "7" }
     });
     assert.equal(allowed.status, 200);
     assert.deepEqual((await allowed.json()).queue, { awaiting_review: 3, claimed: 1 });
@@ -106,7 +107,7 @@ test("only an authenticated owner session can approve Software Factory implement
     assert.equal(oidcDenied.status, 403);
     const ownerApproved = await fetch(base + "/api/research-review/" + "a".repeat(64) + "/approve-implementation", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-test-user": "1200680182921081" },
+      headers: { "content-type": "application/json", "x-test-user": "7" },
       body: JSON.stringify({ approvalPhrase: "APPROVE_IMPLEMENTATION", scope: "Build the approved capability improvement." })
     });
     assert.equal(ownerApproved.status, 202);
@@ -117,7 +118,7 @@ test("only an authenticated owner session can approve Software Factory implement
   }, async token => token === "signed-oidc-token" ? { verified: true } : { verified: false }, approvalService);
 });
 
-test("maps an authenticated owner email to the configured owner identity and database user", async () => {
+test("uses the configured authenticated database owner mapping for owner approval", async () => {
   const approvals = [];
   const approvalService = {
     async approve(input) { approvals.push(input); return { status: "created", taskId: 43, reused: false }; }
