@@ -247,7 +247,7 @@ async def _terminate(sandboxes: Any, sandbox_id: str) -> None:
 
 
 async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any]:
-    timeout_seconds = min(300, max(60, (payload.timeoutMs + 999) // 1000 + 45))
+    timeout_seconds = min(300, max(180, (payload.timeoutMs + 999) // 1000 + 150))
     sandbox = await sandboxes.create(
         timeout_seconds=timeout_seconds,
         network_policy=NetworkPolicy(type="deny-all"),
