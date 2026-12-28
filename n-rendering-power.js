@@ -101,6 +101,7 @@
     $("actionConfirmation").disabled = serviceChoices.length === 0;
     $("executeServiceActionButton").disabled = serviceChoices.length === 0;
     $("loadActionAuditButton").disabled = false;
+    $("loadAutomationRunsButton").disabled = false;
     if (serviceChoices.length) updateActionConfirmation();
     else $("actionConfirmationHint").textContent = "No Render services available for actions.";
     const postgresSelect = $("postgresSelect");
@@ -237,6 +238,13 @@
       const data = await api("/observability?resourceId=" + encodeURIComponent(id));
       $("operationsOutput").textContent = JSON.stringify(data, null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  $("loadAutomationRunsButton").addEventListener("click", async () => {
+    $("automationOutput").textContent = "Loading workflow tasks, flows and recent runs…";
+    try {
+      const data = await api("/automation/runs");
+      $("automationOutput").textContent = JSON.stringify(data.automation || {}, null, 2);
+    } catch (error) { $("automationOutput").textContent = error.message; }
   });
   $("loadPostgresBackupsButton").addEventListener("click", async () => {
     const id = $("postgresSelect").value;
