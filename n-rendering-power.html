@@ -125,7 +125,9 @@
             <option value="restart">Restart</option>
             <option value="resume">Resume</option>
             <option value="suspend">Suspend (causes downtime)</option>
+            <option value="rollback">Rollback to a previous deploy</option>
           </select>
+          <label for="rollbackDeploySelect">Previous deploy (for rollback)</label><select id="rollbackDeploySelect" disabled><option value="">Load deploy history first</option></select>
           <p id="actionConfirmationHint" class="nr-note">Choose a service and action to see the exact confirmation phrase.</p>
           <input id="actionConfirmation" type="text" autocomplete="off" placeholder="Type exact confirmation phrase" disabled>
           <button id="executeServiceActionButton" class="nr-button nr-primary" type="button" disabled>Run confirmed action</button><button id="loadActionAuditButton" class="nr-button nr-secondary" type="button" disabled>Load action audit</button>
