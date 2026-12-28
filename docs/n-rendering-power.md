@@ -37,7 +37,7 @@ This catalogue is intentionally broader than the currently implemented adapter. 
 
 ## Security model
 
-- All routes require an authenticated session and fail closed unless the authenticated req.user.id matches HAND_OF_GOD_OWNER_USER_ID.
+- All routes require an authenticated session and fail closed unless both owner identity settings are present and the authenticated req.user.id matches HAND_OF_GOD_OWNER_DB_USER_ID (the internal PostgreSQL users.id). HAND_OF_GOD_OWNER_USER_ID remains the external platform-owner identity; it is not compared directly with the database principal.
 - The browser never receives the Render API key after connection.
 - The backend encrypts credentials with the existing AES-256-GCM secure-credentials module. Connection is refused when IRHCF_CREDENTIALS_KEY is absent.
 - Provider calls use a fixed https://api.render.com/v1 origin and a fixed resource-path catalogue. No user-supplied URL is fetched.
