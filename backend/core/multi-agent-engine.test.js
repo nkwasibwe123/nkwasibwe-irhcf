@@ -251,3 +251,22 @@ test("recommended specialist budget reflects available agents and never exceeds 
   assert.equal(recommendedSpecialistCount({ specialists: [{ id: "a" }, { id: "b" }] }), 2);
   assert.equal(recommendedSpecialistCount({ count: 14, specialists: Array.from({ length: 14 }, (_, i) => ({ id: "a" + i })) }, { minimum: 2, maximum: 4 }), 4);
 });
+
+test("zero-cost-only task policy is passed to every specialist execution", async () => {
+  const seen = [];
+  const result = await runSpecialistTeam({
+    task: "Build and test a small website",
+    team: { specialists: [
+      { id: "requirements", description: "Requirements" },
+      { id: "security", description: "Security" }
+    ] },
+    executionEngine: { async execute(request) {
+      seen.push(request.metadata.zeroCostOnly);
+      return { provider: "local", result: { output_text: "Reviewed." } };
+    } },
+    maxSpecialists: 2,
+    zeroCostOnly: true
+  });
+  assert.equal(result.completed, 2);
+  assert.deepEqual(seen, [true, true]);
+});
