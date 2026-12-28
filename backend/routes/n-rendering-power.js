@@ -1118,6 +1118,50 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/sandbox-group/:sandboxGroupId/resources", async (req, res) => {
+    const sandboxGroupId = String(req.params.sandboxGroupId || "");
+    if (!/^sbg-[0-9a-v]{20}$/i.test(sandboxGroupId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SANDBOX_GROUP_ID", error: "Invalid Render sandbox group ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const groupResponse = await renderRequest(connection.apiKey, "/sandbox-groups/" + encodeURIComponent(sandboxGroupId));
+      const group = groupResponse?.sandboxGroup || groupResponse;
+      if (!group || String(group.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SANDBOX_GROUP_NOT_IN_CONNECTED_WORKSPACE", error: "Sandbox group was not found in the connected workspace." });
+      }
+      const ownerId = encodeURIComponent(connection.workspaceId);
+      const requests = [
+        ["builds", "/sandbox-groups/" + encodeURIComponent(sandboxGroupId) + "/builds?limit=20"],
+        ["snapshots", "/sandbox-groups/" + encodeURIComponent(sandboxGroupId) + "/snapshots?ownerId=" + ownerId + "&limit=20"],
+        ["credentials", "/sandbox-groups/" + encodeURIComponent(sandboxGroupId) + "/credentials"]
+      ];
+      const entries = await Promise.all(requests.map(async ([key, path]) => {
+        try {
+          const data = await renderRequest(connection.apiKey, path);
+          if (key === "builds") return [key, unwrapRows(data, "sandboxBuild").map(item => ({
+            id: item.id || null, name: item.name || null, status: item.status || null,
+            createdAt: item.createdAt || null, updatedAt: item.updatedAt || null
+          }))];
+          if (key === "snapshots") return [key, unwrapRows(data, "sandboxSnapshot").map(item => ({
+            id: item.id || null, name: item.name || null, status: item.status || null,
+            createdAt: item.createdAt || null, expiresAt: item.expiresAt || null
+          }))];
+          return [key, unwrapRows(data, "credential").map(item => ({
+            id: item.id || null, name: item.name || null,
+            createdAt: item.createdAt || null, updatedAt: item.updatedAt || null
+          }))];
+        } catch (error) {
+          return [key, { unavailable: true, code: error.code || "RESOURCE_UNAVAILABLE" }];
+        }
+      }));
+      return res.json({ success: true, sandboxGroupId, resources: Object.fromEntries(entries), credentialValuesExposed: false, sandboxExecutionTriggered: false });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_SANDBOX_GROUP_RESOURCES_FAILED", error: String(error.message || "Could not load sandbox group resources.").slice(0, 220) });
+    }
+  });
+
   router.get("/webhook/:webhookId/events", async (req, res) => {
     const webhookId = String(req.params.webhookId || "");
     if (!/^whk-[a-z0-9]{20}$/i.test(webhookId)) {
