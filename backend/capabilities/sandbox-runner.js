@@ -3,6 +3,8 @@
 const crypto = require("node:crypto");
 const { validateFiles } = require("./sandbox");
 
+const PROTOCOL_VERSION = 2;
+const ATTESTATION_PROTOCOL = "hmac-sha256-v2";
 const MAX_TIMEOUT_MS = 120000;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const ALLOWED_COMMANDS = Object.freeze([
@@ -60,7 +62,8 @@ function getRunnerConfig(env = process.env) {
 
 function buildAttestationPayload(result) {
   return {
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId: cleanText(result.requestId, 36),
     passed: result.passed,
     exitCode: result.exitCode,
     stdout: cleanText(result.stdout, 20000),
@@ -98,7 +101,7 @@ async function checkSandboxRunner({ env = process.env, fetchImpl = globalThis.fe
     const payload = await response.json();
     const ready = payload?.ok === true && payload?.ready === true &&
       payload?.executionEnabled === true && payload?.runner === "irhcf-sandbox-runner" &&
-      payload?.attestationProtocol === "hmac-sha256-v1";
+      payload?.attestationProtocol === ATTESTATION_PROTOCOL;
     return { configured: true, ready, reason: ready ? null : cleanText(payload?.reason, 300) || "Sandbox runner is live but not execution-ready." };
   } catch (error) {
     return { configured: true, ready: false, reason: String(error?.message || error).slice(0, 300) };
@@ -127,6 +130,7 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
   const boundedTimeout = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(timeoutMs) || 30000));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), boundedTimeout);
+  const requestId = crypto.randomUUID();
   if (typeof timer.unref === "function") timer.unref();
   try {
     const response = await fetchImpl(config.endpoint + "/v1/execute", {
@@ -137,7 +141,7 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
         accept: "application/json"
       },
       body: JSON.stringify({
-        protocolVersion: 1, command: normalizedCommand, entry: entry || null,
+        protocolVersion: PROTOCOL_VERSION, requestId, command: normalizedCommand, entry: entry || null,
         timeoutMs: boundedTimeout,
         files: files.map(file => ({ name: file.name, content: String(file.content || "") }))
       }),
@@ -156,8 +160,8 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
     let result;
     try { result = JSON.parse(raw); }
     catch { throw Object.assign(new Error("Isolated runner returned invalid JSON."), { code: "SANDBOX_RUNNER_INVALID_RESPONSE" }); }
-    if (result?.protocolVersion !== 1 || typeof result?.passed !== "boolean") {
-      throw Object.assign(new Error("Isolated runner response did not match protocol version 1."), { code: "SANDBOX_RUNNER_INVALID_RESPONSE" });
+    if (result?.protocolVersion !== PROTOCOL_VERSION || result?.requestId !== requestId || typeof result?.passed !== "boolean") {
+      throw Object.assign(new Error("Isolated runner response did not match the request-bound protocol."), { code: "SANDBOX_RUNNER_INVALID_RESPONSE" });
     }
     if (!verifyRunnerAttestation(result, config.attestationSecret)) {
       throw Object.assign(new Error("Sandbox runner attestation is missing or invalid; isolation and output are not trusted."), {
@@ -167,7 +171,7 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
     const payload = buildAttestationPayload(result);
     return {
       ...payload,
-      verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" }
+      verification: { attestationVerifiedByClient: true, attestationProtocol: ATTESTATION_PROTOCOL }
     };
   } catch (error) {
     if (error?.name === "AbortError") {
@@ -180,7 +184,7 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
 }
 
 module.exports = {
-  MAX_TIMEOUT_MS, MAX_RESPONSE_BYTES, ALLOWED_COMMANDS,
+  PROTOCOL_VERSION, ATTESTATION_PROTOCOL, MAX_TIMEOUT_MS, MAX_RESPONSE_BYTES, ALLOWED_COMMANDS,
   isSandboxExecutionEnabled, getRunnerConfig, checkSandboxRunner,
   buildAttestationPayload, verifyRunnerAttestation, runIsolatedCommand
 };
