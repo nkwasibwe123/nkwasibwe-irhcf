@@ -662,7 +662,11 @@ function createNRenderingPowerRouter({
         event: item.event || null,
         status: item.status || null,
         actor: item.actor ? { type: item.actor.type || null, id: item.actor.id || null } : null,
-        metadata: sanitize(item.metadata || {})
+        metadata: item.metadata && typeof item.metadata === "object"
+          ? Object.fromEntries(Object.entries(item.metadata)
+            .filter(([key]) => ["service", "serviceId", "project", "projectId", "environment", "environmentId", "field", "resource", "resourceId"].includes(key))
+            .map(([key, value]) => [key, sanitize(value)]))
+          : {}
       }));
       return res.json({ success: true, fetchedAt: new Date().toISOString(), logs });
     } catch (error) {
