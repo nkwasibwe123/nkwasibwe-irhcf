@@ -32,6 +32,7 @@ function validateFiles(files, entry = null) {
     const parts = name.split("/");
     if (
       !name ||
+      name.length > 240 ||
       name.includes("\\") ||
       parts.some(part => !part || part === "." || part === ".." || !SAFE_NAME.test(part))
     ) {
