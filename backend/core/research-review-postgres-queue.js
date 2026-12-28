@@ -70,6 +70,16 @@ function createPostgresResearchQueueRepository(pool, options = {}) {
         CREATE INDEX IF NOT EXISTS idx_irhcf_research_review_claim
         ON irhcf_research_review_jobs (available_at, created_at)
         WHERE state IN ('awaiting_review','claimed')
+      `)).then(() => pool.query(`
+        CREATE TABLE IF NOT EXISTS irhcf_research_review_retry_events (
+          id BIGSERIAL PRIMARY KEY,
+          task_id TEXT NOT NULL REFERENCES irhcf_research_review_jobs(task_id) ON DELETE CASCADE,
+          actor TEXT NOT NULL,
+          previous_attempts INTEGER NOT NULL,
+          previous_error TEXT,
+          reason TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
       `)).catch((error) => { schemaPromise = null; throw error; });
     }
     return schemaPromise;
@@ -178,6 +188,55 @@ function createPostgresResearchQueueRepository(pool, options = {}) {
     return result.rows[0];
   }
 
+  async function requeueTransientFailures(limit = 100) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new RangeError("Requeue limit must be between 1 and 100");
+    }
+    await ensureSchema();
+    const timestamp = now().toISOString();
+    const result = await pool.query(`
+      WITH failed AS MATERIALIZED (
+        SELECT job.task_id, job.attempts, job.last_error
+        FROM irhcf_research_review_jobs AS job
+        WHERE job.state='failed'
+          AND (
+            job.last_error ILIKE '%fetch failed%' OR
+            job.last_error ILIKE '%ENOTFOUND%' OR
+            job.last_error ILIKE '%ZERO_COST_PROVIDER_UNAVAILABLE%' OR
+            job.last_error ILIKE '%ALL_ADAPTERS_FAILED%' OR
+            job.last_error ILIKE '%GROQ_PROVIDER_ERROR%' OR
+            job.last_error ILIKE '%GEMINI_PROVIDER_ERROR%' OR
+            job.last_error ILIKE '%GEMINI_PROVIDER_TIMEOUT%'
+          )
+          AND (
+            SELECT COUNT(*) FROM irhcf_research_review_retry_events AS event
+            WHERE event.task_id=job.task_id AND event.actor='system-provider-recovery'
+          ) < 3
+        ORDER BY job.updated_at ASC
+        LIMIT $1
+        FOR UPDATE OF job SKIP LOCKED
+      ),
+      audit AS (
+        INSERT INTO irhcf_research_review_retry_events
+          (task_id,actor,previous_attempts,previous_error,reason)
+        SELECT task_id,'system-provider-recovery',attempts,last_error,
+               'verified_zero_cost_provider_available'
+        FROM failed
+        RETURNING task_id
+      )
+      UPDATE irhcf_research_review_jobs AS job
+      SET state='awaiting_review', attempts=0, available_at=$2::timestamptz,
+          last_error=left('Requeued after zero-cost provider recovery; prior error: ' || coalesce(failed.last_error,''),1000),
+          updated_at=$2::timestamptz
+      FROM failed
+      WHERE job.task_id=failed.task_id
+      RETURNING job.task_id
+    `, [limit, timestamp]);
+    return Object.freeze({
+      requeued: result.rowCount || 0,
+      taskIds: Object.freeze((result.rows || []).map(row => row.task_id))
+    });
+  }
   async function getCounts() {
     await ensureSchema();
     const result = await pool.query(`
@@ -187,7 +246,7 @@ function createPostgresResearchQueueRepository(pool, options = {}) {
     return Object.freeze(Object.fromEntries((result.rows || []).map(row => [row.state, row.count])));
   }
 
-  return Object.freeze({ ensureSchema, ingest, claimNext, complete, fail, getCounts });
+  return Object.freeze({ ensureSchema, ingest, claimNext, complete, fail, requeueTransientFailures, getCounts });
 }
 
 module.exports = { createPostgresResearchQueueRepository, validateQueue };
