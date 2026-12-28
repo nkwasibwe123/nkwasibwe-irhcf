@@ -68,7 +68,7 @@ The migration workflow is deliberately staged:
 5. Restore and verify data integrity, functional parity, load, recovery and security.
 6. Require explicit owner approval for traffic/DNS cutover and keep a tested rollback path.
 
-The current manifest and browser-side dependency analysis are assessment artifacts only. They are not a migration engine. Do not claim a Render resource has been moved until the destination is live, data integrity is verified and the owner approves cutover.
+The current manifest and browser-side dependency analysis are assessment artifacts only. The analyzer builds a dependency order, flags cycles and unresolved references, and reports blockers; it does not provision targets, export data or transfer workloads. They are not a migration engine. Do not claim a Render resource has been moved until the destination is live, data integrity is verified and the owner approves cutover.
 
 ## Cost and availability
 
