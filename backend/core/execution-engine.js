@@ -161,7 +161,9 @@ class ExecutionEngine {
         action,
         capabilities,
         authorized,
-        adapterAvailable: false
+        // Evaluate authorization and capability policy before checking adapter
+        // availability so an unavailable adapter cannot mask a denied action.
+        adapterAvailable: true
       });
 
     if (
