@@ -1644,7 +1644,8 @@ test("header and route rule validation rejects unsafe paths and external redirec
   const headerInjection = await request(app, "/service/" + serviceId + "/headers", {
     method: "POST", body: JSON.stringify({ path: "/safe", name: "X-Test", value: "safe" + String.fromCharCode(13, 10) + "Injected: true", confirmation: "CONFIRM ADD HEADER " + serviceId + " /safe X-Test" })
   });
-  assert.equal(headerInjection.status, 400);
+  const headerInjectionBody = await headerInjection.json();
+  assert.equal(headerInjection.status, 400, JSON.stringify(headerInjectionBody));
   const route = await request(app, "/service/" + serviceId + "/routes", {
     method: "POST", body: JSON.stringify({ type: "redirect", source: "/old", destination: "https://evil.example", confirmation: "CONFIRM ADD ROUTE " + serviceId + " redirect /old https://evil.example" })
   });
