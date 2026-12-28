@@ -204,7 +204,7 @@ test("owner authorization uses the internal database principal while retaining t
 });
 
 test("non-owner is rejected before reading or mutating connection state", async () => {
-  const { app, calls } = makeHarness({ userId: "other-user", ownerUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call provider"); } });
+  const { app, calls } = makeHarness({ userId: "other-user", ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call provider"); } });
   const response = await request(app, "/status");
   assert.equal(response.status, 403);
   assert.equal(calls.length, 0);
@@ -235,7 +235,7 @@ test("deploy history is read-only and redacts secret-shaped fields", async () =>
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1", fetchImpl
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl
   }));
   const response = await request(app, "/service/srv-1234567890abcd123456/deploys");
   assert.equal(response.status, 200);
@@ -264,7 +264,7 @@ test("observability reads bounded metrics and logs for a resource", async () => 
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1", fetchImpl
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl
   }));
   const response = await request(app, "/observability?resourceId=srv-1234567890abcd123456");
   assert.equal(response.status, 200);
