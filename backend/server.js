@@ -33234,7 +33234,9 @@ const researchReviewAutoBuildBridge = String(process.env.HAND_OF_GOD_OWNER_USER_
   ? createResearchReviewAutoBuildBridge({
       pool,
       taskEngine: persistentTaskEngine,
-      ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID
+      ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID,
+      ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID,
+      ownerEmail: process.env.HAND_OF_GOD_OWNER_EMAIL
     })
   : null;
 const researchReviewWorker = researchReviewAgentEnabled
@@ -33248,6 +33250,9 @@ const researchReviewWorker = researchReviewAgentEnabled
       maxConcurrent: 1,
       minIntervalMs: Math.max(5000, Math.min(60000, Number(process.env.IRHCF_RESEARCH_REVIEW_MIN_INTERVAL_MS) || 15000)),
       recoveryScanIntervalMs: Number(process.env.IRHCF_RESEARCH_REVIEW_RECOVERY_SCAN_INTERVAL_MS) || 300000,
+      replayBlockedHandoffs: () => researchReviewAutoBuildBridge
+        ? researchReviewAutoBuildBridge.replayBlockedHandoffs(100)
+        : Promise.resolve({ replayed: 0, taskCreated: 0 }),
       canDispatch: () => getAvailableProviders().length > 0 ||
         (localModelGenerator?.configured === true && isProviderAllowedByBudget("local")),
       onReviewComplete: (result) => researchReviewAutoBuildBridge
