@@ -111,6 +111,7 @@
     }
     runtimeSelect.disabled = runtimeSelect.options.length === 0;
     $("loadRuntimeDetailsButton").disabled = runtimeSelect.options.length === 0;
+    $("loadObservabilityStreamsButton").disabled = runtimeSelect.options.length === 0;
     const buildSelect = $("buildSourceSelect");
     buildSelect.replaceChildren();
     for (const item of (r.buildSources?.items || [])) {
@@ -322,6 +323,15 @@
   });
   $("refreshButton").addEventListener("click", async () => {
     try { await refreshStatus(); } catch (error) { showError(error); }
+  });
+  $("loadObservabilityStreamsButton").addEventListener("click", async () => {
+    const id = $("runtimeServiceSelect").value;
+    if (!id) return;
+    $("observabilityStreamsOutput").textContent = "Loading workspace metrics/log stream and service override settings; tokens and endpoint paths are hidden…";
+    try {
+      const data = await api("/observability/streams?resourceId=" + encodeURIComponent(id));
+      $("observabilityStreamsOutput").textContent = JSON.stringify(data.streams || {}, null, 2);
+    } catch (error) { $("observabilityStreamsOutput").textContent = error.message; }
   });
   $("loadRuntimeDetailsButton").addEventListener("click", async () => {
     const id = $("runtimeServiceSelect").value;
