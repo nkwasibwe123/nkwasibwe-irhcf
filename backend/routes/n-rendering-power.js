@@ -364,6 +364,18 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/audit", async (req, res) => {
+    try {
+      const result = await pool.query(
+        "SELECT id, workspace_id, resource_type, resource_id, action, outcome, created_at FROM irhcf_n_rendering_power_action_audit WHERE owner_user_id = $1 ORDER BY created_at DESC LIMIT 100",
+        [String(req.user.id)]
+      );
+      return res.json({ success: true, audit: Array.isArray(result?.rows) ? result.rows : [] });
+    } catch (_) {
+      return res.status(503).json({ success: false, code: "N_RENDERING_POWER_AUDIT_UNAVAILABLE", error: "Could not load the cloud action audit trail." });
+    }
+  });
+
   async function recordActionAudit({ ownerUserId, workspaceId, resourceId, action, outcome }) {
     await pool.query(
       `INSERT INTO irhcf_n_rendering_power_action_audit
