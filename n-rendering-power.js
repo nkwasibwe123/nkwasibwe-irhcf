@@ -6,6 +6,7 @@
   let inventory = null;
   let connected = false;
   let pendingApiKey = "";
+  let actionInProgress = false;
 
   async function api(path, options = {}) {
     const response = await fetch(API + path, {
@@ -103,12 +104,12 @@
   function updateServiceActionButtons() {
     const selected = $("resourceSelect")?.value || "";
     const isService = selected.startsWith("srv-");
-    if ($("restartServiceButton")) $("restartServiceButton").disabled = !isService;
-    if ($("deployServiceButton")) $("deployServiceButton").disabled = !isService;
+    if ($("restartServiceButton")) $("restartServiceButton").disabled = !isService || actionInProgress;
+    if ($("deployServiceButton")) $("deployServiceButton").disabled = !isService || actionInProgress;
   }
   async function runServiceAction(action) {
     const serviceId = $("resourceSelect").value;
-    if (!serviceId.startsWith("srv-")) return;
+    if (!serviceId.startsWith("srv-") || actionInProgress) return;
     const phrase = action.toUpperCase() + " " + serviceId;
     const entered = window.prompt(
       (action === "deploy" ? "Deploy the latest commit for this existing free service?" : "Restart this existing free service?") +
@@ -118,6 +119,8 @@
       $("operationsOutput").textContent = "Action cancelled. No Render change was requested.";
       return;
     }
+    actionInProgress = true;
+    updateServiceActionButtons();
     $("operationsOutput").textContent = "Verifying workspace, free plan and owner confirmation…";
     try {
       const result = await api("/service/" + encodeURIComponent(serviceId) + "/actions", {
@@ -131,6 +134,9 @@
       }
     } catch (error) {
       $("operationsOutput").textContent = error.message;
+    } finally {
+      actionInProgress = false;
+      updateServiceActionButtons();
     }
   }
 
