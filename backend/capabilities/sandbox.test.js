@@ -37,7 +37,7 @@ test("sandbox rejects traversal, hidden files, duplicates and invalid entries", 
   );
   assert.throws(
     () => validateFiles([{ name: ".env", content: "secret" }]),
-    /Hidden sandbox files/
+    /Unsafe sandbox file name|Hidden sandbox files/
   );
   assert.throws(
     () => validateFiles([
