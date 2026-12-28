@@ -155,6 +155,7 @@
     buildSelect.disabled = buildSelect.options.length === 0;
     $("loadBuildHistoryButton").disabled = buildSelect.options.length === 0;
     $("loadBuildConfigButton").disabled = buildSelect.options.length === 0;
+    const serviceChoices = (r.services?.items || []).filter(item => item && /^srv-[a-z0-9]{10,40}$/i.test(item.id || ""));
     const routingSelect = $("routingServiceSelect");
     routingSelect.replaceChildren();
     for (const item of serviceChoices) {
@@ -169,7 +170,6 @@
     updateRoutingConfirmation();
     const actionSelect = $("actionServiceSelect");
     actionSelect.replaceChildren();
-    const serviceChoices = (r.services?.items || []).filter(item => item && /^srv-[a-z0-9]{10,40}$/i.test(item.id || ""));
     for (const item of serviceChoices) {
       const option = document.createElement("option");
       option.value = item.id;
