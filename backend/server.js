@@ -90,6 +90,11 @@ const { createCapabilityDiscoveryRepository } = require("./core/capability-disco
 const { createPostgresResearchQueueRepository } = require("./core/research-review-postgres-queue");
 const { createResearchReviewWorker } = require("./core/research-review-worker");
 const { createResearchReviewRouter } = require("./routes/research-review");
+const { createGitHubActionsOidcVerifier } = require("./core/github-actions-oidc");
+const githubActionsOidcVerifier = createGitHubActionsOidcVerifier({
+  audience: process.env.IRHCF_RESEARCH_REVIEW_OIDC_AUDIENCE || "https://nkwasibwe-irhcf.onrender.com",
+  repository: process.env.GITHUB_APP_REPOSITORY || "nkwasibwe123/nkwasibwe-irhcf"
+});
 
 const { AdapterRegistry } = require("./core/adapter-registry");
 const { ExecutionEngine } = require("./core/execution-engine");
@@ -33247,6 +33252,7 @@ app.use("/api/research-review", createResearchReviewRouter({
   repository: researchReviewRepository,
   worker: researchReviewWorker,
   getWorkerState: () => researchReviewWorker?.getRuntimeState?.() || { running: false, enabled: false },
+  verifyGitHubActionsToken: (token) => githubActionsOidcVerifier.verify(token),
   authenticateToken,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
   ingestToken: process.env.IRHCF_RESEARCH_REVIEW_INGEST_TOKEN || ""
