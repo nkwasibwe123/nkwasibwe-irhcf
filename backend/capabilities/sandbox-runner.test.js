@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const {
-  getRunnerConfig, isSandboxExecutionEnabled, checkSandboxRunner,
+  PROTOCOL_VERSION, ATTESTATION_PROTOCOL, getRunnerConfig, isSandboxExecutionEnabled, checkSandboxRunner,
   runIsolatedCommand, ALLOWED_COMMANDS, MAX_TIMEOUT_MS,
   buildAttestationPayload
 } = require("./sandbox-runner");
@@ -22,7 +22,7 @@ const configuredEnv = {
 
 function signedResult(overrides = {}) {
   const result = {
-    protocolVersion: 1, passed: true, exitCode: 0,
+    protocolVersion: PROTOCOL_VERSION, requestId: "123e4567-e89b-42d3-a456-426614174000", passed: true, exitCode: 0,
     stdout: "ok", stderr: "", durationMs: 10,
     timedOut: false, isolation: "microvm", runnerId: "test-runner",
     ...overrides
@@ -90,19 +90,33 @@ test("runner sends bounded requests and accepts only cryptographically attested 
     env: configuredEnv,
     fetchImpl: async (url, options) => {
       request = { url, options, body: JSON.parse(options.body) };
-      return { ok: true, status: 200, text: async () => JSON.stringify(signedResult()) };
+      return { ok: true, status: 200, text: async () => JSON.stringify(signedResult({ requestId: request.body.requestId })) };
     }
   });
   assert.equal(request.url, "https://sandbox.example.test/v1/execute");
   assert.equal(request.options.method, "POST");
   assert.equal(request.options.headers.authorization, "Bearer test-token");
   assert.equal(request.body.timeoutMs, MAX_TIMEOUT_MS);
+  assert.equal(request.body.protocolVersion, PROTOCOL_VERSION);
+  assert.match(request.body.requestId, /^[0-9a-f-]{36}$/i);
   assert.equal(Object.hasOwn(request.body, "limits"), false);
   assert.deepEqual(Object.keys(request.body).sort(), ["command", "entry", "files", "protocolVersion", "timeoutMs"].sort());
   assert.deepEqual(request.body.files, files);
   assert.equal(result.passed, true);
+  assert.equal(result.requestId, request.body.requestId);
   assert.equal(result.isolation, "microvm");
   assert.equal(result.verification.attestationVerifiedByClient, true);
+});
+
+test("runner rejects a correctly signed response replayed for a different request ID", async () => {
+  const replayed = signedResult({ requestId: "123e4567-e89b-42d3-a456-426614174000" });
+  await assert.rejects(
+    runIsolatedCommand({
+      files, command: "node --test", env: configuredEnv,
+      fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify(replayed) })
+    }),
+    error => error.code === "SANDBOX_RUNNER_INVALID_RESPONSE"
+  );
 });
 
 test("runner rejects missing, invalid and tampered attestations", async () => {
@@ -149,7 +163,7 @@ test("sandbox health probe validates dedicated runner identity and attestation p
       assert.equal(options.redirect, "error");
       return { ok: true, status: 200, json: async () => ({
         ok: true, ready: true, executionEnabled: true,
-        runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1"
+        runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v2"
       }) };
     }
   });
@@ -183,7 +197,7 @@ test("sandbox health probe distinguishes live-but-disabled runner from execution
     env: configuredEnv,
     fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({
       ok: true, ready: false, executionEnabled: false,
-      runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1",
+      runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v2",
       reason: "Sandbox execution is disabled by the zero-spend budget policy."
     }) })
   });
