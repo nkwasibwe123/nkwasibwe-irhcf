@@ -410,3 +410,80 @@ test("owner action audit returns metadata only and is isolated by authenticated 
   assert.equal(body.audit[0].outcome, "accepted");
   assert.equal("apiKey" in body.audit[0], false);
 });
+
+
+test("rollback requires a verified successful previous deploy and records audit", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const auditOutcomes = [];
+  const pool = {
+    async query(sql, values = []) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { auditOutcomes.push(values[5]); return { rows: [] }; }
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const serviceId = "srv-1234567890abcd123456";
+  const deployId = "dep-1234567890abcd123456";
+  const seen = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async (url, options = {}) => {
+      const path = new URL(url).pathname;
+      seen.push({ path, method: options.method || "GET", body: options.body });
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", name: "api" }), { status: 200 });
+      if (path === "/v1/services/" + serviceId + "/deploys/" + deployId) return new Response(JSON.stringify({ id: deployId, serviceId, status: "deactivated" }), { status: 200 });
+      if (path === "/v1/services/" + serviceId + "/rollback") return new Response(JSON.stringify({ id: "dep-rollback", status: "build_in_progress" }), { status: 201 });
+      throw new Error("Unexpected provider path " + path);
+    }
+  }));
+  const response = await request(app, "/service/" + serviceId + "/actions", {
+    method: "POST",
+    body: JSON.stringify({ action: "rollback", deployId, confirmation: "CONFIRM ROLLBACK " + serviceId + " " + deployId })
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).action, "rollback");
+  assert.deepEqual(seen.map(item => item.path), [
+    "/v1/services/" + serviceId,
+    "/v1/services/" + serviceId + "/deploys/" + deployId,
+    "/v1/services/" + serviceId + "/rollback"
+  ]);
+  assert.deepEqual(JSON.parse(seen[2].body), { deployId });
+  assert.deepEqual(auditOutcomes, ["requested", "accepted"]);
+});
+
+test("rollback rejects a failed deploy before any rollback request", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const serviceId = "srv-1234567890abcd123456";
+  const deployId = "dep-1234567890abcd123456";
+  const seen = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      seen.push(path);
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
+      return new Response(JSON.stringify({ id: deployId, serviceId, status: "build_failed" }), { status: 200 });
+    }
+  }));
+  const response = await request(app, "/service/" + serviceId + "/actions", {
+    method: "POST",
+    body: JSON.stringify({ action: "rollback", deployId, confirmation: "CONFIRM ROLLBACK " + serviceId + " " + deployId })
+  });
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, "DEPLOY_NOT_ROLLBACK_ELIGIBLE");
+  assert.equal(seen.length, 2);
+});
