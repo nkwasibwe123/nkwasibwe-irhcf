@@ -634,9 +634,6 @@ function createNRenderingPowerRouter({
   });
 
   router.post("/service/:serviceId/domains", async (req, res) => {
-    if (process.env.IRHCF_N_RENDERING_POWER_ALLOW_BILLABLE_DOMAIN_CHANGES !== "true") {
-      return res.status(403).json({ success: false, code: "BILLABLE_DOMAIN_ACTION_DISABLED", error: "Custom-domain creation is disabled by the zero-budget policy. Enable it only after reviewing the Render workspace allowance and approving any possible charge." });
-    }
     const serviceId = String(req.params.serviceId || "");
     const inputDomain = typeof req.body?.domain === "string" ? req.body.domain.trim().toLowerCase() : "";
     const domain = domainToASCII(inputDomain.replace(/\.$/, ""));
@@ -649,6 +646,9 @@ function createNRenderingPowerRouter({
     const confirmation = String(req.body?.confirmation || "");
     if (confirmation !== "CONFIRM ADD DOMAIN " + serviceId + " " + domain) {
       return res.status(428).json({ success: false, code: "EXPLICIT_CONFIRMATION_REQUIRED", error: "Type the exact domain confirmation phrase shown in the dashboard." });
+    }
+    if (process.env.IRHCF_N_RENDERING_POWER_ALLOW_BILLABLE_DOMAIN_CHANGES !== "true") {
+      return res.status(403).json({ success: false, code: "BILLABLE_DOMAIN_ACTION_DISABLED", error: "Custom-domain creation is disabled by the zero-budget policy. Enable it only after reviewing the Render workspace allowance and approving any possible charge." });
     }
     try {
       const connection = await getConnection(String(req.user.id));
