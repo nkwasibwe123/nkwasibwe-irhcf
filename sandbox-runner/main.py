@@ -7,6 +7,7 @@ on its own host and never forwards its credentials into the guest.
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 import hmac
 import json
 import hashlib
@@ -15,6 +16,7 @@ import os
 import re
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +28,7 @@ logging.basicConfig(level=logging.INFO)
 LOGGER = logging.getLogger("irhcf-sandbox-runner")
 
 RUNNER_ID = "irhcf-sandbox-runner"
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 MAX_FILES = 100
 MAX_FILE_BYTES = 500_000
 MAX_TOTAL_FILE_BYTES = 5_000_000
@@ -36,9 +38,6 @@ SAFE_FILENAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 SENSITIVE_PATH_PARTS = frozenset({"node_modules", ".git", ".env", ".secrets", "secrets", "credentials", "private", "coverage", "dist", "build"})
 ALLOWED_COMMANDS = frozenset({
     "node --test",
-    "npm test",
-    "npm run build",
-    "python -m pytest",
     "python -m unittest",
 })
 
@@ -71,8 +70,9 @@ class CandidateFile(BaseModel):
 
 
 class ExecuteRequest(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
     protocolVersion: int
+    requestId: str = Field(min_length=36, max_length=36)
     command: str = Field(min_length=1, max_length=100)
     entry: str | None = Field(default=None, max_length=240)
     timeoutMs: int = Field(default=30_000, ge=1_000, le=MAX_TIMEOUT_MS)
@@ -82,6 +82,10 @@ class ExecuteRequest(BaseModel):
     def validate_request(self):
         if self.protocolVersion != PROTOCOL_VERSION:
             raise ValueError("Unsupported runner protocol version.")
+        try:
+            uuid.UUID(self.requestId)
+        except (ValueError, TypeError, AttributeError) as error:
+            raise ValueError("A valid request ID is required.") from error
         if self.command not in ALLOWED_COMMANDS:
             raise ValueError("Command is not in the runner allowlist.")
         names = [item.name for item in self.files]
@@ -111,6 +115,21 @@ class RequestBodyLimitMiddleware:
             return
 
         headers = dict(scope.get("headers") or [])
+        if scope.get("path") == "/v1/execute" and scope.get("method") == "POST":
+            # Authenticate before buffering or parsing an attacker-controlled request body.
+            expected = os.getenv("IRHCF_SANDBOX_RUNNER_TOKEN", "").strip().encode("utf-8")
+            authorization = headers.get(b"authorization", b"")
+            supplied = authorization[7:].strip() if authorization.startswith(b"Bearer ") else b""
+            if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+                body = b'{"detail":"Unauthorized runner request."}'
+                await send({
+                    "type": "http.response.start",
+                    "status": 401,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
+                })
+                await send({"type": "http.response.body", "body": body})
+                return
+
         raw_length = headers.get(b"content-length")
         if raw_length:
             try:
@@ -158,6 +177,11 @@ class RequestBodyLimitMiddleware:
 app = FastAPI(title="Nkwasibwe IRHCF Isolated Sandbox Runner", version="1.0.0")
 app.add_middleware(RequestBodyLimitMiddleware)
 _EXECUTION_SEMAPHORE = asyncio.Semaphore(1)
+_EXECUTION_VERIFIED = False
+_RENDER_CLIENT = None
+_REQUEST_ID_LOCK = asyncio.Lock()
+_SEEN_REQUEST_IDS: OrderedDict[str, float] = OrderedDict()
+MAX_SEEN_REQUEST_IDS = 10_000
 
 
 def _execution_enabled() -> bool:
@@ -176,7 +200,8 @@ def _attestation_payload(result: dict[str, Any]) -> dict[str, Any]:
     runner_id = _clean_attestation_text(result.get("runnerId"), 200) or None
     duration = result.get("durationMs")
     return {
-        "protocolVersion": 1,
+        "protocolVersion": PROTOCOL_VERSION,
+        "requestId": _clean_attestation_text(result.get("requestId"), 36),
         "passed": result.get("passed"),
         "exitCode": result.get("exitCode"),
         "stdout": _clean_attestation_text(result.get("stdout"), 20_000),
@@ -213,9 +238,12 @@ def _required_environment() -> tuple[str, str, str]:
 
 
 def _get_sandboxes():
+    global _RENDER_CLIENT
     _required_environment()
-    from render import RenderAsync
-    return RenderAsync().sandboxes
+    if _RENDER_CLIENT is None:
+        from render import RenderAsync
+        _RENDER_CLIENT = RenderAsync()
+    return _RENDER_CLIENT.sandboxes
 
 
 def _authorize(authorization: str | None) -> None:
@@ -238,11 +266,27 @@ async def _terminate(sandboxes: Any, sandbox_id: str) -> None:
     await asyncio.wait_for(sandboxes.terminate(sandbox_id), timeout=15)
 
 
+async def _claim_request_id(request_id: str) -> bool:
+    """Reject duplicate dispatches within this broker process.
+
+    This bounded in-memory replay guard complements request-bound signatures;
+    it is not a durable idempotency store across process restarts.
+    """
+    async with _REQUEST_ID_LOCK:
+        if request_id in _SEEN_REQUEST_IDS:
+            return False
+        _SEEN_REQUEST_IDS[request_id] = time.monotonic()
+        while len(_SEEN_REQUEST_IDS) > MAX_SEEN_REQUEST_IDS:
+            _SEEN_REQUEST_IDS.popitem(last=False)
+        return True
+
 async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any]:
-    timeout_seconds = min(300, max(60, (payload.timeoutMs + 999) // 1000 + 45))
+    timeout_seconds = min(300, max(210, (payload.timeoutMs + 999) // 1000 + 180))
     sandbox = await sandboxes.create(
         timeout_seconds=timeout_seconds,
         network_policy=NetworkPolicy(type="deny-all"),
+        # Never inherit or forward broker environment variables into untrusted code.
+        env={},
     )
     sandbox_id = str(getattr(sandbox, "id", "") or "")
     if not sandbox_id:
@@ -274,8 +318,8 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
             await sandboxes.copy_to(sandbox_id, str(root), "/workspace")
 
         guest_command = (
-            f"timeout -k 2 {max(1, payload.timeoutMs // 1000)}s "
-            f"sh -lc 'cd /workspace && {payload.command}'"
+            f"timeout -s KILL {max(1, payload.timeoutMs // 1000)}s "
+            f"sh -lc 'cd /workspace && {payload.command}' < /dev/null"
         )
 
         async def consume_events():
@@ -295,6 +339,7 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
         guest_timed_out = exit_code in {124, 137}
         return {
             "protocolVersion": PROTOCOL_VERSION,
+            "requestId": payload.requestId,
             "passed": exit_code == 0 and not guest_timed_out,
             "exitCode": exit_code,
             "stdout": "".join(stdout_parts)[-200_000:],
@@ -331,9 +376,10 @@ async def health():
     # while billable microVM execution is deliberately disabled.
     if not _execution_enabled():
         return {
-            "ok": True, "ready": False, "executionEnabled": False,
+            "ok": True, "ready": False, "controlPlaneReady": False,
+            "executionVerified": False, "executionEnabled": False,
             "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
-            "attestationProtocol": "hmac-sha256-v1",
+            "attestationProtocol": "hmac-sha256-v2",
             "reason": "Sandbox execution is disabled by the zero-spend budget policy.",
         }
     try:
@@ -342,16 +388,19 @@ async def health():
         sandboxes = _get_sandboxes()
         await asyncio.wait_for(sandboxes.list_groups(), timeout=8)
         return {
-            "ok": True, "ready": True, "executionEnabled": True,
+            "ok": True, "ready": _EXECUTION_VERIFIED, "controlPlaneReady": True,
+            "executionVerified": _EXECUTION_VERIFIED, "executionEnabled": True,
             "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
-            "attestationProtocol": "hmac-sha256-v1",
+            "attestationProtocol": "hmac-sha256-v2",
+            "reason": None if _EXECUTION_VERIFIED else "Provider control plane is reachable; a completed disposable microVM execution has not yet been verified.",
         }
     except Exception as error:
         LOGGER.warning("Sandbox runner not ready: %s", str(error)[:300])
         return {
-            "ok": True, "ready": False, "executionEnabled": True,
+            "ok": True, "ready": False, "controlPlaneReady": False,
+            "executionVerified": False, "executionEnabled": True,
             "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
-            "attestationProtocol": "hmac-sha256-v1",
+            "attestationProtocol": "hmac-sha256-v2",
             "reason": "Render Sandboxes API is not ready.",
         }
 
@@ -370,7 +419,15 @@ async def execute(payload: ExecuteRequest, authorization: str | None = Header(de
             headers={"Retry-After": "2"},
         ) from error
     try:
-        result = await _run_request(payload, _get_sandboxes())
+        # Fail fast on missing provider credentials or signing material before claiming the ID.
+        sandboxes = _get_sandboxes()
+        _attestation_secret()
+        if not await _claim_request_id(payload.requestId):
+            raise HTTPException(status_code=409, detail="Duplicate request ID; refusing to execute the same job twice.")
+        result = await _run_request(payload, sandboxes)
+        global _EXECUTION_VERIFIED
+        if result.get("isolation") == "microvm" and result.get("runnerId") and isinstance(result.get("exitCode"), int):
+            _EXECUTION_VERIFIED = True
         return _sign_result(result)
     except HTTPException:
         raise
