@@ -31,7 +31,7 @@ def parse_feed(payload: bytes, feed_url: str, source_name: str, limit: int = 10)
 
         for child in children:
             name = _local_name(child.tag)
-            raw = (child.text or "").strip()
+            raw = "".join(child.itertext()).strip()
             if name == "link" and not link:
                 candidate = child.attrib.get("href") or raw
                 if candidate:
