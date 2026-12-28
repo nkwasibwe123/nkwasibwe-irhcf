@@ -32870,7 +32870,7 @@ const persistentTaskEngine =
               "Long-running IRHCF project execution.",
             maxSpecialists:
               recommendedSpecialistCount(taskAnalysis.agentTeam),
-            zeroCostOnly: metadata?.researchAutoBuild?.zeroCostOnly === true
+            zeroCostOnly: metadata?.zeroCostOnly === true || metadata?.researchAutoBuild?.zeroCostOnly === true
           });
 
         await updateProgress({
