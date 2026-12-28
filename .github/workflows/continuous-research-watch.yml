@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: irhcf-continuous-research
@@ -43,17 +44,25 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Submit review queue to IRHCF
-        if: ${{ vars.IRHCF_RESEARCH_REVIEW_INGEST_URL != '' }}
+        if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         env:
-          INGEST_URL: ${{ vars.IRHCF_RESEARCH_REVIEW_INGEST_URL }}
-          INGEST_TOKEN: ${{ secrets.IRHCF_RESEARCH_REVIEW_INGEST_TOKEN }}
+          INGEST_URL: ${{ vars.IRHCF_RESEARCH_REVIEW_INGEST_URL || 'https://nkwasibwe-irhcf.onrender.com/api/research-review' }}
+          ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
         run: |
-          if [ -z "$INGEST_TOKEN" ]; then
-            echo "Research ingestion skipped: repository secret is not configured."
-            exit 0
-          fi
           python - <<'PY'
-          import json, os, urllib.request
+          import json, os, urllib.parse, urllib.request
+          audience = "https://nkwasibwe-irhcf.onrender.com"
+          parts = urllib.parse.urlsplit(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"])
+          query = dict(urllib.parse.parse_qsl(parts.query))
+          query["audience"] = audience
+          oidc_url = urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, urllib.parse.urlencode(query), parts.fragment))
+          token_request = urllib.request.Request(
+              oidc_url,
+              headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]},
+          )
+          with urllib.request.urlopen(token_request, timeout=15) as response:
+              oidc_token = json.loads(response.read().decode("utf-8"))["value"]
           with open("research-output/review-queue.json", "rb") as f:
               body = f.read()
           request = urllib.request.Request(
@@ -61,7 +70,7 @@ jobs:
               data=body,
               headers={
                   "Content-Type": "application/json",
-                  "Authorization": "Bearer " + os.environ["INGEST_TOKEN"],
+                  "Authorization": "Bearer " + oidc_token,
                   "User-Agent": "Nkwasibwe-IRHCF-Research-Ingest/1.0",
               },
               method="POST",
