@@ -1,8 +1,9 @@
 "use strict";
 
+const crypto = require("node:crypto");
 const express = require("express");
 
-function createResearchReviewRouter({ repository, authenticateToken, ownerUserId = "" } = {}) {
+function createResearchReviewRouter({ repository, authenticateToken, ownerUserId = "", ingestToken = "" } = {}) {
   if (!repository || typeof repository.ingest !== "function" ||
       typeof repository.getCounts !== "function" ||
       typeof authenticateToken !== "function") {
@@ -11,14 +12,24 @@ function createResearchReviewRouter({ repository, authenticateToken, ownerUserId
   const ownerId = String(ownerUserId || "").trim();
   const router = express.Router();
 
-  router.use(authenticateToken, (req, res, next) => {
-    if (!ownerId || String(req.user?.id || "") !== ownerId) {
-      return res.status(403).json({
-        success: false, code: "RESEARCH_REVIEW_OWNER_ONLY",
-        error: "Only the configured platform owner may ingest research review tasks."
-      });
+  const serviceToken = String(ingestToken || "").trim();
+  router.use((req, res, next) => {
+    const authorization = String(req.headers?.authorization || "");
+    const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+    if (serviceToken && supplied) {
+      const left = Buffer.from(supplied);
+      const right = Buffer.from(serviceToken);
+      if (left.length === right.length && crypto.timingSafeEqual(left, right)) return next();
     }
-    return next();
+    return authenticateToken(req, res, () => {
+      if (!ownerId || String(req.user?.id || "") !== ownerId) {
+        return res.status(403).json({
+          success: false, code: "RESEARCH_REVIEW_OWNER_ONLY",
+          error: "Only the configured platform owner may access research review tasks."
+        });
+      }
+      return next();
+    });
   });
 
   router.get("/status", async (_req, res) => {
