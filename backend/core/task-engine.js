@@ -169,6 +169,10 @@ class TaskEngine {
         repositoryAdapter: softwareFactoryRepositoryAdapter,
         sandboxRunner: options.softwareFactorySandboxRunner || null
       });
+    this.softwareFactoryCandidatePublisher = options.softwareFactoryCandidatePublisher &&
+      typeof options.softwareFactoryCandidatePublisher.publish === "function"
+      ? options.softwareFactoryCandidatePublisher
+      : null;
 
     this.pollIntervalMs =
       Number(options.pollIntervalMs) > 0
@@ -1092,6 +1096,28 @@ class TaskEngine {
               };
             }
           }
+          if (candidate.status === "staged_for_review" &&
+              candidateValidation?.staticChecksExecuted === true &&
+              ["passed", "static_checks_passed_sandbox_blocked"].includes(candidateValidation.status) &&
+              this.softwareFactoryCandidatePublisher) {
+            try {
+              candidatePublication = await this.softwareFactoryCandidatePublisher.publish({
+                taskId: task.id,
+                metadata: task.metadata || {},
+                candidate,
+                validation: candidateValidation,
+                signal: controller.signal
+              });
+            } catch (publicationError) {
+              candidatePublication = {
+                status: "blocked",
+                code: publicationError?.code || "SF_CANDIDATE_PUBLISH_FAILED",
+                reason: String(publicationError?.message || publicationError).slice(0, 500),
+                merged: false,
+                deployed: false
+              };
+            }
+          }
           const visibleCandidateStatus = candidateValidation?.status === "passed"
             ? "tests_passed_review_required"
             : candidateValidation?.status === "failed"
@@ -1124,6 +1150,7 @@ class TaskEngine {
             changedFileCount: candidate.changedFileCount || 0,
             totalBytes: candidate.totalBytes || 0,
             files: candidate.files || [],
+            publication: candidatePublication,
             productionRepositoryModified: false,
             sandboxExecuted: candidateValidation?.sandboxExecuted === true,
             testsExecuted: candidateValidation?.testsExecuted === true
