@@ -101,6 +101,7 @@
     $("actionConfirmation").disabled = serviceChoices.length === 0;
     $("executeServiceActionButton").disabled = serviceChoices.length === 0;
     $("loadActionAuditButton").disabled = false;
+    $("loadRenderAuditButton").disabled = false;
     $("loadAutomationRunsButton").disabled = false;
     $("validateBlueprintButton").disabled = false;
     if (serviceChoices.length) { updateActionConfirmation(); updateDomainConfirmation(); }
@@ -410,6 +411,13 @@
       const data = await api("/service/" + encodeURIComponent(id) + "/domains");
       $("operationsOutput").textContent = JSON.stringify(data.domains || [], null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  $("loadRenderAuditButton").addEventListener("click", async () => {
+    $("renderAuditOutput").textContent = "Loading Render workspace audit logs…";
+    try {
+      const data = await api("/render-audit");
+      $("renderAuditOutput").textContent = JSON.stringify(data.logs || [], null, 2);
+    } catch (error) { $("renderAuditOutput").textContent = error.message; }
   });
   $("loadActionAuditButton").addEventListener("click", async () => {
     $("operationsOutput").textContent = "Loading owner action audit…";
