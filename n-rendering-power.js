@@ -132,6 +132,7 @@
     $("loadDeploysButton").disabled = !choices.some(choice => choice.id.startsWith("srv-"));
     const hasService = serviceChoices.length > 0;
     $("loadEventsButton").disabled = !hasService;
+    $("loadConfigurationButton").disabled = !hasService;
     $("loadDomainsButton").disabled = !hasService;
     $("customDomainName").disabled = !hasService;
     $("domainConfirmation").disabled = !hasService;
@@ -327,6 +328,15 @@
       button.disabled = false;
       button.textContent = "Add custom domain";
     }
+  });
+  $("loadConfigurationButton").addEventListener("click", async () => {
+    const id = $("actionServiceSelect").value;
+    if (!id) return;
+    $("operationsOutput").textContent = "Loading configuration names only; secret values will not be displayed…";
+    try {
+      const data = await api("/service/" + encodeURIComponent(id) + "/configuration");
+      $("operationsOutput").textContent = JSON.stringify(data, null, 2);
+    } catch (error) { $("operationsOutput").textContent = error.message; }
   });
   $("loadEventsButton").addEventListener("click", async () => {
     const id = $("actionServiceSelect").value;
