@@ -15,6 +15,7 @@
  */
 
 const { validateExecutionRequest } = require("./execution-gate");
+const { isProviderAllowedByBudget } = require("./cost-policy");
 
 const DEFAULT_PROVIDER_TIMEOUT_MS = 25000;
 const MIN_PROVIDER_TIMEOUT_MS = 1000;
@@ -62,7 +63,8 @@ class ExecutionEngine {
     providerSelector = null,
     verifier = null,
     allowFailover = true,
-    providerTimeoutMs = process.env.IRHCF_PROVIDER_TIMEOUT_MS
+    providerTimeoutMs = process.env.IRHCF_PROVIDER_TIMEOUT_MS,
+    costPolicyEnv = process.env
   } = {}) {
     if (!adapterRegistry) {
       throw new Error(
@@ -73,6 +75,7 @@ class ExecutionEngine {
     this.adapterRegistry = adapterRegistry;
     this.providerSelector = providerSelector;
     this.verifier = verifier;
+    this.costPolicyEnv = costPolicyEnv || process.env;
     this.allowFailover = allowFailover !== false;
     this.providerTimeoutMs = boundedProviderTimeout(providerTimeoutMs);
   }
@@ -104,7 +107,9 @@ class ExecutionEngine {
     }
 
     if (metadata?.zeroCostOnly === true) {
-      candidates = candidates.filter(item => normalizeProvider(item.provider) === "local");
+      candidates = candidates.filter(item =>
+        isProviderAllowedByBudget(item.provider, this.costPolicyEnv)
+      );
     }
 
     if (!candidates.length) {
@@ -125,7 +130,7 @@ class ExecutionEngine {
       });
 
     if (!chosen?.name) {
-      return candidates;
+      return metadata?.zeroCostOnly === true ? [] : candidates;
     }
 
     const selected =
@@ -134,7 +139,7 @@ class ExecutionEngine {
       );
 
     if (!selected) {
-      return candidates;
+      return metadata?.zeroCostOnly === true ? [] : candidates;
     }
 
     return [
@@ -204,11 +209,9 @@ class ExecutionEngine {
     const attempted = [];
 
     const maxAttempts =
-      metadata?.zeroCostOnly === true
-        ? 1
-        : this.allowFailover
-          ? candidates.length
-          : 1;
+      this.allowFailover
+        ? candidates.length
+        : 1;
 
     for (
       let index = 0;
