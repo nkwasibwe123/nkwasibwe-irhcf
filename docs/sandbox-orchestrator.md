@@ -84,3 +84,8 @@ Run:
 \`node --test backend/capabilities/sandbox-orchestrator.test.js\`
 
 The orchestrator tests use injected runner adapters to verify routing and policy. They do not prove that a production microVM or Docker execution host is deployed or available.
+
+
+## Zero-cost provider decision
+
+See [`docs/zero-cost-execution-decision.md`](./zero-cost-execution-decision.md) for the Render Sandbox billing decision and the security/release requirements for evaluating GitHub-hosted ephemeral runners. GitHub Actions being free for public repositories does not mean the IRHCF provider adapter is already integrated or execution-ready.
