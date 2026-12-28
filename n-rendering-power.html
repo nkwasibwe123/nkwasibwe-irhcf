@@ -56,6 +56,7 @@
     </section>
 
     <section class="nr-tab-panel" data-panel="compute" hidden>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Service inventory and deploy history. <strong>NOT YET WIRED:</strong> resource creation, scaling, rollback, SSH/shell, custom-domain changes and PR preview management.</p>
       <div class="nr-feature-grid">
         <article class="nr-feature"><span>🌐</span><h3>Web services</h3><p>Public APIs, backend apps, runtimes, Docker, ports, health checks, TLS, deploys and autoscaling.</p></article>
         <article class="nr-feature"><span>🧩</span><h3>Static sites</h3><p>Global CDN, build/publish commands, redirects, rewrites, headers, previews and custom domains.</p></article>
@@ -70,6 +71,7 @@
     </section>
 
     <section class="nr-tab-panel" data-panel="data" hidden>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Read-only Postgres, Key Value, disk and environment-group inventory. <strong>NOT YET WIRED:</strong> database provisioning, exports/restores, backups, replicas, disk changes and secret edits.</p>
       <div class="nr-feature-grid">
         <article class="nr-feature"><span>🗄️</span><h3>Managed PostgreSQL</h3><p>Databases, credentials, connection pooling, storage, backups, point-in-time recovery, replicas and high availability.</p></article>
         <article class="nr-feature"><span>⚡</span><h3>Key Value</h3><p>Redis-compatible cache, queues, persistence options, memory policies and connection controls.</p></article>
@@ -81,16 +83,19 @@
     </section>
 
     <section class="nr-tab-panel" data-panel="automation" hidden>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Workflow and Blueprint inventory. <strong>NOT YET WIRED:</strong> workflow execution, task creation, sandbox provisioning and Blueprint apply.</p>
       <div class="nr-feature-grid">
         <article class="nr-feature"><span>🧠</span><h3>Workflows</h3><p>Durable task orchestration, distributed compute, retries, task runs, versions and execution history.</p></article>
         <article class="nr-feature"><span>🧰</span><h3>Sandboxes</h3><p>Disposable Linux microVMs, isolation policies, snapshots, file transfer, resource limits and cleanup.</p></article>
         <article class="nr-feature"><span>🔁</span><h3>One-off jobs</h3><p>On-demand tasks, bounded execution, status and job logs.</p></article>
         <article class="nr-feature"><span>🧱</span><h3>Infrastructure as code</h3><p>Blueprints, render.yaml, Terraform, plan previews, sync approvals and drift awareness.</p></article>
       </div>
-      <div class="nr-panel"><h2>Live automation inventory</h2><div id="automationInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load workflows and scheduled operations.</p></div></div>
+      <div class="nr-panel"><h2>Live automation inventory</h2><div id="automationInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load workflows and scheduled operations.</p></div>
+        <h3 class="nr-subheading">Blueprints & infrastructure as code</h3><div id="blueprintInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load Blueprints.</p></div></div>
     </section>
 
     <section class="nr-tab-panel" data-panel="operations" hidden>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Deploy history, CPU/memory/HTTP-latency metrics and logs (read-only). <strong>NOT YET WIRED:</strong> deploy, rollback, suspend/resume, live log streaming and alerts configuration.</p>
       <div class="nr-feature-grid">
         <article class="nr-feature"><span>🚀</span><h3>Deployments & rollbacks</h3><p>Git/image deploys, build logs, deploy history, health checks, zero-downtime deploys and rollback.</p></article>
         <article class="nr-feature"><span>📊</span><h3>Metrics & logs</h3><p>CPU, memory, latency, request counts, database metrics, application/build/request logs and streaming.</p></article>
@@ -109,6 +114,7 @@
     </section>
 
     <section class="nr-tab-panel" data-panel="security" hidden>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Owner-only authorization, encrypted API-key storage and secret redaction. Other listed governance controls are documented targets, not yet connected actions.</p>
       <div class="nr-feature-grid">
         <article class="nr-feature"><span>🛡️</span><h3>Identity & access</h3><p>Workspace roles, scoped API keys, least privilege, owner-only controls and MFA awareness.</p></article>
         <article class="nr-feature"><span>🔑</span><h3>Secrets & secret files</h3><p>Encrypted-at-rest credentials, environment variables, rotation and redacted output.</p></article>
@@ -120,6 +126,7 @@
     </section>
 
     <section class="nr-tab-panel" data-panel="migration" hidden>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Sanitized inventory manifest export. <strong>NOT YET WIRED:</strong> automatic source export, target provisioning, data restore, parity verification and traffic cutover.</p>
       <div class="nr-migration-hero nr-panel"><p class="nr-kicker">LONG-TERM GOAL</p><h2>Render → Nkwasibwe IRHCF</h2><p>Intego ni uko Nkwasibwe izagira native compute, storage, networking, deployments, monitoring n'ibindi, kugira ngo imirimo itaguma kuri Render. Buri resource igomba kubanza gusesengurwa, kubikwa neza, kwimurwa, kugeragezwa no kwemezwa mbere yo guhindura traffic.</p><button id="exportMigrationButton" class="nr-button nr-primary" type="button" disabled>Prepare migration manifest</button><p id="migrationMessage" class="nr-muted">Connect Render and load inventory before preparing a manifest.</p></div>
       <div class="nr-migration-steps">
         <article><b>01 · Discover</b><span>Read resources, dependencies, regions, runtime and current configuration.</span></article>
