@@ -107,7 +107,7 @@ def test_health_is_not_ready_when_zero_spend_policy_disables_execution(monkeypat
     assert response.json()["ok"] is True
     assert response.json()["ready"] is False
     assert response.json()["executionEnabled"] is False
-    assert response.json()["attestationProtocol"] == "hmac-sha256-v1"
+    assert response.json()["attestationProtocol"] == "hmac-sha256-v2"
     assert "zero-spend" in response.json()["reason"]
 
 
