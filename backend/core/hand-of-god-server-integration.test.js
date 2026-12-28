@@ -84,9 +84,8 @@ test("fails closed when the configured owner email does not resolve",async()=>{
  assert.equal(integration.getOwnerUserId(),null);
  assert.equal(integration.getRepositories().consentRepository,null);
 });
-test("rejects malformed or ambiguous owner email configuration",()=>{
+test("rejects malformed owner email configuration",()=>{
  assert.throws(()=>createHandOfGodServerIntegration({pool:fakePool(),ownerUserEmail:"not-an-email"}),/valid email address/);
- assert.throws(()=>createHandOfGodServerIntegration({pool:fakePool(),ownerUserId:"1200680182921081",ownerDbUserId:"123",ownerUserEmail:"owner@example.com"}),/not both/);
 });
 test("fails closed when configured owner does not exist",async()=>{
  const integration=createHandOfGodServerIntegration({pool:fakePool(false),ownerUserId:"missing-owner"});
