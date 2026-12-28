@@ -14,7 +14,8 @@ const RUNNER_EXECUTION_ENABLED =
   ["1", "true", "yes", "on"].includes(String(process.env.IRHCF_SANDBOX_EXECUTION_ENABLED || "false").trim().toLowerCase()) &&
   String(process.env.IRHCF_SANDBOX_ZERO_COST_CONFIRMED || "false").trim().toLowerCase() === "true";
 const IMAGE = process.env.IRHCF_SANDBOX_IMAGE || "irhcf-sandbox:latest";
-const MAX_BODY = 52 * 1024 * 1024;
+const MAX_TOTAL_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_BODY = MAX_TOTAL_FILE_BYTES + 512 * 1024;
 const MAX_FILES = 100;
 const MAX_FILE_BYTES = 500000;
 const MAX_TIMEOUT_MS = 120000;
@@ -62,10 +63,15 @@ async function readBody(req) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 function validate(payload) {
-  if (!payload || payload.protocolVersion !== 2 || !ALLOWED.has(payload.command) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(payload.requestId || ""))) throw Object.assign(new Error("Invalid protocol, request ID or command"), { status: 400 });
+  const allowedRequestKeys = new Set(["protocolVersion", "requestId", "command", "entry", "timeoutMs", "files"]);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+      Object.keys(payload).some(key => !allowedRequestKeys.has(key))) throw Object.assign(new Error("Unknown or invalid request fields"), { status: 400 });
+  if (payload.protocolVersion !== 2 || !ALLOWED.has(payload.command) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(payload.requestId || ""))) throw Object.assign(new Error("Invalid protocol, request ID or command"), { status: 400 });
   if (!Array.isArray(payload.files) || payload.files.length < 1 || payload.files.length > MAX_FILES) throw Object.assign(new Error("Invalid file count"), { status: 400 });
   const seen = new Set();
+  let totalBytes = 0;
   for (const file of payload.files) {
+    if (!file || typeof file !== "object" || Array.isArray(file) || Object.keys(file).some(key => !["name", "content"].includes(key))) throw Object.assign(new Error("Unknown or invalid file fields"), { status: 400 });
     const name = String(file?.name || "");
     const parts = name.split("/");
     if (!name || name.includes("\\") ||
@@ -75,7 +81,10 @@ function validate(payload) {
         /(^|\/)(id_rsa|.*\.(pem|key|p12|pfx))$/i.test(name) ||
         seen.has(name)) throw Object.assign(new Error("Unsafe or duplicate filename"), { status: 400 });
     if (typeof file.content !== "string") throw Object.assign(new Error("File content must be a string"), { status: 400 });
-    if (Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES) throw Object.assign(new Error("File too large"), { status: 413 });
+    const fileBytes = Buffer.byteLength(file.content, "utf8");
+    if (fileBytes > MAX_FILE_BYTES) throw Object.assign(new Error("File too large"), { status: 413 });
+    totalBytes += fileBytes;
+    if (totalBytes > MAX_TOTAL_FILE_BYTES) throw Object.assign(new Error("Candidate source exceeds total byte limit"), { status: 413 });
     seen.add(name);
   }
   const timeoutMs = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(payload.timeoutMs) || 30000));
