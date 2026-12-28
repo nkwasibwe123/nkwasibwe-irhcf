@@ -48,7 +48,7 @@ test("runner status is authenticated and exposes only safe control-plane metadat
     });
 
     await withServer(router, async base => {
-      const response = await fetch(base + "/api/capabilities/lifecycle/runner/status");
+      const response = await originalFetch(base + "/api/capabilities/lifecycle/runner/status");
       assert.equal(response.status, 200);
       const body = await response.json();
       assert.equal(body.success, true);
