@@ -231,6 +231,9 @@ jobs:
           node --check backend/core/research-review-auto-build-bridge.js
           node --check backend/core/research-review-auto-build-bridge.test.js
           node --test backend/core/research-review-auto-build-bridge.test.js
+          node --check backend/core/software-factory-candidate-publisher.js
+          node --check backend/core/software-factory-candidate-publisher.test.js
+          node --test backend/core/software-factory-candidate-publisher.test.js
           node --check backend/core/execution-engine.js
           node --check backend/core/execution-engine.test.js
           node --test backend/core/execution-engine.test.js
