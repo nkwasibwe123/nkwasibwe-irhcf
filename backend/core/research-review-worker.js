@@ -84,8 +84,14 @@ function createResearchReviewWorker(options = {}) {
       });
     } catch (error) {
       const retry = Number(claimed.attempts || 0) < MAX_ATTEMPTS;
+      const cause = error?.cause || error?.errors?.[0] || null;
+      const errorCode = String(cause?.code || error?.code || "").slice(0, 80);
+      const rawMessage = String(error?.message || error);
+      const safeError = rawMessage === "fetch failed" && errorCode
+        ? "Network request failed (" + errorCode + ")"
+        : (errorCode ? rawMessage + " (" + errorCode + ")" : rawMessage);
       try {
-        await repository.fail(claimed.task_id, claimed.lease_token, error, {
+        await repository.fail(claimed.task_id, claimed.lease_token, safeError, {
           retry,
           retryDelaySeconds: retry ? Math.min(300, 15 * (2 ** Math.max(0, Number(claimed.attempts || 1) - 1))) : 0
         });
@@ -98,7 +104,7 @@ function createResearchReviewWorker(options = {}) {
         dispatched: true,
         taskId: claimed.task_id,
         retryScheduled: retry,
-        error: String(error?.message || error).slice(0, 500)
+        error: safeError.slice(0, 500)
       });
     }
   }
