@@ -569,6 +569,6 @@ test("Blueprint validation rejects empty or oversized YAML before provider calls
   }));
   const empty = await request(app, "/blueprints/validate", { method: "POST", body: JSON.stringify({ yaml: "  " }) });
   assert.equal(empty.status, 400);
-  const large = await request(app, "/blueprints/validate", { method: "POST", body: JSON.stringify({ yaml: "x".repeat(10 * 1024 * 1024 + 1) }) });
+  const large = await request(app, "/blueprints/validate", { method: "POST", body: JSON.stringify({ yaml: "x".repeat(8 * 1024 * 1024 + 1) }) });
   assert.equal(large.status, 400);
 });
