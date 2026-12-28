@@ -69,7 +69,7 @@ function makePool({ state = "completed", result = reviewResult, existingApproval
 test("rejects non-owner and missing explicit approval before database access", async () => {
   const pool = makePool();
   const service = createResearchImplementationApprovalService({
-    pool, taskEngine: { createTask: async () => ({ id: 9 }) }, ownerUserId: ownerId
+    pool, taskEngine: { createTask: async () => ({ id: 9 }) }, ownerUserId: ownerId, ownerDbUserId: "7"
   });
   await assert.rejects(() => service.approve({
     researchTaskId: taskId, authenticatedOwnerId: "other", userId: 1,
@@ -87,7 +87,7 @@ test("requires a completed review and an independent security report", async () 
     report: "Only architecture.", recommendation: { decision: "implement", confidence: 0.9 }
   } }] } });
   const service = createResearchImplementationApprovalService({
-    pool, taskEngine: { createTask: async () => ({ id: 9 }) }, ownerUserId: ownerId
+    pool, taskEngine: { createTask: async () => ({ id: 9 }) }, ownerUserId: ownerId, ownerDbUserId: "7"
   });
   await assert.rejects(() => service.approve({
     researchTaskId: taskId, authenticatedOwnerId: ownerId, userId: 1,
@@ -134,7 +134,8 @@ test("reuses an existing approved task instead of creating a duplicate", async (
   let calls = 0;
   const service = createResearchImplementationApprovalService({
     pool, taskEngine: { createTask: async () => { calls += 1; return { id: 123 }; } },
-    ownerUserId: ownerId
+    ownerUserId: ownerId,
+    ownerDbUserId: "7"
   });
   const result = await service.approve({
     researchTaskId: taskId, authenticatedOwnerId: ownerId, userId: 7,
