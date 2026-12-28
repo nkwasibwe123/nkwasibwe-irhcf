@@ -213,14 +213,17 @@ const server = http.createServer(async (req, res) => {
   if (activeRuns >= MAX_CONCURRENT_RUNS) return send(res, 429, { error: "runner_at_capacity", retryAfterSeconds: 5 });
   activeRuns += 1;
   let payload;
+  let requestId = "";
   try {
-    payload = validate(await readBody(req));
+    const rawPayload = await readBody(req);
+    requestId = String(rawPayload?.requestId || "").slice(0, 36);
+    payload = validate(rawPayload);
     const result = await runDocker(payload);
     // Sign successful and failed executions alike; the client must verify the
     // exact bounded output before treating any test result as evidence.
     return send(res, 200, signResult(result));
   } catch (error) {
-    const failure = { protocolVersion: 2, requestId: payload?.requestId || "", passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null };
+    const failure = { protocolVersion: 2, requestId, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null };
     return send(res, error.status || 500, ATTESTATION_SECRET.length >= 32 ? signResult(failure) : failure);
   } finally {
     activeRuns = Math.max(0, activeRuns - 1);
