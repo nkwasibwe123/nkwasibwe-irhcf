@@ -321,3 +321,63 @@ test("service events and custom domains are restricted to the connected workspac
   assert.equal("token" in domain, false);
   assert.equal(paths.filter(path => path === "/v1/services/" + id).length, 2);
 });
+
+
+test("Postgres backup inspection never exposes signed export URLs", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/postgres/dpg-1234567890abcd123456") return new Response(JSON.stringify({ id: "dpg-1234567890abcd123456", ownerId: "tea-test" }), { status: 200 });
+      if (path.endsWith("/export")) return new Response(JSON.stringify([{ id: "exp-1", createdAt: "2026-12-28T00:00:00Z", url: "https://signed.example/private" }]), { status: 200 });
+      if (path.endsWith("/recovery")) return new Response(JSON.stringify({ recoveryStatus: "AVAILABLE", startsAt: "2026-12-27T00:00:00Z" }), { status: 200 });
+      throw new Error("Unexpected provider path " + path);
+    }
+  }));
+  const response = await request(app, "/postgres/dpg-1234567890abcd123456/backups");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.exports[0].downloadAvailable, true);
+  assert.equal("url" in body.exports[0], false);
+  assert.equal(body.recovery.recoveryStatus, "AVAILABLE");
+});
+
+test("disk snapshot inspection exposes metadata but never restore keys", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/disks/dsk-1234567890abcd123456") return new Response(JSON.stringify({ id: "dsk-1234567890abcd123456", ownerId: "tea-test" }), { status: 200 });
+      if (path.endsWith("/snapshots")) return new Response(JSON.stringify([{ id: "snap-1", createdAt: "2026-12-28T00:00:00Z", sizeGB: 5, key: "short-lived-restore-key" }]), { status: 200 });
+      throw new Error("Unexpected provider path " + path);
+    }
+  }));
+  const response = await request(app, "/disk/dsk-1234567890abcd123456/snapshots");
+  assert.equal(response.status, 200);
+  const snapshot = (await response.json()).snapshots[0];
+  assert.equal(snapshot.restoreAvailable, true);
+  assert.equal("key" in snapshot, false);
+  assert.equal("snapshotKey" in snapshot, false);
+});
