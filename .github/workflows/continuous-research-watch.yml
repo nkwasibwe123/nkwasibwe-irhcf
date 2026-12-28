@@ -43,11 +43,15 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Submit review queue to IRHCF
-        if: ${{ vars.IRHCF_RESEARCH_REVIEW_INGEST_URL != '' && secrets.IRHCF_RESEARCH_REVIEW_INGEST_TOKEN != '' }}
+        if: ${{ vars.IRHCF_RESEARCH_REVIEW_INGEST_URL != '' }}
         env:
           INGEST_URL: ${{ vars.IRHCF_RESEARCH_REVIEW_INGEST_URL }}
           INGEST_TOKEN: ${{ secrets.IRHCF_RESEARCH_REVIEW_INGEST_TOKEN }}
         run: |
+          if [ -z "$INGEST_TOKEN" ]; then
+            echo "Research ingestion skipped: repository secret is not configured."
+            exit 0
+          fi
           python - <<'PY'
           import json, os, urllib.request
           with open("research-output/review-queue.json", "rb") as f:
