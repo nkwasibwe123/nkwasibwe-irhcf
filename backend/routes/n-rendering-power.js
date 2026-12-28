@@ -857,7 +857,36 @@ function createNRenderingPowerRouter({
         createdAt: item.createdAt || null,
         updatedAt: item.updatedAt || null
       }));
-      return res.json({ success: true, serviceId, envVars, secretFiles, valuesExposed: false, secretFileContentsExposed: false });
+      const serviceResource = service?.service || service;
+      const details = serviceResource.serviceDetails || {};
+      let repoHost = null;
+      try { repoHost = new URL(serviceResource.repo || "").hostname || null; } catch (_) {}
+      const disk = details.disk || serviceResource.disk || {};
+      const autoscaling = details.autoscaling || serviceResource.autoscaling || {};
+      const serviceMetadata = {
+        id: serviceResource.id || serviceId,
+        name: serviceResource.name || null,
+        type: serviceResource.type || serviceResource.serviceType || null,
+        status: serviceResource.suspended || serviceResource.status || null,
+        region: details.region || serviceResource.region || null,
+        plan: details.plan || serviceResource.plan || null,
+        autoDeploy: serviceResource.autoDeploy ?? null,
+        autoDeployTrigger: serviceResource.autoDeployTrigger || null,
+        numInstances: details.numInstances ?? serviceResource.numInstances ?? null,
+        buildSourceId: details.buildSourceId || serviceResource.buildSourceId || null,
+        repoHost, branch: serviceResource.branch || null,
+        projectId: serviceResource.projectId || null,
+        environmentId: serviceResource.environmentId || null,
+        disk: disk && (disk.id || disk.sizeGB) ? { id: disk.id || null, name: disk.name || null, sizeGB: disk.sizeGB ?? null } : null,
+        autoscaling: autoscaling && Object.keys(autoscaling).length ? {
+          enabled: autoscaling.enabled ?? null,
+          minInstances: autoscaling.minInstances ?? null,
+          maxInstances: autoscaling.maxInstances ?? null,
+          targetCPUPercent: autoscaling.targetCPUPercent ?? null,
+          targetMemoryPercent: autoscaling.targetMemoryPercent ?? null
+        } : null
+      };
+      return res.json({ success: true, serviceId, serviceMetadata, envVars, secretFiles, valuesExposed: false, secretFileContentsExposed: false });
     } catch (error) {
       return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_CONFIGURATION_FAILED", error: String(error.message || "Could not load service configuration metadata.").slice(0, 220) });
     }
