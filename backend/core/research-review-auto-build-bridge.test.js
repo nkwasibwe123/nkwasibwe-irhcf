@@ -38,7 +38,7 @@ function validResult(overrides = {}) {
   };
 }
 
-function makePool({ priorTask = null, ownerRows = [{ id: 7 }] } = {}) {
+function makePool({ priorTask = null, ownerRows = [{ id: 1 }], pendingResults = [] } = {}) {
   const calls = [];
   const client = {
     async query(sql, params = []) {
@@ -53,6 +53,8 @@ function makePool({ priorTask = null, ownerRows = [{ id: 7 }] } = {}) {
     async query(sql, params = []) {
       calls.push({ target: "pool", sql, params });
       if (sql.includes("SELECT id FROM users")) return { rows: ownerRows };
+      if (sql.includes("SELECT task_id, result")) return { rows: pendingResults };
+      if (sql.includes("UPDATE irhcf_research_review_jobs")) return { rowCount: 1, rows: [] };
       return { rows: [] };
     },
     async connect() { calls.push({ target: "connect" }); return client; }
@@ -63,7 +65,7 @@ test("consensus requires independent security approval and a high-confidence imp
   const pool = makePool();
   const bridge = createResearchReviewAutoBuildBridge({
     pool, taskEngine: { async createTask() { return { id: 1 }; } },
-    ownerUserId: "1200680182921081", ownerEmail: "owner@example.test"
+    ownerUserId: "1"
   });
   assert.equal(bridge.evaluateConsensus(validResult()).approved, true);
   assert.equal(bridge.evaluateConsensus(validResult({
@@ -92,7 +94,7 @@ test("creates one candidate-only Software Factory task from approved research co
   assert.equal(result.productionChanged, false);
   assert.equal(result.merged, false);
   assert.equal(result.deployed, false);
-  assert.equal(taskInput.userId, 7);
+  assert.equal(taskInput.userId, 1);
   assert.equal(taskInput.metadata.workspace, "build");
   assert.equal(taskInput.metadata.zeroCostOnly, true);
   assert.equal(taskInput.metadata.researchReviewTaskId, "a".repeat(64));
@@ -146,6 +148,6 @@ test("rejects missing owner identity and billable-style confidence settings", ()
   }), /owner ID/);
   assert.throws(() => createResearchReviewAutoBuildBridge({
     pool: makePool(), taskEngine: { async createTask() {} },
-    ownerUserId: "1200680182921081", ownerEmail: "owner@example.test", minConfidence: 0.5
+    ownerUserId: "1", minConfidence: 0.5
   }), /between 0.8 and 1/);
 });
