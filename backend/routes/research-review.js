@@ -3,7 +3,7 @@
 const crypto = require("node:crypto");
 const express = require("express");
 
-function createResearchReviewRouter({ repository, worker = null, getWorkerState = null, authenticateToken, ownerUserId = "", ingestToken = "" } = {}) {
+function createResearchReviewRouter({ repository, worker = null, getWorkerState = null, verifyGitHubActionsToken = null, authenticateToken, ownerUserId = "", ingestToken = "" } = {}) {
   if (!repository || typeof repository.ingest !== "function" ||
       typeof repository.getCounts !== "function" ||
       typeof authenticateToken !== "function") {
@@ -13,7 +13,7 @@ function createResearchReviewRouter({ repository, worker = null, getWorkerState 
   const router = express.Router();
 
   const serviceToken = String(ingestToken || "").trim();
-  router.use((req, res, next) => {
+  router.use(async (req, res, next) => {
     const authorization = String(req.headers?.authorization || "");
     const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
     if (serviceToken && supplied) {
@@ -21,11 +21,23 @@ function createResearchReviewRouter({ repository, worker = null, getWorkerState 
       const right = Buffer.from(serviceToken);
       if (left.length === right.length && crypto.timingSafeEqual(left, right)) return next();
     }
+    if (typeof verifyGitHubActionsToken === "function" && supplied) {
+      try {
+        const verified = await verifyGitHubActionsToken(supplied);
+        if (verified?.verified === true) {
+          req.researchWorkflowIdentity = verified;
+          return next();
+        }
+      } catch {
+        // Invalid OIDC tokens receive no special trust; owner-session auth below
+        // remains the only fallback.
+      }
+    }
     return authenticateToken(req, res, () => {
       if (!ownerId || String(req.user?.id || "") !== ownerId) {
         return res.status(403).json({
           success: false, code: "RESEARCH_REVIEW_OWNER_ONLY",
-          error: "Only the configured platform owner may access research review tasks."
+          error: "Only the configured platform owner or trusted research workflow may access this endpoint."
         });
       }
       return next();
