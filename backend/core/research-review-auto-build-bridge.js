@@ -15,7 +15,7 @@ function createResearchReviewAutoBuildBridge({
   }
   const configuredOwnerId = String(ownerUserId || "").trim();
   const configuredOwnerEmail = String(ownerEmail || "").trim().toLowerCase();
-  if (!configuredOwnerId) throw new Error("Configured owner ID is required");
+  if (!/^[0-9]{1,32}$/.test(configuredOwnerId)) throw new Error("Configured owner ID must be a numeric account identifier");
   if (!configuredOwnerEmail || configuredOwnerEmail.length > 320 || !configuredOwnerEmail.includes("@")) {
     throw new Error("Owner email is required only to resolve the existing PostgreSQL account ID");
   }
