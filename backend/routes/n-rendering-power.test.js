@@ -54,6 +54,30 @@ async function request(app, path, options = {}) {
   }
 }
 
+test("sanitizer removes nested provider credentials and preserves safe metadata", () => {
+  const { sanitize } = require("./n-rendering-power");
+  const input = {
+    id: "srv-safe",
+    name: "api",
+    apiKey: "hidden",
+    accessKey: "hidden",
+    authorization: "Bearer hidden",
+    nested: {
+      clientSecret: "hidden",
+      accessToken: "hidden",
+      password: "hidden",
+      region: "frankfurt"
+    },
+    labels: [{ name: "production", secretValue: "hidden" }]
+  };
+  assert.deepEqual(sanitize(input), {
+    id: "srv-safe",
+    name: "api",
+    nested: { region: "frankfurt" },
+    labels: [{ name: "production" }]
+  });
+});
+
 test("Render connection is owner-only and never returns the API key", async () => {
   process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
   const fetchImpl = async (url, options) => {
