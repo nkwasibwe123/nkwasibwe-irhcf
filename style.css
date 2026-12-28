@@ -3061,3 +3061,7 @@ html[data-irhcf-theme="dark"] .general-chat-mode{background:#0f172a;color:#e5e7e
     overflow-wrap: anywhere;
   }
 }
+
+/* HAND OF GOD authenticated owner status panel */
+#handOfGodOwnerPanel .workspace-chart-row { grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr); padding: 9px 0; border-bottom: 1px solid var(--border); }
+#handOfGodOwnerPanel .workspace-chart-row strong { overflow-wrap: anywhere; }
