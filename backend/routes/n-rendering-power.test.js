@@ -872,7 +872,7 @@ test("rollback refuses a deploy with no verified service ownership", async () =>
     ownerUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
-      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", plan: "free" }), { status: 200 });
       if (path.endsWith("/deploys/" + deployId)) return new Response(JSON.stringify({ id: deployId, status: "deactivated" }), { status: 200 });
       throw new Error("Rollback must not be called");
     }
