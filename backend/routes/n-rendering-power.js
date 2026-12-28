@@ -1064,6 +1064,77 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.post("/service/:serviceId/headers", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    const path = String(req.body?.path || "");
+    const name = String(req.body?.name || "");
+    const value = String(req.body?.value || "");
+    const confirmation = String(req.body?.confirmation || "");
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    if (!path.startsWith("/") || path.startsWith("//") || path.length > 1024 || /[?#\\r\\n]/.test(path) || path.split("/").includes("..")) {
+      return res.status(400).json({ success: false, code: "INVALID_HEADER_PATH", error: "Header path must be a safe absolute request path without query strings, fragments or parent traversal." });
+    }
+    if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/.test(name) || !value || value.length > 4096 || /[\\r\\n]/.test(value)) {
+      return res.status(400).json({ success: false, code: "INVALID_HEADER_RULE", error: "Provide a valid header name and a single-line value up to 4096 characters." });
+    }
+    if (confirmation !== "CONFIRM ADD HEADER " + serviceId + " " + path + " " + name) {
+      return res.status(428).json({ success: false, code: "EXPLICIT_CONFIRMATION_REQUIRED", error: "Type the exact header rule confirmation phrase." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const serviceResponse = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      const service = serviceResponse?.service || serviceResponse;
+      if (!service || String(service.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      const result = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/headers", { method: "POST", body: { path, name, value } });
+      let auditStatus = "complete";
+      try {
+        await recordActionAudit({ ownerUserId: String(req.user.id), workspaceId: connection.workspaceId, resourceId: serviceId, action: "header_rule_add:" + name, outcome: "accepted" });
+      } catch (_) { auditStatus = "pending_reconciliation"; }
+      return res.status(201).json({ success: true, serviceId, auditStatus, header: { id: result?.id || null, path: result?.path || path, name: result?.name || name }, valueExposed: false });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_HEADER_RULE_ADD_FAILED", error: String(error.message || "Could not add header rule.").slice(0, 220) });
+    }
+  });
+
+  router.post("/service/:serviceId/routes", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    const type = String(req.body?.type || "");
+    const source = String(req.body?.source || "");
+    const destination = String(req.body?.destination || "");
+    const priority = req.body?.priority;
+    const confirmation = String(req.body?.confirmation || "");
+    const validPath = value => value.startsWith("/") && !value.startsWith("//") && value.length <= 1024 && !/[?#\\r\\n]/.test(value) && !value.split("/").includes("..");
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    if (!["redirect", "rewrite"].includes(type) || !validPath(source) || !validPath(destination) ||
+        (priority !== undefined && (!Number.isInteger(priority) || priority < 0 || priority > 10000))) {
+      return res.status(400).json({ success: false, code: "INVALID_ROUTE_RULE", error: "Use redirect/rewrite with safe absolute source and destination paths; optional priority must be an integer from 0 to 10000." });
+    }
+    if (confirmation !== "CONFIRM ADD ROUTE " + serviceId + " " + type + " " + source + " " + destination) {
+      return res.status(428).json({ success: false, code: "EXPLICIT_CONFIRMATION_REQUIRED", error: "Type the exact redirect/rewrite confirmation phrase." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const serviceResponse = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      const service = serviceResponse?.service || serviceResponse;
+      if (!service || String(service.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      const body = { type, source, destination, ...(priority === undefined ? {} : { priority }) };
+      const result = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/routes", { method: "POST", body });
+      let auditStatus = "complete";
+      try {
+        await recordActionAudit({ ownerUserId: String(req.user.id), workspaceId: connection.workspaceId, resourceId: serviceId, action: "route_rule_add:" + type, outcome: "accepted" });
+      } catch (_) { auditStatus = "pending_reconciliation"; }
+      return res.status(201).json({ success: true, serviceId, auditStatus, route: { id: result?.id || null, type: result?.type || type, source: result?.source || source, destination: result?.destination || destination, priority: result?.priority ?? priority ?? null } });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_ROUTE_RULE_ADD_FAILED", error: String(error.message || "Could not add redirect/rewrite rule.").slice(0, 220) });
+    }
+  });
+
   router.post("/notifications/workspace", async (req, res) => {
     const connection = await getConnection(String(req.user.id)).catch(() => null);
     if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
