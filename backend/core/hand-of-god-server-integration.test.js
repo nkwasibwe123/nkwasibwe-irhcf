@@ -10,6 +10,7 @@ function fakePool(ownerExists=true){
   async query(sql,values=[]){
    queries.push({sql,values});
    if(sql.includes("FROM users WHERE id=$1"))return {rows:ownerExists?[{id:values[0]}]:[]};
+   if(sql.includes("FROM users WHERE LOWER(email)=LOWER($1)"))return {rows:ownerExists && values[0]==="owner@example.com"?[{id:321}]:[]};
    return {rows:[]};
   },
   async connect(){
@@ -66,6 +67,27 @@ test("keeps durable plan creation and status available without enabling sandbox 
  assert.equal(status.executionEnabled,false);
 });
 
+test("resolves the configured owner email to one existing user ID",async()=>{
+ const pool=fakePool(true),integration=createHandOfGodServerIntegration({pool,ownerUserEmail:"OWNER@example.com"});
+ const status=await integration.initialize();
+ assert.equal(status.ownerConfigured,true);
+ assert.equal(status.ownerVerified,true);
+ assert.equal(integration.getOwnerUserId(),"321");
+ assert.ok(pool.queries.some(q=>q.sql.includes("LOWER(email)=LOWER($1)")&&q.values[0]==="owner@example.com"));
+ assert.ok(integration.getRepositories().consentRepository);
+});
+test("fails closed when the configured owner email does not resolve",async()=>{
+ const integration=createHandOfGodServerIntegration({pool:fakePool(false),ownerUserEmail:"owner@example.com"});
+ const status=await integration.initialize();
+ assert.equal(status.ownerConfigured,true);
+ assert.equal(status.ownerVerified,false);
+ assert.equal(integration.getOwnerUserId(),null);
+ assert.equal(integration.getRepositories().consentRepository,null);
+});
+test("rejects malformed or ambiguous owner email configuration",()=>{
+ assert.throws(()=>createHandOfGodServerIntegration({pool:fakePool(),ownerUserEmail:"not-an-email"}),/valid email address/);
+ assert.throws(()=>createHandOfGodServerIntegration({pool:fakePool(),ownerUserId:"123",ownerUserEmail:"owner@example.com"}),/not both/);
+});
 test("fails closed when configured owner does not exist",async()=>{
  const integration=createHandOfGodServerIntegration({pool:fakePool(false),ownerUserId:"missing-owner"});
  const status=await integration.initialize();
