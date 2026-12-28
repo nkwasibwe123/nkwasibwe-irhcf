@@ -74,6 +74,7 @@
     setRows("automationInventory", { workflows: r.workflows || { available: false, items: [] } });
     setRows("blueprintInventory", { blueprints: r.blueprints || { available: false, items: [] } });
     setRows("operationsInventory", { maintenance: r.maintenance || { available: false, items: [] }, projects: r.projects || { available: false, items: [] } });
+    setRows("platformIntegrationsInventory", { buildSources: r.buildSources || { available: false, items: [] }, dedicatedIPs: r.dedicatedIPs || { available: false, items: [] }, webhooks: r.webhooks || { available: false, items: [] }, registryCredentials: r.registryCredentials || { available: false, items: [] }, notificationSettings: r.notificationSettings || { available: false, items: [] }, notificationOverrides: r.notificationOverrides || { available: false, items: [] } });
     const select = $("resourceSelect");
     select.replaceChildren();
     const choices = [];
@@ -669,6 +670,10 @@
         cron_job: "IRHCF scheduler",
         postgres: "IRHCF-managed PostgreSQL or compatible database",
         key_value: "IRHCF-managed Redis-compatible store",
+        build_sources: "IRHCF shared build and source pipeline",
+        dedicated_i_ps: "IRHCF egress IP and network policy layer",
+        webhooks: "IRHCF event delivery and webhook gateway",
+        registry_credentials: "IRHCF secret vault and registry credential broker",
         workflow: "IRHCF durable workflow engine",
         disk: "IRHCF persistent block/object storage"
       },
