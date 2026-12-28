@@ -910,3 +910,32 @@ test("workspace verification lists accessible workspaces without persisting the 
   ]);
   assert.equal(rows.size, 0);
 });
+
+
+test("connection saves only the explicitly selected workspace returned by Render", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const { app, rows } = makeHarness({
+    fetchImpl: async () => new Response(JSON.stringify([
+      { owner: { id: "tea-one", name: "Personal" } },
+      { owner: { id: "tea-two", name: "Company" } }
+    ]), { status: 200 })
+  });
+  const response = await request(app, "/connect", {
+    method: "POST", body: JSON.stringify({ apiKey: "render_test_api_key_1234567890", workspaceId: "tea-two" })
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).workspace.id, "tea-two");
+  assert.equal(rows.get("owner-1").workspace_id, "tea-two");
+});
+
+test("connection refuses a workspace not returned by the supplied API key", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const { app, rows } = makeHarness({
+    fetchImpl: async () => new Response(JSON.stringify([{ owner: { id: "tea-one", name: "Personal" } }]), { status: 200 })
+  });
+  const response = await request(app, "/connect", {
+    method: "POST", body: JSON.stringify({ apiKey: "render_test_api_key_1234567890", workspaceId: "tea-attacker" })
+  });
+  assert.equal(response.status, 403);
+  assert.equal(rows.size, 0);
+});
