@@ -88,8 +88,14 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
     }
   };
   const fetchImpl = async url => {
-    const path = new URL(url).pathname;
+    const parsed = new URL(url);
+    const path = parsed.pathname;
     if (path.endsWith("/services")) return new Response(JSON.stringify([{ service: { id: "srv-1", name: "api", envVars: [{ key: "SECRET", value: "hidden" }] } }]), { status: 200 });
+    if (path.endsWith("/projects")) return new Response(JSON.stringify([{ project: { id: "prj-1234567890", name: "Test project" } }]), { status: 200 });
+    if (path.endsWith("/environments")) {
+      assert.equal(parsed.searchParams.get("projectId"), "prj-1234567890");
+      return new Response(JSON.stringify([{ environment: { id: "evn-1234567890", name: "production", projectId: "prj-1234567890" } }]), { status: 200 });
+    }
     return new Response("[]", { status: 200 });
   };
   const app = express();
@@ -103,7 +109,8 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
   const body = await response.json();
   assert.equal(body.resources.services.items[0].id, "srv-1");
   assert.equal("envVars" in body.resources.services.items[0], false);
-  assert.equal(body.totalResources, 1);
+  assert.equal(body.resources.environments.items[0].name, "production");
+  assert.equal(body.totalResources, 3);
 });
 
 test("non-owner is rejected before reading or mutating connection state", async () => {
