@@ -830,7 +830,9 @@
       notificationSettings: "IRHCF notification router",
       notificationOverrides: "IRHCF service notification policy",
       projects: "IRHCF project and environment manager",
-      maintenance: "IRHCF maintenance scheduler"
+      maintenance: "IRHCF maintenance scheduler",
+      sandboxes: "IRHCF isolated sandbox runner (not yet provisioned)",
+      sandboxGroups: "IRHCF isolated sandbox pool and admission controller (not yet provisioned)"
     };
     const rows = [];
     const blockers = new Set();
@@ -923,7 +925,9 @@
         workflow: "IRHCF durable workflow engine",
         workflows: "IRHCF durable workflow engine",
         disk: "IRHCF persistent block/object storage",
-        disks: "IRHCF persistent block/object storage"
+        disks: "IRHCF persistent block/object storage",
+        sandboxes: "IRHCF isolated sandbox execution provider (pending zero-cost attestation)",
+        sandboxGroups: "IRHCF sandbox group and concurrency manager"
       },
       requiredNextSteps: ["dependency-analysis", "source-and-data-export", "target-capacity-and-cost-check", "secret-rotation", "restore-and-integrity-tests", "security-and-load-tests", "owner-approved-cutover", "rollback-validation"]
     };
