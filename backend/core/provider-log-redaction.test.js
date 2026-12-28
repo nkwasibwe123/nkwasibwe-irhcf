@@ -14,13 +14,11 @@ test("provider diagnostics never dump raw Groq response bodies", () => {
   assert.match(server, /hasError:\s*Boolean\(data\?\.error\)/);
 });
 
-test("a configured local model remains eligible when cloud providers are disabled", () => {
+test("zero-cost execution requires an explicitly budget-approved provider and blocks paid fallback", () => {
   const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
-  assert.match(
-    server,
-    /!Object\.values\(configured\)\.some\(Boolean\) && localModelGenerator\?\.configured !== true/
-  );
-  assert.match(server, /localModelGenerator\.generateText\(normalizedMessages, options\)/);
+  assert.match(server, /options\.zeroCostOnly === true && getAvailableProviders\(\)\.length === 0/);
+  assert.match(server, /options\.zeroCostOnly !== true &&[\s\S]*?isProviderAllowedByBudget\("local"\)/);
+  assert.match(server, /zeroCostOnly: options\.zeroCostOnly === true/);
 });
 
 test("local provider health uses validated generator configuration rather than raw env presence", () => {
