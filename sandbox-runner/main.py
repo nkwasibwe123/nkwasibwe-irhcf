@@ -392,8 +392,6 @@ async def execute(payload: ExecuteRequest, authorization: str | None = Header(de
     _authorize(authorization)
     if not _execution_enabled():
         raise HTTPException(status_code=403, detail="Sandbox execution is disabled by the zero-spend budget policy.")
-    if not await _claim_request_id(payload.requestId):
-        raise HTTPException(status_code=409, detail="Duplicate request ID; refusing to execute the same job twice.")
     try:
         await asyncio.wait_for(_EXECUTION_SEMAPHORE.acquire(), timeout=2)
     except asyncio.TimeoutError as error:
@@ -402,6 +400,9 @@ async def execute(payload: ExecuteRequest, authorization: str | None = Header(de
             detail="Sandbox runner is at its bounded concurrency limit.",
             headers={"Retry-After": "2"},
         ) from error
+    if not await _claim_request_id(payload.requestId):
+        _EXECUTION_SEMAPHORE.release()
+        raise HTTPException(status_code=409, detail="Duplicate request ID; refusing to execute the same job twice.")
     try:
         result = await _run_request(payload, _get_sandboxes())
         global _EXECUTION_VERIFIED
