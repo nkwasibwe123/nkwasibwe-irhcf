@@ -1579,3 +1579,67 @@ test("sandbox group resource inspection rejects groups outside the connected wor
   assert.equal(response.status, 404);
   assert.equal(childrenCalled, false);
 });
+
+
+test("header and redirect/rewrite rule creation require exact confirmation and hide header values", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const serviceId = "srv-1234567890abcd123456";
+  const calls = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async (url, options = {}) => {
+      const path = new URL(url).pathname;
+      calls.push({ path, method: options.method || "GET", body: options.body });
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", plan: "free" }), { status: 200 });
+      if (path.endsWith("/headers")) return new Response(JSON.stringify({ id: "hdr-1", path: "/static/*", name: "Cache-Control", value: "private-value" }), { status: 201 });
+      if (path.endsWith("/routes")) return new Response(JSON.stringify({ id: "rte-1", type: "redirect", source: "/old", destination: "/new", priority: 1 }), { status: 201 });
+      throw new Error("Unexpected provider path " + path);
+    }
+  }));
+  const header = await request(app, "/service/" + serviceId + "/headers", {
+    method: "POST", body: JSON.stringify({ path: "/static/*", name: "Cache-Control", value: "private-value", confirmation: "CONFIRM ADD HEADER " + serviceId + " /static/* Cache-Control" })
+  });
+  assert.equal(header.status, 201);
+  const headerBody = await header.json();
+  assert.equal(headerBody.header.name, "Cache-Control");
+  assert.equal("value" in headerBody.header, false);
+  const route = await request(app, "/service/" + serviceId + "/routes", {
+    method: "POST", body: JSON.stringify({ type: "redirect", source: "/old", destination: "/new", priority: 1, confirmation: "CONFIRM ADD ROUTE " + serviceId + " redirect /old /new" })
+  });
+  assert.equal(route.status, 201);
+  assert.equal((await route.json()).route.destination, "/new");
+  assert.deepEqual(calls.map(x => x.method), ["GET", "POST", "GET", "POST"]);
+  assert.deepEqual(JSON.parse(calls[1].body), { path: "/static/*", name: "Cache-Control", value: "private-value" });
+  assert.deepEqual(JSON.parse(calls[3].body), { type: "redirect", source: "/old", destination: "/new", priority: 1 });
+});
+
+test("header and route rule validation rejects unsafe paths and external redirect targets before provider calls", async () => {
+  const pool = { async query(sql) { if (/CREATE TABLE/i.test(sql)) return { rows: [] }; throw new Error("No credentials should be read"); } };
+  let providerCalled = false;
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1", fetchImpl: async () => { providerCalled = true; throw new Error("must not call Render"); }
+  }));
+  const serviceId = "srv-1234567890abcd123456";
+  const header = await request(app, "/service/" + serviceId + "/headers", {
+    method: "POST", body: JSON.stringify({ path: "//evil.example", name: "X-Test", value: "x", confirmation: "CONFIRM ADD HEADER " + serviceId + " //evil.example X-Test" })
+  });
+  assert.equal(header.status, 400);
+  const route = await request(app, "/service/" + serviceId + "/routes", {
+    method: "POST", body: JSON.stringify({ type: "redirect", source: "/old", destination: "https://evil.example", confirmation: "CONFIRM ADD ROUTE " + serviceId + " redirect /old https://evil.example" })
+  });
+  assert.equal(route.status, 400);
+  assert.equal(providerCalled, false);
+});
