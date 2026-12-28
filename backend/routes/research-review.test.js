@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const express = require("express");
 const { createResearchReviewRouter } = require("./research-review");
 
-async function withServer(handler, verifyGitHubActionsToken = null) {
+async function withServer(handler, verifyGitHubActionsToken = null, implementationApprovalService = null) {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
   const repository = {
@@ -15,6 +15,7 @@ async function withServer(handler, verifyGitHubActionsToken = null) {
   app.use("/api/research-review", createResearchReviewRouter({
     repository,
     verifyGitHubActionsToken,
+    implementationApprovalService,
     authenticateToken(req, _res, next) {
       req.user = { id: String(req.headers["x-test-user"] || "") };
       return next();
@@ -88,4 +89,29 @@ test("research ingestion accepts only a verified GitHub Actions workflow identit
   }, async token => token === "signed-oidc-token"
     ? { verified: true, repository: "nkwasibwe123/nkwasibwe-irhcf" }
     : { verified: false });
+});
+
+test("only an authenticated owner session can approve Software Factory implementation", async () => {
+  const approvals = [];
+  const approvalService = {
+    async approve(input) { approvals.push(input); return { status: "created", taskId: 42, reused: false }; }
+  };
+  await withServer(async base => {
+    const oidcDenied = await fetch(base + "/api/research-review/" + "a".repeat(64) + "/approve-implementation", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer signed-oidc-token" },
+      body: JSON.stringify({ approvalPhrase: "APPROVE_IMPLEMENTATION", scope: "Build the approved capability improvement." })
+    });
+    assert.equal(oidcDenied.status, 403);
+    const ownerApproved = await fetch(base + "/api/research-review/" + "a".repeat(64) + "/approve-implementation", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-test-user": "1200680182921081" },
+      body: JSON.stringify({ approvalPhrase: "APPROVE_IMPLEMENTATION", scope: "Build the approved capability improvement." })
+    });
+    assert.equal(ownerApproved.status, 202);
+    const body = await ownerApproved.json();
+    assert.equal(body.candidateOnly, true);
+    assert.equal(body.productionChanged, false);
+    assert.equal(approvals.length, 1);
+  }, async token => token === "signed-oidc-token" ? { verified: true } : { verified: false }, approvalService);
 });
