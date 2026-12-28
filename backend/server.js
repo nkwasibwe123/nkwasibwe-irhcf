@@ -33249,6 +33249,9 @@ const researchReviewWorker = researchReviewAgentEnabled
       leaseSeconds: Number(process.env.IRHCF_RESEARCH_REVIEW_LEASE_SECONDS) || 900,
       maxConcurrent: 1,
       minIntervalMs: Math.max(5000, Math.min(60000, Number(process.env.IRHCF_RESEARCH_REVIEW_MIN_INTERVAL_MS) || 15000)),
+      recoveryScanIntervalMs: Number(process.env.IRHCF_RESEARCH_REVIEW_RECOVERY_SCAN_INTERVAL_MS) || 300000,
+      canDispatch: () => getAvailableProviders().length > 0 ||
+        (localModelGenerator?.configured === true && isProviderAllowedByBudget("local")),
       onReviewComplete: (result) => researchReviewAutoBuildBridge
         ? researchReviewAutoBuildBridge.persist(result)
         : Promise.resolve({ status: "blocked", reason: "owner_identity_not_configured", taskCreated: false }),
