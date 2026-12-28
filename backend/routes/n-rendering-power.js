@@ -496,6 +496,61 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/postgres/:postgresId/diagnostics", async (req, res) => {
+    const postgresId = String(req.params.postgresId || "");
+    if (!/^dpg-[a-z0-9]{10,40}$/i.test(postgresId)) {
+      return res.status(400).json({ success: false, code: "INVALID_POSTGRES_ID", error: "Invalid Postgres resource ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const databaseResponse = await renderRequest(connection.apiKey, "/postgres/" + encodeURIComponent(postgresId));
+      const database = databaseResponse?.postgres || databaseResponse;
+      if (!database || String(database.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "POSTGRES_NOT_IN_CONNECTED_WORKSPACE", error: "Database was not found in the connected workspace." });
+      }
+      const base = "/postgres/" + encodeURIComponent(postgresId) + "/query/";
+      const endpoints = [
+        ["processes", "processes"],
+        ["topQueries", "top-queries"],
+        ["sizes", "sizes"],
+        ["tableScans", "table-scans"]
+      ];
+      const entries = await Promise.all(endpoints.map(async ([key, suffix]) => {
+        try {
+          const data = await renderRequest(connection.apiKey, base + suffix);
+          if (key === "processes") {
+            const rows = Array.isArray(data?.processes) ? data.processes : [];
+            return [key, rows.map(item => ({
+              pid: item.pid ?? null, databaseName: item.databaseName || null,
+              username: item.username || null, applicationName: item.applicationName || null,
+              backendStart: item.backendStart || null, queryStart: item.queryStart || null,
+              state: item.state || null, waitEvent: item.waitEvent || null,
+              waitEventType: item.waitEventType || null, duration: item.duration ?? null,
+              isLeader: item.isLeader ?? null
+            }))];
+          }
+          if (key === "topQueries") {
+            const rows = Array.isArray(data?.topQueries) ? data.topQueries : [];
+            return [key, rows.map(item => ({
+              queryId: item.queryId || null, calls: item.calls ?? null,
+              totalTimeMs: item.totalTimeMs ?? null, meanTimeMs: item.meanTimeMs ?? null,
+              minTimeMs: item.minTimeMs ?? null, maxTimeMs: item.maxTimeMs ?? null,
+              rows: item.rows ?? null
+            }))];
+          }
+          if (key === "sizes") return [key, Array.isArray(data?.sizes) ? data.sizes : []];
+          return [key, Array.isArray(data?.tableScans) ? data.tableScans : []];
+        } catch (error) {
+          return [key, { unavailable: true, code: error.code || "DIAGNOSTIC_UNAVAILABLE" }];
+        }
+      }));
+      return res.json({ success: true, postgresId, fetchedAt: new Date().toISOString(), diagnostics: Object.fromEntries(entries), sqlTextExposed: false, clientAddressesExposed: false });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_POSTGRES_DIAGNOSTICS_FAILED", error: String(error.message || "Could not load Postgres diagnostics.").slice(0, 220) });
+    }
+  });
+
   router.get("/disk/:diskId/snapshots", async (req, res) => {
     const diskId = String(req.params.diskId || "");
     if (!/^dsk-[a-z0-9]{10,40}$/i.test(diskId)) {
