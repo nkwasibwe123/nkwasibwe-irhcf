@@ -133,6 +133,9 @@
     const hasService = serviceChoices.length > 0;
     $("loadEventsButton").disabled = !hasService;
     $("loadDomainsButton").disabled = !hasService;
+    $("customDomainName").disabled = !hasService;
+    $("domainConfirmation").disabled = !hasService;
+    $("addCustomDomainButton").disabled = !hasService;
     if (choices.length) select.value = choices[0].id;
     $("exportMigrationButton").disabled = false;
     $("analyzeMigrationButton").disabled = false;
@@ -142,6 +145,16 @@
     ready[1].lastElementChild.textContent = "Encrypted storage required";
     ready[2].lastElementChild.textContent = "Manifest preparation available";
     ready[3].lastElementChild.textContent = "Read-only inventory";
+  }
+  function updateDomainConfirmation() {
+    const serviceId = $("actionServiceSelect").value;
+    const domain = $("customDomainName").value.trim().toLowerCase().replace(/\\.$/, "");
+    const phrase = serviceId && domain ? "CONFIRM ADD DOMAIN " + serviceId + " " + domain : "";
+    $("domainConfirmationHint").textContent = phrase
+      ? "To proceed, type exactly: " + phrase + ". DNS must be configured at your domain registrar."
+      : "Choose a service and enter a domain name.";
+    $("domainConfirmation").value = "";
+    $("addCustomDomainButton").disabled = !serviceId || !domain;
   }
   function updateActionConfirmation() {
     const serviceId = $("actionServiceSelect").value;
@@ -284,6 +297,36 @@
       const data = await api("/disk/" + encodeURIComponent(id) + "/snapshots");
       $("dataOutput").textContent = JSON.stringify(data, null, 2);
     } catch (error) { $("dataOutput").textContent = error.message; }
+  });
+  $("customDomainName").addEventListener("input", updateDomainConfirmation);
+  $("actionServiceSelect").addEventListener("change", updateDomainConfirmation);
+  $("addCustomDomainButton").addEventListener("click", async () => {
+    const serviceId = $("actionServiceSelect").value;
+    const domain = $("customDomainName").value.trim().toLowerCase().replace(/\\.$/, "");
+    const confirmation = $("domainConfirmation").value.trim();
+    if (!serviceId || !domain) return;
+    const expected = "CONFIRM ADD DOMAIN " + serviceId + " " + domain;
+    if (confirmation !== expected) {
+      $("operationsOutput").textContent = "Domain confirmation phrase does not match. No change was sent.";
+      return;
+    }
+    const button = $("addCustomDomainButton");
+    button.disabled = true;
+    button.textContent = "Adding domain…";
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/domains", {
+        method: "POST", body: JSON.stringify({ domain, confirmation })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result, null, 2);
+      $("customDomainName").value = "";
+      $("domainConfirmation").value = "";
+      updateDomainConfirmation();
+    } catch (error) {
+      $("operationsOutput").textContent = error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Add custom domain";
+    }
   });
   $("loadEventsButton").addEventListener("click", async () => {
     const id = $("actionServiceSelect").value;
