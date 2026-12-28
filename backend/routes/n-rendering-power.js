@@ -388,14 +388,19 @@ function createNRenderingPowerRouter({
     const serviceId = String(req.params.serviceId || "");
     const action = String(req.body?.action || "");
     const confirmation = String(req.body?.confirmation || "");
-    const allowed = new Set(["deploy", "restart", "suspend", "resume"]);
+    const allowed = new Set(["deploy", "restart", "suspend", "resume", "rollback"]);
     if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
       return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
     }
     if (!allowed.has(action)) {
       return res.status(400).json({ success: false, code: "ACTION_NOT_ALLOWED", error: "This service action is not enabled." });
     }
-    if (confirmation !== "CONFIRM " + action.toUpperCase() + " " + serviceId) {
+    const deployId = String(req.body?.deployId || "");
+    if (action === "rollback" && !/^dep-[a-z0-9]{10,40}$/i.test(deployId)) {
+      return res.status(400).json({ success: false, code: "INVALID_DEPLOY_ID", error: "Select a valid previous deploy to roll back to." });
+    }
+    const expectedConfirmation = "CONFIRM " + action.toUpperCase() + " " + serviceId + (action === "rollback" ? " " + deployId : "");
+    if (confirmation !== expectedConfirmation) {
       return res.status(428).json({ success: false, code: "EXPLICIT_CONFIRMATION_REQUIRED", error: "Type the exact confirmation phrase shown in the dashboard." });
     }
     try {
@@ -406,13 +411,22 @@ function createNRenderingPowerRouter({
       if (!service || String(service.ownerId || "") !== String(connection.workspaceId)) {
         return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
       }
+      if (action === "rollback") {
+        const deploy = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/deploys/" + encodeURIComponent(deployId));
+        const deployResource = deploy?.deploy || deploy;
+        if (deployResource?.serviceId && String(deployResource.serviceId) !== serviceId) {
+          return res.status(400).json({ success: false, code: "DEPLOY_SERVICE_MISMATCH", error: "Selected deploy does not belong to this service." });
+        }
+      }
       await recordActionAudit({
         ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
         resourceId: serviceId, action, outcome: "requested"
       });
       const method = "POST";
-      const suffix = action === "deploy" ? "/deploys" : "/" + action;
-      const body = action === "deploy" ? { clearCache: "do_not_clear" } : undefined;
+      const suffix = action === "deploy" ? "/deploys" : action === "rollback" ? "/rollback" : "/" + action;
+      const body = action === "deploy"
+        ? { clearCache: "do_not_clear" }
+        : action === "rollback" ? { deployId } : undefined;
       const result = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + suffix, { method, body });
       await recordActionAudit({
         ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
