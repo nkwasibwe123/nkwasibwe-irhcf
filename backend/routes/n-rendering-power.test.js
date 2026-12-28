@@ -1637,6 +1637,14 @@ test("header and route rule validation rejects unsafe paths and external redirec
     method: "POST", body: JSON.stringify({ path: "//evil.example", name: "X-Test", value: "x", confirmation: "CONFIRM ADD HEADER " + serviceId + " //evil.example X-Test" })
   });
   assert.equal(header.status, 400);
+  const encodedTraversal = await request(app, "/service/" + serviceId + "/routes", {
+    method: "POST", body: JSON.stringify({ type: "rewrite", source: "/old/%2e%2e/private", destination: "/safe", confirmation: "CONFIRM ADD ROUTE " + serviceId + " rewrite /old/%2e%2e/private /safe" })
+  });
+  assert.equal(encodedTraversal.status, 400);
+  const headerInjection = await request(app, "/service/" + serviceId + "/headers", {
+    method: "POST", body: JSON.stringify({ path: "/safe", name: "X-Test", value: "safe\\r\\nInjected: true", confirmation: "CONFIRM ADD HEADER " + serviceId + " /safe X-Test" })
+  });
+  assert.equal(headerInjection.status, 400);
   const route = await request(app, "/service/" + serviceId + "/routes", {
     method: "POST", body: JSON.stringify({ type: "redirect", source: "/old", destination: "https://evil.example", confirmation: "CONFIRM ADD ROUTE " + serviceId + " redirect /old https://evil.example" })
   });
