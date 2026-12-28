@@ -213,7 +213,6 @@ function createNRenderingPowerRouter({
     try {
       const connection = await getConnection(String(req.user.id));
       if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
-      const ownerId = encodeURIComponent(connection.workspaceId);
       const resources = await Promise.all(Object.entries(RESOURCE_PATHS).map(async ([key, path]) => {
         try {
           const itemKey = key === "postgres" ? "postgres" : key === "keyValue" ? "keyValue" :
