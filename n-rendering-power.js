@@ -155,6 +155,18 @@
     buildSelect.disabled = buildSelect.options.length === 0;
     $("loadBuildHistoryButton").disabled = buildSelect.options.length === 0;
     $("loadBuildConfigButton").disabled = buildSelect.options.length === 0;
+    const routingSelect = $("routingServiceSelect");
+    routingSelect.replaceChildren();
+    for (const item of serviceChoices) {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      routingSelect.append(option);
+    }
+    routingSelect.disabled = routingSelect.options.length === 0;
+    ["headerRulePath", "headerRuleName", "headerRuleValue", "headerRuleConfirmation", "routeRuleSource", "routeRuleDestination", "routeRuleConfirmation"].forEach(id => { $(id).disabled = routingSelect.options.length === 0; });
+    $("routeRuleType").disabled = routingSelect.options.length === 0;
+    updateRoutingConfirmation();
     const actionSelect = $("actionServiceSelect");
     actionSelect.replaceChildren();
     const serviceChoices = (r.services?.items || []).filter(item => item && /^srv-[a-z0-9]{10,40}$/i.test(item.id || ""));
@@ -267,6 +279,27 @@
     $("servicePreviewNotifications").value = override?.previewNotificationsEnabled || "default";
     $("serviceNotificationsToSend").value = override?.notificationsToSend || "default";
     updateNotificationHints();
+  }
+  function updateRoutingConfirmation() {
+    const serviceId = $("routingServiceSelect").value;
+    const path = $("headerRulePath").value.trim();
+    const name = $("headerRuleName").value.trim();
+    const value = $("headerRuleValue").value;
+    const safeHeaderPath = path.startsWith("/") && !path.startsWith("//") && path.length <= 1024 && !/[?#\\r\\n]/.test(path) && !path.split("/").includes("..");
+    const safeHeaderName = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/.test(name);
+    const safeHeaderValue = value.length > 0 && value.length <= 4096 && !/[\\r\\n]/.test(value);
+    const headerPhrase = serviceId && safeHeaderPath && safeHeaderName && safeHeaderValue
+      ? "CONFIRM ADD HEADER " + serviceId + " " + path + " " + name : "";
+    $("headerRuleHint").textContent = headerPhrase ? "Type exactly: " + headerPhrase : "Choose a service and enter a valid single-line header rule.";
+    $("addHeaderRuleButton").disabled = !headerPhrase || $("headerRuleConfirmation").value.trim() !== headerPhrase;
+    const type = $("routeRuleType").value;
+    const source = $("routeRuleSource").value.trim();
+    const destination = $("routeRuleDestination").value.trim();
+    const safeRoutePath = value => value.startsWith("/") && !value.startsWith("//") && value.length <= 1024 && !/[?#\\r\\n]/.test(value) && !value.split("/").includes("..");
+    const routePhrase = serviceId && ["redirect", "rewrite"].includes(type) && safeRoutePath(source) && safeRoutePath(destination)
+      ? "CONFIRM ADD ROUTE " + serviceId + " " + type + " " + source + " " + destination : "";
+    $("routeRuleHint").textContent = routePhrase ? "Type exactly: " + routePhrase : "Choose a service and enter safe local source/destination paths.";
+    $("addRouteRuleButton").disabled = !routePhrase || $("routeRuleConfirmation").value.trim() !== routePhrase;
   }
   function updateNotificationHints() {
     const workspacePhrase = connectedWorkspaceId ? "CONFIRM WORKSPACE NOTIFICATIONS " + connectedWorkspaceId : "";
@@ -616,6 +649,48 @@
       button.disabled = false;
       button.textContent = "Update environment variable";
     }
+  });
+  ["headerRulePath", "headerRuleName", "headerRuleValue", "headerRuleConfirmation", "routeRuleSource", "routeRuleDestination", "routeRuleConfirmation", "routeRuleType", "routingServiceSelect"].forEach(id => {
+    $(id).addEventListener(id.endsWith("Confirmation") || id === "headerRuleValue" || id === "headerRulePath" || id === "headerRuleName" || id === "routeRuleSource" || id === "routeRuleDestination" ? "input" : "change", updateRoutingConfirmation);
+  });
+  $("addHeaderRuleButton").addEventListener("click", async () => {
+    const serviceId = $("routingServiceSelect").value;
+    const confirmation = $("headerRuleConfirmation").value.trim();
+    const path = $("headerRulePath").value.trim();
+    const name = $("headerRuleName").value.trim();
+    const value = $("headerRuleValue").value;
+    if (!serviceId || !confirmation) return;
+    const button = $("addHeaderRuleButton");
+    button.disabled = true;
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/headers", {
+        method: "POST", body: JSON.stringify({ path, name, value, confirmation })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result.header || {}, null, 2) + "\nHeader value was not returned.";
+      $("headerRuleValue").value = "";
+      $("headerRuleConfirmation").value = "";
+      await refreshInventory();
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+    finally { updateRoutingConfirmation(); }
+  });
+  $("addRouteRuleButton").addEventListener("click", async () => {
+    const serviceId = $("routingServiceSelect").value;
+    const confirmation = $("routeRuleConfirmation").value.trim();
+    const type = $("routeRuleType").value;
+    const source = $("routeRuleSource").value.trim();
+    const destination = $("routeRuleDestination").value.trim();
+    if (!serviceId || !confirmation) return;
+    const button = $("addRouteRuleButton");
+    button.disabled = true;
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/routes", {
+        method: "POST", body: JSON.stringify({ type, source, destination, confirmation })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result.route || {}, null, 2);
+      $("routeRuleConfirmation").value = "";
+      await refreshInventory();
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+    finally { updateRoutingConfirmation(); }
   });
   $("loadRoutingConfigButton").addEventListener("click", async () => {
     const id = $("actionServiceSelect").value;
