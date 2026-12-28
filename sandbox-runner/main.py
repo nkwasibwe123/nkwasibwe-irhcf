@@ -400,11 +400,13 @@ async def execute(payload: ExecuteRequest, authorization: str | None = Header(de
             detail="Sandbox runner is at its bounded concurrency limit.",
             headers={"Retry-After": "2"},
         ) from error
-    if not await _claim_request_id(payload.requestId):
-        _EXECUTION_SEMAPHORE.release()
-        raise HTTPException(status_code=409, detail="Duplicate request ID; refusing to execute the same job twice.")
     try:
-        result = await _run_request(payload, _get_sandboxes())
+        # Fail fast on missing provider credentials or signing material before claiming the ID.
+        sandboxes = _get_sandboxes()
+        _attestation_secret()
+        if not await _claim_request_id(payload.requestId):
+            raise HTTPException(status_code=409, detail="Duplicate request ID; refusing to execute the same job twice.")
+        result = await _run_request(payload, sandboxes)
         global _EXECUTION_VERIFIED
         if result.get("isolation") == "microvm" and result.get("runnerId") and isinstance(result.get("exitCode"), int):
             _EXECUTION_VERIFIED = True
