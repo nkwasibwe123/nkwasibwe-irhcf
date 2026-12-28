@@ -1,6 +1,7 @@
 "use strict";
 
 const express = require("express");
+const { randomUUID } = require("node:crypto");
 const { encryptJson, decryptJson } = require("../core/secure-credentials");
 
 const API_BASE = "https://api.render.com/v1";
@@ -56,6 +57,16 @@ function createNRenderingPowerRouter({
           workspace_name TEXT NOT NULL,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS irhcf_n_rendering_power_action_audit (
+          id TEXT PRIMARY KEY,
+          owner_user_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          resource_type TEXT NOT NULL,
+          resource_id TEXT NOT NULL,
+          action TEXT NOT NULL,
+          outcome TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `).catch(error => {
         schemaPromise = null;
@@ -353,6 +364,14 @@ function createNRenderingPowerRouter({
     }
   });
 
+  async function recordActionAudit({ ownerUserId, workspaceId, resourceId, action, outcome }) {
+    await pool.query(
+      `INSERT INTO irhcf_n_rendering_power_action_audit
+        (id, owner_user_id, workspace_id, resource_type, resource_id, action, outcome)
+       VALUES ($1, $2, $3, 'service', $4, $5, $6)`,
+      [randomUUID(), ownerUserId, workspaceId, resourceId, action, outcome]
+    );
+  }
   router.post("/service/:serviceId/actions", async (req, res) => {
     const serviceId = String(req.params.serviceId || "");
     const action = String(req.body?.action || "");
@@ -375,10 +394,18 @@ function createNRenderingPowerRouter({
       if (!service || String(service.ownerId || "") !== String(connection.workspaceId)) {
         return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
       }
+      await recordActionAudit({
+        ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
+        resourceId: serviceId, action, outcome: "requested"
+      });
       const method = "POST";
       const suffix = action === "deploy" ? "/deploys" : "/" + action;
       const body = action === "deploy" ? { clearCache: "do_not_clear" } : undefined;
       const result = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + suffix, { method, body });
+      await recordActionAudit({
+        ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
+        resourceId: serviceId, action, outcome: "accepted"
+      });
       return res.json({ success: true, action, serviceId, serviceName: service.name || serviceId, result: sanitize(result), message: "Render accepted the request. Check deploys and events for its final status." });
     } catch (error) {
       return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_ACTION_FAILED", error: String(error.message || "Render action failed.").slice(0, 220) });
