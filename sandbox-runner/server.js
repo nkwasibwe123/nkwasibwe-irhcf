@@ -23,6 +23,8 @@ const MAX_CONCURRENT_RUNS = Math.max(1, Math.min(8, Number(process.env.IRHCF_SAN
 let activeRuns = 0;
 let executionVerified = false;
 const ALLOWED = new Set(["node --test", "python -m unittest"]);
+const MAX_SEEN_REQUEST_IDS = 10000;
+const seenRequestIds = new Map();
 
 function send(res, status, data) {
   const body = Buffer.from(JSON.stringify(data));
@@ -276,6 +278,13 @@ const server = http.createServer(async (req, res) => {
     const rawPayload = await readBody(req);
     requestId = String(rawPayload?.requestId || "").slice(0, 36);
     payload = validate(rawPayload);
+    if (seenRequestIds.has(payload.requestId)) {
+      throw Object.assign(new Error("Duplicate request ID; refusing to execute the same job twice."), { status: 409 });
+    }
+    seenRequestIds.set(payload.requestId, Date.now());
+    while (seenRequestIds.size > MAX_SEEN_REQUEST_IDS) {
+      seenRequestIds.delete(seenRequestIds.keys().next().value);
+    }
     const result = await runDocker(payload);
     if (result.isolation === "hardened_container" && result.runnerId && Number.isInteger(result.exitCode)) executionVerified = true;
     // Sign successful and failed executions alike; the client must verify the
