@@ -57,7 +57,8 @@ def configured_environment(monkeypatch):
 
 def request_body(**overrides):
     body = {
-        "protocolVersion": 1,
+        "protocolVersion": 2,
+        "requestId": "123e4567-e89b-42d3-a456-426614174000",
         "command": "node --test",
         "timeoutMs": 30000,
         "files": [{"name": "index.test.js", "content": "require('node:test');"}],
@@ -75,7 +76,7 @@ def test_health_checks_render_sandbox_api(monkeypatch):
     assert response.json()["runner"] == "irhcf-sandbox-runner"
     assert response.json()["ready"] is True
     assert response.json()["executionEnabled"] is True
-    assert response.json()["attestationProtocol"] == "hmac-sha256-v1"
+    assert response.json()["attestationProtocol"] == "hmac-sha256-v2"
     assert client.calls == [("list_groups",)]
 
 
@@ -195,6 +196,7 @@ def test_executes_only_in_fresh_deny_all_microvm_and_cleans_up(monkeypatch):
     assert result["exitCode"] == 0
     assert result["isolation"] == "microvm"
     assert result["runnerId"] == "sandbox-test-1"
+    assert result["requestId"] == "123e4567-e89b-42d3-a456-426614174000"
     exec_call = next(call for call in client.calls if call[0] == "exec")
     assert exec_call[2] == "timeout -k 2 30s sh -lc 'cd /workspace && node --test'"
     create_call = next(call for call in client.calls if call[0] == "create")
@@ -261,6 +263,23 @@ def test_output_limit_stops_execution_and_still_terminates(monkeypatch):
     )
     assert response.status_code == 503
     assert client.calls[-1] == ("terminate", "sandbox-test-1")
+
+
+def test_request_id_is_required_and_validated_before_sandbox_creation(monkeypatch):
+    client = FakeSandboxClient()
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    for request_id in ["", "not-a-uuid", "123e4567-e89b-42d3-a456-426614174001"]:
+        body = request_body(requestId=request_id)
+        response = TestClient(main.app).post(
+            "/v1/execute", json=body,
+            headers={"Authorization": "Bearer test-runner-token"},
+        )
+        if request_id == "123e4567-e89b-42d3-a456-426614174001":
+            assert response.status_code == 200
+            assert response.json()["requestId"] == request_id
+        else:
+            assert response.status_code == 422
+    assert len([call for call in client.calls if call[0] == "create"]) == 1
 
 
 def test_protocol_version_is_enforced():
