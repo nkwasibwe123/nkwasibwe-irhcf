@@ -109,6 +109,8 @@
           <select id="resourceSelect" disabled><option value="">Connect Render first</option></select>
           <button id="loadDeploysButton" class="nr-button nr-secondary" type="button" disabled>Load deploy history</button>
           <button id="loadObservabilityButton" class="nr-button nr-secondary" type="button" disabled>Load metrics & logs</button>
+          <button id="loadEventsButton" class="nr-button nr-secondary" type="button" disabled>Load service events</button>
+          <button id="loadDomainsButton" class="nr-button nr-secondary" type="button" disabled>Load custom domains</button>
         </div>
         <div class="nr-action-controls">
           <h3 class="nr-subheading">Service actions (owner confirmation required)</h3>
@@ -142,7 +144,7 @@
 
     <section class="nr-tab-panel" data-panel="migration" hidden>
       <p class="nr-live-scope"><strong>LIVE NOW:</strong> Sanitized inventory manifest export. <strong>NOT YET WIRED:</strong> automatic source export, target provisioning, data restore, parity verification and traffic cutover.</p>
-      <div class="nr-migration-hero nr-panel"><p class="nr-kicker">LONG-TERM GOAL</p><h2>Render → Nkwasibwe IRHCF</h2><p>Intego ni uko Nkwasibwe izagira native compute, storage, networking, deployments, monitoring n'ibindi, kugira ngo imirimo itaguma kuri Render. Buri resource igomba kubanza gusesengurwa, kubikwa neza, kwimurwa, kugeragezwa no kwemezwa mbere yo guhindura traffic.</p><button id="exportMigrationButton" class="nr-button nr-primary" type="button" disabled>Prepare migration manifest</button><p id="migrationMessage" class="nr-muted">Connect Render and load inventory before preparing a manifest.</p></div>
+      <div class="nr-migration-hero nr-panel"><p class="nr-kicker">LONG-TERM GOAL</p><h2>Render → Nkwasibwe IRHCF</h2><p>Intego ni uko Nkwasibwe izagira native compute, storage, networking, deployments, monitoring n'ibindi, kugira ngo imirimo itaguma kuri Render. Buri resource igomba kubanza gusesengurwa, kubikwa neza, kwimurwa, kugeragezwa no kwemezwa mbere yo guhindura traffic.</p><button id="exportMigrationButton" class="nr-button nr-primary" type="button" disabled>Prepare migration manifest</button><button id="analyzeMigrationButton" class="nr-button nr-secondary" type="button" disabled>Analyze dependencies & migration blockers</button><p id="migrationMessage" class="nr-muted">Connect Render and load inventory before preparing a manifest.</p><pre id="migrationPlanOutput" class="nr-output" aria-live="polite">Migration analysis has not run.</pre></div>
       <div class="nr-migration-steps">
         <article><b>01 · Discover</b><span>Read resources, dependencies, regions, runtime and current configuration.</span></article>
         <article><b>02 · Map</b><span>Map each Render resource to an IRHCF-native provider or compatible open-source component.</span></article>
