@@ -15,14 +15,14 @@ function createResearchReviewAutoBuildBridge({
     throw new TypeError("Research auto-build bridge requires the persistent task engine");
   }
   const configuredOwnerId = String(ownerUserId || "").trim();
-  const configuredOwnerDbId = String(ownerDbUserId || "").trim();
+  const rawOwnerDbId = String(ownerDbUserId || "").trim();
+  const configuredOwnerDbId = /^[0-9]{1,10}$/.test(rawOwnerDbId) &&
+    Number(rawOwnerDbId) >= 1 && Number(rawOwnerDbId) <= 2147483647
+    ? rawOwnerDbId
+    : "";
   const configuredOwnerEmail = String(ownerEmail || "").trim().toLowerCase();
   if (!/^[0-9]{1,32}$/.test(configuredOwnerId)) {
     throw new Error("Configured owner ID must be the numeric external owner identity");
-  }
-  if (configuredOwnerDbId && (!/^[0-9]{1,10}$/.test(configuredOwnerDbId) ||
-      Number(configuredOwnerDbId) < 1 || Number(configuredOwnerDbId) > 2147483647)) {
-    throw new Error("Owner database user ID must be a valid PostgreSQL users.id");
   }
   if (configuredOwnerEmail && (configuredOwnerEmail.length > 320 || !configuredOwnerEmail.includes("@"))) {
     throw new Error("Owner email mapping is invalid");
