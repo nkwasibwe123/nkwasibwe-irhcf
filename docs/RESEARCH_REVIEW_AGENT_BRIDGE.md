@@ -126,3 +126,15 @@ service stages patches outside the production repository. Its validation
 reports whether static checks ran, whether an isolated runner was available,
 and whether attested tests passed. It does not merge or deploy. Human review
 and a separate promotion gate remain required.
+
+
+### Owner identity prerequisite
+
+Implementation approval is deliberately fail-closed: the authenticated
+`req.user.id` must exactly equal `HAND_OF_GOD_OWNER_USER_ID`. There is no
+email-only fallback and a GitHub Actions OIDC token cannot approve a build.
+The authenticated database user ID is also used as the owner of the new task.
+If the configured long numeric owner ID is an external platform ID rather than
+the ID actually emitted by IRHCF authentication, an explicit, verified
+external-ID-to-database-user mapping is required before this endpoint can
+approve builds. Do not weaken the check or substitute an email match.
