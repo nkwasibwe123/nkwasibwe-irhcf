@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import sys
 import hashlib
 import hmac
 import json
@@ -68,6 +69,19 @@ def request_body(**overrides):
     body.update(overrides)
     return body
 
+
+def test_render_sdk_client_is_reused_across_health_and_execution_calls(monkeypatch):
+    created = []
+    class FakeRenderAsync:
+        def __init__(self):
+            created.append(True)
+            self.sandboxes = object()
+    monkeypatch.setitem(sys.modules, "render", SimpleNamespace(RenderAsync=FakeRenderAsync))
+    monkeypatch.setattr(main, "_RENDER_CLIENT", None)
+    first = main._get_sandboxes()
+    second = main._get_sandboxes()
+    assert first is second
+    assert len(created) == 1
 
 def test_health_checks_render_sandbox_api(monkeypatch):
     client = FakeSandboxClient()
