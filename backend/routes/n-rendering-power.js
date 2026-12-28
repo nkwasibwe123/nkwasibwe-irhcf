@@ -165,7 +165,7 @@ function createNRenderingPowerRouter({
 
   router.post("/workspaces", async (req, res) => {
     const apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
-    if (apiKey.length < 20 || apiKey.length > 5000 || /[\\r\\n]/.test(apiKey)) {
+    if (apiKey.length < 20 || apiKey.length > 5000 || /[\r\n]/.test(apiKey)) {
       return res.status(400).json({ success: false, code: "INVALID_RENDER_API_KEY", error: "Enter a valid Render API key." });
     }
     try {
