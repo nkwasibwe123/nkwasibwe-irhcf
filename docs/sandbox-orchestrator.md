@@ -46,12 +46,14 @@ The backend exposes an authenticated read-only status endpoint:
 
 `GET /api/capabilities/lifecycle/runner/status`
 
-It reports whether the internal runner adapter is configured, whether isolated execution is enabled, and whether the runner is ready. It never returns the runner URL, bearer token or attestation secret. When the zero-spend gate is closed, the status check does not contact the runner. The Software Factory candidate service uses the same backend runner adapter for its Node.js and Python test profiles.
+It separates broker/control-plane reachability from proven guest execution. A healthy Render API token or an available Docker daemon is not enough to claim execution readiness: the runner reports ready only after a disposable microVM/container has actually completed and cleanup has been confirmed. The verification marker is process-local and resets after a runner restart, so the first subsequent job must establish it again. It never returns the runner URL, bearer token or attestation secret. When the zero-spend gate is closed, the status check does not contact the runner. The Software Factory candidate service uses the same backend runner adapter for its Node.js and Python test profiles.
 
 The repository also contains the isolated runner service under `sandbox-runner/`. The Render broker (`main.py`) creates a fresh deny-all microVM per job; the Docker alternative (`server.js`) requires a dedicated Docker host and hardened image. These are runner backends owned by the IRHCF codebase, not a claim that a live execution host is currently provisioned.
 
 The runner service remains separate from the main web process because untrusted code must never execute inside the production API process. Its deployment is intentionally not auto-triggered and its execution flags remain false until the provider and all execution costs are independently verified as zero.
 
+
+The microVM lifetime and client request deadline include bounded provisioning, guest execution and cleanup headroom. This prevents the backend from abandoning a request at the guest command timeout while the broker is still provisioning or terminating a VM. The runner always applies a guest-side hard timeout and attempts termination in a `finally` path.
 
 ## Request-bound attestation protocol v2
 
