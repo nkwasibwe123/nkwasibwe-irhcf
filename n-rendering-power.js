@@ -72,6 +72,24 @@
     setRows("dataInventory", { postgres: r.postgres || { available: false, items: [] }, keyValue: r.keyValue || { available: false, items: [] }, disks: r.disks || { available: false, items: [] }, envGroups: r.envGroups || { available: false, items: [] } });
     setRows("automationInventory", { workflows: r.workflows || { available: false, items: [] } });
     setRows("operationsInventory", { maintenance: r.maintenance || { available: false, items: [] }, projects: r.projects || { available: false, items: [] } });
+    const select = $("resourceSelect");
+    select.replaceChildren();
+    const choices = [];
+    for (const [key, label] of [["services", "Service"], ["postgres", "Postgres"], ["keyValue", "Key Value"]]) {
+      for (const item of (r[key]?.items || [])) {
+        if (item && item.id) choices.push({ id: item.id, label: (item.name || item.id) + " · " + label });
+      }
+    }
+    for (const choice of choices) {
+      const option = document.createElement("option");
+      option.value = choice.id;
+      option.textContent = choice.label;
+      select.append(option);
+    }
+    select.disabled = choices.length === 0;
+    $("loadObservabilityButton").disabled = choices.length === 0;
+    $("loadDeploysButton").disabled = !choices.some(choice => choice.id.startsWith("srv-"));
+    if (choices.length) select.value = choices[0].id;
     $("exportMigrationButton").disabled = false;
     $("migrationMessage").textContent = "Inventory is ready. The manifest contains metadata only; it excludes secrets and does not move live data.";
     const ready = $("readinessList").querySelectorAll("div");
@@ -133,6 +151,24 @@
   });
   $("refreshButton").addEventListener("click", async () => {
     try { await refreshStatus(); } catch (error) { showError(error); }
+  });
+  $("loadDeploysButton").addEventListener("click", async () => {
+    const id = $("resourceSelect").value;
+    if (!id || !id.startsWith("srv-")) return;
+    $("operationsOutput").textContent = "Loading deploy history…";
+    try {
+      const data = await api("/service/" + encodeURIComponent(id) + "/deploys");
+      $("operationsOutput").textContent = JSON.stringify(data.deploys || [], null, 2);
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  $("loadObservabilityButton").addEventListener("click", async () => {
+    const id = $("resourceSelect").value;
+    if (!id) return;
+    $("operationsOutput").textContent = "Loading metrics and logs…";
+    try {
+      const data = await api("/observability?resourceId=" + encodeURIComponent(id));
+      $("operationsOutput").textContent = JSON.stringify(data, null, 2);
+    } catch (error) { $("operationsOutput").textContent = error.message; }
   });
   $("disconnectButton").addEventListener("click", async () => {
     if (!window.confirm("Disconnect Render from N rendering power? This removes the encrypted API key from IRHCF; it does not delete Render resources.")) return;
