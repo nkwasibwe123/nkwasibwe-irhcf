@@ -114,7 +114,7 @@ jobs:
           status = json.loads(status_payload)
 
           inserted = int(ingest_result.get("inserted", 0) or 0)
-          if inserted > 0:
+          if inserted > 0 or int((status.get("queue") or {}).get("awaiting_review", 0) or 0) > 0:
               for attempt in range(12):
                   worker = status.get("worker") or {}
                   outcome = worker.get("lastOutcome") or {}
