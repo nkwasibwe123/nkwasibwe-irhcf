@@ -33276,6 +33276,12 @@ const researchReviewWorker = researchReviewAgentEnabled
     })
   : null;
 
+const researchImplementationApprovalService = createResearchImplementationApprovalService({
+  pool,
+  taskEngine: persistentTaskEngine,
+  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
+});
+
 // Research review ingestion is owner-only. Submitted items remain proposals only.
 app.use("/api/research-review", createResearchReviewRouter({
   repository: researchReviewRepository,
@@ -33287,12 +33293,6 @@ app.use("/api/research-review", createResearchReviewRouter({
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
   ingestToken: process.env.IRHCF_RESEARCH_REVIEW_INGEST_TOKEN || ""
 }));
-
-const researchImplementationApprovalService = createResearchImplementationApprovalService({
-  pool,
-  taskEngine: persistentTaskEngine,
-  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
-});
 
 const scheduleWorker =
   new ScheduleWorker({
