@@ -263,7 +263,7 @@ test("service action verifies workspace ownership before sending deploy", async 
       const parsed = new URL(url);
       seen.push({ path: parsed.pathname, method: options.method || "GET", body: options.body });
       if (parsed.pathname === "/v1/services/srv-1234567890abcd123456") {
-        return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test", name: "staging-api" }), { status: 200 });
+        return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test", name: "staging-api", plan: "free" }), { status: 200 });
       }
       if (parsed.pathname === "/v1/services/srv-1234567890abcd123456/deploys") {
         return new Response(JSON.stringify({ id: "dep-new", status: "build_in_progress" }), { status: 201 });
@@ -338,7 +338,7 @@ test("service events and custom domains are restricted to the connected workspac
       const path = new URL(url).pathname;
       paths.push(path);
       if (path === "/v1/services/srv-1234567890abcd123456") {
-        return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test", name: "api" }), { status: 200 });
+        return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test", name: "api", plan: "free" }), { status: 200 });
       }
       if (path.endsWith("/events")) return new Response(JSON.stringify([{ event: { id: "evt-1", type: "deploy_live" } }]), { status: 200 });
       if (path.endsWith("/custom-domains")) return new Response(JSON.stringify([{ customDomain: { id: "dom-1", name: "example.com", token: "never-return" } }]), { status: 200 });
@@ -507,7 +507,7 @@ test("rollback rejects a failed deploy before any rollback request", async () =>
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       seen.push(path);
-      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", plan: "free" }), { status: 200 });
       return new Response(JSON.stringify({ id: deployId, serviceId, status: "build_failed" }), { status: 200 });
     }
   }));
@@ -1472,4 +1472,35 @@ test("notification setting updates reject missing typed confirmation before prov
   });
   assert.equal(response.status, 428);
   assert.equal(providerCalled, false);
+});
+
+
+test("deploy and resume are blocked for paid or unknown plans under zero-budget policy", async () => {
+  delete process.env.IRHCF_N_RENDERING_POWER_ALLOW_PAID_OPERATIONS;
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const serviceId = "srv-1234567890abcd123456";
+  const seen = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async (url, options = {}) => {
+      seen.push({ path: new URL(url).pathname, method: options.method || "GET" });
+      return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", plan: "starter", name: "paid-service" }), { status: 200 });
+    }
+  }));
+  const response = await request(app, "/service/" + serviceId + "/actions", {
+    method: "POST", body: JSON.stringify({ action: "deploy", confirmation: "CONFIRM DEPLOY " + serviceId })
+  });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).code, "PAID_OPERATION_DISABLED");
+  assert.deepEqual(seen, [{ path: "/v1/services/" + serviceId, method: "GET" }]);
 });
