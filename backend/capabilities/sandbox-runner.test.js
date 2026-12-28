@@ -4,8 +4,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const {
-  getRunnerConfig, isSandboxExecutionEnabled, checkSandboxRunner,
-  runIsolatedCommand, ALLOWED_COMMANDS, MAX_TIMEOUT_MS,
+  PROTOCOL_VERSION, ATTESTATION_PROTOCOL, getRunnerConfig, isSandboxExecutionEnabled, checkSandboxRunner,
+  runIsolatedCommand, ALLOWED_COMMANDS, MAX_TIMEOUT_MS, getRequestDeadlineMs,
   buildAttestationPayload
 } = require("./sandbox-runner");
 
@@ -22,7 +22,7 @@ const configuredEnv = {
 
 function signedResult(overrides = {}) {
   const result = {
-    protocolVersion: 1, passed: true, exitCode: 0,
+    protocolVersion: PROTOCOL_VERSION, requestId: "123e4567-e89b-42d3-a456-426614174000", passed: true, exitCode: 0,
     stdout: "ok", stderr: "", durationMs: 10,
     timedOut: false, isolation: "microvm", runnerId: "test-runner",
     ...overrides
@@ -32,6 +32,12 @@ function signedResult(overrides = {}) {
     .digest("hex");
   return result;
 }
+
+test("backend deadline covers the complete bounded microVM lifecycle", () => {
+  assert.equal(getRequestDeadlineMs(30000), 210000);
+  assert.equal(getRequestDeadlineMs(MAX_TIMEOUT_MS), 300000);
+  assert.equal(getRequestDeadlineMs(MAX_TIMEOUT_MS * 10), 300000);
+});
 
 test("execution enablement alone is insufficient without explicit zero-cost confirmation", async () => {
   assert.equal(isSandboxExecutionEnabled({ IRHCF_SANDBOX_EXECUTION_ENABLED: "true" }), false);
@@ -90,33 +96,53 @@ test("runner sends bounded requests and accepts only cryptographically attested 
     env: configuredEnv,
     fetchImpl: async (url, options) => {
       request = { url, options, body: JSON.parse(options.body) };
-      return { ok: true, status: 200, text: async () => JSON.stringify(signedResult()) };
+      return { ok: true, status: 200, text: async () => JSON.stringify(signedResult({ requestId: request.body.requestId })) };
     }
   });
   assert.equal(request.url, "https://sandbox.example.test/v1/execute");
   assert.equal(request.options.method, "POST");
   assert.equal(request.options.headers.authorization, "Bearer test-token");
   assert.equal(request.body.timeoutMs, MAX_TIMEOUT_MS);
+  assert.equal(request.body.protocolVersion, PROTOCOL_VERSION);
+  assert.match(request.body.requestId, /^[0-9a-f-]{36}$/i);
   assert.equal(Object.hasOwn(request.body, "limits"), false);
-  assert.deepEqual(Object.keys(request.body).sort(), ["command", "entry", "files", "protocolVersion", "timeoutMs"].sort());
+  assert.deepEqual(Object.keys(request.body).sort(), ["command", "entry", "files", "protocolVersion", "requestId", "timeoutMs"].sort());
   assert.deepEqual(request.body.files, files);
   assert.equal(result.passed, true);
+  assert.equal(result.requestId, request.body.requestId);
   assert.equal(result.isolation, "microvm");
   assert.equal(result.verification.attestationVerifiedByClient, true);
 });
 
+test("runner rejects a correctly signed response replayed for a different request ID", async () => {
+  const replayed = signedResult({ requestId: "123e4567-e89b-42d3-a456-426614174000" });
+  await assert.rejects(
+    runIsolatedCommand({
+      files, command: "node --test", env: configuredEnv,
+      fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify(replayed) })
+    }),
+    error => error.code === "SANDBOX_RUNNER_INVALID_RESPONSE"
+  );
+});
+
 test("runner rejects missing, invalid and tampered attestations", async () => {
-  const tampered = signedResult();
-  tampered.stdout = "changed-after-signing";
-  for (const payload of [
-    { protocolVersion: 1, passed: true, exitCode: 0 },
-    tampered,
-    { ...signedResult(), attestation: "not-a-signature" }
-  ]) {
+  const cases = [
+    requestId => ({ protocolVersion: PROTOCOL_VERSION, requestId, passed: true, exitCode: 0 }),
+    requestId => {
+      const result = signedResult({ requestId });
+      result.stdout = "changed-after-signing";
+      return result;
+    },
+    requestId => ({ ...signedResult({ requestId }), attestation: "not-a-signature" })
+  ];
+  for (const makePayload of cases) {
     await assert.rejects(
       runIsolatedCommand({
         files, command: ALLOWED_COMMANDS[0], env: configuredEnv,
-        fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify(payload) })
+        fetchImpl: async (_url, options) => {
+          const requestId = JSON.parse(options.body).requestId;
+          return { ok: true, status: 200, text: async () => JSON.stringify(makePayload(requestId)) };
+        }
       }),
       error => error.code === "SANDBOX_RUNNER_ATTESTATION_INVALID"
     );
@@ -148,12 +174,27 @@ test("sandbox health probe validates dedicated runner identity and attestation p
       assert.equal(options.method, "GET");
       assert.equal(options.redirect, "error");
       return { ok: true, status: 200, json: async () => ({
-        ok: true, ready: true, executionEnabled: true,
-        runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1"
+        ok: true, ready: true, controlPlaneReady: true, executionVerified: true, executionEnabled: true,
+        runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v2"
       }) };
     }
   });
-  assert.deepEqual(result, { configured: true, ready: true, reason: null });
+  assert.deepEqual(result, { configured: true, ready: true, controlPlaneReady: true, executionVerified: true, reason: null });
+});
+
+test("sandbox health probe does not confuse provider API access with proven microVM execution", async () => {
+  const result = await checkSandboxRunner({
+    env: configuredEnv,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({
+      ok: true, ready: false, controlPlaneReady: true, executionVerified: false,
+      executionEnabled: true, runner: "irhcf-sandbox-runner",
+      attestationProtocol: "hmac-sha256-v2",
+      reason: "A completed disposable microVM execution has not yet been verified."
+    }) })
+  });
+  assert.equal(result.controlPlaneReady, true);
+  assert.equal(result.executionVerified, false);
+  assert.equal(result.ready, false);
 });
 
 test("sandbox health probe fails closed on wrong identity, protocol or unreachable runner", async () => {
@@ -183,7 +224,7 @@ test("sandbox health probe distinguishes live-but-disabled runner from execution
     env: configuredEnv,
     fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({
       ok: true, ready: false, executionEnabled: false,
-      runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1",
+      runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v2",
       reason: "Sandbox execution is disabled by the zero-spend budget policy."
     }) })
   });

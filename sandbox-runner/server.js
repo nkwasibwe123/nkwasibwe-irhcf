@@ -14,13 +14,17 @@ const RUNNER_EXECUTION_ENABLED =
   ["1", "true", "yes", "on"].includes(String(process.env.IRHCF_SANDBOX_EXECUTION_ENABLED || "false").trim().toLowerCase()) &&
   String(process.env.IRHCF_SANDBOX_ZERO_COST_CONFIRMED || "false").trim().toLowerCase() === "true";
 const IMAGE = process.env.IRHCF_SANDBOX_IMAGE || "irhcf-sandbox:latest";
-const MAX_BODY = 52 * 1024 * 1024;
+const MAX_TOTAL_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_BODY = MAX_TOTAL_FILE_BYTES + 512 * 1024;
 const MAX_FILES = 100;
 const MAX_FILE_BYTES = 500000;
 const MAX_TIMEOUT_MS = 120000;
 const MAX_CONCURRENT_RUNS = Math.max(1, Math.min(8, Number(process.env.IRHCF_SANDBOX_MAX_CONCURRENT_RUNS) || 2));
 let activeRuns = 0;
-const ALLOWED = new Set(["node --test", "npm test", "npm run build", "python -m pytest", "python -m unittest"]);
+let executionVerified = false;
+const ALLOWED = new Set(["node --test", "python -m unittest"]);
+const MAX_SEEN_REQUEST_IDS = 10000;
+const seenRequestIds = new Map();
 
 function send(res, status, data) {
   const body = Buffer.from(JSON.stringify(data));
@@ -34,7 +38,8 @@ function safeEqual(a, b) {
 }
 function buildAttestationPayload(result) {
   return {
-    protocolVersion: 1,
+    protocolVersion: 2,
+    requestId: String(result.requestId || "").slice(0, 36),
     passed: result.passed,
     exitCode: result.exitCode,
     stdout: String(result.stdout ?? "").replace(/\u0000/g, "").trim().slice(0, 20000),
@@ -61,24 +66,31 @@ async function readBody(req) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 function validate(payload) {
-  if (!payload || payload.protocolVersion !== 1 || !ALLOWED.has(payload.command)) throw Object.assign(new Error("Invalid protocol or command"), { status: 400 });
+  const allowedRequestKeys = new Set(["protocolVersion", "requestId", "command", "entry", "timeoutMs", "files"]);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+      Object.keys(payload).some(key => !allowedRequestKeys.has(key))) throw Object.assign(new Error("Unknown or invalid request fields"), { status: 400 });
+  if (payload.protocolVersion !== 2 || !ALLOWED.has(payload.command) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(payload.requestId || ""))) throw Object.assign(new Error("Invalid protocol, request ID or command"), { status: 400 });
   if (!Array.isArray(payload.files) || payload.files.length < 1 || payload.files.length > MAX_FILES) throw Object.assign(new Error("Invalid file count"), { status: 400 });
   const seen = new Set();
+  let totalBytes = 0;
   for (const file of payload.files) {
+    if (!file || typeof file !== "object" || Array.isArray(file) || Object.keys(file).some(key => !["name", "content"].includes(key))) throw Object.assign(new Error("Unknown or invalid file fields"), { status: 400 });
     const name = String(file?.name || "");
     const parts = name.split("/");
-    if (!name || name.includes("\\") ||
-        parts.some(part => !part || part === "." || part === ".." ||
-          !/^[A-Za-z0-9._-]+$/.test(part) || part.startsWith(".")) ||
+    if (!name || name.length > 240 || name.includes("\\") ||
+        parts.some(part => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(part)) ||
         /(^|\/)(node_modules|\.git|\.env|\.secrets|secrets|credentials|private|coverage|dist|build)(\/|$)/i.test(name) ||
         /(^|\/)(id_rsa|.*\.(pem|key|p12|pfx))$/i.test(name) ||
         seen.has(name)) throw Object.assign(new Error("Unsafe or duplicate filename"), { status: 400 });
     if (typeof file.content !== "string") throw Object.assign(new Error("File content must be a string"), { status: 400 });
-    if (Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES) throw Object.assign(new Error("File too large"), { status: 413 });
+    const fileBytes = Buffer.byteLength(file.content, "utf8");
+    if (fileBytes > MAX_FILE_BYTES) throw Object.assign(new Error("File too large"), { status: 413 });
+    totalBytes += fileBytes;
+    if (totalBytes > MAX_TOTAL_FILE_BYTES) throw Object.assign(new Error("Candidate source exceeds total byte limit"), { status: 413 });
     seen.add(name);
   }
   const timeoutMs = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(payload.timeoutMs) || 30000));
-  return { files: payload.files, command: payload.command, timeoutMs };
+  return { requestId: payload.requestId, files: payload.files, command: payload.command, timeoutMs };
 }
 
 function probeDocker(args, timeoutMs = 2500) {
@@ -110,10 +122,49 @@ async function checkDockerReady() {
   return probeDocker(["image", "inspect", IMAGE, "--format", "{{.Id}}"]);
 }
 
+function runDockerCli(args, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+    const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH || "/usr/bin:/bin" } });
+    const finish = (error, result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error); else resolve(result);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(new Error("Docker cleanup command exceeded its deadline."));
+    }, timeoutMs);
+    child.stdout.on("data", chunk => { if (stdout.length < 4000) stdout += chunk.toString("utf8").slice(0, 4000 - stdout.length); });
+    child.stderr.on("data", chunk => { if (stderr.length < 2000) stderr += chunk.toString("utf8").slice(0, 2000 - stderr.length); });
+    child.on("error", error => finish(error));
+    child.on("close", code => {
+      if (code !== 0) return finish(new Error("Docker cleanup command failed: " + stderr.slice(0, 500)));
+      finish(null, { stdout, stderr });
+    });
+  });
+}
+
+async function terminateRunContainers(runnerId) {
+  const listed = await runDockerCli(["ps", "-q", "--filter", "label=irhcf.run=" + runnerId]);
+  const ids = listed.stdout.trim().split(/\s+/).filter(Boolean);
+  for (const id of ids) {
+    try {
+      await runDockerCli(["kill", id]);
+    } catch (error) {
+      const remaining = await runDockerCli(["ps", "-q", "--filter", "id=" + id]);
+      if (remaining.stdout.trim().split(/\s+/).includes(id)) throw error;
+    }
+  }
+}
+
 async function runDocker(payload) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-run-"));
   const runnerId = crypto.randomUUID();
-  let timer; let timedOut = false; let stdout = ""; let stderr = "";
+  let timer; let timedOut = false; let cleanupConfirmed = true; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
       const filePath = path.resolve(dir, file.name);
@@ -178,47 +229,71 @@ async function runDocker(payload) {
       timer = setTimeout(() => {
         timedOut = true;
         child.kill("SIGKILL");
-        // Kill the labeled container as well; terminating the docker CLI alone
-        // does not guarantee the daemon stopped the workload.
-        const cleanup = spawn("docker", ["ps", "-q", "--filter", "label=irhcf.run=" + runnerId], { stdio: ["ignore", "pipe", "ignore"] });
-        let ids = ""; cleanup.stdout.on("data", c => ids += c.toString("utf8"));
-        cleanup.on("close", () => { for (const id of ids.trim().split(/\s+/).filter(Boolean)) spawn("docker", ["kill", id], { stdio: "ignore" }); });
-        finish({ exitCode: 124 });
+        // Do not report completion or delete the workspace until the daemon
+        // confirms the labeled container has stopped.
+        terminateRunContainers(runnerId).then(() => finish({ exitCode: 124 })).catch(error => {
+          cleanupConfirmed = false;
+          stderr += "\nContainer termination unconfirmed: " + String(error.message || error).slice(0, 500);
+          finish({ exitCode: 124 });
+        });
       }, payload.timeoutMs);
-      child.on("error", error => { stderr += String(error.message).slice(0, 1000); finish({ exitCode: 127 }); });
-      child.on("close", code => finish({ exitCode: Number.isInteger(code) ? code : 1 }));
+      child.on("error", error => { if (!timedOut) { stderr += String(error.message).slice(0, 1000); finish({ exitCode: 127 }); } });
+      child.on("close", code => { if (!timedOut) finish({ exitCode: Number.isInteger(code) ? code : 1 }); });
     });
-    return { protocolVersion: 1, passed: outcome.exitCode === 0 && !timedOut, exitCode: outcome.exitCode, stdout, stderr, durationMs: Date.now() - started, timedOut, isolation: "hardened_container", runnerId };
+    if (!cleanupConfirmed) {
+      throw Object.assign(new Error("Docker container termination could not be confirmed; the workspace was retained for operator cleanup."), { code: "RUNNER_CLEANUP_UNCONFIRMED" });
+    }
+    return { protocolVersion: 2, requestId: payload.requestId, passed: outcome.exitCode === 0 && !timedOut, exitCode: outcome.exitCode, stdout, stderr, durationMs: Date.now() - started, timedOut, isolation: "hardened_container", runnerId };
   } finally {
-    await fs.chmod(dir, 0o755).catch(() => {});
-    await fs.rm(dir, { recursive: true, force: true });
+    if (cleanupConfirmed) {
+      await fs.chmod(dir, 0o755).catch(() => {});
+      await fs.rm(dir, { recursive: true, force: true });
+    } else {
+      process.stderr.write("[irhcf-runner] retained workspace after unconfirmed container cleanup: " + dir + "\n");
+    }
   }
 }
 const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/health") {
     const credentialsReady = Boolean(TOKEN && ATTESTATION_SECRET.length >= 32 && RUNNER_EXECUTION_ENABLED);
     const dockerReady = credentialsReady ? await checkDockerReady() : false;
-    const ready = credentialsReady && dockerReady;
+    const ready = credentialsReady && dockerReady && executionVerified;
     const reason = !credentialsReady
       ? "Runner token, separate 32-character attestation secret, execution enablement and explicit zero-cost confirmation are required."
-      : !dockerReady ? "Docker engine or the configured sandbox image is unavailable." : null;
-    return send(res, 200, { ok: true, ready, executionEnabled: ready, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1", reason });
+      : !dockerReady ? "Docker engine or the configured sandbox image is unavailable."
+      : !executionVerified ? "Docker control plane is reachable; a completed isolated container execution has not yet been verified." : null;
+    return send(res, 200, { ok: true, ready, controlPlaneReady: credentialsReady && dockerReady, executionVerified, executionEnabled: credentialsReady, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v2", reason });
   }
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
   if (!TOKEN || ATTESTATION_SECRET.length < 32) return send(res, 503, { error: "runner_authentication_or_attestation_not_configured" });
-  if (!RUNNER_EXECUTION_ENABLED) return send(res, 403, { error: "sandbox_execution_disabled" });
-  if (!await checkDockerReady()) return send(res, 503, { error: "sandbox_engine_or_image_unavailable" });
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
+  if (!RUNNER_EXECUTION_ENABLED) return send(res, 403, { error: "sandbox_execution_disabled" });
   if (activeRuns >= MAX_CONCURRENT_RUNS) return send(res, 429, { error: "runner_at_capacity", retryAfterSeconds: 5 });
+  // Reserve capacity before any awaited Docker probe so concurrent requests
+  // cannot all pass the capacity check and fan out unbounded daemon probes.
   activeRuns += 1;
+  let payload;
+  let requestId = "";
   try {
-    const payload = validate(await readBody(req));
+    if (!await checkDockerReady()) return send(res, 503, { error: "sandbox_engine_or_image_unavailable" });
+    const rawPayload = await readBody(req);
+    requestId = String(rawPayload?.requestId || "").slice(0, 36);
+    payload = validate(rawPayload);
+    if (seenRequestIds.has(payload.requestId)) {
+      throw Object.assign(new Error("Duplicate request ID; refusing to execute the same job twice."), { status: 409 });
+    }
+    seenRequestIds.set(payload.requestId, Date.now());
+    while (seenRequestIds.size > MAX_SEEN_REQUEST_IDS) {
+      seenRequestIds.delete(seenRequestIds.keys().next().value);
+    }
     const result = await runDocker(payload);
+    if (result.isolation === "hardened_container" && result.runnerId && Number.isInteger(result.exitCode)) executionVerified = true;
     // Sign successful and failed executions alike; the client must verify the
     // exact bounded output before treating any test result as evidence.
     return send(res, 200, signResult(result));
   } catch (error) {
-    const failure = { protocolVersion: 1, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null };
+    if (error?.code === "RUNNER_CLEANUP_UNCONFIRMED") executionVerified = false;
+    const failure = { protocolVersion: 2, requestId, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null };
     return send(res, error.status || 500, ATTESTATION_SECRET.length >= 32 ? signResult(failure) : failure);
   } finally {
     activeRuns = Math.max(0, activeRuns - 1);

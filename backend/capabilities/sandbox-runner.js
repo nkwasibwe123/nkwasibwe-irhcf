@@ -3,13 +3,12 @@
 const crypto = require("node:crypto");
 const { validateFiles } = require("./sandbox");
 
+const PROTOCOL_VERSION = 2;
+const ATTESTATION_PROTOCOL = "hmac-sha256-v2";
 const MAX_TIMEOUT_MS = 120000;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const ALLOWED_COMMANDS = Object.freeze([
   "node --test",
-  "npm test",
-  "npm run build",
-  "python -m pytest",
   "python -m unittest"
 ]);
 
@@ -21,6 +20,12 @@ function isSandboxExecutionEnabled(env = process.env) {
   // The current platform spend ceiling is zero. A runner must not execute
   // merely because an endpoint/token exists or an enable flag was toggled.
   return explicitlyEnabled && zeroCostConfirmed;
+}
+
+function getRequestDeadlineMs(timeoutMs) {
+  const boundedTimeout = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(timeoutMs) || 30000));
+  // Cover VM provisioning/readiness, guest execution and confirmed termination.
+  return Math.min(300000, boundedTimeout + 180000);
 }
 
 function cleanText(value, max = 2000) {
@@ -60,7 +65,8 @@ function getRunnerConfig(env = process.env) {
 
 function buildAttestationPayload(result) {
   return {
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
+    requestId: cleanText(result.requestId, 36),
     passed: result.passed,
     exitCode: result.exitCode,
     stdout: cleanText(result.stdout, 20000),
@@ -84,9 +90,9 @@ function verifyRunnerAttestation(result, secret) {
 
 async function checkSandboxRunner({ env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 4000 } = {}) {
   const config = getRunnerConfig(env);
-  if (!config.configured) return { configured: false, ready: false, reason: "Sandbox runner URL, bearer token and 32-character attestation secret are required." };
-  if (!isSandboxExecutionEnabled(env)) return { configured: true, ready: false, reason: "Sandbox execution is disabled by the zero-spend budget policy." };
-  if (typeof fetchImpl !== "function") return { configured: true, ready: false, reason: "Fetch is unavailable." };
+  if (!config.configured) return { configured: false, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Sandbox runner URL, bearer token and 32-character attestation secret are required." };
+  if (!isSandboxExecutionEnabled(env)) return { configured: true, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Sandbox execution is disabled by the zero-spend budget policy." };
+  if (typeof fetchImpl !== "function") return { configured: true, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Fetch is unavailable." };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(500, Math.min(10000, Number(timeoutMs) || 4000)));
   if (typeof timer.unref === "function") timer.unref();
@@ -94,14 +100,15 @@ async function checkSandboxRunner({ env = process.env, fetchImpl = globalThis.fe
     const response = await fetchImpl(config.endpoint + "/health", {
       method: "GET", headers: { accept: "application/json" }, redirect: "error", signal: controller.signal
     });
-    if (!response?.ok) return { configured: true, ready: false, reason: "Sandbox health endpoint returned HTTP " + (response?.status || "unknown") + "." };
+    if (!response?.ok) return { configured: true, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Sandbox health endpoint returned HTTP " + (response?.status || "unknown") + "." };
     const payload = await response.json();
     const ready = payload?.ok === true && payload?.ready === true &&
+      payload?.controlPlaneReady === true && payload?.executionVerified === true &&
       payload?.executionEnabled === true && payload?.runner === "irhcf-sandbox-runner" &&
-      payload?.attestationProtocol === "hmac-sha256-v1";
-    return { configured: true, ready, reason: ready ? null : cleanText(payload?.reason, 300) || "Sandbox runner is live but not execution-ready." };
+      payload?.attestationProtocol === ATTESTATION_PROTOCOL;
+    return { configured: true, ready, controlPlaneReady: payload?.controlPlaneReady === true, executionVerified: payload?.executionVerified === true, reason: ready ? null : cleanText(payload?.reason, 300) || "Sandbox runner is live but not execution-ready." };
   } catch (error) {
-    return { configured: true, ready: false, reason: String(error?.message || error).slice(0, 300) };
+    return { configured: true, ready: false, controlPlaneReady: false, executionVerified: false, reason: String(error?.message || error).slice(0, 300) };
   } finally {
     clearTimeout(timer);
   }
@@ -126,7 +133,12 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
 
   const boundedTimeout = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(timeoutMs) || 30000));
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), boundedTimeout);
+  // The runner needs bounded time to provision a disposable VM, wait for readiness,
+  // execute the guest command and confirm cleanup. Do not abandon it at the guest
+  // command deadline or create an orphaned billable workload.
+  const requestDeadlineMs = getRequestDeadlineMs(boundedTimeout);
+  const timer = setTimeout(() => controller.abort(), requestDeadlineMs);
+  const requestId = crypto.randomUUID();
   if (typeof timer.unref === "function") timer.unref();
   try {
     const response = await fetchImpl(config.endpoint + "/v1/execute", {
@@ -137,7 +149,7 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
         accept: "application/json"
       },
       body: JSON.stringify({
-        protocolVersion: 1, command: normalizedCommand, entry: entry || null,
+        protocolVersion: PROTOCOL_VERSION, requestId, command: normalizedCommand, entry: entry || null,
         timeoutMs: boundedTimeout,
         files: files.map(file => ({ name: file.name, content: String(file.content || "") }))
       }),
@@ -156,8 +168,8 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
     let result;
     try { result = JSON.parse(raw); }
     catch { throw Object.assign(new Error("Isolated runner returned invalid JSON."), { code: "SANDBOX_RUNNER_INVALID_RESPONSE" }); }
-    if (result?.protocolVersion !== 1 || typeof result?.passed !== "boolean") {
-      throw Object.assign(new Error("Isolated runner response did not match protocol version 1."), { code: "SANDBOX_RUNNER_INVALID_RESPONSE" });
+    if (result?.protocolVersion !== PROTOCOL_VERSION || result?.requestId !== requestId || typeof result?.passed !== "boolean") {
+      throw Object.assign(new Error("Isolated runner response did not match the request-bound protocol."), { code: "SANDBOX_RUNNER_INVALID_RESPONSE" });
     }
     if (!verifyRunnerAttestation(result, config.attestationSecret)) {
       throw Object.assign(new Error("Sandbox runner attestation is missing or invalid; isolation and output are not trusted."), {
@@ -167,7 +179,7 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
     const payload = buildAttestationPayload(result);
     return {
       ...payload,
-      verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" }
+      verification: { attestationVerifiedByClient: true, attestationProtocol: ATTESTATION_PROTOCOL }
     };
   } catch (error) {
     if (error?.name === "AbortError") {
@@ -180,7 +192,7 @@ async function runIsolatedCommand({ files, command, entry = null, timeoutMs = 30
 }
 
 module.exports = {
-  MAX_TIMEOUT_MS, MAX_RESPONSE_BYTES, ALLOWED_COMMANDS,
+  PROTOCOL_VERSION, ATTESTATION_PROTOCOL, MAX_TIMEOUT_MS, MAX_RESPONSE_BYTES, ALLOWED_COMMANDS,
   isSandboxExecutionEnabled, getRunnerConfig, checkSandboxRunner,
-  buildAttestationPayload, verifyRunnerAttestation, runIsolatedCommand
+  getRequestDeadlineMs, buildAttestationPayload, verifyRunnerAttestation, runIsolatedCommand
 };

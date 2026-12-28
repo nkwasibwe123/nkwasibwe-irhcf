@@ -190,12 +190,13 @@ test("runs only fixed recognized test commands and requires attested isolation",
   const calls = [];
   const service = createSoftwareFactoryCandidateService({
     repositoryAdapter: adapter,
+    sandboxEnv: { IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true" },
     sandboxRunner: async input => {
       calls.push(input);
       return {
         passed: true, exitCode: 0, durationMs: 12, isolation: "hardened_container",
         runnerId: "runner-test-1", stdout: "tests passed", stderr: "",
-        verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" }
+        verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v2" }
       };
     }
   });
@@ -215,7 +216,13 @@ test("runs only fixed recognized test commands and requires attested isolation",
 test("never claims tests passed when no zero-cost runner or no test files are available", async t => {
   const { adapter, original } = await fixture(t);
   const noRunner = createSoftwareFactoryCandidateService({ repositoryAdapter: adapter });
-  const candidate = await noRunner.prepare({ taskId: 50, metadata: { workspace: "build" }, result: { softwareFactoryPatch: manifest(original) } });
+  const candidate = await noRunner.prepare({
+    taskId: 50, metadata: { workspace: "build" },
+    result: { softwareFactoryPatch: manifest(original, [
+      { path: "backend/core/sample.js", expectedSha256: hash(original), content: "module.exports = 2;" },
+      { path: "backend/core/sample.test.js", expectedSha256: null, content: "require('node:assert');" }
+    ]) }
+  });
   const blocked = await noRunner.validate(candidate);
   assert.equal(blocked.status, "static_checks_passed_sandbox_blocked");
   assert.equal(blocked.staticChecksExecuted, true);
@@ -225,6 +232,7 @@ test("never claims tests passed when no zero-cost runner or no test files are av
 
   const withRunner = createSoftwareFactoryCandidateService({
     repositoryAdapter: adapter,
+    sandboxEnv: { IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true" },
     sandboxRunner: async () => { throw new Error("must not run without test files"); }
   });
   const noTestsCandidate = await withRunner.prepare({ taskId: 51, metadata: { workspace: "build" }, result: { softwareFactoryPatch: manifest(original) } });
@@ -238,6 +246,7 @@ test("rejects an unattested sandbox result even when it claims success", async t
   const { adapter, original } = await fixture(t);
   const service = createSoftwareFactoryCandidateService({
     repositoryAdapter: adapter,
+    sandboxEnv: { IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true" },
     sandboxRunner: async () => ({ passed: true, exitCode: 0, isolation: "hardened_container", runnerId: "fake" })
   });
   const candidate = await service.prepare({
@@ -256,9 +265,10 @@ test("reports failed isolated tests without treating the candidate as verified",
   const { adapter, original } = await fixture(t);
   const service = createSoftwareFactoryCandidateService({
     repositoryAdapter: adapter,
+    sandboxEnv: { IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true" },
     sandboxRunner: async () => ({
       passed: false, exitCode: 1, isolation: "hardened_container", runnerId: "runner-fail",
-      verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v1" },
+      verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v2" },
       stderr: "Assertion failed"
     })
   });
@@ -286,7 +296,7 @@ test("static candidate validation parses JavaScript without executing candidate 
     ]) }
   });
   const validation = await service.validate(candidate);
-  assert.equal(validation.status, "static_checks_passed_sandbox_blocked");
+  assert.equal(validation.status, "not_run");
   assert.equal(validation.staticChecksExecuted, true);
   assert.equal(validation.testsExecuted, false);
   assert.ok(validation.syntaxChecked.includes("backend/core/sample.js"));

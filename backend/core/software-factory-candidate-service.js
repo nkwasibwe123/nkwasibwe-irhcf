@@ -1,7 +1,7 @@
 "use strict";
 
 const { cleanRelativePath } = require("./software-factory-repository-adapter");
-const { buildSandbox, cleanupSandbox } = require("../capabilities/sandbox");
+const { createSandboxOrchestrator } = require("../capabilities/sandbox-orchestrator");
 
 const MAX_PATCH_BYTES = 350000;
 const MAX_PATCH_FILES = 100;
@@ -81,10 +81,14 @@ function validatePatchShape(patch) {
   return { schemaVersion: 1, baseFiles, changes };
 }
 
-function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunner = null } = {}) {
+function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunner = null, sandboxEnv = process.env } = {}) {
   if (!repositoryAdapter || typeof repositoryAdapter.stageCandidatePatch !== "function") {
     throw new Error("Software Factory candidate service requires a repository adapter.");
   }
+  const sandboxOrchestrator = createSandboxOrchestrator({
+    env: sandboxEnv,
+    isolatedRunner: typeof sandboxRunner === "function" ? sandboxRunner : undefined
+  });
 
   async function prepare({ taskId, metadata = {}, result = {}, signal = null } = {}) {
     if (!isSoftwareFactoryMetadata(metadata)) return null;
@@ -179,46 +183,28 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
     }
     try {
       const files = await repositoryAdapter.readCandidateFiles(candidate.candidateId, candidate.files || []);
-      let staticWorkspace;
-      try {
-        staticWorkspace = await buildSandbox({ files });
-      } catch (error) {
+      const staticValidation = await sandboxOrchestrator.run({ profile: "static_validation", files, signal });
+      if (staticValidation.status !== "static_checks_passed") {
         return {
-          status: "static_failed",
-          code: error?.code || "SF_STATIC_VALIDATION_FAILED",
-          reason: String(error?.message || "Candidate static validation failed.").slice(0, 500),
-          staticChecksExecuted: true, syntaxChecked: [], sandboxAttempted: false,
-          sandboxExecuted: false, testsExecuted: false, sourceFileCount: files.length
+          status: staticValidation.status === "cancelled" ? "cancelled" : "static_failed",
+          code: staticValidation.code || "SF_STATIC_VALIDATION_FAILED",
+          reason: String(staticValidation.reason || "Candidate static validation failed.").slice(0, 500),
+          staticChecksExecuted: staticValidation.staticChecksExecuted === true,
+          syntaxChecked: staticValidation.syntaxChecked || [],
+          sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false, sourceFileCount: files.length
         };
       }
-      const syntaxChecked = staticWorkspace.syntaxChecked || [];
-      const cleaned = await cleanupSandbox(staticWorkspace.root);
-      if (!cleaned) {
-        return {
-          status: "blocked", code: "SF_STATIC_WORKSPACE_CLEANUP_FAILED",
-          reason: "Static validation completed but its temporary workspace cleanup was not confirmed.",
-          staticChecksExecuted: true, syntaxChecked, sandboxAttempted: false,
-          sandboxExecuted: false, testsExecuted: false
-        };
-      }
-      const jsTests = files.some(file => /\.(?:test|spec)\.(?:c|m)?js$/i.test(file.name));
-      const pythonTests = files.some(file => /(^|\/)test_[^/]+\.py$/i.test(file.name) || /_test\.py$/i.test(file.name));
-      const commands = [];
-      if (jsTests) commands.push("node --test");
-      if (pythonTests) commands.push("python -m unittest");
-      if (typeof sandboxRunner !== "function") {
-        return {
-          status: "static_checks_passed_sandbox_blocked",
-          code: "SF_ZERO_COST_SANDBOX_NOT_CONFIRMED",
-          reason: syntaxChecked.length
-            ? "Static path, size and JavaScript syntax checks passed for " + syntaxChecked.length + " file(s), but tests were not executed because no zero-cost sandbox is available."
-            : "Static path and size checks passed, but no JavaScript files were available for syntax checking and tests were not executed because no zero-cost sandbox is available.",
-          staticChecksExecuted: true, syntaxChecked,
-          sandboxAttempted: false, sandboxExecuted: false, testsExecuted: false,
-          sourceFileCount: files.length
-        };
-      }
-      if (!commands.length) {
+      const syntaxChecked = staticValidation.syntaxChecked || [];
+      const candidatePaths = [
+        ...(Array.isArray(candidate.files) ? candidate.files : []).map(file => String(file.path || file.name || "")),
+        ...files.map(file => String(file.name || file.path || ""))
+      ];
+      const jsTests = candidatePaths.some(name => /\.(?:test|spec)\.(?:c|m)?js$/i.test(name));
+      const pythonTests = candidatePaths.some(name => /(^|\/)test_[^/]+\.py$/i.test(name) || /_test\.py$/i.test(name));
+      const profiles = [];
+      if (jsTests) profiles.push("node_tests");
+      if (pythonTests) profiles.push("python_tests");
+      if (!profiles.length) {
         return {
           status: "not_run",
           code: "SF_TEST_FILES_NOT_INCLUDED",
@@ -229,58 +215,33 @@ function createSoftwareFactoryCandidateService({ repositoryAdapter, sandboxRunne
         };
       }
       const results = [];
-      for (const command of commands) {
+      for (const profile of profiles) {
         if (signal?.aborted) {
-          return { status: "cancelled", reason: "Task was cancelled during sandbox validation.", staticChecksExecuted: true, syntaxChecked, sandboxAttempted: true, sandboxExecuted: results.length > 0, testsExecuted: results.length > 0, results };
+          return { status: "cancelled", reason: "Task was cancelled during sandbox validation.", staticChecksExecuted: true, syntaxChecked, sandboxAttempted: results.length > 0, sandboxExecuted: results.length > 0 ? null : false, testsExecuted: results.length > 0 ? null : false, results };
         }
-        let result;
-        try {
-          result = await sandboxRunner({
-            files,
-            command,
-            timeoutMs: 120000
-          });
-        } catch (error) {
+        const result = await sandboxOrchestrator.run({ profile, files, timeoutMs: 120000, signal });
+        if (result.status !== "passed") {
+          const untrusted = result.status === "failed_or_untrusted" && result.attestationVerified !== true;
+          const blocked = result.status === "blocked" || untrusted;
+          const zeroSpendBlocked = result.code === "SANDBOX_ZERO_SPEND_DISABLED";
           return {
-            status: "blocked",
-            code: error?.code || "SF_SANDBOX_EXECUTION_UNAVAILABLE",
-            reason: String(error?.message || "Sandbox runner failed.").slice(0, 500),
-            staticChecksExecuted: true, syntaxChecked, sandboxAttempted: true, sandboxExecuted: false, testsExecuted: true, results
-          };
-        }
-        const attested = result?.verification?.attestationVerifiedByClient === true &&
-          result?.verification?.attestationProtocol === "hmac-sha256-v1" &&
-          (result?.isolation === "hardened_container" || result?.isolation === "microvm") &&
-          typeof result?.runnerId === "string" && result.runnerId.trim();
-        if (!attested) {
-          return {
-            status: "blocked",
-            code: "SF_SANDBOX_EVIDENCE_UNTRUSTED",
-            reason: "Sandbox result lacks verified runner attestation, isolation type or traceable run ID.",
-            staticChecksExecuted: true, syntaxChecked, sandboxAttempted: true, sandboxExecuted: true, testsExecuted: true, results
+            status: result.status === "cancelled" ? "cancelled" : zeroSpendBlocked ? "static_checks_passed_sandbox_blocked" : blocked ? "blocked" : "failed",
+            code: result.code || (untrusted ? "SF_SANDBOX_EVIDENCE_UNTRUSTED" : "SF_SANDBOX_TESTS_FAILED"),
+            reason: String(result.reason || "Sandbox test validation did not pass.").slice(0, 500),
+            staticChecksExecuted: true, syntaxChecked,
+            sandboxAttempted: result.sandboxAttempted === true,
+            sandboxExecuted: result.sandboxExecuted,
+            testsExecuted: result.testsExecuted,
+            executionOutcome: result.executionOutcome,
+            results
           };
         }
         results.push({
-          command,
-          passed: result.passed === true && result.exitCode === 0,
-          exitCode: result.exitCode,
-          durationMs: Number.isFinite(result.durationMs) ? result.durationMs : null,
-          isolation: result.isolation,
-          runnerId: result.runnerId,
-          stdout: String(result.stdout || "").slice(0, 5000),
-          stderr: String(result.stderr || "").slice(0, 5000)
+          command: profile === "node_tests" ? "node --test" : "python -m unittest",
+          passed: true, exitCode: result.exitCode, durationMs: result.durationMs,
+          isolation: result.isolation, runnerId: result.runnerId,
+          stdout: result.stdout || "", stderr: result.stderr || ""
         });
-        if (result.passed !== true || result.exitCode !== 0) {
-          const failure = results[results.length - 1];
-          const diagnostic = String(failure.stderr || failure.stdout || "").trim().slice(0, 300);
-          return {
-            status: "failed",
-            code: "SF_SANDBOX_TESTS_FAILED",
-            reason: "Isolated candidate command " + command + " failed with exit code " + String(result.exitCode) +
-              (diagnostic ? ": " + diagnostic : "."),
-            sandboxAttempted: true, sandboxExecuted: true, testsExecuted: true, results
-          };
-        }
       }
       return {
         status: "passed",

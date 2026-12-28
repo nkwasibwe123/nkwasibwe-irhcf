@@ -8,7 +8,7 @@ const { execFile } = require("child_process");
 const { promisify } = require("util");
 const execFileAsync = promisify(execFile);
 
-const SAFE_NAME = /^[A-Za-z0-9._-]+$/;
+const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const SANDBOX_PREFIX = "irhcf-sandbox-";
 const MAX_FILES = 100;
 const MAX_FILE_BYTES = 500000;
@@ -32,12 +32,13 @@ function validateFiles(files, entry = null) {
     const parts = name.split("/");
     if (
       !name ||
+      name.length > 240 ||
       name.includes("\\") ||
       parts.some(part => !part || part === "." || part === ".." || !SAFE_NAME.test(part))
     ) {
       throw new Error("Unsafe sandbox file name.");
     }
-    if (parts.some(part => part.startsWith(".") && part !== ".gitignore")) {
+    if (parts.some(part => part.startsWith("."))) {
       throw new Error("Hidden sandbox files are not allowed.");
     }
     if (
