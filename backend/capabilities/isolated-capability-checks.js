@@ -30,7 +30,7 @@ function createIsolatedTestAdapter({ runner = runIsolatedCommand, command = "nod
     try {
       const result = await runner({ files: payload, command, entry, timeoutMs });
       const attested = result?.verification?.attestationVerifiedByClient === true &&
-        result?.verification?.attestationProtocol === "hmac-sha256-v1" &&
+        result?.verification?.attestationProtocol === "hmac-sha256-v2" &&
         (result?.isolation === "hardened_container" || result?.isolation === "microvm") &&
         typeof result?.runnerId === "string" && result.runnerId.trim().length > 0;
       const passed = result?.passed === true && result?.timedOut !== true &&
