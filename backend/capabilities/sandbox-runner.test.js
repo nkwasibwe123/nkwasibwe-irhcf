@@ -120,17 +120,23 @@ test("runner rejects a correctly signed response replayed for a different reques
 });
 
 test("runner rejects missing, invalid and tampered attestations", async () => {
-  const tampered = signedResult();
-  tampered.stdout = "changed-after-signing";
-  for (const payload of [
-    { protocolVersion: 1, passed: true, exitCode: 0 },
-    tampered,
-    { ...signedResult(), attestation: "not-a-signature" }
-  ]) {
+  const cases = [
+    requestId => ({ protocolVersion: PROTOCOL_VERSION, requestId, passed: true, exitCode: 0 }),
+    requestId => {
+      const result = signedResult({ requestId });
+      result.stdout = "changed-after-signing";
+      return result;
+    },
+    requestId => ({ ...signedResult({ requestId }), attestation: "not-a-signature" })
+  ];
+  for (const makePayload of cases) {
     await assert.rejects(
       runIsolatedCommand({
         files, command: ALLOWED_COMMANDS[0], env: configuredEnv,
-        fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify(payload) })
+        fetchImpl: async (_url, options) => {
+          const requestId = JSON.parse(options.body).requestId;
+          return { ok: true, status: 200, text: async () => JSON.stringify(makePayload(requestId)) };
+        }
       }),
       error => error.code === "SANDBOX_RUNNER_ATTESTATION_INVALID"
     );
