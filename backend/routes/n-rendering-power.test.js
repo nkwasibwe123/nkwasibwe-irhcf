@@ -874,7 +874,7 @@ test("Render workspace audit log is read-only and redacts actor identity and sec
       return new Response(JSON.stringify([{ cursor: "next", auditLog: {
         id: "aud-123456789", timestamp: "2026-12-28T00:00:00Z", event: "UpdateServiceEvent", status: "success",
         actor: { type: "user", id: "usr-123456789", email: "private@example.com" },
-        metadata: { service: "srv-1234567890abcd123456", apiKey: "private", field: "env_vars" }
+        metadata: { service: "srv-1234567890abcd123456", apiKey: "private", field: "env_vars", value: "private-value" }
       } }]), { status: 200 });
     }
   }));
@@ -884,6 +884,7 @@ test("Render workspace audit log is read-only and redacts actor identity and sec
   assert.equal(body.logs[0].event, "UpdateServiceEvent");
   assert.deepEqual(body.logs[0].actor, { type: "user", id: "usr-123456789" });
   assert.equal("apiKey" in body.logs[0].metadata, false);
+  assert.equal("value" in body.logs[0].metadata, false);
   assert.equal(JSON.stringify(body).includes("private@example.com"), false);
   assert.equal(requestedPath, "/v1/owners/tea-test/audit-logs?limit=100&direction=backward");
 });
