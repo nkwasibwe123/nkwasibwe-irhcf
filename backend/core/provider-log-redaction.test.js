@@ -16,8 +16,9 @@ test("provider diagnostics never dump raw Groq response bodies", () => {
 
 test("zero-cost execution requires an explicitly budget-approved provider and blocks paid fallback", () => {
   const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
-  assert.match(server, /options\.zeroCostOnly === true && getAvailableProviders\(\)\.length === 0/);
-  assert.match(server, /options\.zeroCostOnly !== true &&[\s\S]*?isProviderAllowedByBudget\("local"\)/);
+  assert.match(server, /const zeroCostProviderAvailable = getAvailableProviders\(\)\.length > 0 \|\|/);
+  assert.match(server, /localModelGenerator\?\.configured === true && isProviderAllowedByBudget\("local"\)/);
+  assert.match(server, /options\.zeroCostOnly === true && !zeroCostProviderAvailable/);
   assert.match(server, /zeroCostOnly: options\.zeroCostOnly === true/);
 });
 
