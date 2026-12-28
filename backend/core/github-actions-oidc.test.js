@@ -43,13 +43,15 @@ function verifier() {
   return { instance, getFetches: () => fetches };
 }
 
-test("accepts only a valid token from the scheduled main research workflow", async () => {
+test("accepts scheduled, manual, and main-push tokens from the trusted research workflow", async () => {
   const { instance, getFetches } = verifier();
   const result = await instance.verify(makeToken());
   assert.equal(result.verified, true);
   assert.equal(result.repository, "nkwasibwe123/nkwasibwe-irhcf");
   assert.equal(result.eventName, "schedule");
   await instance.verify(makeToken({ event_name: "workflow_dispatch" }));
+  const push = await instance.verify(makeToken({ event_name: "push" }));
+  assert.equal(push.eventName, "push");
   assert.equal(getFetches(), 1);
 });
 
