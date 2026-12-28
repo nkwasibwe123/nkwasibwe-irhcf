@@ -136,9 +136,17 @@ function createResearchReviewWorker(options = {}) {
       const safeError = rawMessage === "fetch failed" && errorCode
         ? "Network request failed (" + errorCode + ")"
         : (errorCode ? rawMessage + " (" + errorCode + ")" : rawMessage);
-      const failures = Array.isArray(error?.failures) ? error.failures : [];
+      const failures = [
+        ...(Array.isArray(error?.failures) ? error.failures : []),
+        ...(Array.isArray(error?.providerFailures) ? error.providerFailures : [])
+      ];
       const rateLimitFailure = failures.find(item => Number(item?.status) === 429 || /HTTP 429/i.test(String(item?.message || ""))) ||
         (Number(error?.status) === 429 ? error : null);
+      const safeProviderFailures = failures.slice(0, 10).map(item => ({
+        provider: String(item?.provider || item?.adapter || "unknown").slice(0, 40),
+        code: String(item?.code || "PROVIDER_FAILED").slice(0, 80),
+        status: Number.isFinite(Number(item?.status)) ? Number(item.status) : null
+      }));
       const providerUnavailable = ["ZERO_COST_PROVIDER_UNAVAILABLE", "AI_PROVIDERS_UNAVAILABLE", "AI_PROVIDER_UNAVAILABLE", "ADAPTER_UNAVAILABLE"].includes(errorCode);
       const attempts = Number(claimed.attempts || 0);
       const retry = Boolean(rateLimitFailure || providerUnavailable) || attempts < MAX_ATTEMPTS;
@@ -150,7 +158,7 @@ function createResearchReviewWorker(options = {}) {
         circuitErrorCode = provider ? provider.toUpperCase() + "_RATE_LIMITED" : "PROVIDER_RATE_LIMITED";
         circuitOpenUntil = nowMs() + retryDelaySeconds * 1000;
       } else if (providerUnavailable) {
-        retryDelaySeconds = 15 * 60;
+        retryDelaySeconds = 60;
         circuitErrorCode = errorCode;
         circuitOpenUntil = nowMs() + retryDelaySeconds * 1000;
       } else if (["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "ALL_ADAPTERS_FAILED"].includes(errorCode)) {
@@ -178,7 +186,8 @@ function createResearchReviewWorker(options = {}) {
         circuitOpen: circuitOpenUntil > nowMs(),
         circuitOpenUntil: circuitOpenUntil > nowMs() ? new Date(circuitOpenUntil).toISOString() : null,
         networkFailureCount,
-        errorCode: errorCode || null
+        errorCode: errorCode || null,
+        providerFailures: safeProviderFailures
       });
     }
   }
