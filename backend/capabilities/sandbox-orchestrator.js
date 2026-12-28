@@ -142,6 +142,8 @@ function createSandboxOrchestrator({
         runnerId: attested ? result.runnerId : null,
         exitCode: Number.isInteger(result?.exitCode) ? result.exitCode : null,
         timedOut: result?.timedOut === true, attestationVerified: attested,
+        stdout: attested ? String(result.stdout || "").slice(0, 5000) : "",
+        stderr: attested ? String(result.stderr || "").slice(0, 5000) : "",
         promotion: "NOT_APPROVED", durationMs: Math.max(0, now() - startedAt)
       };
     } catch (error) {
