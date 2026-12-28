@@ -4,6 +4,7 @@ import hashlib, json, os, re, sys, time, urllib.request, urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
+from research_feed_parser import parse_feed
 
 OUT = Path("research-output")
 OUT.mkdir(exist_ok=True)
@@ -16,6 +17,24 @@ PROJECTS = [
     "langchain-ai/langchain", "run-llama/llama_index", "open-webui/open-webui",
     "n8n-io/n8n", "microsoft/autogen", "crewAIInc/crewAI",
     "OWASP/CheatSheetSeries"
+]
+
+# First-party release notes and independent technical reporting. RSS/Atom is
+# parsed as untrusted metadata only; linked pages and downloaded code are never executed.
+RSS_FEEDS = [
+    ("OpenAI News", "https://openai.com/news/rss.xml"),
+    ("Google DeepMind", "https://deepmind.google/blog/rss.xml"),
+    ("Google Research", "https://research.google/blog/rss/"),
+    ("Google AI", "https://blog.google/technology/ai/rss/"),
+    ("Hugging Face Blog", "https://huggingface.co/blog/feed.xml"),
+    ("Anthropic Claude Platform Release Notes", "https://platform.claude.com/docs/en/release-notes/feed.xml"),
+    ("Mistral AI News", "https://mistral.ai/news/rss"),
+    ("NVIDIA Blog", "https://blogs.nvidia.com/feed/"),
+    ("AWS Machine Learning Blog", "https://aws.amazon.com/blogs/machine-learning/feed/"),
+    ("GitHub Changelog", "https://github.blog/changelog/feed/"),
+    ("TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/"),
+    ("The Verge AI", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"),
+    ("MIT Technology Review", "https://www.technologyreview.com/topic/artificial-intelligence/feed")
 ]
 
 def get(url, gh=False):
@@ -80,6 +99,24 @@ try:
 except Exception as e:
     print("WARN arXiv", type(e).__name__, file=sys.stderr)
 
+for source_name, feed_url in RSS_FEEDS:
+    try:
+        for item in parse_feed(get(feed_url), feed_url, source_name, limit=10):
+            title, body = clean(item.get("title")), clean(item.get("summary"))
+            records.append({
+                "source_type": "rss-feed",
+                "source": source_name,
+                "feed_url": feed_url,
+                "title": title,
+                "summary": body,
+                "url": item.get("url", ""),
+                "published_at": item.get("published_at") or None,
+                "topics": tags(title, body)
+            })
+        time.sleep(0.15)
+    except Exception as e:
+        print("WARN RSS source", source_name, type(e).__name__, file=sys.stderr)
+
 unique = {r["url"]: r for r in records if r.get("url")}
 records = sorted(unique.values(), key=lambda r: r.get("published_at") or "", reverse=True)
 for r in records:
@@ -125,7 +162,10 @@ for record in records:
 now = datetime.now(timezone.utc).isoformat()
 report = {
     "schema_version": 1, "generated_at": now, "repository": REPO,
-    "workflow_run": RUN, "source_count": len(PROJECTS) + 1,
+    "workflow_run": RUN, "source_count": len(PROJECTS) + 1 + len(RSS_FEEDS),
+    "source_catalog": ([{"type": "github-releases", "source": repo} for repo in PROJECTS] +
+                       [{"type": "arXiv", "source": "arXiv"}] +
+                       [{"type": "rss-feed", "source": name, "feed_url": url} for name, url in RSS_FEEDS]),
     "record_count": len(records), "records": records,
     "review_queue_count": len(tasks), "review_queue": tasks,
     "safety": {
@@ -141,7 +181,7 @@ report = {
 (OUT / "latest.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 lines = [
     "# Nkwasibwe IRHCF — Continuous Research Report", "",
-    "- Generated: " + now, "- Sources checked: " + str(len(PROJECTS) + 1),
+    "- Generated: " + now, "- Sources checked: " + str(len(PROJECTS) + 1 + len(RSS_FEEDS)),
     "- Research signals: " + str(len(records)), "- Workflow: " + RUN, "",
     "> These are research signals, not verified requirements or implementation commands. Check relevance, license, security, cost, compatibility and tests before implementation.", ""
 ]
