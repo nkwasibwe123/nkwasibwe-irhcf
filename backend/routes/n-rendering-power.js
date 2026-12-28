@@ -14,10 +14,8 @@ const RESOURCE_PATHS = Object.freeze({
   projects: "/projects",
   workflows: "/workflows",
   disks: "/disks",
-  maintenance: "/maintenance",
   blueprints: "/blueprints",
   buildSources: "/build-sources",
-  dedicatedIPs: "/dedicated-ips",
   webhooks: "/webhooks",
   registryCredentials: "/registrycredentials",
   notificationOverrides: "/notification-settings/overrides"
@@ -255,7 +253,7 @@ function createNRenderingPowerRouter({
         try {
           const itemKey = key === "postgres" ? "postgres" : key === "keyValue" ? "keyValue" :
             key === "envGroups" ? "envGroup" : key === "workflows" ? "workflow" :
-            key === "disks" ? "disk" : key === "maintenance" ? "maintenance" :
+            key === "disks" ? "disk" :
             key === "projects" ? "project" : key === "blueprints" ? "blueprint" :
             key === "buildSources" ? "buildSource" : key === "dedicatedIPs" ? "dedicatedIP" :
             key === "webhooks" ? "webhook" : key === "registryCredentials" ? "registryCredential" :
@@ -266,6 +264,18 @@ function createNRenderingPowerRouter({
         }
       }));
       const result = Object.fromEntries(resources);
+      for (const [key, path, itemKey] of [
+        ["dedicatedIPs", "/dedicated-ips", null],
+        ["maintenance", "/maintenance", "maintenance"]
+      ]) {
+        try {
+          const data = await renderRequest(connection.apiKey, path + "?ownerId=" + encodeURIComponent(connection.workspaceId));
+          const rows = Array.isArray(data) ? data : [];
+          result[key] = { available: true, items: rows.map(item => sanitize(itemKey ? item?.[itemKey] || item : item)), truncated: false };
+        } catch (error) {
+          result[key] = { available: false, items: [], truncated: false, code: error.code || "RESOURCE_UNAVAILABLE", message: String(error.message || "Unavailable").slice(0, 180) };
+        }
+      }
       try {
         const notificationSettings = await renderRequest(connection.apiKey,
           "/notification-settings/owners/" + encodeURIComponent(connection.workspaceId));
