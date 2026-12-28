@@ -126,7 +126,7 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
         [researchTaskId, configuredOwnerId, userId, scope, leaseToken, approvedAt]
       );
       const existing = await client.query(
-        "SELECT research_task_id,approved_by,user_id,approval_scope,status,task_id,lease_expires_at FROM irhcf_research_implementation_approvals WHERE research_task_id=$1 FOR UPDATE",
+        "SELECT research_task_id,approved_by,user_id,approval_scope,status,task_id,lease_token,lease_expires_at FROM irhcf_research_implementation_approvals WHERE research_task_id=$1 FOR UPDATE",
         [researchTaskId]
       );
       approval = existing.rows?.[0];
