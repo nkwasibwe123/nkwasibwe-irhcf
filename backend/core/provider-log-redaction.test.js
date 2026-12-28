@@ -19,7 +19,7 @@ test("zero-cost execution requires an explicitly budget-approved provider and bl
   assert.match(server, /const zeroCostProviderAvailable = getAvailableProviders\(\)\.length > 0 \|\|/);
   assert.match(server, /localModelGenerator\?\.configured === true && isProviderAllowedByBudget\("local"\)/);
   assert.match(server, /options\.zeroCostOnly === true && !zeroCostProviderAvailable/);
-  assert.match(server, /zeroCostOnly: options\.zeroCostOnly === true/);
+  assert.match(server, /\.\.\.\(options\.zeroCostOnly === true \? \{ zeroCostOnly: true \} : \{\}\)/);
 });
 
 test("local provider health uses validated generator configuration rather than raw env presence", () => {
