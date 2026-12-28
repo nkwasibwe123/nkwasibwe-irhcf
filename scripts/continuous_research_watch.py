@@ -43,7 +43,10 @@ def get(url, gh=False):
         headers["Authorization"] = "Bearer " + TOKEN
     req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=18) as res:
-        return res.read()
+        data = res.read(3_000_001)
+        if len(data) > 3_000_000:
+            raise ValueError("Research source response exceeded the 3 MB limit")
+        return data
 
 def clean(v, n=1000):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(v or ""))).strip()[:n]
