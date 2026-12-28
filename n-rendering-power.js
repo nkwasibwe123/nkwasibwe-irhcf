@@ -87,6 +87,21 @@
       option.textContent = choice.label;
       select.append(option);
     }
+    const actionSelect = $("actionServiceSelect");
+    actionSelect.replaceChildren();
+    const serviceChoices = (r.services?.items || []).filter(item => item && /^srv-[a-z0-9]{10,40}$/i.test(item.id || ""));
+    for (const item of serviceChoices) {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      actionSelect.append(option);
+    }
+    actionSelect.disabled = serviceChoices.length === 0;
+    $("serviceActionSelect").disabled = serviceChoices.length === 0;
+    $("actionConfirmation").disabled = serviceChoices.length === 0;
+    $("executeServiceActionButton").disabled = serviceChoices.length === 0;
+    if (serviceChoices.length) updateActionConfirmation();
+    else $("actionConfirmationHint").textContent = "No Render services available for actions.";
     select.disabled = choices.length === 0;
     $("loadObservabilityButton").disabled = choices.length === 0;
     $("loadDeploysButton").disabled = !choices.some(choice => choice.id.startsWith("srv-"));
@@ -98,6 +113,15 @@
     ready[1].lastElementChild.textContent = "Encrypted storage required";
     ready[2].lastElementChild.textContent = "Manifest preparation available";
     ready[3].lastElementChild.textContent = "Read-only inventory";
+  }
+  function updateActionConfirmation() {
+    const serviceId = $("actionServiceSelect").value;
+    const action = $("serviceActionSelect").value;
+    const phrase = serviceId ? "CONFIRM " + action.toUpperCase() + " " + serviceId : "";
+    $("actionConfirmationHint").textContent = phrase
+      ? "To proceed, type exactly: " + phrase + (action === "suspend" ? " · This will take the service offline." : "")
+      : "Choose a service and action.";
+    $("actionConfirmation").value = "";
   }
   async function refreshInventory() {
     if (!token) throw new Error("Injira muri konti ya Nkwasibwe IRHCF mbere yo guhuza Render.");
@@ -170,6 +194,38 @@
       const data = await api("/observability?resourceId=" + encodeURIComponent(id));
       $("operationsOutput").textContent = JSON.stringify(data, null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  $("actionServiceSelect").addEventListener("change", updateActionConfirmation);
+  $("serviceActionSelect").addEventListener("change", updateActionConfirmation);
+  $("executeServiceActionButton").addEventListener("click", async () => {
+    const serviceId = $("actionServiceSelect").value;
+    const action = $("serviceActionSelect").value;
+    const confirmation = $("actionConfirmation").value.trim();
+    if (!serviceId || !action) return;
+    const expected = "CONFIRM " + action.toUpperCase() + " " + serviceId;
+    if (confirmation !== expected) {
+      $("operationsOutput").textContent = "Confirmation phrase does not match. No action was sent.";
+      return;
+    }
+    if (action === "suspend" && !window.confirm("Suspend this service? It will stop serving traffic until resumed.")) return;
+    const button = $("executeServiceActionButton");
+    button.disabled = true;
+    button.textContent = "Sending request…";
+    $("operationsOutput").textContent = "Checking service ownership and sending confirmed action…";
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/actions", {
+        method: "POST",
+        body: JSON.stringify({ action, confirmation })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result, null, 2);
+      $("actionConfirmation").value = "";
+      await refreshInventory();
+    } catch (error) {
+      $("operationsOutput").textContent = error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Run confirmed action";
+    }
   });
   $("disconnectButton").addEventListener("click", async () => {
     if (!window.confirm("Disconnect Render from N rendering power? This removes the encrypted API key from IRHCF; it does not delete Render resources.")) return;
