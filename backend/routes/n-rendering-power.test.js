@@ -54,19 +54,35 @@ async function request(app, path, options = {}) {
   }
 }
 
-test("Render connection is owner-only and never returns the API key", async () => {
+test("Render connection requires explicit workspace selection and never returns the API key", async () => {
   process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
   const fetchImpl = async (url, options) => {
     assert.equal(url, "https://api.render.com/v1/owners?limit=100");
     assert.equal(options.headers.Authorization, "Bearer render_test_api_key_1234567890");
-    return new Response(JSON.stringify([{ owner: { id: "tea-test", name: "Test Workspace" } }]), { status: 200 });
+    return new Response(JSON.stringify([
+      { owner: { id: "tea-test", name: "Test Workspace" } },
+      { owner: { id: "tea-second", name: "Second Workspace" } }
+    ]), { status: 200 });
   };
   const { app, rows } = makeHarness({ fetchImpl });
-  const connected = await request(app, "/connect", { method: "POST", body: JSON.stringify({ apiKey: "render_test_api_key_1234567890" }) });
+  const missingSelection = await request(app, "/connect", { method: "POST", body: JSON.stringify({ apiKey: "render_test_api_key_1234567890" }) });
+  assert.equal(missingSelection.status, 409);
+  const selectionBody = await missingSelection.json();
+  assert.equal(selectionBody.code, "RENDER_WORKSPACE_SELECTION_REQUIRED");
+  assert.deepEqual(selectionBody.workspaces, [
+    { id: "tea-test", name: "Test Workspace" },
+    { id: "tea-second", name: "Second Workspace" }
+  ]);
+  assert.equal(rows.size, 0);
+
+  const connected = await request(app, "/connect", {
+    method: "POST",
+    body: JSON.stringify({ apiKey: "render_test_api_key_1234567890", workspaceId: "tea-second" })
+  });
   assert.equal(connected.status, 200);
   const connectedBody = await connected.json();
   assert.equal(connectedBody.connected, true);
-  assert.equal(connectedBody.workspace.id, "tea-test");
+  assert.equal(connectedBody.workspace.id, "tea-second");
   assert.equal(JSON.stringify(connectedBody).includes("render_test_api_key"), false);
   assert.equal(rows.size, 1);
   const status = await request(app, "/status");
