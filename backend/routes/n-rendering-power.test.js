@@ -384,3 +384,29 @@ test("disk snapshot inspection exposes metadata but never restore keys", async (
   assert.equal("key" in snapshot, false);
   assert.equal("snapshotKey" in snapshot, false);
 });
+
+
+test("owner action audit returns metadata only and is isolated by authenticated owner", async () => {
+  const pool = {
+    async query(sql, values = []) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT id, workspace_id, resource_type/i.test(sql)) {
+        assert.deepEqual(values, ["owner-1"]);
+        return { rows: [{ id: "audit-1", workspace_id: "tea-test", resource_type: "service", resource_id: "srv-1234567890abcd123456", action: "deploy", outcome: "accepted", created_at: "2026-12-28T00:00:00Z" }] };
+      }
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1", fetchImpl: async () => { throw new Error("provider must not be called"); }
+  }));
+  const response = await request(app, "/audit");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.audit[0].action, "deploy");
+  assert.equal(body.audit[0].outcome, "accepted");
+  assert.equal("apiKey" in body.audit[0], false);
+});
