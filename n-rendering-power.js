@@ -100,6 +100,7 @@
     $("serviceActionSelect").disabled = serviceChoices.length === 0;
     $("actionConfirmation").disabled = serviceChoices.length === 0;
     $("executeServiceActionButton").disabled = serviceChoices.length === 0;
+    $("loadActionAuditButton").disabled = false;
     if (serviceChoices.length) updateActionConfirmation();
     else $("actionConfirmationHint").textContent = "No Render services available for actions.";
     const postgresSelect = $("postgresSelect");
@@ -255,6 +256,13 @@
     try {
       const data = await api("/service/" + encodeURIComponent(id) + "/domains");
       $("operationsOutput").textContent = JSON.stringify(data.domains || [], null, 2);
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  $("loadActionAuditButton").addEventListener("click", async () => {
+    $("operationsOutput").textContent = "Loading owner action audit…";
+    try {
+      const data = await api("/audit");
+      $("operationsOutput").textContent = JSON.stringify(data.audit || [], null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
   });
   $("actionServiceSelect").addEventListener("change", updateActionConfirmation);
