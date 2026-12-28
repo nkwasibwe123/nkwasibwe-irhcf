@@ -22,7 +22,8 @@ test("prepares and runs a bounded isolated job and returns traceable evidence", 
       executed++;
       assert.equal(job.command, "node --test");
       return { passed: true, exitCode: 0, stdout: "ok", stderr: "", durationMs: 15, isolation: "hardened_container", runnerId: "run-123", verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v2" } };
-    }
+    },
+    evidenceRepository: { async recordSandboxResult(value) { return { evidence_ref: "sandbox-runner:" + value.runnerId }; } }
   });
   const result = await adapter.runPart(input);
   assert.equal(prepared, 1);
@@ -87,6 +88,16 @@ test("does not persist HAND OF GOD evidence when the shared orchestrator blocks 
   assert.equal(recorded, false);
 });
 
+test("refuses execution when durable evidence storage is unavailable", async () => {
+  let executed = false;
+  const adapter = createSandboxWorkerAdapter({
+    async prepareSandboxJob() { return { files: [{ name: "test.js", content: "ok" }], command: "node --test" }; },
+    async runCommand() { executed = true; throw new Error("must not execute"); }
+  });
+  await assert.rejects(adapter.runPart(input), { code: "HAND_OF_GOD_EVIDENCE_REPOSITORY_UNAVAILABLE" });
+  assert.equal(executed, false);
+});
+
 test("refuses dispatch without explicit owner-consent authorization", async () => {
   let prepared = false;
   const adapter = createSandboxWorkerAdapter({
@@ -101,7 +112,8 @@ test("rejects failed, unverified-isolation or untraceable sandbox results", asyn
   const job = async () => ({ files: [{ name: "test.js", content: "test('ok',()=>{})" }], command: "node --test" });
   const make = (result) => createSandboxWorkerAdapter({
     prepareSandboxJob: job,
-    async runCommand() { return result; }
+    async runCommand() { return result; },
+    evidenceRepository: { async recordSandboxResult(value) { return { evidence_ref: "sandbox-runner:" + value.runnerId }; } }
   });
   await assert.rejects(make({ passed: false, exitCode: 1, stderr: "test failed" }).runPart(input), /did not pass/);
   await assert.rejects(make({ passed: true, exitCode: 0, isolation: "unverified", runnerId: "run-1", verification: { attestationVerifiedByClient: true, attestationProtocol: "hmac-sha256-v2" } }).runPart(input), /isolation was not reported/);
