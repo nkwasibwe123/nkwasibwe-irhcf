@@ -22,7 +22,7 @@ const MAX_TIMEOUT_MS = 120000;
 const MAX_CONCURRENT_RUNS = Math.max(1, Math.min(8, Number(process.env.IRHCF_SANDBOX_MAX_CONCURRENT_RUNS) || 2));
 let activeRuns = 0;
 let executionVerified = false;
-const ALLOWED = new Set(["node --test", "npm test", "npm run build", "python -m pytest", "python -m unittest"]);
+const ALLOWED = new Set(["node --test", "python -m unittest"]);
 
 function send(res, status, data) {
   const body = Buffer.from(JSON.stringify(data));
