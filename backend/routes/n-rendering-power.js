@@ -622,7 +622,7 @@ function createNRenderingPowerRouter({
       if (action === "rollback") {
         const deploy = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/deploys/" + encodeURIComponent(deployId));
         const deployResource = deploy?.deploy || deploy;
-        if (deployResource?.serviceId && String(deployResource.serviceId) !== serviceId) {
+        if (!deployResource?.serviceId || String(deployResource.serviceId) !== serviceId) {
           return res.status(400).json({ success: false, code: "DEPLOY_SERVICE_MISMATCH", error: "Selected deploy does not belong to this service." });
         }
         if (!deployResource || deployResource.status !== "deactivated") {
@@ -657,6 +657,10 @@ function createNRenderingPowerRouter({
     try {
       const connection = await getConnection(String(req.user.id));
       if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const service = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      if (String((service?.service || service)?.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
       const data = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/deploys?limit=20");
       return res.json({ success: true, deploys: sanitize(unwrapRows(data, "deploy")) });
     } catch (error) {
@@ -672,6 +676,14 @@ function createNRenderingPowerRouter({
     try {
       const connection = await getConnection(String(req.user.id));
       if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const resourcePath = resourceId.startsWith("srv-") ? "/services/" + encodeURIComponent(resourceId) :
+        resourceId.startsWith("dpg-") ? "/postgres/" + encodeURIComponent(resourceId) :
+        "/key-value/" + encodeURIComponent(resourceId);
+      const resourceResponse = await renderRequest(connection.apiKey, resourcePath);
+      const resource = resourceResponse?.service || resourceResponse?.postgres || resourceResponse?.keyValue || resourceResponse;
+      if (!resource || String(resource.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "RESOURCE_NOT_IN_CONNECTED_WORKSPACE", error: "Resource was not found in the connected workspace." });
+      }
       const end = new Date();
       const start = new Date(end.getTime() - 60 * 60 * 1000);
       const query = "?resource=" + encodeURIComponent(resourceId) +
