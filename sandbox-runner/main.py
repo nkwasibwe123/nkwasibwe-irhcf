@@ -7,6 +7,7 @@ on its own host and never forwards its credentials into the guest.
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 import hmac
 import json
 import hashlib
@@ -165,6 +166,9 @@ app = FastAPI(title="Nkwasibwe IRHCF Isolated Sandbox Runner", version="1.0.0")
 app.add_middleware(RequestBodyLimitMiddleware)
 _EXECUTION_SEMAPHORE = asyncio.Semaphore(1)
 _EXECUTION_VERIFIED = False
+_REQUEST_ID_LOCK = asyncio.Lock()
+_SEEN_REQUEST_IDS: OrderedDict[str, float] = OrderedDict()
+MAX_SEEN_REQUEST_IDS = 10_000
 
 
 def _execution_enabled() -> bool:
@@ -245,6 +249,20 @@ def _event_output(event: Any) -> tuple[str, str] | None:
 async def _terminate(sandboxes: Any, sandbox_id: str) -> None:
     await asyncio.wait_for(sandboxes.terminate(sandbox_id), timeout=15)
 
+
+async def _claim_request_id(request_id: str) -> bool:
+    """Reject duplicate dispatches within this broker process.
+
+    This bounded in-memory replay guard complements request-bound signatures;
+    it is not a durable idempotency store across process restarts.
+    """
+    async with _REQUEST_ID_LOCK:
+        if request_id in _SEEN_REQUEST_IDS:
+            return False
+        _SEEN_REQUEST_IDS[request_id] = time.monotonic()
+        while len(_SEEN_REQUEST_IDS) > MAX_SEEN_REQUEST_IDS:
+            _SEEN_REQUEST_IDS.popitem(last=False)
+        return True
 
 async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any]:
     timeout_seconds = min(300, max(180, (payload.timeoutMs + 999) // 1000 + 150))
@@ -374,6 +392,8 @@ async def execute(payload: ExecuteRequest, authorization: str | None = Header(de
     _authorize(authorization)
     if not _execution_enabled():
         raise HTTPException(status_code=403, detail="Sandbox execution is disabled by the zero-spend budget policy.")
+    if not await _claim_request_id(payload.requestId):
+        raise HTTPException(status_code=409, detail="Duplicate request ID; refusing to execute the same job twice.")
     try:
         await asyncio.wait_for(_EXECUTION_SEMAPHORE.acquire(), timeout=2)
     except asyncio.TimeoutError as error:
