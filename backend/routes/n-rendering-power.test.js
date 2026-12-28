@@ -560,7 +560,13 @@ test("Blueprint validation uploads YAML to Render without applying infrastructur
 });
 
 test("Blueprint validation rejects empty or oversized YAML before provider calls", async () => {
-  const { app } = makeHarness({ fetchImpl: async () => { throw new Error("must not call Render"); } });
+  const pool = { async query(sql) { if (/CREATE TABLE/i.test(sql)) return { rows: [] }; throw new Error("must not query credentials"); } };
+  const app = express();
+  app.use(express.json({ limit: "11mb" }));
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call Render"); }
+  }));
   const empty = await request(app, "/blueprints/validate", { method: "POST", body: JSON.stringify({ yaml: "  " }) });
   assert.equal(empty.status, 400);
   const large = await request(app, "/blueprints/validate", { method: "POST", body: JSON.stringify({ yaml: "x".repeat(10 * 1024 * 1024 + 1) }) });
