@@ -76,6 +76,12 @@
     setRows("blueprintInventory", { blueprints: r.blueprints || { available: false, items: [] } });
     setRows("operationsInventory", { maintenance: r.maintenance || { available: false, items: [] }, projects: r.projects || { available: false, items: [] } });
     setRows("platformIntegrationsInventory", { buildSources: r.buildSources || { available: false, items: [] }, dedicatedIPs: r.dedicatedIPs || { available: false, items: [] }, webhooks: r.webhooks || { available: false, items: [] }, registryCredentials: r.registryCredentials || { available: false, items: [] }, notificationSettings: r.notificationSettings || { available: false, items: [] }, notificationOverrides: r.notificationOverrides || { available: false, items: [] } });
+    const workspaceNotifications = (r.notificationSettings?.items || [])[0];
+    if (workspaceNotifications) {
+      if (typeof workspaceNotifications.emailEnabled === "boolean") $("workspaceEmailEnabled").value = String(workspaceNotifications.emailEnabled);
+      if (typeof workspaceNotifications.previewNotificationsEnabled === "boolean") $("workspacePreviewEnabled").value = String(workspaceNotifications.previewNotificationsEnabled);
+      if (["none", "failure", "all"].includes(workspaceNotifications.notificationsToSend)) $("workspaceNotificationsToSend").value = workspaceNotifications.notificationsToSend;
+    }
     const notificationServiceSelect = $("notificationServiceSelect");
     notificationServiceSelect.replaceChildren();
     for (const item of (r.services?.items || [])) {
@@ -240,6 +246,13 @@
     $("domainConfirmation").value = "";
     $("addCustomDomainButton").disabled = !billableDomainChangesEnabled || !serviceId || !domain;
     if (!billableDomainChangesEnabled) $("domainConfirmationHint").textContent = "Custom-domain creation is disabled under the current zero-budget policy.";
+  }
+  function syncServiceNotificationInputs() {
+    const serviceId = $("notificationServiceSelect").value;
+    const override = (inventory?.notificationOverrides?.items || []).find(item => String(item.serviceId || "") === serviceId);
+    $("servicePreviewNotifications").value = override?.previewNotificationsEnabled || "default";
+    $("serviceNotificationsToSend").value = override?.notificationsToSend || "default";
+    updateNotificationHints();
   }
   function updateNotificationHints() {
     const workspacePhrase = connectedWorkspaceId ? "CONFIRM WORKSPACE NOTIFICATIONS " + connectedWorkspaceId : "";
@@ -642,9 +655,8 @@
       $("operationsOutput").textContent = JSON.stringify(data.domains || [], null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
   });
-  ["workspaceNotificationConfirmation", "serviceNotificationConfirmation", "notificationServiceSelect"].forEach(id => {
-    $(id).addEventListener(id.includes("Confirmation") ? "input" : "change", updateNotificationHints);
-  });
+  ["workspaceNotificationConfirmation", "serviceNotificationConfirmation"].forEach(id => $(id).addEventListener("input", updateNotificationHints));
+  $("notificationServiceSelect").addEventListener("change", syncServiceNotificationInputs);
   $("updateWorkspaceNotificationsButton").addEventListener("click", async () => {
     const confirmation = $("workspaceNotificationConfirmation").value.trim();
     const expected = "CONFIRM WORKSPACE NOTIFICATIONS " + connectedWorkspaceId;
