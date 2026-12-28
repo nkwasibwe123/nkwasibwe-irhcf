@@ -249,9 +249,18 @@ function createNRenderingPowerRouter({
     try {
       const ownersResponse = await renderRequest(apiKey, "/owners?limit=100");
       const owners = unwrapRows(ownersResponse, "owner");
-      const workspace = requestedWorkspaceId
-        ? owners.find(item => String(item?.id || "") === requestedWorkspaceId)
-        : owners[0];
+      const safeWorkspaces = owners
+        .filter(item => item?.id)
+        .map(item => ({ id: String(item.id), name: String(item.name || "Render workspace") }));
+      if (!requestedWorkspaceId) {
+        return res.status(409).json({
+          success: false,
+          code: "RENDER_WORKSPACE_SELECTION_REQUIRED",
+          error: "Choose the Render workspace to connect. No credentials were saved.",
+          workspaces: safeWorkspaces
+        });
+      }
+      const workspace = owners.find(item => String(item?.id || "") === requestedWorkspaceId);
       if (!workspace?.id) {
         return res.status(403).json({ success: false, code: "RENDER_WORKSPACE_NOT_AVAILABLE", error: "The API key did not expose the requested Render workspace." });
       }
