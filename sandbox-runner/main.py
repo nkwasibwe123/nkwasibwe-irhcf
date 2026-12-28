@@ -115,6 +115,21 @@ class RequestBodyLimitMiddleware:
             return
 
         headers = dict(scope.get("headers") or [])
+        if scope.get("path") == "/v1/execute" and scope.get("method") == "POST":
+            # Authenticate before buffering or parsing an attacker-controlled request body.
+            expected = os.getenv("IRHCF_SANDBOX_RUNNER_TOKEN", "").strip().encode("utf-8")
+            authorization = headers.get(b"authorization", b"")
+            supplied = authorization[7:].strip() if authorization.startswith(b"Bearer ") else b""
+            if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+                body = b'{"detail":"Unauthorized runner request."}'
+                await send({
+                    "type": "http.response.start",
+                    "status": 401,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
+                })
+                await send({"type": "http.response.body", "body": body})
+                return
+
         raw_length = headers.get(b"content-length")
         if raw_length:
             try:
