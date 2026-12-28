@@ -285,9 +285,9 @@
     const path = $("headerRulePath").value.trim();
     const name = $("headerRuleName").value.trim();
     const value = $("headerRuleValue").value;
-    const safeHeaderPath = path.startsWith("/") && !path.startsWith("//") && path.length <= 1024 && !/[?#\\r\\n]/.test(path) && !path.split("/").includes("..");
+    const safeHeaderPath = path.startsWith("/") && !path.startsWith("//") && path.length <= 1024 && !/[?#\r\n]/.test(path) && !path.split("/").includes("..");
     const safeHeaderName = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/.test(name);
-    const safeHeaderValue = value.length > 0 && value.length <= 4096 && !/[\\r\\n]/.test(value);
+    const safeHeaderValue = value.length > 0 && value.length <= 4096 && !/[\r\n]/.test(value);
     const headerPhrase = serviceId && safeHeaderPath && safeHeaderName && safeHeaderValue
       ? "CONFIRM ADD HEADER " + serviceId + " " + path + " " + name : "";
     $("headerRuleHint").textContent = headerPhrase ? "Type exactly: " + headerPhrase : "Choose a service and enter a valid single-line header rule.";
@@ -295,7 +295,7 @@
     const type = $("routeRuleType").value;
     const source = $("routeRuleSource").value.trim();
     const destination = $("routeRuleDestination").value.trim();
-    const safeRoutePath = value => value.startsWith("/") && !value.startsWith("//") && value.length <= 1024 && !/[?#\\r\\n]/.test(value) && !value.split("/").includes("..");
+    const safeRoutePath = value => value.startsWith("/") && !value.startsWith("//") && value.length <= 1024 && !/[?#\r\n]/.test(value) && !value.split("/").includes("..");
     const routePhrase = serviceId && ["redirect", "rewrite"].includes(type) && safeRoutePath(source) && safeRoutePath(destination)
       ? "CONFIRM ADD ROUTE " + serviceId + " " + type + " " + source + " " + destination : "";
     $("routeRuleHint").textContent = routePhrase ? "Type exactly: " + routePhrase : "Choose a service and enter safe local source/destination paths.";
