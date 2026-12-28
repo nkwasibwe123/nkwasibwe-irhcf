@@ -282,6 +282,7 @@ const server = http.createServer(async (req, res) => {
     // exact bounded output before treating any test result as evidence.
     return send(res, 200, signResult(result));
   } catch (error) {
+    if (error?.code === "RUNNER_CLEANUP_UNCONFIRMED") executionVerified = false;
     const failure = { protocolVersion: 2, requestId, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null };
     return send(res, error.status || 500, ATTESTATION_SECRET.length >= 32 ? signResult(failure) : failure);
   } finally {
