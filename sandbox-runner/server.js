@@ -121,10 +121,49 @@ async function checkDockerReady() {
   return probeDocker(["image", "inspect", IMAGE, "--format", "{{.Id}}"]);
 }
 
+function runDockerCli(args, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+    const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH || "/usr/bin:/bin" } });
+    const finish = (error, result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error); else resolve(result);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(new Error("Docker cleanup command exceeded its deadline."));
+    }, timeoutMs);
+    child.stdout.on("data", chunk => { if (stdout.length < 4000) stdout += chunk.toString("utf8").slice(0, 4000 - stdout.length); });
+    child.stderr.on("data", chunk => { if (stderr.length < 2000) stderr += chunk.toString("utf8").slice(0, 2000 - stderr.length); });
+    child.on("error", error => finish(error));
+    child.on("close", code => {
+      if (code !== 0) return finish(new Error("Docker cleanup command failed: " + stderr.slice(0, 500)));
+      finish(null, { stdout, stderr });
+    });
+  });
+}
+
+async function terminateRunContainers(runnerId) {
+  const listed = await runDockerCli(["ps", "-q", "--filter", "label=irhcf.run=" + runnerId]);
+  const ids = listed.stdout.trim().split(/\s+/).filter(Boolean);
+  for (const id of ids) {
+    try {
+      await runDockerCli(["kill", id]);
+    } catch (error) {
+      const remaining = await runDockerCli(["ps", "-q", "--filter", "id=" + id]);
+      if (remaining.stdout.trim().split(/\s+/).includes(id)) throw error;
+    }
+  }
+}
+
 async function runDocker(payload) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-run-"));
   const runnerId = crypto.randomUUID();
-  let timer; let timedOut = false; let stdout = ""; let stderr = "";
+  let timer; let timedOut = false; let cleanupConfirmed = true; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
       const filePath = path.resolve(dir, file.name);
@@ -189,20 +228,28 @@ async function runDocker(payload) {
       timer = setTimeout(() => {
         timedOut = true;
         child.kill("SIGKILL");
-        // Kill the labeled container as well; terminating the docker CLI alone
-        // does not guarantee the daemon stopped the workload.
-        const cleanup = spawn("docker", ["ps", "-q", "--filter", "label=irhcf.run=" + runnerId], { stdio: ["ignore", "pipe", "ignore"] });
-        let ids = ""; cleanup.stdout.on("data", c => ids += c.toString("utf8"));
-        cleanup.on("close", () => { for (const id of ids.trim().split(/\s+/).filter(Boolean)) spawn("docker", ["kill", id], { stdio: "ignore" }); });
-        finish({ exitCode: 124 });
+        // Do not report completion or delete the workspace until the daemon
+        // confirms the labeled container has stopped.
+        terminateRunContainers(runnerId).then(() => finish({ exitCode: 124 })).catch(error => {
+          cleanupConfirmed = false;
+          stderr += "\nContainer termination unconfirmed: " + String(error.message || error).slice(0, 500);
+          finish({ exitCode: 124 });
+        });
       }, payload.timeoutMs);
-      child.on("error", error => { stderr += String(error.message).slice(0, 1000); finish({ exitCode: 127 }); });
-      child.on("close", code => finish({ exitCode: Number.isInteger(code) ? code : 1 }));
+      child.on("error", error => { if (!timedOut) { stderr += String(error.message).slice(0, 1000); finish({ exitCode: 127 }); } });
+      child.on("close", code => { if (!timedOut) finish({ exitCode: Number.isInteger(code) ? code : 1 }); });
     });
+    if (!cleanupConfirmed) {
+      throw Object.assign(new Error("Docker container termination could not be confirmed; the workspace was retained for operator cleanup."), { code: "RUNNER_CLEANUP_UNCONFIRMED" });
+    }
     return { protocolVersion: 2, requestId: payload.requestId, passed: outcome.exitCode === 0 && !timedOut, exitCode: outcome.exitCode, stdout, stderr, durationMs: Date.now() - started, timedOut, isolation: "hardened_container", runnerId };
   } finally {
-    await fs.chmod(dir, 0o755).catch(() => {});
-    await fs.rm(dir, { recursive: true, force: true });
+    if (cleanupConfirmed) {
+      await fs.chmod(dir, 0o755).catch(() => {});
+      await fs.rm(dir, { recursive: true, force: true });
+    } else {
+      process.stderr.write("[irhcf-runner] retained workspace after unconfirmed container cleanup: " + dir + "\n");
+    }
   }
 }
 const server = http.createServer(async (req, res) => {
