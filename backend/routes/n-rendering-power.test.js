@@ -1328,3 +1328,41 @@ test("webhook delivery history exposes event status but omits response bodies an
   assert.equal(body.responseBodiesExposed, false);
   assert.deepEqual(paths, ["/v1/webhooks", "/v1/webhooks/" + webhookId + "/events"]);
 });
+
+
+test("observability log output redacts embedded API tokens, passwords, URLs and commands", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const serviceId = "srv-1234567890abcd123456";
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
+      if (parsed.pathname.startsWith("/v1/metrics/")) return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      if (parsed.pathname === "/v1/logs") return new Response(JSON.stringify([{
+        message: "API_KEY=secretvalue Bearer supersecret DATABASE_URL=postgres://dbuser:dbpass@db.example/app",
+        url: "https://user:pass@example.org/log?token=hidden-token",
+        command: "echo hidden-command"
+      }]), { status: 200 });
+      throw new Error("Unexpected provider path " + parsed.pathname);
+    }
+  }));
+  const response = await request(app, "/observability?resourceId=" + serviceId);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  const output = JSON.stringify(body.logs);
+  for (const secret of ["secretvalue", "supersecret", "dbuser", "dbpass", "user:pass", "hidden-token", "hidden-command"]) {
+    assert.equal(output.includes(secret), false, "log output must redact " + secret);
+  }
+  assert.match(output, /REDACTED/);
+});
