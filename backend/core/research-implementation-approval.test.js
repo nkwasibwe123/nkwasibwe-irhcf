@@ -8,8 +8,14 @@ const taskId = "d".repeat(64);
 const ownerId = "1200680182921081";
 const reviewResult = {
   reviews: [
-    { reviewRole: "agent-architecture-review", result: { report: "Architecture review report." } },
-    { reviewRole: "independent-security-review", result: { report: "Independent security review report." } }
+    { reviewRole: "agent-architecture-review", result: {
+      report: "Architecture review report.",
+      recommendation: { decision: "implement", confidence: 0.91 }
+    } },
+    { reviewRole: "independent-security-review", result: {
+      report: "Independent security review report.",
+      recommendation: { decision: "implement", confidence: 0.95 }
+    } }
   ]
 };
 
@@ -72,7 +78,9 @@ test("rejects non-owner and missing explicit approval before database access", a
 });
 
 test("requires a completed review and an independent security report", async () => {
-  const pool = makePool({ result: { reviews: [{ reviewRole: "agent-architecture-review", result: { report: "Only architecture." } }] } });
+  const pool = makePool({ result: { reviews: [{ reviewRole: "agent-architecture-review", result: {
+    report: "Only architecture.", recommendation: { decision: "implement", confidence: 0.9 }
+  } }] } });
   const service = createResearchImplementationApprovalService({
     pool, taskEngine: { createTask: async () => ({ id: 9 }) }, ownerUserId: ownerId
   });
@@ -149,4 +157,25 @@ test("maps the external owner identity to the internal PostgreSQL user ID", asyn
   });
   assert.equal(result.taskId, 988);
   assert.equal(taskInput.userId, 7);
+});
+
+test("blocks implementation when the independent security specialist rejects it", async () => {
+  const blockedResult = {
+    reviews: [
+      { reviewRole: "agent-architecture-review", result: {
+        report: "Architecture supports this.", recommendation: { decision: "implement", confidence: 0.95 }
+      }},
+      { reviewRole: "independent-security-review", result: {
+        report: "Security risk is unresolved.", recommendation: { decision: "reject", confidence: 0.99 }
+      }}
+    ]
+  };
+  const pool = makePool({ result: blockedResult });
+  const service = createResearchImplementationApprovalService({
+    pool, taskEngine: { createTask: async () => ({ id: 9 }) }, ownerUserId: ownerId
+  });
+  await assert.rejects(() => service.approve({
+    researchTaskId: taskId, authenticatedOwnerId: ownerId, userId: 1,
+    approvalPhrase: "APPROVE_IMPLEMENTATION", scope: "Implement the reviewed safe feature."
+  }), error => error.code === "RESEARCH_SECURITY_REVIEW_BLOCKED");
 });
