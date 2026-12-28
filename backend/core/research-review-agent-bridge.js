@@ -120,14 +120,20 @@ async function dispatchResearchReviewJobs(queue, options = {}) {
       typeof options.dispatchReviewJob !== "function") {
     return plan;
   }
+  const requestedConcurrency = Number(options.maxConcurrent);
+  const maxConcurrent = Number.isFinite(requestedConcurrency)
+    ? Math.max(1, Math.min(4, Math.trunc(requestedConcurrency)))
+    : 2;
   const results = [];
-  for (const job of plan.jobs) {
-    results.push(await options.dispatchReviewJob(job));
+  for (let index = 0; index < plan.jobs.length; index += maxConcurrent) {
+    const batch = plan.jobs.slice(index, index + maxConcurrent);
+    results.push(...await Promise.all(batch.map(job => options.dispatchReviewJob(job))));
   }
   return Object.freeze({
     ...plan,
     mode: "trusted_review_dispatch",
     dispatched: results.length > 0,
+    maxConcurrent,
     dispatchResults: Object.freeze(results)
   });
 }
