@@ -346,6 +346,41 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/env-group/:envGroupId/configuration", async (req, res) => {
+    const envGroupId = String(req.params.envGroupId || "");
+    if (!/^evg-[a-z0-9]{10,40}$/i.test(envGroupId)) {
+      return res.status(400).json({ success: false, code: "INVALID_ENV_GROUP_ID", error: "Invalid environment group ID." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const response = await renderRequest(connection.apiKey, "/env-groups/" + encodeURIComponent(envGroupId));
+      const group = response?.envGroup || response;
+      if (!group || String(group.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "ENV_GROUP_NOT_IN_CONNECTED_WORKSPACE", error: "Environment group was not found in the connected workspace." });
+      }
+      const envVars = Array.isArray(group.envVars) ? group.envVars.map(item => ({
+        key: item.key || null,
+        valueConfigured: typeof item.value === "string" && item.value.length > 0,
+        generateValue: Boolean(item.generateValue)
+      })) : [];
+      const secretFiles = Array.isArray(group.secretFiles) ? group.secretFiles.map(item => ({
+        name: item.name || null,
+        createdAt: item.createdAt || null,
+        updatedAt: item.updatedAt || null
+      })) : [];
+      const serviceLinks = Array.isArray(group.serviceLinks) ? group.serviceLinks.map(item => ({
+        id: item.id || null, name: item.name || null, type: item.type || null, environmentId: item.environmentId || null
+      })) : [];
+      return res.json({
+        success: true, envGroup: { id: group.id, name: group.name || null, serviceLinks },
+        envVars, secretFiles, valuesExposed: false, secretFileContentsExposed: false
+      });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_ENV_GROUP_CONFIGURATION_FAILED", error: String(error.message || "Could not inspect environment group configuration.").slice(0, 220) });
+    }
+  });
+
   router.get("/postgres/:postgresId/backups", async (req, res) => {
     const postgresId = String(req.params.postgresId || "");
     if (!/^dpg-[a-z0-9]{10,40}$/i.test(postgresId)) {
