@@ -100,8 +100,10 @@ function createResearchReviewWorker(options = {}) {
       if (Buffer.byteLength(json, "utf8") > MAX_RESULT_BYTES) {
         throw new RangeError("Specialist review results exceed 64 KiB");
       }
+      let autoBuild = null;
       if (typeof options.onReviewComplete === "function") {
-        await options.onReviewComplete(result);
+        autoBuild = await options.onReviewComplete(result);
+        if (autoBuild && typeof autoBuild === "object") result.autoBuild = autoBuild;
       }
       await repository.complete(claimed.task_id, claimed.lease_token, result);
       networkFailureCount = 0;
@@ -113,6 +115,7 @@ function createResearchReviewWorker(options = {}) {
         dispatched: true,
         taskId: claimed.task_id,
         reviewCount: plan.jobCount,
+        autoBuild,
         requeuedFailedJobs
       });
     } catch (error) {
