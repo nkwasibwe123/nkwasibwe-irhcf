@@ -31,6 +31,9 @@ This catalogue is intentionally broader than the currently implemented adapter. 
 - GET /api/n-rendering-power/inventory reads services, Postgres, Key Value, environment groups, projects, Workflows, disks, maintenance records and Blueprints, with bounded cursor pagination (up to 1,000 records per collection).
 - GET /api/n-rendering-power/service/:serviceId/deploys reads recent deploy history for a service.
 - GET /api/n-rendering-power/service/:serviceId/events and /domains read service events and custom-domain inventory.
+- GET /api/n-rendering-power/postgres/:postgresId/backups reads export metadata and point-in-time recovery availability without returning signed download URLs.
+- GET /api/n-rendering-power/disk/:diskId/snapshots reads snapshot metadata without returning short-lived restore keys.
+- GET /api/n-rendering-power/audit reads the authenticated owner's last 100 action-audit entries.
 - POST /api/n-rendering-power/service/:serviceId/actions supports deploy (without cache clear), restart, suspend and resume only after an exact typed confirmation phrase. It fetches the service first and verifies that the resource belongs to the connected workspace. Delete, scaling, secret edits, rollback and billing changes are not exposed.
 - GET /api/n-rendering-power/observability?resourceId=... reads a bounded CPU, memory, HTTP latency (web services only) and logs window for a selected resource.
 - The inventory and observability sanitizers remove secret-shaped fields before returning resource data to the browser.
@@ -65,6 +68,6 @@ Render's own product limits and pricing apply when Render is the provider. The N
 
 ## Service actions and operational safety
 
-The first action adapter intentionally exposes only deploy, restart, suspend and resume for an existing service. Every action requires the exact phrase `CONFIRM ACTION SERVICE_ID`; the backend independently validates the phrase and checks the service's owner workspace before sending a fixed Render API request. Deploys do not clear the build cache. Suspend is disruptive and the UI adds an additional warning. The action adapter does not expose arbitrary API paths, generic HTTP proxying, resource deletion, scaling, secret mutation, rollback, billing or workspace administration.
+The first action adapter intentionally exposes only deploy, restart, suspend and resume for an existing service. Each action writes a durable `requested` audit record before calling Render and an `accepted` record after Render accepts the request; the authenticated owner can inspect the latest 100 records. Every action requires the exact phrase `CONFIRM ACTION SERVICE_ID`; the backend independently validates the phrase and checks the service's owner workspace before sending a fixed Render API request. Deploys do not clear the build cache. Suspend is disruptive and the UI adds an additional warning. The action adapter does not expose arbitrary API paths, generic HTTP proxying, resource deletion, scaling, secret mutation, rollback, billing or workspace administration.
 
 The migration dependency analyzer maps discovered resources to proposed IRHCF-native capabilities and lists blockers. It does not export database contents, transfer files, provision targets, or switch DNS. Each blocker must be resolved and verified before any migration is treated as complete.
