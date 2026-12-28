@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 const TASK_ID = /^[a-f0-9]{64}$/;
 const MAX_SCOPE_LENGTH = 3000;
 
-function createResearchImplementationApprovalService({ pool, taskEngine, ownerUserId, now = () => new Date() } = {}) {
+function createResearchImplementationApprovalService({ pool, taskEngine, ownerUserId, ownerEmail = "", now = () => new Date() } = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
     throw new TypeError("A PostgreSQL pool is required");
   }
@@ -13,6 +13,7 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
     throw new TypeError("The persistent task engine is required");
   }
   const configuredOwnerId = String(ownerUserId || "").trim();
+  const configuredOwnerEmail = String(ownerEmail || "").trim().toLowerCase();
   if (!configuredOwnerId) throw new Error("Research implementation approval owner is not configured");
   let schemaPromise;
 
@@ -53,7 +54,7 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
   async function approve(input = {}) {
     const researchTaskId = String(input.researchTaskId || "");
     const authenticatedOwnerId = String(input.authenticatedOwnerId || "");
-    const userId = Number(input.userId);
+    let userId = Number(input.userId);
     const scope = String(input.scope || "").trim();
     if (!TASK_ID.test(researchTaskId)) throw new TypeError("Invalid research task ID");
     if (authenticatedOwnerId !== configuredOwnerId) {
@@ -67,6 +68,16 @@ function createResearchImplementationApprovalService({ pool, taskEngine, ownerUs
     }
     if (input.approvalPhrase !== "APPROVE_IMPLEMENTATION") {
       throw Object.assign(new Error("Explicit implementation approval phrase is required"), { code: "RESEARCH_IMPLEMENTATION_APPROVAL_REQUIRED" });
+    }
+    if (configuredOwnerEmail) {
+      const ownerAccount = await pool.query(
+        "SELECT id FROM users WHERE lower(email)=lower($1) LIMIT 1",
+        [configuredOwnerEmail]
+      );
+      userId = Number(ownerAccount.rows?.[0]?.id);
+    }
+    if (!Number.isSafeInteger(userId) || userId < 1 || userId > 2147483647) {
+      throw new TypeError("Authenticated database user ID must be a valid PostgreSQL user ID");
     }
     await ensureSchema();
 
