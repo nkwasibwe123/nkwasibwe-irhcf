@@ -401,7 +401,8 @@ app.use("/api/github-app", createGitHubAppRouter({
 app.use("/api/n-rendering-power", createNRenderingPowerRouter({
   pool,
   authenticateToken,
-  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || ""
+  ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
+  ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || ""
 }));
 
 // Capability lifecycle: authenticated, persisted, and fail-closed when the isolated runner is not configured.
