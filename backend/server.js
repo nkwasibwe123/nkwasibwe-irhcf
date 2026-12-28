@@ -33348,6 +33348,7 @@ const researchImplementationApprovalService = researchImplementationApprovalOwne
       pool,
       taskEngine: persistentTaskEngine,
       ownerUserId: researchImplementationApprovalOwnerId,
+      ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || "",
       ownerEmail: process.env.HAND_OF_GOD_OWNER_EMAIL || ""
     })
   : null;
@@ -33361,6 +33362,7 @@ app.use("/api/research-review", createResearchReviewRouter({
   verifyGitHubActionsToken: (token) => githubActionsOidcVerifier.verify(token),
   authenticateToken,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
+  ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || "",
   ownerEmail: process.env.HAND_OF_GOD_OWNER_EMAIL || "",
   ingestToken: process.env.IRHCF_RESEARCH_REVIEW_INGEST_TOKEN || ""
 }));
