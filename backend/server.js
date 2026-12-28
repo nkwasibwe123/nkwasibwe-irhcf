@@ -33696,12 +33696,12 @@ async function startServer() {
       } else {
         console.log("[CAPABILITY_DISCOVERY] Disabled: set IRHCF_CAPABILITY_DISCOVERY_ENABLED=true and configure self-hosted SEARXNG_BASE_URL to enable free, evidence-backed scans.");
       }
+      await researchReviewRepository.ensureSchema();
       if (researchReviewAutoBuildBridge) {
         const replayed = await researchReviewAutoBuildBridge.replayBlockedHandoffs(100);
         console.log("[RESEARCH_AUTO_BUILD] Replayed completed research handoffs:", replayed);
       }
       if (researchReviewWorker) {
-        await researchReviewRepository.ensureSchema();
         researchReviewWorker.start();
         console.log("[RESEARCH_REVIEW] Zero-cost specialist review worker is enabled; eligible providers:", getAvailableProviders().map(provider => provider.name).join(", "));
       } else {
