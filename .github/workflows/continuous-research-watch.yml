@@ -10,6 +10,8 @@ on:
     paths:
       - '.github/workflows/continuous-research-watch.yml'
       - 'scripts/continuous_research_watch.py'
+      - 'scripts/research_feed_parser.py'
+      - 'scripts/test_research_feed_parser.py'
 
 permissions:
   contents: read
@@ -31,7 +33,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Validate collector syntax
-        run: python -m py_compile scripts/continuous_research_watch.py
+        run: python -m py_compile scripts/continuous_research_watch.py scripts/research_feed_parser.py scripts/test_research_feed_parser.py && python scripts/test_research_feed_parser.py
       - name: Collect public research signals
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
