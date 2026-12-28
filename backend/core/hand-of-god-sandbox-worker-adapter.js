@@ -54,6 +54,11 @@ function createSandboxWorkerAdapter({ prepareSandboxJob, runCommand = runIsolate
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > MAX_TIMEOUT_MS) {
       throw new RangeError("Sandbox timeout is outside the approved range");
     }
+    if (!evidenceRepository || typeof evidenceRepository.recordSandboxResult !== "function") {
+      throw Object.assign(new Error("HAND OF GOD requires a durable execution evidence repository before sandbox dispatch."), {
+        code: "HAND_OF_GOD_EVIDENCE_REPOSITORY_UNAVAILABLE"
+      });
+    }
 
     let result;
     if (sandboxOrchestrator) {
@@ -114,21 +119,16 @@ function createSandboxWorkerAdapter({ prepareSandboxJob, runCommand = runIsolate
         isolation: result.isolation,
         runnerId: result.runnerId
       };
-    let evidenceRef = "sandbox-runner:" + result.runnerId;
-    if (evidenceRepository) {
-      if (typeof evidenceRepository.recordSandboxResult !== "function") {
-        throw new TypeError("Execution evidence repository must expose recordSandboxResult()");
-      }
-      const evidence = await evidenceRepository.recordSandboxResult({
-        taskId: input.taskId || input.planId,
-        partId: input.part.partId,
-        workerId: input.workerId,
-        grantId: input.authorization.grantId,
-        ...output
-      });
-      if (!evidence || evidence.evidence_ref !== evidenceRef) {
-        throw new Error("Sandbox execution evidence was not durably recorded");
-      }
+    const evidenceRef = "sandbox-runner:" + result.runnerId;
+    const evidence = await evidenceRepository.recordSandboxResult({
+      taskId: input.taskId || input.planId,
+      partId: input.part.partId,
+      workerId: input.workerId,
+      grantId: input.authorization.grantId,
+      ...output
+    });
+    if (!evidence || evidence.evidence_ref !== evidenceRef) {
+      throw new Error("Sandbox execution evidence was not durably recorded");
     }
     return { output, evidenceRef, grantId:input.authorization.grantId };
   }
