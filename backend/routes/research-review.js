@@ -3,7 +3,7 @@
 const crypto = require("node:crypto");
 const express = require("express");
 
-function createResearchReviewRouter({ repository, worker = null, getWorkerState = null, verifyGitHubActionsToken = null, authenticateToken, ownerUserId = "", ingestToken = "" } = {}) {
+function createResearchReviewRouter({ repository, worker = null, getWorkerState = null, implementationApprovalService = null, verifyGitHubActionsToken = null, authenticateToken, ownerUserId = "", ingestToken = "" } = {}) {
   if (!repository || typeof repository.ingest !== "function" ||
       typeof repository.getCounts !== "function" ||
       typeof authenticateToken !== "function") {
@@ -58,6 +58,48 @@ function createResearchReviewRouter({ repository, worker = null, getWorkerState 
     } catch (error) {
       return res.status(503).json({
         success: false, code: "RESEARCH_REVIEW_STATUS_UNAVAILABLE",
+        error: String(error?.message || error).slice(0, 300)
+      });
+    }
+  });
+
+  router.post("/:taskId/approve-implementation", (req, res, next) => {
+    // Workflow OIDC and service tokens can ingest/read research only. They can
+    // never approve a build; approval requires an authenticated owner session.
+    if (!req.user || !ownerId || String(req.user.id || "") !== ownerId) {
+      return res.status(403).json({
+        success: false, code: "RESEARCH_IMPLEMENTATION_OWNER_REQUIRED",
+        error: "An authenticated platform-owner session is required to approve implementation."
+      });
+    }
+    return next();
+  }, async (req, res) => {
+    if (!implementationApprovalService || typeof implementationApprovalService.approve !== "function") {
+      return res.status(503).json({
+        success: false, code: "RESEARCH_IMPLEMENTATION_APPROVAL_UNAVAILABLE",
+        error: "The Software Factory approval service is not configured."
+      });
+    }
+    try {
+      const result = await implementationApprovalService.approve({
+        researchTaskId: String(req.params.taskId || ""),
+        authenticatedOwnerId: String(req.user.id),
+        userId: req.user.id,
+        approvalPhrase: req.body?.approvalPhrase,
+        scope: req.body?.scope
+      });
+      return res.status(202).json({
+        success: true, approval: result, candidateOnly: true,
+        productionChanged: false, merged: false, deployed: false
+      });
+    } catch (error) {
+      const status = error?.code === "RESEARCH_IMPLEMENTATION_IN_PROGRESS" ? 409 :
+        error?.code === "RESEARCH_IMPLEMENTATION_OWNER_REQUIRED" ? 403 :
+        error instanceof TypeError || error instanceof RangeError ? 400 :
+        error?.code?.startsWith("RESEARCH_") ? 409 : 503;
+      return res.status(status).json({
+        success: false,
+        code: error?.code || "RESEARCH_IMPLEMENTATION_APPROVAL_FAILED",
         error: String(error?.message || error).slice(0, 300)
       });
     }
