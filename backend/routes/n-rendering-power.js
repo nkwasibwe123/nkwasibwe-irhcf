@@ -437,11 +437,14 @@ function createNRenderingPowerRouter({
       const result = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/env-vars/" + encodeURIComponent(key), {
         method: "PUT", body: { value }
       });
-      await recordActionAudit({
-        ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
-        resourceId: serviceId, action: "env_update:" + key, outcome: "accepted"
-      });
-      return res.json({ success: true, serviceId, key, valueExposed: false, result: sanitize({ key: result?.key || key }), message: "Render accepted the environment variable update. The value was not stored by IRHCF or returned to the browser." });
+      let auditStatus = "complete";
+      try {
+        await recordActionAudit({
+          ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
+          resourceId: serviceId, action: "env_update:" + key, outcome: "accepted"
+        });
+      } catch (_) { auditStatus = "pending_reconciliation"; }
+      return res.json({ success: true, serviceId, key, valueExposed: false, auditStatus, result: sanitize({ key: result?.key || key }), message: "Render accepted the environment variable update. The value was not stored by IRHCF or returned to the browser. A new deploy is not automatic; trigger one separately if required." });
     } catch (error) {
       return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_ENV_UPDATE_FAILED", error: String(error.message || "Could not update environment variable.").slice(0, 220) });
     }
@@ -543,11 +546,14 @@ function createNRenderingPowerRouter({
       const result = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/custom-domains", {
         method: "POST", body: { name: domain }
       });
-      await recordActionAudit({
-        ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
-        resourceId: serviceId, action: "domain_add:" + domain, outcome: "accepted"
-      });
-      return res.json({ success: true, serviceId, domain, result: sanitize(result), message: "Render accepted the custom domain. Configure DNS at your domain provider and then verify it." });
+      let auditStatus = "complete";
+      try {
+        await recordActionAudit({
+          ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
+          resourceId: serviceId, action: "domain_add:" + domain, outcome: "accepted"
+        });
+      } catch (_) { auditStatus = "pending_reconciliation"; }
+      return res.json({ success: true, serviceId, domain, auditStatus, result: sanitize(result), message: "Render accepted the custom domain. Configure DNS at your domain provider and then verify it." });
     } catch (error) {
       return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_DOMAIN_CREATE_FAILED", error: String(error.message || "Could not add custom domain.").slice(0, 220) });
     }
@@ -639,11 +645,14 @@ function createNRenderingPowerRouter({
         ? { clearCache: "do_not_clear" }
         : action === "rollback" ? { deployId } : undefined;
       const result = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + suffix, { method, body });
-      await recordActionAudit({
-        ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
-        resourceId: serviceId, action, outcome: "accepted"
-      });
-      return res.json({ success: true, action, serviceId, serviceName: service.name || serviceId, result: sanitize(result), message: "Render accepted the request. Check deploys and events for its final status." });
+      let auditStatus = "complete";
+      try {
+        await recordActionAudit({
+          ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
+          resourceId: serviceId, action, outcome: "accepted"
+        });
+      } catch (_) { auditStatus = "pending_reconciliation"; }
+      return res.json({ success: true, action, serviceId, serviceName: service.name || serviceId, auditStatus, result: sanitize(result), message: "Render accepted the request. Check deploys and events for its final status." });
     } catch (error) {
       return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_ACTION_FAILED", error: String(error.message || "Render action failed.").slice(0, 220) });
     }
