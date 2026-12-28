@@ -466,7 +466,7 @@ test("rollback requires a verified successful previous deploy and records audit"
     fetchImpl: async (url, options = {}) => {
       const path = new URL(url).pathname;
       seen.push({ path, method: options.method || "GET", body: options.body });
-      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", name: "api" }), { status: 200 });
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", name: "api", plan: "free" }), { status: 200 });
       if (path === "/v1/services/" + serviceId + "/deploys/" + deployId) return new Response(JSON.stringify({ id: deployId, serviceId, status: "deactivated" }), { status: 200 });
       if (path === "/v1/services/" + serviceId + "/rollback") return new Response(JSON.stringify({ id: "dep-rollback", status: "build_in_progress" }), { status: 201 });
       throw new Error("Unexpected provider path " + path);
@@ -724,7 +724,7 @@ test("environment variable update is typed-confirmed, workspace-scoped and never
     fetchImpl: async (url, options = {}) => {
       const path = new URL(url).pathname;
       seen.push({ path, method: options.method || "GET", body: options.body });
-      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", plan: "free" }), { status: 200 });
       if (path.endsWith("/env-vars/DATABASE_URL")) return new Response(JSON.stringify({ key: "DATABASE_URL" }), { status: 200 });
       throw new Error("Unexpected provider path " + path);
     }
@@ -1122,6 +1122,7 @@ test("status reports custom-domain creation disabled by default under zero-budge
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.billableDomainChangesEnabled, false);
+  assert.equal(body.paidOperationsEnabled, false);
 });
 
 
