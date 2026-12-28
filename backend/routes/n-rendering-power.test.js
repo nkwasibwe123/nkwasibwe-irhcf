@@ -78,6 +78,48 @@ test("sanitizer removes nested provider credentials and preserves safe metadata"
   });
 });
 
+test("workspace lookup returns safe choices without persisting the API key", async () => {
+  const fetchImpl = async (url, options) => {
+    assert.equal(url, "https://api.render.com/v1/owners?limit=100");
+    assert.equal(options.headers.Authorization, "Bearer render_test_api_key_1234567890");
+    return new Response(JSON.stringify([
+      { owner: { id: "tea-one", name: "Workspace One", apiKey: "must-not-return" } },
+      { owner: { id: "tea-two", name: "Workspace Two", credential: "must-not-return" } }
+    ]), { status: 200 });
+  };
+  const { app, rows } = makeHarness({ fetchImpl });
+  const response = await request(app, "/workspaces", {
+    method: "POST",
+    body: JSON.stringify({ apiKey: "render_test_api_key_1234567890" })
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.workspaces, [
+    { id: "tea-one", name: "Workspace One" },
+    { id: "tea-two", name: "Workspace Two" }
+  ]);
+  assert.equal(JSON.stringify(body).includes("must-not-return"), false);
+  assert.equal(rows.size, 0);
+});
+
+test("connect requires explicit workspace choice when API key exposes multiple workspaces", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const fetchImpl = async () => new Response(JSON.stringify([
+    { owner: { id: "tea-one", name: "Workspace One" } },
+    { owner: { id: "tea-two", name: "Workspace Two" } }
+  ]), { status: 200 });
+  const { app, rows } = makeHarness({ fetchImpl });
+  const response = await request(app, "/connect", {
+    method: "POST",
+    body: JSON.stringify({ apiKey: "render_test_api_key_1234567890" })
+  });
+  assert.equal(response.status, 409);
+  const body = await response.json();
+  assert.equal(body.code, "RENDER_WORKSPACE_SELECTION_REQUIRED");
+  assert.equal(body.workspaces.length, 2);
+  assert.equal(rows.size, 0);
+});
+
 test("Render connection is owner-only and never returns the API key", async () => {
   process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
   const fetchImpl = async (url, options) => {
