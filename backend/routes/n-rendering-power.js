@@ -405,6 +405,48 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.put("/service/:serviceId/env-vars/:envVarKey", async (req, res) => {
+    const serviceId = String(req.params.serviceId || "");
+    const key = String(req.params.envVarKey || "");
+    const value = req.body?.value;
+    if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
+      return res.status(400).json({ success: false, code: "INVALID_SERVICE_ID", error: "Invalid Render service ID." });
+    }
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key)) {
+      return res.status(400).json({ success: false, code: "INVALID_ENV_VAR_KEY", error: "Invalid environment variable key." });
+    }
+    if (typeof value !== "string" || Buffer.byteLength(value, "utf8") > 16384) {
+      return res.status(400).json({ success: false, code: "INVALID_ENV_VAR_VALUE", error: "Provide a text value no larger than 16 KB." });
+    }
+    const confirmation = String(req.body?.confirmation || "");
+    if (confirmation !== "CONFIRM UPDATE ENV " + serviceId + " " + key) {
+      return res.status(428).json({ success: false, code: "EXPLICIT_CONFIRMATION_REQUIRED", error: "Type the exact environment update confirmation phrase." });
+    }
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const serviceResponse = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId));
+      const service = serviceResponse?.service || serviceResponse;
+      if (!service || String(service.ownerId || "") !== String(connection.workspaceId)) {
+        return res.status(404).json({ success: false, code: "SERVICE_NOT_IN_CONNECTED_WORKSPACE", error: "Service was not found in the connected workspace." });
+      }
+      await recordActionAudit({
+        ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
+        resourceId: serviceId, action: "env_update:" + key, outcome: "requested"
+      });
+      const result = await renderRequest(connection.apiKey, "/services/" + encodeURIComponent(serviceId) + "/env-vars/" + encodeURIComponent(key), {
+        method: "PUT", body: { value }
+      });
+      await recordActionAudit({
+        ownerUserId: String(req.user.id), workspaceId: connection.workspaceId,
+        resourceId: serviceId, action: "env_update:" + key, outcome: "accepted"
+      });
+      return res.json({ success: true, serviceId, key, valueExposed: false, result: sanitize({ key: result?.key || key }), message: "Render accepted the environment variable update. The value was not stored by IRHCF or returned to the browser." });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_ENV_UPDATE_FAILED", error: String(error.message || "Could not update environment variable.").slice(0, 220) });
+    }
+  });
+
   router.get("/service/:serviceId/configuration", async (req, res) => {
     const serviceId = String(req.params.serviceId || "");
     if (!/^srv-[a-z0-9]{10,40}$/i.test(serviceId)) {
