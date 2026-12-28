@@ -70,6 +70,10 @@ function createResearchReviewProposalBridge({ pool, ownerEmail = "", minConfiden
       });
     }
     for (const review of result.reviews) {
+      if (review?.reviewRole === "independent-security-review") {
+        ignored.push(String(review?.jobId || "").slice(0, 160));
+        continue;
+      }
       const recommendation = normalizeRecommendation(review?.result?.recommendation);
       if (!recommendation || recommendation.decision !== "implement" ||
           recommendation.confidence < threshold || !recommendation.target ||
