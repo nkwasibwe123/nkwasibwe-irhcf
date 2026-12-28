@@ -33201,7 +33201,7 @@ const researchReviewWorker = researchReviewAgentEnabled
         // hosted model, repository write, shell, deployment, or payment tool.
         const search = await searchIRHCF(job.source.title, { limit: 5, web: true });
         const evidence = Array.isArray(search?.results)
-          ? search.results.slice(0, 5).filter(item => item?.url && /^https?:\\/\\//i.test(item.url))
+          ? search.results.slice(0, 5).filter(item => item?.url && /^https?:\/\//i.test(item.url))
               .map(item => ({ title: String(item.title || "").slice(0, 300), url: String(item.url).slice(0, 1000), snippet: String(item.snippet || "").slice(0, 1200) }))
           : [];
         const response = await localModelGenerator.generateText([
@@ -33214,7 +33214,7 @@ const researchReviewWorker = researchReviewAgentEnabled
               "Do not claim you opened or verified a source unless its contents are present in the supplied evidence.",
               "Return a concise evidence-based review with findings, uncertainties, security/license/cost risks, relevance, and testable recommendation.",
               "Do not write implementation code or authorize production changes."
-            ].join("\\n")
+            ].join("\n")
           },
           {
             role: "user",
