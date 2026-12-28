@@ -17,10 +17,11 @@ async function withServer(handler, verifyGitHubActionsToken = null, implementati
     verifyGitHubActionsToken,
     implementationApprovalService,
     authenticateToken(req, _res, next) {
-      req.user = { id: String(req.headers["x-test-user"] || "") };
+      req.user = { id: String(req.headers["x-test-user"] || ""), email: String(req.headers["x-test-email"] || "") };
       return next();
     },
     ownerUserId: "1200680182921081",
+    ownerEmail: "owner@example.test",
     ingestToken: "high-entropy-test-ingest-token-123456789"
   }));
   const server = await new Promise(resolve => {
@@ -114,4 +115,29 @@ test("only an authenticated owner session can approve Software Factory implement
     assert.equal(body.productionChanged, false);
     assert.equal(approvals.length, 1);
   }, async token => token === "signed-oidc-token" ? { verified: true } : { verified: false }, approvalService);
+});
+
+test("maps an authenticated owner email to the configured owner identity and database user", async () => {
+  const approvals = [];
+  const approvalService = {
+    async approve(input) { approvals.push(input); return { status: "created", taskId: 43, reused: false }; }
+  };
+  await withServer(async base => {
+    const response = await fetch(base + "/api/research-review/" + "b".repeat(64) + "/approve-implementation", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-test-user": "7",
+        "x-test-email": "owner@example.test"
+      },
+      body: JSON.stringify({
+        approvalPhrase: "APPROVE_IMPLEMENTATION",
+        scope: "Build the independently reviewed candidate."
+      })
+    });
+    assert.equal(response.status, 202);
+    assert.equal(approvals.length, 1);
+    assert.equal(approvals[0].authenticatedOwnerId, "1200680182921081");
+    assert.equal(approvals[0].userId, "7");
+  }, null, approvalService);
 });
