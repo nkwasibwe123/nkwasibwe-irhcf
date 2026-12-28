@@ -138,3 +138,24 @@ If the configured long numeric owner ID is an external platform ID rather than
 the ID actually emitted by IRHCF authentication, an explicit, verified
 external-ID-to-database-user mapping is required before this endpoint can
 approve builds. Do not weaken the check or substitute an email match.
+
+
+Example owner approval request (after a completed review and only from the
+authenticated owner session):
+
+```http
+POST /api/research-review/<64-character-task-id>/approve-implementation
+Authorization: Bearer <owner-session-token>
+Content-Type: application/json
+
+{
+  "approvalPhrase": "APPROVE_IMPLEMENTATION",
+  "scope": "Implement the reviewed feature, add regression tests, and keep all changes in an isolated candidate workspace."
+}
+```
+
+The task is created under the authenticated database account. When an owner
+email is configured for account attribution, the email lookup must resolve to
+the same database account as the authenticated session; otherwise approval is
+rejected. The owner ID remains the authorization check and there is no
+email-only authorization fallback.
