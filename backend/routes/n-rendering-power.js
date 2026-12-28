@@ -1348,7 +1348,7 @@ function createNRenderingPowerRouter({
           return res.status(400).json({ success: false, code: "DEPLOY_SERVICE_MISMATCH", error: "Selected deploy does not belong to this service." });
         }
         if (!deployResource || deployResource.status !== "deactivated") {
-          return res.status(409).json({ success: false, code: "DEPLOY_NOT_ROLLBACK_ELIGIBLE", error: "Only a previous successful, deactivated deploy can be selected for rollback." });
+          return res.status(409).json({ success: false, code: "DEPLOY_NOT_ROLLBACK_ELIGIBLE", error: "Only a deactivated deploy can be considered for rollback; Render performs the final eligibility check." });
         }
       }
       await recordActionAudit({
