@@ -45,6 +45,7 @@ test("trusted worker dispatches read-only review and persists result", async () 
   const worker = createResearchReviewWorker({
     repository, workerId: "research-worker-a",
     enabled: true, trustedWorker: true,
+    onReviewComplete: async () => ({ status: "candidate_task_created", taskCreated: true, softwareFactoryTaskId: 99 }),
     dispatchReviewJob: async (job) => ({
       jobId: job.jobId,
       recommendation: "monitor",
@@ -55,9 +56,11 @@ test("trusted worker dispatches read-only review and persists result", async () 
   const result = await worker.processNext();
   assert.equal(result.status, "completed");
   assert.equal(result.reviewCount, 1);
+  assert.equal(result.autoBuild.taskCreated, true);
   const completion = repository.calls.find(call => call[0] === "complete");
   assert.ok(completion);
   assert.equal(completion[3].reviews[0].result.recommendation, "monitor");
+  assert.equal(completion[3].autoBuild.softwareFactoryTaskId, 99);
 });
 
 test("worker schedules bounded retry after a specialist failure", async () => {
