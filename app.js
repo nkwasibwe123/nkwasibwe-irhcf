@@ -9011,10 +9011,10 @@ function showDashboardWorkspace(category) {
   if (!workspace) return;
   activeDashboardCategory = category;
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
-  if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings";
+  if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings" || category === "handOfGodOwner";
   const ownerPanel = document.getElementById("handOfGodOwnerPanel");
   if (ownerPanel) ownerPanel.hidden = category !== "handOfGodOwner";
-  if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings";
+  if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings" || category === "handOfGodOwner";
   const workspaceChatTitle = document.getElementById("workspaceChatTitle");
   const workspaceChatDescription = document.getElementById("workspaceChatDescription");
   if (workspaceChatTitle) workspaceChatTitle.textContent = workspace.agentName || ("Ganira na " + workspace.title);
