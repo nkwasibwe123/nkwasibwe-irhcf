@@ -578,6 +578,25 @@ function createNRenderingPowerRouter({
     }
   });
 
+  router.get("/render-audit", async (req, res) => {
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const data = await renderRequest(connection.apiKey, "/owners/" + encodeURIComponent(connection.workspaceId) + "/audit-logs?limit=100&direction=backward");
+      const logs = unwrapRows(data, "auditLog").map(item => ({
+        id: item.id || null,
+        timestamp: item.timestamp || null,
+        event: item.event || null,
+        status: item.status || null,
+        actor: item.actor ? { type: item.actor.type || null, id: item.actor.id || null } : null,
+        metadata: sanitize(item.metadata || {})
+      }));
+      return res.json({ success: true, fetchedAt: new Date().toISOString(), logs });
+    } catch (error) {
+      return res.status(error.status || 502).json({ success: false, code: error.code || "RENDER_AUDIT_LOGS_FAILED", error: String(error.message || "Could not load Render workspace audit logs.").slice(0, 220) });
+    }
+  });
+
   router.get("/audit", async (req, res) => {
     try {
       const result = await pool.query(
