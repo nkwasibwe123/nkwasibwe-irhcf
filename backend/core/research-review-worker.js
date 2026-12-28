@@ -30,11 +30,25 @@ function createResearchReviewWorker(options = {}) {
   let timer = null;
   let lastRunAt = null;
   let lastOutcome = null;
+  let networkFailureCount = 0;
+  let circuitOpenUntil = 0;
+  let circuitErrorCode = null;
+  const nowMs = typeof options.now === "function" ? options.now : () => Date.now();
 
   async function processNext() {
     if (options.enabled !== true || options.trustedWorker !== true ||
         typeof dispatchReviewJob !== "function") {
       return Object.freeze({ status: "disabled", claimed: false, dispatched: false });
+    }
+    const currentTime = nowMs();
+    if (circuitOpenUntil > currentTime) {
+      return Object.freeze({
+        status: "paused", claimed: false, dispatched: false,
+        reason: "local_model_network_unavailable",
+        circuitOpenUntil: new Date(circuitOpenUntil).toISOString(),
+        retryAfterMs: circuitOpenUntil - currentTime,
+        errorCode: circuitErrorCode
+      });
     }
     const claimed = await repository.claimNext(workerId, options.leaseSeconds || 900);
     if (!claimed) return Object.freeze({ status: "idle", claimed: false, dispatched: false });
@@ -75,6 +89,9 @@ function createResearchReviewWorker(options = {}) {
         await options.onReviewComplete(result);
       }
       await repository.complete(claimed.task_id, claimed.lease_token, result);
+      networkFailureCount = 0;
+      circuitOpenUntil = 0;
+      circuitErrorCode = null;
       return Object.freeze({
         status: "completed",
         claimed: true,
@@ -90,6 +107,13 @@ function createResearchReviewWorker(options = {}) {
       const safeError = rawMessage === "fetch failed" && errorCode
         ? "Network request failed (" + errorCode + ")"
         : (errorCode ? rawMessage + " (" + errorCode + ")" : rawMessage);
+      if (["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT"].includes(errorCode)) {
+        networkFailureCount += 1;
+        circuitErrorCode = errorCode;
+        const baseDelay = errorCode === "ENOTFOUND" ? 15 * 60 * 1000 : 60 * 1000;
+        const delay = Math.min(15 * 60 * 1000, baseDelay * (2 ** Math.max(0, networkFailureCount - 1)));
+        circuitOpenUntil = nowMs() + delay;
+      }
       try {
         await repository.fail(claimed.task_id, claimed.lease_token, safeError, {
           retry,
@@ -104,7 +128,11 @@ function createResearchReviewWorker(options = {}) {
         dispatched: true,
         taskId: claimed.task_id,
         retryScheduled: retry,
-        error: safeError.slice(0, 500)
+        error: safeError.slice(0, 500),
+        circuitOpen: circuitOpenUntil > nowMs(),
+        circuitOpenUntil: circuitOpenUntil > nowMs() ? new Date(circuitOpenUntil).toISOString() : null,
+        networkFailureCount,
+        errorCode: errorCode || null
       });
     }
   }
@@ -146,6 +174,9 @@ function createResearchReviewWorker(options = {}) {
     return Object.freeze({
       running, active, pollIntervalMs: Number(options.pollIntervalMs) || 5000,
       lastRunAt, lastOutcome,
+      circuitOpen: circuitOpenUntil > nowMs(),
+      circuitOpenUntil: circuitOpenUntil > nowMs() ? new Date(circuitOpenUntil).toISOString() : null,
+      networkFailureCount,
       mode: "read_only_research_review",
       implementationAuthorized: false,
       productionChangeAllowed: false
