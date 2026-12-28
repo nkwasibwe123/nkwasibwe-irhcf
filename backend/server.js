@@ -33183,8 +33183,7 @@ const capabilityDiscoveryWorker = capabilityDiscoveryEnabled
 
 const researchReviewAgentEnabled =
   String(process.env.IRHCF_RESEARCH_REVIEW_AGENT_ENABLED || "").toLowerCase() === "true" &&
-  Boolean(localModelConfigured) &&
-  Boolean(String(process.env.SEARXNG_BASE_URL || "").trim());
+  Boolean(localModelConfigured);
 const researchReviewRepository = createPostgresResearchQueueRepository(pool);
 const researchReviewWorker = researchReviewAgentEnabled
   ? createResearchReviewWorker({
@@ -33198,11 +33197,11 @@ const researchReviewWorker = researchReviewAgentEnabled
       dispatchReviewJob: async (job) => {
         // Only public search snippets and a local model are used. No billable
         // hosted model, repository write, shell, deployment, or payment tool.
-        const search = await searchIRHCF(job.source.title, { limit: 5, web: true });
-        const evidence = Array.isArray(search?.results)
-          ? search.results.slice(0, 5).filter(item => item?.url && /^https?:\/\//i.test(item.url))
-              .map(item => ({ title: String(item.title || "").slice(0, 300), url: String(item.url).slice(0, 1000), snippet: String(item.snippet || "").slice(0, 1200) }))
-          : [];
+        const evidence = [{
+          title: job.source.title,
+          url: job.source.url,
+          snippet: job.source.summary
+        }].filter(item => typeof item.url === "string" && /^https?:\/\//i.test(item.url));
         const response = await localModelGenerator.generateText([
           {
             role: "system",
@@ -33221,7 +33220,7 @@ const researchReviewWorker = researchReviewAgentEnabled
               reviewRole: job.reviewRole,
               taskId: job.taskId,
               source: job.source,
-              searchPerformed: search?.webSearchPerformed === true,
+              searchPerformed: false,
               searchEvidence: evidence,
               acceptanceChecks: job.acceptanceChecks
             })
@@ -33233,7 +33232,7 @@ const researchReviewWorker = researchReviewAgentEnabled
           reviewRole: job.reviewRole,
           report: review.slice(0, 12000),
           evidence,
-          sourceSearchPerformed: search?.webSearchPerformed === true,
+          sourceSearchPerformed: false,
           model: response?.model || localModelGenerator.model || "local",
           executionAuthorized: false,
           implementationAuthorized: false,
@@ -33589,7 +33588,7 @@ async function startServer() {
         researchReviewWorker.start();
         console.log("[RESEARCH_REVIEW] Local-only specialist review worker is enabled.");
       } else {
-        console.log("[RESEARCH_REVIEW] Disabled: requires IRHCF_RESEARCH_REVIEW_AGENT_ENABLED=true, a configured local LLM, and self-hosted SEARXNG.");
+        console.log("[RESEARCH_REVIEW] Disabled: requires IRHCF_RESEARCH_REVIEW_AGENT_ENABLED=true and a configured local LLM endpoint.");
       }
 
       console.log(
