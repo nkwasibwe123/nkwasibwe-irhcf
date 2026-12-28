@@ -789,7 +789,20 @@
       workflow: "IRHCF durable workflow engine",
       disk: "IRHCF persistent storage adapter",
       envGroup: "IRHCF encrypted configuration vault",
-      blueprint: "IRHCF infrastructure-as-code compiler"
+      envGroups: "IRHCF encrypted configuration vault",
+      keyValue: "IRHCF Redis-compatible storage",
+      workflows: "IRHCF durable workflow engine",
+      blueprint: "IRHCF infrastructure-as-code compiler",
+      blueprints: "IRHCF infrastructure-as-code compiler",
+      disks: "IRHCF persistent storage adapter",
+      buildSources: "IRHCF shared build and source pipeline",
+      dedicatedIPs: "IRHCF egress IP and network policy layer",
+      webhooks: "IRHCF event delivery and webhook gateway",
+      registryCredentials: "IRHCF secret vault and registry credential broker",
+      notificationSettings: "IRHCF notification router",
+      notificationOverrides: "IRHCF service notification policy",
+      projects: "IRHCF project and environment manager",
+      maintenance: "IRHCF maintenance scheduler"
     };
     const rows = [];
     const blockers = new Set();
@@ -850,8 +863,17 @@
         dedicated_ips: "IRHCF egress IP and network policy layer",
         webhooks: "IRHCF event delivery and webhook gateway",
         registry_credentials: "IRHCF secret vault and registry credential broker",
+        notificationSettings: "IRHCF notification routing and preference service",
+        notificationOverrides: "IRHCF service-level notification policy",
+        envGroups: "IRHCF encrypted configuration vault and secret-file metadata",
+        projects: "IRHCF project and environment manager",
+        environments: "IRHCF environment namespace and promotion service",
+        maintenance: "IRHCF maintenance scheduling service",
+        blueprints: "IRHCF infrastructure-as-code compiler",
         workflow: "IRHCF durable workflow engine",
-        disk: "IRHCF persistent block/object storage"
+        workflows: "IRHCF durable workflow engine",
+        disk: "IRHCF persistent block/object storage",
+        disks: "IRHCF persistent block/object storage"
       },
       requiredNextSteps: ["dependency-analysis", "source-and-data-export", "target-capacity-and-cost-check", "secret-rotation", "restore-and-integrity-tests", "security-and-load-tests", "owner-approved-cutover", "rollback-validation"]
     };
