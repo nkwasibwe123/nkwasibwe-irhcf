@@ -97,7 +97,7 @@ ROLE_BY_TOPIC = {
 }
 tasks = []
 for record in records:
-    roles = sorted({ROLE_BY_TOPIC.get(topic, "general-research-triage") for topic in record["topics"]})
+    roles = sorted({ROLE_BY_TOPIC.get(topic, "general-research-triage") for topic in record["topics"]} | {"independent-security-review"})
     tasks.append({
         "task_id": hashlib.sha256((record["fingerprint"] + "|triage-v1").encode()).hexdigest(),
         "source_fingerprint": record["fingerprint"],
