@@ -5,6 +5,7 @@
   const $ = id => document.getElementById(id);
   let inventory = null;
   let connected = false;
+  let pendingApiKey = "";
 
   async function api(path, options = {}) {
     const response = await fetch(API + path, {
@@ -130,16 +131,37 @@
   }));
   $("connectForm").addEventListener("submit", async event => {
     event.preventDefault();
-    const input = $("renderApiKey");
-    const apiKey = input.value.trim();
     if (!token) return showError(new Error("Sign in to Nkwasibwe IRHCF first."));
-    if (!apiKey) return;
-    const button = $("connectForm").querySelector("button[type=submit]");
+    const input = $("renderApiKey");
+    const button = $("verifyRenderButton");
     button.disabled = true;
-    button.textContent = "Verifying…";
     try {
-      const result = await api("/connect", { method: "POST", body: JSON.stringify({ apiKey }) });
-      input.value = "";
+      if (!pendingApiKey) {
+        const apiKey = input.value.trim();
+        if (!apiKey) return;
+        button.textContent = "Checking workspaces…";
+        const result = await api("/workspaces", { method: "POST", body: JSON.stringify({ apiKey }) });
+        pendingApiKey = apiKey;
+        input.value = "";
+        const select = $("renderWorkspaceSelect");
+        select.replaceChildren();
+        for (const workspace of result.workspaces || []) {
+          const option = document.createElement("option");
+          option.value = workspace.id;
+          option.textContent = workspace.name + " · " + workspace.id;
+          select.append(option);
+        }
+        if (!select.options.length) throw new Error("No accessible Render workspace was returned.");
+        $("workspacePicker").hidden = false;
+        input.hidden = true;
+        button.textContent = "Connect selected workspace";
+        $("connectionMessage").textContent = "API key verified. Choose the exact workspace to connect; the key remains only in temporary page memory until you connect.";
+        return;
+      }
+      button.textContent = "Connecting…";
+      const result = await api("/connect", { method: "POST", body: JSON.stringify({ apiKey: pendingApiKey, workspaceId: $("renderWorkspaceSelect").value }) });
+      pendingApiKey = "";
+      $("workspacePicker").hidden = true;
       $("workspaceInfo").hidden = false;
       $("workspaceInfo").textContent = "Connected workspace: " + result.workspace.name + " (" + result.workspace.id + ")";
       $("connectForm").hidden = true;
@@ -147,7 +169,7 @@
       $("connectionMessage").textContent = "Render API key verified and stored encrypted. Key is not returned to this browser.";
       await refreshInventory();
     } catch (error) { showError(error); }
-    finally { button.disabled = false; button.textContent = "Verify & connect"; }
+    finally { button.disabled = false; button.textContent = pendingApiKey ? "Connect selected workspace" : "Verify API key"; }
   });
   $("refreshButton").addEventListener("click", async () => {
     try { await refreshStatus(); } catch (error) { showError(error); }
@@ -175,6 +197,7 @@
     try {
       await api("/connect", { method: "DELETE" });
       connected = false;
+      pendingApiKey = "";
       inventory = null;
       $("workspaceInfo").hidden = true;
       $("connectForm").hidden = false;
