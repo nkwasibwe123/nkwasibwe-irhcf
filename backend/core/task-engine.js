@@ -22,6 +22,8 @@ const crypto = require("crypto");
 const express = require("express");
 const { buildTaskArtifacts, requestedArtifacts } = require("./task-artifacts");
 const { buildRequestCapabilityPlan, buildUserRequirementManifest } = require("./request-capability-planner");
+const { createSoftwareFactoryRepositoryAdapter } = require("./software-factory-repository-adapter");
+const { createSoftwareFactoryCandidateService, isSoftwareFactoryMetadata } = require("./software-factory-candidate-service");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
@@ -160,6 +162,13 @@ class TaskEngine {
       typeof options.repairer === "function"
         ? options.repairer
         : null;
+
+    const softwareFactoryRepositoryAdapter = options.softwareFactoryRepositoryAdapter || createSoftwareFactoryRepositoryAdapter();
+    this.softwareFactoryCandidateService = options.softwareFactoryCandidateService ||
+      createSoftwareFactoryCandidateService({
+        repositoryAdapter: softwareFactoryRepositoryAdapter,
+        sandboxRunner: options.softwareFactorySandboxRunner || null
+      });
 
     this.pollIntervalMs =
       Number(options.pollIntervalMs) > 0
@@ -871,6 +880,7 @@ class TaskEngine {
     let taskRun = null;
     let agentRun = null;
     let executionStep = null;
+    let stagedCandidateId = null;
 
     try {
       // Persist visible progress before creating run/agent records. If the
@@ -1047,6 +1057,147 @@ class TaskEngine {
         }
       }
 
+      // Software Factory patches are accepted only as an explicit structured manifest.
+      // The candidate service rechecks every base fingerprint and stages changes outside
+      // the repository. It never executes generated code or mutates production.
+      if (isSoftwareFactoryMetadata(task.metadata || {})) {
+        if (!executionResult || typeof executionResult !== "object" || Array.isArray(executionResult)) {
+          executionResult = { success: true, response: typeof executionResult === "string" ? executionResult : "" };
+        }
+        await this.assertTaskStillOwned(task.id);
+        const candidate = await this.softwareFactoryCandidateService.prepare({
+          taskId: task.id,
+          metadata: task.metadata || {},
+          result: executionResult || {},
+          signal: controller.signal
+        });
+        if (candidate) {
+          if (candidate.status === "staged_for_review" && candidate.candidateId) {
+            stagedCandidateId = candidate.candidateId;
+          }
+          let candidateValidation = null;
+          if (candidate.status === "staged_for_review" && typeof this.softwareFactoryCandidateService.validate === "function") {
+            candidateValidation = await this.softwareFactoryCandidateService.validate(candidate, { signal: controller.signal });
+            candidate.validation = candidateValidation;
+            if (candidate.artifact) {
+              candidate.artifact.verification = candidateValidation.status === "passed"
+                ? "Structured manifest and source hashes passed; all included test suites passed in an attested isolated sandbox. Human review, security review and explicit promotion are still required."
+                : "Structured manifest and source hashes passed; isolated test status: " + String(candidateValidation.status || "unknown") + ". " + String(candidateValidation.reason || "No test pass is claimed.").slice(0, 300);
+            }
+            if (candidateValidation.status === "failed" || candidateValidation.status === "static_failed") {
+              executionResult.success = false;
+              executionResult.error = {
+                code: candidateValidation.code || "SF_SANDBOX_TESTS_FAILED",
+                message: String(candidateValidation.reason || "Isolated candidate tests failed.").slice(0, 500)
+              };
+            }
+          }
+          const visibleCandidateStatus = candidateValidation?.status === "passed"
+            ? "tests_passed_review_required"
+            : candidateValidation?.status === "failed"
+              ? "tests_failed"
+              : candidateValidation?.status === "static_checks_passed_sandbox_blocked"
+                ? "static_checks_passed_review_required"
+                : candidateValidation?.status === "static_failed"
+                  ? "static_checks_failed"
+                  : candidate.status;
+          executionResult.softwareFactoryCandidate = {
+            status: visibleCandidateStatus,
+            validation: candidateValidation ? {
+              status: candidateValidation.status,
+              code: candidateValidation.code || null,
+              reason: candidateValidation.reason || null,
+              staticChecksExecuted: candidateValidation.staticChecksExecuted === true,
+              syntaxChecked: candidateValidation.syntaxChecked || [],
+              sandboxAttempted: candidateValidation.sandboxAttempted === true,
+              sandboxExecuted: candidateValidation.sandboxExecuted === true,
+              testsExecuted: candidateValidation.testsExecuted === true,
+              results: (candidateValidation.results || []).map(item => ({
+                command: item.command, passed: item.passed === true, exitCode: item.exitCode,
+                durationMs: item.durationMs, isolation: item.isolation, runnerId: item.runnerId
+              }))
+            } : null,
+            candidateId: candidate.candidateId || null,
+            code: candidate.code || null,
+            reason: candidate.reason || null,
+            baseFileCount: candidate.baseFileCount || 0,
+            changedFileCount: candidate.changedFileCount || 0,
+            totalBytes: candidate.totalBytes || 0,
+            files: candidate.files || [],
+            productionRepositoryModified: false,
+            sandboxExecuted: candidateValidation?.sandboxExecuted === true,
+            testsExecuted: candidateValidation?.testsExecuted === true
+          };
+          if (candidate.artifact || candidateValidation) {
+            executionResult.taskAction = executionResult.taskAction || { required: false, artifacts: [] };
+            executionResult.taskAction.artifacts = Array.isArray(executionResult.taskAction.artifacts)
+              ? executionResult.taskAction.artifacts
+              : [];
+            if (candidate.artifact) executionResult.taskAction.artifacts.push(candidate.artifact);
+            if (candidateValidation) {
+              const validationArtifact = JSON.stringify({
+                taskId: String(task.id),
+                candidateId: candidate.candidateId || null,
+                status: candidateValidation.status,
+                code: candidateValidation.code || null,
+                reason: candidateValidation.reason || null,
+                sandboxAttempted: candidateValidation.sandboxAttempted === true,
+                sandboxExecuted: candidateValidation.sandboxExecuted === true,
+                testsExecuted: candidateValidation.testsExecuted === true,
+                staticChecksExecuted: candidateValidation.staticChecksExecuted === true,
+                syntaxChecked: candidateValidation.syntaxChecked || [],
+                sourceFileCount: candidateValidation.sourceFileCount || candidate.files?.length || 0,
+                results: (candidateValidation.results || []).map(item => ({
+                  command: item.command, passed: item.passed === true, exitCode: item.exitCode,
+                  durationMs: item.durationMs, isolation: item.isolation, runnerId: item.runnerId,
+                  stdout: String(item.stdout || "").slice(0, 3000),
+                  stderr: String(item.stderr || "").slice(0, 3000)
+                }))
+              }, null, 2) + "\n";
+              executionResult.taskAction.artifacts.push({
+                name: "irhcf-candidate-validation.json",
+                mimeType: "application/json",
+                content: validationArtifact,
+                bytes: Buffer.byteLength(validationArtifact, "utf8"),
+                verified: true,
+                verification: "Host-generated validation report. Read its status field; this report does not imply production readiness or promotion."
+              });
+            }
+          }
+          await this.updateProgress(task.id, {
+            progress: 66,
+            message: candidateValidation?.status === "passed"
+              ? "Software Factory candidate tests passed in an attested isolated sandbox; human review is still required."
+              : candidateValidation?.status === "failed"
+                ? "Software Factory candidate tests failed; the task will enter the bounded repair and re-test flow."
+                : candidateValidation?.status === "static_checks_passed_sandbox_blocked"
+                  ? "Software Factory static checks passed, but isolated tests remain disabled because no zero-cost sandbox is available."
+                  : candidateValidation?.status === "static_failed"
+                    ? "Software Factory static syntax validation failed; the task will enter the bounded repair and re-check flow."
+                    : candidateValidation?.status === "blocked"
+                      ? "Software Factory staged a candidate, but sandbox validation is blocked; no test pass is claimed."
+                      : candidateValidation?.status === "not_run"
+                    ? "Software Factory staged a candidate, but no recognized test files were included; no test pass is claimed."
+                    : candidate.status === "staged_for_review"
+                      ? "Software Factory created an isolated, hash-verified candidate patch; execution and tests are still pending."
+                      : candidate.status === "rejected"
+                        ? "Software Factory rejected the candidate patch; the repository was left unchanged."
+                        : "Software Factory response did not include a structured candidate patch manifest.",
+            checkpoint: {
+              phase: "SOFTWARE_FACTORY_CANDIDATE",
+              candidateStatus: visibleCandidateStatus,
+              candidateId: candidate.candidateId || null,
+              validationStatus: candidateValidation?.status || "not_run",
+              staticChecksExecuted: candidateValidation?.staticChecksExecuted === true,
+              syntaxChecked: candidateValidation?.syntaxChecked || [],
+              productionRepositoryModified: false,
+              sandboxExecuted: candidateValidation?.sandboxExecuted === true,
+              testsExecuted: candidateValidation?.testsExecuted === true
+            }
+          });
+        }
+      }
+
       // Cancellation or pause may happen while the executor is running.
       await this.assertTaskStillOwned(task.id);
 
@@ -1148,7 +1299,15 @@ class TaskEngine {
       );
 
       // Persist verified files independently of the task JSON payload before committing completion.
-      await this.saveTaskArtifacts(task, executionResult);
+      const savedArtifactCount = await this.saveTaskArtifacts(task, executionResult);
+      if (stagedCandidateId && savedArtifactCount > 0) {
+        try {
+          await this.softwareFactoryCandidateService.discard(stagedCandidateId);
+          stagedCandidateId = null;
+        } catch (cleanupError) {
+          console.warn("[SOFTWARE FACTORY] Could not clean a persisted candidate workspace:", cleanupError?.code || "CANDIDATE_CLEANUP_FAILED");
+        }
+      }
 
       const completed = await this.pool.query(
         `UPDATE tasks
@@ -1210,6 +1369,14 @@ class TaskEngine {
 
       return completed.rows[0];
     } catch (error) {
+      if (stagedCandidateId) {
+        try {
+          await this.softwareFactoryCandidateService.discard(stagedCandidateId);
+        } catch (cleanupError) {
+          console.warn("[SOFTWARE FACTORY] Candidate workspace cleanup failed:", cleanupError?.code || "CANDIDATE_CLEANUP_FAILED");
+        }
+        stagedCandidateId = null;
+      }
       const message = safeText(
         error?.message || String(error),
         4000

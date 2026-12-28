@@ -29,19 +29,22 @@ function validateFiles(files, entry = null) {
   for (const file of files) {
     const name = String(file?.name || "");
 
+    const parts = name.split("/");
     if (
       !name ||
-      name.includes("/") ||
       name.includes("\\") ||
-      !SAFE_NAME.test(name) ||
-      name === "." ||
-      name === ".."
+      parts.some(part => !part || part === "." || part === ".." || !SAFE_NAME.test(part))
     ) {
       throw new Error("Unsafe sandbox file name.");
     }
-
-    if (name.startsWith(".") && name !== ".gitignore") {
+    if (parts.some(part => part.startsWith(".") && part !== ".gitignore")) {
       throw new Error("Hidden sandbox files are not allowed.");
+    }
+    if (
+      /(^|\/)(node_modules|\.git|\.env|\.secrets|secrets|credentials|private|coverage|dist|build)(\/|$)/i.test(name) ||
+      /(^|\/)(id_rsa|.*\.(pem|key|p12|pfx))$/i.test(name)
+    ) {
+      throw new Error("Restricted sandbox file path.");
     }
 
     if (names.has(name)) {
@@ -61,7 +64,7 @@ function validateFiles(files, entry = null) {
 
   if (entry !== null && entry !== undefined && entry !== "") {
     const entryName = String(entry);
-    if (!SAFE_NAME.test(entryName) || !names.has(entryName)) {
+    if (entryName.includes("\\") || entryName.split("/").some(part => !part || part === "." || part === ".." || !SAFE_NAME.test(part)) || !names.has(entryName)) {
       throw new Error("Sandbox entry must name one of the supplied files.");
     }
   }
@@ -77,11 +80,13 @@ async function buildSandbox({ files, entry = null } = {}) {
 
   try {
     for (const file of files) {
-      await fs.writeFile(
-        path.join(root, file.name),
-        String(file.content || ""),
-        { encoding: "utf8", flag: "wx" }
-      );
+      const target = path.resolve(root, file.name);
+      const relative = path.relative(root, target);
+      if (!relative || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) {
+        throw new Error("Sandbox file path escaped its workspace.");
+      }
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, String(file.content || ""), { encoding: "utf8", flag: "wx" });
     }
 
     const javascriptFiles = files.filter((file) => /\.m?js$/.test(file.name));

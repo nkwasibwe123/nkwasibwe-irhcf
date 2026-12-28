@@ -80,3 +80,25 @@ test("provider errors are isolated while local search remains available", async 
   assert.equal(result.providerErrors[0].code, "SEARCH_PROVIDER_FAILED");
   assert.equal(JSON.stringify(result).includes("secret upstream detail"), false);
 });
+
+
+test("live web results retain priority over high-scoring local-index matches", async () => {
+  const engine = new IRHCFSearchEngine({ providers: [{
+    name: "federated-web",
+    search: async () => ({ results: [{
+      title: "External source",
+      url: "https://official.example/research",
+      snippet: "An external source-specific excerpt with substantive research evidence.",
+      score: 1
+    }] })
+  }] });
+  engine.indexDocument({
+    id: "local-high-score",
+    title: "Kigali energy research",
+    text: "Kigali energy research reference with many matching terms and useful local notes."
+  });
+  const result = await engine.search("Kigali energy research", { limit: 10, web: true });
+  assert.equal(result.webSearchPerformed, true);
+  assert.equal(result.results[0].source, "federated-web");
+  assert.ok(result.results.some(item => item.source === "irhcf_local_index"));
+});

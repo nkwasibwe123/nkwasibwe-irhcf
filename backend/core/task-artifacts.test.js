@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildTaskArtifacts } = require("./task-artifacts");
+const { buildTaskArtifacts, requestedArtifacts, extractNamedFileBlocks } = require("./task-artifacts");
 
 const websiteTask = "Kora website nto y'ishuri ikora koko. Kora index.html, style.css, script.js na README.md.";
 
@@ -199,3 +199,66 @@ test("website generation preserves explicitly requested configuration and server
   assert.ok(result.artifacts.some(file => file.name === "server.js"));
 });
 
+
+
+test("Software Factory creates a complete Node project bundle and verifies each file statically", () => {
+  const task = [
+    "SOFTWARE FACTORY EXECUTION CONTRACT: build complete source files.",
+    "User request:",
+    "Create a small task-tracking CLI application."
+  ].join("\n");
+  assert.deepEqual(requestedArtifacts(task).map(file => file.name), [
+    "README.md", "package.json", "index.js", "test.js"
+  ]);
+  const response = [
+    '## README.md',
+    '```markdown filename="README.md"',
+    '# Task CLI',
+    'A small command-line task tracker.',
+    '```',
+    '## package.json',
+    '```json filename="package.json"',
+    '{"name":"task-cli","private":true,"scripts":{"start":"node index.js","test":"node test.js"}}',
+    '```',
+    '## index.js',
+    '```javascript filename="index.js"',
+    '"use strict";',
+    'function addTask(items, title) { return [...items, { title, done: false }]; }',
+    'module.exports = { addTask };',
+    '```',
+    '## test.js',
+    '```javascript filename="test.js"',
+    'const assert = require("node:assert/strict");',
+    'const { addTask } = require("./index");',
+    'assert.equal(addTask([], "Ship").length, 1);',
+    '```'
+  ].join("\n");
+  const expectedFiles = requestedArtifacts(task);
+  assert.deepEqual(extractNamedFileBlocks(response, expectedFiles).map(file => file.name), expectedFiles.map(file => file.name));
+  const result = buildTaskArtifacts({ task, taskId: "factory-cli-1", result: { success: true, response } });
+  assert.equal(result.required, true);
+  assert.equal(result.verified, true, result.error);
+  assert.equal(result.productionReady, false);
+  assert.equal(result.verificationLevel, "static-content");
+  assert.equal(result.artifacts.length, 4);
+  assert.match(result.completionNote, /not been executed in a sandbox/i);
+});
+
+test("Software Factory does not invent a project when the AI returns no source files", () => {
+  const task = "SOFTWARE FACTORY EXECUTION CONTRACT: build source files. User request: Create an inventory API.";
+  const result = buildTaskArtifacts({
+    task,
+    taskId: "factory-api-missing",
+    result: { success: false, error: { code: "ALL_ADAPTERS_FAILED", message: "No free AI provider available." } }
+  });
+  assert.equal(result.required, true);
+  assert.equal(result.verified, false);
+  assert.equal(result.fallbackUsed, false);
+  assert.deepEqual(result.artifacts, []);
+  assert.match(result.error, /Nothing unrelated was substituted/i);
+});
+
+test("Software Factory selects a Python project bundle when Python is requested", () => {
+  const files = requestedArtifacts("SOFTWARE FACTORY EXECUTION CONTRACT: create files. User request: Build a Python FastAPI service.");
+  assert.deepEqual(files.map(file => file.name), ["README.md", "requirements.txt", "main.py", "test_main.py"]);
+});

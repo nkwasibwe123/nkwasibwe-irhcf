@@ -2,22 +2,50 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const {
-  getRunnerConfig,
-  isSandboxExecutionEnabled,
-  checkSandboxRunner,
-  runIsolatedCommand,
-  ALLOWED_COMMANDS,
-  MAX_TIMEOUT_MS
+  getRunnerConfig, isSandboxExecutionEnabled, checkSandboxRunner,
+  runIsolatedCommand, ALLOWED_COMMANDS, MAX_TIMEOUT_MS,
+  buildAttestationPayload
 } = require("./sandbox-runner");
 
 const files = [{ name: "index.js", content: "console.log('isolated');" }];
+const secret = "test-attestation-secret-with-at-least-32-characters";
 const configuredEnv = {
   NODE_ENV: "production",
   IRHCF_SANDBOX_RUNNER_URL: "https://sandbox.example.test",
   IRHCF_SANDBOX_RUNNER_TOKEN: "test-token",
-  IRHCF_SANDBOX_EXECUTION_ENABLED: "true"
+  IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: secret,
+  IRHCF_SANDBOX_EXECUTION_ENABLED: "true",
+  IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true"
 };
+
+function signedResult(overrides = {}) {
+  const result = {
+    protocolVersion: 1, passed: true, exitCode: 0,
+    stdout: "ok", stderr: "", durationMs: 10,
+    timedOut: false, isolation: "microvm", runnerId: "test-runner",
+    ...overrides
+  };
+  result.attestation = crypto.createHmac("sha256", secret)
+    .update(JSON.stringify(buildAttestationPayload(result)))
+    .digest("hex");
+  return result;
+}
+
+test("execution enablement alone is insufficient without explicit zero-cost confirmation", async () => {
+  assert.equal(isSandboxExecutionEnabled({ IRHCF_SANDBOX_EXECUTION_ENABLED: "true" }), false);
+  let called = false;
+  await assert.rejects(
+    runIsolatedCommand({
+      files, command: "node --test",
+      env: { ...configuredEnv, IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "false" },
+      fetchImpl: async () => { called = true; }
+    }),
+    error => error.code === "SANDBOX_EXECUTION_DISABLED"
+  );
+  assert.equal(called, false);
+});
 
 test("zero-spend policy disables execution by default and prevents outbound calls", async () => {
   assert.equal(isSandboxExecutionEnabled({}), false);
@@ -33,7 +61,8 @@ test("zero-spend policy disables execution by default and prevents outbound call
   assert.equal(called, false);
 });
 
-test("runner fails closed when not configured", async () => {
+test("runner fails closed when URL, bearer token or separate attestation secret is missing", async () => {
+  assert.equal(getRunnerConfig({ ...configuredEnv, IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: "short" }).configured, false);
   await assert.rejects(
     runIsolatedCommand({ files, command: "node --test", env: {}, fetchImpl: async () => { throw new Error("must not call fetch"); } }),
     error => error.code === "SANDBOX_RUNNER_NOT_CONFIGURED"
@@ -42,7 +71,7 @@ test("runner fails closed when not configured", async () => {
 
 test("runner requires HTTPS outside local development", () => {
   assert.throws(
-    () => getRunnerConfig({ NODE_ENV: "production", IRHCF_SANDBOX_RUNNER_URL: "http://sandbox.example.test", IRHCF_SANDBOX_RUNNER_TOKEN: "x" }),
+    () => getRunnerConfig({ NODE_ENV: "production", IRHCF_SANDBOX_RUNNER_URL: "http://sandbox.example.test", IRHCF_SANDBOX_RUNNER_TOKEN: "x", IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: secret }),
     error => error.code === "SANDBOX_RUNNER_HTTPS_REQUIRED"
   );
 });
@@ -54,27 +83,16 @@ test("runner rejects commands outside the allowlist", async () => {
   );
 });
 
-test("runner sends bounded requests and returns an explicitly unverified result", async () => {
+test("runner sends bounded requests and accepts only cryptographically attested results", async () => {
   let request;
   const result = await runIsolatedCommand({
-    files,
-    command: "node --test",
-    timeoutMs: MAX_TIMEOUT_MS * 10,
+    files, command: "node --test", timeoutMs: MAX_TIMEOUT_MS * 10,
     env: configuredEnv,
     fetchImpl: async (url, options) => {
       request = { url, options, body: JSON.parse(options.body) };
-      return {
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify({
-          protocolVersion: 1, passed: true, exitCode: 0,
-          stdout: "ok", stderr: "", durationMs: 10,
-          isolation: "microvm", runnerId: "test-runner"
-        })
-      };
+      return { ok: true, status: 200, text: async () => JSON.stringify(signedResult()) };
     }
   });
-
   assert.equal(request.url, "https://sandbox.example.test/v1/execute");
   assert.equal(request.options.method, "POST");
   assert.equal(request.options.headers.authorization, "Bearer test-token");
@@ -84,7 +102,25 @@ test("runner sends bounded requests and returns an explicitly unverified result"
   assert.deepEqual(request.body.files, files);
   assert.equal(result.passed, true);
   assert.equal(result.isolation, "microvm");
-  assert.equal(result.verification.isolationVerifiedByClient, false);
+  assert.equal(result.verification.attestationVerifiedByClient, true);
+});
+
+test("runner rejects missing, invalid and tampered attestations", async () => {
+  const tampered = signedResult();
+  tampered.stdout = "changed-after-signing";
+  for (const payload of [
+    { protocolVersion: 1, passed: true, exitCode: 0 },
+    tampered,
+    { ...signedResult(), attestation: "not-a-signature" }
+  ]) {
+    await assert.rejects(
+      runIsolatedCommand({
+        files, command: ALLOWED_COMMANDS[0], env: configuredEnv,
+        fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify(payload) })
+      }),
+      error => error.code === "SANDBOX_RUNNER_ATTESTATION_INVALID"
+    );
+  }
 });
 
 test("runner rejects malformed responses and oversized output", async () => {
@@ -95,7 +131,6 @@ test("runner rejects malformed responses and oversized output", async () => {
     }),
     error => error.code === "SANDBOX_RUNNER_INVALID_RESPONSE"
   );
-
   await assert.rejects(
     runIsolatedCommand({
       files, command: ALLOWED_COMMANDS[0], env: configuredEnv,
@@ -105,25 +140,36 @@ test("runner rejects malformed responses and oversized output", async () => {
   );
 });
 
-test("sandbox health probe validates the dedicated runner identity", async () => {
+test("sandbox health probe validates dedicated runner identity and attestation protocol", async () => {
   const result = await checkSandboxRunner({
     env: configuredEnv,
     fetchImpl: async (url, options) => {
       assert.equal(url, "https://sandbox.example.test/health");
       assert.equal(options.method, "GET");
       assert.equal(options.redirect, "error");
-      return { ok: true, status: 200, json: async () => ({ ok: true, ready: true, executionEnabled: true, runner: "irhcf-sandbox-runner" }) };
+      return { ok: true, status: 200, json: async () => ({
+        ok: true, ready: true, executionEnabled: true,
+        runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1"
+      }) };
     }
   });
   assert.deepEqual(result, { configured: true, ready: true, reason: null });
 });
 
-test("sandbox health probe fails closed on wrong identity or unreachable runner", async () => {
+test("sandbox health probe fails closed on wrong identity, protocol or unreachable runner", async () => {
   const wrong = await checkSandboxRunner({
     env: configuredEnv,
     fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, runner: "other" }) })
   });
   assert.equal(wrong.ready, false);
+  const wrongProtocol = await checkSandboxRunner({
+    env: configuredEnv,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({
+      ok: true, ready: true, executionEnabled: true,
+      runner: "irhcf-sandbox-runner", attestationProtocol: "none"
+    }) })
+  });
+  assert.equal(wrongProtocol.ready, false);
   const unreachable = await checkSandboxRunner({
     env: configuredEnv,
     fetchImpl: async () => { throw new Error("connection refused"); }
@@ -132,19 +178,14 @@ test("sandbox health probe fails closed on wrong identity or unreachable runner"
   assert.match(unreachable.reason, /connection refused/);
 });
 
-
 test("sandbox health probe distinguishes live-but-disabled runner from execution readiness", async () => {
   const result = await checkSandboxRunner({
     env: configuredEnv,
-    fetchImpl: async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        ok: true, ready: false, executionEnabled: false,
-        runner: "irhcf-sandbox-runner",
-        reason: "Sandbox execution is disabled by the zero-spend budget policy."
-      })
-    })
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({
+      ok: true, ready: false, executionEnabled: false,
+      runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1",
+      reason: "Sandbox execution is disabled by the zero-spend budget policy."
+    }) })
   });
   assert.equal(result.configured, true);
   assert.equal(result.ready, false);

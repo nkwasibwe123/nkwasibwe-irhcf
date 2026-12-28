@@ -375,7 +375,41 @@ test("local model still requires explicit approval before billable sandbox execu
     enabled: true, providerConfigured: true, localProviderConfigured: true, sandboxConfigured: true,
     sandboxHealthCheck: async () => { healthChecks += 1; return { ready: true }; }
   });
-  assert.match(worker.getRuntimeState().disabledReason, /billable sandbox usage approval/);
+  assert.match(worker.getRuntimeState().disabledReason, /zero-cost sandbox confirmation or billable sandbox approval/);
   assert.equal((await worker.tick()).skipped, true);
   assert.equal(healthChecks, 0);
+});
+
+
+test("explicitly confirmed zero-cost sandbox permits local-only candidate building without billable approvals", async () => {
+  const calls = [];
+  const client = proposalClient(calls);
+  let lifecycleStarted = false;
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      async connect() { return client; },
+      async query(sql, params = []) { calls.push({ sql, params }); return { rows: [] }; }
+    },
+    lifecycleRuntime: {
+      store: { async get() { return null; } },
+      async start(request) {
+        lifecycleStarted = true;
+        assert.match(request.goal, /isolated sandbox/);
+        return { record: { id: "free-life", status: "running" }, completion: new Promise(() => {}) };
+      }
+    },
+    enabled: true,
+    providerConfigured: true,
+    localProviderConfigured: true,
+    allowBillableProviderUsage: false,
+    sandboxConfigured: true,
+    allowBillableSandboxUsage: false,
+    allowZeroCostSandboxUsage: true,
+    sandboxHealthCheck: async () => ({ ready: true, costMode: "zero" })
+  });
+  assert.equal(worker.getRuntimeState().authorized, true);
+  assert.equal(worker.getRuntimeState().allowZeroCostSandboxUsage, true);
+  const result = await worker.tick();
+  assert.equal(result.started, 1);
+  assert.equal(lifecycleStarted, true);
 });

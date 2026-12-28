@@ -135,7 +135,7 @@ class IRHCFSearchEngine {
     }
     // Prefer provider-ranked results, then merge local evidence without duplicate URLs.
     const unique = new Map();
-    const combined = [...webResults, ...localResults].sort((a, b) => (b.score || 0) - (a.score || 0));
+    const combined = [...webResults, ...localResults];
     for (const item of combined) {
       const key = item.url || `local:${item.title.toLowerCase()}`;
       if (!unique.has(key)) unique.set(key, item);

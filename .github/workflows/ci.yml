@@ -99,6 +99,121 @@ jobs:
             }
           }
           NODE
+      - name: Run HAND OF GOD department runtime tests
+        run: |
+          node --check backend/core/hand-of-god-department-runtime.js
+          node --check backend/core/hand-of-god-department-runtime.test.js
+          node --test backend/core/hand-of-god-department-runtime.test.js
+      - name: Run HAND OF GOD durable department registry tests
+        run: |
+          node --check backend/core/hand-of-god-durable-department-registry.js
+          node --check backend/core/hand-of-god-durable-department-registry.test.js
+          node --test backend/core/hand-of-god-durable-department-registry.test.js
+      - name: Run HAND OF GOD agent workforce tests
+        run: |
+          node --check backend/core/hand-of-god-agent-workforce.js
+          node --check backend/core/hand-of-god-agent-workforce.test.js
+          node --test backend/core/hand-of-god-agent-workforce.test.js
+      - name: Run HAND OF GOD collaboration runtime tests
+        run: |
+          node --check backend/core/hand-of-god-collaboration-runtime.js
+          node --check backend/core/hand-of-god-collaboration-runtime.test.js
+          node --test backend/core/hand-of-god-collaboration-runtime.test.js
+      - name: Run HAND OF GOD durable collaboration service tests
+        run: |
+          node --check backend/core/hand-of-god-durable-collaboration-service.js
+          node --check backend/core/hand-of-god-durable-collaboration-service.test.js
+          node --test backend/core/hand-of-god-durable-collaboration-service.test.js
+      - name: Run HAND OF GOD task consent adapter tests
+        run: |
+          node --check backend/core/hand-of-god-task-consent-adapter.js
+          node --check backend/core/hand-of-god-task-consent-adapter.test.js
+          node --test backend/core/hand-of-god-task-consent-adapter.test.js
+      - name: Run HAND OF GOD parallel work tests
+        run: |
+          node --check backend/core/hand-of-god-parallel-work-runtime.js
+          node --check backend/core/hand-of-god-parallel-work-runtime.test.js
+          node --test backend/core/hand-of-god-parallel-work-runtime.test.js
+      - name: Run HAND OF GOD durable parallel plan tests
+        run: |
+          node --check backend/core/hand-of-god-durable-parallel-plan.js
+          node --check backend/core/hand-of-god-durable-parallel-plan.test.js
+          node --test backend/core/hand-of-god-durable-parallel-plan.test.js
+      - name: Run HAND OF GOD parallel executor tests
+        run: |
+          node --check backend/core/hand-of-god-parallel-executor.js
+          node --check backend/core/hand-of-god-parallel-executor.test.js
+          node --test backend/core/hand-of-god-parallel-executor.test.js
+      - name: Run HAND OF GOD workforce worker adapter tests
+        run: |
+          node --check backend/core/hand-of-god-workforce-worker-adapter.js
+          node --check backend/core/hand-of-god-workforce-worker-adapter.test.js
+          node --test backend/core/hand-of-god-workforce-worker-adapter.test.js
+      - name: Run HAND OF GOD manifest sandbox planner tests
+        run: |
+          node --check backend/core/hand-of-god-manifest-sandbox-planner.js
+          node --check backend/core/hand-of-god-manifest-sandbox-planner.test.js
+          node --test backend/core/hand-of-god-manifest-sandbox-planner.test.js
+      - name: Run HAND OF GOD sandbox worker adapter tests
+        run: |
+          node --check backend/core/hand-of-god-sandbox-worker-adapter.js
+          node --check backend/core/hand-of-god-sandbox-worker-adapter.test.js
+          node --test backend/core/hand-of-god-sandbox-worker-adapter.test.js
+      - name: Run HAND OF GOD owner consent tests
+        run: |
+          node --check backend/core/hand-of-god-consent-runtime.js
+          node --check backend/core/hand-of-god-consent-runtime.test.js
+          node --test backend/core/hand-of-god-consent-runtime.test.js
+      - name: Run HAND OF GOD PostgreSQL audit store tests
+        run: |
+          node --check backend/core/hand-of-god-postgres-audit-store.js
+          node --check backend/core/hand-of-god-postgres-audit-store.test.js
+          node --test backend/core/hand-of-god-postgres-audit-store.test.js
+      - name: Run HAND OF GOD audit bridge tests
+        run: |
+          node --check backend/core/hand-of-god-audit-bridge.js
+          node --check backend/core/hand-of-god-audit-bridge.test.js
+          node --test backend/core/hand-of-god-audit-bridge.test.js
+      - name: Run HAND OF GOD PostgreSQL consent repository unit tests
+        run: |
+          node --check backend/core/hand-of-god-postgres-consent-repository.js
+          node --check backend/core/hand-of-god-postgres-consent-repository.test.js
+          node --test backend/core/hand-of-god-postgres-consent-repository.test.js
+      - name: Run HAND OF GOD PostgreSQL state repository unit tests
+        run: |
+          node --check backend/core/hand-of-god-postgres-state-repository.js
+          node --check backend/core/hand-of-god-postgres-state-repository.test.js
+          node --test backend/core/hand-of-god-postgres-state-repository.test.js
+      - name: Run HAND OF GOD durable runtime tests
+        run: |
+          node --check backend/core/hand-of-god-durable-runtime.js
+          node --check backend/core/hand-of-god-durable-runtime.test.js
+          node --test backend/core/hand-of-god-durable-runtime.test.js
+      - name: Run HAND OF GOD PostgreSQL agent identity repository tests
+        run: |
+          node --check backend/core/hand-of-god-postgres-agent-identity-repository.js
+          node --check backend/core/hand-of-god-postgres-agent-identity-repository.test.js
+          node --test backend/core/hand-of-god-postgres-agent-identity-repository.test.js
+      - name: Run HAND OF GOD independent verifier registry tests
+        run: |
+          node --check backend/core/hand-of-god-postgres-verifier-registry.js
+          node --check backend/core/hand-of-god-postgres-verifier-registry.test.js
+          node --test backend/core/hand-of-god-postgres-verifier-registry.test.js
+      - name: Run HAND OF GOD PostgreSQL execution evidence tests
+        run: |
+          node --check backend/core/hand-of-god-postgres-execution-evidence-repository.js
+          node --check backend/core/hand-of-god-postgres-execution-evidence-repository.test.js
+          node --test backend/core/hand-of-god-postgres-execution-evidence-repository.test.js
+      - name: Run HAND OF GOD server integration tests
+        run: |
+          node --check backend/core/hand-of-god-server-integration.js
+          node --check backend/core/hand-of-god-server-integration.test.js
+          node --test backend/core/hand-of-god-server-integration.test.js
+      - name: Run HAND OF GOD authenticated route tests
+        run: |
+          node --check backend/routes/hand-of-god.js
+          node --check backend/routes/hand-of-god.test.js
+          node --test backend/routes/hand-of-god.test.js
       - name: Run syntax checks and automated tests
         run: npm test
 
@@ -135,6 +250,12 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run real PostgreSQL buyer/seller integration test
         run: npm run test:marketplace-chat-integration
+      - name: Run real PostgreSQL HAND OF GOD audit integration test
+        run: node --test backend/core/hand-of-god-postgres-audit-store.integration.test.js
+      - name: Run real PostgreSQL HAND OF GOD consent integration test
+        run: node --test backend/core/hand-of-god-postgres-consent-repository.integration.test.js
+      - name: Run real PostgreSQL HAND OF GOD state repository integration test
+        run: node --test backend/core/hand-of-god-postgres-state-repository.integration.test.js
 
   sandbox-runner-tests:
     name: Python isolated sandbox runner tests

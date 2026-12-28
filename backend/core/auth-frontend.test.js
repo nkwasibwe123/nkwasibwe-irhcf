@@ -1,0 +1,63 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "../..");
+const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+const server = fs.readFileSync(path.join(root, "backend/server.js"), "utf8");
+const schema = fs.readFileSync(path.join(root, "backend/db/schema.js"), "utf8");
+
+test("account UI exposes sign in, sign up and password recovery modes", () => {
+  for (const marker of [
+    'id="nkwasibweLoginTab"',
+    "Sign in",
+    "Sign up",
+    'id="nkwasibweRegisterTab"',
+    'id="nkwasibweForgotButton"',
+    'id="nkwasibweAuthConfirm"',
+    'id="nkwasibweAuthBack"',
+    'setMode(resetToken ? "reset"',
+    'API_ENDPOINTS.passwordForgot',
+    'API_ENDPOINTS.passwordReset'
+  ]) assert.ok(app.includes(marker), "Missing account UI marker: " + marker);
+});
+
+test("password recovery routes use a one-time token service and revoke sessions", () => {
+  assert.match(server, /app\.post\("\/api\/password\/forgot"/);
+  assert.match(server, /app\.post\("\/api\/password\/reset"/);
+  assert.match(server, /createPasswordResetService\(/);
+  assert.match(server, /RESEND_FREE_TIER_CONFIRMED/);
+  assert.match(server, /tokenVersion/);
+  assert.match(server, /AUTH_SESSION_REVOKED/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS password_reset_tokens/);
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0/);
+});
+
+test("Software Factory workspace always queues build requests with a coding mandate", () => {
+  assert.match(app, /build: \{ title: "Software Factory"/);
+  assert.match(app, /senior software-engineering intelligence inside Nkwasibwe IRHCF/);
+  assert.match(app, /category==="build"\|\|/);
+  assert.match(app, /SOFTWARE FACTORY EXECUTION CONTRACT/);
+  assert.match(app, /ZERO-COST AND RELEASE GATE/);
+});
+
+
+test("account password UI matches the backend minimum of eight characters", () => {
+  assert.match(app, /minlength="8"/);
+  assert.match(app, /passwordInput\.minLength = 8/);
+  assert.match(app, /passwordInput\.autocomplete = \(registerMode \|\| resetMode\) \? "new-password" : "current-password"/);
+  assert.match(app, /password\.length < 8/);
+  assert.match(app, /Password igomba kuba nibura inyuguti 8/);
+  assert.doesNotMatch(app, /minlength="6"|password\.length < 6|Password igomba kuba nibura inyuguti 6/);
+});
+
+test("new visitors are shown the account dialog and recovery links take priority", () => {
+  assert.match(app, /const authenticated =\s*await restoreAuthentication\(\)/);
+  assert.match(app, /if \(pendingPasswordResetToken\)/);
+  assert.match(app, /showAuthenticationDialog\(\{ resetToken: pendingPasswordResetToken \}\)/);
+  assert.match(app, /!authenticated/);
+  assert.match(app, /showAuthenticationDialog\(\)/);
+});

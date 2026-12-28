@@ -38,11 +38,19 @@ test("invalid self-hosted search URL is rejected", () => {
   );
 });
 
+test("Brave API key alone cannot enable a potentially metered provider", () => {
+  const providers = createWebSearchProviders({
+    env: { BRAVE_SEARCH_API_KEY: "test-secret" },
+    fetchImpl: async () => { throw new Error("A metered provider must not be called."); }
+  });
+  assert.deepEqual(providers, []);
+});
+
 test("default Brave LLM Context mode normalizes grounding snippets for AI", async () => {
   let requestedUrl;
   let requestOptions;
   const providers = createWebSearchProviders({
-    env: { BRAVE_SEARCH_API_KEY: "test-secret" },
+    env: { BRAVE_SEARCH_API_KEY: "test-secret", BRAVE_SEARCH_FREE_QUOTA_CONFIRMED: "true" },
     fetchImpl: async (url, options) => {
       requestedUrl = new URL(url);
       requestOptions = options;
@@ -73,7 +81,7 @@ test("default Brave LLM Context mode normalizes grounding snippets for AI", asyn
 test("BRAVE_SEARCH_MODE=web uses ranked web search results", async () => {
   let requestedUrl;
   const [provider] = createWebSearchProviders({
-    env: { BRAVE_SEARCH_API_KEY: "test-secret", BRAVE_SEARCH_MODE: "web" },
+    env: { BRAVE_SEARCH_API_KEY: "test-secret", BRAVE_SEARCH_FREE_QUOTA_CONFIRMED: "true", BRAVE_SEARCH_MODE: "web" },
     fetchImpl: async url => {
       requestedUrl = new URL(url);
       return {
@@ -93,7 +101,7 @@ test("BRAVE_SEARCH_MODE=web uses ranked web search results", async () => {
 
 test("Brave provider reports upstream errors without exposing credentials", async () => {
   const [provider] = createWebSearchProviders({
-    env: { BRAVE_SEARCH_API_KEY: "secret" },
+    env: { BRAVE_SEARCH_API_KEY: "secret", BRAVE_SEARCH_FREE_QUOTA_CONFIRMED: "true" },
     fetchImpl: async () => ({ ok: false, status: 429 })
   });
   await assert.rejects(provider.search({ query: "test" }), error => error.code === "SEARCH_RATE_LIMITED");

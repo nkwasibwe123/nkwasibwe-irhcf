@@ -2,14 +2,19 @@
 
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const net = require("node:net");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
+const fs = require("node:fs/promises");
+const os = require("node:os");
 
 const TOKEN = "test-only-runner-token";
+const ATTESTATION_SECRET = "test-attestation-secret-with-at-least-32-characters";
 let child;
 let baseUrl;
 let startupError = "";
+let fakeDockerDir;
 
 async function unusedPort() {
   const server = net.createServer();
@@ -21,9 +26,13 @@ async function unusedPort() {
 
 before(async () => {
   const port = await unusedPort();
+  fakeDockerDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-fake-docker-"));
+  const dockerPath = path.join(fakeDockerDir, "docker");
+  await fs.writeFile(dockerPath, "#!/bin/sh\necho fake-docker-ready\n", { mode: 0o755 });
+  await fs.chmod(dockerPath, 0o755);
   baseUrl = `http://127.0.0.1:${port}`;
   child = spawn(process.execPath, [path.join(__dirname, "server.js")], {
-    env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN, NODE_ENV: "test" },
+    env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN, IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET, IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true", IRHCF_SANDBOX_IMAGE: "irhcf-sandbox:test", PATH: fakeDockerDir + path.delimiter + (process.env.PATH || ""), NODE_ENV: "test" },
     stdio: ["ignore", "ignore", "pipe"]
   });
   child.stderr.on("data", chunk => { startupError += chunk.toString("utf8").slice(0, 2000); });
@@ -43,14 +52,50 @@ before(async () => {
   }
 });
 
-after(() => {
+after(async () => {
   if (child && child.exitCode === null) child.kill("SIGTERM");
+  if (fakeDockerDir) await fs.rm(fakeDockerDir, { recursive: true, force: true });
 });
 
 test("health endpoint reports runner identity without exposing secrets", async () => {
   const response = await fetch(baseUrl + "/health");
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, runner: "irhcf-sandbox-runner" });
+  assert.deepEqual(await response.json(), { ok: true, ready: true, executionEnabled: true, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1", reason: null });
+});
+
+test("runner refuses execution when zero-cost confirmation is absent", async () => {
+  const port = await unusedPort();
+  const probe = spawn(process.execPath, [path.join(__dirname, "server.js")], {
+    env: {
+      ...process.env, PORT: String(port),
+      IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN,
+      IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET,
+      IRHCF_SANDBOX_EXECUTION_ENABLED: "true",
+      IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "false",
+      IRHCF_SANDBOX_IMAGE: "irhcf-sandbox:test",
+      PATH: fakeDockerDir + path.delimiter + (process.env.PATH || ""),
+      NODE_ENV: "test"
+    },
+    stdio: ["ignore", "ignore", "ignore"]
+  });
+  try {
+    let health;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try { health = await fetch(`http://127.0.0.1:${port}/health`); if (health) break; } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(health);
+    assert.equal((await health.json()).ready, false);
+    const response = await fetch(`http://127.0.0.1:${port}/v1/execute`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+      body: JSON.stringify({ protocolVersion: 1, command: "node --test", files: [{ name: "test.js", content: "" }] })
+    });
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { error: "sandbox_execution_disabled" });
+  } finally {
+    probe.kill("SIGTERM");
+  }
 });
 
 test("execution endpoint rejects missing credentials", async () => {
@@ -74,6 +119,20 @@ test("execution endpoint rejects commands outside the strict allowlist before Do
   assert.equal(body.passed, false);
   assert.match(body.stderr, /Invalid protocol or command/);
   assert.equal(body.isolation, "unverified");
+  assert.match(body.attestation, /^[a-f0-9]{64}$/);
+  const signedPayload = {
+    protocolVersion: 1,
+    passed: body.passed,
+    exitCode: body.exitCode,
+    stdout: String(body.stdout ?? "").replace(/\u0000/g, "").trim().slice(0, 20000),
+    stderr: String(body.stderr ?? "").replace(/\u0000/g, "").trim().slice(0, 20000),
+    durationMs: Number.isFinite(Number(body.durationMs)) ? Math.max(0, Number(body.durationMs)) : null,
+    timedOut: body.timedOut === true,
+    isolation: body.isolation === "microvm" || body.isolation === "hardened_container" ? body.isolation : "unverified",
+    runnerId: String(body.runnerId ?? "").replace(/\u0000/g, "").trim().slice(0, 200) || null
+  };
+  const expected = crypto.createHmac("sha256", ATTESTATION_SECRET).update(JSON.stringify(signedPayload)).digest("hex");
+  assert.equal(body.attestation, expected);
 });
 
 test("execution endpoint rejects path traversal and non-string file contents", async () => {
@@ -97,6 +156,37 @@ test("execution endpoint rejects path traversal and non-string file contents", a
   assert.match((await wrongType.json()).stderr, /File content must be a string/);
 });
 
+test("execution endpoint accepts safe nested project files", async () => {
+  const response = await fetch(baseUrl + "/v1/execute", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+    body: JSON.stringify({
+      protocolVersion: 1, command: "node --test",
+      files: [
+        { name: "backend/core/engine.js", content: "module.exports = 1;" },
+        { name: "backend/core/engine.test.js", content: "const engine = require('./engine');" }
+      ]
+    })
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.passed, true);
+  assert.equal(body.isolation, "hardened_container");
+  assert.match(body.attestation, /^[a-f0-9]{64}$/);
+});
+
+test("execution endpoint rejects nested hidden or sensitive paths", async () => {
+  for (const name of ["backend/.env", "backend/node_modules/pkg.js", "backend/.git/config", "backend/../escape.js"]) {
+    const response = await fetch(baseUrl + "/v1/execute", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+      body: JSON.stringify({ protocolVersion: 1, command: "node --test", files: [{ name, content: "x" }] })
+    });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).stderr, /Unsafe or duplicate filename/);
+  }
+});
+
 test("execution endpoint rejects duplicate filenames", async () => {
   const response = await fetch(baseUrl + "/v1/execute", {
     method: "POST",
@@ -108,4 +198,35 @@ test("execution endpoint rejects duplicate filenames", async () => {
   });
   assert.equal(response.status, 400);
   assert.match((await response.json()).stderr, /Unsafe or duplicate filename/);
+});
+
+
+test("health endpoint refuses readiness when Docker image is unavailable", async () => {
+  const port = await unusedPort();
+  const failingDockerDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-no-image-"));
+  const dockerPath = path.join(failingDockerDir, "docker");
+  await fs.writeFile(dockerPath, "#!/bin/sh\nif [ \"$1\" = \"info\" ]; then echo test-engine; else exit 1; fi\n", { mode: 0o755 });
+  await fs.chmod(dockerPath, 0o755);
+  const probe = spawn(process.execPath, [path.join(__dirname, "server.js")], {
+    env: { ...process.env, PORT: String(port), IRHCF_SANDBOX_RUNNER_TOKEN: TOKEN,
+      IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ATTESTATION_SECRET,
+      IRHCF_SANDBOX_EXECUTION_ENABLED: "true", IRHCF_SANDBOX_ZERO_COST_CONFIRMED: "true", IRHCF_SANDBOX_IMAGE: "missing-image:test",
+      PATH: failingDockerDir + path.delimiter + (process.env.PATH || ""), NODE_ENV: "test" },
+    stdio: ["ignore", "ignore", "ignore"]
+  });
+  try {
+    let response;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try { response = await fetch(`http://127.0.0.1:${port}/health`); if (response) break; } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(response);
+    const body = await response.json();
+    assert.equal(body.ready, false);
+    assert.equal(body.executionEnabled, false);
+    assert.match(body.reason, /sandbox image is unavailable/);
+  } finally {
+    probe.kill("SIGTERM");
+    await fs.rm(failingDockerDir, { recursive: true, force: true });
+  }
 });

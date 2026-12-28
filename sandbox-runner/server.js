@@ -9,6 +9,10 @@ const { spawn } = require("node:child_process");
 
 const PORT = Math.max(1, Math.min(65535, Number(process.env.PORT) || 8080));
 const TOKEN = process.env.IRHCF_SANDBOX_RUNNER_TOKEN || "";
+const ATTESTATION_SECRET = process.env.IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET || "";
+const RUNNER_EXECUTION_ENABLED =
+  ["1", "true", "yes", "on"].includes(String(process.env.IRHCF_SANDBOX_EXECUTION_ENABLED || "false").trim().toLowerCase()) &&
+  String(process.env.IRHCF_SANDBOX_ZERO_COST_CONFIRMED || "false").trim().toLowerCase() === "true";
 const IMAGE = process.env.IRHCF_SANDBOX_IMAGE || "irhcf-sandbox:latest";
 const MAX_BODY = 52 * 1024 * 1024;
 const MAX_FILES = 100;
@@ -28,6 +32,25 @@ function safeEqual(a, b) {
   const right = Buffer.from(String(b));
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
+function buildAttestationPayload(result) {
+  return {
+    protocolVersion: 1,
+    passed: result.passed,
+    exitCode: result.exitCode,
+    stdout: String(result.stdout ?? "").replace(/\u0000/g, "").trim().slice(0, 20000),
+    stderr: String(result.stderr ?? "").replace(/\u0000/g, "").trim().slice(0, 20000),
+    durationMs: Number.isFinite(Number(result.durationMs)) ? Math.max(0, Number(result.durationMs)) : null,
+    timedOut: result.timedOut === true,
+    isolation: result.isolation === "microvm" || result.isolation === "hardened_container" ? result.isolation : "unverified",
+    runnerId: String(result.runnerId ?? "").replace(/\u0000/g, "").trim().slice(0, 200) || null
+  };
+}
+function signResult(result) {
+  const payload = buildAttestationPayload(result);
+  const attestation = crypto.createHmac("sha256", ATTESTATION_SECRET)
+    .update(JSON.stringify(payload)).digest("hex");
+  return { ...payload, attestation };
+}
 async function readBody(req) {
   const chunks = []; let size = 0;
   for await (const chunk of req) {
@@ -43,7 +66,13 @@ function validate(payload) {
   const seen = new Set();
   for (const file of payload.files) {
     const name = String(file?.name || "");
-    if (!/^[A-Za-z0-9._-]+$/.test(name) || name === "." || name === ".." || name.startsWith("." ) || seen.has(name)) throw Object.assign(new Error("Unsafe or duplicate filename"), { status: 400 });
+    const parts = name.split("/");
+    if (!name || name.includes("\\") ||
+        parts.some(part => !part || part === "." || part === ".." ||
+          !/^[A-Za-z0-9._-]+$/.test(part) || part.startsWith(".")) ||
+        /(^|\/)(node_modules|\.git|\.env|\.secrets|secrets|credentials|private|coverage|dist|build)(\/|$)/i.test(name) ||
+        /(^|\/)(id_rsa|.*\.(pem|key|p12|pfx))$/i.test(name) ||
+        seen.has(name)) throw Object.assign(new Error("Unsafe or duplicate filename"), { status: 400 });
     if (typeof file.content !== "string") throw Object.assign(new Error("File content must be a string"), { status: 400 });
     if (Buffer.byteLength(file.content, "utf8") > MAX_FILE_BYTES) throw Object.assign(new Error("File too large"), { status: 413 });
     seen.add(name);
@@ -51,21 +80,86 @@ function validate(payload) {
   const timeoutMs = Math.max(1000, Math.min(MAX_TIMEOUT_MS, Number(payload.timeoutMs) || 30000));
   return { files: payload.files, command: payload.command, timeoutMs };
 }
+
+function probeDocker(args, timeoutMs = 2500) {
+  return new Promise(resolve => {
+    let settled = false;
+    let output = "";
+    const child = spawn("docker", args, { stdio: ["ignore", "pipe", "ignore"], env: { PATH: process.env.PATH || "/usr/bin:/bin" } });
+    const finish = ready => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ready && output.trim().length > 0);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(false);
+    }, timeoutMs);
+    child.stdout.on("data", chunk => {
+      if (output.length < 1000) output += chunk.toString("utf8").slice(0, 1000 - output.length);
+    });
+    child.on("error", () => finish(false));
+    child.on("close", code => finish(code === 0));
+  });
+}
+async function checkDockerReady() {
+  if (!RUNNER_EXECUTION_ENABLED) return false;
+  const engine = await probeDocker(["info", "--format", "{{.ServerVersion}}"]);
+  if (!engine) return false;
+  return probeDocker(["image", "inspect", IMAGE, "--format", "{{.Id}}"]);
+}
+
 async function runDocker(payload) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-run-"));
   const runnerId = crypto.randomUUID();
   let timer; let timedOut = false; let stdout = ""; let stderr = "";
   try {
     for (const file of payload.files) {
-      const filePath = path.join(dir, file.name);
+      const filePath = path.resolve(dir, file.name);
+      const relative = path.relative(dir, filePath);
+      if (!relative || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) {
+        throw new Error("Sandbox file path escaped its temporary workspace.");
+      }
+      await fs.mkdir(path.dirname(filePath), { recursive: true, mode: 0o755 });
       await fs.writeFile(filePath, file.content, { encoding: "utf8", mode: 0o644, flag: "wx" });
-      await fs.chown(filePath, 65532, 65532);
+      try {
+        await fs.chown(filePath, 65532, 65532);
+      } catch (error) {
+        if (!["EPERM", "EACCES"].includes(error?.code)) throw error;
+        // Non-root test hosts may not chown. This unique disposable workspace
+        // remains isolated and the unprivileged container still needs write access.
+        await fs.chmod(filePath, 0o666);
+      }
     }
     // This directory is a unique disposable workspace, not a host project path.
     // Match the unprivileged container UID so builds can write without making
     // the host-temp directory world-writable.
-    await fs.chown(dir, 65532, 65532);
-    await fs.chmod(dir, 0o755);
+    // Chown nested directories too so the unprivileged test process can read them.
+    const directories = new Set([dir]);
+    for (const file of payload.files) {
+      let current = path.dirname(path.resolve(dir, file.name));
+      while (current !== dir && current.startsWith(dir + path.sep)) {
+        directories.add(current);
+        current = path.dirname(current);
+      }
+    }
+    for (const directory of [...directories].sort((a, b) => b.length - a.length)) {
+      try {
+        await fs.chown(directory, 65532, 65532);
+        await fs.chmod(directory, 0o755);
+      } catch (error) {
+        if (!["EPERM", "EACCES"].includes(error?.code)) throw error;
+        await fs.chmod(directory, 0o777);
+      }
+    }
+    try {
+      await fs.chown(dir, 65532, 65532);
+      await fs.chmod(dir, 0o755);
+    } catch (error) {
+      if (!["EPERM", "EACCES"].includes(error?.code)) throw error;
+      await fs.chmod(dir, 0o777);
+    }
     const args = [
       "run", "--rm", "--label", "irhcf.runner=true", "--label", "irhcf.run=" + runnerId,
       "--network=none", "--memory=256m", "--memory-swap=256m", "--cpus=1",
@@ -101,18 +195,31 @@ async function runDocker(payload) {
   }
 }
 const server = http.createServer(async (req, res) => {
-  if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, runner: "irhcf-sandbox-runner" });
+  if (req.method === "GET" && req.url === "/health") {
+    const credentialsReady = Boolean(TOKEN && ATTESTATION_SECRET.length >= 32 && RUNNER_EXECUTION_ENABLED);
+    const dockerReady = credentialsReady ? await checkDockerReady() : false;
+    const ready = credentialsReady && dockerReady;
+    const reason = !credentialsReady
+      ? "Runner token, separate 32-character attestation secret, execution enablement and explicit zero-cost confirmation are required."
+      : !dockerReady ? "Docker engine or the configured sandbox image is unavailable." : null;
+    return send(res, 200, { ok: true, ready, executionEnabled: ready, runner: "irhcf-sandbox-runner", attestationProtocol: "hmac-sha256-v1", reason });
+  }
   if (req.method !== "POST" || req.url !== "/v1/execute") return send(res, 404, { error: "not_found" });
-  if (!TOKEN) return send(res, 503, { error: "runner_token_not_configured" });
+  if (!TOKEN || ATTESTATION_SECRET.length < 32) return send(res, 503, { error: "runner_authentication_or_attestation_not_configured" });
+  if (!RUNNER_EXECUTION_ENABLED) return send(res, 403, { error: "sandbox_execution_disabled" });
+  if (!await checkDockerReady()) return send(res, 503, { error: "sandbox_engine_or_image_unavailable" });
   if (!safeEqual((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "unauthorized" });
   if (activeRuns >= MAX_CONCURRENT_RUNS) return send(res, 429, { error: "runner_at_capacity", retryAfterSeconds: 5 });
   activeRuns += 1;
   try {
     const payload = validate(await readBody(req));
     const result = await runDocker(payload);
-    return send(res, 200, result);
+    // Sign successful and failed executions alike; the client must verify the
+    // exact bounded output before treating any test result as evidence.
+    return send(res, 200, signResult(result));
   } catch (error) {
-    return send(res, error.status || 500, { protocolVersion: 1, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null });
+    const failure = { protocolVersion: 1, passed: false, exitCode: null, stdout: "", stderr: String(error.message || error).slice(0, 2000), durationMs: 0, timedOut: false, isolation: "unverified", runnerId: null };
+    return send(res, error.status || 500, ATTESTATION_SECRET.length >= 32 ? signResult(failure) : failure);
   } finally {
     activeRuns = Math.max(0, activeRuns - 1);
   }
@@ -120,7 +227,7 @@ const server = http.createServer(async (req, res) => {
 server.requestTimeout = 30000;
 server.headersTimeout = 15000;
 server.keepAliveTimeout = 5000;
-if (!TOKEN && process.env.NODE_ENV === "production") console.error("FATAL: IRHCF_SANDBOX_RUNNER_TOKEN is required in production.");
+if ((!TOKEN || ATTESTATION_SECRET.length < 32 || !RUNNER_EXECUTION_ENABLED) && process.env.NODE_ENV === "production") console.error("FATAL: runner token, separate 32-character attestation secret, execution enablement and explicit zero-cost confirmation are required in production.");
 server.listen(PORT, "0.0.0.0", () => console.log("IRHCF sandbox runner listening on " + PORT));
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 process.on("SIGINT", () => server.close(() => process.exit(0)));

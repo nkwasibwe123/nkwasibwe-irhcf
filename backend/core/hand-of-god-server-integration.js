@@ -1,0 +1,313 @@
+"use strict";
+
+const { AsyncLocalStorage } = require("node:async_hooks");
+const { createPostgresStateRepository } = require("./hand-of-god-postgres-state-repository");
+const { createDurableDepartmentRegistry } = require("./hand-of-god-durable-department-registry");
+const { createDurableCollaborationService } = require("./hand-of-god-durable-collaboration-service");
+const { createTaskActivationConsentAdapter } = require("./hand-of-god-task-consent-adapter");
+const { createPostgresConsentRepository } = require("./hand-of-god-postgres-consent-repository");
+const { createPostgresAgentIdentityRepository } = require("./hand-of-god-postgres-agent-identity-repository");
+const { createPostgresExecutionEvidenceRepository } = require("./hand-of-god-postgres-execution-evidence-repository");
+const { createPostgresVerifierRegistry } = require("./hand-of-god-postgres-verifier-registry");
+const { createSandboxWorkerAdapter } = require("./hand-of-god-sandbox-worker-adapter");
+const { createManifestSandboxPlanner } = require("./hand-of-god-manifest-sandbox-planner");
+const { createDurableWorkforceWorkerAdapter } = require("./hand-of-god-durable-workforce-worker-adapter");
+const { createTaskExecutionCoordinator } = require("./hand-of-god-task-execution-coordinator");
+const { createIndependentVerifierPolicy } = require("./hand-of-god-independent-verifier-policy");
+const { createDurableParallelPlan } = require("./hand-of-god-durable-parallel-plan");
+const OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
+
+function createHandOfGodServerIntegration(options = {}) {
+  const { pool } = options;
+  if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
+    throw new TypeError("A PostgreSQL pool is required");
+  }
+  const stateRepository = createPostgresStateRepository(pool);
+  if (options.prepareSandboxJob && options.sandboxTemplateResolver) {
+    throw new TypeError("Configure either prepareSandboxJob or sandboxTemplateResolver, not both");
+  }
+  const trustedPrepareSandboxJob = typeof options.prepareSandboxJob === "function"
+    ? options.prepareSandboxJob
+    : typeof options.sandboxTemplateResolver === "function"
+      ? createManifestSandboxPlanner({ resolveTemplate: options.sandboxTemplateResolver })
+      : null;
+  const configuredOwnerId = typeof options.ownerUserId === "string" ? options.ownerUserId.trim() : "";
+  if (configuredOwnerId && !OWNER_ID.test(configuredOwnerId)) {
+    throw new TypeError("HAND_OF_GOD_OWNER_USER_ID must be a valid user ID");
+  }
+  const actorContext = new AsyncLocalStorage();
+  let consentRepository = null;
+  let agentIdentityRepository = null;
+  let executionEvidenceRepository = null;
+  let verifierRegistry = null;
+  let independentVerifierPolicy = null;
+  let departmentRegistry = null;
+  let collaborationService = null;
+  let authorizeDepartmentProposal = null;
+  let initialized = false;
+  let ownerConfigured = false;
+  let ownerVerified = false;
+  let initializationError = null;
+
+  function actorIdProvider() {
+    return actorContext.getStore()?.actorId || configuredOwnerId || null;
+  }
+
+  async function initialize() {
+    try {
+      await stateRepository.ensureSchema();
+      ownerConfigured = Boolean(configuredOwnerId);
+      if (ownerConfigured) {
+        const result = await pool.query(
+          "SELECT id FROM users WHERE id=$1 LIMIT 1",
+          [configuredOwnerId]
+        );
+        ownerVerified = Boolean(result.rows && result.rows.length === 1);
+        if (ownerVerified) {
+          consentRepository = createPostgresConsentRepository(pool, {
+            ownerId: String(result.rows[0].id)
+          });
+          await consentRepository.ensureSchema();
+          agentIdentityRepository = createPostgresAgentIdentityRepository(pool, { ownerId:String(result.rows[0].id) });
+          await agentIdentityRepository.ensureSchema();
+          executionEvidenceRepository = createPostgresExecutionEvidenceRepository(pool);
+          await executionEvidenceRepository.ensureSchema();
+          verifierRegistry = createPostgresVerifierRegistry(pool, { ownerId:String(result.rows[0].id) });
+          await verifierRegistry.ensureSchema();
+          independentVerifierPolicy = createIndependentVerifierPolicy({
+            identityRepository:agentIdentityRepository,
+            isRegistryAuthorized:options.isIndependentVerifier ||
+              (details => verifierRegistry.isAuthorizedVerifier(details))
+          });
+          authorizeDepartmentProposal = createTaskActivationConsentAdapter({
+            consentRepository,
+            resource: "hand_of_god_proposal"
+          });
+          departmentRegistry = createDurableDepartmentRegistry({
+            repository: stateRepository,
+            aggregateId: "hand-of-god-departments",
+            actorIdProvider
+          });
+          await departmentRegistry.initialize();
+          collaborationService = createDurableCollaborationService({
+            repository: stateRepository,
+            workforceId: "hand-of-god-workforce",
+            collaborationId: "hand-of-god-collaboration",
+            ownerActorId: configuredOwnerId,
+            actorIdProvider,
+            authorizeActivation: createTaskActivationConsentAdapter({ consentRepository }),
+            verifyCompletion: options.verifyCompletion || (input => executionEvidenceRepository.verifyTaskEvidence({
+              taskId:input.taskId, assigneeId:input.assigneeId, taskCreatorId:input.taskCreatorId,
+              partId:input.submittedEvidencePartId, grantId:input.submittedEvidenceGrantId,
+              verifierId:input.actorId, evidenceRef:input.submittedEvidenceRef,
+              isIndependentVerifier:details => independentVerifierPolicy.isAuthorizedVerifier(details)
+            })),
+            resolveWorkerAgentId: principalId => agentIdentityRepository.resolveAgentId(principalId)
+          });
+          await collaborationService.initialize();
+        } else {
+          console.warn("[HAND_OF_GOD] Configured owner user ID was not found; consent repository remains disabled.");
+        }
+      }
+      initialized = true;
+      initializationError = null;
+      return getStatus();
+    } catch (error) {
+      initialized = false;
+      initializationError = String(error?.message || error).slice(0, 240);
+      throw error;
+    }
+  }
+
+  function getStatus() {
+    return Object.freeze({
+      initialized,
+      stateRepository: initialized ? "ready" : "not_ready",
+      consentRepository: consentRepository ? "ready" : "disabled",
+      ownerConfigured,
+      ownerVerified,
+      runtimePersistence: collaborationService && departmentRegistry ? "ready" : "disabled",
+      runtimeSerializers: collaborationService && departmentRegistry ? "ready" : "not_connected",
+      taskConsentAdapter: consentRepository ? "ready" : "disabled",
+      workerIdentityRepository: agentIdentityRepository ? "ready" : "disabled",
+      executionEvidenceRepository: executionEvidenceRepository ? "ready" : "disabled",
+      verifierRegistry: verifierRegistry ? "ready" : "disabled",
+      sandboxWorkerAdapter: typeof trustedPrepareSandboxJob === "function" ? "planner_ready_runner_unverified" : "disabled",
+      sandboxRunner: "not_probed",
+      parallelPlanPersistence: initialized && ownerVerified && stateRepository ? "ready" : "disabled",
+      parallelTaskCoordinator: Boolean(consentRepository && verifierRegistry &&
+        executionEvidenceRepository && collaborationService &&
+        typeof trustedPrepareSandboxJob === "function" &&
+        typeof options.resolveIndependentVerifierPrincipalId === "function" &&
+        typeof options.reviewSandboxResult === "function") ? "configured_execution_disabled" : "disabled",
+      independentCompletionVerifier: typeof options.verifyCompletion === "function" ? "custom_ready" : verifierRegistry ? "owner_managed_registry" : "disabled",
+      reviewerSessionResolver: typeof options.resolveIndependentVerifierPrincipalId === "function" ? "configured" : "disabled",
+      independentOutputReview: typeof options.reviewSandboxResult === "function" ? "configured" : "disabled",
+      reviewerEvidenceApi: ownerVerified && collaborationService && executionEvidenceRepository && independentVerifierPolicy ? "configured" : "disabled",
+      consentApprovalApi: options.apiMounted === true ? "mounted" : "not_mounted",
+      executionEnabled: false,
+      error: initializationError
+    });
+  }
+
+  function getRepositories() {
+    if (!initialized) throw new Error("HAND OF GOD persistence is not initialized");
+    return Object.freeze({
+      stateRepository,
+      consentRepository,
+      agentIdentityRepository,
+      executionEvidenceRepository,
+      verifierRegistry
+    });
+  }
+
+  function runWithActor(actorId, callback) {
+    if (typeof callback !== "function") throw new TypeError("callback is required");
+    const value = typeof actorId === "string" ? actorId.trim() : "";
+    if (!OWNER_ID.test(value)) throw new TypeError("Authenticated actor ID is invalid");
+    return actorContext.run({ actorId: value }, callback);
+  }
+
+  function getRuntimeServices() {
+    if (!initialized) throw new Error("HAND OF GOD persistence is not initialized");
+    const planPersistenceReady = Boolean(ownerVerified && stateRepository);
+    const sandboxReady = Boolean(executionEvidenceRepository &&
+      typeof trustedPrepareSandboxJob === "function");
+    const coordinatorReady = Boolean(
+      sandboxReady && consentRepository && verifierRegistry && collaborationService &&
+      typeof options.resolveIndependentVerifierPrincipalId === "function" &&
+      typeof options.reviewSandboxResult === "function"
+    );
+    async function createParallelPlan(input = {}) {
+      if (!planPersistenceReady) throw new Error("Verified owner identity and durable plan storage are required");
+      const actorId = actorIdProvider();
+      if (actorId !== configuredOwnerId) throw new Error("Only the authenticated platform owner may create parallel plans");
+      const planId = typeof input.planId === "string" ? input.planId.trim() : "";
+      const plan = createDurableParallelPlan({
+        repository:stateRepository,
+        planId,
+        actorIdProvider,
+        maxConcurrency:32,
+        maxParts:256
+      });
+      await plan.initialize();
+      return plan.createPlan({ ...input, createdBy:configuredOwnerId });
+    }
+    async function getParallelPlanStatus(planId) {
+      if (!planPersistenceReady) throw new Error("Verified owner identity and durable plan storage are required");
+      const actorId = actorIdProvider();
+      if (actorId !== configuredOwnerId) throw new Error("Only the authenticated platform owner may read parallel plans");
+      const plan = createDurableParallelPlan({
+        repository:stateRepository,
+        planId,
+        actorIdProvider,
+        maxConcurrency:32,
+        maxParts:256
+      });
+      await plan.initialize();
+      const [snapshot,audit] = await Promise.all([
+        plan.getSnapshot(planId),
+        plan.getAuditLog(planId)
+      ]);
+      return { snapshot, audit };
+    }
+    async function getTaskReviewEvidence(input = {}) {
+      if (!ownerVerified || !collaborationService || !executionEvidenceRepository || !independentVerifierPolicy) {
+        throw new Error("Authenticated review evidence services are not configured");
+      }
+      const reviewerId = actorIdProvider();
+      if (!reviewerId) throw new Error("An authenticated reviewer session is required");
+      const taskId = typeof input.taskId === "string" ? input.taskId.trim() : "";
+      const evidenceRef = typeof input.evidenceRef === "string" ? input.evidenceRef.trim() : "";
+      if (!taskId || !evidenceRef) throw new TypeError("taskId and evidenceRef are required");
+      const task = await collaborationService.getTask(taskId);
+      if (!task || task.state !== "review" || !task.assigneeId || !task.createdBy) {
+        throw new Error("Task must be assigned and in review state before evidence can be inspected");
+      }
+      const authorized = await independentVerifierPolicy.isAuthorizedVerifier({
+        verifierId:reviewerId,taskId,assigneeId:task.assigneeId,taskCreatorId:task.createdBy
+      });
+      if (!authorized) throw new Error("An authenticated independent registered reviewer is required");
+      const review = await executionEvidenceRepository.getReviewPackage(evidenceRef);
+      if (review.taskId !== taskId || review.workerId !== task.assigneeId) {
+        throw new Error("Evidence does not belong to this task and its assigned worker");
+      }
+      await executionEvidenceRepository.recordReviewAccess({ taskId,reviewerId,evidenceRef });
+      return Object.freeze({ taskId,taskTitle:task.title,assigneeId:task.assigneeId,reviewerId,evidence:review });
+    }
+    async function executeParallelPlan(planId, workerIds, taskId) {
+      if (!coordinatorReady) throw new Error("Trusted sandbox planner, consent and independent verifier services are required");
+      const actorId = actorIdProvider();
+      if (actorId !== configuredOwnerId) throw new Error("Only the authenticated platform owner may dispatch parallel plans");
+      const plan = createDurableParallelPlan({
+        repository:stateRepository,
+        planId,
+        actorIdProvider,
+        maxConcurrency:32,
+        maxParts:256
+      });
+      await plan.initialize();
+      const sandboxWorker = createSandboxWorkerAdapter({
+        prepareSandboxJob:trustedPrepareSandboxJob,
+        runCommand:options.runSandboxCommand,
+        evidenceRepository:executionEvidenceRepository
+      });
+      const workforceWorker = createDurableWorkforceWorkerAdapter({
+        collaborationService,
+        workerAdapter:sandboxWorker
+      });
+      const grantIdForPart = async (part, workerId, requestedPlanId) => {
+        const grants = await consentRepository.listGrants();
+        const grant = grants.find(item => item && item.state === "active" &&
+          item.requester_id === workerId &&
+          item.resource === requestedPlanId &&
+          Array.isArray(item.actions) && item.actions.includes("run_authorized_test") &&
+          Array.isArray(item.target_ids) && item.target_ids.includes(part.partId));
+        if (!grant) throw new Error("No exact owner-consent grant exists for this worker and plan part");
+        return grant.grant_id;
+      };
+      const coordinator = createTaskExecutionCoordinator({
+        runtime:plan,
+        consentRepository,
+        workerAdapter:workforceWorker,
+        evidenceRepository:executionEvidenceRepository,
+        verifierRegistry:{isAuthorizedVerifier:details=>independentVerifierPolicy.isAuthorizedVerifier(details)},
+        grantIdForPart,
+        getOwnerActorId:()=>configuredOwnerId,
+        getVerifierPrincipalId:context=>options.resolveIndependentVerifierPrincipalId(context),
+        reviewSandboxResult:input=>options.reviewSandboxResult(input),
+        getTaskCreatorPrincipalId:async requestedTaskId=>{
+          const task=await collaborationService.getTask(requestedTaskId);
+          if(!task)throw new Error("Collaboration task does not exist");
+          if(task.state!=="active")throw new Error("Collaboration task must be owner-approved and active before parallel dispatch");
+          if(!task.createdBy)throw new Error("Collaboration task creator identity is missing");
+          return task.createdBy;
+        }
+      });
+      return coordinator.runPlan(planId,workerIds,taskId);
+    }
+    return Object.freeze({
+      departmentRegistry, collaborationService, authorizeDepartmentProposal,
+      verifyProposalCompletion: options.verifyProposalCompletion,
+      createSandboxWorkerAdapter: sandboxReady
+        ? () => createSandboxWorkerAdapter({
+            prepareSandboxJob:trustedPrepareSandboxJob,
+            runCommand:options.runSandboxCommand,
+            evidenceRepository:executionEvidenceRepository
+          })
+        : null,
+      getTaskReviewEvidence: ownerVerified && collaborationService && executionEvidenceRepository && independentVerifierPolicy ? getTaskReviewEvidence : null,
+      createParallelPlan: planPersistenceReady ? createParallelPlan : null,
+      getParallelPlanStatus: planPersistenceReady ? getParallelPlanStatus : null,
+      executeParallelPlan: coordinatorReady ? executeParallelPlan : null
+    });
+  }
+
+  function getOwnerUserId() {
+    return initialized && ownerVerified ? configuredOwnerId : null;
+  }
+
+  return Object.freeze({ initialize, getStatus, getRepositories, getRuntimeServices, getOwnerUserId, runWithActor });
+}
+
+module.exports = { createHandOfGodServerIntegration };

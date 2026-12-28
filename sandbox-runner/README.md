@@ -1,35 +1,48 @@
 # IRHCF isolated sandbox runner
 
-This is a **separate service**, not part of the main Render web service. It requires a dedicated Linux VM with Docker Engine. Do not mount the host Docker socket into the main IRHCF application or run this beside production application secrets.
+IRHCF supports two runner adapters:
 
-## Build
+1. **Render Sandbox broker (main.py):** a Python FastAPI service that creates a fresh Render Sandbox microVM for each candidate, applies a deny-all network policy, copies only bounded source files, captures bounded output and terminates the microVM.
+2. **Self-hosted Docker runner (server.js):** an alternative for a dedicated Linux VM with Docker Engine. It uses a fresh hardened container for each candidate.
 
-From the repository root:
+The Render broker's web service can be on a free plan while the Render Sandboxes API may still incur usage charges. **A free broker plan is not proof that microVM execution is free.** The current platform budget is 0 RWF, so execution remains disabled unless an owner has verified and explicitly declared a genuinely zero-cost runner.
 
-```sh
-docker build -f sandbox-runner/worker.Dockerfile -t irhcf-sandbox:latest .
-docker build -f sandbox-runner/Dockerfile -t irhcf-sandbox-runner:latest sandbox-runner
-```
+## Zero-spend execution gates
 
-## Run on a dedicated VM
+Both adapters require both environment variables:
 
-Generate a long random token and configure it as `IRHCF_SANDBOX_RUNNER_TOKEN` on both this service and the main IRHCF service. Keep the token in a secret manager; never commit it. Run the service with access to the Docker Engine socket on this dedicated host:
+- IRHCF_SANDBOX_EXECUTION_ENABLED=true
+- IRHCF_SANDBOX_ZERO_COST_CONFIRMED=true
 
-```sh
-docker run -d --name irhcf-sandbox-runner --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 \
-  -e IRHCF_SANDBOX_RUNNER_TOKEN="$IRHCF_SANDBOX_RUNNER_TOKEN" \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  irhcf-sandbox-runner:latest
-```
+Both default to false. The second flag is a cost-policy declaration, not an automatic check of provider billing. Never set it if the sandbox provider could charge for microVM time, API calls, compute, storage or egress. A billable runner must remain disabled under the current 0 RWF budget.
 
-Place it behind a TLS reverse proxy or private network. Do not expose port 8080 directly to the public internet. Configure the main app's `IRHCF_SANDBOX_RUNNER_URL=https://<private-or-TLS-host>` and `IRHCF_SANDBOX_RUNNER_TOKEN` in Render's secret environment settings.
+The backend independently checks the same two flags before it will call the runner. The runner checks them again before creating any execution environment.
 
-## Security model and limitations
+## Render Sandbox broker
 
-- The runner authenticates requests, validates a strict command allowlist and file names, and limits request/file size and execution duration.
-- Every job runs in a fresh Docker container with `--network=none`, memory/CPU/PID limits, read-only root filesystem, a writable bind mount restricted to that run's unique disposable host-temp directory, dropped Linux capabilities, non-root UID, no-new-privileges, and a bounded tmpfs. The runner removes the temporary directory after the container exits.
-- This is hardened container isolation, **not a microVM**. The service has access to the Docker daemon and therefore must be on a dedicated, patched host with no unrelated workloads or credentials. A compromised runner API can abuse that daemon; treat it as a high-trust boundary.
-- The worker image includes Node.js/npm and Python/pytest, but it does not install arbitrary project dependencies. Package-based builds may fail until dependencies are supplied through a reviewed, prebuilt offline image or an explicitly approved dependency cache. Do not enable unrestricted network access for generated code.
-- The runner returns bounded logs and exit status; it does not yet collect a complete build artifact tree or expose a live preview. Those require a separate authenticated artifact/preview service.
-- The service is not deployed by this repository change. A dedicated host, TLS/private routing, secret configuration, image build, and authenticated live smoke test are still required before claiming production isolation.
+The current Render service uses main.py and the render Python SDK; it does not use the Node Docker runner. Its runtime needs:
+
+- IRHCF_SANDBOX_RUNNER_TOKEN: bearer token shared with the backend.
+- IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: a separate high-entropy secret of at least 32 characters, shared with the backend.
+- RENDER_API_KEY: stored only in the Render service's secret environment.
+- RENDER_WORKSPACE_ID: the intended Render workspace ID.
+- Both zero-spend execution flags above, left false until a genuinely free quota is confirmed.
+
+The broker's /health endpoint is a liveness endpoint for Render. It can return HTTP 200 while reporting ready:false and executionEnabled:false; that is intentional while execution is disabled. Readiness requires the API credentials and attestation secret and a successful Render Sandbox API probe.
+
+The broker accepts only a fixed command allowlist, at most 100 files, bounded per-file/total source size, bounded execution time and output, and safe relative paths. It creates a fresh microVM with NetworkPolicy(type="deny-all"), never forwards the Render API key into the guest, and terminates the microVM even when execution fails. Successful and nonzero-exit results are HMAC-SHA256 attested. The backend verifies the exact bounded result before recording test evidence.
+
+## Self-hosted Docker alternative
+
+Build from the repository root using sandbox-runner/worker.Dockerfile for the worker image and sandbox-runner/Dockerfile for the API image.
+
+Run the API on a dedicated, patched Linux VM with Docker Engine access. Generate a random bearer token and a separate HMAC attestation secret; store them in a secret manager and configure them on both the runner and backend. Keep port 8080 private or behind TLS. The runner uses network isolation, CPU/memory/PID limits, a read-only root filesystem, dropped capabilities, no-new-privileges, a non-root UID and a unique disposable source workspace.
+
+This alternative has access to the Docker daemon and must not share a host with unrelated workloads or production secrets. Container isolation is not equivalent to a microVM.
+
+## Verification and deployment boundary
+
+- Candidate test commands are chosen by the host from a fixed allowlist; model-generated shell commands are never executed directly.
+- Missing tests, missing runner configuration, missing attestation, failed cleanup, failed tests or unknown isolation all fail closed and cannot be reported as a passing candidate.
+- A successful test result is not a security review, human approval, merge, release or deployment.
+- The Render sandbox service currently has auto-deploy disabled. Changes to this repository do not update that service automatically. Do not deploy or enable execution until the current service, secrets, actual provider cost and sandbox readiness have been explicitly reviewed.

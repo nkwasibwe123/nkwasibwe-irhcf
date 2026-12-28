@@ -1,4 +1,7 @@
 from types import SimpleNamespace
+import hashlib
+import hmac
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -48,6 +51,8 @@ def configured_environment(monkeypatch):
     monkeypatch.setenv("RENDER_API_KEY", "test-render-api-key")
     monkeypatch.setenv("RENDER_WORKSPACE_ID", "test-workspace")
     monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "true")
+    monkeypatch.setenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", "true")
+    monkeypatch.setenv("IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET", "test-attestation-secret-with-at-least-32-characters")
 
 
 def request_body(**overrides):
@@ -68,23 +73,41 @@ def test_health_checks_render_sandbox_api(monkeypatch):
     assert response.status_code == 200
     assert response.json()["ok"] is True
     assert response.json()["runner"] == "irhcf-sandbox-runner"
+    assert response.json()["ready"] is True
+    assert response.json()["executionEnabled"] is True
+    assert response.json()["attestationProtocol"] == "hmac-sha256-v1"
     assert client.calls == [("list_groups",)]
+
+
+def test_health_is_not_ready_when_attestation_secret_is_missing(monkeypatch):
+    monkeypatch.delenv("IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET")
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: (_ for _ in ()).throw(AssertionError("must not contact Render")))
+    response = TestClient(main.app).get("/health")
+    assert response.status_code == 200
+    assert response.json()["ready"] is False
+    assert response.json()["executionEnabled"] is True
+    assert response.json()["reason"] == "Render Sandboxes API is not ready."
 
 
 def test_health_fails_closed_when_render_credentials_missing(monkeypatch):
     monkeypatch.delenv("RENDER_API_KEY")
     response = TestClient(main.app).get("/health")
-    assert response.status_code == 503
-    assert response.json()["detail"]["ok"] is False
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
+    assert response.json()["ready"] is False
+    assert response.json()["executionEnabled"] is True
 
 
 def test_health_is_not_ready_when_zero_spend_policy_disables_execution(monkeypatch):
     monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false")
     monkeypatch.setattr(main, "_get_sandboxes", lambda: (_ for _ in ()).throw(AssertionError("must not contact Render")))
     response = TestClient(main.app).get("/health")
-    assert response.status_code == 503
-    assert response.json()["detail"]["ok"] is False
-    assert "zero-spend" in response.json()["detail"]["reason"]
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
+    assert response.json()["ready"] is False
+    assert response.json()["executionEnabled"] is False
+    assert response.json()["attestationProtocol"] == "hmac-sha256-v1"
+    assert "zero-spend" in response.json()["reason"]
 
 
 def test_execute_is_rejected_before_microvm_creation_when_zero_spend(monkeypatch):
@@ -103,6 +126,36 @@ def test_execute_is_rejected_before_microvm_creation_when_zero_spend(monkeypatch
 def test_execute_requires_bearer_token():
     response = TestClient(main.app).post("/v1/execute", json=request_body())
     assert response.status_code == 401
+
+
+def test_accepts_safe_nested_source_and_test_paths(monkeypatch):
+    client = FakeSandboxClient()
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    body = request_body(files=[
+        {"name": "backend/core/engine.js", "content": "module.exports = 1;"},
+        {"name": "backend/core/engine.test.js", "content": "require('node:test');"},
+    ])
+    response = TestClient(main.app).post(
+        "/v1/execute", json=body,
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 200
+    assert response.json()["passed"] is True
+    assert response.json()["isolation"] == "microvm"
+    assert response.json()["attestation"]
+    assert client.calls[-1] == ("terminate", "sandbox-test-1")
+
+
+def test_rejects_nested_traversal_and_sensitive_paths_before_creating_sandbox(monkeypatch):
+    client = FakeSandboxClient()
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    for name in ["backend/../escape.js", "backend/.env", "backend/node_modules/pkg.js", "backend/.git/config"]:
+        response = TestClient(main.app).post(
+            "/v1/execute", json=request_body(files=[{"name": name, "content": "bad"}]),
+            headers={"Authorization": "Bearer test-runner-token"},
+        )
+        assert response.status_code == 422
+    assert client.calls == []
 
 
 def test_rejects_unsafe_filename_before_creating_sandbox(monkeypatch):
@@ -149,6 +202,26 @@ def test_executes_only_in_fresh_deny_all_microvm_and_cleans_up(monkeypatch):
     assert create_call[1]["network_policy"].type == "deny-all"
     assert not any("test-render-api-key" in str(call) for call in client.calls)
     assert client.calls[-1] == ("terminate", "sandbox-test-1")
+
+
+def test_successful_and_failed_execution_results_are_hmac_attested(monkeypatch):
+    client = FakeSandboxClient(exit_code=2, output=[("stderr", "test failed")])
+    monkeypatch.setattr(main, "_get_sandboxes", lambda: client)
+    response = TestClient(main.app).post(
+        "/v1/execute", json=request_body(),
+        headers={"Authorization": "Bearer test-runner-token"},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["attestation"]
+    payload = main._attestation_payload(result)
+    canonical = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    expected = hmac.new(
+        b"test-attestation-secret-with-at-least-32-characters",
+        canonical.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    assert hmac.compare_digest(result["attestation"], expected)
 
 
 def test_nonzero_exit_is_not_reported_as_pass(monkeypatch):
@@ -233,3 +306,11 @@ def test_raw_request_body_limit_runs_before_json_parsing():
         },
     )
     assert response.status_code == 413
+
+
+def test_execution_enabled_requires_explicit_zero_cost_confirmation(monkeypatch):
+    monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "true")
+    monkeypatch.setenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", "false")
+    assert main._execution_enabled() is False
+    monkeypatch.setenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", "true")
+    assert main._execution_enabled() is True

@@ -92,6 +92,9 @@ function buildResearchPlan({
   const targetSourceCount =
     normalizedBreadth === "focused" ? 4 :
     normalizedBreadth === "deep" ? 12 : 8;
+  const targetUniqueDomainCount =
+    normalizedBreadth === "focused" ? 3 :
+    normalizedBreadth === "deep" ? 6 : 4;
 
   return {
     question: cleanQuestion,
@@ -100,6 +103,7 @@ function buildResearchPlan({
     domains: Array.from(new Set(domains.map((v) => normalizeText(v, 100)).filter(Boolean))),
     languages: Array.from(new Set(languages.map((v) => normalizeText(v, 50)).filter(Boolean))),
     targetSourceCount,
+    targetUniqueDomainCount,
     stages: RESEARCH_STAGES.map((stage, index) => ({
       step: index + 1,
       stage,
@@ -108,6 +112,8 @@ function buildResearchPlan({
     verification: {
       requireSourceAttribution: true,
       requireCrossCheck: normalizedBreadth !== "focused",
+      requireDomainDiversity: true,
+      minimumUniqueDomains: targetUniqueDomainCount,
       separateFactFromInference: true,
       checkDatesForCurrentClaims: freshness !== "historical",
       doNotClaimUnverifiedCoverage: true
@@ -126,6 +132,10 @@ function evaluateResearchSources(sources = []) {
   const uniqueUrls = new Set(
     normalized.map((source) => source.url).filter(Boolean)
   ).size;
+  const uniqueDomains = new Set(normalized.map(source => {
+    try { return new URL(source.url).hostname.toLowerCase().replace(/^www\./, ""); }
+    catch { return ""; }
+  }).filter(Boolean));
 
   const primaryCount =
     (counts.official || 0) +
@@ -136,15 +146,16 @@ function evaluateResearchSources(sources = []) {
   return {
     sourceCount: normalized.length,
     uniqueUrlCount: uniqueUrls,
+    uniqueDomainCount: uniqueDomains.size,
     primarySourceCount: primaryCount,
     sourceClassCounts: counts,
     diversityScore: normalized.length
       ? Math.min(1, Object.keys(counts).length / 5)
       : 0,
     qualitySignal:
-      normalized.length >= 8 && primaryCount >= 3
+      normalized.length >= 8 && uniqueDomains.size >= 5 && primaryCount >= 3
         ? "strong"
-        : normalized.length >= 4 && primaryCount >= 1
+        : normalized.length >= 4 && uniqueDomains.size >= 3 && primaryCount >= 1
           ? "moderate"
           : "weak"
   };

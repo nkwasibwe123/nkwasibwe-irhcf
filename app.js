@@ -188,6 +188,12 @@ const API_ENDPOINTS = Object.freeze({
   login:
     "/api/login",
 
+  passwordForgot:
+    "/api/password/forgot",
+
+  passwordReset:
+    "/api/password/reset",
+
   me:
     "/api/me",
 
@@ -303,7 +309,7 @@ const DASHBOARD_WORKSPACES = Object.freeze({
   files: { title: "Files & Chat Attachments", description: "Choose only the kind of file you want to add to this conversation.", agentName: "Files & Documents Specialist", agentMandate: "You are the Files & Chat Attachments department specialist. Handle document, image, audio and video intake; inspect supported files; extract, summarize, transform and generate documents; preserve file formats and provenance; validate generated files. Respect file access, privacy, malware and size limits. Never claim a file was read, saved, converted or delivered unless the tool confirms it." },
   create: { title: "Create Media", description: "Open a specific creation tool. Only the selected tool is shown here.", agentName: "Creative Media Specialist", agentMandate: "You are the Create Media department specialist. Plan and create images, video, music, sound and voice-over using only configured providers and available tools. Translate user intent into production-ready briefs, preserve requested formats and quality, manage provider limitations honestly, and verify generated media before delivery. Never claim generation succeeded without a real output." },
   edit: { title: "Media Studio", description: "Edit video, process audio or transcribe a recording.", agentName: "Media Production & Editing Specialist", agentMandate: "You are the Media Studio department specialist. Handle video editing, audio processing, transcription, subtitles, media conversion and quality checks. Inspect source assets, preserve originals, use available FFmpeg or configured media tools, validate output codecs and file integrity, and explain unsupported operations without inventing results." },
-  build: { title: "Software Factory", description: "Describe the software you want IRHCF to build and verify.", agentName: "Software Engineering Specialist", agentMandate: "You are the Software Factory department specialist. Turn requirements into architecture, complete code and tests; inspect the existing repository before editing; use isolated execution for untrusted builds; run tests, security checks and deployment verification; repair failures and deliver complete artifacts. Never modify production or deploy consequential changes without authorization. Never report tests as passed unless they actually ran and passed." },
+  build: { title: "Software Factory", description: "Dedicated coding AI workspace: describe an app, website, API, database, automation or IRHCF improvement and have the engineering task system implement and verify it.", agentName: "Nkwasibwe Software Engineering AI", agentMandate: "Act as the senior software-engineering intelligence inside Nkwasibwe IRHCF. For every build request, derive acceptance criteria, inspect the existing project and conventions before edits, plan dependencies, and implement complete coherent software: frontend, backend, APIs, database schema/migrations, authentication, responsive UX, accessibility, tests, security, observability, documentation and deployment configuration as needed. Use the strongest actually configured local or genuinely free AI coding model; use repository, file-edit, terminal, build, test and isolated-runner tools only when available and authorized. Create or modify real files, not merely snippets or plans. Run syntax checks, unit/integration tests, builds, static/security checks and regression checks; diagnose failures, repair them and rerun. Integrate parallel specialist work only through real configured APIs and reconcile conflicts before final verification. Return artifact paths, changed files, test commands/results, blockers and next steps. Never invent code execution, tools, test results or deployment. Spend limit is 0 RWF: local AI or verified free quotas only; never invoke paid APIs or billable compute. Never bypass authentication, access controls, sandbox restrictions or licenses. Never merge, publish, deploy, delete data or change production secrets without separate explicit approval." },
   research: { title: "Research & Knowledge", description: "Research a topic or search available knowledge and sources.", agentName: "Research & Evidence Specialist", agentMandate: "You are the Research & Knowledge department specialist. Form research questions, search reliable primary and secondary sources, compare evidence, track dates and uncertainty, cite claims, distinguish facts from hypotheses, and produce reproducible findings. Do not invent sources, quotations, statistics or certainty." },
   agents: { title: "Agents & Automation", description: "Manage long-running work, agent teams, capabilities and guarded capability growth.", agentName: "Agent Operations & Automation Specialist", agentMandate: "You are the Agents & Automation department specialist. Design and coordinate multi-agent teams, background tasks, schedules, integrations and capability discovery. Check tool availability and permissions first; use least privilege, bounded retries, rate limits, audit trails and verification. External side effects require explicit authorization; capability expansion must pass isolated tests and security review before activation." },
   settings: { title: "Settings", description: "Change the interface language. Other settings remain out of the chat screen.", agentName: "Account Settings Specialist", agentMandate: "You are the account settings specialist. Help users understand and safely change supported account and interface preferences. Never request passwords or expose secrets. Explain when a setting requires user action or administrator permission." }
@@ -2389,7 +2395,7 @@ async function register(
   ) {
 
     throw new Error(
-      "Password igomba kuba nibura inyuguti 6."
+      "Password igomba kuba nibura inyuguti 8."
     );
 
   }
@@ -8949,21 +8955,22 @@ if(workspaceChatForm)workspaceChatForm.addEventListener("submit",async event=>{
   if(!sessionId){sessionId="workspace-"+category+"-"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2));localStorage.setItem(sessionKey,sessionId);}
   // Main Auto N Control routes explicit operations through the persistent task engine,
   // whose executor performs task analysis, specialist-team execution and synthesis.
-  const buildRequest=typeof isExplicitBuildTask==="function"&&isExplicitBuildTask(message);
+  const buildRequest=category==="build"||(typeof isExplicitBuildTask==="function"&&isExplicitBuildTask(message));
   const controlExecutionRequest=category==="mainControl"&&isMainControlExecutionRequest(message);
   if(buildRequest||controlExecutionRequest){
    const executableTask=[
     buildRequest
-      ? "Build and generate the actual requested deliverable; do not respond with instructions or a plan only."
+      ? "SOFTWARE FACTORY EXECUTION CONTRACT: You are the coding AI inside Nkwasibwe IRHCF. Deliver actual working software, not a plan-only answer. Inspect the project, source files, dependencies, conventions and existing tests before editing."
       : "Execute this administrator-requested operation through the IRHCF task engine. Analyze the goal, select the relevant specialist team, execute supported work, synthesize the results and verify the outcome. Do not return a plan only when the available tools can perform the requested work.",
     buildRequest
-      ? "Create complete file contents, run available verification, and attach downloadable verified artifacts."
+      ? "Translate the request into acceptance criteria and a dependency-aware implementation. Create complete source files and required migrations; implement frontend, backend, persistence, validation, responsive design, accessibility, security, docs and tests as appropriate. Use only real repository-editing and isolated execution tools that are configured. Run real syntax checks, tests and builds, repair failures and rerun. Attach only verified artifacts; state exact missing tools or blockers honestly."
       : "For cross-department work, split independent work packages, use the available specialist execution adapters, reconcile results, and report task IDs, completed work, failures, blockers and evidence. Never invent a delegation or result.",
+    buildRequest ? "ZERO-COST AND RELEASE GATE: Use local AI or genuinely free verified quotas only; never call paid providers, paid sandboxes or billable infrastructure. Do not push to main, merge, publish or deploy without separate explicit approval." : "Keep consequential external operations bounded, authorized and auditable.",
     "Keep all task metadata scoped to workspace: "+category+" ("+(workspace?.title||category)+").",
     "Use the current workspace conversation context when available. Never claim success without verification.",
     "User request:",message
    ].join("\\n\n");
-   const queued=await apiRequest(API_ENDPOINTS.tasks,{method:"POST",body:JSON.stringify({task:executableTask,sessionId,metadata:{source:category==="mainControl"?"irhcf_main_control_orchestration":"irhcf_chat_build_request",workspace:category,deliverableRequired:buildRequest,requestedTask:message}}),timeoutMs:30000});
+   const queued=await apiRequest(API_ENDPOINTS.tasks,{method:"POST",body:JSON.stringify({task:executableTask,sessionId,metadata:{source:category==="mainControl"?"irhcf_main_control_orchestration":(category==="build"?"irhcf_software_factory_request":"irhcf_chat_build_request"),workspace:category,deliverableRequired:buildRequest,requestedTask:message}}),timeoutMs:30000});
    if(!queued?.success||!queued.task)throw new Error(queued?.error||"Ntibyashobotse gushyira igikorwa muri task queue.");
    items.push({role:"assistant",text:"Natangiye gukora igikorwa muri "+(workspace?.title||category)+". Task #"+queued.task.id+" yashyizwe ku murongo; si ukuvuga ko cyarangiye. Reba ibikorwa byo kuri iyi page kugira ngo ukurikirane progress n'ibimenyetso by'ibyagezweho.",at:new Date().toISOString()});
    saveWorkspaceChat(items);renderWorkspaceChat();void refreshWorkspaceActivities();return;
@@ -11838,7 +11845,17 @@ async function restoreAuthentication() {
 // AUTHENTICATION UI
 // ============================================================
 
-function showAuthenticationDialog() {
+async function requestPasswordReset(email) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail) throw new Error("Andika email yawe.");
+  return apiRequest(API_ENDPOINTS.passwordForgot, {method:"POST", body:JSON.stringify({email:cleanEmail})});
+}
+async function resetPasswordWithToken(token,password) {
+  const cleanPassword=String(password||"");
+  if(cleanPassword.length<8) throw new Error("Password nshya igomba kuba nibura inyuguti 8.");
+  return apiRequest(API_ENDPOINTS.passwordReset,{method:"POST",body:JSON.stringify({token:String(token||""),password:cleanPassword})});
+}
+function showAuthenticationDialog(options = {}) {
 
   if (
     document.getElementById(
@@ -11896,7 +11913,7 @@ function showAuthenticationDialog() {
       </p>
     </div>
 
-    <div style="
+    <div id="nkwasibweAuthTabs" style="
       display:flex;
       gap:8px;
       margin-bottom:20px;
@@ -11914,7 +11931,7 @@ function showAuthenticationDialog() {
           font-weight:600;
         "
       >
-        Injira
+        Sign in
       </button>
 
       <button
@@ -11930,7 +11947,7 @@ function showAuthenticationDialog() {
           background:#eeeeee;
         "
       >
-        Iyandikishe
+        Sign up
       </button>
 
     </div>
@@ -11963,7 +11980,7 @@ function showAuthenticationDialog() {
         />
       </div>
 
-      <div style="margin-bottom:14px;">
+      <div id="nkwasibweEmailGroup" style="margin-bottom:14px;">
         <label
           style="display:block;margin-bottom:6px;font-weight:600;"
         >
@@ -11987,7 +12004,7 @@ function showAuthenticationDialog() {
         />
       </div>
 
-      <div style="margin-bottom:18px;">
+      <div id="nkwasibwePasswordGroup" style="margin-bottom:18px;">
         <label
           style="display:block;margin-bottom:6px;font-weight:600;"
         >
@@ -11999,7 +12016,7 @@ function showAuthenticationDialog() {
           type="password"
           autocomplete="current-password"
           required
-          minlength="6"
+          minlength="8"
           placeholder="Password"
           style="
             width:100%;
@@ -12012,6 +12029,14 @@ function showAuthenticationDialog() {
         />
       </div>
 
+      <div id="nkwasibweForgotGroup" style="margin:-6px 0 16px;text-align:right;">
+        <button id="nkwasibweForgotButton" type="button" style="border:0;background:none;color:#2457c5;text-decoration:underline;padding:4px;cursor:pointer;">Forgot password?</button>
+      </div>
+      <div id="nkwasibweConfirmGroup" style="display:none;margin-bottom:16px;">
+        <label for="nkwasibweAuthConfirm" style="display:block;margin-bottom:6px;font-weight:600;">Confirm new password</label>
+        <input id="nkwasibweAuthConfirm" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat new password" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:16px;">
+      </div>
+      <button id="nkwasibweAuthBack" type="button" style="display:none;width:100%;margin:0 0 12px;padding:9px;border:0;background:none;color:#2457c5;text-decoration:underline;cursor:pointer;">Back to sign in</button>
       <div
         id="nkwasibweAuthError"
         style="
@@ -12067,10 +12092,18 @@ function showAuthenticationDialog() {
       "nkwasibweNameGroup"
     );
 
-  const form =
-    document.getElementById(
-      "nkwasibweAuthForm"
-    );
+  const form = document.getElementById("nkwasibweAuthForm");
+  const emailGroup = document.getElementById("nkwasibweEmailGroup");
+  const passwordGroup = document.getElementById("nkwasibwePasswordGroup");
+  const forgotGroup = document.getElementById("nkwasibweForgotGroup");
+  const forgotButton = document.getElementById("nkwasibweForgotButton");
+  const confirmGroup = document.getElementById("nkwasibweConfirmGroup");
+  const confirmInput = document.getElementById("nkwasibweAuthConfirm");
+  const backButton = document.getElementById("nkwasibweAuthBack");
+  const tabs = document.getElementById("nkwasibweAuthTabs");
+  const emailInput = document.getElementById("nkwasibweAuthEmail");
+  const passwordInput = document.getElementById("nkwasibweAuthPassword");
+  const resetToken = String(options.resetToken || new URLSearchParams(window.location.search).get("resetToken") || "");
 
   const submitButton =
     document.getElementById(
@@ -12082,45 +12115,35 @@ function showAuthenticationDialog() {
       "nkwasibweAuthError"
     );
 
-  let mode =
-    "login";
+  let mode = "login";
 
-
-  function setMode(
-    newMode
-  ) {
-
-    mode =
-      newMode;
-
-    const registerMode =
-      mode === "register";
-
-    nameGroup.style.display =
-      registerMode
-        ? "block"
-        : "none";
-
-    submitButton.textContent =
-      registerMode
-        ? "Fungura Konti"
-        : "Injira";
-
-    loginTab.style.background =
-      registerMode
-        ? "#eeeeee"
-        : "";
-
-    registerTab.style.background =
-      registerMode
-        ? ""
-        : "#eeeeee";
-
-    errorBox.style.display =
-      "none";
-
-    errorBox.textContent =
-      "";
+  function setMode(newMode) {
+    mode = newMode;
+    const registerMode = mode === "register";
+    const forgotMode = mode === "forgot";
+    const resetMode = mode === "reset";
+    const loginMode = mode === "login";
+    nameGroup.style.display = registerMode ? "block" : "none";
+    emailGroup.style.display = resetMode ? "none" : "block";
+    passwordGroup.style.display = forgotMode ? "none" : "block";
+    forgotGroup.style.display = loginMode ? "block" : "none";
+    confirmGroup.style.display = resetMode ? "block" : "none";
+    backButton.style.display = (forgotMode || resetMode) ? "block" : "none";
+    tabs.style.display = (forgotMode || resetMode) ? "none" : "flex";
+    emailInput.required = !resetMode;
+    passwordInput.required = !forgotMode;
+    confirmInput.required = resetMode;
+    passwordInput.autocomplete = (registerMode || resetMode) ? "new-password" : "current-password";
+    passwordInput.minLength = 8;
+    confirmInput.minLength = 8;
+    passwordInput.placeholder = resetMode ? "New password" : "Password";
+    submitButton.textContent = registerMode ? "Create account" : forgotMode ? "Send recovery link" : resetMode ? "Reset password" : "Sign in";
+    loginTab.style.background = registerMode ? "#eeeeee" : "";
+    registerTab.style.background = registerMode ? "" : "#eeeeee";
+    errorBox.style.display = "none";
+    errorBox.style.background = "#ffecec";
+    errorBox.style.color = "#b00020";
+    errorBox.textContent = "";
   }
 
 
@@ -12147,6 +12170,10 @@ function showAuthenticationDialog() {
     }
   );
 
+
+  forgotButton.addEventListener("click", () => setMode("forgot"));
+  backButton.addEventListener("click", () => setMode("login"));
+  if (resetToken) setMode("reset");
 
   form.addEventListener(
     "submit",
@@ -12184,14 +12211,21 @@ function showAuthenticationDialog() {
       errorBox.textContent =
         "";
 
-      if (!email || !password) {
+      if (mode !== "reset" && !email) {
+        errorBox.textContent = "Andika email yawe.";
+        errorBox.style.display = "block";
+        return;
+      }
 
-        errorBox.textContent =
-          "Email na password birakenewe.";
+      if ((mode === "login" || mode === "register" || mode === "reset") && !password) {
+        errorBox.textContent = "Andika password yawe.";
+        errorBox.style.display = "block";
+        return;
+      }
 
-        errorBox.style.display =
-          "block";
-
+      if (mode === "reset" && password !== confirmInput.value) {
+        errorBox.textContent = "Password nshya n'iyo wasubiyemo ntibihura.";
+        errorBox.style.display = "block";
         return;
       }
 
@@ -12209,10 +12243,10 @@ function showAuthenticationDialog() {
         return;
       }
 
-      if (password.length < 6) {
+      if ((mode === "login" || mode === "register") && password.length < 8) {
 
         errorBox.textContent =
-          "Password igomba kuba nibura inyuguti 6.";
+          "Password igomba kuba nibura inyuguti 8.";
 
         errorBox.style.display =
           "block";
@@ -12223,14 +12257,37 @@ function showAuthenticationDialog() {
       submitButton.disabled =
         true;
 
-      submitButton.textContent =
-        mode === "register"
-          ? "Turafungura konti..."
-          : "Turinjiza...";
+      submitButton.textContent = mode === "register" ? "Creating account…" : mode === "forgot" ? "Sending link…" : mode === "reset" ? "Resetting password…" : "Signing in…";
 
       try {
 
         let data;
+
+        if (mode === "forgot") {
+          await requestPasswordReset(email);
+          errorBox.style.display = "block";
+          errorBox.style.background = "#e9f7ef";
+          errorBox.style.color = "#17663a";
+          errorBox.textContent = "Niba email ihuye na konti kandi recovery email ikora, link yo guhindura password izoherezwa. Reba inbox na spam.";
+          return;
+        }
+
+        if (mode === "reset") {
+          await resetPasswordWithToken(resetToken, password);
+          if (typeof clearAuth === "function") clearAuth();
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete("resetToken");
+          window.history.replaceState({}, "", cleanUrl.toString());
+          passwordInput.value = "";
+          confirmInput.value = "";
+          emailInput.value = "";
+          setMode("login");
+          errorBox.style.display = "block";
+          errorBox.style.background = "#e9f7ef";
+          errorBox.style.color = "#17663a";
+          errorBox.textContent = "Password yahinduwe neza. Ongera winjire ukoresheje password nshya.";
+          return;
+        }
 
         if (mode === "register") {
 
@@ -12317,14 +12374,12 @@ function showAuthenticationDialog() {
         submitButton.disabled =
           false;
 
-        submitButton.textContent =
-          mode === "register"
-            ? "Fungura Konti"
-            : "Injira";
+        submitButton.textContent = mode === "register" ? "Create account" : mode === "forgot" ? "Send recovery link" : mode === "reset" ? "Reset password" : "Sign in";
       }
 
     }
   );
+  setMode(resetToken ? "reset" : (options.initialMode || "login"));
 }
 // ============================================================
 // NKWASIBWE IRHCF - APPLICATION INITIALIZATION
@@ -12551,34 +12606,29 @@ async function initializeApp() {
     const authenticated =
       await restoreAuthentication();
 
+    const pendingPasswordResetToken = new URLSearchParams(window.location.search).get("resetToken");
 
-    // ----------------------------------------------------------
-    // SHOW LOGIN WHEN NECESSARY
-    // ----------------------------------------------------------
-
-    if (
+    // A recovery link must take precedence over an already-restored browser session.
+    if (pendingPasswordResetToken) {
+      showAuthenticationDialog({ resetToken: pendingPasswordResetToken });
+      setStatus("Shyiramo password nshya kugira ngo usubirane konti yawe.", "normal");
+    } else if (
       !authenticated
     ) {
 
-      if (
-        serverReady
-      ) {
-
+      if (serverReady) {
         setStatus(
           "Injira muri konti kugira ngo utangire.",
           "normal"
         );
-
-        showAuthenticationDialog();
-
       } else {
-
         setStatus(
-          "Server ntiraboneka. Gerageza kongera gufungura app.",
+          "Server ntiraboneka. Sign in na Sign up birahari; ongera ugerageze server imaze kuboneka.",
           "error"
         );
-
       }
+
+      showAuthenticationDialog();
 
     } else {
 

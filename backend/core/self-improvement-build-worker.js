@@ -59,6 +59,7 @@ class SelfImprovementBuildWorker {
     enabled = false,
     allowBillableProviderUsage = false,
     allowBillableSandboxUsage = false,
+    allowZeroCostSandboxUsage = false,
     providerConfigured = false,
     localProviderConfigured = false,
     sandboxConfigured = false,
@@ -75,6 +76,7 @@ class SelfImprovementBuildWorker {
     this.enabled = enabled === true;
     this.allowBillableProviderUsage = allowBillableProviderUsage === true;
     this.allowBillableSandboxUsage = allowBillableSandboxUsage === true;
+    this.allowZeroCostSandboxUsage = allowZeroCostSandboxUsage === true;
     this.providerConfigured = providerConfigured === true;
     this.localProviderConfigured = localProviderConfigured === true;
     this.sandboxConfigured = sandboxConfigured === true;
@@ -95,7 +97,7 @@ class SelfImprovementBuildWorker {
   get isAuthorized() {
     return this.enabled && this.maxProposalsPerDay > 0 && this.providerConfigured &&
       (this.localProviderConfigured || this.allowBillableProviderUsage) &&
-      this.sandboxConfigured && this.allowBillableSandboxUsage &&
+      this.sandboxConfigured && (this.allowZeroCostSandboxUsage || this.allowBillableSandboxUsage) &&
       typeof this.lifecycleRuntime?.start === "function" &&
       typeof this.sandboxHealthCheck === "function";
   }
@@ -106,7 +108,7 @@ class SelfImprovementBuildWorker {
     if (!this.providerConfigured) return "No local or OpenAI model provider is configured";
     if (!this.localProviderConfigured && !this.allowBillableProviderUsage) return "Explicit billable-provider usage approval is not configured";
     if (!this.sandboxConfigured) return "Isolated sandbox runner is not configured";
-    if (!this.allowBillableSandboxUsage) return "Explicit billable sandbox usage approval is not configured";
+    if (!this.allowZeroCostSandboxUsage && !this.allowBillableSandboxUsage) return "Explicit zero-cost sandbox confirmation or billable sandbox approval is required";
     if (typeof this.lifecycleRuntime?.start !== "function") return "Capability lifecycle runtime is unavailable";
     if (typeof this.sandboxHealthCheck !== "function") return "Sandbox readiness probe is unavailable";
     return null;
@@ -386,6 +388,7 @@ class SelfImprovementBuildWorker {
       localProviderConfigured: this.localProviderConfigured,
       sandboxConfigured: this.sandboxConfigured,
       allowBillableSandboxUsage: this.allowBillableSandboxUsage,
+      allowZeroCostSandboxUsage: this.allowZeroCostSandboxUsage,
       pollIntervalMs: this.pollIntervalMs,
       maxProposalsPerDay: this.maxProposalsPerDay,
       active: this.active,
