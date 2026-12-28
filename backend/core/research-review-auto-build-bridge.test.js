@@ -86,7 +86,7 @@ test("creates one candidate-only Software Factory task from approved research co
     pool,
     taskEngine: { async createTask(input) { taskInput = input; return { id: 42 }; } },
     ownerUserId: "1200680182921081",
-    ownerEmail: "owner@example.test"
+    ownerDbUserId: "1"
   });
   const result = await bridge.persist(validResult());
   assert.equal(result.status, "candidate_task_created");
@@ -140,7 +140,7 @@ test("fails closed when the configured owner account cannot be resolved", async 
   const bridge = createResearchReviewAutoBuildBridge({
     pool, taskEngine: { async createTask() { return { id: 1 }; } },
     ownerUserId: "1200680182921081",
-    ownerEmail: "owner@example.test"
+    ownerDbUserId: "1"
   });
   const result = await bridge.persist(validResult());
   assert.equal(result.status, "blocked");
