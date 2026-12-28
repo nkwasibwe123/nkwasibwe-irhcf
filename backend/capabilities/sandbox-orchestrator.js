@@ -137,7 +137,7 @@ function createSandboxOrchestrator({
       runnerInvoked = true;
       const result = await isolatedRunner({ files, command: profile.command, entry, timeoutMs: boundedTimeout, signal });
       const attested = result?.verification?.attestationVerifiedByClient === true &&
-        result?.verification?.attestationProtocol === "hmac-sha256-v1" &&
+        result?.verification?.attestationProtocol === "hmac-sha256-v2" &&
         ["microvm", "hardened_container"].includes(result?.isolation) &&
         typeof result?.runnerId === "string" && result.runnerId.trim().length > 0;
       const passed = result?.passed === true && result?.exitCode === 0 && result?.timedOut !== true && attested;
