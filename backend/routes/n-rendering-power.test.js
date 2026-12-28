@@ -44,7 +44,7 @@ async function request(app, path, options = {}) {
   const server = app.listen(0);
   try {
     const address = server.address();
-    const response = await fetch("http://127.0.0.1:" + address.port + path, {
+    const response = await fetch("http://127.0.0.1:" + address.port + "/api/n-rendering-power" + path, {
       ...options,
       headers: { "Content-Type": "application/json", ...(options.headers || {}) }
     });
