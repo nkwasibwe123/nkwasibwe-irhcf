@@ -154,6 +154,8 @@ def test_successful_microvm_execution_promotes_health_to_execution_verified(monk
     )
     assert response.status_code == 200
     assert response.json()["passed"] is True
+    create_call = next(call for call in client.calls if call[0] == "create")
+    assert create_call[1]["timeout_seconds"] == 210
     health = TestClient(main.app).get("/health")
     assert health.status_code == 200
     assert health.json()["controlPlaneReady"] is True
