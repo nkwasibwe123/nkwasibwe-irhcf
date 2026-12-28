@@ -487,3 +487,41 @@ test("rollback rejects a failed deploy before any rollback request", async () =>
   assert.equal((await response.json()).code, "DEPLOY_NOT_ROLLBACK_ELIGIBLE");
   assert.equal(seen.length, 2);
 });
+
+
+test("workflow automation history returns safe run summaries without input or result payloads", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const paths = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      paths.push(parsed.pathname);
+      if (parsed.pathname === "/v1/tasks") return new Response(JSON.stringify([{ task: { id: "tsk-1", name: "build", input: { SECRET: "private" } } }]), { status: 200 });
+      if (parsed.pathname === "/v1/flows") return new Response(JSON.stringify([{ flow: { id: "flw-1", name: "release" } }]), { status: 200 });
+      if (parsed.pathname === "/v1/task-runs") return new Response(JSON.stringify([{ taskRun: { id: "trn-1", status: "failed", input: { token: "private" }, results: ["private"], error: "private error", attempts: [{ status: "failed" }] } }]), { status: 200 });
+      if (parsed.pathname === "/v1/flow-runs") return new Response(JSON.stringify([{ flowRun: { id: "frn-1", status: "succeeded", results: ["private"] } }]), { status: 200 });
+      throw new Error("Unexpected provider path " + parsed.pathname);
+    }
+  }));
+  const response = await request(app, "/automation/runs");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.automation.tasks[0].name, "build");
+  assert.equal(body.automation.taskRuns[0].status, "failed");
+  assert.equal(body.automation.taskRuns[0].attemptsCount, 1);
+  assert.equal("input" in body.automation.taskRuns[0], false);
+  assert.equal("results" in body.automation.taskRuns[0], false);
+  assert.equal("error" in body.automation.taskRuns[0], false);
+  assert.deepEqual(paths.sort(), ["/v1/flows", "/v1/task-runs", "/v1/tasks", "/v1/flow-runs"].sort());
+});
