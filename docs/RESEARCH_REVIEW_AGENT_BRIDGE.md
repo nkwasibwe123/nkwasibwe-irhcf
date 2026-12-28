@@ -59,11 +59,18 @@ security reviewer recommends implement with confidence at least 0.8, and at
 least one non-security specialist independently recommends implement with
 confidence at least 0.8.
 
-The bridge validates the configured PostgreSQL Principal ID against an existing `users.id` row, resolves the same ID for task attribution, and creates
-a task tagged source=irhcf_software_factory_request and workspace=build, and
-records the research task ID and consensus policy in task metadata. A unique
-metadata index plus a PostgreSQL advisory lock prevents duplicate candidate
-tasks after retries or worker restarts.
+The bridge keeps HAND_OF_GOD_OWNER_USER_ID as the external platform-owner
+identity and separately resolves the authenticated PostgreSQL account used for
+`tasks.user_id`. It prefers HAND_OF_GOD_OWNER_DB_USER_ID (the internal
+`users.id` from the signed-in account's GET /api/me response), with the legacy
+HAND_OF_GOD_OWNER_EMAIL as an optional account-resolution fallback only. The
+external owner ID is recorded in task metadata and is not replaced by the
+database serial ID. If neither account mapping is configured, the review is
+stored and the blocked handoff is replayed after mapping becomes available.
+The bridge creates a task tagged source=irhcf_software_factory_request and
+workspace=build, and records the research task ID and consensus policy in task
+metadata. A unique metadata index plus a PostgreSQL advisory lock prevents
+duplicate candidate tasks after retries or worker restarts.
 
 The task enters the existing Software Factory candidate pipeline. Its prompt
 requires repository inspection, SHA-256 base-file fingerprints, a complete
