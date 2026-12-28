@@ -1,0 +1,234 @@
+"use strict";
+
+const express = require("express");
+const { encryptJson, decryptJson } = require("../core/secure-credentials");
+
+const API_BASE = "https://api.render.com/v1";
+const RESOURCE_PATHS = Object.freeze({
+  services: "/services",
+  postgres: "/postgres",
+  keyValue: "/key-value",
+  envGroups: "/env-groups",
+  projects: "/projects",
+  workflows: "/workflows",
+  disks: "/disks",
+  maintenance: "/maintenance"
+});
+const SECRET_KEY_PATTERN = /password|secret|token|connection.?string|private.?key|envvars|secretfiles/i;
+
+function sanitize(value) {
+  if (Array.isArray(value)) return value.map(sanitize);
+  if (!value || typeof value !== "object") return value;
+  const result = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (SECRET_KEY_PATTERN.test(key)) continue;
+    result[key] = sanitize(child);
+  }
+  return result;
+}
+
+function unwrapRows(value, key) {
+  if (!Array.isArray(value)) return [];
+  return value.map(item => item && typeof item === "object" ? (item[key] || item) : item);
+}
+
+function createNRenderingPowerRouter({
+  pool,
+  authenticateToken,
+  ownerUserId = "",
+  fetchImpl = globalThis.fetch
+} = {}) {
+  if (!pool?.query || typeof authenticateToken !== "function" || typeof fetchImpl !== "function") {
+    throw new Error("N rendering power requires a database, authentication middleware and fetch.");
+  }
+  const router = express.Router();
+  const configuredOwnerId = String(ownerUserId || "").trim();
+  let schemaPromise = null;
+
+  async function ensureSchema() {
+    if (!schemaPromise) {
+      schemaPromise = pool.query(`
+        CREATE TABLE IF NOT EXISTS irhcf_n_rendering_power_connections (
+          owner_user_id TEXT PRIMARY KEY,
+          encrypted_credentials TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          workspace_name TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `).catch(error => {
+        schemaPromise = null;
+        throw error;
+      });
+    }
+    return schemaPromise;
+  }
+
+  async function getConnection(userId) {
+    await ensureSchema();
+    const result = await pool.query(
+      "SELECT encrypted_credentials, workspace_id, workspace_name FROM irhcf_n_rendering_power_connections WHERE owner_user_id = $1 LIMIT 1",
+      [userId]
+    );
+    const row = result?.rows?.[0];
+    if (!row) return null;
+    const credentials = decryptJson(row.encrypted_credentials);
+    if (!credentials || typeof credentials.apiKey !== "string") throw new Error("Stored provider credentials are invalid.");
+    return { ...credentials, workspaceId: row.workspace_id, workspaceName: row.workspace_name };
+  }
+
+  async function renderRequest(apiKey, path, { method = "GET", body } = {}) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    try {
+      const response = await fetchImpl(API_BASE + path, {
+        method,
+        headers: {
+          Accept: "application/json",
+          Authorization: "Bearer " + apiKey,
+          ...(body === undefined ? {} : { "Content-Type": "application/json" })
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: controller.signal
+      });
+      const raw = await response.text();
+      let data = null;
+      try { data = raw ? JSON.parse(raw) : null; } catch (_) { data = null; }
+      if (!response.ok) {
+        const error = new Error(
+          response.status === 401 ? "Render rejected the API key." :
+          response.status === 403 ? "The API key lacks permission for this resource." :
+          response.status === 429 ? "Render API rate limit reached. Try again later." :
+          "Render API request failed (" + response.status + ")."
+        );
+        error.status = response.status;
+        error.code = response.status === 401 ? "RENDER_AUTH_FAILED" :
+          response.status === 403 ? "RENDER_PERMISSION_DENIED" :
+          response.status === 429 ? "RENDER_RATE_LIMITED" : "RENDER_API_ERROR";
+        throw error;
+      }
+      return data;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  router.use(authenticateToken, async (req, res, next) => {
+    if (!configuredOwnerId || String(req.user?.id || "") !== configuredOwnerId) {
+      return res.status(403).json({
+        success: false,
+        code: "N_RENDERING_POWER_OWNER_ONLY",
+        error: "Only the authenticated platform owner may manage this Render connection."
+      });
+    }
+    try {
+      await ensureSchema();
+      return next();
+    } catch (_) {
+      return res.status(503).json({
+        success: false,
+        code: "N_RENDERING_POWER_STORAGE_UNAVAILABLE",
+        error: "Secure cloud-connection storage is unavailable."
+      });
+    }
+  });
+
+  router.get("/status", async (req, res) => {
+    try {
+      const connection = await getConnection(String(req.user.id));
+      return res.json({
+        success: true,
+        connected: Boolean(connection),
+        workspace: connection ? { id: connection.workspaceId, name: connection.workspaceName } : null,
+        credentialEncryptionReady: Boolean(process.env.IRHCF_CREDENTIALS_KEY)
+      });
+    } catch (error) {
+      return res.status(503).json({ success: false, code: error.code || "N_RENDERING_POWER_STATUS_FAILED", error: "Could not read secure Render connection status." });
+    }
+  });
+
+  router.post("/connect", async (req, res) => {
+    const apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
+    const requestedWorkspaceId = typeof req.body?.workspaceId === "string" ? req.body.workspaceId.trim() : "";
+    if (apiKey.length < 20 || apiKey.length > 5000 || /[\r\n]/.test(apiKey)) {
+      return res.status(400).json({ success: false, code: "INVALID_RENDER_API_KEY", error: "Enter a valid Render API key." });
+    }
+    if (!process.env.IRHCF_CREDENTIALS_KEY) {
+      return res.status(503).json({ success: false, code: "CREDENTIAL_KEY_MISSING", error: "Secure credential encryption is not configured on this server. No key was saved." });
+    }
+    try {
+      const ownersResponse = await renderRequest(apiKey, "/owners?limit=100");
+      const owners = unwrapRows(ownersResponse, "owner");
+      const workspace = requestedWorkspaceId
+        ? owners.find(item => String(item?.id || "") === requestedWorkspaceId)
+        : owners[0];
+      if (!workspace?.id) {
+        return res.status(403).json({ success: false, code: "RENDER_WORKSPACE_NOT_AVAILABLE", error: "The API key did not expose the requested Render workspace." });
+      }
+      const encrypted = encryptJson({ apiKey });
+      await pool.query(
+        `INSERT INTO irhcf_n_rendering_power_connections
+          (owner_user_id, encrypted_credentials, workspace_id, workspace_name, updated_at)
+         VALUES ($1, $2, $3, $4, NOW())
+         ON CONFLICT (owner_user_id) DO UPDATE SET
+           encrypted_credentials = EXCLUDED.encrypted_credentials,
+           workspace_id = EXCLUDED.workspace_id,
+           workspace_name = EXCLUDED.workspace_name,
+           updated_at = NOW()`,
+        [String(req.user.id), encrypted, String(workspace.id), String(workspace.name || "Render workspace")]
+      );
+      return res.json({ success: true, connected: true, workspace: { id: workspace.id, name: workspace.name || "Render workspace" } });
+    } catch (error) {
+      const status = error.status || (error.code === "CREDENTIAL_KEY_MISSING" ? 503 : 502);
+      return res.status(status).json({ success: false, code: error.code || "RENDER_CONNECTION_FAILED", error: String(error.message || "Render connection failed.").slice(0, 220) });
+    }
+  });
+
+  router.delete("/connect", async (req, res) => {
+    try {
+      await pool.query("DELETE FROM irhcf_n_rendering_power_connections WHERE owner_user_id = $1", [String(req.user.id)]);
+      return res.json({ success: true, connected: false });
+    } catch (_) {
+      return res.status(503).json({ success: false, code: "RENDER_DISCONNECT_FAILED", error: "Could not remove the saved connection." });
+    }
+  });
+
+  router.get("/inventory", async (req, res) => {
+    try {
+      const connection = await getConnection(String(req.user.id));
+      if (!connection) return res.status(409).json({ success: false, code: "RENDER_NOT_CONNECTED", error: "Connect a Render workspace first." });
+      const ownerId = encodeURIComponent(connection.workspaceId);
+      const resources = await Promise.all(Object.entries(RESOURCE_PATHS).map(async ([key, path]) => {
+        try {
+          const query = key === "maintenance"
+            ? "?ownerId=" + ownerId
+            : "?ownerId=" + ownerId + "&limit=100";
+          const data = await renderRequest(connection.apiKey, path + query);
+          return [key, { available: true, items: unwrapRows(data, key === "postgres" ? "postgres" : key === "keyValue" ? "keyValue" : key === "envGroups" ? "envGroup" : key === "workflows" ? "workflow" : key === "disks" ? "disk" : key === "maintenance" ? "maintenance" : key === "projects" ? "project" : "service").map(sanitize) }];
+        } catch (error) {
+          return [key, { available: false, items: [], code: error.code || "RESOURCE_UNAVAILABLE", message: String(error.message || "Unavailable").slice(0, 180) }];
+        }
+      }));
+      const result = Object.fromEntries(resources);
+      const total = Object.values(result).reduce((sum, item) => sum + item.items.length, 0);
+      return res.json({
+        success: true,
+        provider: "render",
+        workspace: { id: connection.workspaceId, name: connection.workspaceName },
+        fetchedAt: new Date().toISOString(),
+        totalResources: total,
+        resources: result
+      });
+    } catch (error) {
+      return res.status(error.code === "RENDER_AUTH_FAILED" ? 401 : 503).json({
+        success: false,
+        code: error.code || "RENDER_INVENTORY_FAILED",
+        error: String(error.message || "Could not load Render inventory.").slice(0, 220)
+      });
+    }
+  });
+
+  return router;
+}
+
+module.exports = { createNRenderingPowerRouter, sanitize };
