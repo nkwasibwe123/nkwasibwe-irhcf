@@ -133,6 +133,10 @@
     const hasService = serviceChoices.length > 0;
     $("loadEventsButton").disabled = !hasService;
     $("loadConfigurationButton").disabled = !hasService;
+    $("envVarKey").disabled = !hasService;
+    $("envVarValue").disabled = !hasService;
+    $("envConfirmation").disabled = !hasService;
+    $("updateEnvVarButton").disabled = !hasService;
     $("loadDomainsButton").disabled = !hasService;
     $("customDomainName").disabled = !hasService;
     $("domainConfirmation").disabled = !hasService;
@@ -146,6 +150,16 @@
     ready[1].lastElementChild.textContent = "Encrypted storage required";
     ready[2].lastElementChild.textContent = "Manifest preparation available";
     ready[3].lastElementChild.textContent = "Read-only inventory";
+  }
+  function updateEnvConfirmation() {
+    const serviceId = $("actionServiceSelect").value;
+    const key = $("envVarKey").value.trim();
+    const phrase = serviceId && key ? "CONFIRM UPDATE ENV " + serviceId + " " + key : "";
+    $("envConfirmationHint").textContent = phrase
+      ? "To proceed, type exactly: " + phrase + ". Updating may trigger a new deploy or restart."
+      : "Choose a service and enter the variable key.";
+    $("envConfirmation").value = "";
+    $("updateEnvVarButton").disabled = !serviceId || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key);
   }
   function updateDomainConfirmation() {
     const serviceId = $("actionServiceSelect").value;
@@ -301,6 +315,8 @@
   });
   $("customDomainName").addEventListener("input", updateDomainConfirmation);
   $("actionServiceSelect").addEventListener("change", updateDomainConfirmation);
+  $("envVarKey").addEventListener("input", updateEnvConfirmation);
+  $("actionServiceSelect").addEventListener("change", updateEnvConfirmation);
   $("addCustomDomainButton").addEventListener("click", async () => {
     const serviceId = $("actionServiceSelect").value;
     const domain = $("customDomainName").value.trim().toLowerCase().replace(/\.$/, "");
@@ -327,6 +343,35 @@
     } finally {
       button.disabled = false;
       button.textContent = "Add custom domain";
+    }
+  });
+  $("updateEnvVarButton").addEventListener("click", async () => {
+    const serviceId = $("actionServiceSelect").value;
+    const key = $("envVarKey").value.trim();
+    const value = $("envVarValue").value;
+    const confirmation = $("envConfirmation").value.trim();
+    const expected = "CONFIRM UPDATE ENV " + serviceId + " " + key;
+    if (!serviceId || !key || confirmation !== expected) {
+      $("operationsOutput").textContent = "Environment update confirmation does not match. No change was sent.";
+      return;
+    }
+    if (!window.confirm("Update this environment variable? Render may trigger a deploy or restart. The new value will not be saved by IRHCF.")) return;
+    const button = $("updateEnvVarButton");
+    button.disabled = true;
+    button.textContent = "Updating…";
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/env-vars/" + encodeURIComponent(key), {
+        method: "PUT", body: JSON.stringify({ value, confirmation })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result, null, 2);
+      $("envVarValue").value = "";
+      $("envConfirmation").value = "";
+      updateEnvConfirmation();
+    } catch (error) {
+      $("operationsOutput").textContent = error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Update environment variable";
     }
   });
   $("loadConfigurationButton").addEventListener("click", async () => {
