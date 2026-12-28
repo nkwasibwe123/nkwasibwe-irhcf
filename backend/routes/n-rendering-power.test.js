@@ -1512,3 +1512,70 @@ test("deploy and resume are blocked for paid or unknown plans under zero-budget 
   assert.equal((await response.json()).code, "PAID_OPERATION_DISABLED");
   assert.deepEqual(seen, [{ path: "/v1/services/" + serviceId, method: "GET" }]);
 });
+
+
+test("sandbox group resources expose build, snapshot and credential metadata without execution or secrets", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const groupId = "sbg-12345678901234567890";
+  const paths = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      paths.push(parsed.pathname);
+      if (parsed.pathname === "/v1/sandbox-groups/" + groupId) return new Response(JSON.stringify({ id: groupId, ownerId: "tea-test", name: "agents" }), { status: 200 });
+      if (parsed.pathname.endsWith("/builds")) return new Response(JSON.stringify([{ sandboxBuild: { id: "sbb-12345678901234567890", name: "agent-image", status: "succeeded", dockerfile: "private" } }]), { status: 200 });
+      if (parsed.pathname.endsWith("/snapshots")) return new Response(JSON.stringify([{ sandboxSnapshot: { id: "snp-12345678901234567890", name: "checkpoint", status: "available", snapshotUrl: "private" } }]), { status: 200 });
+      if (parsed.pathname.endsWith("/credentials")) return new Response(JSON.stringify([{ credential: { id: "cred-1", name: "github", secretValue: "private-secret" } }]), { status: 200 });
+      throw new Error("Unexpected path " + parsed.pathname);
+    }
+  }));
+  const response = await request(app, "/sandbox-group/" + groupId + "/resources");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.resources.builds[0].status, "succeeded");
+  assert.equal(body.resources.snapshots[0].status, "available");
+  assert.equal(body.resources.credentials[0].name, "github");
+  assert.equal(JSON.stringify(body).includes("private-secret"), false);
+  assert.equal(JSON.stringify(body).includes("private"), false);
+  assert.equal(body.sandboxExecutionTriggered, false);
+  assert.equal(paths.length, 4);
+});
+
+test("sandbox group resource inspection rejects groups outside the connected workspace", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const pool = {
+    async query(sql) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      throw new Error("Unexpected SQL");
+    }
+  };
+  let childrenCalled = false;
+  const groupId = "sbg-12345678901234567890";
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/sandbox-groups/" + groupId) return new Response(JSON.stringify({ id: groupId, ownerId: "other-workspace" }), { status: 200 });
+      childrenCalled = true;
+      throw new Error("Child resource lookup must not run");
+    }
+  }));
+  const response = await request(app, "/sandbox-group/" + groupId + "/resources");
+  assert.equal(response.status, 404);
+  assert.equal(childrenCalled, false);
+});
