@@ -572,3 +572,56 @@ test("Blueprint validation rejects empty or oversized YAML before provider calls
   const large = await request(app, "/blueprints/validate", { method: "POST", body: JSON.stringify({ yaml: "x".repeat(8 * 1024 * 1024 + 1) }) });
   assert.equal(large.status, 400);
 });
+
+
+test("custom domain creation requires exact confirmation and workspace ownership", async () => {
+  process.env.IRHCF_CREDENTIALS_KEY = "test-only-encryption-key";
+  const audit = [];
+  const pool = {
+    async query(sql, values = []) {
+      if (/CREATE TABLE/i.test(sql)) return { rows: [] };
+      if (/SELECT encrypted_credentials/i.test(sql)) return { rows: [{ encrypted_credentials: encryptJson({ apiKey: "render_test_api_key_1234567890" }), workspace_id: "tea-test", workspace_name: "Test Workspace" }] };
+      if (/INSERT INTO irhcf_n_rendering_power_action_audit/i.test(sql)) { audit.push(values[5]); return { rows: [] }; }
+      throw new Error("Unexpected SQL");
+    }
+  };
+  const serviceId = "srv-1234567890abcd123456";
+  const seen = [];
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1",
+    fetchImpl: async (url, options = {}) => {
+      const path = new URL(url).pathname;
+      seen.push({ path, method: options.method || "GET", body: options.body });
+      if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", name: "api" }), { status: 200 });
+      if (path === "/v1/services/" + serviceId + "/custom-domains") return new Response(JSON.stringify({ id: "dom-1", name: "app.example.com", verificationStatus: "pending" }), { status: 201 });
+      throw new Error("Unexpected provider path " + path);
+    }
+  }));
+  const response = await request(app, "/service/" + serviceId + "/domains", {
+    method: "POST",
+    body: JSON.stringify({ domain: "app.example.com", confirmation: "CONFIRM ADD DOMAIN " + serviceId + " app.example.com" })
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).domain, "app.example.com");
+  assert.equal(seen[1].method, "POST");
+  assert.deepEqual(JSON.parse(seen[1].body), { name: "app.example.com" });
+  assert.deepEqual(audit, ["requested", "accepted"]);
+});
+
+test("custom domain rejects malformed names and missing confirmation before provider calls", async () => {
+  const pool = { async query(sql) { if (/CREATE TABLE/i.test(sql)) return { rows: [] }; throw new Error("must not read connection"); } };
+  const app = express();
+  app.use(express.json());
+  app.use("/api/n-rendering-power", createNRenderingPowerRouter({
+    pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call Render"); }
+  }));
+  const id = "srv-1234567890abcd123456";
+  const invalid = await request(app, "/service/" + id + "/domains", { method: "POST", body: JSON.stringify({ domain: "not a domain" }) });
+  assert.equal(invalid.status, 400);
+  const noConfirm = await request(app, "/service/" + id + "/domains", { method: "POST", body: JSON.stringify({ domain: "app.example.com" }) });
+  assert.equal(noConfirm.status, 428);
+});
