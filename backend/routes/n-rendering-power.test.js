@@ -677,7 +677,7 @@ test("service configuration inspection returns variable names but never secret v
     ownerUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
-      if (path === "/v1/services/srv-1234567890abcd123456") return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test" }), { status: 200 });
+      if (path === "/v1/services/srv-1234567890abcd123456") return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test", name: "api", type: "web_service", status: "running", region: "frankfurt", plan: "free", autoDeploy: true, branch: "main", repo: "https://user:token@git.example.org/org/repo?token=hidden", serviceDetails: { numInstances: 1, autoscaling: { enabled: true, minInstances: 1, maxInstances: 3, targetCPUPercent: 70 }, buildCommand: "echo secret-command" } }), { status: 200 });
       if (path.endsWith("/env-vars")) return new Response(JSON.stringify([{ envVar: { key: "DATABASE_URL", value: "postgres://private-secret" } }, { envVar: { key: "FEATURE_FLAG", value: "on" } }]), { status: 200 });
       if (path.endsWith("/secret-files")) return new Response(JSON.stringify([{ secretFile: { name: "service.json", content: "private-file-content", createdAt: "2026-12-28T00:00:00Z" } }]), { status: 200 });
       throw new Error("Unexpected provider path " + path);
@@ -686,6 +686,9 @@ test("service configuration inspection returns variable names but never secret v
   const response = await request(app, "/service/srv-1234567890abcd123456/configuration");
   assert.equal(response.status, 200);
   const body = await response.json();
+  assert.equal(body.serviceMetadata.repoHost, "git.example.org");
+  assert.equal(body.serviceMetadata.autoscaling.maxInstances, 3);
+  assert.equal(body.serviceMetadata.plan, "free");
   assert.equal(body.envVars[0].key, "DATABASE_URL");
   assert.equal(body.envVars[0].valueConfigured, true);
   assert.equal("value" in body.envVars[0], false);
