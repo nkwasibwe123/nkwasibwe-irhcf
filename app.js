@@ -9157,6 +9157,63 @@ async function refreshHandOfGodConsentAudit() {
   }
 }
 
+const handOfGodConsentGrantForm = document.getElementById("handOfGodConsentGrantForm");
+if (handOfGodConsentGrantForm) {
+  handOfGodConsentGrantForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const status = document.getElementById("handOfGodGrantStatus");
+    const submit = document.getElementById("handOfGodGrantSubmit");
+    const value = id => String(document.getElementById(id)?.value || "").trim();
+    const parseList = id => value(id).split(",").map(item => item.trim()).filter(Boolean);
+    const confirmation = value("handOfGodGrantConfirmation");
+    if (confirmation !== "APPROVE HAND OF GOD CONSENT") {
+      if (status) status.textContent = "Type the exact confirmation phrase before issuing a grant.";
+      return;
+    }
+    const expiresAtInput = value("handOfGodGrantExpiry");
+    const expiresAtDate = new Date(expiresAtInput);
+    if (!expiresAtInput || !Number.isFinite(expiresAtDate.getTime())) {
+      if (status) status.textContent = "Enter a valid grant expiry date and time.";
+      return;
+    }
+    const grant = {
+      grantId: value("handOfGodGrantId"),
+      requesterId: value("handOfGodGrantRequester"),
+      resource: value("handOfGodGrantResource"),
+      actions: parseList("handOfGodGrantActions"),
+      scopes: parseList("handOfGodGrantScopes"),
+      targetIds: parseList("handOfGodGrantTargets"),
+      expiresAt: expiresAtDate.toISOString(),
+      ownerApproval: confirmation
+    };
+    if (!grant.grantId || !grant.requesterId || !grant.resource ||
+        !grant.actions.length || !grant.scopes.length || !grant.targetIds.length) {
+      if (status) status.textContent = "Complete every grant field with explicit values. Wildcard targets are not allowed.";
+      return;
+    }
+    if (submit) submit.disabled = true;
+    if (status) status.textContent = "Rechecking owner identity and issuing the exact approved grant…";
+    try {
+      const identity = await apiRequest("/api/hand-of-god/me", { method: "GET" });
+      if (identity?.currentUserIsOwner !== true || identity?.ownerVerified !== true) {
+        throw new Error("A verified authenticated platform owner is required.");
+      }
+      const result = await apiRequest("/api/hand-of-god/consent/grants", {
+        method: "POST",
+        body: JSON.stringify(grant)
+      });
+      if (!result?.success || !result.grant) throw new Error("The server did not confirm grant persistence.");
+      if (status) status.textContent = "Grant " + String(result.grant.grant_id || grant.grantId) + " was issued and recorded.";
+      handOfGodConsentGrantForm.reset();
+      await refreshHandOfGodConsentAudit();
+    } catch (error) {
+      if (status) status.textContent = "Grant was not issued: " + String(error?.message || error).slice(0, 240);
+    } finally {
+      if (submit) submit.disabled = false;
+    }
+  });
+}
+
 const handOfGodOwnerRefresh = document.getElementById("handOfGodOwnerRefresh");
 if (handOfGodOwnerRefresh) handOfGodOwnerRefresh.addEventListener("click", () => void refreshHandOfGodOwnerStatus());
 const handOfGodConsentAuditRefresh = document.getElementById("handOfGodConsentAuditRefresh");
