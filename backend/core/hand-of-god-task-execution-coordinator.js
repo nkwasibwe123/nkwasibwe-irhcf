@@ -1,6 +1,6 @@
 "use strict";
 
-const { createParallelWorkExecutor } = require("./hand-of-god-parallel-executor");
+const { createDurableParallelWorkExecutor } = require("./hand-of-god-durable-parallel-executor");
 
 /**
  * Composes the bounded parallel executor with PostgreSQL consent, sandbox
@@ -17,6 +17,7 @@ function createTaskExecutionCoordinator(options = {}) {
     evidenceRepository,
     verifierRegistry,
     grantIdForPart,
+    workerForPart,
     getOwnerActorId,
     getVerifierPrincipalId,
     getTaskCreatorPrincipalId,
@@ -41,8 +42,9 @@ function createTaskExecutionCoordinator(options = {}) {
   if (typeof getVerifierPrincipalId !== "function" ||
       typeof getTaskCreatorPrincipalId !== "function" ||
       typeof getOwnerActorId !== "function" ||
-      typeof reviewSandboxResult !== "function") {
-    throw new TypeError("Trusted owner, verifier, task-creator identity resolvers and an independent result-review adapter are required");
+      typeof reviewSandboxResult !== "function" ||
+      typeof workerForPart !== "function") {
+    throw new TypeError("Trusted owner, verifier, task-creator and specialist-worker resolvers plus an independent result-review adapter are required");
   }
 
   const consentRuntime = Object.freeze({
@@ -89,12 +91,13 @@ function createTaskExecutionCoordinator(options = {}) {
     if (typeof ownerId !== "string" || !ownerId.trim()) {
       throw new Error("Authenticated platform-owner identity is required for plan merge");
     }
-    const executor = createParallelWorkExecutor({
+    const executor = createDurableParallelWorkExecutor({
       runtime,
       consentRuntime,
       workerAdapter,
       verifierAdapter,
       grantIdForPart,
+      workerForPart,
       mergeActorId: ownerId
     });
     return executor.runPlan(planId, workerIds, taskId);
