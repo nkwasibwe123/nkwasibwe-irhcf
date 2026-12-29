@@ -53,11 +53,15 @@ function createDurableParallelWorkExecutor({
       // claim is committed in plan order and paired with its selected worker.
       snapshot = await runtime.getSnapshot(planId);
       const readyParts = snapshot.parts.filter(part => part.state === "ready");
-      for (const expectedPart of readyParts) {
-        const workerId = await workerForPart(expectedPart, workerIds, planId);
+      const assignments = [];
+      for (const part of readyParts) {
+        const workerId = await workerForPart(part, workerIds, planId);
         if (typeof workerId !== "string" || !workerIds.includes(workerId)) {
-          throw new Error("No eligible worker was selected for part " + expectedPart.partId);
+          throw new Error("No eligible worker was selected for part " + part.partId);
         }
+        assignments.push({ expectedPart: part, workerId });
+      }
+      for (const { expectedPart, workerId } of assignments) {
         const claimed = await runtime.claimReady(planId, workerId, 1);
         if (!claimed.length) break;
         if (claimed[0].partId !== expectedPart.partId) {
