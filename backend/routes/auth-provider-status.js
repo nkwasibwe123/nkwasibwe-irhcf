@@ -1,23 +1,16 @@
 "use strict";
 
 const express = require("express");
+const { getResendSender, getSenderDomain, isVerifiedResendSender } = require("../core/resend-sender-policy");
 
 function isConfigured(env, names) {
   return names.every((name) => Boolean(String(env[name] || "").trim()));
 }
 
-function getSenderDomain(value) {
-  const sender = String(value || "").trim();
-  const address = sender.match(/<([^<>]+)>/)?.[1] || sender;
-  const match = address.match(/^[^@\s]+@([^@\s]+)$/);
-  return match ? match[1].toLowerCase() : "";
-}
 
 function getAuthProviderStatus(env = process.env) {
-  const sender = env.RESEND_FROM_EMAIL || env.AUTH_EMAIL_FROM || "";
-  const senderDomain = getSenderDomain(sender);
-  const verifiedSenderDomain = String(env.RESEND_SENDER_DOMAIN_VERIFIED || "").toLowerCase() === "true" &&
-    Boolean(senderDomain) && senderDomain !== "resend.dev" && !senderDomain.endsWith(".resend.dev");
+  const senderDomain = getSenderDomain(getResendSender(env));
+  const verifiedSenderDomain = isVerifiedResendSender(env);
   const emailCodeConfigured = isConfigured(env, ["RESEND_API_KEY"]) &&
     Boolean(senderDomain) &&
     verifiedSenderDomain &&

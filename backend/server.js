@@ -20,6 +20,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const { createPasswordResetService } = require("./core/password-reset-service");
+const { getResendSender, isVerifiedResendSender } = require("./core/resend-sender-policy");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -3525,7 +3526,8 @@ return res.json({
 
 const passwordResetDeliveryConfigured = Boolean(
   process.env.RESEND_API_KEY &&
-  process.env.RESEND_FROM_EMAIL &&
+  getResendSender(process.env) &&
+  isVerifiedResendSender(process.env) &&
   String(process.env.RESEND_FREE_TIER_CONFIRMED || "").toLowerCase() === "true"
 );
 
@@ -3544,7 +3546,7 @@ const passwordResetService = createPasswordResetService({
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        from: process.env.RESEND_FROM_EMAIL,
+        from: getResendSender(process.env),
         to: [to],
         subject: "Reset your Nkwasibwe IRHCF password",
         text: "Use this one-time link to reset your Nkwasibwe IRHCF password. It expires at " + expiresAt + ". If you did not request this, ignore this email.\n\n" + resetUrl,

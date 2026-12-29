@@ -38,7 +38,13 @@ function createPasswordResetService(options = {}) {
     const client = await pool.connect();
     let pendingToken = null;
     let user = null;
+    let deliveryAttempted = false;
+    let advisoryLockAcquired = false;
     try {
+      // Hold a per-account session lock through delivery so a second request
+      // cannot invalidate the first link while its email is still in flight.
+      await client.query("SELECT pg_advisory_lock(hashtext($1))", ["password-reset:" + email]);
+      advisoryLockAcquired = true;
       await client.query("BEGIN");
       const found = await client.query(
         "SELECT id, email FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1 FOR UPDATE",
@@ -75,6 +81,7 @@ function createPasswordResetService(options = {}) {
 
       const resetUrl = new URL("/", baseUrl);
       resetUrl.searchParams.set("resetToken", token);
+      deliveryAttempted = true;
       await sendEmail({
         to: user.email,
         resetUrl: resetUrl.toString(),
@@ -90,9 +97,20 @@ function createPasswordResetService(options = {}) {
           [pendingToken]
         ).catch(() => {});
       }
+      // Never reveal account existence through a provider delivery failure.
+      if (deliveryAttempted) return { accepted: true };
       throw error;
     } finally {
-      client.release();
+      let releaseError;
+      if (advisoryLockAcquired) {
+        try {
+          await client.query("SELECT pg_advisory_unlock(hashtext($1))", ["password-reset:" + email]);
+        } catch (error) {
+          // Do not return a connection with a possibly-held session lock to the pool.
+          releaseError = error;
+        }
+      }
+      client.release(releaseError);
     }
   }
 
