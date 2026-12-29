@@ -249,7 +249,9 @@ test("consent audit event endpoint returns bounded recent events by default or r
  assert.match(invalid.body.error,/between 1 and 100/);
 });
 
-\ntest("status endpoint refreshes runner liveness before returning cached runtime diagnostics", async()=>{
+
+
+test("status endpoint refreshes runner liveness before returning cached runtime diagnostics", async()=>{
  const {routes,integration}=setup();
  let refreshed=0;
  integration.refreshSandboxRunnerStatus=async()=>{refreshed++;};
