@@ -161,12 +161,13 @@ function createHandOfGodServerIntegration(options = {}) {
             ready:probe?.ready === true,
             controlPlaneReady:probe?.controlPlaneReady === true,
             executionVerified:probe?.executionVerified === true,
-            reason:typeof probe?.reason === "string" ? probe.reason.slice(0,300) : null
+            reason:probe?.ready === true ? null :
+              probe?.configured === true ? "runner_not_ready" : "runner_not_configured"
           });
-        } catch (error) {
+        } catch {
           sandboxRunnerStatus = Object.freeze({
             configured:false, ready:false, controlPlaneReady:false, executionVerified:false,
-            reason:String(error?.message || error).slice(0,300)
+            reason:"probe_failed"
           });
         }
       }
