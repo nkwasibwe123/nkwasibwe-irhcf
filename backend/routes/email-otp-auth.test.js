@@ -37,3 +37,8 @@ test("frontend persists the JWT returned by email OTP sign-in", () => {
   const frontend = fs.readFileSync(path.join(__dirname, "../../app.js"), "utf8");
   assert.match(frontend, /if \(mode === "otp-verify"\)[\s\S]{0,500}saveAuth\(data\.token, data\.user \|\| null\)/);
 });
+
+test("email OTP request captures the inserted database row before delivery", () => {
+  assert.match(source, /const inserted = await pool\.query\([\s\S]{0,300}RETURNING id/);
+  assert.match(source, /pendingOtpId = Number\(inserted\.rows\[0\]\?\.id\)/);
+});
