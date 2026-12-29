@@ -297,6 +297,7 @@ const LIMITS = Object.freeze({
 
 const { registerSearchRoutes, searchIRHCF } = require("./routes/search-routes");
 const { createCapabilityLifecycleRouter } = require("./routes/capability-lifecycle-routes");
+const { createPlatformOwnerRecoveryHandler } = require("./core/platform-owner-recovery");
 const { buildAIResearchContext, hasUsableLiveWebEvidence } = require("./core/search-ai-context");
 const {
   buildClaimVerificationPrompt,
@@ -403,6 +404,16 @@ app.use(
 // ============================================================
 
 registerSearchRoutes(app, authenticateToken);
+
+// Owner recovery uses one-time bcrypt-hashed codes and increments token_version.
+app.post("/api/owner/recover", createPlatformOwnerRecoveryHandler({
+  pool,
+  bcrypt,
+  rounds: 12,
+  validatePassword,
+  checkRateLimit
+}));
+
 
 // GitHub App integration is owner-only and creates candidate branches/files and
 // draft PRs. It never merges or deploys; the private key is read from a Render Secret File.
