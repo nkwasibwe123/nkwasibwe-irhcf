@@ -17,7 +17,10 @@ test("provider status enables only methods with complete credentials", () => {
   const byId = Object.fromEntries(result.providers.map((provider) => [provider.id, provider]));
   assert.equal(byId.email_password.enabled, true);
   assert.equal(byId.email_code.enabled, true);
-  assert.equal(byId.google.enabled, true);
+  assert.equal(byId.google.configured, true);
+  assert.equal(byId.google.implemented, false);
+  assert.equal(byId.google.enabled, false);
+  assert.equal(byId.facebook.configured, false);
   assert.equal(byId.facebook.enabled, false);
   assert.equal(byId.telegram.enabled, false);
   assert.equal(byId.phone.enabled, false);
