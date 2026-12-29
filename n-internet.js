@@ -60,6 +60,24 @@
     return card;
   }
 
+  function renderAuditEvents(events){
+    const list=$("nodeAuditList");
+    list.replaceChildren();
+    if(!Array.isArray(events)||!events.length){
+      const empty=document.createElement("p");empty.className="nr-empty";empty.textContent="No node audit events recorded yet.";list.append(empty);return;
+    }
+    for(const event of events){
+      const card=document.createElement("article");card.className="ni-node-card";
+      const header=document.createElement("header");
+      const type=document.createElement("strong");type.textContent=String(event.event_type||"event");
+      const id=document.createElement("span");id.className="nr-badge";id.textContent="#"+String(event.event_id||"?");
+      header.append(type,id);
+      const node=document.createElement("p");node.textContent="Node: "+String(event.node_id||"token issuance");
+      const time=document.createElement("small");time.textContent="At: "+String(event.created_at||"unknown");
+      card.append(header,node,time);list.append(card);
+    }
+  }
+
   function renderNodes(nodes){
     const list=$("nodeList");
     list.replaceChildren();
@@ -106,6 +124,16 @@
       $("enrollNodePanel").hidden=false;
       $("nodesPanel").hidden=false;
       renderNodes(data.nodes||[]);
+      $("nodeAuditPanel").hidden=false;
+      try{
+        const audit=await api("/node-events?limit=50");
+        renderAuditEvents(audit.events||[]);
+      }catch(auditError){
+        const list=$("nodeAuditList");list.replaceChildren();
+        const message=document.createElement("p");message.className="nr-empty";
+        message.textContent="Node audit history unavailable: "+String(auditError.message||auditError).slice(0,180);
+        list.append(message);
+      }
       $("statusMessage").textContent="Authenticated owner access verified. Node registration is available; network forwarding remains disabled.";
       setBadge("connected","Owner verified");
     }catch(error){
