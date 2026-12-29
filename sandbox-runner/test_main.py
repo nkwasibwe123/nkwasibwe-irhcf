@@ -48,6 +48,7 @@ def configured_environment(monkeypatch):
     monkeypatch.setenv("RENDER_API_KEY", "test-render-api-key")
     monkeypatch.setenv("RENDER_WORKSPACE_ID", "test-workspace")
     monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "true")
+    monkeypatch.setenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", "true")
 
 
 def request_body(**overrides):
@@ -265,11 +266,15 @@ def test_raw_request_body_limit_runs_before_json_parsing():
 
 def test_execution_enabled_flag_defaults_to_false(monkeypatch):
     monkeypatch.delenv("IRHCF_SANDBOX_EXECUTION_ENABLED", raising=False)
+    monkeypatch.delenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", raising=False)
     assert main._execution_enabled() is False
 
 
-def test_execution_enabled_flag_accepts_explicit_opt_in(monkeypatch):
+def test_execution_requires_both_explicit_opt_ins(monkeypatch):
     monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "true")
+    monkeypatch.setenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", "false")
+    assert main._execution_enabled() is False
+    monkeypatch.setenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", "true")
     assert main._execution_enabled() is True
     monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "false")
     assert main._execution_enabled() is False
