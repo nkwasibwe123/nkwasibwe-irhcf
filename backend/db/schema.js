@@ -421,6 +421,29 @@ async function createSchema() {
   `);
 
   // ============================================================
+  // OAUTH PROVIDER IDENTITY LINKS
+  // ============================================================
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS oauth_provider_identities (
+      id BIGSERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL CHECK (provider IN ('google','facebook','telegram','apple','microsoft')),
+      provider_subject TEXT NOT NULL,
+      revoked_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CHECK (length(provider_subject) BETWEEN 1 AND 512)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_oauth_provider_identity_active
+      ON oauth_provider_identities (provider, provider_subject)
+      WHERE revoked_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_oauth_provider_identity_user
+      ON oauth_provider_identities (user_id, provider)
+      WHERE revoked_at IS NULL;
+  `);
+
+  // ============================================================
   // 17. AUDIT EVENTS
   // ============================================================
 
@@ -2224,6 +2247,12 @@ await pool.query(`
   await pool.query(`
     INSERT INTO schema_migrations (version, description)
     VALUES ('2.1.0', 'Durable one-time OAuth login and account-link transaction storage')
+    ON CONFLICT (version) DO NOTHING;
+  `);
+
+  await pool.query(`
+    INSERT INTO schema_migrations (version, description)
+    VALUES ('2.2.0', 'Explicit and audited OAuth provider identity linking')
     ON CONFLICT (version) DO NOTHING;
   `);
 
