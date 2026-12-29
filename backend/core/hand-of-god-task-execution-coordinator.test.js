@@ -48,7 +48,7 @@ test("fails closed without an authenticated independent verifier identity",async
  };
  const coordinator=createTaskExecutionCoordinator({
   runtime,consentRepository:{authorize:async input=>({allowed:true,grantId:input.grantId})},
-  workerAdapter:{runPart:async()=>({output:{ok:true},evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174000"})},
+  workerAdapter:{runPart:async input=>({output:{ok:true},evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174000",grantId:input.authorization.grantId})},
   evidenceRepository:{verifyTaskEvidence:async()=>({verified:true,verifierId:"42"})},
   verifierRegistry:{isAuthorizedVerifier:async()=>true},
   grantIdForPart:()=>"grant-1",workerForPart:async()=>"agent-1",getOwnerActorId:async()=>"7",
