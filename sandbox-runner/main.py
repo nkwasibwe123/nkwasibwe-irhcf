@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import os
 import re
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +26,8 @@ logging.basicConfig(level=logging.INFO)
 LOGGER = logging.getLogger("irhcf-sandbox-runner")
 
 RUNNER_ID = "irhcf-sandbox-runner"
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
+ATTESTATION_PROTOCOL = "hmac-sha256-v2"
 MAX_FILES = 100
 MAX_FILE_BYTES = 500_000
 MAX_TOTAL_FILE_BYTES = 5_000_000
@@ -63,6 +66,7 @@ class CandidateFile(BaseModel):
 class ExecuteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     protocolVersion: int
+    requestId: str = Field(min_length=36, max_length=36)
     command: str = Field(min_length=1, max_length=100)
     entry: str | None = Field(default=None, max_length=100)
     timeoutMs: int = Field(default=30_000, ge=1_000, le=MAX_TIMEOUT_MS)
@@ -70,6 +74,11 @@ class ExecuteRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_request(self):
+        try:
+            if str(uuid.UUID(self.requestId)) != self.requestId.lower():
+                raise ValueError("Invalid request ID.")
+        except (ValueError, AttributeError) as error:
+            raise ValueError("Request ID must be a canonical UUID.") from error
         if self.protocolVersion != PROTOCOL_VERSION:
             raise ValueError("Unsupported runner protocol version.")
         if self.command not in ALLOWED_COMMANDS:
@@ -163,9 +172,13 @@ def _required_environment() -> tuple[str, str, str]:
     token = os.getenv("IRHCF_SANDBOX_RUNNER_TOKEN", "").strip()
     api_key = os.getenv("RENDER_API_KEY", "").strip()
     workspace_id = os.getenv("RENDER_WORKSPACE_ID", "").strip()
+    workspace_id = os.getenv("RENDER_WORKSPACE_ID", "").strip()
+    attestation_secret = os.getenv("IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET", "").strip()
     if not token or not api_key or not workspace_id:
         raise RuntimeError("Runner token, Render API key, and Render workspace ID are required.")
-    return token, api_key, workspace_id
+    if len(attestation_secret) < 32:
+        raise RuntimeError("A separate 32-character runner attestation secret is required.")
+    return token, api_key, workspace_id, attestation_secret
 
 
 def _get_sandboxes():
@@ -175,7 +188,7 @@ def _get_sandboxes():
 
 
 def _authorize(authorization: str | None) -> None:
-    expected, _, _ = _required_environment()
+    expected, *_ = _required_environment()
     supplied = ""
     if authorization and authorization.startswith("Bearer "):
         supplied = authorization[7:].strip()
@@ -192,6 +205,25 @@ def _event_output(event: Any) -> tuple[str, str] | None:
 
 async def _terminate(sandboxes: Any, sandbox_id: str) -> None:
     await asyncio.wait_for(sandboxes.terminate(sandbox_id), timeout=15)
+
+
+def _attested_result(result: dict[str, Any], secret: str) -> dict[str, Any]:
+    # Keep key order and normalization byte-for-byte compatible with the Node verifier.
+    clean = lambda value, limit: str(value or "").replace("\\x00", "").strip()[:limit]
+    attested = {
+        "protocolVersion": PROTOCOL_VERSION,
+        "requestId": clean(result.get("requestId"), 36),
+        "passed": result.get("passed") is True,
+        "exitCode": result.get("exitCode"),
+        "stdout": clean(result.get("stdout"), 20000),
+        "stderr": clean(result.get("stderr"), 20000),
+        "durationMs": max(0, int(result.get("durationMs") or 0)),
+        "timedOut": result.get("timedOut") is True,
+        "isolation": result.get("isolation") if result.get("isolation") in {"microvm", "hardened_container"} else "unverified",
+        "runnerId": clean(result.get("runnerId"), 200) or None,
+    }
+    digest = hmac.new(secret.encode("utf-8"), json.dumps(attested, separators=(",", ":"), ensure_ascii=False).encode("utf-8"), "sha256").hexdigest()
+    return {**attested, "attestation": digest}
 
 
 async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any]:
@@ -249,6 +281,7 @@ async def _run_request(payload: ExecuteRequest, sandboxes: Any) -> dict[str, Any
         guest_timed_out = exit_code in {124, 137}
         return {
             "protocolVersion": PROTOCOL_VERSION,
+            "requestId": payload.requestId,
             "passed": exit_code == 0 and not guest_timed_out,
             "exitCode": exit_code,
             "stdout": "".join(stdout_parts)[-200_000:],
@@ -288,6 +321,8 @@ async def health():
         return {
             "ok": True, "ready": False, "executionEnabled": False,
             "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
+            "controlPlaneReady": False, "executionVerified": False,
+            "attestationProtocol": ATTESTATION_PROTOCOL,
             "reason": "Sandbox execution is disabled by the zero-spend budget policy.",
         }
     try:
@@ -296,12 +331,16 @@ async def health():
         await asyncio.wait_for(sandboxes.list_groups(), timeout=8)
         return {
             "ok": True, "ready": True, "executionEnabled": True,
+            "controlPlaneReady": True, "executionVerified": True,
+            "attestationProtocol": ATTESTATION_PROTOCOL,
             "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
         }
     except Exception as error:
         LOGGER.warning("Sandbox runner not ready: %s", str(error)[:300])
         return {
             "ok": True, "ready": False, "executionEnabled": True,
+            "controlPlaneReady": False, "executionVerified": False,
+            "attestationProtocol": ATTESTATION_PROTOCOL,
             "runner": RUNNER_ID, "protocolVersion": PROTOCOL_VERSION,
             "reason": "Render Sandboxes API is not ready.",
         }
@@ -326,7 +365,9 @@ async def execute(payload: ExecuteRequest, authorization: str | None = Header(de
             headers={"Retry-After": "2"},
         ) from error
     try:
-        return await _run_request(payload, _get_sandboxes())
+        result = await _run_request(payload, _get_sandboxes())
+        _, _, _, attestation_secret = _required_environment()
+        return _attested_result(result, attestation_secret)
     except HTTPException:
         raise
     except TimeoutError as error:
