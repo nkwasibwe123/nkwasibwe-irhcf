@@ -1699,7 +1699,7 @@ test("N-Internet owner dashboard is linked, authenticated and avoids private-key
     "nodePublicKey", "ownerControls", "nodesPanel", "nodeList"
   ]) assert.ok(html.includes('id="' + id + '"'), "Missing N-Internet dashboard control: " + id);
   assert.match(app, /nkwasibwe_auth_token/);
-  assert.match(app, /CREATE N-INTERNET ENROLLMENT TOKEN/);
+  assert.match(html, /CREATE N-INTERNET ENROLLMENT TOKEN/);
   assert.match(app, /APPROVE|REVOKE/);
   assert.match(app, /textContent/);
   assert.doesNotMatch(app, /innerHTML\s*=/);
