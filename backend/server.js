@@ -45,6 +45,7 @@ const pool = require("./db/pool");
 const { createHandOfGodServerIntegration } = require("./core/hand-of-god-server-integration");
 const { createHandOfGodRouter } = require("./routes/hand-of-god");
 const { createPlatformOwnerSecurityRouter } = require("./routes/platform-owner-security");
+const { createAuthenticationProviderRouter } = require("./routes/auth-provider-status");
 const handOfGodIntegration = createHandOfGodServerIntegration({
   pool,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
@@ -404,6 +405,9 @@ app.use(
 // ============================================================
 
 registerSearchRoutes(app, authenticateToken);
+
+// Public discovery only: unconfigured identity providers are reported unavailable, never simulated.
+app.use("/api/auth", createAuthenticationProviderRouter({ env: process.env }));
 
 // Owner bootstrap and recovery use the existing JWT/password policy and PostgreSQL pool.
 // Recovery rotates one-time codes and increments users.token_version to revoke all sessions.
