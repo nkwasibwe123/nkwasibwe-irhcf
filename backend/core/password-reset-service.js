@@ -101,10 +101,16 @@ function createPasswordResetService(options = {}) {
       if (deliveryAttempted) return { accepted: true };
       throw error;
     } finally {
+      let releaseError;
       if (advisoryLockAcquired) {
-        await client.query("SELECT pg_advisory_unlock(hashtext($1))", ["password-reset:" + email]).catch(() => {});
+        try {
+          await client.query("SELECT pg_advisory_unlock(hashtext($1))", ["password-reset:" + email]);
+        } catch (error) {
+          // Do not return a connection with a possibly-held session lock to the pool.
+          releaseError = error;
+        }
       }
-      client.release();
+      client.release(releaseError);
     }
   }
 
