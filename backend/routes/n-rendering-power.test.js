@@ -398,7 +398,7 @@ test("inventory includes additional read-only Render resource families with type
   "/sandbox-groups":[{sandboxGroup:{id:"sg-1",name:"Sandbox group"}}]
  };
  const fetchImpl=async url=>{
-  const path=new URL(url).pathname.replace(/^\\/v1/,"");
+  const path=new URL(url).pathname.replace(/^\/v1/,"");
   paths.add(path);
   return new Response(JSON.stringify(responses[path]||[]),{status:200});
  };
