@@ -8,7 +8,7 @@ function parseRetryAfterMs(value, now = Date.now()) {
   }
   const text = String(value ?? "").trim().toLowerCase();
   if (!text) return 0;
-  if (/^\\d+(?:\\.\\d+)?$/.test(text)) {
+  if (/^\d+(?:\.\d+)?$/.test(text)) {
     return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, Math.round(Number(text) * 1000)));
   }
   const date = Date.parse(text);
@@ -17,9 +17,9 @@ function parseRetryAfterMs(value, now = Date.now()) {
   }
   let totalMs = 0;
   const units = [
-    [/([0-9]+(?:\\.[0-9]+)?)\\s*h(?:ours?|r)?/i, 60 * 60 * 1000],
-    [/([0-9]+(?:\\.[0-9]+)?)\\s*m(?:in(?:ute)?s?)?/i, 60 * 1000],
-    [/([0-9]+(?:\\.[0-9]+)?)\\s*s(?:ec(?:ond)?s?)?/i, 1000]
+    [/([0-9]+(?:\.[0-9]+)?)\s*h(?:ours?|r)?/i, 60 * 60 * 1000],
+    [/([0-9]+(?:\.[0-9]+)?)\s*m(?:in(?:ute)?s?)?/i, 60 * 1000],
+    [/([0-9]+(?:\.[0-9]+)?)\s*s(?:ec(?:ond)?s?)?/i, 1000]
   ];
   for (const [pattern, multiplier] of units) {
     const match = text.match(pattern);
