@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -47,13 +50,15 @@ def configured_environment(monkeypatch):
     monkeypatch.setenv("IRHCF_SANDBOX_RUNNER_TOKEN", "test-runner-token")
     monkeypatch.setenv("RENDER_API_KEY", "test-render-api-key")
     monkeypatch.setenv("RENDER_WORKSPACE_ID", "test-workspace")
+    monkeypatch.setenv("IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET", "test-attestation-secret-32-bytes-minimum")
     monkeypatch.setenv("IRHCF_SANDBOX_EXECUTION_ENABLED", "true")
     monkeypatch.setenv("IRHCF_SANDBOX_ZERO_COST_CONFIRMED", "true")
 
 
 def request_body(**overrides):
     body = {
-        "protocolVersion": 1,
+        "protocolVersion": 2,
+        "requestId": "12345678-1234-4234-8234-123456789abc",
         "command": "node --test",
         "timeoutMs": 30000,
         "files": [{"name": "index.test.js", "content": "require('node:test');"}],
@@ -71,6 +76,8 @@ def test_health_checks_render_sandbox_api(monkeypatch):
     assert response.json()["ready"] is True
     assert response.json()["executionEnabled"] is True
     assert response.json()["runner"] == "irhcf-sandbox-runner"
+    assert response.json()["protocolVersion"] == 2
+    assert response.json()["attestationProtocol"] == "hmac-sha256-v2"
     assert client.calls == [("list_groups",)]
 
 
@@ -149,6 +156,10 @@ def test_executes_only_in_fresh_deny_all_microvm_and_cleans_up(monkeypatch):
     assert result["exitCode"] == 0
     assert result["isolation"] == "microvm"
     assert result["runnerId"] == "sandbox-test-1"
+    assert result["requestId"] == "12345678-1234-4234-8234-123456789abc"
+    signed = {key: result[key] for key in ("protocolVersion", "requestId", "passed", "exitCode", "stdout", "stderr", "durationMs", "timedOut", "isolation", "runnerId")}
+    expected = hmac.new(b"test-attestation-secret-32-bytes-minimum", json.dumps(signed, separators=(",", ":"), ensure_ascii=False).encode(), hashlib.sha256).hexdigest()
+    assert hmac.compare_digest(result["attestation"], expected)
     exec_call = next(call for call in client.calls if call[0] == "exec")
     assert exec_call[2] == "timeout -k 2 30s sh -lc 'cd /workspace && node --test'"
     create_call = next(call for call in client.calls if call[0] == "create")
