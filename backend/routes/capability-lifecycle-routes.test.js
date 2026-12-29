@@ -70,6 +70,8 @@ test("runner status is authenticated and exposes only safe control-plane metadat
       assert.equal(body.runner.name, "Nkwasibwe IRHCF Isolated Runner");
       assert.equal(body.runner.configured, true);
       assert.equal(body.runner.endpointConfigured, true);
+      assert.equal(body.runner.healthEndpointReachable, true);
+      assert.equal(body.runner.runnerExecutionEnabled, false);
       assert.equal(body.runner.ready, false);
       assert.equal(body.runner.executionEnabled, false);
       assert.equal(body.runner.zeroCostConfirmed, false);
