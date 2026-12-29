@@ -49,7 +49,9 @@ const handOfGodIntegration = createHandOfGodServerIntegration({
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
   ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || "",
   ownerUserEmail: process.env.HAND_OF_GOD_OWNER_EMAIL || "",
-  apiMounted: true
+  apiMounted: true,
+  // A bounded GET /health probe reports runner readiness without enabling execution.
+  probeSandboxRunner: () => checkSandboxRunner({ env: process.env })
 });
 const createSchema = require("./db/schema");
 

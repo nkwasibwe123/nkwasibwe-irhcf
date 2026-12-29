@@ -234,3 +234,33 @@ test("parallel consent grant selection requires the exact requested scope", () =
   workerId:"agent-1",planId:"plan-1",partId:"part-2",scope:"selected_project"
  }),null);
 });
+
+test("records a successful sandbox health probe without enabling task execution",async()=>{
+ const integration=createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
+  probeSandboxRunner:async()=>({
+   configured:true,ready:true,controlPlaneReady:true,executionVerified:true,reason:null
+  })
+ });
+ const status=await integration.initialize();
+ assert.equal(status.sandboxRunner,"verified");
+ assert.deepEqual(status.sandboxRunnerDiagnostics,{
+  configured:true,ready:true,controlPlaneReady:true,executionVerified:true,reason:null
+ });
+ assert.equal(status.executionEnabled,false);
+ assert.equal(status.parallelTaskCoordinator,"disabled");
+});
+
+test("fails closed with a safe reason code when sandbox health probe throws",async()=>{
+ const integration=createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
+  probeSandboxRunner:async()=>{throw new Error("runner unavailable");}
+ });
+ const status=await integration.initialize();
+ assert.equal(status.initialized,true);
+ assert.equal(status.sandboxRunner,"not_ready");
+ assert.equal(status.sandboxRunnerDiagnostics.ready,false);
+ assert.equal(status.sandboxRunnerDiagnostics.executionVerified,false);
+ assert.equal(status.sandboxRunnerDiagnostics.reason,"probe_failed");
+ assert.equal(status.executionEnabled,false);
+});
