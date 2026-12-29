@@ -254,6 +254,11 @@ jobs:
           node --check backend/routes/research-review.test.js
           node --test backend/routes/research-review.test.js
           node --check backend/server.js
+      - name: Run platform owner security tests
+        run: |
+          node --check backend/routes/platform-owner-security.js
+          node --check backend/routes/platform-owner-security.test.js
+          node --test backend/routes/platform-owner-security.test.js
       - name: Run syntax checks and automated tests
         run: npm test
 
