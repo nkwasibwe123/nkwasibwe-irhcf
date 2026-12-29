@@ -239,14 +239,40 @@ test("records a successful sandbox health probe without enabling task execution"
  const integration=createHandOfGodServerIntegration({
   pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
   probeSandboxRunner:async()=>({
-   configured:true,ready:true,controlPlaneReady:true,executionVerified:true,reason:null
+   configured:true,healthEndpointReachable:true,
+   backendExecutionEnabled:true,runnerExecutionEnabled:true,executionEnabled:true,
+   ready:true,controlPlaneReady:true,executionVerified:true,reason:null
   })
  });
  const status=await integration.initialize();
  assert.equal(status.sandboxRunner,"verified");
  assert.deepEqual(status.sandboxRunnerDiagnostics,{
-  configured:true,ready:true,controlPlaneReady:true,executionVerified:true,reason:null
+  configured:true,healthEndpointReachable:true,
+  backendExecutionEnabled:true,runnerExecutionEnabled:true,executionEnabled:true,
+  ready:true,controlPlaneReady:true,executionVerified:true,reason:null
  });
+ assert.equal(status.executionEnabled,false);
+ assert.equal(status.parallelTaskCoordinator,"disabled");
+});
+
+test("preserves runner liveness while zero-spend policy keeps execution disabled",async()=>{
+ const integration=createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
+  probeSandboxRunner:async()=>({
+   configured:true,healthEndpointReachable:true,
+   backendExecutionEnabled:false,runnerExecutionEnabled:false,executionEnabled:false,
+   ready:false,controlPlaneReady:false,executionVerified:false,
+   reason:"Sandbox execution is disabled by the zero-spend budget policy."
+  })
+ });
+ const status=await integration.initialize();
+ assert.equal(status.sandboxRunner,"not_ready");
+ assert.equal(status.sandboxRunnerDiagnostics.healthEndpointReachable,true);
+ assert.equal(status.sandboxRunnerDiagnostics.backendExecutionEnabled,false);
+ assert.equal(status.sandboxRunnerDiagnostics.runnerExecutionEnabled,false);
+ assert.equal(status.sandboxRunnerDiagnostics.executionEnabled,false);
+ assert.equal(status.sandboxRunnerDiagnostics.ready,false);
+ assert.match(status.sandboxRunnerDiagnostics.reason,/zero-spend/);
  assert.equal(status.executionEnabled,false);
  assert.equal(status.parallelTaskCoordinator,"disabled");
 });
