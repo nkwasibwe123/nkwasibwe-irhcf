@@ -101,7 +101,7 @@ test("N-Internet node enrollment token route requires authenticated owner confir
  const inserts=[];
  const pool={
   async query(sql,params=[]){
-   if(/CREATE TABLE|CREATE INDEX|ALTER TABLE/.test(sql))return{rows:[]};
+   if(/CREATE TABLE|CREATE (?:UNIQUE )?INDEX|ALTER TABLE/.test(sql))return{rows:[]};
    if(/INSERT INTO n_internet_enrollment_tokens/.test(sql)){inserts.push({sql,params});return{rows:[]};}
    if(/INSERT INTO n_internet_node_events/.test(sql))return{rows:[]};
    throw new Error("Unexpected SQL: "+sql);
@@ -160,7 +160,7 @@ test("N-Internet node audit route returns a bounded owner-only event page",async
  let receivedLimit=null;
  const pool={
   async query(sql,params=[]){
-   if(/CREATE TABLE|CREATE INDEX|ALTER TABLE/.test(sql))return{rows:[]};
+   if(/CREATE TABLE|CREATE (?:UNIQUE )?INDEX|ALTER TABLE/.test(sql))return{rows:[]};
    if(/SELECT event_id,node_id/.test(sql)){receivedLimit=params[1];return{rows:[{event_id:3,event_type:"node_approved"}]};}
    throw new Error("Unexpected SQL: "+sql);
   },
