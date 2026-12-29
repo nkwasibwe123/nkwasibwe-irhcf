@@ -90,9 +90,9 @@ function verifyRunnerAttestation(result, secret) {
 
 async function checkSandboxRunner({ env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 4000 } = {}) {
   const config = getRunnerConfig(env);
-  if (!config.configured) return { configured: false, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Sandbox runner URL, bearer token and 32-character attestation secret are required." };
-  if (!isSandboxExecutionEnabled(env)) return { configured: true, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Sandbox execution is disabled by the zero-spend budget policy." };
-  if (typeof fetchImpl !== "function") return { configured: true, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Fetch is unavailable." };
+  const backendExecutionEnabled = isSandboxExecutionEnabled(env);
+  if (!config.configured) return { configured: false, healthEndpointReachable: false, backendExecutionEnabled, runnerExecutionEnabled: false, executionEnabled: false, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Sandbox runner URL, bearer token and 32-character attestation secret are required." };
+  if (typeof fetchImpl !== "function") return { configured: true, healthEndpointReachable: false, backendExecutionEnabled, runnerExecutionEnabled: false, executionEnabled: false, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Fetch is unavailable." };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(500, Math.min(10000, Number(timeoutMs) || 4000)));
   if (typeof timer.unref === "function") timer.unref();
@@ -100,15 +100,26 @@ async function checkSandboxRunner({ env = process.env, fetchImpl = globalThis.fe
     const response = await fetchImpl(config.endpoint + "/health", {
       method: "GET", headers: { accept: "application/json" }, redirect: "error", signal: controller.signal
     });
-    if (!response?.ok) return { configured: true, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Sandbox health endpoint returned HTTP " + (response?.status || "unknown") + "." };
+    if (!response?.ok) return { configured: true, healthEndpointReachable: false, backendExecutionEnabled, runnerExecutionEnabled: false, executionEnabled: false, ready: false, controlPlaneReady: false, executionVerified: false, reason: "Sandbox health endpoint returned HTTP " + (response?.status || "unknown") + "." };
     const payload = await response.json();
-    const ready = payload?.ok === true && payload?.ready === true &&
+    const runnerExecutionEnabled = payload?.executionEnabled === true;
+    const executionEnabled = backendExecutionEnabled && runnerExecutionEnabled;
+    const ready = executionEnabled && payload?.ok === true && payload?.ready === true &&
       payload?.controlPlaneReady === true && payload?.executionVerified === true &&
-      payload?.executionEnabled === true && payload?.runner === "irhcf-sandbox-runner" &&
+      payload?.runner === "irhcf-sandbox-runner" &&
       payload?.attestationProtocol === ATTESTATION_PROTOCOL;
-    return { configured: true, ready, controlPlaneReady: payload?.controlPlaneReady === true, executionVerified: payload?.executionVerified === true, reason: ready ? null : cleanText(payload?.reason, 300) || "Sandbox runner is live but not execution-ready." };
+    const reason = !backendExecutionEnabled
+      ? "Sandbox execution is disabled by the zero-spend budget policy."
+      : cleanText(payload?.reason, 300) || (ready ? null : "Sandbox runner is live but not execution-ready.");
+    return {
+      configured: true, healthEndpointReachable: true, backendExecutionEnabled,
+      runnerExecutionEnabled, executionEnabled, ready,
+      controlPlaneReady: payload?.controlPlaneReady === true,
+      executionVerified: payload?.executionVerified === true,
+      reason
+    };
   } catch (error) {
-    return { configured: true, ready: false, controlPlaneReady: false, executionVerified: false, reason: String(error?.message || error).slice(0, 300) };
+    return { configured: true, healthEndpointReachable: false, backendExecutionEnabled, runnerExecutionEnabled: false, executionEnabled: false, ready: false, controlPlaneReady: false, executionVerified: false, reason: String(error?.message || error).slice(0, 300) };
   } finally {
     clearTimeout(timer);
   }
