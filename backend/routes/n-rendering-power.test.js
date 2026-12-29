@@ -385,3 +385,38 @@ test("restart action succeeds only after the exact service-specific confirmation
   assert.equal((await response.json()).action, "restart");
   assert.deepEqual(calls.map(item => item.path), ["/v1/services/" + serviceId, "/v1/services/" + serviceId + "/restart"]);
 });
+
+test("inventory includes additional read-only Render resource families with typed unwrapping",async()=>{
+ const paths=new Set();
+ const responses={
+  "/blueprints":[{blueprint:{id:"bp-1",name:"Blueprint"}}],
+  "/build-sources":[{buildSource:{id:"bs-1",name:"Build source"}}],
+  "/webhooks":[{webhook:{id:"wh-1",name:"Webhook"}}],
+  "/registrycredentials":[{registryCredential:{id:"rc-1",name:"Registry credential"}}],
+  "/notification-settings/overrides":[{notificationOverride:{id:"no-1",name:"Notification override"}}],
+  "/sandboxes":[{sandbox:{id:"sb-1",name:"Sandbox"}}],
+  "/sandbox-groups":[{sandboxGroup:{id:"sg-1",name:"Sandbox group"}}]
+ };
+ const fetchImpl=async url=>{
+  const path=new URL(url).pathname;
+  paths.add(path);
+  return new Response(JSON.stringify(responses[path]||[]),{status:200});
+ };
+ const {app}=makeHarness({fetchImpl,seedConnection:true});
+ const response=await request(app,"/inventory");
+ assert.equal(response.status,200);
+ const body=await response.json();
+ for(const [path,key,id] of [
+  ["/blueprints","blueprints","bp-1"],
+  ["/build-sources","buildSources","bs-1"],
+  ["/webhooks","webhooks","wh-1"],
+  ["/registrycredentials","registryCredentials","rc-1"],
+  ["/notification-settings/overrides","notificationOverrides","no-1"],
+  ["/sandboxes","sandboxes","sb-1"],
+  ["/sandbox-groups","sandboxGroups","sg-1"]
+ ]){
+  assert.ok(paths.has(path),"Missing provider inventory path "+path);
+  assert.equal(body.resources[key].items[0].id,id);
+ }
+ assert.equal(body.totalResources,7);
+});
