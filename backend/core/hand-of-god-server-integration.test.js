@@ -307,3 +307,33 @@ test("parallel dispatch checks the exact collaboration task before constructing 
   /collaboration task must exist, be owner-approved and active/
  );
 });
+
+\ntest("refreshes sandbox liveness after a transient startup probe failure without enabling execution", async () => {
+ let calls = 0;
+ const integration = createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
+  probeSandboxRunner:async()=>{
+   calls++;
+   if(calls===1) return {
+    configured:true,healthEndpointReachable:false,
+    backendExecutionEnabled:false,runnerExecutionEnabled:false,executionEnabled:false,
+    ready:false,controlPlaneReady:false,executionVerified:false,reason:"This operation was aborted"
+   };
+   return {
+    configured:true,healthEndpointReachable:true,
+    backendExecutionEnabled:false,runnerExecutionEnabled:false,executionEnabled:false,
+    ready:false,controlPlaneReady:false,executionVerified:false,
+    reason:"Sandbox execution is disabled by the zero-spend budget policy."
+   };
+  }
+ });
+ const initial = await integration.initialize();
+ assert.equal(initial.sandboxRunnerDiagnostics.healthEndpointReachable,false);
+ const refreshed = await integration.refreshSandboxRunnerStatus({force:true});
+ assert.equal(calls,2);
+ assert.equal(refreshed.healthEndpointReachable,true);
+ assert.equal(refreshed.executionEnabled,false);
+ assert.equal(integration.getStatus().sandboxRunnerDiagnostics.healthEndpointReachable,true);
+ assert.equal(integration.getStatus().executionEnabled,false);
+ assert.equal(integration.getStatus().parallelTaskCoordinator,"disabled");
+});
