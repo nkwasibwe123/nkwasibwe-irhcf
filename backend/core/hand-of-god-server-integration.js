@@ -330,29 +330,25 @@ function createHandOfGodServerIntegration(options = {}) {
         if (!grant) throw new Error("No exact owner-consent grant exists for this worker and plan part");
         return grant.grant_id;
       };
-      const workerForPart = async (part, candidateWorkerIds) => {
+      const workerForPart = async (part, candidateWorkerIds, _planId, assignments = []) => {
         const agents = await collaborationService.listAgents();
         const byId = new Map(agents.map(agent => [agent.agentId, agent]));
-        const reservedSlots = new Map();
-        // The executor resolves every ready part in a wave before it starts
-        // workers. Track provisional slots locally so one specialist is not
-        // selected beyond capacity within that same wave.
-        return async function resolve(partToAssign) {
-          for (const workerId of candidateWorkerIds) {
-            const agent = byId.get(workerId);
-            if (!agent || agent.departmentId !== partToAssign.departmentId) continue;
-            if (!Array.isArray(agent.capabilities) ||
-                !partToAssign.requiredCapabilities.every(capability => agent.capabilities.includes(capability))) continue;
-            if (!["available","assigned","busy"].includes(agent.state)) continue;
-            const provisional = reservedSlots.get(workerId) || 0;
-            if (agent.activeAssignments + provisional >= agent.capacity) continue;
-            reservedSlots.set(workerId, provisional + 1);
-            return workerId;
-          }
-          throw new Error("No available registered specialist matches department, capabilities and capacity for part " + partToAssign.partId);
-        };
+        const waveReservations = new Map();
+        for (const assignment of assignments) {
+          waveReservations.set(assignment.workerId, (waveReservations.get(assignment.workerId) || 0) + 1);
+        }
+        for (const workerId of candidateWorkerIds) {
+          const agent = byId.get(workerId);
+          if (!agent || agent.departmentId !== part.departmentId) continue;
+          if (!Array.isArray(agent.capabilities) ||
+              !part.requiredCapabilities.every(capability => agent.capabilities.includes(capability))) continue;
+          if (!["available","assigned","busy"].includes(agent.state)) continue;
+          const provisional = waveReservations.get(workerId) || 0;
+          if (agent.activeAssignments + provisional >= agent.capacity) continue;
+          return workerId;
+        }
+        throw new Error("No available registered specialist matches department, capabilities and capacity for part " + part.partId);
       };
-      const workerResolverState = { current:null, currentIds:null };
       const coordinator = createTaskExecutionCoordinator({
         runtime:plan,
         consentRepository,
@@ -360,15 +356,7 @@ function createHandOfGodServerIntegration(options = {}) {
         evidenceRepository:executionEvidenceRepository,
         verifierRegistry:{isAuthorizedVerifier:details=>independentVerifierPolicy.isAuthorizedVerifier(details)},
         grantIdForPart,
-        workerForPart: async (part, candidateWorkerIds) => {
-          // A fresh wave gets a fresh capacity snapshot; provisional reservations
-          // are shared across all assignments resolved in that wave.
-          if (!workerResolverState.current || workerResolverState.currentIds !== candidateWorkerIds) {
-            workerResolverState.current = await workerForPart(part, candidateWorkerIds);
-            workerResolverState.currentIds = candidateWorkerIds;
-          }
-          return workerResolverState.current(part);
-        },
+        workerForPart,
         getOwnerActorId:()=>configuredOwnerId || resolvedOwnerId,
         getVerifierPrincipalId:context=>options.resolveIndependentVerifierPrincipalId(context),
         reviewSandboxResult:input=>options.reviewSandboxResult(input),
