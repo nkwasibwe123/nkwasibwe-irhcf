@@ -312,6 +312,12 @@ function createHandOfGodServerIntegration(options = {}) {
         maxParts:256
       });
       await plan.initialize();
+      const requestedTaskId = typeof taskId === "string" ? taskId.trim() : "";
+      if (!requestedTaskId) throw new TypeError("An exact collaboration task ID is required before dispatch");
+      const collaborationTask = await collaborationService.getTask(requestedTaskId);
+      if (!collaborationTask || collaborationTask.state !== "active" || !collaborationTask.createdBy) {
+        throw new Error("The collaboration task must exist, be owner-approved and active before parallel dispatch");
+      }
       const sandboxWorker = createSandboxWorkerAdapter({
         prepareSandboxJob:trustedPrepareSandboxJob,
         runCommand:options.runSandboxCommand,
@@ -357,7 +363,7 @@ function createHandOfGodServerIntegration(options = {}) {
         verifierRegistry:{isAuthorizedVerifier:details=>independentVerifierPolicy.isAuthorizedVerifier(details)},
         grantIdForPart,
         workerForPart,
-        getOwnerActorId:()=>configuredOwnerId || resolvedOwnerId,
+        getOwnerActorId:()=>resolvedOwnerId,
         getVerifierPrincipalId:context=>options.resolveIndependentVerifierPrincipalId(context),
         reviewSandboxResult:input=>options.reviewSandboxResult(input),
         getTaskCreatorPrincipalId:async requestedTaskId=>{
