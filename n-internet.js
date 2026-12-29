@@ -1,0 +1,182 @@
+"use strict";
+(() => {
+  const API="/api/n-internet";
+  const token=(()=>{try{return localStorage.getItem("nkwasibwe_auth_token")||"";}catch(_){return "";}})();
+  const $=id=>document.getElementById(id);
+  let refreshInProgress=false;
+
+  async function api(path,options={}){
+    const headers={Accept:"application/json",...(options.headers||{})};
+    if(token)headers.Authorization="Bearer "+token;
+    if(options.body!==undefined)headers["Content-Type"]="application/json";
+    const response=await fetch(API+path,{...options,headers});
+    const body=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(body.error||"Request failed ("+response.status+").");
+    return body;
+  }
+
+  function setBadge(state,label){
+    const badge=$("connectionBadge");
+    badge.dataset.state=state;
+    badge.textContent=label;
+    $("footerStatus").textContent=label;
+  }
+
+  function showNode(node){
+    const card=document.createElement("article");
+    card.className="ni-node-card";
+    const header=document.createElement("header");
+    const name=document.createElement("strong");
+    name.textContent=String(node.node_name||"Unnamed node");
+    const state=document.createElement("span");
+    state.className="nr-badge";
+    state.textContent=String(node.state||"unknown").toUpperCase();
+    header.append(name,state);
+    const id=document.createElement("p");
+    id.textContent="Node ID: "+String(node.node_id||"");
+    const key=document.createElement("small");
+    const publicKey=String(node.wireguard_public_key||"");
+    key.textContent="WireGuard public key: "+(publicKey.length>16?publicKey.slice(0,8)+"…"+publicKey.slice(-8):publicKey);
+    const capabilities=document.createElement("small");
+    capabilities.textContent="Capabilities: "+(Array.isArray(node.capabilities)?node.capabilities.join(", "):"none");
+    const created=document.createElement("small");
+    created.textContent="Created: "+String(node.created_at||"unknown");
+    card.append(header,id,key,capabilities,created);
+    const actions=document.createElement("div");
+    actions.className="ni-node-actions";
+    if(node.state==="pending"){
+      const approve=document.createElement("button");
+      approve.type="button";approve.textContent="Approve node";
+      approve.addEventListener("click",()=>changeNodeState(node,"approve"));
+      actions.append(approve);
+    }
+    if(node.state==="pending"||node.state==="active"){
+      const revoke=document.createElement("button");
+      revoke.type="button";revoke.className="danger";revoke.textContent="Revoke node";
+      revoke.addEventListener("click",()=>changeNodeState(node,"revoke"));
+      actions.append(revoke);
+    }
+    if(actions.childElementCount)card.append(actions);
+    return card;
+  }
+
+  function renderNodes(nodes){
+    const list=$("nodeList");
+    list.replaceChildren();
+    if(!Array.isArray(nodes)||!nodes.length){
+      const empty=document.createElement("p");empty.className="nr-empty";empty.textContent="No nodes have been enrolled.";list.append(empty);
+      $("nodeCount").textContent="0";
+      return;
+    }
+    $("nodeCount").textContent=String(nodes.length);
+    for(const node of nodes)list.append(showNode(node));
+  }
+
+  async function changeNodeState(node,action){
+    const nodeId=String(node.node_id||"");
+    const phrase=(action==="approve"?"APPROVE":"REVOKE")+" N-INTERNET NODE "+nodeId;
+    const entered=window.prompt("Type exactly to confirm: "+phrase);
+    if(entered!==phrase)return;
+    try{
+      const result=await api("/nodes/"+encodeURIComponent(nodeId)+"/"+action,{
+        method:"POST",body:JSON.stringify({confirmation:entered})
+      });
+      $("statusMessage").textContent="Node "+String(result.node?.node_name||node.node_name)+" is now "+String(result.node?.state||action)+". Forwarding remains disabled.";
+      await refresh();
+    }catch(error){
+      $("statusMessage").textContent="Node action failed: "+String(error.message||error).slice(0,220);
+    }
+  }
+
+  async function refresh(){
+    if(refreshInProgress)return;
+    refreshInProgress=true;
+    $("refreshButton").disabled=true;
+    $("statusMessage").textContent="Loading network status and registered nodes…";
+    try{
+      if(!token)throw new Error("Sign in to Nkwasibwe IRHCF before managing N-Internet.");
+      const status=await api("/status");
+      $("overallState").textContent=String(status.overallState||"unknown");
+      $("forwardingState").textContent=status.networkForwardingActive===true?"ACTIVE":"DISABLED";
+      $("wireguardState").textContent=String(status.transports?.wireguard?.state||"unknown");
+      $("diagnosticsOutput").textContent=JSON.stringify(status,null,2);
+      const data=await api("/nodes");
+      if(data.success!==true)throw new Error("Node registry did not return a valid response.");
+      $("ownerControls").hidden=false;
+      $("enrollNodePanel").hidden=false;
+      $("nodesPanel").hidden=false;
+      renderNodes(data.nodes||[]);
+      $("statusMessage").textContent="Authenticated owner access verified. Node registration is available; network forwarding remains disabled.";
+      setBadge("connected","Owner verified");
+    }catch(error){
+      $("ownerControls").hidden=true;
+      $("enrollNodePanel").hidden=true;
+      $("nodesPanel").hidden=true;
+      $("nodeCount").textContent="—";
+      $("statusMessage").textContent=String(error.message||error).slice(0,240);
+      setBadge("error",token?"Owner access unavailable":"Sign in required");
+    }finally{
+      refreshInProgress=false;
+      $("refreshButton").disabled=false;
+    }
+  }
+
+  $("refreshButton").addEventListener("click",()=>void refresh());
+
+  $("tokenForm").addEventListener("submit",async event=>{
+    event.preventDefault();
+    const status=$("tokenStatus");
+    const button=$("tokenForm").querySelector("button[type=submit]");
+    if(button)button.disabled=true;
+    $("tokenOutput").hidden=true;
+    try{
+      const result=await api("/enrollment-tokens",{
+        method:"POST",
+        body:JSON.stringify({
+          ttlMinutes:Number($("tokenLifetime").value),
+          confirmation:String($("tokenConfirmation").value||"").trim()
+        })
+      });
+      $("tokenOutput").textContent="ONE-TIME ENROLLMENT TOKEN\n"+result.token+"\nExpires: "+result.expiresAt+"\n\nThis token is shown once. Store it securely and share only with the device you control.";
+      $("tokenOutput").hidden=false;
+      $("tokenConfirmation").value="";
+      status.textContent="Token created. It can enroll one node and expires automatically.";
+    }catch(error){
+      status.textContent="Token creation failed: "+String(error.message||error).slice(0,220);
+    }finally{
+      if(button)button.disabled=false;
+    }
+  });
+
+  $("enrollForm").addEventListener("submit",async event=>{
+    event.preventDefault();
+    const status=$("enrollStatus");
+    const button=$("enrollForm").querySelector("button[type=submit]");
+    if(button)button.disabled=true;
+    try{
+      const capabilities=Array.from(document.querySelectorAll('input[name="capability"]:checked')).map(input=>input.value);
+      const result=await api("/nodes/enroll",{
+        method:"POST",
+        body:JSON.stringify({
+          token:String($("enrollmentToken").value||"").trim(),
+          nodeName:String($("nodeName").value||"").trim(),
+          publicKey:String($("nodePublicKey").value||"").trim(),
+          capabilities
+        })
+      });
+      status.textContent="Node "+String(result.node?.node_name||"") +" enrolled as pending. Owner approval is required before any network integration.";
+      $("enrollmentToken").value="";
+      $("nodePublicKey").value="";
+      await refresh();
+    }catch(error){
+      status.textContent="Node enrollment failed: "+String(error.message||error).slice(0,220);
+    }finally{
+      if(button)button.disabled=false;
+    }
+  });
+
+  refresh().catch(error=>{
+    $("statusMessage").textContent=String(error.message||error);
+    setBadge("error","Connection issue");
+  });
+})();
