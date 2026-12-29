@@ -235,7 +235,7 @@ function createNInternetRouter({
     if (!registry) return;
     const rawLimit = req.query?.limit;
     const limit = rawLimit === undefined ? 50 :
-      typeof rawLimit === "string" && /^\\d+$/.test(rawLimit) ? Number(rawLimit) : NaN;
+      typeof rawLimit === "string" && /^\d+$/.test(rawLimit) ? Number(rawLimit) : NaN;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
       return res.status(400).json({ success:false, code:"N_INTERNET_INVALID_LIMIT", error:"limit must be an integer between 1 and 100." });
     }
