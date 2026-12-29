@@ -33441,6 +33441,8 @@ app.use(
   "/api/n-internet",
   createNInternetRouter({
     authenticateToken,
+    pool,
+    ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || "",
     getWorkerSupervisorState: () => workerSupervisor.getRuntimeState()
   })
 );

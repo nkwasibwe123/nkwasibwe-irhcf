@@ -3,6 +3,7 @@
 const express = require("express");
 const net = require("node:net");
 const path = require("node:path");
+const { createNInternetNodeRegistry } = require("../core/n-internet-node-registry");
 
 const TRANSPORT_ENV = [
   ["wireguard", "N_INTERNET_WIREGUARD_ENABLED"],
@@ -132,7 +133,13 @@ function getNInternetStatus({ env = process.env, now = () => new Date(), workerS
   };
 }
 
-function createNInternetRouter({ authenticateToken, getStatus = getNInternetStatus, getWorkerSupervisorState = () => null } = {}) {
+function createNInternetRouter({
+  authenticateToken,
+  getStatus = getNInternetStatus,
+  getWorkerSupervisorState = () => null,
+  pool = null,
+  ownerDbUserId = ""
+} = {}) {
   if (typeof authenticateToken !== "function") {
     throw new TypeError("N-Internet routes require authentication.");
   }
@@ -142,6 +149,38 @@ function createNInternetRouter({ authenticateToken, getStatus = getNInternetStat
 
   const router = express.Router();
   router.use(authenticateToken);
+  const configuredOwnerDbUserId = /^[1-9][0-9]{0,9}$/.test(String(ownerDbUserId || "").trim())
+    ? String(ownerDbUserId).trim() : "";
+  const nodeRegistry = pool && configuredOwnerDbUserId
+    ? createNInternetNodeRegistry(pool, { ownerUserId:configuredOwnerDbUserId })
+    : null;
+
+  function ownerOnly(req, res, next) {
+    if (!configuredOwnerDbUserId || String(req.user?.id || "") !== configuredOwnerDbUserId) {
+      return res.status(403).json({ success:false, code:"N_INTERNET_OWNER_REQUIRED", error:"Only the verified platform owner may manage network nodes." });
+    }
+    return next();
+  }
+
+  function registryOrUnavailable(res) {
+    if (!nodeRegistry) {
+      res.status(503).json({ success:false, code:"N_INTERNET_NODE_REGISTRY_UNAVAILABLE", error:"Verified owner identity and PostgreSQL storage are required." });
+      return null;
+    }
+    return nodeRegistry;
+  }
+
+  function sendRegistryError(res, error) {
+    const status = error?.code === "N_INTERNET_OWNER_REQUIRED" ? 403 :
+      error instanceof TypeError || error instanceof RangeError ? 400 :
+      error?.code === "N_INTERNET_ENROLLMENT_TOKEN_INVALID" ? 409 :
+      error?.code === "N_INTERNET_NODE_KEY_ALREADY_REGISTERED" ? 409 : 503;
+    return res.status(status).json({
+      success:false,
+      code:error?.code || "N_INTERNET_NODE_OPERATION_FAILED",
+      error:String(error?.message || "N-Internet node operation failed.").slice(0,200)
+    });
+  }
 
   router.get("/status", (req, res) => {
     try {
@@ -152,6 +191,72 @@ function createNInternetRouter({ authenticateToken, getStatus = getNInternetStat
         code: "N_INTERNET_STATUS_UNAVAILABLE",
         error: String(error?.message || error).slice(0, 200)
       });
+    }
+  });
+
+  router.post("/enrollment-tokens", ownerOnly, async (req,res) => {
+    const registry = registryOrUnavailable(res);
+    if (!registry) return;
+    if (req.body?.confirmation !== "CREATE N-INTERNET ENROLLMENT TOKEN") {
+      return res.status(400).json({ success:false, code:"N_INTERNET_CONFIRMATION_REQUIRED", error:"Exact owner confirmation is required." });
+    }
+    try {
+      const result = await registry.issueEnrollmentToken({ ttlMinutes:req.body?.ttlMinutes }, String(req.user.id));
+      return res.status(201).json({ success:true, ...result, oneTimeSecret:true });
+    } catch (error) {
+      return sendRegistryError(res,error);
+    }
+  });
+
+  router.post("/nodes/enroll", ownerOnly, async (req,res) => {
+    const registry = registryOrUnavailable(res);
+    if (!registry) return;
+    try {
+      const node = await registry.enrollNode(req.body || {}, String(req.user.id));
+      return res.status(201).json({ success:true, node });
+    } catch (error) {
+      return sendRegistryError(res,error);
+    }
+  });
+
+  router.get("/nodes", ownerOnly, async (req,res) => {
+    const registry = registryOrUnavailable(res);
+    if (!registry) return;
+    try {
+      const nodes = await registry.listNodes(String(req.user.id));
+      return res.json({ success:true, nodes, networkForwardingActive:false });
+    } catch (error) {
+      return sendRegistryError(res,error);
+    }
+  });
+
+  router.post("/nodes/:nodeId/approve", ownerOnly, async (req,res) => {
+    const registry = registryOrUnavailable(res);
+    if (!registry) return;
+    if (req.body?.confirmation !== "APPROVE N-INTERNET NODE " + req.params.nodeId) {
+      return res.status(400).json({ success:false, code:"N_INTERNET_CONFIRMATION_REQUIRED", error:"Exact node approval confirmation is required." });
+    }
+    try {
+      const node = await registry.approveNode(req.params.nodeId,String(req.user.id));
+      if (!node) return res.status(404).json({ success:false, code:"N_INTERNET_NODE_NOT_PENDING", error:"The node is missing or is not pending approval." });
+      return res.json({ success:true, node, networkForwardingActive:false });
+    } catch (error) {
+      return sendRegistryError(res,error);
+    }
+  });
+
+  router.post("/nodes/:nodeId/revoke", ownerOnly, async (req,res) => {
+    const registry = registryOrUnavailable(res);
+    if (!registry) return;
+    if (req.body?.confirmation !== "REVOKE N-INTERNET NODE " + req.params.nodeId) {
+      return res.status(400).json({ success:false, code:"N_INTERNET_CONFIRMATION_REQUIRED", error:"Exact node revocation confirmation is required." });
+    }
+    try {
+      const node = await registry.revokeNode(req.params.nodeId,String(req.user.id));
+      if (!node) return res.status(404).json({ success:false, code:"N_INTERNET_NODE_NOT_FOUND", error:"The node is missing or already revoked." });
+      return res.json({ success:true, node, networkForwardingActive:false });
+    } catch (error) {
+      return sendRegistryError(res,error);
     }
   });
 

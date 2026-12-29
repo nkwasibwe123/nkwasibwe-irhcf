@@ -1,0 +1,105 @@
+"use strict";
+
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {createNInternetNodeRegistry,validatePublicKey,validateCapabilities}=require("./n-internet-node-registry");
+
+function fakePool(){
+ const tokens=new Map(),nodes=new Map(),events=[];
+ function event(row){events.push(row);}
+ const pool={
+  tokens,nodes,events,
+  async query(sql,params=[]){
+   if(/CREATE TABLE|CREATE INDEX/.test(sql))return{rows:[]};
+   if(/INSERT INTO n_internet_enrollment_tokens/.test(sql)){
+    tokens.set(params[0],{token_hash:params[0],owner_user_id:params[1],expires_at:params[2],used_at:null});return{rows:[]};
+   }
+   if(/INSERT INTO n_internet_node_events/.test(sql)){
+    event({owner_user_id:params[0],node_id:params[1],actor_user_id:params[2],event_type:sql.match(/'([^']+)'/)?.[1]||"event",details:params[3]});return{rows:[]};
+   }
+   if(/SELECT node_id,node_name/.test(sql))return{rows:[...nodes.values()].filter(n=>n.owner_user_id===params[0])};
+   throw new Error("Unexpected pool query: "+sql);
+  },
+  async connect(){
+   return{
+    async query(sql,params=[]){
+     if(/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql.trim()))return{rows:[]};
+     if(/SELECT token_hash FROM n_internet_enrollment_tokens/.test(sql)){
+      const token=tokens.get(params[0]);
+      return{rows:token&&token.owner_user_id===params[1]&&!token.used_at&&new Date(token.expires_at)>new Date()?[{token_hash:token.token_hash}]:[]};
+     }
+     if(/INSERT INTO n_internet_nodes/.test(sql)){
+      if([...nodes.values()].some(n=>n.wireguard_public_key===params[3])){const e=new Error("duplicate");e.code="23505";throw e;}
+      const row={node_id:params[0],owner_user_id:params[1],node_name:params[2],wireguard_public_key:params[3],capabilities:JSON.parse(params[4]),state:"pending",created_at:new Date().toISOString()};
+      nodes.set(row.node_id,row);return{rows:[row]};
+     }
+     if(/UPDATE n_internet_enrollment_tokens/.test(sql)){
+      const token=tokens.get(params[0]);if(token)token.used_at=new Date().toISOString();return{rows:[]};
+     }
+     if(/INSERT INTO n_internet_node_events/.test(sql)){
+      event({owner_user_id:params[0],node_id:params[1],actor_user_id:params[2],event_type:sql.match(/'([^']+)'/)?.[1]||"event",details:params[3]});return{rows:[]};
+     }
+     if(/UPDATE n_internet_nodes SET state='active'/.test(sql)){
+      const node=nodes.get(params[0]);if(!node||node.owner_user_id!==params[1]||node.state!=="pending")return{rows:[]};
+      node.state="active";node.approved_at=new Date().toISOString();return{rows:[node]};
+     }
+     if(/UPDATE n_internet_nodes SET state='revoked'/.test(sql)){
+      const node=nodes.get(params[0]);if(!node||node.owner_user_id!==params[1]||!["pending","active"].includes(node.state))return{rows:[]};
+      node.state="revoked";node.revoked_at=new Date().toISOString();return{rows:[node]};
+     }
+     throw new Error("Unexpected client query: "+sql);
+    },
+    release(){}
+   };
+  }
+ };
+ return pool;
+}
+
+const publicKey=Buffer.alloc(32,7).toString("base64");
+
+test("validates canonical WireGuard public keys and capability allowlist",()=>{
+ assert.equal(validatePublicKey(publicKey),true);
+ assert.equal(validatePublicKey("private-key"),false);
+ assert.deepEqual(validateCapabilities(["local_cache","private_dns"]),["local_cache","private_dns"]);
+ assert.throws(()=>validateCapabilities(["relay"]),/unsupported/);
+ assert.throws(()=>validateCapabilities(["worker","worker"]),/duplicate/);
+});
+
+test("issues one-time enrollment token, enrolls pending node and prevents token reuse",async()=>{
+ const pool=fakePool(),registry=createNInternetNodeRegistry(pool,{ownerUserId:"42"});
+ const issued=await registry.issueEnrollmentToken({ttlMinutes:30},"42");
+ assert.equal(issued.token.length,43);
+ assert.equal(pool.tokens.size,1);
+ const node=await registry.enrollNode({
+  token:issued.token,nodeName:"Kigali Edge",publicKey,capabilities:["local_cache","lan_service_discovery"]
+ },"42");
+ assert.match(node.node_id,/^[0-9a-f-]{36}$/i);
+ assert.equal(node.state,"pending");
+ assert.deepEqual(node.capabilities,["local_cache","lan_service_discovery"]);
+ await assert.rejects(registry.enrollNode({
+  token:issued.token,nodeName:"Second Edge",publicKey:Buffer.alloc(32,8).toString("base64"),capabilities:[]
+ },"42"),/invalid, expired, or already used/);
+ assert.equal((await registry.listNodes("42")).length,1);
+ assert.equal(pool.events.some(event=>event.event_type==="node_enrolled"),true);
+});
+
+test("requires owner identity and bounded token lifetime",async()=>{
+ const registry=createNInternetNodeRegistry(fakePool(),{ownerUserId:"42"});
+ await assert.rejects(registry.issueEnrollmentToken({ttlMinutes:30},"7"),/verified platform owner/);
+ await assert.rejects(registry.issueEnrollmentToken({ttlMinutes:1441},"42"),/between 5 and 1440/);
+});
+
+test("owner approves and revokes nodes with durable state transitions",async()=>{
+ const pool=fakePool(),registry=createNInternetNodeRegistry(pool,{ownerUserId:"42"});
+ const issued=await registry.issueEnrollmentToken({ttlMinutes:60},"42");
+ const node=await registry.enrollNode({token:issued.token,nodeName:"Owner Phone",publicKey,capabilities:[]},"42");
+ const approved=await registry.approveNode(node.node_id,"42");
+ assert.equal(approved.state,"active");
+ const revoked=await registry.revokeNode(node.node_id,"42");
+ assert.equal(revoked.state,"revoked");
+ assert.equal(await registry.approveNode(node.node_id,"42"),null);
+ assert.deepEqual(pool.events.map(event=>event.event_type),[
+  "enrollment_token_issued","node_enrolled","node_approved","node_revoked"
+ ]);
+});
