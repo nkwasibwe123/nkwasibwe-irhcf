@@ -203,3 +203,15 @@ test("does not enable parallel execution without a separately trusted reviewer i
  assert.equal(typeof withReviewer.getRuntimeServices().executeParallelPlan,"function");
  assert.equal(withReviewer.getStatus().executionEnabled,false);
 });
+
+test("does not inherit owner identity outside an authenticated actor context",async()=>{
+ const integration=createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123"
+ });
+ await integration.initialize();
+ const services=integration.getRuntimeServices();
+ await assert.rejects(
+  services.collaborationService.registerAgent({agentId:"agent-security-test",roleId:"software_architect"}),
+  /authenticatedActorId/
+ );
+});
