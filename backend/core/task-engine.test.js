@@ -1305,7 +1305,8 @@ test("overlapping worker ticks are serialized and cannot exceed configured concu
       checkpoint: {}
     };
   };
-  engine.executeClaimedTask = async () => ({ status: TASK_STATES.COMPLETED });
+  let releaseTask;
+  engine.executeClaimedTask = () => new Promise(resolve => { releaseTask = resolve; });
 
   const firstTick = engine.tick();
   await Promise.resolve();
@@ -1317,5 +1318,8 @@ test("overlapping worker ticks are serialized and cannot exceed configured concu
   assert.equal(recoveryCalls, 1, "only one poll cycle may run at a time");
   assert.equal(claimCalls, 1, "one poll cycle may claim only the configured capacity");
   assert.equal(engine.activeRuns, 1, "the claimed task is tracked as active");
+  releaseTask({ status: TASK_STATES.COMPLETED });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(engine.activeRuns, 0, "completed task releases its concurrency slot");
   engine.running = false;
 });
