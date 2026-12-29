@@ -94,20 +94,40 @@ function createOAuthIdentityRepository({ pool, now = () => Date.now() } = {}) {
     if (!Number.isFinite(reauthMs) || age > REAUTH_WINDOW_MS || age < -MAX_FUTURE_SKEW_MS) {
       throw Object.assign(new Error("Recent re-authentication is required to unlink an external account."), { code: "OAUTH_REAUTH_REQUIRED" });
     }
-    const result = await pool.query(
-      `UPDATE oauth_provider_identities
-       SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-       WHERE user_id = $1 AND provider = $2 AND provider_subject = $3 AND revoked_at IS NULL
-       RETURNING user_id`,
-      [id, provider, externalSubject]
-    );
-    if (!result.rows?.length) return Object.freeze({ status: "not_linked" });
-    await pool.query(
-      `INSERT INTO audit_events (user_id, action, platform, resource, status, risk, metadata)
-       VALUES ($1, 'oauth_identity_unlinked', $2, 'oauth_provider_identity', 'success', 'medium', $3::jsonb)`,
-      [id, provider, JSON.stringify({ provider, reauthenticated: true })]
-    );
-    return Object.freeze({ status: "unlinked", userId: id });
+
+    const client = await pool.connect();
+    let inTransaction = false;
+    try {
+      await client.query("BEGIN");
+      inTransaction = true;
+      const result = await client.query(
+        `UPDATE oauth_provider_identities
+         SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+         WHERE user_id = $1 AND provider = $2 AND provider_subject = $3 AND revoked_at IS NULL
+         RETURNING user_id`,
+        [id, provider, externalSubject]
+      );
+      if (!result.rows?.length) {
+        await client.query("COMMIT");
+        inTransaction = false;
+        return Object.freeze({ status: "not_linked" });
+      }
+      await client.query(
+        `INSERT INTO audit_events (user_id, action, platform, resource, status, risk, metadata)
+         VALUES ($1, 'oauth_identity_unlinked', $2, 'oauth_provider_identity', 'success', 'medium', $3::jsonb)`,
+        [id, provider, JSON.stringify({ provider, reauthenticated: true })]
+      );
+      await client.query("COMMIT");
+      inTransaction = false;
+      return Object.freeze({ status: "unlinked", userId: id });
+    } catch (error) {
+      if (inTransaction) {
+        try { await client.query("ROLLBACK"); } catch {}
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   return Object.freeze({ resolveSignIn, linkIdentity, revokeIdentity });
