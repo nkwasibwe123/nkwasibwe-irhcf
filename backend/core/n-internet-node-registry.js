@@ -74,6 +74,7 @@ function createNInternetNodeRegistry(pool, options = {}) {
         `);
         await pool.query("ALTER TABLE n_internet_nodes ADD COLUMN IF NOT EXISTS node_auth_token_hash CHAR(64)");
         await pool.query("ALTER TABLE n_internet_nodes ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ");
+        await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_n_internet_nodes_auth_token_hash ON n_internet_nodes(node_auth_token_hash) WHERE node_auth_token_hash IS NOT NULL");
         await pool.query(`
           CREATE TABLE IF NOT EXISTS n_internet_node_events (
             event_id BIGSERIAL PRIMARY KEY,
