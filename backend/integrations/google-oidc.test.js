@@ -119,7 +119,8 @@ test("Google identity token rejects wrong nonce, audience, expiry and unverified
     identityClaims({ aud: "attacker-client" }),
     identityClaims({ azp: "attacker-client" }),
     identityClaims({ exp: now - 1 }),
-    identityClaims({ email_verified: false })
+    identityClaims({ email_verified: false }),
+    identityClaims({ email: "not-an-email" })
   ]) {
     resetJwksCacheForTests();
     const token = makeToken(privateKey, claims);
