@@ -20,7 +20,7 @@ function makePool(options = {}) {
       if (sql.includes("DELETE FROM password_reset_tokens")) { state.token = null; return { rows: [] }; }
       return { rows: [] };
     },
-    release() {}
+    release(error) { state.releaseError = error || null; }
   };
   return { state, async connect() { return client; }, async query(sql, params = []) { return client.query(sql, params); } };
 }
@@ -96,4 +96,27 @@ test("requestReset hides email delivery failures and removes the unusable reset 
   assert.deepEqual(await service.requestReset("person@example.com", "https://example.com"), { accepted: true });
   assert.equal(pool.state.token, null);
   assert.ok(pool.state.queries.some(item => item.sql.includes("DELETE FROM password_reset_tokens")));
+});
+
+
+test("requestReset discards a connection when advisory unlock fails", async () => {
+  const pool = makePool();
+  const originalConnect = pool.connect;
+  pool.connect = async () => {
+    const client = await originalConnect();
+    const query = client.query.bind(client);
+    client.query = async (sql, params) => {
+      if (sql.includes("pg_advisory_unlock")) throw new Error("unlock failed");
+      return query(sql, params);
+    };
+    return client;
+  };
+  const service = createPasswordResetService({
+    pool,
+    sendEmail: async () => {},
+    hashPassword: async x => x,
+    validatePassword: () => ({ valid: true })
+  });
+  assert.deepEqual(await service.requestReset("person@example.com", "https://example.com"), { accepted: true });
+  assert.match(pool.state.releaseError?.message || "", /unlock failed/);
 });
