@@ -40,3 +40,27 @@ test("optional service configuration is reported without exposing values", () =>
   assert.equal(status.edgeCache.configured, true);
   assert.equal(JSON.stringify(status).includes("example.invalid"), false);
 });
+
+test("worker supervisor health is exposed without claiming phone-off autonomy", () => {
+  const status = getNInternetStatus({
+    env: {},
+    workerSupervisorState: {
+      running: true,
+      lastCheckAt: "2026-12-29T10:30:00.000Z",
+      workers: [
+        {
+          name: "task-engine",
+          failures: 0,
+          restarts: 1,
+          lastStartedAt: "2026-12-29T10:00:00.000Z",
+          workerState: { running: true }
+        }
+      ]
+    }
+  });
+  assert.equal(status.processWorkers.supervisorRunning, true);
+  assert.equal(status.processWorkers.workers[0].name, "task-engine");
+  assert.equal(status.processWorkers.workers[0].running, true);
+  assert.equal(status.phoneOffExecution.independentlyVerified, false);
+  assert.equal(status.phoneOffExecution.state, "not_verified");
+});
