@@ -101,7 +101,7 @@ test("N-Internet node enrollment token route requires authenticated owner confir
  const inserts=[];
  const pool={
   async query(sql,params=[]){
-   if(/CREATE TABLE|CREATE INDEX/.test(sql))return{rows:[]};
+   if(/CREATE TABLE|CREATE INDEX|ALTER TABLE/.test(sql))return{rows:[]};
    if(/INSERT INTO n_internet_enrollment_tokens/.test(sql)){inserts.push({sql,params});return{rows:[]};}
    if(/INSERT INTO n_internet_node_events/.test(sql))return{rows:[]};
    throw new Error("Unexpected SQL: "+sql);
@@ -160,7 +160,7 @@ test("N-Internet node audit route returns a bounded owner-only event page",async
  let receivedLimit=null;
  const pool={
   async query(sql,params=[]){
-   if(/CREATE TABLE|CREATE INDEX/.test(sql))return{rows:[]};
+   if(/CREATE TABLE|CREATE INDEX|ALTER TABLE/.test(sql))return{rows:[]};
    if(/SELECT event_id,node_id/.test(sql)){receivedLimit=params[1];return{rows:[{event_id:3,event_type:"node_approved"}]};}
    throw new Error("Unexpected SQL: "+sql);
   },
@@ -195,7 +195,7 @@ test("N-Internet node heartbeat authenticates with the per-node token before use
  let userAuthCalls=0;
  const pool={
   async query(sql,params=[]){
-   if(/CREATE TABLE|CREATE INDEX|ALTER TABLE/.test(sql))return{rows:[]};
+   if(/CREATE TABLE|CREATE INDEX|ALTER TABLE|ALTER TABLE/.test(sql))return{rows:[]};
    if(/UPDATE n_internet_nodes SET last_seen_at/.test(sql)){
     if(params[0]!==nodeId||params[1]!==tokenHash)return{rows:[]};
     return{rows:[{node_id:nodeId,state:"active",last_seen_at:"2026-12-29T12:00:00.000Z"}]};
@@ -231,7 +231,7 @@ test("owner approval returns a one-time heartbeat credential only once",async()=
  const {createNInternetRouter}=require("./n-internet");
  const nodeId="123e4567-e89b-42d3-a456-426614174000";
  const pool={
-  async query(sql){if(/CREATE TABLE|CREATE INDEX|ALTER TABLE/.test(sql))return{rows:[]};throw new Error("Unexpected SQL: "+sql);},
+  async query(sql){if(/CREATE TABLE|CREATE INDEX|ALTER TABLE|ALTER TABLE/.test(sql))return{rows:[]};throw new Error("Unexpected SQL: "+sql);},
   async connect(){return{
    async query(sql,params=[]){
     if(/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql.trim()))return{rows:[]};
