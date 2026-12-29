@@ -91,3 +91,8 @@ test("email OTP destroys a pooled client when PostgreSQL advisory unlock fails",
   assert.equal(response.statusCode, 202);
   assert.equal(releasedWith, unlockError);
 });
+
+test("email OTP delivery failures return the same generic response as unknown accounts", () => {
+  assert.match(source, /catch \(error\) \{[\s\S]*?Email OTP delivery failed:[\s\S]*?return res\.status\(202\)\.json\(\{/);
+  assert.doesNotMatch(source, /AUTH_OTP_DELIVERY_UNAVAILABLE/);
+});

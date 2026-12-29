@@ -411,7 +411,8 @@ registerSearchRoutes(app, authenticateToken);
 // Email OTP sign-in is additive: password login remains available during client migration.
 const emailOtpDeliveryConfigured = Boolean(
   process.env.RESEND_API_KEY &&
-  (process.env.RESEND_FROM_EMAIL || process.env.AUTH_EMAIL_FROM) &&
+  getResendSender(process.env) &&
+  isVerifiedResendSender(process.env) &&
   String(process.env.RESEND_FREE_TIER_CONFIRMED || "").toLowerCase() === "true"
 );
 app.use("/api/auth", createAuthProviderStatusRouter());
@@ -433,7 +434,7 @@ app.use("/api/auth", createEmailOtpAuthRouter({
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        from: process.env.RESEND_FROM_EMAIL || process.env.AUTH_EMAIL_FROM,
+        from: getResendSender(process.env),
         to: [to],
         subject: "Your Nkwasibwe IRHCF verification code",
         text: "Your Nkwasibwe IRHCF sign-in code is " + code + ". It expires in " + expiresInMinutes + " minutes. If you did not request it, ignore this email.",
