@@ -72,7 +72,7 @@ function createAgentOrchestrationFacade({
   async function submit({ userId, task, sessionId = null, priority = 1, metadata = {} } = {}) {
     if (!userId) throw new Error("Verified authenticated user is required.");
     const request = String(task ?? "").trim();
-    if (!request || request.length > effectiveLimits.taskChars || request.includes("\\u0000")) {
+    if (!request || request.length > effectiveLimits.taskChars || request.includes("\u0000")) {
       throw new Error("Task is empty, too long, or contains invalid characters.");
     }
     const safeMetadata = boundedJson(metadata, effectiveLimits.metadataBytes);
