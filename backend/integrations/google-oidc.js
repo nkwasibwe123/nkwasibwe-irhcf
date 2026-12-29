@@ -89,6 +89,11 @@ async function requestJson(url, options, fetchImpl) {
       const error = new Error("Google identity provider request failed.");
       error.code = "GOOGLE_OIDC_PROVIDER_ERROR";
       error.status = response.status;
+      // Provider diagnostics are restricted to short, non-secret OAuth error fields.
+      if (typeof payload.error === "string") error.providerError = payload.error.slice(0, 100);
+      if (typeof payload.error_description === "string") {
+        error.providerErrorDescription = payload.error_description.replace(/[\\r\\n\\t]/g, " ").slice(0, 200);
+      }
       throw error;
     }
     return payload;
