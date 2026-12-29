@@ -1745,3 +1745,14 @@ test("N-Internet dashboard exposes owner-confirmed overlay address assignment wi
   assert.match(app, /Overlay address:/);
   assert.match(app, /No WireGuard configuration has been applied/);
 });
+
+test("N-Internet dashboard renders a read-only WireGuard peer plan", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "n-internet.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "n-internet.js"), "utf8");
+  assert.match(html, /id="wireGuardPlanPanel"/);
+  assert.match(html, /id="wireGuardPlanOutput"/);
+  assert.match(app, /\/wireguard\/plan/);
+  assert.match(app, /No configuration has been applied/);
+  assert.doesNotMatch(app, /innerHTML\s*=/);
+});
