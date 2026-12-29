@@ -67,9 +67,14 @@ function createNInternetNodeRegistry(pool, options = {}) {
             enrollment_token_hash CHAR(64) NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             approved_at TIMESTAMPTZ,
-            revoked_at TIMESTAMPTZ
+            revoked_at TIMESTAMPTZ,
+            node_auth_token_hash CHAR(64) UNIQUE,
+            last_seen_at TIMESTAMPTZ
           )
         `);
+        await pool.query("ALTER TABLE n_internet_nodes ADD COLUMN IF NOT EXISTS node_auth_token_hash CHAR(64)");
+        await pool.query("ALTER TABLE n_internet_nodes ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ");
+        await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_n_internet_nodes_auth_token_hash ON n_internet_nodes(node_auth_token_hash) WHERE node_auth_token_hash IS NOT NULL");
         await pool.query(`
           CREATE TABLE IF NOT EXISTS n_internet_node_events (
             event_id BIGSERIAL PRIMARY KEY,
@@ -171,10 +176,23 @@ function createNInternetNodeRegistry(pool, options = {}) {
     requireOwner(actorId);
     await ensureSchema();
     const result = await pool.query(
-      "SELECT node_id,node_name,wireguard_public_key,capabilities,state,created_at,approved_at,revoked_at FROM n_internet_nodes WHERE owner_user_id=$1 ORDER BY created_at DESC LIMIT 200",
+      "SELECT node_id,node_name,wireguard_public_key,capabilities,state,created_at,approved_at,revoked_at,last_seen_at FROM n_internet_nodes WHERE owner_user_id=$1 ORDER BY created_at DESC LIMIT 200",
       [Number(configuredOwnerId)]
     );
     return result.rows || [];
+  }
+
+  async function heartbeatNode(nodeIdValue, tokenValue) {
+    const nodeId = typeof nodeIdValue === "string" ? nodeIdValue.trim() : "";
+    const token = typeof tokenValue === "string" ? tokenValue.trim() : "";
+    if (!NODE_ID.test(nodeId) || !/^[A-Za-z0-9_-]{40,60}$/.test(token)) return null;
+    await ensureSchema();
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const result = await pool.query(
+      "UPDATE n_internet_nodes SET last_seen_at=CASE WHEN last_seen_at IS NULL OR last_seen_at<NOW()-INTERVAL '30 seconds' THEN NOW() ELSE last_seen_at END WHERE node_id=$1 AND state='active' AND node_auth_token_hash=$2 RETURNING node_id,state,last_seen_at",
+      [nodeId,tokenHash]
+    );
+    return result.rows?.[0] || null;
   }
 
   async function listEvents(actorId, limit = 50) {
@@ -198,10 +216,14 @@ function createNInternetNodeRegistry(pool, options = {}) {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      const nodeAuthToken = nextState === "active" ? crypto.randomBytes(32).toString("base64url") : null;
+      const nodeAuthTokenHash = nodeAuthToken ? crypto.createHash("sha256").update(nodeAuthToken).digest("hex") : null;
       const update = nextState === "active"
-        ? "UPDATE n_internet_nodes SET state='active',approved_at=NOW() WHERE node_id=$1 AND owner_user_id=$2 AND state='pending' RETURNING node_id,node_name,state,approved_at"
-        : "UPDATE n_internet_nodes SET state='revoked',revoked_at=NOW() WHERE node_id=$1 AND owner_user_id=$2 AND state IN ('pending','active') RETURNING node_id,node_name,state,revoked_at";
-      const result = await client.query(update, [nodeId, Number(configuredOwnerId)]);
+        ? "UPDATE n_internet_nodes SET state='active',approved_at=NOW(),node_auth_token_hash=$3 WHERE node_id=$1 AND owner_user_id=$2 AND state='pending' RETURNING node_id,node_name,state,approved_at,last_seen_at"
+        : "UPDATE n_internet_nodes SET state='revoked',revoked_at=NOW(),node_auth_token_hash=NULL WHERE node_id=$1 AND owner_user_id=$2 AND state IN ('pending','active') RETURNING node_id,node_name,state,revoked_at,last_seen_at";
+      const result = await client.query(update, nextState === "active"
+        ? [nodeId, Number(configuredOwnerId), nodeAuthTokenHash]
+        : [nodeId, Number(configuredOwnerId)]);
       if (!result.rows?.length) {
         await client.query("ROLLBACK");
         return null;
@@ -211,7 +233,9 @@ function createNInternetNodeRegistry(pool, options = {}) {
         [Number(configuredOwnerId), nodeId, Number(configuredOwnerId), nextState === "active" ? "node_approved" : "node_revoked"]
       );
       await client.query("COMMIT");
-      return result.rows[0];
+      return nextState === "active"
+        ? { node:result.rows[0], nodeAuthToken }
+        : { node:result.rows[0], nodeAuthToken:null };
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
       throw error;
@@ -225,6 +249,7 @@ function createNInternetNodeRegistry(pool, options = {}) {
     issueEnrollmentToken,
     enrollNode,
     listNodes,
+    heartbeatNode,
     listEvents,
     approveNode: (nodeId, actorId) => setNodeState(nodeId, actorId, "active"),
     revokeNode: (nodeId, actorId) => setNodeState(nodeId, actorId, "revoked")

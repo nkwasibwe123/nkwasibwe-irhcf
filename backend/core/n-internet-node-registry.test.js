@@ -10,7 +10,7 @@ function fakePool(){
  const pool={
   tokens,nodes,events,
   async query(sql,params=[]){
-   if(/CREATE TABLE|CREATE INDEX/.test(sql))return{rows:[]};
+   if(/CREATE TABLE|CREATE (?:UNIQUE )?INDEX|ALTER TABLE/.test(sql))return{rows:[]};
    if(/INSERT INTO n_internet_enrollment_tokens/.test(sql)){
     tokens.set(params[0],{token_hash:params[0],owner_user_id:params[1],expires_at:params[2],used_at:null});return{rows:[]};
    }
@@ -18,6 +18,12 @@ function fakePool(){
     event({owner_user_id:params[0],node_id:params[1],actor_user_id:params[2],event_type:sql.match(/'([^']+)'/)?.[1]||"event",details:params[3]});return{rows:[]};
    }
    if(/SELECT node_id,node_name/.test(sql))return{rows:[...nodes.values()].filter(n=>n.owner_user_id===params[0])};
+   if(/UPDATE n_internet_nodes SET last_seen_at/.test(sql)){
+    const node=nodes.get(params[0]);
+    if(!node||node.state!=="active"||node.node_auth_token_hash!==params[1])return{rows:[]};
+    if(!node.last_seen_at||new Date(node.last_seen_at)<new Date(Date.now()-30000))node.last_seen_at=new Date().toISOString();
+    return{rows:[{node_id:node.node_id,state:node.state,last_seen_at:node.last_seen_at}]};
+   }
    if(/SELECT event_id,node_id/.test(sql))return{rows:events.slice().reverse().filter(e=>e.owner_user_id===params[0]).slice(0,params[1])};
    throw new Error("Unexpected pool query: "+sql);
   },
@@ -42,11 +48,11 @@ function fakePool(){
      }
      if(/UPDATE n_internet_nodes SET state='active'/.test(sql)){
       const node=nodes.get(params[0]);if(!node||node.owner_user_id!==params[1]||node.state!=="pending")return{rows:[]};
-      node.state="active";node.approved_at=new Date().toISOString();return{rows:[node]};
+      node.state="active";node.approved_at=new Date().toISOString();node.node_auth_token_hash=params[2];return{rows:[node]};
      }
      if(/UPDATE n_internet_nodes SET state='revoked'/.test(sql)){
       const node=nodes.get(params[0]);if(!node||node.owner_user_id!==params[1]||!["pending","active"].includes(node.state))return{rows:[]};
-      node.state="revoked";node.revoked_at=new Date().toISOString();return{rows:[node]};
+      node.state="revoked";node.revoked_at=new Date().toISOString();node.node_auth_token_hash=null;return{rows:[node]};
      }
      throw new Error("Unexpected client query: "+sql);
     },
@@ -95,10 +101,16 @@ test("owner approves and revokes nodes with durable state transitions",async()=>
  const pool=fakePool(),registry=createNInternetNodeRegistry(pool,{ownerUserId:"42"});
  const issued=await registry.issueEnrollmentToken({ttlMinutes:60},"42");
  const node=await registry.enrollNode({token:issued.token,nodeName:"Owner Phone",publicKey,capabilities:[]},"42");
- const approved=await registry.approveNode(node.node_id,"42");
- assert.equal(approved.state,"active");
- const revoked=await registry.revokeNode(node.node_id,"42");
- assert.equal(revoked.state,"revoked");
+ const approval=await registry.approveNode(node.node_id,"42");
+ assert.equal(approval.node.state,"active");
+ assert.equal(approval.nodeAuthToken.length,43);
+ const heartbeat=await registry.heartbeatNode(node.node_id,approval.nodeAuthToken);
+ assert.equal(heartbeat.state,"active");
+ assert.ok(heartbeat.last_seen_at);
+ assert.equal(await registry.heartbeatNode(node.node_id,"invalid-token"),null);
+ const revocation=await registry.revokeNode(node.node_id,"42");
+ assert.equal(revocation.node.state,"revoked");
+ assert.equal(await registry.heartbeatNode(node.node_id,approval.nodeAuthToken),null);
  assert.equal(await registry.approveNode(node.node_id,"42"),null);
  assert.deepEqual(pool.events.map(event=>event.event_type),[
   "enrollment_token_issued","node_enrolled","node_approved","node_revoked"
