@@ -66,3 +66,37 @@ test("stop can stop all managed workers", () => {
   assert.equal(worker.stats().isRunning, false);
   assert.equal(supervisor.getRuntimeState().running, false);
 });
+
+test("awaits asynchronous worker startup and applies restart backoff on rejection", async () => {
+  let now = 5000;
+  let attempts = 0;
+  let running = false;
+  const worker = {
+    async start() {
+      attempts += 1;
+      if (attempts === 1) throw new Error("async startup failed");
+      running = true;
+    },
+    getRuntimeState() { return { running }; }
+  };
+  const supervisor = new WorkerSupervisor({
+    restartBaseDelayMs: 250,
+    now: () => now,
+    logger: { error() {} }
+  });
+  supervisor.register("async-queue", worker);
+
+  const failed = await supervisor.tick();
+  assert.equal(failed[0].action, "restart_failed");
+  assert.equal(attempts, 1);
+
+  const backedOff = await supervisor.tick();
+  assert.equal(backedOff[0].action, "backoff");
+  assert.equal(attempts, 1);
+
+  now += 250;
+  const recovered = await supervisor.tick();
+  assert.equal(recovered[0].action, "restarted");
+  assert.equal(attempts, 2);
+  assert.equal(running, true);
+});
