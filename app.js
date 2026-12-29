@@ -9065,6 +9065,9 @@ async function refreshHandOfGodOwnerStatus() {
     set(configured, data.ownerConfigured === true ? "Yego" : "Oya");
     set(verified, data.ownerVerified === true ? "Yego" : "Oya");
     set(isOwner, data.currentUserIsOwner === true ? "Yego" : "Oya");
+    const consentAuditPanel = document.getElementById("handOfGodConsentAudit");
+    if (consentAuditPanel) consentAuditPanel.hidden = data.currentUserIsOwner !== true;
+    if (data.currentUserIsOwner === true) void refreshHandOfGodConsentAudit();
     set(message, data.currentUserIsOwner === true
       ? "Konti yawe ihuye na Owner ID yashyizweho na server."
       : "Konti yawe yamenyekanye. Owner ntarashyirwaho cyangwa iyi konti ntiragenwa nka Owner. Nta burenganzira bwahinduwe.");
@@ -9075,8 +9078,89 @@ async function refreshHandOfGodOwnerStatus() {
   }
 }
 
+async function refreshHandOfGodConsentAudit() {
+  const panel = document.getElementById("handOfGodConsentAudit");
+  const status = document.getElementById("handOfGodConsentAuditStatus");
+  const grantList = document.getElementById("handOfGodConsentGrantList");
+  const eventList = document.getElementById("handOfGodConsentEventList");
+  if (!panel || !status || !grantList || !eventList) return;
+  if (!authToken) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  status.textContent = "Loading owner consent grants and audit events…";
+  grantList.replaceChildren();
+  eventList.replaceChildren();
+  try {
+    const data = await apiRequest("/api/hand-of-god/consent/grants", { method: "GET" });
+    const grants = Array.isArray(data?.grants) ? data.grants.slice(0, 12) : [];
+    if (!data?.success) throw new Error("Server did not return consent grants.");
+    if (grants.length === 0) {
+      grantList.textContent = "No consent grants have been issued.";
+      eventList.textContent = "";
+      status.textContent = "Consent audit loaded. No grants found.";
+      return;
+    }
+    const grantHeading = document.createElement("h5");
+    grantHeading.textContent = "Recent grants";
+    grantList.appendChild(grantHeading);
+    for (const grant of grants) {
+      const item = document.createElement("div");
+      item.className = "workspace-chart-row";
+      const details = document.createElement("span");
+      details.textContent = [
+        String(grant.grant_id || "Grant"),
+        "Requester: " + String(grant.requester_id || "—"),
+        "Resource: " + String(grant.resource || "—"),
+        "Actions: " + (Array.isArray(grant.actions) ? grant.actions.join(", ") : "—"),
+        "Scopes: " + (Array.isArray(grant.scopes) ? grant.scopes.join(", ") : "—"),
+        "Targets: " + (Array.isArray(grant.target_ids) ? grant.target_ids.join(", ") : "—")
+      ].join(" · ");
+      const state = document.createElement("strong");
+      state.textContent = String(grant.state || "unknown") + " · expires " + String(grant.expires_at || "unknown");
+      item.append(details, state);
+      grantList.appendChild(item);
+    }
+    const eventHeading = document.createElement("h5");
+    eventHeading.textContent = "Authorization events";
+    eventList.appendChild(eventHeading);
+    const eventGroups = await Promise.all(grants.map(async grant => {
+      const grantId = String(grant.grant_id || "");
+      if (!grantId) return { grantId, events: [] };
+      const result = await apiRequest("/api/hand-of-god/consent/grants/" + encodeURIComponent(grantId) + "/events?afterEventId=0", { method: "GET" });
+      return { grantId, events: Array.isArray(result?.events) ? result.events.slice(-8) : [] };
+    }));
+    let eventCount = 0;
+    for (const group of eventGroups) {
+      for (const event of group.events) {
+        const item = document.createElement("div");
+        item.className = "workspace-chart-row";
+        const description = document.createElement("span");
+        description.textContent = [
+          "Grant: " + group.grantId,
+          String(event.event_type || "event"),
+          "Actor: " + String(event.actor_id || "—"),
+          event.details && typeof event.details === "object" ? JSON.stringify(event.details) : String(event.details || "")
+        ].filter(Boolean).join(" · ");
+        const time = document.createElement("strong");
+        time.textContent = String(event.occurred_at || "time unavailable") + " · #" + String(event.event_id || "?");
+        item.append(description, time);
+        eventList.appendChild(item);
+        eventCount++;
+      }
+    }
+    if (eventCount === 0) eventList.append("No audit events were returned for these grants.");
+    status.textContent = "Loaded " + grants.length + " grants and " + eventCount + " recent audit events.";
+  } catch (error) {
+    status.textContent = "Consent audit could not be loaded: " + String(error?.message || error).slice(0, 240);
+  }
+}
+
 const handOfGodOwnerRefresh = document.getElementById("handOfGodOwnerRefresh");
 if (handOfGodOwnerRefresh) handOfGodOwnerRefresh.addEventListener("click", () => void refreshHandOfGodOwnerStatus());
+const handOfGodConsentAuditRefresh = document.getElementById("handOfGodConsentAuditRefresh");
+if (handOfGodConsentAuditRefresh) handOfGodConsentAuditRefresh.addEventListener("click", () => void refreshHandOfGodConsentAudit());
 
 function setDashboardOpen(open) {
   if (!capabilityDashboard) return;
