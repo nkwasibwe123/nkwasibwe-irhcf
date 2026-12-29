@@ -11,7 +11,11 @@ function createHandOfGodRouter(options = {}) {
 
   function actorId(req) {
     const value = req.user?.id;
-    return typeof value === "string" ? value : "";
+    // users.id is SERIAL (a number) in PostgreSQL. Normalize only safe,
+    // positive integer IDs or non-empty strings to the integration's
+    // canonical string representation; reject every other input.
+    if (Number.isSafeInteger(value) && value > 0) return String(value);
+    return typeof value === "string" && value.trim() ? value.trim() : "";
   }
   function ownerOnly(req, res, next) {
     const ownerId = integration.getOwnerUserId();
