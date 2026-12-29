@@ -94,3 +94,62 @@ test("N-Internet reports invalid configuration without enabling forwarding",()=>
   assert.equal(status.privateDns.verified,false);
   assert.equal(status.edgeCache.verified,false);
 });
+
+test("N-Internet node enrollment token route requires authenticated owner confirmation",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ const inserts=[];
+ const pool={
+  async query(sql,params=[]){
+   if(/CREATE TABLE|CREATE INDEX/.test(sql))return{rows:[]};
+   if(/INSERT INTO n_internet_enrollment_tokens/.test(sql)){inserts.push({sql,params});return{rows:[]};}
+   if(/INSERT INTO n_internet_node_events/.test(sql))return{rows:[]};
+   throw new Error("Unexpected SQL: "+sql);
+  },
+  async connect(){throw new Error("Token issuance must not open a node transaction");}
+ };
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:"42"};next();},
+  pool,ownerDbUserId:"42"
+ }));
+ const server=app.listen(0);
+ try{
+  const base="http://127.0.0.1:"+server.address().port+"/api/n-internet";
+  const denied=await fetch(base+"/enrollment-tokens",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ttlMinutes:30})});
+  assert.equal(denied.status,400);
+  assert.equal(inserts.length,0);
+  const approved=await fetch(base+"/enrollment-tokens",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+   ttlMinutes:30,confirmation:"CREATE N-INTERNET ENROLLMENT TOKEN"
+  })});
+  assert.equal(approved.status,201);
+  const body=await approved.json();
+  assert.equal(body.success,true);
+  assert.equal(body.oneTimeSecret,true);
+  assert.equal(body.token.length,43);
+  assert.equal(JSON.stringify(body).includes("token_hash"),false);
+  assert.equal(inserts.length,1);
+ }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
+
+test("N-Internet node management rejects non-owner before touching storage",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ let touched=false;
+ const pool={async query(){touched=true;return{rows:[]};},async connect(){touched=true;throw new Error("must not connect");}};
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:"99"};next();},
+  pool,ownerDbUserId:"42"
+ }));
+ const server=app.listen(0);
+ try{
+  const response=await fetch("http://127.0.0.1:"+server.address().port+"/api/n-internet/nodes");
+  assert.equal(response.status,403);
+  assert.equal(touched,false);
+ }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
