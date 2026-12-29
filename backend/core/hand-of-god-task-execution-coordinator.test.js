@@ -5,12 +5,12 @@ const {createTaskExecutionCoordinator}=require("./hand-of-god-task-execution-coo
 
 test("executes a task only through exact consent, durable evidence and independent verifier policy",async()=>{
  const calls=[];
- let claimed=false,state="planned";
+ let claimed=false,state="planned",partState="ready";
  const runtime={
-  getSnapshot:()=>({state}),
-  claimReady:(_planId,workerId)=>{if(claimed)return[];claimed=true;return[{partId:"part-1",title:"Test",instruction:"Run trusted test",departmentId:"software_systems",requiredCapabilities:["testing"]}];},
+  getSnapshot:()=>({state,parts:partState==="ready"?[{partId:"part-1",state:"ready",departmentId:"software_systems",requiredCapabilities:["testing"]}]:[]}),
+  claimReady:(_planId,workerId)=>{if(claimed)return[];claimed=true;partState="running";return[{partId:"part-1",title:"Test",instruction:"Run trusted test",departmentId:"software_systems",requiredCapabilities:["testing"]}];},
   submitResult:(_planId,partId,workerId,_output,evidenceRef)=>calls.push({submitted:{partId,workerId,evidenceRef}}),
-  verifyResult:(_planId,_partId,verifierId,accepted)=>{assert.equal(accepted,true);calls.push({verifiedBy:verifierId});state="review";},
+  verifyResult:(_planId,_partId,verifierId,accepted)=>{assert.equal(accepted,true);calls.push({verifiedBy:verifierId});state="review";partState="accepted";},
   merge:(_planId,actorId)=>({merged:true,actorId}),
   cancel:()=>{state="cancelled";}
  };
@@ -21,6 +21,7 @@ test("executes a task only through exact consent, durable evidence and independe
   evidenceRepository:{verifyTaskEvidence:async input=>{calls.push({evidenceTaskId:input.taskId,evidencePartId:input.partId,evidenceRef:input.evidenceRef,grantId:input.grantId});assert.equal(await input.isIndependentVerifier({verifierId:input.verifierId,assigneeId:input.assigneeId,taskCreatorId:input.taskCreatorId}),true);return{verified:true,verifierId:input.verifierId};}},
   verifierRegistry:{isAuthorizedVerifier:async input=>{calls.push({registry:input});return input.verifierId==="42"&&input.assigneeId==="agent-1"&&input.taskCreatorId==="7";}},
   grantIdForPart:()=> "grant-1",
+  workerForPart:async()=> "agent-1",
   getOwnerActorId:async()=>"7",
   getVerifierPrincipalId:async()=>"42",
   getTaskCreatorPrincipalId:async taskId=>{assert.equal(taskId,"task-9");return"7";},
@@ -59,12 +60,12 @@ test("fails closed without an authenticated independent verifier identity",async
 
 
 test("rejects a part when the independent quality reviewer declines its output",async()=>{
- let claimed=false,state="planned",reviewed=false;
+ let claimed=false,state="planned",reviewed=false,partState="ready";
  const runtime={
-  getSnapshot:()=>({state}),
-  claimReady:()=>claimed?[]:(claimed=true,[{partId:"reject-part",title:"Review me",instruction:"Run checks",departmentId:"software_systems",requiredCapabilities:["testing"]}]),
+  getSnapshot:()=>({state,parts:partState==="ready"?[{partId:"reject-part",state:"ready",departmentId:"software_systems",requiredCapabilities:["testing"]}]:[]}),
+  claimReady:()=>claimed?[]:(claimed=true,partState="running",[{partId:"reject-part",title:"Review me",instruction:"Run checks",departmentId:"software_systems",requiredCapabilities:["testing"]}]),
   submitResult:()=>{},
-  verifyResult:(_p,_part,_reviewer,accepted)=>{assert.equal(accepted,false);state="review";},
+  verifyResult:(_p,_part,_reviewer,accepted)=>{assert.equal(accepted,false);state="review";partState="rejected";},
   merge:()=>{throw new Error("rejected work must never merge");},
   cancel:()=>{state="cancelled";}
  };
