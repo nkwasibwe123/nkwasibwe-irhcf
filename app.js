@@ -12252,6 +12252,7 @@ function showAuthenticationDialog(options = {}) {
         <button id="nkwasibweForgotButton" type="button" style="border:0;background:none;color:#2457c5;text-decoration:underline;padding:4px;cursor:pointer;">Forgot password?</button>
       </div>
       <div style="margin:-4px 0 14px;text-align:center;">
+        <button id="nkwasibweGoogleSignInButton" type="button" style="display:none;width:100%;margin:0 0 10px;padding:12px;border:1px solid #ccc;border-radius:10px;background:#fff;color:#222;font-weight:600;cursor:pointer;">Continue with Google</button>
         <button id="nkwasibweEmailOtpButton" type="button" style="border:0;background:none;color:#2457c5;text-decoration:underline;padding:4px;cursor:pointer;">Sign in with an email verification code</button>
       </div>
       <div id="nkwasibweOtpCodeGroup" style="display:none;margin-bottom:16px;">
@@ -12325,6 +12326,7 @@ function showAuthenticationDialog(options = {}) {
   const forgotButton = document.getElementById("nkwasibweForgotButton");
   const confirmGroup = document.getElementById("nkwasibweConfirmGroup");
   const otpButton = document.getElementById("nkwasibweEmailOtpButton");
+  const googleButton = document.getElementById("nkwasibweGoogleSignInButton");
   const otpCodeGroup = document.getElementById("nkwasibweOtpCodeGroup");
   const otpCodeInput = document.getElementById("nkwasibweOtpCode");
   const confirmInput = document.getElementById("nkwasibweAuthConfirm");
@@ -12346,6 +12348,7 @@ function showAuthenticationDialog(options = {}) {
 
   let mode = "login";
   let emailOtpAvailable = false;
+  let googleSignInAvailable = false;
 
   function setMode(newMode) {
     mode = newMode;
@@ -12361,6 +12364,7 @@ function showAuthenticationDialog(options = {}) {
     passwordGroup.style.display = (forgotMode || otpMode) ? "none" : "block";
     forgotGroup.style.display = loginMode ? "block" : "none";
     otpButton.style.display = loginMode && emailOtpAvailable ? "inline-block" : "none";
+    googleButton.style.display = loginMode && googleSignInAvailable ? "block" : "none";
     otpCodeGroup.style.display = otpVerifyMode ? "block" : "none";
     confirmGroup.style.display = resetMode ? "block" : "none";
     backButton.style.display = (forgotMode || resetMode) ? "block" : "none";
@@ -12409,6 +12413,45 @@ function showAuthenticationDialog(options = {}) {
   forgotButton.addEventListener("click", () => setMode("forgot"));
   otpButton.addEventListener("click", () => setMode("otp-request"));
   backButton.addEventListener("click", () => setMode("login"));
+  googleButton.addEventListener("click", () => {
+    const popup = window.open(API_BASE_URL + "/api/auth/google/start", "irhcf-google-signin", "popup,width=520,height=680");
+    if (!popup) {
+      errorBox.textContent = "Browser yahagaritse popup. Emerera popups kuri uru rubuga wongere ugerageze.";
+      errorBox.style.display = "block";
+      return;
+    }
+    googleButton.disabled = true;
+    const onGoogleMessage = async (event) => {
+      if (event.origin !== new URL(API_BASE_URL).origin || event.data?.type !== "IRHCF_GOOGLE_SIGNIN") return;
+      window.removeEventListener("message", onGoogleMessage);
+      googleButton.disabled = false;
+      if (!event.data.success || !event.data.token) {
+        errorBox.textContent = String(event.data.error || "Google sign-in ntiyagenze neza.");
+        errorBox.style.display = "block";
+        return;
+      }
+      try {
+        saveAuth(event.data.token, event.data.user || null);
+        const restoredUser = await getCurrentUser();
+        if (!restoredUser) throw new Error("Google token ntibyemejwe na seriveri ya IRHCF.");
+        overlay.remove();
+        setStatus("AI Agent Ready", "online");
+        showToast("Winjiye ukoresheje Google neza.", "success");
+      } catch (error) {
+        clearAuth();
+        errorBox.textContent = String(error?.message || "Ntibyashobotse kurangiza Google sign-in.");
+        errorBox.style.display = "block";
+      }
+    };
+    window.addEventListener("message", onGoogleMessage);
+    const popupCheck = window.setInterval(() => {
+      if (popup.closed) {
+        window.clearInterval(popupCheck);
+        window.removeEventListener("message", onGoogleMessage);
+        googleButton.disabled = false;
+      }
+    }, 500);
+  });
   if (resetToken) setMode("reset");
 
   form.addEventListener(
@@ -12637,10 +12680,15 @@ function showAuthenticationDialog(options = {}) {
   getAuthProviderStatus().then((status) => {
     const emailCode = status?.providers?.find((provider) => provider.id === "email_code");
     emailOtpAvailable = Boolean(emailCode?.enabled && emailCode?.implemented);
+    const googleProvider = status?.providers?.find((provider) => provider.id === "google");
+    googleSignInAvailable = Boolean(googleProvider?.enabled && googleProvider?.implemented);
     otpButton.style.display = mode === "login" && emailOtpAvailable ? "inline-block" : "none";
+    googleButton.style.display = mode === "login" && googleSignInAvailable ? "block" : "none";
   }).catch(() => {
     emailOtpAvailable = false;
+    googleSignInAvailable = false;
     otpButton.style.display = "none";
+    googleButton.style.display = "none";
   });
 }
 // ============================================================

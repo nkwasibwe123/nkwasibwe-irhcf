@@ -13,15 +13,18 @@ test("provider status enables only methods with complete credentials", () => {
     RESEND_SENDER_DOMAIN_VERIFIED: "true",
     GOOGLE_SIGNIN_CLIENT_ID: "id",
     GOOGLE_SIGNIN_CLIENT_SECRET: "secret",
-    GOOGLE_SIGNIN_REDIRECT_URI: "https://api.example.test/google/callback",
+    GOOGLE_SIGNIN_REDIRECT_URI: "https://api.example.test/api/auth/google/callback",
+    GOOGLE_OAUTH_STATE_SECRET: "state-secret-that-is-at-least-32-characters",
+    IRHCF_OAUTH_CONTEXT_ENCRYPTION_KEY: "A".repeat(43),
+    GOOGLE_SIGNIN_FRONTEND_ORIGIN: "https://app.example.test",
     FACEBOOK_APP_ID: "partial"
   });
   const byId = Object.fromEntries(result.providers.map((provider) => [provider.id, provider]));
   assert.equal(byId.email_password.enabled, true);
   assert.equal(byId.email_code.enabled, true);
   assert.equal(byId.google.configured, true);
-  assert.equal(byId.google.implemented, false);
-  assert.equal(byId.google.enabled, false);
+  assert.equal(byId.google.implemented, true);
+  assert.equal(byId.google.enabled, true);
   assert.equal(byId.facebook.configured, false);
   assert.equal(byId.facebook.enabled, false);
   assert.equal(byId.telegram.enabled, false);

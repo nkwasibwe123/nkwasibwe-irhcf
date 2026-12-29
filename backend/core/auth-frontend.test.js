@@ -61,3 +61,41 @@ test("new visitors are shown the account dialog and recovery links take priority
   assert.match(app, /!authenticated/);
   assert.match(app, /showAuthenticationDialog\(\)/);
 });
+
+ 
+test("Google sign-in UI uses a popup and checks the backend message origin", () => {
+  assert.ok(app.includes('id="nkwasibweGoogleSignInButton"'));
+  assert.ok(app.includes('window.open(API_BASE_URL + "/api/auth/google/start"'));
+  assert.ok(app.includes('event.origin !== new URL(API_BASE_URL).origin'));
+  assert.ok(app.includes('event.data?.type !== "IRHCF_GOOGLE_SIGNIN"'));
+  assert.ok(app.includes('googleProvider?.enabled && googleProvider?.implemented'));
+  assert.ok(server.includes("createGoogleSignInRouter"));
+});
+
+test("Google sign-in validates OIDC and refuses implicit linking of an existing email", () => {
+  const route = fs.readFileSync(path.join(root, "backend/routes/google-signin-auth.js"), "utf8");
+  assert.ok(route.includes("verifyIdToken"));
+  assert.ok(route.includes("transactions.consume"));
+  assert.ok(route.includes("codeVerifier"));
+  assert.ok(route.includes("oauth_provider_identities"));
+  assert.ok(route.includes("OAUTH_ACCOUNT_LINK_REQUIRED"));
+  assert.ok(route.includes("postMessage"));
+  assert.ok(!route.includes("?token="));
+});
+
+ 
+test("Google sign-in configuration fails closed until all strong secrets and HTTPS origins exist", () => {
+  const { configured } = require("../routes/google-signin-auth");
+  assert.equal(configured({}), false);
+  const env = {
+    GOOGLE_SIGNIN_CLIENT_ID: "test-client",
+    GOOGLE_SIGNIN_CLIENT_SECRET: "test-secret",
+    GOOGLE_SIGNIN_REDIRECT_URI: "https://nkwasibwe-irhcf.onrender.com/api/auth/google/callback",
+    GOOGLE_OAUTH_STATE_SECRET: "s".repeat(40),
+    IRHCF_OAUTH_CONTEXT_ENCRYPTION_KEY: "A".repeat(43),
+    GOOGLE_SIGNIN_FRONTEND_ORIGIN: "https://nkwasibwe-irhcf-web.onrender.com"
+  };
+  assert.equal(configured(env), true);
+  assert.equal(configured({ ...env, GOOGLE_SIGNIN_FRONTEND_ORIGIN: "http://nkwasibwe-irhcf-web.onrender.com" }), false);
+  assert.equal(configured({ ...env, IRHCF_OAUTH_CONTEXT_ENCRYPTION_KEY: "weak" }), false);
+});
