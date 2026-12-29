@@ -9,7 +9,7 @@ N rendering power is the cloud and infrastructure workspace inside the Nkwasibwe
 
 ## Render capability catalogue
 
-The workspace tracks these Render product areas:
+The read-only workspace inventory tracks services, Postgres, Key Value, environment groups, projects, workflows, disks, maintenance, blueprints, build sources, webhooks, registry credentials, notification overrides, sandboxes and sandbox groups. Provider permission gaps are reported as unavailable rather than treated as empty resources.\n\nThe workspace tracks these Render product areas:
 
 1. Compute: web services, static sites, private services, background workers, cron jobs, Docker and native runtimes, instance plans and autoscaling.
 2. Delivery: Git/image deploys, build pipelines, health checks, zero-downtime deploys, rollback, deploy hooks, PR previews and one-off jobs.
