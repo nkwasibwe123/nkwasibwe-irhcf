@@ -298,6 +298,7 @@ const LIMITS = Object.freeze({
 const { registerSearchRoutes, searchIRHCF } = require("./routes/search-routes");
 const { createCapabilityLifecycleRouter } = require("./routes/capability-lifecycle-routes");
 const { createPlatformOwnerRecoveryHandler } = require("./core/platform-owner-recovery");
+const { createPlatformOwnerBootstrapHandler } = require("./core/platform-owner-bootstrap");
 const { buildAIResearchContext, hasUsableLiveWebEvidence } = require("./core/search-ai-context");
 const {
   buildClaimVerificationPrompt,
@@ -404,6 +405,16 @@ app.use(
 // ============================================================
 
 registerSearchRoutes(app, authenticateToken);
+
+// Bootstrap is disabled unless both high-entropy environment settings are configured.
+app.post("/api/owner/bootstrap", authenticateToken, createPlatformOwnerBootstrapHandler({
+  pool,
+  bcrypt,
+  rounds: 12,
+  bootstrapToken: process.env.IRHCF_OWNER_BOOTSTRAP_TOKEN,
+  bootstrapEmail: process.env.IRHCF_OWNER_BOOTSTRAP_EMAIL,
+  checkRateLimit
+}));
 
 // Owner recovery uses one-time bcrypt-hashed codes and increments token_version.
 app.post("/api/owner/recover", createPlatformOwnerRecoveryHandler({
