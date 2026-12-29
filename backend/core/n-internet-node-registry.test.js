@@ -31,6 +31,20 @@ function fakePool(){
    return{
     async query(sql,params=[]){
      if(/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql.trim()))return{rows:[]};
+     if(/SELECT pg_advisory_xact_lock/.test(sql))return{rows:[]};
+     if(/SELECT node_id,node_name,state,host\(overlay_ip\)/.test(sql)){
+      const node=nodes.get(params[0]);
+      return{rows:node&&node.owner_user_id===params[1]?[{node_id:node.node_id,node_name:node.node_name,state:node.state,overlay_ip:node.overlay_ip||null}]:[]};
+     }
+     if(/SELECT host\(overlay_ip\)/.test(sql)){
+      return{rows:[...nodes.values()].filter(n=>n.owner_user_id===params[0]&&n.overlay_ip).map(n=>({overlay_ip:n.overlay_ip}))};
+     }
+     if(/UPDATE n_internet_nodes SET overlay_ip/.test(sql)){
+      const node=nodes.get(params[0]);
+      if(!node||node.owner_user_id!==params[1]||node.state!=="active"||node.overlay_ip)return{rows:[]};
+      node.overlay_ip=params[2];
+      return{rows:[{node_id:node.node_id,node_name:node.node_name,state:node.state,overlay_ip:node.overlay_ip}]};
+     }
      if(/SELECT token_hash FROM n_internet_enrollment_tokens/.test(sql)){
       const token=tokens.get(params[0]);
       return{rows:token&&token.owner_user_id===params[1]&&!token.used_at&&new Date(token.expires_at)>new Date()?[{token_hash:token.token_hash}]:[]};
@@ -135,4 +149,22 @@ test("classifies node API heartbeat freshness without claiming tunnel reachabili
  assert.equal(nodeLivenessState("2026-12-29T11:59:30.000Z",now),"recent_api_heartbeat");
  assert.equal(nodeLivenessState("2026-12-29T11:50:00.000Z",now),"stale_api_heartbeat");
  assert.equal(nodeLivenessState("invalid",now),"unknown");
+});
+
+test("assigns a unique persistent overlay address only to an approved node",async()=>{
+ const pool=fakePool(),registry=createNInternetNodeRegistry(pool,{ownerUserId:"42",overlayCidr:"10.203.0.0/24"});
+ const issued=await registry.issueEnrollmentToken({ttlMinutes:30},"42");
+ const node=await registry.enrollNode({token:issued.token,nodeName:"Overlay Node",publicKey,capabilities:[]},"42");
+ await assert.rejects(registry.assignOverlayAddress(node.node_id,"42"),/approved active node/);
+ await registry.approveNode(node.node_id,"42");
+ const assigned=await registry.assignOverlayAddress(node.node_id,"42");
+ assert.equal(assigned.overlay_ip,"10.203.0.2");
+ const again=await registry.assignOverlayAddress(node.node_id,"42");
+ assert.equal(again.overlay_ip,"10.203.0.2");
+ assert.equal(pool.events.some(event=>event.event_type==="node_overlay_address_assigned"),true);
+});
+
+test("fails closed when no private overlay CIDR is configured",async()=>{
+ const registry=createNInternetNodeRegistry(fakePool(),{ownerUserId:"42"});
+ await assert.rejects(registry.assignOverlayAddress("123e4567-e89b-42d3-a456-426614174000","42"),error=>error.code==="N_INTERNET_OVERLAY_CIDR_NOT_CONFIGURED");
 });
