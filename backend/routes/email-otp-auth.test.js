@@ -49,3 +49,10 @@ test("email OTP issuance holds a per-email lock through delivery and releases it
   assert.ok(lock >= 0 && delivery > lock && unlock > delivery);
   assert.ok(source.includes('transactionOpen = false'));
 });
+
+test("email OTP destroys the pooled connection if the session lock cannot be released", () => {
+  assert.match(source, /let releaseError;/);
+  assert.match(source, /catch \(error\) \{\s*releaseError = error;\s*\}/);
+  assert.match(source, /client\.release\(releaseError\)/);
+  assert.doesNotMatch(source, /pg_advisory_unlock\(hashtext\(\$1\)\)[^;]*\.catch\(\(\) => \{\}\)/);
+});
