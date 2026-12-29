@@ -38,10 +38,14 @@ test("frontend persists the JWT returned by email OTP sign-in", () => {
   assert.match(frontend, /if \(mode === "otp-verify"\)[\s\S]{0,500}saveAuth\(data\.token, data\.user \|\| null\)/);
 });
 
-test("email OTP issuance serializes concurrent requests and commits before delivery", () => {
-  assert.match(source, /pg_advisory_xact_lock\\(hashtext\\(\\$1\\)\\)/);
-  assert.match(source, /const inserted = await client\\.query\\([\\s\\S]{0,300}RETURNING id/);
-  assert.match(source, /pendingOtpId = Number\\(inserted\\.rows\\[0\\]\\?\\.id\\)/);
-  assert.ok(source.indexOf('await client.query("COMMIT")') < source.indexOf("await sendEmail({"));
-  assert.match(source, /client\\.release\\(\\)/);
+test("email OTP issuance holds a per-email lock through delivery and releases it", () => {
+  assert.ok(source.includes('SELECT pg_advisory_lock(hashtext($1))'));
+  assert.ok(source.includes('SELECT pg_advisory_unlock(hashtext($1))'));
+  assert.ok(source.includes('const inserted = await client.query('));
+  assert.ok(source.includes('pendingOtpId = Number(inserted.rows[0]?.id)'));
+  const lock = source.indexOf('SELECT pg_advisory_lock(hashtext($1))');
+  const delivery = source.indexOf('await sendEmail({', lock);
+  const unlock = source.indexOf('SELECT pg_advisory_unlock(hashtext($1))', delivery);
+  assert.ok(lock >= 0 && delivery > lock && unlock > delivery);
+  assert.ok(source.includes('transactionOpen = false'));
 });
