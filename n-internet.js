@@ -41,7 +41,9 @@
     capabilities.textContent="Capabilities: "+(Array.isArray(node.capabilities)?node.capabilities.join(", "):"none");
     const created=document.createElement("small");
     created.textContent="Created: "+String(node.created_at||"unknown");
-    card.append(header,id,key,capabilities,created);
+    const lastSeen=document.createElement("small");
+    lastSeen.textContent="Last heartbeat: "+String(node.last_seen_at||"not yet seen");
+    card.append(header,id,key,capabilities,created,lastSeen);
     const actions=document.createElement("div");
     actions.className="ni-node-actions";
     if(node.state==="pending"){
@@ -99,6 +101,11 @@
       const result=await api("/nodes/"+encodeURIComponent(nodeId)+"/"+action,{
         method:"POST",body:JSON.stringify({confirmation:entered})
       });
+      if(action==="approve"&&result.nodeAuthToken){
+        $("nodeAuthTokenOutput").textContent="ONE-TIME NODE HEARTBEAT TOKEN\\n"+result.nodeAuthToken+
+          "\\n\\nStore this token securely on the approved node. It authenticates heartbeat requests only; it does not configure a tunnel or enable forwarding.";
+        $("nodeAuthTokenOutput").hidden=false;
+      }
       $("statusMessage").textContent="Node "+String(result.node?.node_name||node.node_name)+" is now "+String(result.node?.state||action)+". Forwarding remains disabled.";
       await refresh();
     }catch(error){
