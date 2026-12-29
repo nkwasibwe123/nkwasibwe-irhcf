@@ -47,7 +47,7 @@ No product can contain every future invention before it exists. The programme mu
 
 ## Current node registry milestone
 
-The backend includes an owner-controlled node enrollment registry: one-time enrollment tokens are stored as SHA-256 hashes, a joining node submits only its WireGuard public key and an allowlisted capability list, and new nodes enter `pending` until the owner explicitly approves them. The owner can revoke pending or active nodes. State changes are persisted and audit events are recorded. The private WireGuard key is never requested or stored.
+The backend includes an owner-controlled node enrollment registry: one-time enrollment tokens are stored as SHA-256 hashes, a joining node submits only its WireGuard public key and an allowlisted capability list, and new nodes enter `pending` until the owner explicitly approves them. The owner can revoke pending or active nodes. State changes are persisted and audit events are recorded. The owner dashboard exposes a bounded recent audit history for token issuance, enrollment, approval and revocation. The private WireGuard key is never requested or stored.
 
 This registry does not yet generate peer configurations, install WireGuard, exchange traffic, perform heartbeats, verify node reachability, or enable routing. Node enrollment and approval are not evidence that a tunnel or mesh is live. `networkForwardingActive` remains false.
 

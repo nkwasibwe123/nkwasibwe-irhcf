@@ -18,6 +18,7 @@ function fakePool(){
     event({owner_user_id:params[0],node_id:params[1],actor_user_id:params[2],event_type:sql.match(/'([^']+)'/)?.[1]||"event",details:params[3]});return{rows:[]};
    }
    if(/SELECT node_id,node_name/.test(sql))return{rows:[...nodes.values()].filter(n=>n.owner_user_id===params[0])};
+   if(/SELECT event_id,node_id/.test(sql))return{rows:events.slice().reverse().filter(e=>e.owner_user_id===params[0]).slice(0,params[1])};
    throw new Error("Unexpected pool query: "+sql);
   },
   async connect(){
@@ -102,4 +103,16 @@ test("owner approves and revokes nodes with durable state transitions",async()=>
  assert.deepEqual(pool.events.map(event=>event.event_type),[
   "enrollment_token_issued","node_enrolled","node_approved","node_revoked"
  ]);
+});
+
+test("lists bounded newest-first node lifecycle audit events for the owner",async()=>{
+ const pool=fakePool(),registry=createNInternetNodeRegistry(pool,{ownerUserId:"42"});
+ const issued=await registry.issueEnrollmentToken({ttlMinutes:30},"42");
+ const node=await registry.enrollNode({token:issued.token,nodeName:"Audit Node",publicKey,capabilities:[]},"42");
+ await registry.approveNode(node.node_id,"42");
+ const events=await registry.listEvents("42",2);
+ assert.equal(events.length,2);
+ assert.deepEqual(events.map(event=>event.event_type),["node_approved","node_enrolled"]);
+ await assert.rejects(registry.listEvents("7",10),/verified platform owner/);
+ await assert.rejects(registry.listEvents("42",101),/between 1 and 100/);
 });
