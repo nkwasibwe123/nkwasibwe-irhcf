@@ -280,7 +280,7 @@ function createHandOfGodRouter(options = {}) {
   router.get("/consent/grants/:grantId/events", ownerOnly, asyncRoute(async (req,res) => {
     const rawAfterEventId = req.query?.afterEventId;
     const afterEventId = rawAfterEventId === undefined ? 0 :
-      typeof rawAfterEventId === "string" && /^\\d+$/.test(rawAfterEventId)
+      typeof rawAfterEventId === "string" && /^\d+$/.test(rawAfterEventId)
         ? Number(rawAfterEventId) : NaN;
     if (!Number.isSafeInteger(afterEventId) || afterEventId < 0) {
       throw new TypeError("afterEventId must be a non-negative integer");
