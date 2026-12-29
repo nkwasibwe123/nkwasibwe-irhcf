@@ -32,3 +32,8 @@ test("email OTP router fails closed without delivery, secret, or rate-limit serv
   const { createEmailOtpAuthRouter } = require("./email-otp-auth");
   assert.throws(() => createEmailOtpAuthRouter(), /requires database, cryptography/);
 });
+
+test("frontend persists the JWT returned by email OTP sign-in", () => {
+  const frontend = fs.readFileSync(path.join(__dirname, "../../app.js"), "utf8");
+  assert.match(frontend, /if \(mode === "otp-verify"\)[\s\S]{0,500}saveAuth\(data\.token, data\.user \|\| null\)/);
+});
