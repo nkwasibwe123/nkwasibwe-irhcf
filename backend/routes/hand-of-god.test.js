@@ -33,7 +33,7 @@ test("mounts authenticated HAND OF GOD task and owner consent routes",()=>{
  assert.equal(routes[0].method,"USE");
  assert.equal(routes[0].handlers[0].name,"authenticateToken");
  const keys=routes.map(route=>route.method+" "+route.path);
- for(const key of ["GET /me","GET /status","GET /tasks","GET /tasks/:taskId/review-evidence","GET /departments/proposals","POST /departments/proposals","POST /departments/proposals/:proposalId/transition","POST /agents","POST /tasks","POST /tasks/:taskId/assign","POST /tasks/:taskId/transition","POST /tasks/:taskId/handoff","POST /plans","GET /plans/:planId","POST /plans/:planId/execute","GET /consent/grants","POST /consent/grants","DELETE /consent/grants/:grantId"]) {
+ for(const key of ["GET /me","GET /status","GET /tasks","GET /tasks/:taskId/review-evidence","GET /departments/proposals","POST /departments/proposals","POST /departments/proposals/:proposalId/transition","POST /agents","POST /tasks","POST /tasks/:taskId/assign","POST /tasks/:taskId/transition","POST /tasks/:taskId/handoff","POST /plans","GET /plans/:planId","POST /plans/:planId/execute","GET /consent/grants","POST /consent/grants","GET /consent/grants/:grantId/events","DELETE /consent/grants/:grantId"]) {
   assert.ok(keys.includes(key),key);
  }
 });
@@ -184,4 +184,23 @@ test("task completion route forwards exact sandbox evidence part and grant IDs",
   "task-22","completed",
   {evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174022",partId:"part-22",grantId:"grant-22"}
  ]);
+});
+
+test("consent audit events are owner-only and support a validated event cursor",async()=>{
+ const {routes,integration}=setup();
+ let received=null;
+ integration.getRepositories=()=>({consentRepository:{
+  listEvents:async(grantId,afterEventId)=>{received={grantId,afterEventId};return[{event_id:9,event_type:"authorization_denied"}];}
+ }});
+ const route=routes.find(item=>item.method==="GET"&&item.path==="/consent/grants/:grantId/events");
+ assert.equal(route.handlers[0].name,"ownerOnly");
+ const res=response();
+ await route.handlers[1]({params:{grantId:"grant-7"},query:{afterEventId:"4"}},res);
+ assert.equal(res.statusCode,200);
+ assert.deepEqual(received,{grantId:"grant-7",afterEventId:4});
+ assert.equal(res.body.events[0].event_id,9);
+ const invalid=response();
+ await route.handlers[1]({params:{grantId:"grant-7"},query:{afterEventId:"-1"}},invalid);
+ assert.equal(invalid.statusCode,400);
+ assert.match(invalid.body.error,/non-negative integer/);
 });
