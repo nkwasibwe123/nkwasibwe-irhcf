@@ -37,10 +37,10 @@ test("executes a task only through exact consent, durable evidence and independe
 });
 
 test("fails closed without an authenticated independent verifier identity",async()=>{
- let claimed=false;
+ let claimed=false,partState="ready";
  const runtime={
-  getSnapshot:()=>({state:"planned"}),
-  claimReady:()=>claimed?[]:(claimed=true,[{partId:"p",title:"Test",instruction:"Do test",departmentId:"software_systems",requiredCapabilities:["testing"]}]),
+  getSnapshot:()=>({state:"planned",parts:partState==="ready"?[{partId:"p",state:"ready",departmentId:"software_systems",requiredCapabilities:["testing"]}]:[]}),
+  claimReady:()=>claimed?[]:(claimed=true,partState="running",[{partId:"p",title:"Test",instruction:"Do test",departmentId:"software_systems",requiredCapabilities:["testing"]}]),
   submitResult:()=>{},
   verifyResult:()=>{},
   merge:()=>({merged:true}),
@@ -51,7 +51,7 @@ test("fails closed without an authenticated independent verifier identity",async
   workerAdapter:{runPart:async()=>({output:{ok:true},evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174000"})},
   evidenceRepository:{verifyTaskEvidence:async()=>({verified:true,verifierId:"42"})},
   verifierRegistry:{isAuthorizedVerifier:async()=>true},
-  grantIdForPart:()=>"grant-1",getOwnerActorId:async()=>"7",
+  grantIdForPart:()=>"grant-1",workerForPart:async()=>"agent-1",getOwnerActorId:async()=>"7",
   getVerifierPrincipalId:async()=>null,getTaskCreatorPrincipalId:async()=>"7",
   reviewSandboxResult:async()=>({accepted:true})
  });
@@ -74,7 +74,7 @@ test("rejects a part when the independent quality reviewer declines its output",
   workerAdapter:{runPart:async input=>({output:{stdout:"bad"},evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174001",grantId:input.authorization.grantId})},
   evidenceRepository:{verifyTaskEvidence:async input=>({verified:true,verifierId:input.verifierId})},
   verifierRegistry:{isAuthorizedVerifier:async()=>true},
-  grantIdForPart:()=>"grant-reject",getOwnerActorId:async()=>"7",
+  grantIdForPart:()=>"grant-reject",workerForPart:async()=>"agent-reject",getOwnerActorId:async()=>"7",
   getVerifierPrincipalId:async()=>"42",getTaskCreatorPrincipalId:async()=>"7",
   reviewSandboxResult:async()=>{reviewed=true;return{accepted:false,reason:"Required tests failed"};}
  });
