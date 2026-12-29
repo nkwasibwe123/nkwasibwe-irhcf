@@ -184,6 +184,9 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
         stage: failureStage,
         code: safeCode,
         status: safeStatus,
+        providerError: /^[A-Za-z0-9_.-]{1,100}$/.test(String(error?.providerError || "")) ? String(error.providerError) : null,
+        providerErrorDescription: typeof error?.providerErrorDescription === "string"
+          ? error.providerErrorDescription.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 200) : null,
         errorName: /^[A-Za-z0-9_]{1,60}$/.test(String(error?.name || "")) ? String(error.name) : "Error"
       }));
       const known = new Set(["GOOGLE_SIGNIN_NOT_CONFIGURED", "GOOGLE_SIGNIN_CANCELLED", "OAUTH_ACCOUNT_LINK_REQUIRED", "OAUTH_TRANSACTION_UNAVAILABLE", "GOOGLE_OIDC_CLAIMS_INVALID"]);
