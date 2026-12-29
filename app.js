@@ -188,6 +188,15 @@ const API_ENDPOINTS = Object.freeze({
   login:
     "/api/login",
 
+  emailOtpRequest:
+    "/api/auth/email/request-code",
+
+  emailOtpVerify:
+    "/api/auth/email/verify-code",
+
+  authProviders:
+    "/api/auth/providers",
+
   passwordForgot:
     "/api/password/forgot",
 
@@ -2616,6 +2625,27 @@ async function login(
 
 
   return data;
+}
+
+async function getAuthProviderStatus() {
+  return apiRequest(API_ENDPOINTS.authProviders, { method: "GET" });
+}
+
+async function requestEmailLoginCode(email) {
+  return apiRequest(API_ENDPOINTS.emailOtpRequest, {
+    method: "POST",
+    body: JSON.stringify({ email: String(email || "").trim().toLowerCase() })
+  });
+}
+
+async function verifyEmailLoginCode(email, code) {
+  return apiRequest(API_ENDPOINTS.emailOtpVerify, {
+    method: "POST",
+    body: JSON.stringify({
+      email: String(email || "").trim().toLowerCase(),
+      code: String(code || "").trim()
+    })
+  });
 }
 
 // ============================================================
@@ -12221,6 +12251,13 @@ function showAuthenticationDialog(options = {}) {
       <div id="nkwasibweForgotGroup" style="margin:-6px 0 16px;text-align:right;">
         <button id="nkwasibweForgotButton" type="button" style="border:0;background:none;color:#2457c5;text-decoration:underline;padding:4px;cursor:pointer;">Forgot password?</button>
       </div>
+      <div style="margin:-4px 0 14px;text-align:center;">
+        <button id="nkwasibweEmailOtpButton" type="button" style="border:0;background:none;color:#2457c5;text-decoration:underline;padding:4px;cursor:pointer;">Sign in with an email verification code</button>
+      </div>
+      <div id="nkwasibweOtpCodeGroup" style="display:none;margin-bottom:16px;">
+        <label for="nkwasibweOtpCode" style="display:block;margin-bottom:6px;font-weight:600;">Verification code</label>
+        <input id="nkwasibweOtpCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit code" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:16px;letter-spacing:4px;">
+      </div>
       <div id="nkwasibweConfirmGroup" style="display:none;margin-bottom:16px;">
         <label for="nkwasibweAuthConfirm" style="display:block;margin-bottom:6px;font-weight:600;">Confirm new password</label>
         <input id="nkwasibweAuthConfirm" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat new password" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:16px;">
@@ -12287,6 +12324,9 @@ function showAuthenticationDialog(options = {}) {
   const forgotGroup = document.getElementById("nkwasibweForgotGroup");
   const forgotButton = document.getElementById("nkwasibweForgotButton");
   const confirmGroup = document.getElementById("nkwasibweConfirmGroup");
+  const otpButton = document.getElementById("nkwasibweEmailOtpButton");
+  const otpCodeGroup = document.getElementById("nkwasibweOtpCodeGroup");
+  const otpCodeInput = document.getElementById("nkwasibweOtpCode");
   const confirmInput = document.getElementById("nkwasibweAuthConfirm");
   const backButton = document.getElementById("nkwasibweAuthBack");
   const tabs = document.getElementById("nkwasibweAuthTabs");
@@ -12305,6 +12345,7 @@ function showAuthenticationDialog(options = {}) {
     );
 
   let mode = "login";
+  let emailOtpAvailable = false;
 
   function setMode(newMode) {
     mode = newMode;
@@ -12312,21 +12353,26 @@ function showAuthenticationDialog(options = {}) {
     const forgotMode = mode === "forgot";
     const resetMode = mode === "reset";
     const loginMode = mode === "login";
+    const otpRequestMode = mode === "otp-request";
+    const otpVerifyMode = mode === "otp-verify";
+    const otpMode = otpRequestMode || otpVerifyMode;
     nameGroup.style.display = registerMode ? "block" : "none";
     emailGroup.style.display = resetMode ? "none" : "block";
-    passwordGroup.style.display = forgotMode ? "none" : "block";
+    passwordGroup.style.display = (forgotMode || otpMode) ? "none" : "block";
     forgotGroup.style.display = loginMode ? "block" : "none";
+    otpButton.style.display = loginMode && emailOtpAvailable ? "inline-block" : "none";
+    otpCodeGroup.style.display = otpVerifyMode ? "block" : "none";
     confirmGroup.style.display = resetMode ? "block" : "none";
     backButton.style.display = (forgotMode || resetMode) ? "block" : "none";
     tabs.style.display = (forgotMode || resetMode) ? "none" : "flex";
     emailInput.required = !resetMode;
-    passwordInput.required = !forgotMode;
+    passwordInput.required = !(forgotMode || otpMode);
     confirmInput.required = resetMode;
     passwordInput.autocomplete = (registerMode || resetMode) ? "new-password" : "current-password";
     passwordInput.minLength = 8;
     confirmInput.minLength = 8;
     passwordInput.placeholder = resetMode ? "New password" : "Password";
-    submitButton.textContent = registerMode ? "Create account" : forgotMode ? "Send recovery link" : resetMode ? "Reset password" : "Sign in";
+    submitButton.textContent = registerMode ? "Create account" : forgotMode ? "Send recovery link" : resetMode ? "Reset password" : otpRequestMode ? "Send verification code" : otpVerifyMode ? "Verify and sign in" : "Sign in";
     loginTab.style.background = registerMode ? "#eeeeee" : "";
     registerTab.style.background = registerMode ? "" : "#eeeeee";
     errorBox.style.display = "none";
@@ -12361,6 +12407,7 @@ function showAuthenticationDialog(options = {}) {
 
 
   forgotButton.addEventListener("click", () => setMode("forgot"));
+  otpButton.addEventListener("click", () => setMode("otp-request"));
   backButton.addEventListener("click", () => setMode("login"));
   if (resetToken) setMode("reset");
 
@@ -12446,11 +12493,29 @@ function showAuthenticationDialog(options = {}) {
       submitButton.disabled =
         true;
 
-      submitButton.textContent = mode === "register" ? "Creating account…" : mode === "forgot" ? "Sending link…" : mode === "reset" ? "Resetting password…" : "Signing in…";
+      submitButton.textContent = mode === "register" ? "Creating account…" : mode === "forgot" ? "Sending link…" : mode === "reset" ? "Resetting password…" : mode === "otp-request" ? "Sending code…" : mode === "otp-verify" ? "Verifying code…" : "Signing in…";
 
       try {
 
         let data;
+
+        if (mode === "otp-request") {
+          await requestEmailLoginCode(email);
+          setMode("otp-verify");
+          errorBox.style.display = "block";
+          errorBox.style.background = "#e9f7ef";
+          errorBox.style.color = "#17663a";
+          errorBox.textContent = "Niba email ihuye na konti, code y'imibare 6 yoherejwe kuri email yawe. Reba inbox na spam.";
+          return;
+        }
+
+        if (mode === "otp-verify") {
+          data = await verifyEmailLoginCode(email, otpCodeInput.value);
+          if (!data?.token) {
+            throw new Error(data?.message || data?.error || "Email verification failed.");
+          }
+          saveAuth(data.token, data.user || null);
+        }
 
         if (mode === "forgot") {
           await requestPasswordReset(email);
@@ -12487,7 +12552,7 @@ function showAuthenticationDialog(options = {}) {
               password
             );
 
-        } else {
+        } else if (mode === "login") {
 
           data =
             await login(
@@ -12563,12 +12628,20 @@ function showAuthenticationDialog(options = {}) {
         submitButton.disabled =
           false;
 
-        submitButton.textContent = mode === "register" ? "Create account" : mode === "forgot" ? "Send recovery link" : mode === "reset" ? "Reset password" : "Sign in";
+        submitButton.textContent = mode === "register" ? "Create account" : mode === "forgot" ? "Send recovery link" : mode === "reset" ? "Reset password" : mode === "otp-request" ? "Send verification code" : mode === "otp-verify" ? "Verify and sign in" : "Sign in";
       }
 
     }
   );
   setMode(resetToken ? "reset" : (options.initialMode || "login"));
+  getAuthProviderStatus().then((status) => {
+    const emailCode = status?.providers?.find((provider) => provider.id === "email_code");
+    emailOtpAvailable = Boolean(emailCode?.enabled && emailCode?.implemented);
+    otpButton.style.display = mode === "login" && emailOtpAvailable ? "inline-block" : "none";
+  }).catch(() => {
+    emailOtpAvailable = false;
+    otpButton.style.display = "none";
+  });
 }
 // ============================================================
 // NKWASIBWE IRHCF - APPLICATION INITIALIZATION

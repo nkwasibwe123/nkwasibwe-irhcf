@@ -45,6 +45,8 @@ const pool = require("./db/pool");
 const { createHandOfGodServerIntegration } = require("./core/hand-of-god-server-integration");
 const { createHandOfGodRouter } = require("./routes/hand-of-god");
 const { createPlatformOwnerSecurityRouter } = require("./routes/platform-owner-security");
+const { createEmailOtpAuthRouter, ensureEmailOtpSchema } = require("./routes/email-otp-auth");
+const { createAuthProviderStatusRouter } = require("./routes/auth-provider-status");
 const handOfGodIntegration = createHandOfGodServerIntegration({
   pool,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
@@ -404,6 +406,44 @@ app.use(
 // ============================================================
 
 registerSearchRoutes(app, authenticateToken);
+
+// Email OTP sign-in is additive: password login remains available during client migration.
+const emailOtpDeliveryConfigured = Boolean(
+  process.env.RESEND_API_KEY &&
+  (process.env.RESEND_FROM_EMAIL || process.env.AUTH_EMAIL_FROM) &&
+  String(process.env.RESEND_FREE_TIER_CONFIRMED || "").toLowerCase() === "true"
+);
+app.use("/api/auth", createAuthProviderStatusRouter());
+app.use("/api/auth", createEmailOtpAuthRouter({
+  pool,
+  bcrypt,
+  issueToken: createToken,
+  safeUser,
+  hashSecret: JWT_SECRET,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit),
+  sendEmail: async ({ to, code, expiresInMinutes }) => {
+    if (!emailOtpDeliveryConfigured) {
+      throw Object.assign(new Error("Email OTP delivery is not configured."), { code: "AUTH_OTP_DELIVERY_NOT_CONFIGURED" });
+    }
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + process.env.RESEND_API_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        from: process.env.RESEND_FROM_EMAIL || process.env.AUTH_EMAIL_FROM,
+        to: [to],
+        subject: "Your Nkwasibwe IRHCF verification code",
+        text: "Your Nkwasibwe IRHCF sign-in code is " + code + ". It expires in " + expiresInMinutes + " minutes. If you did not request it, ignore this email.",
+        html: "<p>Your Nkwasibwe IRHCF sign-in code is:</p><p style=\"font-size:28px;font-weight:bold;letter-spacing:6px\">" + code + "</p><p>It expires in " + expiresInMinutes + " minutes. If you did not request it, ignore this email.</p>"
+      })
+    });
+    if (!response.ok) {
+      throw Object.assign(new Error("Email OTP could not be delivered."), { code: "AUTH_OTP_DELIVERY_FAILED" });
+    }
+  }
+}));
 
 // Owner bootstrap and recovery use the existing JWT/password policy and PostgreSQL pool.
 // Recovery rotates one-time codes and increments users.token_version to revoke all sessions.
@@ -33723,6 +33763,7 @@ async function startServer() {
       );
 
       await createSchema();
+      await ensureEmailOtpSchema(pool);
 
       await ensureCommerceSchema(pool);
       await ensureMarketplaceChatSchema(pool);
