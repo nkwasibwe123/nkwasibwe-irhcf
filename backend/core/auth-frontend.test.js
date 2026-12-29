@@ -99,3 +99,14 @@ test("Google sign-in configuration fails closed until all strong secrets and HTT
   assert.equal(configured({ ...env, GOOGLE_SIGNIN_FRONTEND_ORIGIN: "http://nkwasibwe-irhcf-web.onrender.com" }), false);
   assert.equal(configured({ ...env, IRHCF_OAUTH_CONTEXT_ENCRYPTION_KEY: "weak" }), false);
 });
+
+
+test("Google OIDC callback emits safe stage diagnostics without logging credentials or tokens", () => {
+  const route = fs.readFileSync(path.join(root, "backend/routes/google-signin-auth.js"), "utf8");
+  assert.match(route, /failureStage = "authorization_code_exchange"/);
+  assert.match(route, /failureStage = "id_token_verification"/);
+  assert.match(route, /failureStage = "account_lookup"/);
+  assert.match(route, /\[GOOGLE_SIGNIN_FAILURE\]/);
+  assert.match(route, /errorCode: safeCode/);
+  assert.doesNotMatch(route, /console\.(?:log|error)\([^\n]*(?:client_secret|id_token|access_token|codeVerifier)/i);
+});
