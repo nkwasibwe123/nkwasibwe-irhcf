@@ -225,3 +225,40 @@ test("N-Internet node heartbeat authenticates with the per-node token before use
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test("owner approval returns a one-time heartbeat credential only once",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ const nodeId="123e4567-e89b-42d3-a456-426614174000";
+ const pool={
+  async query(sql){if(/CREATE TABLE|CREATE INDEX|ALTER TABLE/.test(sql))return{rows:[]};throw new Error("Unexpected SQL: "+sql);},
+  async connect(){return{
+   async query(sql,params=[]){
+    if(/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql.trim()))return{rows:[]};
+    if(/UPDATE n_internet_nodes SET state='active'/.test(sql))return{rows:[{node_id:nodeId,node_name:"Owner Node",state:"active"}]};
+    if(/INSERT INTO n_internet_node_events/.test(sql))return{rows:[]};
+    throw new Error("Unexpected client SQL: "+sql);
+   },
+   release(){}
+  };}
+ };
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:"42"};next();},
+  pool,ownerDbUserId:"42"
+ }));
+ const server=app.listen(0);
+ try{
+  const response=await fetch("http://127.0.0.1:"+server.address().port+"/api/n-internet/nodes/"+nodeId+"/approve",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({confirmation:"APPROVE N-INTERNET NODE "+nodeId})
+  });
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(body.node.state,"active");
+  assert.equal(body.oneTimeSecret,true);
+  assert.equal(body.nodeAuthToken.length,43);
+ }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
