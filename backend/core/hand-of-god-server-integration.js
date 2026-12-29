@@ -89,7 +89,9 @@ function createHandOfGodServerIntegration(options = {}) {
   let ownerVerified = false;
   let initializationError = null;
   let sandboxRunnerStatus = Object.freeze({
-    configured:false, ready:false, controlPlaneReady:false, executionVerified:false,
+    configured:false, healthEndpointReachable:false,
+    backendExecutionEnabled:false, runnerExecutionEnabled:false, executionEnabled:false,
+    ready:false, controlPlaneReady:false, executionVerified:false,
     reason:"not_probed"
   });
 
@@ -158,15 +160,21 @@ function createHandOfGodServerIntegration(options = {}) {
           const probe = await options.probeSandboxRunner();
           sandboxRunnerStatus = Object.freeze({
             configured:probe?.configured === true,
+            healthEndpointReachable:probe?.healthEndpointReachable === true,
+            backendExecutionEnabled:probe?.backendExecutionEnabled === true,
+            runnerExecutionEnabled:probe?.runnerExecutionEnabled === true,
+            executionEnabled:probe?.executionEnabled === true,
             ready:probe?.ready === true,
             controlPlaneReady:probe?.controlPlaneReady === true,
             executionVerified:probe?.executionVerified === true,
             reason:probe?.ready === true ? null :
-              probe?.configured === true ? "runner_not_ready" : "runner_not_configured"
+              String(probe?.reason || (probe?.configured === true ? "runner_not_ready" : "runner_not_configured")).slice(0, 300)
           });
         } catch {
           sandboxRunnerStatus = Object.freeze({
-            configured:false, ready:false, controlPlaneReady:false, executionVerified:false,
+            configured:false, healthEndpointReachable:false,
+            backendExecutionEnabled:false, runnerExecutionEnabled:false, executionEnabled:false,
+            ready:false, controlPlaneReady:false, executionVerified:false,
             reason:"probe_failed"
           });
         }
