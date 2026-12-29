@@ -45,6 +45,12 @@ No product can contain every future invention before it exists. The programme mu
 - Builder agents create isolated candidate changes; CI runs tests and security scans.
 - Deployment controller uses staged rollout, health verification, rollback, and owner approval for risky or production-impacting changes.
 
+## Current node registry milestone
+
+The backend includes an owner-controlled node enrollment registry: one-time enrollment tokens are stored as SHA-256 hashes, a joining node submits only its WireGuard public key and an allowlisted capability list, and new nodes enter `pending` until the owner explicitly approves them. The owner can revoke pending or active nodes. State changes are persisted and audit events are recorded. The private WireGuard key is never requested or stored.
+
+This registry does not yet generate peer configurations, install WireGuard, exchange traffic, perform heartbeats, verify node reachability, or enable routing. Node enrollment and approval are not evidence that a tunnel or mesh is live. `networkForwardingActive` remains false.
+
 ## Phone-off operation
 The phone is a client, not the host. Persistent execution must run on an always-on worker or independently managed node with durable storage and scheduler. A phone-off test must demonstrate:
 1. A scheduled research task is created and claimed without a phone session.
