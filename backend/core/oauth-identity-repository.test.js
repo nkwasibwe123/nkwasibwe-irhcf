@@ -38,6 +38,13 @@ function fixture() {
             identities.set(key, { userId: params[0], revoked: false });
             return { rows: [] };
           }
+          if (/UPDATE oauth_provider_identities/.test(sql)) {
+            const key = [params[1], params[2]].join(":");
+            const row = identities.get(key);
+            if (!row || row.userId !== params[0] || row.revoked) return { rows: [] };
+            row.revoked = true;
+            return { rows: [{ user_id: row.userId }] };
+          }
           return { rows: [] };
         },
         release() { released += 1; }
