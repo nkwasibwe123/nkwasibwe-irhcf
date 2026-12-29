@@ -10,7 +10,7 @@ function fakePool(){
  const pool={
   tokens,nodes,events,
   async query(sql,params=[]){
-   if(/CREATE TABLE|CREATE INDEX|ALTER TABLE/.test(sql))return{rows:[]};
+   if(/CREATE TABLE|CREATE (?:UNIQUE )?INDEX|ALTER TABLE/.test(sql))return{rows:[]};
    if(/INSERT INTO n_internet_enrollment_tokens/.test(sql)){
     tokens.set(params[0],{token_hash:params[0],owner_user_id:params[1],expires_at:params[2],used_at:null});return{rows:[]};
    }
