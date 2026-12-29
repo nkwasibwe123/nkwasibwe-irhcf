@@ -12503,6 +12503,10 @@ function showAuthenticationDialog(options = {}) {
 
         if (mode === "otp-verify") {
           data = await verifyEmailLoginCode(email, otpCodeInput.value);
+          if (!data?.token) {
+            throw new Error(data?.message || data?.error || "Email verification failed.");
+          }
+          saveAuth(data.token, data.user || null);
         }
 
         if (mode === "forgot") {
