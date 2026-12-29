@@ -397,6 +397,30 @@ async function createSchema() {
   `);
 
   // ============================================================
+  // DURABLE OAUTH LOGIN TRANSACTIONS
+  // ============================================================
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS oauth_login_transactions (
+      id BIGSERIAL PRIMARY KEY,
+      provider TEXT NOT NULL CHECK (provider IN ('google','facebook','telegram','apple','microsoft')),
+      intent TEXT NOT NULL CHECK (intent IN ('sign_in','link_account')),
+      user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      state_hash CHAR(64) NOT NULL UNIQUE,
+      protected_context TEXT NOT NULL,
+      redirect_uri TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      consumed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CHECK ((intent = 'sign_in' AND user_id IS NULL) OR (intent = 'link_account' AND user_id IS NOT NULL))
+    );
+    CREATE INDEX IF NOT EXISTS idx_oauth_login_transactions_expiry
+      ON oauth_login_transactions (expires_at) WHERE consumed_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_oauth_login_transactions_user
+      ON oauth_login_transactions (user_id, created_at DESC) WHERE user_id IS NOT NULL;
+  `);
+
+  // ============================================================
   // 17. AUDIT EVENTS
   // ============================================================
 
@@ -2195,6 +2219,12 @@ await pool.query(`
       )
     ON CONFLICT (version)
     DO NOTHING;
+  `);
+
+  await pool.query(`
+    INSERT INTO schema_migrations (version, description)
+    VALUES ('2.1.0', 'Durable one-time OAuth login and account-link transaction storage')
+    ON CONFLICT (version) DO NOTHING;
   `);
 
   // ------------------------------------------------------------
