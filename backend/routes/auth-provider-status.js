@@ -1,6 +1,7 @@
 "use strict";
 
 const express = require("express");
+const { configured: isGoogleSignInConfigured } = require("./google-signin-auth");
 const { getResendSender, getSenderDomain, isVerifiedResendSender } = require("../core/resend-sender-policy");
 
 function isConfigured(env, names) {
@@ -19,7 +20,7 @@ function getAuthProviderStatus(env = process.env) {
   const providers = [
     { id: "email_password", label: "Email and password", configured: true, implemented: true, enabled: true, mode: "password" },
     { id: "email_code", label: "Email verification code", configured: emailCodeConfigured, implemented: true, enabled: emailCodeConfigured, mode: "otp" },
-    { id: "google", label: "Google", configured: isConfigured(env, ["GOOGLE_SIGNIN_CLIENT_ID", "GOOGLE_SIGNIN_CLIENT_SECRET", "GOOGLE_SIGNIN_REDIRECT_URI", "GOOGLE_OAUTH_STATE_SECRET", "IRHCF_OAUTH_CONTEXT_ENCRYPTION_KEY", "GOOGLE_SIGNIN_FRONTEND_ORIGIN"]), implemented: true, enabled: isConfigured(env, ["GOOGLE_SIGNIN_CLIENT_ID", "GOOGLE_SIGNIN_CLIENT_SECRET", "GOOGLE_SIGNIN_REDIRECT_URI", "GOOGLE_OAUTH_STATE_SECRET", "IRHCF_OAUTH_CONTEXT_ENCRYPTION_KEY", "GOOGLE_SIGNIN_FRONTEND_ORIGIN"]), mode: "oauth" },
+    { id: "google", label: "Google", configured: isGoogleSignInConfigured(env), implemented: true, enabled: isGoogleSignInConfigured(env), mode: "oauth" },
     { id: "facebook", label: "Facebook", configured: isConfigured(env, ["FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET", "FACEBOOK_SIGNIN_REDIRECT_URI"]), implemented: false, enabled: false, mode: "oauth" },
     { id: "telegram", label: "Telegram", configured: isConfigured(env, ["TELEGRAM_LOGIN_CLIENT_ID", "TELEGRAM_LOGIN_CLIENT_SECRET", "TELEGRAM_LOGIN_REDIRECT_URI"]), implemented: false, enabled: false, mode: "oidc" },
     { id: "apple", label: "Apple", configured: isConfigured(env, ["APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY", "APPLE_SIGNIN_REDIRECT_URI"]), implemented: false, enabled: false, mode: "oidc" },
