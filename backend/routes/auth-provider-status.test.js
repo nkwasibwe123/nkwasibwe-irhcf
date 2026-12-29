@@ -1,0 +1,41 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { getAuthProviderStatus } = require("./auth-provider-status");
+
+test("provider status enables only methods with complete credentials", () => {
+  const result = getAuthProviderStatus({
+    RESEND_API_KEY: "configured",
+    AUTH_EMAIL_FROM: "auth@example.test",
+    RESEND_FREE_TIER_CONFIRMED: "true",
+    GOOGLE_SIGNIN_CLIENT_ID: "id",
+    GOOGLE_SIGNIN_CLIENT_SECRET: "secret",
+    GOOGLE_SIGNIN_REDIRECT_URI: "https://api.example.test/google/callback",
+    FACEBOOK_APP_ID: "partial"
+  });
+  const byId = Object.fromEntries(result.providers.map((provider) => [provider.id, provider]));
+  assert.equal(byId.email_password.enabled, true);
+  assert.equal(byId.email_code.enabled, true);
+  assert.equal(byId.google.enabled, true);
+  assert.equal(byId.facebook.enabled, false);
+  assert.equal(byId.telegram.enabled, false);
+  assert.equal(byId.phone.enabled, false);
+});
+
+test("email code sign-in stays disabled until sender and free-tier confirmation exist", () => {
+  const result = getAuthProviderStatus({
+    RESEND_API_KEY: "configured",
+    AUTH_EMAIL_FROM: "auth@example.test"
+  });
+  const emailCode = result.providers.find((provider) => provider.id === "email_code");
+  assert.equal(emailCode.enabled, false);
+});
+
+test("provider status contains no credential values", () => {
+  const result = JSON.stringify(getAuthProviderStatus({
+    GOOGLE_SIGNIN_CLIENT_ID: "do-not-return-this",
+    GOOGLE_SIGNIN_CLIENT_SECRET: "do-not-return-this-either"
+  }));
+  assert.equal(result.includes("do-not-return-this"), false);
+});
