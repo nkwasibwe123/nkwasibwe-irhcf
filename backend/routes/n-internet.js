@@ -35,15 +35,15 @@ function inspectGatewayUrl(value) {
 function inspectDnsResolver(value) {
   const raw = String(value || "").trim();
   if (!raw) return { configured:false, valid:false };
-  if (/[\\s/@?#]/.test(raw)) return { configured:true, valid:false };
+  if (/[\s/@?#]/.test(raw)) return { configured:true, valid:false };
   if (net.isIP(raw)) return { configured:true, valid:true };
-  const bracketedIpv6 = raw.match(/^\\[([0-9a-f:]+)\\](?::(\\d{1,5}))?$/i);
+  const bracketedIpv6 = raw.match(/^\[([0-9a-f:]+)\](?::(\d{1,5}))?$/i);
   if (bracketedIpv6) {
     const portValid = bracketedIpv6[2] === undefined ||
       (Number(bracketedIpv6[2]) >= 1 && Number(bracketedIpv6[2]) <= 65535);
     return { configured:true, valid:net.isIP(bracketedIpv6[1]) === 6 && portValid };
   }
-  const match = raw.match(/^([a-z0-9.-]+)(?::(\\d{1,5}))?$/i);
+  const match = raw.match(/^([a-z0-9.-]+)(?::(\d{1,5}))?$/i);
   if (!match) return { configured:true, valid:false };
   const host = match[1];
   const labels = host.split(".");
@@ -58,7 +58,7 @@ function inspectCacheDirectory(value) {
   const raw = String(value || "").trim();
   if (!raw) return { configured:false, valid:false };
   const segments = raw.split(/[\\/]+/);
-  const valid = path.posix.isAbsolute(raw) && !segments.includes("..") && !raw.includes("\\0");
+  const valid = path.posix.isAbsolute(raw) && !segments.includes("..") && !raw.includes("\0");
   return { configured:true, valid };
 }
 
