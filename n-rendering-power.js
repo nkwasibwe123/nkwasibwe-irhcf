@@ -5,8 +5,9 @@
   const $ = id => document.getElementById(id);
   let inventory = null;
   let connected = false;
-  let pendingApiKey = "";
-  let actionInProgress = false;
+  let billableDomainChangesEnabled = false;
+  let paidOperationsEnabled = false;
+  let connectedWorkspaceId = "";
 
   async function api(path, options = {}) {
     const response = await fetch(API + path, {
@@ -73,7 +74,49 @@
     setRows("computeInventory", { services: r.services || { available: true, items: [] } });
     setRows("dataInventory", { postgres: r.postgres || { available: false, items: [] }, keyValue: r.keyValue || { available: false, items: [] }, disks: r.disks || { available: false, items: [] }, envGroups: r.envGroups || { available: false, items: [] } });
     setRows("automationInventory", { workflows: r.workflows || { available: false, items: [] } });
+    setRows("blueprintInventory", { blueprints: r.blueprints || { available: false, items: [] } });
     setRows("operationsInventory", { maintenance: r.maintenance || { available: false, items: [] }, projects: r.projects || { available: false, items: [] } });
+    setRows("sandboxInventory", { sandboxes: r.sandboxes || { available: false, items: [] }, sandboxGroups: r.sandboxGroups || { available: false, items: [] } });
+    const sandboxGroupSelect = $("sandboxGroupSelect");
+    sandboxGroupSelect.replaceChildren();
+    for (const item of (r.sandboxGroups?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + (item.region || "region unknown");
+      sandboxGroupSelect.append(option);
+    }
+    sandboxGroupSelect.disabled = sandboxGroupSelect.options.length === 0;
+    $("loadSandboxResourcesButton").disabled = sandboxGroupSelect.options.length === 0;
+    setRows("platformIntegrationsInventory", { buildSources: r.buildSources || { available: false, items: [] }, dedicatedIPs: r.dedicatedIPs || { available: false, items: [] }, webhooks: r.webhooks || { available: false, items: [] }, registryCredentials: r.registryCredentials || { available: false, items: [] }, notificationSettings: r.notificationSettings || { available: false, items: [] }, notificationOverrides: r.notificationOverrides || { available: false, items: [] } });
+    const workspaceNotifications = (r.notificationSettings?.items || [])[0];
+    if (workspaceNotifications) {
+      if (typeof workspaceNotifications.emailEnabled === "boolean") $("workspaceEmailEnabled").value = String(workspaceNotifications.emailEnabled);
+      if (typeof workspaceNotifications.previewNotificationsEnabled === "boolean") $("workspacePreviewEnabled").value = String(workspaceNotifications.previewNotificationsEnabled);
+      if (["none", "failure", "all"].includes(workspaceNotifications.notificationsToSend)) $("workspaceNotificationsToSend").value = workspaceNotifications.notificationsToSend;
+    }
+    const notificationServiceSelect = $("notificationServiceSelect");
+    notificationServiceSelect.replaceChildren();
+    for (const item of (r.services?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      notificationServiceSelect.append(option);
+    }
+    notificationServiceSelect.disabled = notificationServiceSelect.options.length === 0;
+    syncServiceNotificationInputs();
+    const webhookSelect = $("webhookSelect");
+    webhookSelect.replaceChildren();
+    for (const item of (r.webhooks?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      webhookSelect.append(option);
+    }
+    webhookSelect.disabled = webhookSelect.options.length === 0;
+    $("loadWebhookEventsButton").disabled = webhookSelect.options.length === 0;
     const select = $("resourceSelect");
     select.replaceChildren();
     const choices = [];
@@ -88,13 +131,120 @@
       option.textContent = choice.label;
       select.append(option);
     }
+    const runtimeSelect = $("runtimeServiceSelect");
+    runtimeSelect.replaceChildren();
+    for (const item of (r.services?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      runtimeSelect.append(option);
+    }
+    runtimeSelect.disabled = runtimeSelect.options.length === 0;
+    $("loadRuntimeDetailsButton").disabled = runtimeSelect.options.length === 0;
+    $("loadObservabilityStreamsButton").disabled = runtimeSelect.options.length === 0;
+    const buildSelect = $("buildSourceSelect");
+    buildSelect.replaceChildren();
+    for (const item of (r.buildSources?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      buildSelect.append(option);
+    }
+    buildSelect.disabled = buildSelect.options.length === 0;
+    $("loadBuildHistoryButton").disabled = buildSelect.options.length === 0;
+    $("loadBuildConfigButton").disabled = buildSelect.options.length === 0;
+    const serviceChoices = (r.services?.items || []).filter(item => item && /^srv-[a-z0-9]{10,40}$/i.test(item.id || ""));
+    const routingSelect = $("routingServiceSelect");
+    routingSelect.replaceChildren();
+    for (const item of serviceChoices) {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      routingSelect.append(option);
+    }
+    routingSelect.disabled = routingSelect.options.length === 0;
+    ["headerRulePath", "headerRuleName", "headerRuleValue", "headerRuleConfirmation", "routeRuleSource", "routeRuleDestination", "routeRuleConfirmation"].forEach(id => { $(id).disabled = routingSelect.options.length === 0; });
+    $("routeRuleType").disabled = routingSelect.options.length === 0;
+    updateRoutingConfirmation();
+    const actionSelect = $("actionServiceSelect");
+    actionSelect.replaceChildren();
+    for (const item of serviceChoices) {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.dataset.plan = String(item.plan || item.serviceDetails?.plan || "").toLowerCase();
+      option.textContent = (item.name || item.id) + " · " + item.id + " · " + (option.dataset.plan || "plan unknown");
+      actionSelect.append(option);
+    }
+    actionSelect.disabled = serviceChoices.length === 0;
+    $("serviceActionSelect").disabled = serviceChoices.length === 0;
+    $("actionConfirmation").disabled = serviceChoices.length === 0;
+    $("executeServiceActionButton").disabled = serviceChoices.length === 0;
+    $("loadActionAuditButton").disabled = false;
+    $("loadRenderAuditButton").disabled = false;
+    $("loadAutomationRunsButton").disabled = false;
+    $("validateBlueprintButton").disabled = false;
+    if (serviceChoices.length) { updateActionConfirmation(); updateDomainConfirmation(); }
+    else $("actionConfirmationHint").textContent = "No Render services available for actions.";
+    const envGroupSelect = $("envGroupSelect");
+    envGroupSelect.replaceChildren();
+    for (const item of (r.envGroups?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      envGroupSelect.append(option);
+    }
+    envGroupSelect.disabled = envGroupSelect.options.length === 0;
+    $("loadEnvGroupConfigButton").disabled = envGroupSelect.options.length === 0;
+    $("envGroupVarKey").disabled = envGroupSelect.options.length === 0;
+    $("envGroupVarValue").disabled = envGroupSelect.options.length === 0;
+    $("envGroupConfirmation").disabled = envGroupSelect.options.length === 0;
+    $("updateEnvGroupVarButton").disabled = envGroupSelect.options.length === 0;
+    const postgresSelect = $("postgresSelect");
+    postgresSelect.replaceChildren();
+    for (const item of (r.postgres?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      postgresSelect.append(option);
+    }
+    postgresSelect.disabled = postgresSelect.options.length === 0;
+    $("loadPostgresBackupsButton").disabled = postgresSelect.options.length === 0;
+    $("loadPostgresDiagnosticsButton").disabled = postgresSelect.options.length === 0;
+    const diskSelect = $("diskSelect");
+    diskSelect.replaceChildren();
+    for (const item of (r.disks?.items || [])) {
+      if (!item?.id) continue;
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = (item.name || item.id) + " · " + item.id;
+      diskSelect.append(option);
+    }
+    diskSelect.disabled = diskSelect.options.length === 0;
+    $("loadDiskSnapshotsButton").disabled = diskSelect.options.length === 0;
     select.disabled = choices.length === 0;
     $("loadObservabilityButton").disabled = choices.length === 0;
-    $("loadDeploysButton").disabled = !choices.some(choice => choice.id.startsWith("srv-"));
-    updateServiceActionButtons();
+    $("loadDeploysButton").disabled = serviceChoices.length === 0;
+    const hasService = serviceChoices.length > 0;
+    $("loadEventsButton").disabled = !hasService;
+    $("loadConfigurationButton").disabled = !hasService;
+    $("loadRoutingConfigButton").disabled = !hasService;
+    $("envVarKey").disabled = !hasService;
+    $("envVarValue").disabled = !hasService;
+    $("envConfirmation").disabled = !hasService;
+    $("updateEnvVarButton").disabled = !hasService;
+    $("loadDomainsButton").disabled = !hasService;
+    $("verifyDomainRef").disabled = !hasService;
+    $("verifyDomainConfirmation").disabled = !hasService;
+    $("customDomainName").disabled = !hasService;
+    $("domainConfirmation").disabled = !hasService;
+    $("addCustomDomainButton").disabled = !hasService;
     if (choices.length) select.value = choices[0].id;
-    $("analyzeMigrationButton").disabled = false;
     $("exportMigrationButton").disabled = false;
+    $("analyzeMigrationButton").disabled = false;
     $("migrationMessage").textContent = "Inventory is ready. The manifest contains metadata only; it excludes secrets and does not move live data.";
     const ready = $("readinessList").querySelectorAll("div");
     ready[0].lastElementChild.textContent = "Connected";
@@ -102,45 +252,92 @@
     ready[2].lastElementChild.textContent = "Manifest preparation available";
     ready[3].lastElementChild.textContent = "Read-only inventory";
   }
-  function updateServiceActionButtons() {
-    const selected = $("resourceSelect")?.value || "";
-    const isService = selected.startsWith("srv-");
-    if ($("restartServiceButton")) $("restartServiceButton").disabled = !isService || actionInProgress;
-    if ($("deployServiceButton")) $("deployServiceButton").disabled = !isService || actionInProgress;
+  function updateEnvConfirmation() {
+    const serviceId = $("actionServiceSelect").value;
+    const key = $("envVarKey").value.trim();
+    const phrase = serviceId && key ? "CONFIRM UPDATE ENV " + serviceId + " " + key : "";
+    $("envConfirmationHint").textContent = phrase
+      ? "To proceed, type exactly: " + phrase + ". Updating may trigger a new deploy or restart."
+      : "Choose a service and enter the variable key.";
+    $("envConfirmation").value = "";
+    $("updateEnvVarButton").disabled = !serviceId || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key);
   }
-  async function runServiceAction(action) {
-    const serviceId = $("resourceSelect").value;
-    if (!serviceId.startsWith("srv-") || actionInProgress) return;
-    const phrase = action.toUpperCase() + " " + serviceId;
-    const entered = window.prompt(
-      (action === "deploy" ? "Deploy the latest commit for this existing free service?" : "Restart this existing free service?") +
-      " This can briefly interrupt the service. Type exactly: " + phrase
-    );
-    if (entered !== phrase) {
-      $("operationsOutput").textContent = "Action cancelled. No Render change was requested.";
-      return;
-    }
-    actionInProgress = true;
-    updateServiceActionButtons();
-    $("operationsOutput").textContent = "Verifying workspace, free plan and owner confirmation…";
-    try {
-      const result = await api("/service/" + encodeURIComponent(serviceId) + "/actions", {
-        method: "POST",
-        body: JSON.stringify({ action, confirmation: entered })
-      });
-      $("operationsOutput").textContent = JSON.stringify(result, null, 2);
-      if (action === "deploy") {
-        const deploys = await api("/service/" + encodeURIComponent(serviceId) + "/deploys");
-        $("operationsOutput").textContent += "\n\nLatest deploy history:\n" + JSON.stringify(deploys.deploys || [], null, 2);
-      }
-    } catch (error) {
-      $("operationsOutput").textContent = error.message;
-    } finally {
-      actionInProgress = false;
-      updateServiceActionButtons();
-    }
+  function updateDomainConfirmation() {
+    const serviceId = $("actionServiceSelect").value;
+    const domain = $("customDomainName").value.trim().toLowerCase().replace(/\.$/, "");
+    const phrase = serviceId && domain ? "CONFIRM ADD DOMAIN " + serviceId + " " + domain : "";
+    $("domainConfirmationHint").textContent = phrase
+      ? "To proceed, type exactly: " + phrase + ". DNS must be configured at your domain registrar."
+      : "Choose a service and enter a domain name.";
+    $("domainConfirmation").value = "";
+    $("addCustomDomainButton").disabled = !billableDomainChangesEnabled || !serviceId || !domain;
+    if (!billableDomainChangesEnabled) $("domainConfirmationHint").textContent = "Custom-domain creation is disabled under the current zero-budget policy.";
   }
-
+  function syncServiceNotificationInputs() {
+    const serviceId = $("notificationServiceSelect").value;
+    const override = (inventory?.notificationOverrides?.items || []).find(item => String(item.serviceId || "") === serviceId);
+    $("servicePreviewNotifications").value = override?.previewNotificationsEnabled || "default";
+    $("serviceNotificationsToSend").value = override?.notificationsToSend || "default";
+    updateNotificationHints();
+  }
+  function updateRoutingConfirmation() {
+    const serviceId = $("routingServiceSelect").value;
+    const path = $("headerRulePath").value.trim();
+    const name = $("headerRuleName").value.trim();
+    const value = $("headerRuleValue").value;
+    const safeRulePath = value => {
+      if (!value.startsWith("/") || value.startsWith("//") || value.length > 1024 || /[?#\r\n\\]/.test(value)) return false;
+      try {
+        const decoded = decodeURIComponent(value);
+        return !decoded.startsWith("//") && !decoded.includes("\\") && !/[\u0000-\u001f]/.test(decoded) && !decoded.split("/").includes("..");
+      } catch (_) { return false; }
+    };
+    const safeHeaderPath = safeRulePath(path);
+    const safeHeaderName = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/.test(name);
+    const safeHeaderValue = value.length > 0 && value.length <= 4096 && !/[\r\n]/.test(value);
+    const headerPhrase = serviceId && safeHeaderPath && safeHeaderName && safeHeaderValue
+      ? "CONFIRM ADD HEADER " + serviceId + " " + path + " " + name : "";
+    $("headerRuleHint").textContent = headerPhrase ? "Type exactly: " + headerPhrase : "Choose a service and enter a valid single-line header rule.";
+    $("addHeaderRuleButton").disabled = !headerPhrase || $("headerRuleConfirmation").value.trim() !== headerPhrase;
+    const type = $("routeRuleType").value;
+    const source = $("routeRuleSource").value.trim();
+    const destination = $("routeRuleDestination").value.trim();
+    const safeRoutePath = safeRulePath;
+    const routePhrase = serviceId && ["redirect", "rewrite"].includes(type) && safeRoutePath(source) && safeRoutePath(destination)
+      ? "CONFIRM ADD ROUTE " + serviceId + " " + type + " " + source + " " + destination : "";
+    $("routeRuleHint").textContent = routePhrase ? "Type exactly: " + routePhrase : "Choose a service and enter safe local source/destination paths.";
+    $("addRouteRuleButton").disabled = !routePhrase || $("routeRuleConfirmation").value.trim() !== routePhrase;
+  }
+  function updateNotificationHints() {
+    const workspacePhrase = connectedWorkspaceId ? "CONFIRM WORKSPACE NOTIFICATIONS " + connectedWorkspaceId : "";
+    $("workspaceNotificationHint").textContent = workspacePhrase
+      ? "Type exactly: " + workspacePhrase
+      : "Connect a Render workspace first.";
+    const serviceId = $("notificationServiceSelect").value;
+    const servicePhrase = serviceId ? "CONFIRM SERVICE NOTIFICATIONS " + serviceId : "";
+    $("serviceNotificationHint").textContent = servicePhrase
+      ? "Type exactly: " + servicePhrase
+      : "Choose a service.";
+    $("updateWorkspaceNotificationsButton").disabled = !connectedWorkspaceId || $("workspaceNotificationConfirmation").value.trim() !== workspacePhrase;
+    $("updateServiceNotificationsButton").disabled = !serviceId || $("serviceNotificationConfirmation").value.trim() !== servicePhrase;
+  }
+  function updateActionConfirmation() {
+    const serviceId = $("actionServiceSelect").value;
+    const action = $("serviceActionSelect").value;
+    const deployId = $("rollbackDeploySelect").value;
+    const selectedPlan = $("actionServiceSelect").selectedOptions[0]?.dataset.plan || "";
+    const paidActionBlocked = ["deploy", "resume", "rollback"].includes(action) && selectedPlan !== "free" && !paidOperationsEnabled;
+    const phrase = serviceId && (action !== "rollback" || deployId)
+      ? "CONFIRM " + action.toUpperCase() + " " + serviceId + (action === "rollback" ? " " + deployId : "")
+      : "";
+    $("actionConfirmationHint").textContent = paidActionBlocked
+      ? "Blocked by the zero-budget policy: this service has a paid or unverified plan. Only free-plan deploy/resume/rollback is enabled unless the owner separately approves paid operations."
+      : phrase
+        ? "To proceed, type exactly: " + phrase + (action === "suspend" ? " · This will take the service offline." : action === "rollback" ? " · This changes the running version; automatic deploys remain enabled." : "")
+        : action === "rollback" ? "Load deploy history and choose the previous deploy first." : "Choose a service and action.";
+    $("actionConfirmation").value = "";
+    $("executeServiceActionButton").disabled = !serviceId || (action === "rollback" && !deployId) || paidActionBlocked;
+  }
   async function refreshInventory() {
     if (!token) throw new Error("Injira muri konti ya Nkwasibwe IRHCF mbere yo guhuza Render.");
     const data = await api("/inventory");
@@ -155,6 +352,9 @@
     }
     const status = await api("/status");
     connected = status.connected;
+    connectedWorkspaceId = status.workspace?.id || "";
+    billableDomainChangesEnabled = status.billableDomainChangesEnabled === true;
+    paidOperationsEnabled = status.paidOperationsEnabled === true;
     if (status.workspace) {
       $("workspaceInfo").hidden = false;
       $("workspaceInfo").textContent = "Connected workspace: " + status.workspace.name + " (" + status.workspace.id + ")";
@@ -164,6 +364,7 @@
     badge(connected ? "connected" : "unknown", connected ? "Connected · " + status.workspace.name : "Not connected");
     if (!status.credentialEncryptionReady) $("connectionMessage").textContent = "Server-side IRHCF_CREDENTIALS_KEY ntirashyizweho. Render API key ntishobora kubikwa neza kugeza secret encryption ibonetse.";
     else if (!connected) $("connectionMessage").textContent = "API key ibikwa encrypted kuri server. Nta key igaragara muri dashboard nyuma yo kuyibika.";
+    updateNotificationHints();
     if (connected) await refreshInventory();
   }
 
@@ -173,37 +374,43 @@
   }));
   $("connectForm").addEventListener("submit", async event => {
     event.preventDefault();
-    if (!token) return showError(new Error("Sign in to Nkwasibwe IRHCF first."));
     const input = $("renderApiKey");
-    const button = $("verifyRenderButton");
+    const apiKey = input.value.trim();
+    if (!token) return showError(new Error("Sign in to Nkwasibwe IRHCF first."));
+    if (!apiKey) return;
+    const button = $("connectForm").querySelector("button[type=submit]");
     button.disabled = true;
+    button.textContent = "Verifying…";
     try {
-      if (!pendingApiKey) {
-        const apiKey = input.value.trim();
-        if (!apiKey) return;
-        button.textContent = "Checking workspaces…";
-        const result = await api("/workspaces", { method: "POST", body: JSON.stringify({ apiKey }) });
-        pendingApiKey = apiKey;
-        input.value = "";
-        const select = $("renderWorkspaceSelect");
-        select.replaceChildren();
-        for (const workspace of result.workspaces || []) {
-          const option = document.createElement("option");
-          option.value = workspace.id;
-          option.textContent = workspace.name + " · " + workspace.id;
-          select.append(option);
-        }
-        if (!select.options.length) throw new Error("No accessible Render workspace was returned.");
-        $("workspacePicker").hidden = false;
-        input.hidden = true;
-        button.textContent = "Connect selected workspace";
-        $("connectionMessage").textContent = "API key verified. Choose the exact workspace to connect; the key remains only in temporary page memory until you connect.";
-        return;
+      const result = await api("/workspaces", { method: "POST", body: JSON.stringify({ apiKey }) });
+      const select = $("renderWorkspaceSelect");
+      select.replaceChildren();
+      for (const workspace of result.workspaces || []) {
+        const option = document.createElement("option");
+        option.value = workspace.id;
+        option.textContent = workspace.name + " · " + workspace.id;
+        select.append(option);
       }
-      button.textContent = "Connecting…";
-      const result = await api("/connect", { method: "POST", body: JSON.stringify({ apiKey: pendingApiKey, workspaceId: $("renderWorkspaceSelect").value }) });
-      pendingApiKey = "";
-      $("workspacePicker").hidden = true;
+      select.disabled = select.options.length === 0;
+      $("saveRenderConnectionButton").disabled = select.options.length === 0;
+      $("connectionMessage").textContent = select.options.length
+        ? "API key verified. Choose the exact workspace to connect; the key has not been saved yet."
+        : "This API key did not return an accessible Render workspace.";
+    } catch (error) { showError(error); }
+    finally { button.disabled = false; button.textContent = "Verify key"; }
+  });
+  $("saveRenderConnectionButton").addEventListener("click", async () => {
+    const apiKey = $("renderApiKey").value.trim();
+    const workspaceId = $("renderWorkspaceSelect").value;
+    if (!apiKey || !workspaceId) return;
+    const button = $("saveRenderConnectionButton");
+    button.disabled = true;
+    button.textContent = "Connecting…";
+    try {
+      const result = await api("/connect", { method: "POST", body: JSON.stringify({ apiKey, workspaceId }) });
+      $("renderApiKey").value = "";
+      $("renderWorkspaceSelect").replaceChildren();
+      $("renderWorkspaceSelect").disabled = true;
       $("workspaceInfo").hidden = false;
       $("workspaceInfo").textContent = "Connected workspace: " + result.workspace.name + " (" + result.workspace.id + ")";
       $("connectForm").hidden = true;
@@ -211,23 +418,68 @@
       $("connectionMessage").textContent = "Render API key verified and stored encrypted. Key is not returned to this browser.";
       await refreshInventory();
     } catch (error) { showError(error); }
-    finally { button.disabled = false; button.textContent = pendingApiKey ? "Connect selected workspace" : "Verify API key"; }
+    finally { button.disabled = false; button.textContent = "Connect selected workspace"; }
   });
   $("refreshButton").addEventListener("click", async () => {
     try { await refreshStatus(); } catch (error) { showError(error); }
   });
+  $("loadObservabilityStreamsButton").addEventListener("click", async () => {
+    const id = $("runtimeServiceSelect").value;
+    if (!id) return;
+    $("observabilityStreamsOutput").textContent = "Loading workspace metrics/log stream and service override settings; tokens and endpoint paths are hidden…";
+    try {
+      const data = await api("/observability/streams?resourceId=" + encodeURIComponent(id));
+      $("observabilityStreamsOutput").textContent = JSON.stringify(data.streams || {}, null, 2);
+    } catch (error) { $("observabilityStreamsOutput").textContent = error.message; }
+  });
+  $("loadRuntimeDetailsButton").addEventListener("click", async () => {
+    const id = $("runtimeServiceSelect").value;
+    if (!id) return;
+    $("runtimeDetailsOutput").textContent = "Loading runtime instances, outbound IPs and one-off job summaries…";
+    try {
+      const data = await api("/service/" + encodeURIComponent(id) + "/runtime-details");
+      $("runtimeDetailsOutput").textContent = JSON.stringify(data.runtime || {}, null, 2);
+    } catch (error) { $("runtimeDetailsOutput").textContent = error.message; }
+  });
+  $("loadBuildConfigButton").addEventListener("click", async () => {
+    const id = $("buildSourceSelect").value;
+    if (!id) return;
+    $("buildConfigOutput").textContent = "Loading build source settings; environment values and secret file contents remain hidden…";
+    try {
+      const data = await api("/build-source/" + encodeURIComponent(id) + "/configuration");
+      $("buildConfigOutput").textContent = JSON.stringify(data.buildSource || {}, null, 2);
+    } catch (error) { $("buildConfigOutput").textContent = error.message; }
+  });
+  $("loadBuildHistoryButton").addEventListener("click", async () => {
+    const id = $("buildSourceSelect").value;
+    if (!id) return;
+    $("buildHistoryOutput").textContent = "Loading recent shared build history…";
+    try {
+      const data = await api("/build-source/" + encodeURIComponent(id) + "/builds");
+      $("buildHistoryOutput").textContent = JSON.stringify(data.builds || [], null, 2);
+    } catch (error) { $("buildHistoryOutput").textContent = error.message; }
+  });
   $("loadDeploysButton").addEventListener("click", async () => {
-    const id = $("resourceSelect").value;
+    const id = $("actionServiceSelect").value;
     if (!id || !id.startsWith("srv-")) return;
     $("operationsOutput").textContent = "Loading deploy history…";
     try {
       const data = await api("/service/" + encodeURIComponent(id) + "/deploys");
-      $("operationsOutput").textContent = JSON.stringify(data.deploys || [], null, 2);
+      const deploys = data.deploys || [];
+      const rollback = $("rollbackDeploySelect");
+      rollback.replaceChildren();
+      for (const deploy of deploys) {
+        if (!deploy?.id || !["deactivated"].includes(String(deploy.status || ""))) continue;
+        const option = document.createElement("option");
+        option.value = deploy.id;
+        option.textContent = (deploy.status || "unknown") + " · " + deploy.id + (deploy.createdAt ? " · " + new Date(deploy.createdAt).toLocaleString() : "");
+        rollback.append(option);
+      }
+      rollback.disabled = rollback.options.length === 0;
+      $("operationsOutput").textContent = JSON.stringify(deploys, null, 2);
+      updateActionConfirmation();
     } catch (error) { $("operationsOutput").textContent = error.message; }
   });
-  $("resourceSelect").addEventListener("change", updateServiceActionButtons);
-  $("restartServiceButton").addEventListener("click", () => runServiceAction("restart"));
-  $("deployServiceButton").addEventListener("click", () => runServiceAction("deploy"));
   $("loadObservabilityButton").addEventListener("click", async () => {
     const id = $("resourceSelect").value;
     if (!id) return;
@@ -237,12 +489,390 @@
       $("operationsOutput").textContent = JSON.stringify(data, null, 2);
     } catch (error) { $("operationsOutput").textContent = error.message; }
   });
+  $("validateBlueprintButton").addEventListener("click", async () => {
+    const yaml = $("blueprintYaml").value;
+    if (!yaml.trim()) {
+      $("blueprintValidationOutput").textContent = "Paste render.yaml content before validating.";
+      return;
+    }
+    const button = $("validateBlueprintButton");
+    button.disabled = true;
+    button.textContent = "Validating…";
+    $("blueprintValidationOutput").textContent = "Sending YAML to Render's validation endpoint. No resources will be created or changed.";
+    try {
+      const result = await api("/blueprints/validate", { method: "POST", body: JSON.stringify({ yaml }) });
+      $("blueprintValidationOutput").textContent = JSON.stringify(result.validation || {}, null, 2);
+    } catch (error) {
+      $("blueprintValidationOutput").textContent = error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Validate Blueprint only";
+    }
+  });
+  $("loadSandboxResourcesButton").addEventListener("click", async () => {
+    const id = $("sandboxGroupSelect").value;
+    if (!id) return;
+    $("sandboxResourcesOutput").textContent = "Loading sandbox builds, snapshots and credential metadata; no sandbox actions will run…";
+    try {
+      const data = await api("/sandbox-group/" + encodeURIComponent(id) + "/resources");
+      $("sandboxResourcesOutput").textContent = JSON.stringify(data.resources || {}, null, 2);
+    } catch (error) { $("sandboxResourcesOutput").textContent = error.message; }
+  });
+  $("loadAutomationRunsButton").addEventListener("click", async () => {
+    $("automationOutput").textContent = "Loading workflow tasks, flows and recent runs…";
+    try {
+      const data = await api("/automation/runs");
+      $("automationOutput").textContent = JSON.stringify(data.automation || {}, null, 2);
+    } catch (error) { $("automationOutput").textContent = error.message; }
+  });
+  function updateEnvGroupConfirmation() {
+    const groupId = $("envGroupSelect").value;
+    const key = $("envGroupVarKey").value.trim();
+    const phrase = groupId && key ? "CONFIRM UPDATE ENV GROUP " + groupId + " " + key : "";
+    $("envGroupConfirmationHint").textContent = phrase
+      ? "To proceed, type exactly: " + phrase + ". Linked services may need a separate deploy to receive changes."
+      : "Choose an environment group and enter the variable key.";
+    $("updateEnvGroupVarButton").disabled = !groupId || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key);
+  }
+  $("envGroupSelect").addEventListener("change", updateEnvGroupConfirmation);
+  $("envGroupVarKey").addEventListener("input", updateEnvGroupConfirmation);
+  $("updateEnvGroupVarButton").addEventListener("click", async () => {
+    const groupId = $("envGroupSelect").value;
+    const key = $("envGroupVarKey").value.trim();
+    const value = $("envGroupVarValue").value;
+    const confirmation = $("envGroupConfirmation").value.trim();
+    const expected = "CONFIRM UPDATE ENV GROUP " + groupId + " " + key;
+    if (!groupId || !key || confirmation !== expected) {
+      $("dataOutput").textContent = "Environment group update confirmation does not match. No change was sent.";
+      return;
+    }
+    if (!window.confirm("Update this environment-group variable? Linked services may require a separate deploy. The value will not be stored by IRHCF.")) return;
+    const button = $("updateEnvGroupVarButton");
+    button.disabled = true;
+    button.textContent = "Updating…";
+    try {
+      const result = await api("/env-group/" + encodeURIComponent(groupId) + "/env-vars/" + encodeURIComponent(key), {
+        method: "PUT", body: JSON.stringify({ value, confirmation })
+      });
+      $("dataOutput").textContent = JSON.stringify(result, null, 2);
+      $("envGroupVarValue").value = "";
+      $("envGroupConfirmation").value = "";
+    } catch (error) { $("dataOutput").textContent = error.message; }
+    finally { button.disabled = false; button.textContent = "Update environment-group variable"; }
+  });
+  $("loadEnvGroupConfigButton").addEventListener("click", async () => {
+    const id = $("envGroupSelect").value;
+    if (!id) return;
+    $("dataOutput").textContent = "Loading environment group names and linked services; values remain hidden…";
+    try {
+      const data = await api("/env-group/" + encodeURIComponent(id) + "/configuration");
+      $("dataOutput").textContent = JSON.stringify(data, null, 2);
+    } catch (error) { $("dataOutput").textContent = error.message; }
+  });
+  $("loadPostgresBackupsButton").addEventListener("click", async () => {
+    const id = $("postgresSelect").value;
+    if (!id) return;
+    $("dataOutput").textContent = "Loading backup and recovery metadata…";
+    try {
+      const data = await api("/postgres/" + encodeURIComponent(id) + "/backups");
+      $("dataOutput").textContent = JSON.stringify(data, null, 2);
+    } catch (error) { $("dataOutput").textContent = error.message; }
+  });
+  $("loadPostgresDiagnosticsButton").addEventListener("click", async () => {
+    const id = $("postgresSelect").value;
+    if (!id) return;
+    $("postgresDiagnosticsOutput").textContent = "Loading Postgres performance diagnostics. SQL statements and client IP addresses are excluded…";
+    try {
+      const data = await api("/postgres/" + encodeURIComponent(id) + "/diagnostics");
+      $("postgresDiagnosticsOutput").textContent = JSON.stringify(data.diagnostics || {}, null, 2);
+    } catch (error) { $("postgresDiagnosticsOutput").textContent = error.message; }
+  });
+  $("loadDiskSnapshotsButton").addEventListener("click", async () => {
+    const id = $("diskSelect").value;
+    if (!id) return;
+    $("dataOutput").textContent = "Loading disk snapshots…";
+    try {
+      const data = await api("/disk/" + encodeURIComponent(id) + "/snapshots");
+      $("dataOutput").textContent = JSON.stringify(data, null, 2);
+    } catch (error) { $("dataOutput").textContent = error.message; }
+  });
+  $("customDomainName").addEventListener("input", updateDomainConfirmation);
+  $("actionServiceSelect").addEventListener("change", updateDomainConfirmation);
+  $("envVarKey").addEventListener("input", updateEnvConfirmation);
+  $("actionServiceSelect").addEventListener("change", updateEnvConfirmation);
+  $("addCustomDomainButton").addEventListener("click", async () => {
+    const serviceId = $("actionServiceSelect").value;
+    const domain = $("customDomainName").value.trim().toLowerCase().replace(/\.$/, "");
+    const confirmation = $("domainConfirmation").value.trim();
+    if (!serviceId || !domain) return;
+    const expected = "CONFIRM ADD DOMAIN " + serviceId + " " + domain;
+    if (confirmation !== expected) {
+      $("operationsOutput").textContent = "Domain confirmation phrase does not match. No change was sent.";
+      return;
+    }
+    const button = $("addCustomDomainButton");
+    button.disabled = true;
+    button.textContent = "Adding domain…";
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/domains", {
+        method: "POST", body: JSON.stringify({ domain, confirmation })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result, null, 2);
+      $("customDomainName").value = "";
+      $("domainConfirmation").value = "";
+      updateDomainConfirmation();
+    } catch (error) {
+      $("operationsOutput").textContent = error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Add custom domain";
+    }
+  });
+  $("updateEnvVarButton").addEventListener("click", async () => {
+    const serviceId = $("actionServiceSelect").value;
+    const key = $("envVarKey").value.trim();
+    const value = $("envVarValue").value;
+    const confirmation = $("envConfirmation").value.trim();
+    const expected = "CONFIRM UPDATE ENV " + serviceId + " " + key;
+    if (!serviceId || !key || confirmation !== expected) {
+      $("operationsOutput").textContent = "Environment update confirmation does not match. No change was sent.";
+      return;
+    }
+    if (!window.confirm("Update this environment variable? Render may trigger a deploy or restart. The new value will not be saved by IRHCF.")) return;
+    const button = $("updateEnvVarButton");
+    button.disabled = true;
+    button.textContent = "Updating…";
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/env-vars/" + encodeURIComponent(key), {
+        method: "PUT", body: JSON.stringify({ value, confirmation })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result, null, 2);
+      $("envVarValue").value = "";
+      $("envConfirmation").value = "";
+      updateEnvConfirmation();
+    } catch (error) {
+      $("operationsOutput").textContent = error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Update environment variable";
+    }
+  });
+  ["headerRulePath", "headerRuleName", "headerRuleValue", "headerRuleConfirmation", "routeRuleSource", "routeRuleDestination", "routeRuleConfirmation", "routeRuleType", "routingServiceSelect"].forEach(id => {
+    $(id).addEventListener(id.endsWith("Confirmation") || id === "headerRuleValue" || id === "headerRulePath" || id === "headerRuleName" || id === "routeRuleSource" || id === "routeRuleDestination" ? "input" : "change", updateRoutingConfirmation);
+  });
+  $("addHeaderRuleButton").addEventListener("click", async () => {
+    const serviceId = $("routingServiceSelect").value;
+    const confirmation = $("headerRuleConfirmation").value.trim();
+    const path = $("headerRulePath").value.trim();
+    const name = $("headerRuleName").value.trim();
+    const value = $("headerRuleValue").value;
+    if (!serviceId || !confirmation) return;
+    const button = $("addHeaderRuleButton");
+    button.disabled = true;
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/headers", {
+        method: "POST", body: JSON.stringify({ path, name, value, confirmation })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result.header || {}, null, 2) + "\nHeader value was not returned.";
+      $("headerRuleValue").value = "";
+      $("headerRuleConfirmation").value = "";
+      await refreshInventory();
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+    finally { updateRoutingConfirmation(); }
+  });
+  $("addRouteRuleButton").addEventListener("click", async () => {
+    const serviceId = $("routingServiceSelect").value;
+    const confirmation = $("routeRuleConfirmation").value.trim();
+    const type = $("routeRuleType").value;
+    const source = $("routeRuleSource").value.trim();
+    const destination = $("routeRuleDestination").value.trim();
+    if (!serviceId || !confirmation) return;
+    const button = $("addRouteRuleButton");
+    button.disabled = true;
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/routes", {
+        method: "POST", body: JSON.stringify({ type, source, destination, confirmation })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result.route || {}, null, 2);
+      $("routeRuleConfirmation").value = "";
+      await refreshInventory();
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+    finally { updateRoutingConfirmation(); }
+  });
+  $("loadRoutingConfigButton").addEventListener("click", async () => {
+    const id = $("actionServiceSelect").value;
+    if (!id) return;
+    $("operationsOutput").textContent = "Loading response headers and redirect/rewrite rules…";
+    try {
+      const data = await api("/service/" + encodeURIComponent(id) + "/routing");
+      $("operationsOutput").textContent = JSON.stringify(data, null, 2);
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  $("loadConfigurationButton").addEventListener("click", async () => {
+    const id = $("actionServiceSelect").value;
+    if (!id) return;
+    $("operationsOutput").textContent = "Loading configuration names only; secret values will not be displayed…";
+    try {
+      const data = await api("/service/" + encodeURIComponent(id) + "/configuration");
+      $("operationsOutput").textContent = JSON.stringify(data, null, 2);
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  $("loadEventsButton").addEventListener("click", async () => {
+    const id = $("actionServiceSelect").value;
+    if (!id) return;
+    $("operationsOutput").textContent = "Loading service events…";
+    try {
+      const data = await api("/service/" + encodeURIComponent(id) + "/events");
+      $("operationsOutput").textContent = JSON.stringify(data.events || [], null, 2);
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  function updateVerifyDomainConfirmation() {
+    const serviceId = $("actionServiceSelect").value;
+    const domainRef = $("verifyDomainRef").value.trim();
+    const phrase = serviceId && domainRef ? "CONFIRM VERIFY DOMAIN " + serviceId + " " + domainRef : "";
+    $("verifyDomainHint").textContent = phrase ? "To proceed, type exactly: " + phrase : "Choose a service and enter a custom-domain ID or name.";
+    $("verifyCustomDomainButton").disabled = !serviceId || !domainRef;
+  }
+  $("verifyDomainRef").addEventListener("input", updateVerifyDomainConfirmation);
+  $("actionServiceSelect").addEventListener("change", updateVerifyDomainConfirmation);
+  $("verifyCustomDomainButton").addEventListener("click", async () => {
+    const serviceId = $("actionServiceSelect").value;
+    const domainRef = $("verifyDomainRef").value.trim();
+    const confirmation = $("verifyDomainConfirmation").value.trim();
+    const expected = "CONFIRM VERIFY DOMAIN " + serviceId + " " + domainRef;
+    if (!serviceId || !domainRef || confirmation !== expected) {
+      $("operationsOutput").textContent = "DNS verification confirmation does not match. No request was sent.";
+      return;
+    }
+    const button = $("verifyCustomDomainButton");
+    button.disabled = true;
+    button.textContent = "Verifying DNS…";
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/domains/" + encodeURIComponent(domainRef) + "/verify", {
+        method: "POST", body: JSON.stringify({ confirmation })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result, null, 2);
+      $("verifyDomainConfirmation").value = "";
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+    finally { button.disabled = false; button.textContent = "Trigger DNS verification"; }
+  });
+  $("loadDomainsButton").addEventListener("click", async () => {
+    const id = $("actionServiceSelect").value;
+    if (!id) return;
+    $("operationsOutput").textContent = "Loading custom domains…";
+    try {
+      const data = await api("/service/" + encodeURIComponent(id) + "/domains");
+      $("operationsOutput").textContent = JSON.stringify(data.domains || [], null, 2);
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  ["workspaceNotificationConfirmation", "serviceNotificationConfirmation"].forEach(id => $(id).addEventListener("input", updateNotificationHints));
+  $("notificationServiceSelect").addEventListener("change", syncServiceNotificationInputs);
+  $("updateWorkspaceNotificationsButton").addEventListener("click", async () => {
+    const confirmation = $("workspaceNotificationConfirmation").value.trim();
+    const expected = "CONFIRM WORKSPACE NOTIFICATIONS " + connectedWorkspaceId;
+    if (!connectedWorkspaceId || confirmation !== expected) return;
+    const button = $("updateWorkspaceNotificationsButton");
+    button.disabled = true;
+    try {
+      const result = await api("/notifications/workspace", {
+        method: "POST",
+        body: JSON.stringify({
+          emailEnabled: $("workspaceEmailEnabled").value === "true",
+          previewNotificationsEnabled: $("workspacePreviewEnabled").value === "true",
+          notificationsToSend: $("workspaceNotificationsToSend").value,
+          confirmation
+        })
+      });
+      $("renderAuditOutput").textContent = JSON.stringify(result.settings || {}, null, 2);
+      $("workspaceNotificationConfirmation").value = "";
+      await refreshInventory();
+    } catch (error) { $("renderAuditOutput").textContent = error.message; }
+    finally { updateNotificationHints(); }
+  });
+  $("updateServiceNotificationsButton").addEventListener("click", async () => {
+    const serviceId = $("notificationServiceSelect").value;
+    const confirmation = $("serviceNotificationConfirmation").value.trim();
+    const expected = "CONFIRM SERVICE NOTIFICATIONS " + serviceId;
+    if (!serviceId || confirmation !== expected) return;
+    const button = $("updateServiceNotificationsButton");
+    button.disabled = true;
+    try {
+      const result = await api("/notifications/service/" + encodeURIComponent(serviceId), {
+        method: "POST",
+        body: JSON.stringify({
+          previewNotificationsEnabled: $("servicePreviewNotifications").value,
+          notificationsToSend: $("serviceNotificationsToSend").value,
+          confirmation
+        })
+      });
+      $("renderAuditOutput").textContent = JSON.stringify(result.settings || {}, null, 2);
+      $("serviceNotificationConfirmation").value = "";
+      await refreshInventory();
+    } catch (error) { $("renderAuditOutput").textContent = error.message; }
+    finally { updateNotificationHints(); }
+  });
+  $("loadWebhookEventsButton").addEventListener("click", async () => {
+    const id = $("webhookSelect").value;
+    if (!id) return;
+    $("webhookEventsOutput").textContent = "Loading webhook delivery events; response bodies and error details are omitted…";
+    try {
+      const data = await api("/webhook/" + encodeURIComponent(id) + "/events");
+      $("webhookEventsOutput").textContent = JSON.stringify(data.events || [], null, 2);
+    } catch (error) { $("webhookEventsOutput").textContent = error.message; }
+  });
+  $("loadRenderAuditButton").addEventListener("click", async () => {
+    $("renderAuditOutput").textContent = "Loading Render workspace audit logs…";
+    try {
+      const data = await api("/render-audit");
+      $("renderAuditOutput").textContent = JSON.stringify(data.logs || [], null, 2);
+    } catch (error) { $("renderAuditOutput").textContent = error.message; }
+  });
+  $("loadActionAuditButton").addEventListener("click", async () => {
+    $("operationsOutput").textContent = "Loading owner action audit…";
+    try {
+      const data = await api("/audit");
+      $("operationsOutput").textContent = JSON.stringify(data.audit || [], null, 2);
+    } catch (error) { $("operationsOutput").textContent = error.message; }
+  });
+  $("actionServiceSelect").addEventListener("change", () => { $("rollbackDeploySelect").replaceChildren(); $("rollbackDeploySelect").disabled = true; updateActionConfirmation(); });
+  $("serviceActionSelect").addEventListener("change", updateActionConfirmation);
+  $("rollbackDeploySelect").addEventListener("change", updateActionConfirmation);
+  $("executeServiceActionButton").addEventListener("click", async () => {
+    const serviceId = $("actionServiceSelect").value;
+    const action = $("serviceActionSelect").value;
+    const confirmation = $("actionConfirmation").value.trim();
+    if (!serviceId || !action) return;
+    const deployId = action === "rollback" ? $("rollbackDeploySelect").value : "";
+    const expected = "CONFIRM " + action.toUpperCase() + " " + serviceId + (action === "rollback" ? " " + deployId : "");
+    if (confirmation !== expected) {
+      $("operationsOutput").textContent = "Confirmation phrase does not match. No action was sent.";
+      return;
+    }
+    if (action === "suspend" && !window.confirm("Suspend this service? It will stop serving traffic until resumed.")) return;
+    const button = $("executeServiceActionButton");
+    button.disabled = true;
+    button.textContent = "Sending request…";
+    $("operationsOutput").textContent = "Checking service ownership and sending confirmed action…";
+    try {
+      const result = await api("/service/" + encodeURIComponent(serviceId) + "/actions", {
+        method: "POST",
+        body: JSON.stringify({ action, confirmation, ...(deployId ? { deployId } : {}) })
+      });
+      $("operationsOutput").textContent = JSON.stringify(result, null, 2);
+      $("actionConfirmation").value = "";
+      await refreshInventory();
+    } catch (error) {
+      $("operationsOutput").textContent = error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Run confirmed action";
+    }
+  });
   $("disconnectButton").addEventListener("click", async () => {
     if (!window.confirm("Disconnect Render from N rendering power? This removes the encrypted API key from IRHCF; it does not delete Render resources.")) return;
     try {
       await api("/connect", { method: "DELETE" });
       connected = false;
-      pendingApiKey = "";
       inventory = null;
       $("workspaceInfo").hidden = true;
       $("connectForm").hidden = false;
@@ -256,7 +886,7 @@
     } catch (error) { showError(error); }
   });
   $("analyzeMigrationButton").addEventListener("click", () => {
-    if (!inventory || !window.NRenderingPowerMigration) return;
+    if (!inventory) return;
     const resources = inventory.resources || {};
     const targetByType = {
       web_service: "IRHCF native web/container runtime",
@@ -272,43 +902,40 @@
       envGroups: "IRHCF encrypted configuration vault",
       keyValue: "IRHCF Redis-compatible storage",
       workflows: "IRHCF durable workflow engine",
-      projects: "IRHCF project and environment manager",
-      maintenance: "IRHCF maintenance scheduler",
       blueprint: "IRHCF infrastructure-as-code compiler",
       blueprints: "IRHCF infrastructure-as-code compiler",
-      buildSource: "IRHCF shared build and source pipeline",
+      disks: "IRHCF persistent storage adapter",
       buildSources: "IRHCF shared build and source pipeline",
-      webhook: "IRHCF event delivery and webhook gateway",
+      dedicatedIPs: "IRHCF egress IP and network policy layer",
       webhooks: "IRHCF event delivery and webhook gateway",
-      registryCredential: "IRHCF secret vault and registry credential broker",
       registryCredentials: "IRHCF secret vault and registry credential broker",
-      notificationOverride: "IRHCF service notification policy",
+      notificationSettings: "IRHCF notification router",
       notificationOverrides: "IRHCF service notification policy",
-      sandbox: "IRHCF isolated sandbox runner (not yet provisioned)",
+      projects: "IRHCF project and environment manager",
+      maintenance: "IRHCF maintenance scheduler",
       sandboxes: "IRHCF isolated sandbox runner (not yet provisioned)",
-      sandboxGroup: "IRHCF isolated sandbox pool (not yet provisioned)",
-      sandboxGroups: "IRHCF isolated sandbox pool (not yet provisioned)"
+      sandboxGroups: "IRHCF isolated sandbox pool and admission controller (not yet provisioned)"
     };
     const rows = [];
     const blockers = new Set();
     for (const [kind, group] of Object.entries(resources)) {
-      if (group?.available !== true) blockers.add("inventory_group_unavailable:" + kind);
-      if (group?.truncated === true) blockers.add("inventory_group_truncated:" + kind);
       for (const item of (group?.items || [])) {
         const type = String(item.type || item.serviceType || kind).toLowerCase();
         const target = targetByType[type] || targetByType[kind] || "Manual architecture review required";
         const dependencies = [];
         for (const key of ["serviceId", "postgresId", "keyValueId", "diskId", "envGroupId", "environmentId", "projectId", "blueprintId", "buildSourceId"]) {
-          if (item[key]) dependencies.push({ type:key, id:String(item[key]) });
+          if (item[key]) dependencies.push({ type: key, id: String(item[key]) });
         }
-        for (const id of Array.isArray(item.envGroupIds) ? item.envGroupIds : []) {
-          dependencies.push({ type:"envGroupId", id:String(id) });
-        }
+        for (const id of Array.isArray(item.envGroupIds) ? item.envGroupIds : []) dependencies.push({ type: "envGroupId", id: String(id) });
         for (const link of Array.isArray(item.serviceLinks) ? item.serviceLinks : []) {
-          if (link?.id) dependencies.push({ type:"serviceId", id:String(link.id) });
+          if (link?.id) dependencies.push({ type: "serviceId", id: String(link.id) });
         }
         const diskId = item.serviceDetails?.disk?.id || item.disk?.id;
-        if (diskId) dependencies.push({ type:"diskId", id:String(diskId) });
+        if (diskId) dependencies.push({ type: "diskId", id: String(diskId) });
+        const buildSourceId = item.serviceDetails?.buildSourceId || item.buildSourceId;
+        if (buildSourceId && !dependencies.some(dep => dep.type === "buildSourceId" && dep.id === String(buildSourceId))) {
+          dependencies.push({ type: "buildSourceId", id: String(buildSourceId) });
+        }
         const blockersForResource = [
           "native_target_not_provisioned",
           "zero_cost_capacity_not_verified",
@@ -317,22 +944,20 @@
         if (["postgres", "disk", "keyValue"].includes(kind) || ["postgres", "disk", "key_value"].includes(type)) {
           blockersForResource.push("data_export_import_and_integrity_test_not_completed");
         }
-        if (item.envVars || item.secretFiles || item.envGroupIds || kind === "registryCredentials") {
-          blockersForResource.push("secret_rotation_and_configuration_rebinding_required");
-        }
+        if (item.envVars || item.secretFiles || item.envGroupIds) blockersForResource.push("secret_rotation_and_configuration_rebinding_required");
         rows.push({
-          sourceType:kind,
-          sourceId:item.id || null,
-          sourceName:item.name || item.id || "Unnamed resource",
-          sourcePlan:item.plan || item.serviceDetails?.plan || null,
-          sourceRegion:item.region || item.serviceDetails?.region || null,
-          sourceStatus:item.status || item.suspended || null,
+          sourceType: kind,
+          sourceId: item.id || null,
+          sourceName: item.name || item.id || "Unnamed resource",
+          sourcePlan: item.plan || item.serviceDetails?.plan || null,
+          sourceRegion: item.region || item.serviceDetails?.region || null,
+          sourceStatus: item.status || item.suspended || null,
           target,
           dependencies,
-          status:"assessment_only",
-          blockers:blockersForResource
+          status: "assessment_only",
+          blockers: blockersForResource
         });
-        for (const blocker of blockersForResource) blockers.add(blocker);
+        for (const blocker of rows[rows.length - 1].blockers) blockers.add(blocker);
       }
     }
     const dependencyAnalysis = window.NRenderingPowerMigration.analyzeDependencies(rows);
@@ -340,22 +965,22 @@
     if (dependencyCycles.length) blockers.add("dependency_graph_has_cycles");
     if (unresolvedDependencies.length) blockers.add("unresolved_dependencies_require_review");
     const plan = {
-      format:"irhcf-migration-plan",
-      version:1,
-      generatedAt:new Date().toISOString(),
-      source:inventory.workspace,
-      status:"assessment_only_not_migrated",
-      resourcesAnalyzed:rows.length,
-      blockers:Array.from(blockers),
+      format: "irhcf-migration-plan",
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      source: inventory.workspace,
+      status: "assessment_only_not_migrated",
+      resourcesAnalyzed: rows.length,
+      blockers: Array.from(blockers),
       dependencyOrder,
       dependencyCycles,
       unresolvedDependencies,
-      dependencyOrderComplete,
-      resources:rows,
-      safety:{secretsIncluded:false,liveDataMoved:false,sourceResourcesChanged:false,cutoverAllowed:false,ownerApprovalRequired:true}
+      dependencyOrderComplete: dependencyCycles.length === 0 && unresolvedDependencies.length === 0,
+      resources: rows,
+      safety: { secretsIncluded: false, liveDataMoved: false, sourceResourcesChanged: false, cutoverAllowed: false, ownerApprovalRequired: true }
     };
-    $("migrationPlanOutput").textContent = JSON.stringify(plan,null,2);
-    $("migrationMessage").textContent = "Dependency analysis completed. This is an assessment only; no resource, secret or live data has been moved.";
+    $("migrationPlanOutput").textContent = JSON.stringify(plan, null, 2);
+    $("migrationMessage").textContent = "Dependency analysis completed. This is a plan only; no resource or data has been moved.";
   });
   $("exportMigrationButton").addEventListener("click", () => {
     if (!inventory) return;
@@ -376,8 +1001,23 @@
         cron_job: "IRHCF scheduler",
         postgres: "IRHCF-managed PostgreSQL or compatible database",
         key_value: "IRHCF-managed Redis-compatible store",
+        build_sources: "IRHCF shared build and source pipeline",
+        dedicated_ips: "IRHCF egress IP and network policy layer",
+        webhooks: "IRHCF event delivery and webhook gateway",
+        registry_credentials: "IRHCF secret vault and registry credential broker",
+        notificationSettings: "IRHCF notification routing and preference service",
+        notificationOverrides: "IRHCF service-level notification policy",
+        envGroups: "IRHCF encrypted configuration vault and secret-file metadata",
+        projects: "IRHCF project and environment manager",
+        environments: "IRHCF environment namespace and promotion service",
+        maintenance: "IRHCF maintenance scheduling service",
+        blueprints: "IRHCF infrastructure-as-code compiler",
         workflow: "IRHCF durable workflow engine",
-        disk: "IRHCF persistent block/object storage"
+        workflows: "IRHCF durable workflow engine",
+        disk: "IRHCF persistent block/object storage",
+        disks: "IRHCF persistent block/object storage",
+        sandboxes: "IRHCF isolated sandbox execution provider (pending zero-cost attestation)",
+        sandboxGroups: "IRHCF sandbox group and concurrency manager"
       },
       requiredNextSteps: ["dependency-analysis", "source-and-data-export", "target-capacity-and-cost-check", "secret-rotation", "restore-and-integrity-tests", "security-and-load-tests", "owner-approved-cutover", "rollback-validation"]
     };
