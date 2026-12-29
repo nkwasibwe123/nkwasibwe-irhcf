@@ -69,11 +69,14 @@ function createEmailOtpAuthRouter({
         "UPDATE email_login_otps SET consumed_at=CURRENT_TIMESTAMP WHERE email=$1 AND consumed_at IS NULL",
         [email]
       );
-      await pool.query(
+      const inserted = await pool.query(
         "INSERT INTO email_login_otps (email,code_hash,expires_at) VALUES ($1,$2,CURRENT_TIMESTAMP + INTERVAL '10 minutes') RETURNING id",
         [email, codeHash]
       );
       pendingOtpId = Number(inserted.rows[0]?.id) || null;
+      if (!pendingOtpId) {
+        throw Object.assign(new Error("Email OTP could not be persisted."), { code: "AUTH_OTP_PERSIST_FAILED" });
+      }
       await sendEmail({
         to: email,
         code,
@@ -113,11 +116,11 @@ function createEmailOtpAuthRouter({
         [email]
       );
       const otp = selected.rows[0];
-      if (!otp || Number(otp.attempts) >= 5 ||
-          !crypto.timingSafeEqual(
-            Buffer.from(String(otp.code_hash || ""), "hex"),
-            Buffer.from(hashCode(hashSecret, email, code), "hex")
-          )) {
+      const storedHash = Buffer.from(String(otp?.code_hash || ""), "hex");
+      const suppliedHash = Buffer.from(hashCode(hashSecret, email, code), "hex");
+      const codeMatches = storedHash.length === suppliedHash.length &&
+        crypto.timingSafeEqual(storedHash, suppliedHash);
+      if (!otp || Number(otp.attempts) >= 5 || !codeMatches) {
         if (otp) {
           await client.query(
             "UPDATE email_login_otps SET attempts=attempts+1, consumed_at=CASE WHEN attempts+1>=5 THEN CURRENT_TIMESTAMP ELSE consumed_at END WHERE id=$1",
