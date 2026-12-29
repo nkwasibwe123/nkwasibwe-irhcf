@@ -84,6 +84,32 @@ test("authorization code exchange requires PKCE and sends the exact redirect URI
   await assert.rejects(exchangeAuthorizationCode({ code: "code", env, fetchImpl: async () => { throw new Error("must not fetch"); } }), /PKCE code verifier/);
 });
 
+test("token exchange exposes only bounded safe Google provider error details", async () => {
+  await assert.rejects(
+    exchangeAuthorizationCode({
+      code: "one-time-code",
+      codeVerifier: "a".repeat(43),
+      env,
+      fetchImpl: async () => ({
+        ok: false,
+        status: 401,
+        json: async () => ({
+          error: "invalid_client",
+          error_description: "The OAuth client was not found."
+        })
+      })
+    }),
+    error => {
+      assert.equal(error.code, "GOOGLE_OIDC_PROVIDER_ERROR");
+      assert.equal(error.status, 401);
+      assert.equal(error.providerError, "invalid_client");
+      assert.equal(error.providerErrorDescription, "The OAuth client was not found.");
+      assert.equal(error.message, "Google identity provider request failed.");
+      return true;
+    }
+  );
+});
+
 test("Google identity token validates RS256 signature, issuer, audience, nonce and email verification", async () => {
   resetJwksCacheForTests();
   const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
