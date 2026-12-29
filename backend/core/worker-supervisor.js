@@ -46,12 +46,12 @@ class WorkerSupervisor {
     return this;
   }
 
-  startWorker(entry) {
+  async startWorker(entry) {
     try {
       const state = typeof entry.instance.getRuntimeState === "function"
         ? entry.instance.getRuntimeState() : null;
       if (state?.running) return { started: false, reason: "already_running" };
-      entry.instance.start();
+      await entry.instance.start();
       entry.failures = 0;
       entry.nextAttemptAt = 0;
       entry.lastStartedAt = new Date(this.now()).toISOString();
@@ -94,7 +94,7 @@ class WorkerSupervisor {
         outcomes.push({ name: entry.name, action: "backoff", retryAt: entry.nextAttemptAt });
         continue;
       }
-      const restarted = this.startWorker(entry);
+      const restarted = await this.startWorker(entry);
       if (restarted.started) {
         entry.restarts += 1;
         outcomes.push({ name: entry.name, action: "restarted" });
@@ -109,7 +109,11 @@ class WorkerSupervisor {
   start({ startImmediately = true } = {}) {
     if (this.running) return this;
     this.running = true;
-    for (const entry of this.entries.values()) this.startWorker(entry);
+    for (const entry of this.entries.values()) {
+      this.startWorker(entry).catch(error => {
+        this.logger.error?.("[WORKER_SUPERVISOR] Worker startup failed:", entry.name, error);
+      });
+    }
     this.timer = this.setIntervalFn(() => {
       this.tick().catch(error => this.logger.error?.("[WORKER_SUPERVISOR] Tick failed:", error));
     }, this.pollIntervalMs);
