@@ -1628,3 +1628,22 @@ test("health endpoint distinguishes a configured local chat model from an availa
   assert.match(server, /Local chat model:/);
   assert.doesNotMatch(server, /Local intelligence: Available/);
 });
+
+test("HAND OF GOD owner workspace exposes consent grants and audit history without unsafe HTML rendering", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+
+  assert.match(html, /id="handOfGodConsentAudit"/);
+  assert.match(html, /id="handOfGodConsentAuditRefresh"/);
+  assert.match(html, /id="handOfGodConsentGrantList"/);
+  assert.match(html, /id="handOfGodConsentEventList"/);
+  assert.match(app, /async function refreshHandOfGodConsentAudit\(\)/);
+  assert.match(app, /\/api\/hand-of-god\/consent\/grants/);
+  assert.match(app, /\/events\?afterEventId=0/);
+  assert.match(app, /consentAuditPanel\.hidden = data\.currentUserIsOwner !== true/);
+  assert.match(app, /details\.textContent = \[/);
+  assert.match(app, /description\.textContent = \[/);
+  assert.doesNotMatch(app.slice(app.indexOf("async function refreshHandOfGodConsentAudit"), app.indexOf("const handOfGodOwnerRefresh")), /innerHTML\s*=/,
+    "Audit data from the API must be rendered as text, never interpreted as HTML.");
+});
