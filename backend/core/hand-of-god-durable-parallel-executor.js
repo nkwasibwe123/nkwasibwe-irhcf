@@ -11,7 +11,7 @@
  */
 function createDurableParallelWorkExecutor({
   runtime, consentRuntime, workerAdapter, verifierAdapter,
-  grantIdForPart, mergeActorId
+  grantIdForPart, workerForPart, mergeActorId
 } = {}) {
   if (!runtime || typeof runtime.getSnapshot !== "function" ||
       typeof runtime.claimReady !== "function" || typeof runtime.submitResult !== "function" ||
@@ -29,6 +29,7 @@ function createDurableParallelWorkExecutor({
     throw new TypeError("An independent verifier adapter is required");
   }
   if (typeof grantIdForPart !== "function") throw new TypeError("A per-part consent grant resolver is required");
+  if (typeof workerForPart !== "function") throw new TypeError("A trusted part-to-worker resolver is required");
   if (typeof mergeActorId !== "string" || !mergeActorId.trim()) throw new TypeError("An authenticated merge actor is required");
 
   async function runPlan(planId, workerIds, taskId = planId) {
@@ -47,13 +48,23 @@ function createDurableParallelWorkExecutor({
     while (progressed) {
       progressed = false;
       const batch = [];
-      // Each claim is durably committed before a worker starts.
-      for (const workerId of workerIds) {
-        const claimed = await runtime.claimReady(planId, workerId, 1);
-        if (claimed.length) {
-          batch.push({ part: claimed[0], workerId });
-          progressed = true;
+      // Resolve specialist fit from the durable snapshot before claiming. The
+      // underlying claimReady API claims the first ready part, so each durable
+      // claim is committed in plan order and paired with its selected worker.
+      snapshot = await runtime.getSnapshot(planId);
+      const readyParts = snapshot.parts.filter(part => part.state === "ready");
+      for (const expectedPart of readyParts) {
+        const workerId = await workerForPart(expectedPart, workerIds, planId);
+        if (typeof workerId !== "string" || !workerIds.includes(workerId)) {
+          throw new Error("No eligible worker was selected for part " + expectedPart.partId);
         }
+        const claimed = await runtime.claimReady(planId, workerId, 1);
+        if (!claimed.length) break;
+        if (claimed[0].partId !== expectedPart.partId) {
+          throw new Error("Durable plan readiness changed during worker assignment");
+        }
+        batch.push({ part: claimed[0], workerId });
+        progressed = true;
       }
       if (!batch.length) break;
 
