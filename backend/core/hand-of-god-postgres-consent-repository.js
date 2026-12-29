@@ -155,6 +155,7 @@ function createPostgresConsentRepository(pool, options = {}) {
     const resource = id(input.resource, "resource");
     const targetId = id(input.targetId, "targetId");
     const action = input.action;
+    const scope = values([input.scope], SCOPES, "scope")[0];
     await ensureSchema();
     const client = await pool.connect();
     try {
@@ -170,11 +171,12 @@ function createPostgresConsentRepository(pool, options = {}) {
         decision = { allowed:false, reason:"grant_expired" };
       } else if (grant.requester_id !== requesterId || grant.resource !== resource ||
         !Array.isArray(grant.actions) || !grant.actions.includes(action) ||
+        !Array.isArray(grant.scopes) || !grant.scopes.includes(scope) ||
         !Array.isArray(grant.target_ids) || !grant.target_ids.includes(targetId)) {
         decision = { allowed:false, reason:"scope_mismatch" };
       } else decision = { allowed:true, grantId, expiresAt:new Date(grant.expires_at).toISOString() };
       await event(client, grantId, requesterId, decision.allowed ? "authorization_granted" : "authorization_denied",
-        { reason:decision.reason || null, resource, action:String(action || "").slice(0,80), targetId });
+        { reason:decision.reason || null, resource, action:String(action || "").slice(0,80), scope, targetId });
       await client.query("COMMIT");
       return Object.freeze(decision);
     } catch (error) {
