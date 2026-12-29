@@ -1,6 +1,8 @@
 "use strict";
 
 const express = require("express");
+const net = require("node:net");
+const path = require("node:path");
 
 const TRANSPORT_ENV = [
   ["wireguard", "N_INTERNET_WIREGUARD_ENABLED"],
@@ -17,6 +19,54 @@ function configuredTransport(name, env = process.env) {
   return Boolean(key && flag(env[key]));
 }
 
+function inspectGatewayUrl(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return { configured:false, valid:false };
+  try {
+    const url = new URL(raw);
+    const valid = url.protocol === "https:" && Boolean(url.hostname) &&
+      !url.username && !url.password && !url.search && !url.hash;
+    return { configured:true, valid };
+  } catch {
+    return { configured:true, valid:false };
+  }
+}
+
+function inspectDnsResolver(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return { configured:false, valid:false };
+  if (/[\\s/@?#]/.test(raw)) return { configured:true, valid:false };
+  if (net.isIP(raw)) return { configured:true, valid:true };
+  const bracketedIpv6 = raw.match(/^\\[([0-9a-f:]+)\\](?::(\\d{1,5}))?$/i);
+  if (bracketedIpv6) {
+    const portValid = bracketedIpv6[2] === undefined ||
+      (Number(bracketedIpv6[2]) >= 1 && Number(bracketedIpv6[2]) <= 65535);
+    return { configured:true, valid:net.isIP(bracketedIpv6[1]) === 6 && portValid };
+  }
+  const match = raw.match(/^([a-z0-9.-]+)(?::(\\d{1,5}))?$/i);
+  if (!match) return { configured:true, valid:false };
+  const host = match[1];
+  const labels = host.split(".");
+  const hostValid = labels.every(label => label.length >= 1 && label.length <= 63 &&
+    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label));
+  const portValid = match[2] === undefined ||
+    (Number(match[2]) >= 1 && Number(match[2]) <= 65535);
+  return { configured:true, valid:hostValid && portValid };
+}
+
+function inspectCacheDirectory(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return { configured:false, valid:false };
+  const segments = raw.split(/[\\/]+/);
+  const valid = path.posix.isAbsolute(raw) && !segments.includes("..") && !raw.includes("\\0");
+  return { configured:true, valid };
+}
+
+function configurationState(result) {
+  if (!result.configured) return "not_configured";
+  return result.valid ? "configured_unverified" : "invalid_configuration";
+}
+
 function getNInternetStatus({ env = process.env, now = () => new Date(), workerSupervisorState = null } = {}) {
   const transports = Object.fromEntries(
     TRANSPORT_ENV.map(([name]) => [name, {
@@ -25,9 +75,9 @@ function getNInternetStatus({ env = process.env, now = () => new Date(), workerS
       verified: false
     }])
   );
-  const gatewayConfigured = Boolean(String(env.N_INTERNET_GATEWAY_URL || "").trim());
-  const dnsConfigured = Boolean(String(env.N_INTERNET_DNS_RESOLVER || "").trim());
-  const cacheConfigured = Boolean(String(env.N_INTERNET_CACHE_DIR || "").trim());
+  const gateway = inspectGatewayUrl(env.N_INTERNET_GATEWAY_URL);
+  const dns = inspectDnsResolver(env.N_INTERNET_DNS_RESOLVER);
+  const cache = inspectCacheDirectory(env.N_INTERNET_CACHE_DIR);
 
   return {
     success: true,
@@ -37,18 +87,21 @@ function getNInternetStatus({ env = process.env, now = () => new Date(), workerS
     overallState: "foundation_only",
     networkForwardingActive: false,
     publicInternetGateway: {
-      configured: gatewayConfigured,
-      state: gatewayConfigured ? "configured_unverified" : "not_configured",
+      configured: gateway.configured,
+      valid: gateway.valid,
+      state: configurationState(gateway),
       verified: false
     },
     privateDns: {
-      configured: dnsConfigured,
-      state: dnsConfigured ? "configured_unverified" : "not_configured",
+      configured: dns.configured,
+      valid: dns.valid,
+      state: configurationState(dns),
       verified: false
     },
     edgeCache: {
-      configured: cacheConfigured,
-      state: cacheConfigured ? "configured_unverified" : "not_configured",
+      configured: cache.configured,
+      valid: cache.valid,
+      state: configurationState(cache),
       verified: false
     },
     transports,
@@ -105,4 +158,4 @@ function createNInternetRouter({ authenticateToken, getStatus = getNInternetStat
   return router;
 }
 
-module.exports = { createNInternetRouter, getNInternetStatus, configuredTransport };
+module.exports = { createNInternetRouter, getNInternetStatus, configuredTransport, inspectGatewayUrl, inspectDnsResolver, inspectCacheDirectory };
