@@ -18,6 +18,21 @@ const { createIndependentVerifierPolicy } = require("./hand-of-god-independent-v
 const { createDurableParallelPlan } = require("./hand-of-god-durable-parallel-plan");
 const OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
 
+function findPlanConsentGrant(grants, input = {}) {
+  const workerId = typeof input.workerId === "string" ? input.workerId.trim() : "";
+  const planId = typeof input.planId === "string" ? input.planId.trim() : "";
+  const partId = typeof input.partId === "string" ? input.partId.trim() : "";
+  const scope = typeof input.scope === "string" ? input.scope.trim() : "selected_project";
+  if (!workerId || !planId || !partId || !scope) return null;
+  if (!Array.isArray(grants)) return null;
+  return grants.find(item => item && item.state === "active" &&
+    item.requester_id === workerId &&
+    item.resource === planId &&
+    Array.isArray(item.actions) && item.actions.includes("run_authorized_test") &&
+    Array.isArray(item.scopes) && item.scopes.includes(scope) &&
+    Array.isArray(item.target_ids) && item.target_ids.includes(partId)) || null;
+}
+
 function createHandOfGodServerIntegration(options = {}) {
   const { pool } = options;
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
@@ -285,11 +300,9 @@ function createHandOfGodServerIntegration(options = {}) {
       });
       const grantIdForPart = async (part, workerId, requestedPlanId) => {
         const grants = await consentRepository.listGrants();
-        const grant = grants.find(item => item && item.state === "active" &&
-          item.requester_id === workerId &&
-          item.resource === requestedPlanId &&
-          Array.isArray(item.actions) && item.actions.includes("run_authorized_test") &&
-          Array.isArray(item.target_ids) && item.target_ids.includes(part.partId));
+        const grant = findPlanConsentGrant(grants, {
+          workerId, planId:requestedPlanId, partId:part.partId, scope:"selected_project"
+        });
         if (!grant) throw new Error("No exact owner-consent grant exists for this worker and plan part");
         return grant.grant_id;
       };
@@ -338,4 +351,4 @@ function createHandOfGodServerIntegration(options = {}) {
   return Object.freeze({ initialize, getStatus, getRepositories, getRuntimeServices, getOwnerUserId, runWithActor });
 }
 
-module.exports = { createHandOfGodServerIntegration };
+module.exports = { createHandOfGodServerIntegration, findPlanConsentGrant };
