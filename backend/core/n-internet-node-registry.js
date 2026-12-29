@@ -25,6 +25,14 @@ function validatePublicKey(value) {
   }
 }
 
+function nodeLivenessState(lastSeenAt, currentTime = new Date()) {
+  if (!lastSeenAt) return "never_seen";
+  const timestamp = new Date(lastSeenAt).getTime();
+  const current = currentTime instanceof Date ? currentTime.getTime() : new Date(currentTime).getTime();
+  if (!Number.isFinite(timestamp) || !Number.isFinite(current)) return "unknown";
+  return current - timestamp <= 120_000 ? "recent_api_heartbeat" : "stale_api_heartbeat";
+}
+
 function validateCapabilities(value) {
   if (!Array.isArray(value) || value.length > ALLOWED_CAPABILITIES.size) {
     throw new TypeError("capabilities must be an array of supported values");
@@ -179,7 +187,10 @@ function createNInternetNodeRegistry(pool, options = {}) {
       "SELECT node_id,node_name,wireguard_public_key,capabilities,state,created_at,approved_at,revoked_at,last_seen_at FROM n_internet_nodes WHERE owner_user_id=$1 ORDER BY created_at DESC LIMIT 200",
       [Number(configuredOwnerId)]
     );
-    return result.rows || [];
+    return (result.rows || []).map(node => ({
+      ...node,
+      livenessState:nodeLivenessState(node.last_seen_at,now())
+    }));
   }
 
   async function heartbeatNode(nodeIdValue, tokenValue) {
@@ -256,4 +267,4 @@ function createNInternetNodeRegistry(pool, options = {}) {
   });
 }
 
-module.exports = { createNInternetNodeRegistry, validatePublicKey, validateCapabilities };
+module.exports = { createNInternetNodeRegistry, validatePublicKey, validateCapabilities, nodeLivenessState };

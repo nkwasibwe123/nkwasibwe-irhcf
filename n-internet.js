@@ -42,7 +42,9 @@
     const created=document.createElement("small");
     created.textContent="Created: "+String(node.created_at||"unknown");
     const lastSeen=document.createElement("small");
-    lastSeen.textContent="Last heartbeat: "+String(node.last_seen_at||"not yet seen");
+    const livenessLabel=node.livenessState==="recent_api_heartbeat"?"recent API heartbeat":
+      node.livenessState==="stale_api_heartbeat"?"stale API heartbeat":"no API heartbeat yet";
+    lastSeen.textContent="Last API heartbeat: "+String(node.last_seen_at||"not yet seen")+" · "+livenessLabel+" (not tunnel verification)";
     card.append(header,id,key,capabilities,created,lastSeen);
     const actions=document.createElement("div");
     actions.className="ni-node-actions";

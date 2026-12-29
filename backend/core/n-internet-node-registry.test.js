@@ -2,7 +2,7 @@
 
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {createNInternetNodeRegistry,validatePublicKey,validateCapabilities}=require("./n-internet-node-registry");
+const {createNInternetNodeRegistry,validatePublicKey,validateCapabilities,nodeLivenessState}=require("./n-internet-node-registry");
 
 function fakePool(){
  const tokens=new Map(),nodes=new Map(),events=[];
@@ -127,4 +127,12 @@ test("lists bounded newest-first node lifecycle audit events for the owner",asyn
  assert.deepEqual(events.map(event=>event.event_type),["node_approved","node_enrolled"]);
  await assert.rejects(registry.listEvents("7",10),/verified platform owner/);
  await assert.rejects(registry.listEvents("42",101),/between 1 and 100/);
+});
+
+test("classifies node API heartbeat freshness without claiming tunnel reachability",()=>{
+ const now=new Date("2026-12-29T12:00:00.000Z");
+ assert.equal(nodeLivenessState(null,now),"never_seen");
+ assert.equal(nodeLivenessState("2026-12-29T11:59:30.000Z",now),"recent_api_heartbeat");
+ assert.equal(nodeLivenessState("2026-12-29T11:50:00.000Z",now),"stale_api_heartbeat");
+ assert.equal(nodeLivenessState("invalid",now),"unknown");
 });
