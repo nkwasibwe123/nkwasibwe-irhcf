@@ -78,4 +78,10 @@ test("expires grants and rejects wildcard targets and excessive duration",async(
   assert.equal((await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",scope:"selected_project",targetId:"repo-1"})).reason,"grant_expired");
 });
 
-test("authorization denies a scope not explicitly approved by the owner",async()=>{\n  const repo=createPostgresConsentRepository(fakePool(),{ownerId:"owner-1",now:()=>new Date("2026-01-01T00:00:00Z")});\n  await repo.issueGrant(grantInput(), "owner-1");\n  const decision=await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",scope:"selected_device",targetId:"repo-1"});\n  assert.deepEqual(decision,{allowed:false,reason:"scope_mismatch"});\n  await assert.rejects(repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",targetId:"repo-1"}),/Unsupported scope value/);\n});\n
+test("authorization denies a scope not explicitly approved by the owner",async()=>{
+  const repo=createPostgresConsentRepository(fakePool(),{ownerId:"owner-1",now:()=>new Date("2026-01-01T00:00:00Z")});
+  await repo.issueGrant(grantInput(), "owner-1");
+  const decision=await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",scope:"selected_device",targetId:"repo-1"});
+  assert.deepEqual(decision,{allowed:false,reason:"scope_mismatch"});
+  await assert.rejects(repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",targetId:"repo-1"}),/Unsupported scope value/);
+});
