@@ -13696,7 +13696,11 @@ async function executeAIProvider(
   const configured = {
     openai: Boolean(openai),
     gemini: Boolean(GEMINI_API_KEY),
-    groq: Boolean(GROQ_API_KEY)
+    groq: Boolean(GROQ_API_KEY),
+    // OpenRouter is an eligible primary chat provider too. Without this
+    // entry, the preflight rejected requests before the registered adapter
+    // could run whenever Groq/Gemini/OpenAI were unavailable.
+    openrouter: Boolean(OPENROUTER_API_KEY)
   };
 
   const normalizedMessages = Array.isArray(messages) ? messages : [];
@@ -13796,7 +13800,9 @@ async function executeAIProvider(
           ? options.groqModel || GROQ_MODEL
           : result.provider === "gemini"
             ? options.geminiModel || GEMINI_MODEL
-            : options.openaiModel || options.model || OPENAI_MODEL,
+            : result.provider === "openrouter"
+              ? options.openrouterModel || OPENROUTER_MODEL
+              : options.openaiModel || options.model || OPENAI_MODEL,
       enumerable: false,
       configurable: true
     });
