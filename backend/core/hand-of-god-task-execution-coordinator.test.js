@@ -82,3 +82,33 @@ test("rejects a part when the independent quality reviewer declines its output",
  assert.equal(reviewed,true);
  assert.equal(state,"cancelled");
 });
+
+
+test("awaits durable runtime mutations before merge and passes specialist wave assignments",async()=>{
+ const calls=[];
+ let state="planned",partState="ready";
+ const runtime={
+  getSnapshot:async()=>({state,parts:partState==="ready"?[{partId:"async-part",state:"ready",departmentId:"software_systems",requiredCapabilities:["software"]}]:[]}),
+  claimReady:async(_planId,workerId)=>{calls.push("claim:"+workerId);partState="running";return[{partId:"async-part",title:"Async",instruction:"Build safely",departmentId:"software_systems",requiredCapabilities:["software"]}];},
+  submitResult:async()=>{calls.push("submit");},
+  verifyResult:async()=>{calls.push("verify");partState="accepted";state="review";},
+  merge:async(_planId,actorId)=>{calls.push("merge:"+actorId);state="completed";return{merged:true};},
+  cancel:async()=>{state="cancelled";}
+ };
+ const coordinator=createTaskExecutionCoordinator({
+  runtime,
+  consentRepository:{authorize:async input=>{calls.push("consent");return{allowed:true,grantId:input.grantId};}},
+  workerAdapter:{runPart:async input=>{calls.push("worker");return{output:{ok:true},evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174099",grantId:input.authorization.grantId};}},
+  evidenceRepository:{verifyTaskEvidence:async input=>{calls.push("evidence");return{verified:true,verifierId:input.verifierId};}},
+  verifierRegistry:{isAuthorizedVerifier:async()=>true},
+  grantIdForPart:async()=>"grant-async",
+  workerForPart:async(part,workerIds,_planId,assignments)=>{calls.push("resolve");assert.deepEqual(assignments,[]);return workerIds[0];},
+  getOwnerActorId:async()=>"7",
+  getVerifierPrincipalId:async()=>"42",
+  getTaskCreatorPrincipalId:async()=>"7",
+  reviewSandboxResult:async()=>{calls.push("review");return{accepted:true,reason:"accepted"};}
+ });
+ const result=await coordinator.runPlan("plan-async",["agent-async"],"task-async");
+ assert.equal(result.merged,true);
+ assert.deepEqual(calls,["resolve","claim:agent-async","consent","worker","submit","evidence","review","verify","merge:7"]);
+});
