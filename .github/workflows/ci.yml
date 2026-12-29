@@ -104,6 +104,14 @@ jobs:
           node --check backend/core/provider-cooldown.js
           node --check backend/core/provider-cooldown.test.js
           node --test backend/core/provider-cooldown.test.js
+      - name: Run authentication provider and email OTP tests
+        run: |
+          node --check backend/routes/auth-provider-status.js
+          node --check backend/routes/auth-provider-status.test.js
+          node --test backend/routes/auth-provider-status.test.js
+          node --check backend/routes/email-otp-auth.js
+          node --check backend/routes/email-otp-auth.test.js
+          node --test backend/routes/email-otp-auth.test.js
 
       - name: Run HAND OF GOD department runtime tests
         run: |
