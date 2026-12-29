@@ -1686,3 +1686,23 @@ test("N rendering power migration analysis is dependency-aware and read-only", (
   assert.doesNotMatch(app.slice(app.indexOf('$("analyzeMigrationButton").addEventListener'), app.indexOf('$("exportMigrationButton").addEventListener')), /api\(|fetch\(|method:\s*["']POST/i,
     "Dependency analysis must use the already-loaded inventory and must not call provider mutation APIs.");
 });
+
+test("N-Internet owner dashboard is linked, authenticated and avoids private-key handling", () => {
+  const root = path.join(__dirname, "..", "..");
+  const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const html = fs.readFileSync(path.join(root, "n-internet.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "n-internet.js"), "utf8");
+
+  assert.match(index, /href="n-internet\.html"/);
+  for (const id of [
+    "tokenForm", "tokenConfirmation", "enrollForm", "enrollmentToken",
+    "nodePublicKey", "ownerControls", "nodesPanel", "nodeList"
+  ]) assert.ok(html.includes('id="' + id + '"'), "Missing N-Internet dashboard control: " + id);
+  assert.match(app, /nkwasibwe_auth_token/);
+  assert.match(app, /CREATE N-INTERNET ENROLLMENT TOKEN/);
+  assert.match(app, /APPROVE|REVOKE/);
+  assert.match(app, /textContent/);
+  assert.doesNotMatch(app, /innerHTML\s*=/);
+  assert.doesNotMatch(html, /<input[^>]+(?:privateKey|private-key)/i);
+  assert.match(app, /network forwarding remains disabled/i);
+});
