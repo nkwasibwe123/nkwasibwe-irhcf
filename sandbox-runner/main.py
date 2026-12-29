@@ -168,10 +168,9 @@ def _execution_enabled() -> bool:
     return execution_opt_in and zero_cost_confirmed
 
 
-def _required_environment() -> tuple[str, str, str]:
+def _required_environment() -> tuple[str, str, str, str]:
     token = os.getenv("IRHCF_SANDBOX_RUNNER_TOKEN", "").strip()
     api_key = os.getenv("RENDER_API_KEY", "").strip()
-    workspace_id = os.getenv("RENDER_WORKSPACE_ID", "").strip()
     workspace_id = os.getenv("RENDER_WORKSPACE_ID", "").strip()
     attestation_secret = os.getenv("IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET", "").strip()
     if not token or not api_key or not workspace_id:
