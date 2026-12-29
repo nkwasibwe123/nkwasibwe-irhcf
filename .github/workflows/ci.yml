@@ -106,6 +106,9 @@ jobs:
           node --test backend/core/provider-cooldown.test.js
       - name: Run authentication provider and email OTP tests
         run: |
+          node --check backend/core/oauth-state-claim.js
+          node --check backend/core/oauth-state-claim.test.js
+          node --test backend/core/oauth-state-claim.test.js
           node --check backend/routes/auth-provider-status.js
           node --check backend/routes/auth-provider-status.test.js
           node --test backend/routes/auth-provider-status.test.js

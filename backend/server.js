@@ -142,6 +142,8 @@ const {
   createState
 } = require("./integrations/google-oauth");
 
+const { createOAuthStateClaimer } = require("./core/oauth-state-claim");
+const claimConnectedOAuthState = createOAuthStateClaimer({ pool }).claim;
 const { encryptJson } = require("./core/secure-credentials");
 const { detectAgentLanguage } = require("./core/language-detection");
 const {
@@ -3683,23 +3685,11 @@ app.get("/api/integrations/google/callback", async (req, res) => {
       return res.status(400).send("Missing OAuth code or state.");
     }
 
-    const stateHash = crypto.createHash("sha256").update(state).digest("hex");
+    const oauthState = await claimConnectedOAuthState(state);
 
-    const stateResult = await pool.query(
-      `SELECT *
-       FROM oauth_states
-       WHERE state_hash = $1
-         AND consumed_at IS NULL
-         AND expires_at > CURRENT_TIMESTAMP
-       LIMIT 1`,
-      [stateHash]
-    );
-
-    if (!stateResult.rows.length) {
-      return res.status(400).send("OAuth state is invalid or expired.");
+    if (!oauthState) {
+      return res.status(400).send("OAuth state is invalid, expired, or already used.");
     }
-
-    const oauthState = stateResult.rows[0];
     const tokens = await exchangeAuthorizationCode({
       code,
       redirectUri: oauthState.redirect_uri
