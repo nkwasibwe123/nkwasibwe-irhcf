@@ -230,3 +230,21 @@ test("issuing a consent grant requires explicit owner confirmation and forwards 
  assert.equal(received.input.grantId,"grant-1");
  assert.equal(Object.hasOwn(received.input,"ownerApproval"),false);
 });
+
+test("consent audit event endpoint returns bounded recent events by default or requested limit",async()=>{
+ const {routes,integration}=setup();
+ let received=null;
+ integration.getRepositories=()=>({consentRepository:{
+  listRecentEvents:async(grantId,limit)=>{received={grantId,limit};return[{event_id:12,event_type:"grant_issued"}];}
+ }});
+ const route=routes.find(item=>item.method==="GET"&&item.path==="/consent/grants/:grantId/events");
+ const res=response();
+ await route.handlers[1]({params:{grantId:"grant-8"},query:{limit:"8"}},res);
+ assert.equal(res.statusCode,200);
+ assert.deepEqual(received,{grantId:"grant-8",limit:8});
+ assert.equal(res.body.events[0].event_id,12);
+ const invalid=response();
+ await route.handlers[1]({params:{grantId:"grant-8"},query:{limit:"101"}},invalid);
+ assert.equal(invalid.statusCode,400);
+ assert.match(invalid.body.error,/between 1 and 100/);
+});
