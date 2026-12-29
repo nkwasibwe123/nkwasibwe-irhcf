@@ -13,7 +13,7 @@ function validWireGuardPublicKey(value){
 
 function validateWireGuardEndpoint(value){
   const raw=String(value||"").trim();
-  if(!raw||/[\\s/@?#/]/.test(raw))return null;
+  if(!raw||/\\s/.test(raw)||raw.includes("/")||raw.includes("@")||raw.includes("?")||raw.includes("#"))return null;
   let host="",port="";
   const ipv6=raw.match(/^\\[([0-9a-f:]+)\\]:(\\d{1,5})$/i);
   if(ipv6){
