@@ -277,6 +277,18 @@ function createHandOfGodRouter(options = {}) {
     return res.status(201).json({ success:true, grant });
   }));
 
+  router.get("/consent/grants/:grantId/events", ownerOnly, asyncRoute(async (req,res) => {
+    const rawAfterEventId = req.query?.afterEventId;
+    const afterEventId = rawAfterEventId === undefined ? 0 :
+      typeof rawAfterEventId === "string" && /^\\d+$/.test(rawAfterEventId)
+        ? Number(rawAfterEventId) : NaN;
+    if (!Number.isSafeInteger(afterEventId) || afterEventId < 0) {
+      throw new TypeError("afterEventId must be a non-negative integer");
+    }
+    const events = await consentRepository().listEvents(req.params.grantId, afterEventId);
+    return res.json({ success:true, grantId:req.params.grantId, events });
+  }));
+
   router.delete("/consent/grants/:grantId", ownerOnly, asyncRoute(async (req,res) => {
     const revoked = await consentRepository().revokeGrant(req.params.grantId, actorId(req), req.body?.reason || "Owner revoked");
     return res.json({ success:true, revoked });
