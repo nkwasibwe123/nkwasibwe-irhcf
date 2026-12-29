@@ -139,6 +139,24 @@
     }
   }
 
+  async function loadWireGuardPlan(){
+    const output=$("wireGuardPlanOutput");
+    const button=$("loadWireGuardPlanButton");
+    if(button)button.disabled=true;
+    try{
+      const result=await api("/wireguard/plan");
+      const plan=result.plan||{};
+      output.textContent=JSON.stringify(plan,null,2);
+      $("statusMessage").textContent=plan.ready===true
+        ?"WireGuard peer preview is ready. No configuration has been applied and forwarding remains disabled."
+        :"WireGuard preview is not ready: "+(Array.isArray(plan.reasons)?plan.reasons.join(", "):"configuration incomplete");
+    }catch(error){
+      output.textContent="WireGuard plan unavailable: "+String(error.message||error).slice(0,220);
+    }finally{
+      if(button)button.disabled=false;
+    }
+  }
+
   async function refresh(){
     if(refreshInProgress)return;
     refreshInProgress=true;
@@ -158,6 +176,8 @@
       $("nodesPanel").hidden=false;
       renderNodes(data.nodes||[]);
       $("nodeAuditPanel").hidden=false;
+      $("wireGuardPlanPanel").hidden=false;
+      await loadWireGuardPlan();
       try{
         const audit=await api("/node-events?limit=50");
         renderAuditEvents(audit.events||[]);
@@ -183,6 +203,7 @@
   }
 
   $("refreshButton").addEventListener("click",()=>void refresh());
+  $("loadWireGuardPlanButton").addEventListener("click",()=>void loadWireGuardPlan());
 
   $("tokenForm").addEventListener("submit",async event=>{
     event.preventDefault();
