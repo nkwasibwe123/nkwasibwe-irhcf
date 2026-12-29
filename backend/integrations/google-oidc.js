@@ -169,6 +169,7 @@ async function verifyIdToken(idToken, {
   if (!validSignature) throw Object.assign(new Error("Google identity token signature is invalid."), { code: "GOOGLE_OIDC_SIGNATURE_INVALID" });
   if (!ISSUERS.has(claims.iss) || typeof clientId !== "string" || !clientId ||
       !(claims.aud === clientId || (Array.isArray(claims.aud) && claims.aud.includes(clientId))) ||
+      (claims.azp !== undefined && claims.azp !== clientId) ||
       (Array.isArray(claims.aud) && claims.aud.length > 1 && claims.azp !== clientId)) {
     throw Object.assign(new Error("Google identity token issuer or audience is invalid."), { code: "GOOGLE_OIDC_CLAIMS_INVALID" });
   }
