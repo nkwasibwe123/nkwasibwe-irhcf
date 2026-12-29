@@ -6,7 +6,7 @@ const express = require("express");
 const { createNRenderingPowerRouter } = require("./n-rendering-power");
 const { encryptJson } = require("../core/secure-credentials");
 
-function makeHarness({ userId = "owner-1", ownerUserId = "owner-1", fetchImpl } = {}) {
+function makeHarness({ userId = "owner-1", ownerUserId = "owner-1", ownerDbUserId = ownerUserId, fetchImpl } = {}) {
   const rows = new Map();
   const calls = [];
   const pool = {
@@ -34,6 +34,7 @@ function makeHarness({ userId = "owner-1", ownerUserId = "owner-1", fetchImpl } 
     pool,
     authenticateToken: (req, res, next) => { req.user = { id: userId }; next(); },
     ownerUserId,
+    ownerDbUserId,
     fetchImpl
   }));
   return { app, rows, calls };
@@ -157,6 +158,27 @@ test("non-owner is rejected before reading or mutating connection state", async 
   const { app, calls } = makeHarness({ userId: "other-user", ownerUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call provider"); } });
   const response = await request(app, "/status");
   assert.equal(response.status, 403);
+  assert.equal(calls.length, 0);
+});
+
+test("Owner authorization matches the internal database principal, not the external Owner identity", async () => {
+  const { app: validApp } = makeHarness({
+    userId: "db-owner-42",
+    ownerUserId: "external-owner-9",
+    ownerDbUserId: "db-owner-42",
+    fetchImpl: async () => { throw new Error("status must not call Render"); }
+  });
+  const valid = await request(validApp, "/status");
+  assert.equal(valid.status, 200);
+
+  const { app: invalidApp, calls } = makeHarness({
+    userId: "external-owner-9",
+    ownerUserId: "external-owner-9",
+    ownerDbUserId: "db-owner-42",
+    fetchImpl: async () => { throw new Error("non-owner must not call Render"); }
+  });
+  const invalid = await request(invalidApp, "/status");
+  assert.equal(invalid.status, 403);
   assert.equal(calls.length, 0);
 });
 
