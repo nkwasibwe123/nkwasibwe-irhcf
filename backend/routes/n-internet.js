@@ -17,7 +17,7 @@ function configuredTransport(name, env = process.env) {
   return Boolean(key && flag(env[key]));
 }
 
-function getNInternetStatus({ env = process.env, now = () => new Date() } = {}) {
+function getNInternetStatus({ env = process.env, now = () => new Date(), workerSupervisorState = null } = {}) {
   const transports = Object.fromEntries(
     TRANSPORT_ENV.map(([name]) => [name, {
       enabled: configuredTransport(name, env),
@@ -52,10 +52,24 @@ function getNInternetStatus({ env = process.env, now = () => new Date() } = {}) 
       verified: false
     },
     transports,
+    processWorkers: {
+      supervisorRunning: workerSupervisorState?.running === true,
+      lastCheckAt: workerSupervisorState?.lastCheckAt || null,
+      workers: Array.isArray(workerSupervisorState?.workers)
+        ? workerSupervisorState.workers.map(worker => ({
+            name: String(worker.name || ""),
+            failures: Number(worker.failures) || 0,
+            restarts: Number(worker.restarts) || 0,
+            lastStartedAt: worker.lastStartedAt || null,
+            running: worker.workerState?.running === true
+          }))
+        : []
+    },
     phoneOffExecution: {
       durableWorkerRequired: true,
       independentlyVerified: false,
-      state: "not_verified"
+      state: "not_verified",
+      reason: "The current worker supervisor runs inside the web-service process and is not proof of independent phone-off execution."
     },
     limitations: [
       "Configuration flags do not prove that a network transport is running.",
@@ -65,7 +79,7 @@ function getNInternetStatus({ env = process.env, now = () => new Date() } = {}) 
   };
 }
 
-function createNInternetRouter({ authenticateToken, getStatus = getNInternetStatus } = {}) {
+function createNInternetRouter({ authenticateToken, getStatus = getNInternetStatus, getWorkerSupervisorState = () => null } = {}) {
   if (typeof authenticateToken !== "function") {
     throw new TypeError("N-Internet routes require authentication.");
   }
@@ -78,7 +92,7 @@ function createNInternetRouter({ authenticateToken, getStatus = getNInternetStat
 
   router.get("/status", (req, res) => {
     try {
-      return res.json(getStatus());
+      return res.json(getStatus({ workerSupervisorState: getWorkerSupervisorState() }));
     } catch (error) {
       return res.status(503).json({
         success: false,
