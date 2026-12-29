@@ -108,7 +108,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
       });
 
       let userResult = await pool.query(
-        "SELECT id,name,email,created_at,updated_at,token_version FROM users WHERE email = $1 LIMIT 1",
+        "SELECT id,name,email,created_at,updated_at,token_version FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1",
         [identity.email]
       );
       let user = userResult.rows?.[0] || null;
@@ -119,7 +119,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
           [identity.subject]
         );
         if (!linked.rows?.length || Number(linked.rows[0].user_id) !== Number(user.id)) {
-          throw Object.assign(new Error("This email already has an IRHCF account. Sign in with that account first, then link Google from account security."), { code: "OAUTH_ACCOUNT_LINK_REQUIRED" });
+          throw Object.assign(new Error("This email already belongs to an IRHCF account. Google sign-in cannot be used for it until a secure account-linking flow is available. Sign in with your existing method."), { code: "OAUTH_ACCOUNT_LINK_REQUIRED" });
         }
       } else {
         const randomPassword = crypto.randomBytes(48).toString("base64url");
@@ -150,7 +150,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
             try { await client.query("ROLLBACK"); } catch {}
           }
           if (error.code === "23505") {
-            throw Object.assign(new Error("An IRHCF account already exists for this email. Sign in with that account first, then link Google."), { code: "OAUTH_ACCOUNT_LINK_REQUIRED" });
+            throw Object.assign(new Error("An IRHCF account already exists for this email. Sign in with your existing method; Google linking is not enabled yet."), { code: "OAUTH_ACCOUNT_LINK_REQUIRED" });
           }
           throw error;
         } finally {
