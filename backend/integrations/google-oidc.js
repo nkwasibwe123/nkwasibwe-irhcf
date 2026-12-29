@@ -176,6 +176,7 @@ async function verifyIdToken(idToken, {
   if (!Number.isFinite(claims.exp) || claims.exp <= now ||
       !Number.isFinite(claims.iat) || claims.iat > now + 60 || now - claims.iat > TOKEN_MAX_AGE_SECONDS ||
       typeof claims.sub !== "string" || !claims.sub || claims.sub.length > 255 ||
+      typeof claims.email !== "string" || claims.email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(claims.email) ||
       typeof nonce !== "string" || !nonce || claims.nonce !== nonce ||
       !(claims.email_verified === true || claims.email_verified === "true")) {
     throw Object.assign(new Error("Google identity token claims failed validation."), { code: "GOOGLE_OIDC_CLAIMS_INVALID" });
