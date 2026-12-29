@@ -1677,9 +1677,9 @@ test("N rendering power migration analysis is dependency-aware and read-only", (
   assert.match(html, /id="migrationPlanOutput"/);
   assert.match(html, /n-rendering-power-migration\.js/);
   assert.match(app, /window\.NRenderingPowerMigration\.analyzeDependencies\(rows\)/);
-  assert.match(app, /status:"assessment_only_not_migrated"/);
-  assert.match(app, /cutoverAllowed:false/);
-  assert.match(app, /liveDataMoved:false/);
+  assert.match(app, /status\s*:\s*"assessment_only_not_migrated"/);
+  assert.match(app, /cutoverAllowed\s*:\s*false/);
+  assert.match(app, /liveDataMoved\s*:\s*false/);
   assert.match(migration, /dependency_not_in_inventory/);
   assert.match(migration, /ambiguous_source_id/);
   assert.match(migration, /dependencyCycles/);
