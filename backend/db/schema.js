@@ -41,6 +41,30 @@ async function createSchema() {
     );
   `);
 
+  // HAND OF GOD owner identity and one-time recovery codes.
+  // Owner creation is singleton-scoped; recovery secrets are stored only as bcrypt hashes.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS platform_owners (
+      singleton_key TEXT PRIMARY KEY CHECK (singleton_key = 'primary'),
+      owner_user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE RESTRICT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT
+    );
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS platform_owner_recovery_codes (
+      id BIGSERIAL PRIMARY KEY,
+      owner_user_id INTEGER NOT NULL REFERENCES platform_owners(owner_user_id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      used_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_platform_owner_recovery_unused
+      ON platform_owner_recovery_codes (owner_user_id, created_at DESC)
+      WHERE used_at IS NULL;
+  `);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS password_reset_tokens (
       id BIGSERIAL PRIMARY KEY,
