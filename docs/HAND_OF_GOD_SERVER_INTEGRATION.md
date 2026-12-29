@@ -10,7 +10,7 @@ The Express server now creates the HAND OF GOD PostgreSQL repositories during it
 - If the selected owner does not resolve to exactly one existing user row, consent and owner-managed services remain disabled. No first-user promotion, request-body claim, display-name matching or JWT-claim trust is used.
 - The authenticated `GET /api/hand-of-god/status` endpoint exposes readiness and explicit non-connected capabilities without returning the owner ID or database credentials.
 - The server initializes the repositories before opening the HTTP listener. Database schema initialization failure follows the existing startup-failure path.
-- Startup performs a bounded sandbox runner readiness probe through the existing `checkSandboxRunner` health endpoint. The result is exposed as safe diagnostic fields (`configured`, `ready`, `controlPlaneReady`, `executionVerified`, and a bounded reason); probe failure does not prevent the rest of HAND OF GOD persistence from initializing.
+- Startup performs a bounded sandbox runner readiness probe through the existing `checkSandboxRunner` health endpoint. The result is exposed as safe diagnostic fields (`configured`, `ready`, `controlPlaneReady`, `executionVerified`, and a safe reason code); probe failure does not prevent the rest of HAND OF GOD persistence from initializing.
 
 ## Environment configuration
 
