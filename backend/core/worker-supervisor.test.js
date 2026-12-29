@@ -100,3 +100,32 @@ test("awaits asynchronous worker startup and applies restart backoff on rejectio
   assert.equal(attempts, 2);
   assert.equal(running, true);
 });
+
+test("does not launch a duplicate worker while asynchronous startup is pending", async () => {
+  let resolveStart;
+  let starts = 0;
+  let running = false;
+  const worker = {
+    start() {
+      starts += 1;
+      return new Promise(resolve => { resolveStart = () => { running = true; resolve(); }; });
+    },
+    getRuntimeState() { return { running }; }
+  };
+  const supervisor = new WorkerSupervisor({
+    workers: [{ name: "slow-worker", instance: worker }],
+    setIntervalFn: () => null,
+    logger: { error() {} }
+  });
+  supervisor.start({ startImmediately: false });
+  const duringStartup = await supervisor.tick();
+  assert.equal(duringStartup[0].action, "starting");
+  assert.equal(starts, 1);
+  resolveStart();
+  await Promise.resolve();
+  await Promise.resolve();
+  const healthy = await supervisor.tick();
+  assert.equal(healthy[0].action, "healthy");
+  assert.equal(starts, 1);
+  supervisor.stop();
+});
