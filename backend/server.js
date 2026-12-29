@@ -48,6 +48,7 @@ const { createHandOfGodRouter } = require("./routes/hand-of-god");
 const { createPlatformOwnerSecurityRouter } = require("./routes/platform-owner-security");
 const { createEmailOtpAuthRouter, ensureEmailOtpSchema } = require("./routes/email-otp-auth");
 const { createAuthProviderStatusRouter } = require("./routes/auth-provider-status");
+const { createGoogleSignInRouter } = require("./routes/google-signin-auth");
 const handOfGodIntegration = createHandOfGodServerIntegration({
   pool,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
@@ -448,6 +449,9 @@ app.use("/api/auth", createEmailOtpAuthRouter({
     }
   }
 }));
+
+// Google OIDC sign-in is separate from connected Google API access.
+app.use("/api/auth", createGoogleSignInRouter({ pool, bcrypt, issueToken: createToken, safeUser }));
 
 // Owner bootstrap and recovery use the existing JWT/password policy and PostgreSQL pool.
 // Recovery rotates one-time codes and increments users.token_version to revoke all sessions.
