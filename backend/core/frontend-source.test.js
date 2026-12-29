@@ -1666,3 +1666,23 @@ test("HAND OF GOD consent grant console requires verified owner and exact confir
   assert.match(app, /await refreshHandOfGodConsentAudit\(\)/);
   assert.match(app, /Grant was not issued:/);
 });
+
+test("N rendering power migration analysis is dependency-aware and read-only", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "n-rendering-power.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "n-rendering-power.js"), "utf8");
+  const migration = fs.readFileSync(path.join(root, "n-rendering-power-migration.js"), "utf8");
+
+  assert.match(html, /id="analyzeMigrationButton"/);
+  assert.match(html, /id="migrationPlanOutput"/);
+  assert.match(html, /n-rendering-power-migration\.js/);
+  assert.match(app, /window\.NRenderingPowerMigration\.analyzeDependencies\(rows\)/);
+  assert.match(app, /status:"assessment_only_not_migrated"/);
+  assert.match(app, /cutoverAllowed:false/);
+  assert.match(app, /liveDataMoved:false/);
+  assert.match(migration, /dependency_not_in_inventory/);
+  assert.match(migration, /ambiguous_source_id/);
+  assert.match(migration, /dependencyCycles/);
+  assert.doesNotMatch(app.slice(app.indexOf('$("analyzeMigrationButton").addEventListener'), app.indexOf('$("exportMigrationButton").addEventListener')), /api\(|fetch\(|method:\s*["']POST/i,
+    "Dependency analysis must use the already-loaded inventory and must not call provider mutation APIs.");
+});

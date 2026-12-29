@@ -34,6 +34,7 @@ This catalogue is intentionally broader than the currently implemented adapter. 
 - GET /api/n-rendering-power/observability?resourceId=... reads a bounded CPU, memory, HTTP latency (web services only) and logs window for a selected resource.
 - The inventory and observability sanitizers remove secret-shaped fields before returning resource data to the browser.
 - The browser can export a metadata-only migration manifest. It excludes credentials and does not transfer live data or workloads.
+- The migration workspace can analyze dependencies in the loaded inventory, order resources topologically, and report cycles, ambiguous IDs, missing dependencies and incomplete inventory groups. The generated plan is assessment-only and never provisions or mutates resources.
 
 ## Security model
 
@@ -56,7 +57,7 @@ The migration workflow is deliberately staged:
 5. Restore and verify data integrity, functional parity, load, recovery and security.
 6. Require explicit owner approval for traffic/DNS cutover and keep a tested rollback path.
 
-The current manifest is an assessment artifact only. It is not a migration engine. Do not claim a Render resource has been moved until the destination is live, data integrity is verified and the owner approves cutover.
+The current manifest and dependency-aware plan are assessment artifacts only. The dependency graph is derived from the sanitized inventory already loaded in the browser; it does not call provider mutation endpoints. It is not a migration engine. Do not claim a Render resource has been moved until the destination is live, data integrity is verified and the owner approves cutover.
 
 ## Cost and availability
 

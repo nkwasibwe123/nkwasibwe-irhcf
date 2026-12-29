@@ -129,7 +129,7 @@
     </section>
 
     <section class="nr-tab-panel" data-panel="migration" hidden>
-      <div class="nr-migration-hero nr-panel"><p class="nr-kicker">LONG-TERM GOAL</p><h2>Render → Nkwasibwe IRHCF</h2><p>Intego ni uko Nkwasibwe izagira native compute, storage, networking, deployments, monitoring n'ibindi, kugira ngo imirimo itaguma kuri Render. Buri resource igomba kubanza gusesengurwa, kubikwa neza, kwimurwa, kugeragezwa no kwemezwa mbere yo guhindura traffic.</p><button id="exportMigrationButton" class="nr-button nr-primary" type="button" disabled>Prepare migration manifest</button><p id="migrationMessage" class="nr-muted">Connect Render and load inventory before preparing a manifest.</p></div>
+      <div class="nr-migration-hero nr-panel"><p class="nr-kicker">LONG-TERM GOAL</p><h2>Render → Nkwasibwe IRHCF</h2><p>Intego ni uko Nkwasibwe izagira native compute, storage, networking, deployments, monitoring n'ibindi, kugira ngo imirimo itaguma kuri Render. Buri resource igomba kubanza gusesengurwa, kubikwa neza, kwimurwa, kugeragezwa no kwemezwa mbere yo guhindura traffic.</p><button id="analyzeMigrationButton" class="nr-button" type="button" disabled>Analyze dependencies</button><button id="exportMigrationButton" class="nr-button nr-primary" type="button" disabled>Prepare migration manifest</button><p id="migrationMessage" class="nr-muted">Connect Render and load inventory before preparing a manifest.</p><pre id="migrationPlanOutput" class="nr-output" aria-live="polite">Dependency analysis has not run.</pre></div>
       <div class="nr-migration-steps">
         <article><b>01 · Discover</b><span>Read resources, dependencies, regions, runtime and current configuration.</span></article>
         <article><b>02 · Map</b><span>Map each Render resource to an IRHCF-native provider or compatible open-source component.</span></article>
@@ -143,6 +143,7 @@
 
     <footer class="nr-footer"><span>Nkwasibwe IRHCF · N rendering power</span><span id="footerStatus">Provider not connected</span></footer>
   </main>
-  <script src="n-rendering-power.js?v=1.0.5" defer></script>
+  <script src="n-rendering-power-migration.js?v=1.0.0" defer></script>
+  <script src="n-rendering-power.js?v=1.0.6" defer></script>
 </body>
 </html>
