@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { getAuthProviderStatus } = require("./auth-provider-status");
+const { getResendSender, getSenderDomain, isVerifiedResendSender } = require("../core/resend-sender-policy");
 
 test("provider status enables only methods with complete credentials", () => {
   const result = getAuthProviderStatus({
@@ -84,4 +85,20 @@ test("frontend hides email-code sign-in unless backend confirms it is enabled an
   const frontend = fs.readFileSync(path.join(__dirname, "../../app.js"), "utf8");
   assert.match(frontend, /emailOtpAvailable = Boolean\(emailCode\?\.enabled && emailCode\?\.implemented\)/);
   assert.match(frontend, /emailOtpAvailable = false;[\s\S]{0,100}otpButton\.style\.display = "none"/);
+});
+
+
+test("verified Resend sender policy rejects unverified and shared test domains", () => {
+  assert.equal(isVerifiedResendSender({ RESEND_SENDER_DOMAIN_VERIFIED: "true", AUTH_EMAIL_FROM: "auth@example.test" }), true);
+  assert.equal(isVerifiedResendSender({ RESEND_SENDER_DOMAIN_VERIFIED: "false", AUTH_EMAIL_FROM: "auth@example.test" }), false);
+  assert.equal(isVerifiedResendSender({ RESEND_SENDER_DOMAIN_VERIFIED: "true", AUTH_EMAIL_FROM: "onboarding@resend.dev" }), false);
+  assert.equal(isVerifiedResendSender({ RESEND_SENDER_DOMAIN_VERIFIED: "true", AUTH_EMAIL_FROM: "Auth <no-reply@mail.resend.dev>" }), false);
+});
+
+test("verified Resend sender policy rejects malformed sender values and supports the configured sender fallback", () => {
+  assert.equal(getSenderDomain("Name <no-reply@example.test>"), "example.test");
+  assert.equal(getSenderDomain("no-reply@example.test\\r\\nBcc:attacker@example.test"), "");
+  assert.equal(getSenderDomain("no-reply@bad..example.test"), "");
+  assert.equal(getResendSender({ AUTH_EMAIL_FROM: "auth@example.test" }), "auth@example.test");
+  assert.equal(isVerifiedResendSender({ RESEND_SENDER_DOMAIN_VERIFIED: "true", RESEND_FROM_EMAIL: "auth@example.test" }), true);
 });
