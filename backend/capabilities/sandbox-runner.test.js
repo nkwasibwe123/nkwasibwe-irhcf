@@ -53,7 +53,7 @@ test("execution enablement alone is insufficient without explicit zero-cost conf
   assert.equal(called, false);
 });
 
-test("zero-spend policy disables execution by default and prevents outbound calls", async () => {
+test("zero-spend policy blocks execution but permits a health-only liveness probe", async () => {
   assert.equal(isSandboxExecutionEnabled({}), false);
   let called = false;
   await assert.rejects(
@@ -61,10 +61,25 @@ test("zero-spend policy disables execution by default and prevents outbound call
     error => error.code === "SANDBOX_EXECUTION_DISABLED"
   );
   assert.equal(called, false);
-  const health = await checkSandboxRunner({ env: { ...configuredEnv, IRHCF_SANDBOX_EXECUTION_ENABLED: "false" }, fetchImpl: async () => { called = true; } });
+  const health = await checkSandboxRunner({
+    env: { ...configuredEnv, IRHCF_SANDBOX_EXECUTION_ENABLED: "false" },
+    fetchImpl: async (url, options) => {
+      called = true;
+      assert.equal(url, "https://sandbox.example.test/health");
+      assert.equal(options.method, "GET");
+      return { ok: true, status: 200, json: async () => ({
+        ok: true, ready: false, controlPlaneReady: false, executionVerified: false,
+        executionEnabled: false, runner: "irhcf-sandbox-runner",
+        attestationProtocol: "hmac-sha256-v2",
+        reason: "Sandbox execution is disabled by the zero-spend budget policy."
+      }) };
+    }
+  });
+  assert.equal(health.healthEndpointReachable, true);
+  assert.equal(health.executionEnabled, false);
   assert.equal(health.ready, false);
   assert.match(health.reason, /zero-spend/);
-  assert.equal(called, false);
+  assert.equal(called, true);
 });
 
 test("runner fails closed when URL, bearer token or separate attestation secret is missing", async () => {
@@ -179,7 +194,7 @@ test("sandbox health probe validates dedicated runner identity and attestation p
       }) };
     }
   });
-  assert.deepEqual(result, { configured: true, ready: true, controlPlaneReady: true, executionVerified: true, reason: null });
+  assert.deepEqual(result, { configured: true, healthEndpointReachable: true, executionEnabled: true, ready: true, controlPlaneReady: true, executionVerified: true, reason: null });
 });
 
 test("sandbox health probe does not confuse provider API access with proven microVM execution", async () => {
@@ -229,6 +244,10 @@ test("sandbox health probe distinguishes live-but-disabled runner from execution
     }) })
   });
   assert.equal(result.configured, true);
+  assert.equal(result.healthEndpointReachable, true);
+  assert.equal(result.executionEnabled, false);
   assert.equal(result.ready, false);
+  assert.equal(result.controlPlaneReady, false);
+  assert.equal(result.executionVerified, false);
   assert.match(result.reason, /zero-spend/);
 });
