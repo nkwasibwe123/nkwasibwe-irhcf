@@ -144,6 +144,14 @@ jobs:
           node --check backend/core/hand-of-god-parallel-executor.js
           node --check backend/core/hand-of-god-parallel-executor.test.js
           node --test backend/core/hand-of-god-parallel-executor.test.js
+      - name: Run HAND OF GOD durable parallel execution and coordinator tests
+        run: |
+          node --check backend/core/hand-of-god-durable-parallel-executor.js
+          node --check backend/core/hand-of-god-durable-parallel-executor.test.js
+          node --test backend/core/hand-of-god-durable-parallel-executor.test.js
+          node --check backend/core/hand-of-god-task-execution-coordinator.js
+          node --check backend/core/hand-of-god-task-execution-coordinator.test.js
+          node --test backend/core/hand-of-god-task-execution-coordinator.test.js
       - name: Run HAND OF GOD workforce worker adapter tests
         run: |
           node --check backend/core/hand-of-god-workforce-worker-adapter.js
