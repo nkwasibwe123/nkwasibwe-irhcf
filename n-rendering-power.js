@@ -273,7 +273,21 @@
       keyValue: "IRHCF Redis-compatible storage",
       workflows: "IRHCF durable workflow engine",
       projects: "IRHCF project and environment manager",
-      maintenance: "IRHCF maintenance scheduler"
+      maintenance: "IRHCF maintenance scheduler",
+      blueprint: "IRHCF infrastructure-as-code compiler",
+      blueprints: "IRHCF infrastructure-as-code compiler",
+      buildSource: "IRHCF shared build and source pipeline",
+      buildSources: "IRHCF shared build and source pipeline",
+      webhook: "IRHCF event delivery and webhook gateway",
+      webhooks: "IRHCF event delivery and webhook gateway",
+      registryCredential: "IRHCF secret vault and registry credential broker",
+      registryCredentials: "IRHCF secret vault and registry credential broker",
+      notificationOverride: "IRHCF service notification policy",
+      notificationOverrides: "IRHCF service notification policy",
+      sandbox: "IRHCF isolated sandbox runner (not yet provisioned)",
+      sandboxes: "IRHCF isolated sandbox runner (not yet provisioned)",
+      sandboxGroup: "IRHCF isolated sandbox pool (not yet provisioned)",
+      sandboxGroups: "IRHCF isolated sandbox pool (not yet provisioned)"
     };
     const rows = [];
     const blockers = new Set();
@@ -284,7 +298,7 @@
         const type = String(item.type || item.serviceType || kind).toLowerCase();
         const target = targetByType[type] || targetByType[kind] || "Manual architecture review required";
         const dependencies = [];
-        for (const key of ["serviceId", "postgresId", "keyValueId", "diskId", "envGroupId", "environmentId", "projectId"]) {
+        for (const key of ["serviceId", "postgresId", "keyValueId", "diskId", "envGroupId", "environmentId", "projectId", "blueprintId", "buildSourceId"]) {
           if (item[key]) dependencies.push({ type:key, id:String(item[key]) });
         }
         for (const id of Array.isArray(item.envGroupIds) ? item.envGroupIds : []) {
@@ -303,7 +317,7 @@
         if (["postgres", "disk", "keyValue"].includes(kind) || ["postgres", "disk", "key_value"].includes(type)) {
           blockersForResource.push("data_export_import_and_integrity_test_not_completed");
         }
-        if (item.envVars || item.secretFiles || item.envGroupIds) {
+        if (item.envVars || item.secretFiles || item.envGroupIds || kind === "registryCredentials") {
           blockersForResource.push("secret_rotation_and_configuration_rebinding_required");
         }
         rows.push({
