@@ -115,7 +115,12 @@ function createEmailOtpAuthRouter({
         ).catch(() => {});
       }
       console.error("[AUTH] Email OTP delivery failed:", { code: error?.code || "OTP_DELIVERY_FAILED" });
-      return res.status(503).json({ success: false, code: "AUTH_OTP_DELIVERY_UNAVAILABLE" });
+      // Match the unknown-account response so delivery failures cannot reveal
+      // whether the submitted address belongs to an account.
+      return res.status(202).json({
+        success: true,
+        message: "If an account matches that address, a verification code will be sent."
+      });
     } finally {
       if (client) {
         // A failed unlock leaves a session-level lock attached to this
