@@ -50,6 +50,7 @@ async function fixture({denyConsent=false,reviewerId="reviewer-1"}={}){
  const executor=createDurableParallelWorkExecutor({
   runtime:plan,consentRuntime,workerAdapter,mergeActorId:"owner-1",
   grantIdForPart:(part,workerId)=>workerId+":"+part.partId,
+  workerForPart:part=>part.departmentId==="intelligence_research"?"researcher-1":"engineer-1",
   verifierAdapter:{async verifyPart({workerId}){return {accepted:true,verifierId:reviewerId,reason:"Evidence independently checked"};}}
  });
  return {plan,workforce,executor};
