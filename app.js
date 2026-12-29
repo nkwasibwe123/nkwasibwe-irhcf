@@ -9128,7 +9128,7 @@ async function refreshHandOfGodConsentAudit() {
     const eventGroups = await Promise.all(grants.map(async grant => {
       const grantId = String(grant.grant_id || "");
       if (!grantId) return { grantId, events: [] };
-      const result = await apiRequest("/api/hand-of-god/consent/grants/" + encodeURIComponent(grantId) + "/events?afterEventId=0", { method: "GET" });
+      const result = await apiRequest("/api/hand-of-god/consent/grants/" + encodeURIComponent(grantId) + "/events?limit=8", { method: "GET" });
       return { grantId, events: Array.isArray(result?.events) ? result.events.slice(-8) : [] };
     }));
     let eventCount = 0;
