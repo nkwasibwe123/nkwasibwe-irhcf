@@ -33437,7 +33437,10 @@ app.use(
 // a real transport probe and durable worker checks are implemented.
 app.use(
   "/api/n-internet",
-  createNInternetRouter({ authenticateToken })
+  createNInternetRouter({
+    authenticateToken,
+    getWorkerSupervisorState: () => workerSupervisor.getRuntimeState()
+  })
 );
 
 // 404 HANDLER
