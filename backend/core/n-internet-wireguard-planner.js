@@ -13,14 +13,14 @@ function validWireGuardPublicKey(value){
 
 function validateWireGuardEndpoint(value){
   const raw=String(value||"").trim();
-  if(!raw||/\\s/.test(raw)||raw.includes("/")||raw.includes("@")||raw.includes("?")||raw.includes("#"))return null;
+  if(!raw||/\s/.test(raw)||raw.includes("/")||raw.includes("@")||raw.includes("?")||raw.includes("#"))return null;
   let host="",port="";
-  const ipv6=raw.match(/^\\[([0-9a-f:]+)\\]:(\\d{1,5})$/i);
+  const ipv6=raw.match(/^\[([0-9a-f:]+)\]:(\d{1,5})$/i);
   if(ipv6){
     if(net.isIP(ipv6[1])!==6)return null;
     host="["+ipv6[1]+"]";port=ipv6[2];
   }else{
-    const match=raw.match(/^([^:]+):(\\d{1,5})$/);
+    const match=raw.match(/^([^:]+):(\d{1,5})$/);
     if(!match)return null;
     host=match[1];port=match[2];
     if(net.isIP(host)!==4&&!host.split(".").every(label=>label.length>0&&label.length<=63&&/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label)))return null;
