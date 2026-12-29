@@ -9,6 +9,7 @@ test("provider status enables only methods with complete credentials", () => {
     RESEND_API_KEY: "configured",
     AUTH_EMAIL_FROM: "auth@example.test",
     RESEND_FREE_TIER_CONFIRMED: "true",
+    RESEND_SENDER_DOMAIN_VERIFIED: "true",
     GOOGLE_SIGNIN_CLIENT_ID: "id",
     GOOGLE_SIGNIN_CLIENT_SECRET: "secret",
     GOOGLE_SIGNIN_REDIRECT_URI: "https://api.example.test/google/callback",
@@ -26,12 +27,46 @@ test("provider status enables only methods with complete credentials", () => {
   assert.equal(byId.phone.enabled, false);
 });
 
-test("email code sign-in stays disabled until sender and free-tier confirmation exist", () => {
+test("email code sign-in stays disabled until sender domain and free-tier confirmation exist", () => {
   const result = getAuthProviderStatus({
     RESEND_API_KEY: "configured",
     AUTH_EMAIL_FROM: "auth@example.test"
   });
   const emailCode = result.providers.find((provider) => provider.id === "email_code");
+  assert.equal(emailCode.enabled, false);
+});
+
+test("Resend test sender cannot enable platform-wide email-code sign-in", () => {
+  const result = getAuthProviderStatus({
+    RESEND_API_KEY: "configured",
+    AUTH_EMAIL_FROM: "Nkwasibwe Test <onboarding@resend.dev>",
+    RESEND_FREE_TIER_CONFIRMED: "true",
+    RESEND_SENDER_DOMAIN_VERIFIED: "true"
+  });
+  const emailCode = result.providers.find((provider) => provider.id === "email_code");
+  assert.equal(emailCode.configured, false);
+  assert.equal(emailCode.enabled, false);
+});
+
+test("Resend shared test subdomains cannot enable platform-wide email-code sign-in", () => {
+  const result = getAuthProviderStatus({
+    RESEND_API_KEY: "configured",
+    AUTH_EMAIL_FROM: "Auth <no-reply@mail.resend.dev>",
+    RESEND_FREE_TIER_CONFIRMED: "true",
+    RESEND_SENDER_DOMAIN_VERIFIED: "true"
+  });
+  const emailCode = result.providers.find((provider) => provider.id === "email_code");
+  assert.equal(emailCode.enabled, false);
+});
+
+test("email-code sign-in requires explicit verified-domain confirmation", () => {
+  const result = getAuthProviderStatus({
+    RESEND_API_KEY: "configured",
+    AUTH_EMAIL_FROM: "Nkwasibwe Auth <no-reply@example.test>",
+    RESEND_FREE_TIER_CONFIRMED: "true"
+  });
+  const emailCode = result.providers.find((provider) => provider.id === "email_code");
+  assert.equal(emailCode.configured, false);
   assert.equal(emailCode.enabled, false);
 });
 
