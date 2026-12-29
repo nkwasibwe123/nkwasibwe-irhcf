@@ -1,6 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const { parsePrivateIPv4Cidr, allocateOverlayAddress } = require("./n-internet-overlay-addresses");
 
 const NODE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const USER_ID = /^[1-9][0-9]{0,9}$/;
@@ -77,12 +78,15 @@ function createNInternetNodeRegistry(pool, options = {}) {
             approved_at TIMESTAMPTZ,
             revoked_at TIMESTAMPTZ,
             node_auth_token_hash CHAR(64) UNIQUE,
-            last_seen_at TIMESTAMPTZ
+            last_seen_at TIMESTAMPTZ,
+            overlay_ip INET UNIQUE
           )
         `);
         await pool.query("ALTER TABLE n_internet_nodes ADD COLUMN IF NOT EXISTS node_auth_token_hash CHAR(64)");
         await pool.query("ALTER TABLE n_internet_nodes ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ");
+        await pool.query("ALTER TABLE n_internet_nodes ADD COLUMN IF NOT EXISTS overlay_ip INET");
         await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_n_internet_nodes_auth_token_hash ON n_internet_nodes(node_auth_token_hash) WHERE node_auth_token_hash IS NOT NULL");
+        await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_n_internet_nodes_overlay_ip ON n_internet_nodes(overlay_ip) WHERE overlay_ip IS NOT NULL");
         await pool.query(`
           CREATE TABLE IF NOT EXISTS n_internet_node_events (
             event_id BIGSERIAL PRIMARY KEY,
@@ -184,13 +188,68 @@ function createNInternetNodeRegistry(pool, options = {}) {
     requireOwner(actorId);
     await ensureSchema();
     const result = await pool.query(
-      "SELECT node_id,node_name,wireguard_public_key,capabilities,state,created_at,approved_at,revoked_at,last_seen_at FROM n_internet_nodes WHERE owner_user_id=$1 ORDER BY created_at DESC LIMIT 200",
+      "SELECT node_id,node_name,wireguard_public_key,capabilities,state,created_at,approved_at,revoked_at,last_seen_at,host(overlay_ip) AS overlay_ip FROM n_internet_nodes WHERE owner_user_id=$1 ORDER BY created_at DESC LIMIT 200",
       [Number(configuredOwnerId)]
     );
     return (result.rows || []).map(node => ({
       ...node,
       livenessState:nodeLivenessState(node.last_seen_at,now())
     }));
+  }
+
+  async function assignOverlayAddress(nodeIdValue, actorId) {
+    requireOwner(actorId);
+    const nodeId = typeof nodeIdValue === "string" ? nodeIdValue.trim() : "";
+    if (!NODE_ID.test(nodeId)) throw new TypeError("nodeId must be a valid UUID");
+    const cidr = String(options.overlayCidr || "").trim();
+    if (!cidr) {
+      throw Object.assign(new Error("N_INTERNET_WIREGUARD_CIDR is not configured."), { code:"N_INTERNET_OVERLAY_CIDR_NOT_CONFIGURED" });
+    }
+    const range = parsePrivateIPv4Cidr(cidr);
+    if (!range) throw new TypeError("N_INTERNET_WIREGUARD_CIDR must be an RFC1918 IPv4 subnet from /16 through /29");
+    await ensureSchema();
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["n-internet-overlay:" + configuredOwnerId]);
+      const nodeResult = await client.query(
+        "SELECT node_id,node_name,state,host(overlay_ip) AS overlay_ip FROM n_internet_nodes WHERE node_id=$1 AND owner_user_id=$2 FOR UPDATE",
+        [nodeId,Number(configuredOwnerId)]
+      );
+      if (!nodeResult.rows?.length) {
+        await client.query("ROLLBACK");
+        return null;
+      }
+      const node = nodeResult.rows[0];
+      if (node.state !== "active") {
+        throw Object.assign(new Error("Only an owner-approved active node can receive an overlay address."), { code:"N_INTERNET_NODE_NOT_ACTIVE" });
+      }
+      if (node.overlay_ip) {
+        await client.query("COMMIT");
+        return node;
+      }
+      const usedResult = await client.query(
+        "SELECT host(overlay_ip) AS overlay_ip FROM n_internet_nodes WHERE owner_user_id=$1 AND overlay_ip IS NOT NULL FOR UPDATE",
+        [Number(configuredOwnerId)]
+      );
+      const overlayIp = allocateOverlayAddress(range,(usedResult.rows||[]).map(row=>row.overlay_ip));
+      const updated = await client.query(
+        "UPDATE n_internet_nodes SET overlay_ip=$3::inet WHERE node_id=$1 AND owner_user_id=$2 AND state='active' AND overlay_ip IS NULL RETURNING node_id,node_name,state,host(overlay_ip) AS overlay_ip",
+        [nodeId,Number(configuredOwnerId),overlayIp]
+      );
+      if (!updated.rows?.length) throw new Error("Overlay address assignment did not update the active node.");
+      await client.query(
+        "INSERT INTO n_internet_node_events(owner_user_id,node_id,actor_user_id,event_type,details) VALUES($1,$2,$3,'node_overlay_address_assigned',$4::jsonb)",
+        [Number(configuredOwnerId),nodeId,Number(configuredOwnerId),JSON.stringify({ overlayIp, cidr:range.cidr })]
+      );
+      await client.query("COMMIT");
+      return updated.rows[0];
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async function heartbeatNode(nodeIdValue, tokenValue) {
@@ -261,6 +320,7 @@ function createNInternetNodeRegistry(pool, options = {}) {
     enrollNode,
     listNodes,
     heartbeatNode,
+    assignOverlayAddress,
     listEvents,
     approveNode: (nodeId, actorId) => setNodeState(nodeId, actorId, "active"),
     revokeNode: (nodeId, actorId) => setNodeState(nodeId, actorId, "revoked")

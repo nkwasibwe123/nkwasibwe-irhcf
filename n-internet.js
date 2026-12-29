@@ -41,13 +41,21 @@
     capabilities.textContent="Capabilities: "+(Array.isArray(node.capabilities)?node.capabilities.join(", "):"none");
     const created=document.createElement("small");
     created.textContent="Created: "+String(node.created_at||"unknown");
+    const overlay=document.createElement("small");
+    overlay.textContent="Overlay address: "+String(node.overlay_ip||"not assigned");
     const lastSeen=document.createElement("small");
     const livenessLabel=node.livenessState==="recent_api_heartbeat"?"recent API heartbeat":
       node.livenessState==="stale_api_heartbeat"?"stale API heartbeat":"no API heartbeat yet";
     lastSeen.textContent="Last API heartbeat: "+String(node.last_seen_at||"not yet seen")+" · "+livenessLabel+" (not tunnel verification)";
-    card.append(header,id,key,capabilities,created,lastSeen);
+    card.append(header,id,key,capabilities,created,overlay,lastSeen);
     const actions=document.createElement("div");
     actions.className="ni-node-actions";
+    if(node.state==="active"&&!node.overlay_ip){
+      const assign=document.createElement("button");
+      assign.type="button";assign.textContent="Assign overlay address";
+      assign.addEventListener("click",()=>assignOverlayAddress(node));
+      actions.append(assign);
+    }
     if(node.state==="pending"){
       const approve=document.createElement("button");
       approve.type="button";approve.textContent="Approve node";
@@ -92,6 +100,22 @@
     }
     $("nodeCount").textContent=String(nodes.length);
     for(const node of nodes)list.append(showNode(node));
+  }
+
+  async function assignOverlayAddress(node){
+    const nodeId=String(node.node_id||"");
+    const phrase="ASSIGN N-INTERNET OVERLAY ADDRESS "+nodeId;
+    const entered=window.prompt("Type exactly to confirm: "+phrase);
+    if(entered!==phrase)return;
+    try{
+      const result=await api("/nodes/"+encodeURIComponent(nodeId)+"/assign-address",{
+        method:"POST",body:JSON.stringify({confirmation:entered})
+      });
+      $("statusMessage").textContent="Overlay address "+String(result.node?.overlay_ip||"assigned")+" reserved. No WireGuard configuration has been applied.";
+      await refresh();
+    }catch(error){
+      $("statusMessage").textContent="Overlay address assignment failed: "+String(error.message||error).slice(0,220);
+    }
   }
 
   async function changeNodeState(node,action){

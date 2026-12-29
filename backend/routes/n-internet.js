@@ -138,7 +138,8 @@ function createNInternetRouter({
   getStatus = getNInternetStatus,
   getWorkerSupervisorState = () => null,
   pool = null,
-  ownerDbUserId = ""
+  ownerDbUserId = "",
+  wireGuardCidr = process.env.N_INTERNET_WIREGUARD_CIDR || ""
 } = {}) {
   if (typeof authenticateToken !== "function") {
     throw new TypeError("N-Internet routes require authentication.");
@@ -151,7 +152,7 @@ function createNInternetRouter({
   const configuredOwnerDbUserId = /^[1-9][0-9]{0,9}$/.test(String(ownerDbUserId || "").trim())
     ? String(ownerDbUserId).trim() : "";
   const nodeRegistry = pool && configuredOwnerDbUserId
-    ? createNInternetNodeRegistry(pool, { ownerUserId:configuredOwnerDbUserId })
+    ? createNInternetNodeRegistry(pool, { ownerUserId:configuredOwnerDbUserId, overlayCidr:wireGuardCidr })
     : null;
 
   function ownerOnly(req, res, next) {
@@ -173,7 +174,8 @@ function createNInternetRouter({
     const status = error?.code === "N_INTERNET_OWNER_REQUIRED" ? 403 :
       error instanceof TypeError || error instanceof RangeError ? 400 :
       error?.code === "N_INTERNET_ENROLLMENT_TOKEN_INVALID" ? 409 :
-      error?.code === "N_INTERNET_NODE_KEY_ALREADY_REGISTERED" ? 409 : 503;
+      error?.code === "N_INTERNET_NODE_KEY_ALREADY_REGISTERED" ? 409 :
+      error?.code === "N_INTERNET_NODE_NOT_ACTIVE" || error?.code === "N_INTERNET_OVERLAY_SUBNET_EXHAUSTED" ? 409 : 503;
     return res.status(status).json({
       success:false,
       code:error?.code || "N_INTERNET_NODE_OPERATION_FAILED",
@@ -263,6 +265,21 @@ function createNInternetRouter({
     try {
       const events = await registry.listEvents(String(req.user.id),limit);
       return res.json({ success:true, events, limit });
+    } catch (error) {
+      return sendRegistryError(res,error);
+    }
+  });
+
+  router.post("/nodes/:nodeId/assign-address", ownerOnly, async (req,res) => {
+    const registry = registryOrUnavailable(res);
+    if (!registry) return;
+    if (req.body?.confirmation !== "ASSIGN N-INTERNET OVERLAY ADDRESS " + req.params.nodeId) {
+      return res.status(400).json({ success:false, code:"N_INTERNET_CONFIRMATION_REQUIRED", error:"Exact overlay address assignment confirmation is required." });
+    }
+    try {
+      const node = await registry.assignOverlayAddress(req.params.nodeId,String(req.user.id));
+      if (!node) return res.status(404).json({ success:false, code:"N_INTERNET_NODE_NOT_FOUND", error:"The node was not found." });
+      return res.json({ success:true,node,networkForwardingActive:false,configurationApplied:false });
     } catch (error) {
       return sendRegistryError(res,error);
     }
