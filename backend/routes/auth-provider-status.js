@@ -17,7 +17,7 @@ function getAuthProviderStatus(env = process.env) {
   const sender = env.RESEND_FROM_EMAIL || env.AUTH_EMAIL_FROM || "";
   const senderDomain = getSenderDomain(sender);
   const verifiedSenderDomain = String(env.RESEND_SENDER_DOMAIN_VERIFIED || "").toLowerCase() === "true" &&
-    Boolean(senderDomain) && senderDomain !== "resend.dev";
+    Boolean(senderDomain) && senderDomain !== "resend.dev" && !senderDomain.endsWith(".resend.dev");
   const emailCodeConfigured = isConfigured(env, ["RESEND_API_KEY"]) &&
     Boolean(senderDomain) &&
     verifiedSenderDomain &&
