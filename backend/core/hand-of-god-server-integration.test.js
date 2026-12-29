@@ -44,6 +44,18 @@ test("enables consent repository only after configured owner ID resolves to a re
  assert.equal(runtimes.verifyProposalCompletion,undefined);
  assert.equal((await runtimes.collaborationService.getStatus()).initialized,true);
  assert.equal(typeof integration.runWithActor,"function");
+ // A configured owner ID must not silently authenticate calls made outside
+ // an explicit request/startup actor context.
+ await assert.rejects(
+  runtimes.collaborationService.registerAgent({agentId:"unscoped-agent",roleId:"implementation_engineer"}),
+  /authenticatedActorId/
+ );
+ await integration.runWithActor("owner-123", async () => {
+  const agent=await runtimes.collaborationService.registerAgent({
+   agentId:"scoped-agent",roleId:"implementation_engineer"
+  });
+  assert.equal(agent.agentId,"scoped-agent");
+ });
  assert.ok(pool.queries.some(q=>q.sql.includes("FROM users WHERE id=$1")));
 });
 test("fails closed when configured owner does not exist",async()=>{
