@@ -41,7 +41,7 @@ class WorkerSupervisor {
     if (this.entries.has(key)) throw new Error("Worker is already registered: " + key);
     this.entries.set(key, {
       name: key, instance, failures: 0, nextAttemptAt: 0,
-      lastStartedAt: null, lastError: null, restarts: 0
+      lastStartedAt: null, lastError: null, restarts: 0, starting: false
     });
     return this;
   }
@@ -51,6 +51,8 @@ class WorkerSupervisor {
       const state = typeof entry.instance.getRuntimeState === "function"
         ? entry.instance.getRuntimeState() : null;
       if (state?.running) return { started: false, reason: "already_running" };
+      if (entry.starting) return { started: false, reason: "starting" };
+      entry.starting = true;
       await entry.instance.start();
       entry.failures = 0;
       entry.nextAttemptAt = 0;
@@ -60,6 +62,8 @@ class WorkerSupervisor {
     } catch (error) {
       this.recordFailure(entry, error);
       return { started: false, reason: entry.lastError };
+    } finally {
+      entry.starting = false;
     }
   }
 
@@ -82,6 +86,10 @@ class WorkerSupervisor {
       } catch (error) {
         this.recordFailure(entry, error);
         outcomes.push({ name: entry.name, action: "state_error", error: entry.lastError });
+        continue;
+      }
+      if (entry.starting) {
+        outcomes.push({ name: entry.name, action: "starting" });
         continue;
       }
       if (state?.running) {
