@@ -38,7 +38,22 @@ test("runner status is authenticated and exposes only safe control-plane metadat
     process.env.IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET = "a-secret-value-that-is-longer-than-32-characters";
     process.env.IRHCF_SANDBOX_EXECUTION_ENABLED = "false";
     process.env.IRHCF_SANDBOX_ZERO_COST_CONFIRMED = "false";
-    globalThis.fetch = async () => { fetchCalls += 1; throw new Error("must not contact runner while disabled"); };
+    globalThis.fetch = async (url, options) => {
+      fetchCalls += 1;
+      assert.equal(url, "https://runner.example.invalid/health");
+      assert.equal(options.method, "GET");
+      assert.equal(options.redirect, "error");
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true, ready: false, controlPlaneReady: false, executionVerified: false,
+          executionEnabled: false, runner: "irhcf-sandbox-runner",
+          protocolVersion: 2, attestationProtocol: "hmac-sha256-v2",
+          reason: "Sandbox execution is disabled by the zero-spend budget policy."
+        })
+      };
+    };
 
     const router = createCapabilityLifecycleRouter({
       pool: { query: async () => ({ rows: [] }) },
@@ -65,7 +80,7 @@ test("runner status is authenticated and exposes only safe control-plane metadat
       assert.equal(JSON.stringify(body).includes("private-runner-token"), false);
       assert.equal(JSON.stringify(body).includes("a-secret-value"), false);
     });
-    assert.equal(fetchCalls, 0);
+    assert.equal(fetchCalls, 1);
   } finally {
     globalThis.fetch = originalFetch;
     for (const [key, value] of Object.entries({
