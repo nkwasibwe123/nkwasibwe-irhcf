@@ -177,6 +177,19 @@ function createNInternetNodeRegistry(pool, options = {}) {
     return result.rows || [];
   }
 
+  async function listEvents(actorId, limit = 50) {
+    requireOwner(actorId);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new RangeError("limit must be between 1 and 100");
+    }
+    await ensureSchema();
+    const result = await pool.query(
+      "SELECT event_id,node_id,actor_user_id,event_type,details,created_at FROM n_internet_node_events WHERE owner_user_id=$1 ORDER BY event_id DESC LIMIT $2",
+      [Number(configuredOwnerId),limit]
+    );
+    return result.rows || [];
+  }
+
   async function setNodeState(nodeIdValue, actorId, nextState) {
     requireOwner(actorId);
     const nodeId = typeof nodeIdValue === "string" ? nodeIdValue.trim() : "";
@@ -212,6 +225,7 @@ function createNInternetNodeRegistry(pool, options = {}) {
     issueEnrollmentToken,
     enrollNode,
     listNodes,
+    listEvents,
     approveNode: (nodeId, actorId) => setNodeState(nodeId, actorId, "active"),
     revokeNode: (nodeId, actorId) => setNodeState(nodeId, actorId, "revoked")
   });
