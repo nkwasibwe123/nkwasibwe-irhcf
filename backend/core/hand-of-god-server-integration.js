@@ -29,7 +29,9 @@ function createHandOfGodServerIntegration(options = {}) {
   let initializationError = null;
 
   function actorIdProvider() {
-    return actorContext.getStore()?.actorId || configuredOwnerId || null;
+    // Never infer owner authority from process configuration outside an
+    // explicitly authenticated request or a narrowly scoped startup context.
+    return actorContext.getStore()?.actorId || null;
   }
 
   async function initialize() {
@@ -56,7 +58,6 @@ function createHandOfGodServerIntegration(options = {}) {
             aggregateId: "hand-of-god-departments",
             actorIdProvider
           });
-          await departmentRegistry.initialize();
           collaborationService = createDurableCollaborationService({
             repository: stateRepository,
             workforceId: "hand-of-god-workforce",
@@ -66,7 +67,12 @@ function createHandOfGodServerIntegration(options = {}) {
             authorizeActivation: createTaskActivationConsentAdapter({ consentRepository }),
             verifyCompletion: options.verifyCompletion
           });
-          await collaborationService.initialize();
+          // Bootstrap writes are explicitly attributed to the verified owner;
+          // no implicit owner identity is available to later background calls.
+          await actorContext.run({ actorId: configuredOwnerId }, async () => {
+            await departmentRegistry.initialize();
+            await collaborationService.initialize();
+          });
         } else {
           console.warn("[HAND_OF_GOD] Configured owner user ID was not found; consent repository remains disabled.");
         }
