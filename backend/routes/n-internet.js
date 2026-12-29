@@ -275,9 +275,9 @@ function createNInternetRouter({
       return res.status(400).json({ success:false, code:"N_INTERNET_CONFIRMATION_REQUIRED", error:"Exact node approval confirmation is required." });
     }
     try {
-      const node = await registry.approveNode(req.params.nodeId,String(req.user.id));
-      if (!node) return res.status(404).json({ success:false, code:"N_INTERNET_NODE_NOT_PENDING", error:"The node is missing or is not pending approval." });
-      return res.json({ success:true, node, networkForwardingActive:false });
+      const result = await registry.approveNode(req.params.nodeId,String(req.user.id));
+      if (!result) return res.status(404).json({ success:false, code:"N_INTERNET_NODE_NOT_PENDING", error:"The node is missing or is not pending approval." });
+      return res.json({ success:true, node:result.node, nodeAuthToken:result.nodeAuthToken, oneTimeSecret:true, networkForwardingActive:false });
     } catch (error) {
       return sendRegistryError(res,error);
     }
@@ -290,9 +290,9 @@ function createNInternetRouter({
       return res.status(400).json({ success:false, code:"N_INTERNET_CONFIRMATION_REQUIRED", error:"Exact node revocation confirmation is required." });
     }
     try {
-      const node = await registry.revokeNode(req.params.nodeId,String(req.user.id));
-      if (!node) return res.status(404).json({ success:false, code:"N_INTERNET_NODE_NOT_FOUND", error:"The node is missing or already revoked." });
-      return res.json({ success:true, node, networkForwardingActive:false });
+      const result = await registry.revokeNode(req.params.nodeId,String(req.user.id));
+      if (!result) return res.status(404).json({ success:false, code:"N_INTERNET_NODE_NOT_FOUND", error:"The node is missing or already revoked." });
+      return res.json({ success:true, node:result.node, networkForwardingActive:false });
     } catch (error) {
       return sendRegistryError(res,error);
     }
