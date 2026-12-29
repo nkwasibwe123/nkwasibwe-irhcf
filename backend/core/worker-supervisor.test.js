@@ -129,3 +129,33 @@ test("does not launch a duplicate worker while asynchronous startup is pending",
   assert.equal(starts, 1);
   supervisor.stop();
 });
+
+test("stops a worker that finishes startup after supervisor shutdown", async () => {
+  let resolveStart;
+  let starts = 0;
+  let stops = 0;
+  let running = false;
+  const worker = {
+    start() {
+      starts += 1;
+      return new Promise(resolve => { resolveStart = () => { running = true; resolve(); }; });
+    },
+    stop() { stops += 1; running = false; },
+    getRuntimeState() { return { running }; }
+  };
+  const supervisor = new WorkerSupervisor({
+    workers: [{ name: "late-worker", instance: worker }],
+    setIntervalFn: () => null,
+    logger: { error() {} }
+  });
+  supervisor.start({ startImmediately: false });
+  supervisor.stop({ stopWorkers: true });
+  resolveStart();
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(starts, 1);
+  assert.equal(stops, 1);
+  assert.equal(running, false);
+  assert.equal(supervisor.getRuntimeState().running, false);
+});
