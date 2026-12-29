@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <title>N-Internet · Nkwasibwe IRHCF</title>
+  <link rel="stylesheet" href="n-rendering-power.css?v=1.0.6">
+  <link rel="stylesheet" href="n-internet.css?v=1.0.0">
+</head>
+<body>
+  <main class="nr-shell">
+    <header class="nr-topbar">
+      <a class="nr-back" href="index.html">← Dashboard</a>
+      <div class="nr-brand"><span class="nr-cloud">🌐</span><div><strong>N-Internet</strong><small>Private network and node registry</small></div></div>
+      <span id="connectionBadge" class="nr-badge" data-state="unknown">Checking session</span>
+    </header>
+
+    <section class="nr-hero">
+      <div><p class="nr-kicker">NKWASIBWE IRHCF NETWORK</p><h1>Private network control</h1><p>Enroll trusted nodes, approve or revoke them, and inspect network configuration. Node registration does not create a tunnel or enable forwarding.</p></div>
+      <div class="nr-hero-mark" aria-hidden="true">⌁</div>
+    </section>
+
+    <section class="nr-panel">
+      <div class="nr-section-heading"><div><h2>Network status</h2><p id="statusMessage">Loading authenticated network status…</p></div><button id="refreshButton" class="nr-button nr-secondary" type="button">Refresh</button></div>
+      <div class="nr-stat-grid">
+        <div class="nr-stat"><span>Overall state</span><strong id="overallState">—</strong><small>Foundation status</small></div>
+        <div class="nr-stat"><span>Forwarding</span><strong id="forwardingState">—</strong><small>Must remain disabled until verified</small></div>
+        <div class="nr-stat"><span>WireGuard</span><strong id="wireguardState">—</strong><small>Configured is not verified</small></div>
+        <div class="nr-stat"><span>Registered nodes</span><strong id="nodeCount">—</strong><small>Owner-visible registry</small></div>
+      </div>
+      <pre id="diagnosticsOutput" class="nr-output" aria-live="polite">Diagnostics have not loaded.</pre>
+    </section>
+
+    <section id="ownerControls" class="nr-panel" hidden>
+      <h2>Issue a one-time enrollment token</h2>
+      <p class="nr-muted">Tokens are shown once. Share them only with a device you control. They expire automatically and can enroll one node only.</p>
+      <form id="tokenForm" class="ni-form">
+        <label for="tokenLifetime">Token lifetime</label>
+        <select id="tokenLifetime"><option value="15">15 minutes</option><option value="60" selected>1 hour</option><option value="360">6 hours</option><option value="1440">24 hours</option></select>
+        <label for="tokenConfirmation">Type CREATE N-INTERNET ENROLLMENT TOKEN</label>
+        <input id="tokenConfirmation" required autocomplete="off">
+        <button class="nr-button nr-primary" type="submit">Create enrollment token</button>
+        <p id="tokenStatus" class="nr-muted" role="status" aria-live="polite">Owner confirmation is required.</p>
+        <pre id="tokenOutput" class="nr-output" hidden></pre>
+      </form>
+    </section>
+
+    <section id="enrollNodePanel" class="nr-panel" hidden>
+      <h2>Enroll a node</h2>
+      <p class="nr-muted">Use the device's WireGuard public key only. Never paste or upload its private key.</p>
+      <form id="enrollForm" class="ni-form">
+        <label for="enrollmentToken">One-time enrollment token</label>
+        <input id="enrollmentToken" required autocomplete="off" maxlength="80">
+        <label for="nodeName">Node name</label>
+        <input id="nodeName" required maxlength="80" placeholder="Kigali Edge Node">
+        <label for="nodePublicKey">WireGuard public key</label>
+        <input id="nodePublicKey" required maxlength="44" autocomplete="off" placeholder="Base64 public key (44 characters)">
+        <fieldset><legend>Requested capabilities</legend>
+          <label class="ni-check"><input type="checkbox" name="capability" value="local_cache"> Local cache</label>
+          <label class="ni-check"><input type="checkbox" name="capability" value="private_dns"> Private DNS</label>
+          <label class="ni-check"><input type="checkbox" name="capability" value="worker"> Worker</label>
+          <label class="ni-check"><input type="checkbox" name="capability" value="lan_service_discovery"> LAN service discovery</label>
+        </fieldset>
+        <button class="nr-button nr-primary" type="submit">Enroll as pending node</button>
+        <p id="enrollStatus" class="nr-muted" role="status" aria-live="polite">New nodes require owner approval.</p>
+      </form>
+    </section>
+
+    <section id="nodesPanel" class="nr-panel" hidden>
+      <div class="nr-section-heading"><div><h2>Registered nodes</h2><p>Pending nodes cannot participate in a network. Revoked nodes remain in the audit trail.</p></div></div>
+      <div id="nodeList" class="ni-node-list"><p class="nr-empty">No nodes loaded.</p></div>
+    </section>
+
+    <section class="nr-panel">
+      <h2>Network safety boundary</h2>
+      <ul class="nr-security-list">
+        <li>Only the verified platform owner can enroll, approve or revoke nodes.</li>
+        <li>Enrollment tokens are one-time and stored as hashes.</li>
+        <li>Only WireGuard public keys are stored; private keys stay on their devices.</li>
+        <li>Node approval does not configure a tunnel, routing, public relay or internet gateway.</li>
+        <li>Forwarding stays disabled until independent node reachability, tunnel security, cost and compliance checks pass.</li>
+      </ul>
+    </section>
+
+    <footer class="nr-footer"><span>Nkwasibwe IRHCF · N-Internet</span><span id="footerStatus">Not verified</span></footer>
+  </main>
+  <script src="n-internet.js?v=1.0.0" defer></script>
+</body>
+</html>
