@@ -17,7 +17,10 @@ function fakePool(){
    if(/INSERT INTO n_internet_node_events/.test(sql)){
     event({owner_user_id:params[0],node_id:params[1],actor_user_id:params[2],event_type:sql.match(/'([^']+)'/)?.[1]||"event",details:params[3]});return{rows:[]};
    }
-   if(/SELECT node_id,node_name/.test(sql))return{rows:[...nodes.values()].filter(n=>n.owner_user_id===params[0])};
+   if(/SELECT node_id,node_name/.test(sql)){
+    const selected=[...nodes.values()].filter(n=>n.owner_user_id===params[0]&&(!/state='active'/.test(sql)||n.state==="active"));
+    return{rows:selected.map(n=>({...n,overlay_ip:n.overlay_ip||null}))};
+   }
    if(/UPDATE n_internet_nodes SET last_seen_at/.test(sql)){
     const node=nodes.get(params[0]);
     if(!node||node.state!=="active"||node.node_auth_token_hash!==params[1])return{rows:[]};
@@ -167,4 +170,32 @@ test("assigns a unique persistent overlay address only to an approved node",asyn
 test("fails closed when no private overlay CIDR is configured",async()=>{
  const registry=createNInternetNodeRegistry(fakePool(),{ownerUserId:"42"});
  await assert.rejects(registry.assignOverlayAddress("123e4567-e89b-42d3-a456-426614174000","42"),error=>error.code==="N_INTERNET_OVERLAY_CIDR_NOT_CONFIGURED");
+});
+
+test("builds a non-applied WireGuard peer plan from active nodes with assigned overlay addresses",async()=>{
+ const serverPublicKey=Buffer.alloc(32,1).toString("base64");
+ const nodeKey=Buffer.alloc(32,3).toString("base64");
+ const registry=createNInternetNodeRegistry(fakePool(),{
+  ownerUserId:"42",overlayCidr:"10.203.0.0/24",
+  wireGuardServerPublicKey:serverPublicKey,wireGuardEndpoint:"vpn.example.com:51820"
+ });
+ const issued=await registry.issueEnrollmentToken({ttlMinutes:60},"42");
+ const node=await registry.enrollNode({token:issued.token,nodeName:"Planner Node",publicKey:nodeKey,capabilities:[]},"42");
+ await registry.approveNode(node.node_id,"42");
+ await registry.assignOverlayAddress(node.node_id,"42");
+ const plan=await registry.getWireGuardPlan("42");
+ assert.equal(plan.ready,true);
+ assert.equal(plan.configuredPeerCount,1);
+ assert.match(plan.serverPeerConfig,/AllowedIPs = 10\.203\.0\.2\/32/);
+ assert.equal(plan.configurationApplied,false);
+ assert.equal(plan.networkForwardingActive,false);
+});
+
+test("WireGuard peer plan fails closed when endpoint or server public key is absent",async()=>{
+ const registry=createNInternetNodeRegistry(fakePool(),{ownerUserId:"42",overlayCidr:"10.203.0.0/24"});
+ const plan=await registry.getWireGuardPlan("42");
+ assert.equal(plan.ready,false);
+ assert.ok(plan.reasons.includes("server_public_key_missing_or_invalid"));
+ assert.ok(plan.reasons.includes("wireguard_endpoint_missing_or_invalid"));
+ assert.equal(plan.privateKeysIncluded,false);
 });
