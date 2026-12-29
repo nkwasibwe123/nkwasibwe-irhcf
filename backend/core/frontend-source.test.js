@@ -1736,3 +1736,12 @@ test("N-Internet dashboard distinguishes recent and stale API heartbeats from tu
   assert.match(app, /stale API heartbeat/);
   assert.match(app, /not tunnel verification/);
 });
+
+test("N-Internet dashboard exposes owner-confirmed overlay address assignment without applying config", () => {
+  const root = path.join(__dirname, "..", "..");
+  const app = fs.readFileSync(path.join(root, "n-internet.js"), "utf8");
+  assert.match(app, /ASSIGN N-INTERNET OVERLAY ADDRESS/);
+  assert.match(app, /assign-address/);
+  assert.match(app, /Overlay address:/);
+  assert.match(app, /No WireGuard configuration has been applied/);
+});
