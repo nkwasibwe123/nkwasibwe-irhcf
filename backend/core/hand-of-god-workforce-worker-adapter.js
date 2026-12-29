@@ -1,5 +1,7 @@
 "use strict";
 
+const crypto = require("node:crypto");
+
 /**
  * Bridges registered HAND OF GOD specialists to the parallel executor.
  * The host still supplies the actual worker runner; this adapter only checks
@@ -14,7 +16,6 @@ function createWorkforceWorkerAdapter({ workforceRegistry, workerAdapter } = {})
   if (!workerAdapter || typeof workerAdapter.runPart !== "function") {
     throw new TypeError("A trusted underlying worker adapter is required");
   }
-  let assignmentSequence = 0;
 
   async function runPart(input = {}) {
     const { planId, part, workerId } = input;
@@ -34,8 +35,7 @@ function createWorkforceWorkerAdapter({ workforceRegistry, workerAdapter } = {})
     }
     const missing = part.requiredCapabilities.filter((capability) => !agent.capabilities.includes(capability));
     if (missing.length) throw new Error("Registered specialist lacks required capabilities: " + missing.join(", "));
-    assignmentSequence += 1;
-    const taskId = "hogpart-" + assignmentSequence;
+    const taskId = "hogpart-" + crypto.randomUUID();
     workforceRegistry.assignTask({
       taskId,
       agentId: workerId,
