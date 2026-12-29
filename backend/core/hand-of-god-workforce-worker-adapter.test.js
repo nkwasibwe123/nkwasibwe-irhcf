@@ -63,3 +63,22 @@ test("requires declared department and capabilities and releases reservation on 
   await assert.rejects(adapter.runPart({ planId: "p", part, workerId: "worker-1" }), /runner failed/);
   assert.equal(workforceRegistry.getAgent("worker-1").activeAssignments, 0);
 });
+
+test("independent adapter instances use collision-resistant assignment IDs", async () => {
+  const workforce = createWorkforceRegistry();
+  workforce.registerAgent({ agentId: "worker-a", roleId: "implementation_engineer", capacity: 1 });
+  workforce.registerAgent({ agentId: "worker-b", roleId: "implementation_engineer", capacity: 1 });
+  const makeAdapter = () => createWorkforceWorkerAdapter({
+    workforceRegistry: workforce,
+    workerAdapter: { async runPart(input) { return { output: input.workerId, evidenceRef: "evidence://" + input.workerId }; } }
+  });
+  const first = makeAdapter();
+  const second = makeAdapter();
+  const results = await Promise.all([
+    first.runPart({ planId: "plan-a", part, workerId: "worker-a" }),
+    second.runPart({ planId: "plan-b", part, workerId: "worker-b" })
+  ]);
+  assert.deepEqual(results.map(item => item.output).sort(), ["worker-a", "worker-b"]);
+  assert.equal(workforce.getAgent("worker-a").activeAssignments, 0);
+  assert.equal(workforce.getAgent("worker-b").activeAssignments, 0);
+});
