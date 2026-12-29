@@ -22,7 +22,11 @@ function fakePool() {
           if (/UPDATE hand_of_god_consent_grants SET state='revoked'/.test(sql)) {Object.assign(grants.get(params[0]),{state:"revoked",revoked_at:params[1],revoked_reason:params[2]});return {rows:[]};}
           if (/UPDATE hand_of_god_consent_grants SET state='expired'/.test(sql)) {grants.get(params[0]).state="expired";return {rows:[]};}
           if (/SELECT pg_advisory_xact_lock|^(BEGIN|COMMIT|ROLLBACK)$|CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS|CREATE OR REPLACE FUNCTION|DO \\$\\$/.test(sql.trim())) return {rows:[]};
-          if (/SELECT event_id,grant_id/.test(sql)) return {rows:events.filter(e=>e.grant_id===params[0]&&e.event_id>params[1])};
+          if (/SELECT event_id,grant_id/.test(sql)) {
+            const selected = events.filter(e => e.grant_id === params[0]);
+            if (/ORDER BY event_id DESC/.test(sql)) return {rows:selected.sort((a,b)=>b.event_id-a.event_id).slice(0,params[1])};
+            return {rows:selected.filter(e=>e.event_id>params[1]).sort((a,b)=>a.event_id-b.event_id).slice(0,params[2])};
+          }
           throw new Error("Unexpected SQL: "+sql.slice(0,100));
         },
         release() {}
@@ -84,4 +88,20 @@ test("authorization denies a scope not explicitly approved by the owner",async()
   const decision=await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",scope:"selected_device",targetId:"repo-1"});
   assert.deepEqual(decision,{allowed:false,reason:"scope_mismatch"});
   await assert.rejects(repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",targetId:"repo-1"}),/Unsupported scope value/);
+});
+
+test("bounds consent audit event reads and returns recent events newest first",async()=>{
+  const repo=createPostgresConsentRepository(fakePool(),{ownerId:"owner-1",now:()=>new Date("2026-01-01T00:00:00Z")});
+  await repo.issueGrant(grantInput(),"owner-1");
+  await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",scope:"selected_project",targetId:"repo-1"});
+  await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",scope:"selected_project",targetId:"repo-1"});
+  const recent=await repo.listRecentEvents("grant-1",1);
+  assert.equal(recent.length,1);
+  assert.equal(recent[0].event_type,"authorization_granted");
+  const page=await repo.listEvents("grant-1",0,2);
+  assert.equal(page.length,2);
+  assert.equal(page[0].event_type,"grant_issued");
+  assert.equal(page[1].event_type,"authorization_granted");
+  await assert.rejects(repo.listRecentEvents("grant-1",101),/between 1 and 100/);
+  await assert.rejects(repo.listEvents("grant-1",0,0),/between 1 and 100/);
 });
