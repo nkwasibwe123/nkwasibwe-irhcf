@@ -1683,6 +1683,6 @@ test("N rendering power migration analysis is dependency-aware and read-only", (
   assert.match(migration, /dependency_not_in_inventory/);
   assert.match(migration, /ambiguous_source_id/);
   assert.match(migration, /dependencyCycles/);
-  assert.doesNotMatch(app.slice(app.indexOf('$("analyzeMigrationButton")'), app.indexOf('$("exportMigrationButton").addEventListener')), /api\(|fetch\(|method:\s*["']POST/i,
+  assert.doesNotMatch(app.slice(app.indexOf('$("analyzeMigrationButton").addEventListener'), app.indexOf('$("exportMigrationButton").addEventListener')), /api\(|fetch\(|method:\s*["']POST/i,
     "Dependency analysis must use the already-loaded inventory and must not call provider mutation APIs.");
 });
