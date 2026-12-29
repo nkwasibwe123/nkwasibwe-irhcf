@@ -42,6 +42,8 @@ function createCapabilityLifecycleRouter({ pool, search, generateText, runner = 
         controlPlaneReady: health.controlPlaneReady === true,
         executionVerified: health.executionVerified === true,
         healthProbeOnly: true,
+        healthEndpointReachable: health.healthEndpointReachable === true,
+        runnerExecutionEnabled: health.executionEnabled === true,
         healthReason: health.reason || null,
         executionEnabled,
         zeroCostConfirmed: String(env.IRHCF_SANDBOX_ZERO_COST_CONFIRMED || "false").trim().toLowerCase() === "true",
