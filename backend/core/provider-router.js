@@ -21,7 +21,7 @@ const PROVIDER_CAPABILITIES = Object.freeze({
     imageGeneration: true,
     audio: true,
     video: false,
-    webResearch: true,
+    webResearch: false,
     longRunning: true
   },
 
@@ -45,7 +45,7 @@ const PROVIDER_CAPABILITIES = Object.freeze({
     imageGeneration: false,
     audio: false,
     video: false,
-    webResearch: true,
+    webResearch: false,
     longRunning: true
   },
 
