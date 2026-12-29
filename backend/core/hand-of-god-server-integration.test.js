@@ -264,3 +264,20 @@ test("fails closed with a safe reason code when sandbox health probe throws",asy
  assert.equal(status.sandboxRunnerDiagnostics.reason,"probe_failed");
  assert.equal(status.executionEnabled,false);
 });
+
+
+test("parallel dispatch checks the exact collaboration task before constructing a worker run",async()=>{
+ const integration=createHandOfGodServerIntegration({
+  pool:fakePool(true),ownerUserId:"external-owner",ownerDbUserId:"123",
+  sandboxTemplateResolver:async()=>({files:[{name:"test.js",content:"ok"}],command:"node --test"}),
+  resolveIndependentVerifierPrincipalId:async()=>"456",
+  reviewSandboxResult:async()=>({accepted:true})
+ });
+ await integration.initialize();
+ const services=integration.getRuntimeServices();
+ assert.equal(typeof services.executeParallelPlan,"function");
+ await assert.rejects(
+  integration.runWithActor("123",()=>services.executeParallelPlan("plan-preflight",["agent-1"],"missing-task")),
+  /collaboration task must exist, be owner-approved and active/
+ );
+});
