@@ -93,6 +93,7 @@
     $("loadDeploysButton").disabled = !choices.some(choice => choice.id.startsWith("srv-"));
     updateServiceActionButtons();
     if (choices.length) select.value = choices[0].id;
+    $("analyzeMigrationButton").disabled = false;
     $("exportMigrationButton").disabled = false;
     $("migrationMessage").textContent = "Inventory is ready. The manifest contains metadata only; it excludes secrets and does not move live data.";
     const ready = $("readinessList").querySelectorAll("div");
@@ -253,6 +254,94 @@
       badge("unknown", "Disconnected");
       $("connectionMessage").textContent = "Render connection removed. Render resources were not changed.";
     } catch (error) { showError(error); }
+  });
+  $("analyzeMigrationButton").addEventListener("click", () => {
+    if (!inventory || !window.NRenderingPowerMigration) return;
+    const resources = inventory.resources || {};
+    const targetByType = {
+      web_service: "IRHCF native web/container runtime",
+      static_site: "IRHCF static hosting + CDN",
+      private_service: "IRHCF private service network",
+      background_worker: "IRHCF worker + queue runtime",
+      cron_job: "IRHCF scheduler",
+      postgres: "IRHCF PostgreSQL adapter",
+      key_value: "IRHCF Redis-compatible storage",
+      workflow: "IRHCF durable workflow engine",
+      disk: "IRHCF persistent storage adapter",
+      envGroup: "IRHCF encrypted configuration vault",
+      envGroups: "IRHCF encrypted configuration vault",
+      keyValue: "IRHCF Redis-compatible storage",
+      workflows: "IRHCF durable workflow engine",
+      projects: "IRHCF project and environment manager",
+      maintenance: "IRHCF maintenance scheduler"
+    };
+    const rows = [];
+    const blockers = new Set();
+    for (const [kind, group] of Object.entries(resources)) {
+      if (group?.available !== true) blockers.add("inventory_group_unavailable:" + kind);
+      if (group?.truncated === true) blockers.add("inventory_group_truncated:" + kind);
+      for (const item of (group?.items || [])) {
+        const type = String(item.type || item.serviceType || kind).toLowerCase();
+        const target = targetByType[type] || targetByType[kind] || "Manual architecture review required";
+        const dependencies = [];
+        for (const key of ["serviceId", "postgresId", "keyValueId", "diskId", "envGroupId", "environmentId", "projectId"]) {
+          if (item[key]) dependencies.push({ type:key, id:String(item[key]) });
+        }
+        for (const id of Array.isArray(item.envGroupIds) ? item.envGroupIds : []) {
+          dependencies.push({ type:"envGroupId", id:String(id) });
+        }
+        for (const link of Array.isArray(item.serviceLinks) ? item.serviceLinks : []) {
+          if (link?.id) dependencies.push({ type:"serviceId", id:String(link.id) });
+        }
+        const diskId = item.serviceDetails?.disk?.id || item.disk?.id;
+        if (diskId) dependencies.push({ type:"diskId", id:String(diskId) });
+        const blockersForResource = [
+          "native_target_not_provisioned",
+          "zero_cost_capacity_not_verified",
+          "functional_parity_not_tested"
+        ];
+        if (["postgres", "disk", "keyValue"].includes(kind) || ["postgres", "disk", "key_value"].includes(type)) {
+          blockersForResource.push("data_export_import_and_integrity_test_not_completed");
+        }
+        if (item.envVars || item.secretFiles || item.envGroupIds) {
+          blockersForResource.push("secret_rotation_and_configuration_rebinding_required");
+        }
+        rows.push({
+          sourceType:kind,
+          sourceId:item.id || null,
+          sourceName:item.name || item.id || "Unnamed resource",
+          sourcePlan:item.plan || item.serviceDetails?.plan || null,
+          sourceRegion:item.region || item.serviceDetails?.region || null,
+          sourceStatus:item.status || item.suspended || null,
+          target,
+          dependencies,
+          status:"assessment_only",
+          blockers:blockersForResource
+        });
+        for (const blocker of blockersForResource) blockers.add(blocker);
+      }
+    }
+    const dependencyAnalysis = window.NRenderingPowerMigration.analyzeDependencies(rows);
+    const { dependencyOrder, dependencyCycles, unresolvedDependencies, dependencyOrderComplete } = dependencyAnalysis;
+    if (dependencyCycles.length) blockers.add("dependency_graph_has_cycles");
+    if (unresolvedDependencies.length) blockers.add("unresolved_dependencies_require_review");
+    const plan = {
+      format:"irhcf-migration-plan",
+      version:1,
+      generatedAt:new Date().toISOString(),
+      source:inventory.workspace,
+      status:"assessment_only_not_migrated",
+      resourcesAnalyzed:rows.length,
+      blockers:Array.from(blockers),
+      dependencyOrder,
+      dependencyCycles,
+      unresolvedDependencies,
+      dependencyOrderComplete,
+      resources:rows,
+      safety:{secretsIncluded:false,liveDataMoved:false,sourceResourcesChanged:false,cutoverAllowed:false,ownerApprovalRequired:true}
+    };
+    $("migrationPlanOutput").textContent = JSON.stringify(plan,null,2);
+    $("migrationMessage").textContent = "Dependency analysis completed. This is an assessment only; no resource, secret or live data has been moved.";
   });
   $("exportMigrationButton").addEventListener("click", () => {
     if (!inventory) return;
