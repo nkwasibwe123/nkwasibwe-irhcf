@@ -99,6 +99,12 @@ jobs:
             }
           }
           NODE
+      - name: Run AI provider cooldown tests
+        run: |
+          node --check backend/core/provider-cooldown.js
+          node --check backend/core/provider-cooldown.test.js
+          node --test backend/core/provider-cooldown.test.js
+
       - name: Run HAND OF GOD department runtime tests
         run: |
           node --check backend/core/hand-of-god-department-runtime.js

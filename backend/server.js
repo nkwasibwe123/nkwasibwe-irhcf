@@ -1,4 +1,4 @@
-const { applyProviderCooldown, clearProviderCooldown } = require("./core/provider-cooldown");
+const { applyProviderCooldown, clearProviderCooldown, parseRetryAfterMs } = require("./core/provider-cooldown");
 
 // ============================================================
 // NKWASIBWE IRHCF
@@ -13278,94 +13278,18 @@ const AI_PROVIDER_HEALTH = {
   // a fixed 2-minute cooldown.
   // ----------------------------------------------------------
 
-  function parseRetryAfterMs(
-    source
-  ) {
-
-    const text =
-      String(
-        source || ""
-      )
-        .trim()
-        .toLowerCase();
-
-    if (!text) {
-      return 0;
-    }
-
-    let totalMs = 0;
-
-    const hoursMatch =
-      text.match(
-        /(\d+(?:\.\d+)?)\s*h(?:ours?|r)?/
-      );
-
-    const minutesMatch =
-      text.match(
-        /(\d+(?:\.\d+)?)\s*m(?:in(?:ute)?s?)?/
-      );
-
-    const secondsMatch =
-      text.match(
-        /(\d+(?:\.\d+)?)\s*s(?:ec(?:ond)?s?)?/
-      );
-
-    if (hoursMatch) {
-      totalMs +=
-        Number(hoursMatch[1]) *
-        60 *
-        60 *
-        1000;
-    }
-
-    if (minutesMatch) {
-      totalMs +=
-        Number(minutesMatch[1]) *
-        60 *
-        1000;
-    }
-
-    if (secondsMatch) {
-      totalMs +=
-        Number(secondsMatch[1]) *
-        1000;
-    }
-
-    return Number.isFinite(totalMs)
-      ? Math.max(
-          0,
-          Math.round(totalMs)
-        )
-      : 0;
-  }
-
   // ----------------------------------------------------------
   // PROVIDER-SPECIFIC RETRY-AFTER
   // ----------------------------------------------------------
 
   const providerRetryAfterMs =
     Math.max(
-      parseRetryAfterMs(
-        error?.retryAfter
-      ),
-
-      parseRetryAfterMs(
-        error?.retry_after
-      ),
-
-      parseRetryAfterMs(
-        error?.headers?.["retry-after"]
-      ),
-
-      parseRetryAfterMs(
-        error?.headers?.get?.(
-          "retry-after"
-        )
-      ),
-
-      parseRetryAfterMs(
-        message
-      )
+      parseRetryAfterMs(error?.retryAfter),
+      parseRetryAfterMs(error?.retry_after),
+      parseRetryAfterMs(error?.retryAfterSeconds),
+      parseRetryAfterMs(error?.headers?.["retry-after"]),
+      parseRetryAfterMs(error?.headers?.get?.("retry-after")),
+      parseRetryAfterMs(message)
     );
 
   // ----------------------------------------------------------
