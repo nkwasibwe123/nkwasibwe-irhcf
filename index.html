@@ -248,6 +248,28 @@
               <p id="handOfGodConsentAuditStatus" class="workspace-chat-note" role="status" aria-live="polite">Audit history has not been loaded.</p>
               <div id="handOfGodConsentGrantList" class="recent-activity-list" aria-label="Consent grants"></div>
               <div id="handOfGodConsentEventList" class="recent-activity-list" aria-label="Consent audit events"></div>
+              <form id="handOfGodConsentGrantForm" class="workspace-chat-form" autocomplete="off">
+                <h5>Issue an owner-approved grant</h5>
+                <p>Review the requester, resource, action, scope, exact targets and expiry before approving. Never use wildcard targets.</p>
+                <label for="handOfGodGrantId">Grant ID</label>
+                <input id="handOfGodGrantId" name="grantId" type="text" maxlength="120" required placeholder="grant-unique-id">
+                <label for="handOfGodGrantRequester">Requester ID</label>
+                <input id="handOfGodGrantRequester" name="requesterId" type="text" maxlength="120" required>
+                <label for="handOfGodGrantResource">Resource</label>
+                <input id="handOfGodGrantResource" name="resource" type="text" maxlength="120" required>
+                <label for="handOfGodGrantActions">Actions (comma-separated)</label>
+                <input id="handOfGodGrantActions" name="actions" type="text" required placeholder="read,run_authorized_test">
+                <label for="handOfGodGrantScopes">Scopes (comma-separated)</label>
+                <input id="handOfGodGrantScopes" name="scopes" type="text" required placeholder="selected_project">
+                <label for="handOfGodGrantTargets">Exact target IDs (comma-separated)</label>
+                <input id="handOfGodGrantTargets" name="targetIds" type="text" required placeholder="project-123,task-456">
+                <label for="handOfGodGrantExpiry">Expiry (local time)</label>
+                <input id="handOfGodGrantExpiry" name="expiresAt" type="datetime-local" required>
+                <label for="handOfGodGrantConfirmation">Type APPROVE HAND OF GOD CONSENT to confirm</label>
+                <input id="handOfGodGrantConfirmation" name="ownerApproval" type="text" required autocomplete="off">
+                <button id="handOfGodGrantSubmit" class="task-primary-button" type="submit">Approve and issue grant</button>
+                <p id="handOfGodGrantStatus" class="workspace-chat-note" role="status" aria-live="polite">Only the authenticated verified owner can issue a grant.</p>
+              </form>
             </section>
           </section>
           <section id="workspaceActivityCenter" class="dashboard-activity-center workspace-activity-center" hidden aria-labelledby="workspaceActivityTitle">

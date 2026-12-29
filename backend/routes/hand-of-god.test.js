@@ -204,3 +204,29 @@ test("consent audit events are owner-only and support a validated event cursor",
  assert.equal(invalid.statusCode,400);
  assert.match(invalid.body.error,/non-negative integer/);
 });
+
+test("issuing a consent grant requires explicit owner confirmation and forwards only grant fields",async()=>{
+ const {routes,integration}=setup("owner-1");
+ let received=null;
+ integration.getRepositories=()=>({consentRepository:{
+  issueGrant:async(input,actor)=>{received={input,actor};return{grant_id:input.grantId,state:"active"};}
+ }});
+ const route=routes.find(item=>item.method==="POST"&&item.path==="/consent/grants");
+ assert.equal(route.handlers[0].name,"ownerOnly");
+ const denied=response();
+ await route.handlers[1]({user:{id:"owner-1"},body:{grantId:"grant-1"}},denied);
+ assert.equal(denied.statusCode,400);
+ assert.match(denied.body.error,/Explicit owner confirmation/);
+ assert.equal(received,null);
+ const approved=response();
+ await route.handlers[1]({user:{id:"owner-1"},body:{
+  ownerApproval:"APPROVE HAND OF GOD CONSENT",
+  grantId:"grant-1",requesterId:"agent-1",resource:"plan-1",
+  actions:["run_authorized_test"],scopes:["selected_project"],
+  targetIds:["part-1"],expiresAt:"2027-01-01T00:00:00.000Z"
+ }},approved);
+ assert.equal(approved.statusCode,201);
+ assert.equal(received.actor,"owner-1");
+ assert.equal(received.input.grantId,"grant-1");
+ assert.equal(Object.hasOwn(received.input,"ownerApproval"),false);
+});

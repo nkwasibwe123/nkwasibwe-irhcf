@@ -273,7 +273,12 @@ function createHandOfGodRouter(options = {}) {
   }));
 
   router.post("/consent/grants", ownerOnly, asyncRoute(async (req,res) => {
-    const grant = await consentRepository().issueGrant(req.body || {}, actorId(req));
+    const body = req.body || {};
+    if (body.ownerApproval !== "APPROVE HAND OF GOD CONSENT") {
+      throw new TypeError("Explicit owner confirmation is required to issue a consent grant");
+    }
+    const { ownerApproval, ...grantInput } = body;
+    const grant = await consentRepository().issueGrant(grantInput, actorId(req));
     return res.status(201).json({ success:true, grant });
   }));
 
