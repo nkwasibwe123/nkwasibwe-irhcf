@@ -48,6 +48,17 @@ test("Resend test sender cannot enable platform-wide email-code sign-in", () => 
   assert.equal(emailCode.enabled, false);
 });
 
+test("Resend shared test subdomains cannot enable platform-wide email-code sign-in", () => {
+  const result = getAuthProviderStatus({
+    RESEND_API_KEY: "configured",
+    AUTH_EMAIL_FROM: "Auth <no-reply@mail.resend.dev>",
+    RESEND_FREE_TIER_CONFIRMED: "true",
+    RESEND_SENDER_DOMAIN_VERIFIED: "true"
+  });
+  const emailCode = result.providers.find((provider) => provider.id === "email_code");
+  assert.equal(emailCode.enabled, false);
+});
+
 test("email-code sign-in requires explicit verified-domain confirmation", () => {
   const result = getAuthProviderStatus({
     RESEND_API_KEY: "configured",
