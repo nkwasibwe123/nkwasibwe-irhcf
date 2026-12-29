@@ -86,27 +86,33 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
       return res.status(429).type("text").send("Too many sign-in attempts. Please try again later.");
     }
     let frontendOrigin = "";
+    let failureStage = "configuration";
     try {
       const services = getServices();
       frontendOrigin = services.frontendOrigin;
+      failureStage = "google_authorization_response";
       if (req.query.error) throw Object.assign(new Error("Google sign-in was cancelled or denied."), { code: "GOOGLE_SIGNIN_CANCELLED" });
+      failureStage = "oauth_transaction_consume";
       const transaction = await services.transactions.consume({
         provider: "google",
         intent: "sign_in",
         state: String(req.query.state || "")
       });
+      failureStage = "authorization_code_exchange";
       const tokens = await exchangeAuthorizationCode({
         code: String(req.query.code || ""),
         codeVerifier: transaction.codeVerifier,
         env,
         fetchImpl
       });
+      failureStage = "id_token_verification";
       const identity = await verifyIdToken(tokens.id_token, {
         clientId: env.GOOGLE_SIGNIN_CLIENT_ID,
         nonce: transaction.nonce,
         fetchImpl
       });
 
+      failureStage = "account_lookup";
       let userResult = await pool.query(
         "SELECT id,name,email,created_at,updated_at,token_version FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1",
         [identity.email]
@@ -114,6 +120,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
       let user = userResult.rows?.[0] || null;
 
       if (user) {
+        failureStage = "account_link_check";
         const linked = await pool.query(
           "SELECT user_id FROM oauth_provider_identities WHERE provider = 'google' AND provider_subject = $1 AND revoked_at IS NULL LIMIT 1",
           [identity.subject]
@@ -122,6 +129,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
           throw Object.assign(new Error("This email already belongs to an IRHCF account. Google sign-in cannot be used for it until a secure account-linking flow is available. Sign in with your existing method."), { code: "OAUTH_ACCOUNT_LINK_REQUIRED" });
         }
       } else {
+        failureStage = "account_create";
         const randomPassword = crypto.randomBytes(48).toString("base64url");
         const passwordHash = await bcrypt.hash(randomPassword, 12);
         const client = await pool.connect();
@@ -158,6 +166,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
         }
       }
 
+      failureStage = "session_issue";
       const token = issueToken(user);
       const payload = { type: "IRHCF_GOOGLE_SIGNIN", success: true, token, user: safeUser(user) };
       res.setHeader("Cache-Control", "no-store");
@@ -169,6 +178,14 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
         ");}window.close();</script></body></html>"
       );
     } catch (error) {
+      const safeCode = /^[A-Z0-9_]{1,80}$/.test(String(error?.code || "")) ? String(error.code) : "UNCLASSIFIED_ERROR";
+      const safeStatus = Number.isInteger(error?.status) && error.status >= 100 && error.status <= 599 ? error.status : null;
+      console.error("[GOOGLE_SIGNIN_FAILURE]", JSON.stringify({
+        stage: failureStage,
+        code: safeCode,
+        status: safeStatus,
+        errorName: /^[A-Za-z0-9_]{1,60}$/.test(String(error?.name || "")) ? String(error.name) : "Error"
+      }));
       const known = new Set(["GOOGLE_SIGNIN_NOT_CONFIGURED", "GOOGLE_SIGNIN_CANCELLED", "OAUTH_ACCOUNT_LINK_REQUIRED", "OAUTH_TRANSACTION_UNAVAILABLE", "GOOGLE_OIDC_CLAIMS_INVALID"]);
       const message = known.has(error.code)
         ? (error.code === "OAUTH_ACCOUNT_LINK_REQUIRED" ? error.message : "Google sign-in could not be completed. Please try again.")
@@ -179,7 +196,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>Google sign-in</title></head><body><p>" +
         message.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]) +
         "</p><script>if(window.opener){window.opener.postMessage(" +
-        safeJson({ type: "IRHCF_GOOGLE_SIGNIN", success: false, error: message }) + "," +
+        safeJson({ type: "IRHCF_GOOGLE_SIGNIN", success: false, error: message, errorCode: safeCode }) + "," +
         safeJson(frontendOrigin || String(env.GOOGLE_SIGNIN_FRONTEND_ORIGIN || "")) +
         ");}window.close();</script></body></html>"
       );
