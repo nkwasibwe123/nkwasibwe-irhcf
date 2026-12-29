@@ -1647,3 +1647,22 @@ test("HAND OF GOD owner workspace exposes consent grants and audit history witho
   assert.doesNotMatch(app.slice(app.indexOf("async function refreshHandOfGodConsentAudit"), app.indexOf("const handOfGodOwnerRefresh")), /innerHTML\s*=/,
     "Audit data from the API must be rendered as text, never interpreted as HTML.");
 });
+
+test("HAND OF GOD consent grant console requires verified owner and exact confirmation phrase", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+
+  for (const id of [
+    "handOfGodConsentGrantForm", "handOfGodGrantId", "handOfGodGrantRequester",
+    "handOfGodGrantResource", "handOfGodGrantActions", "handOfGodGrantScopes",
+    "handOfGodGrantTargets", "handOfGodGrantExpiry", "handOfGodGrantConfirmation",
+    "handOfGodGrantSubmit", "handOfGodGrantStatus"
+  ]) assert.ok(html.includes('id="' + id + '"'), "Missing owner grant control: " + id);
+  assert.match(app, /confirmation !== "APPROVE HAND OF GOD CONSENT"/);
+  assert.match(app, /identity\?\.currentUserIsOwner !== true \|\| identity\?\.ownerVerified !== true/);
+  assert.match(app, /ownerApproval: confirmation/);
+  assert.match(app, /body: JSON\.stringify\(grant\)/);
+  assert.match(app, /await refreshHandOfGodConsentAudit\(\)/);
+  assert.match(app, /Grant was not issued:/);
+});
