@@ -306,3 +306,31 @@ test("N-Internet overlay address assignment requires exact owner confirmation",a
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test("WireGuard peer plan endpoint is owner-only and never applies configuration",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ const pool={
+  async query(sql){if(/CREATE TABLE|CREATE (?:UNIQUE )?INDEX|ALTER TABLE/.test(sql))return{rows:[]};if(/SELECT node_id,node_name/.test(sql))return{rows:[]};throw new Error("Unexpected SQL: "+sql);},
+  async connect(){throw new Error("Read-only peer planning must not open a transaction");}
+ };
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:"42"};next();},
+  pool,ownerDbUserId:"42",wireGuardCidr:"10.203.0.0/24",
+  wireGuardServerPublicKey:Buffer.alloc(32,1).toString("base64"),
+  wireGuardEndpoint:"vpn.example.com:51820"
+ }));
+ const server=app.listen(0);
+ try{
+  const response=await fetch("http://127.0.0.1:"+server.address().port+"/api/n-internet/wireguard/plan");
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(body.plan.ready,false);
+  assert.ok(body.plan.reasons.includes("no_active_nodes"));
+  assert.equal(body.plan.configurationApplied,false);
+  assert.equal(body.plan.networkForwardingActive,false);
+ }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});

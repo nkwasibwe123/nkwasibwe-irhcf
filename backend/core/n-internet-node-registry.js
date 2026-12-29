@@ -2,6 +2,7 @@
 
 const crypto = require("node:crypto");
 const { parsePrivateIPv4Cidr, allocateOverlayAddress } = require("./n-internet-overlay-addresses");
+const { buildWireGuardPeerPlan } = require("./n-internet-wireguard-planner");
 
 const NODE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const USER_ID = /^[1-9][0-9]{0,9}$/;
@@ -265,6 +266,21 @@ function createNInternetNodeRegistry(pool, options = {}) {
     return result.rows?.[0] || null;
   }
 
+  async function getWireGuardPlan(actorId) {
+    requireOwner(actorId);
+    await ensureSchema();
+    const result = await pool.query(
+      "SELECT node_id,node_name,wireguard_public_key,state,host(overlay_ip) AS overlay_ip FROM n_internet_nodes WHERE owner_user_id=$1 AND state='active' ORDER BY created_at ASC LIMIT 200",
+      [Number(configuredOwnerId)]
+    );
+    return buildWireGuardPeerPlan({
+      cidr:options.overlayCidr,
+      serverPublicKey:options.wireGuardServerPublicKey,
+      endpoint:options.wireGuardEndpoint,
+      nodes:result.rows||[]
+    });
+  }
+
   async function listEvents(actorId, limit = 50) {
     requireOwner(actorId);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
@@ -321,6 +337,7 @@ function createNInternetNodeRegistry(pool, options = {}) {
     listNodes,
     heartbeatNode,
     assignOverlayAddress,
+    getWireGuardPlan,
     listEvents,
     approveNode: (nodeId, actorId) => setNodeState(nodeId, actorId, "active"),
     revokeNode: (nodeId, actorId) => setNodeState(nodeId, actorId, "revoked")
