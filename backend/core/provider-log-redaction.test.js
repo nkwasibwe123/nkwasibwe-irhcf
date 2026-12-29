@@ -18,6 +18,7 @@ test("zero-cost execution requires an explicitly budget-approved provider and bl
   const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
   assert.match(server, /const zeroCostProviderAvailable = getAvailableProviders\(\)\.length > 0 \|\|/);
   assert.match(server, /localModelGenerator\?\.configured === true && isProviderAllowedByBudget\("local"\)/);
+  assert.match(server, /openrouter:\s*Boolean\(OPENROUTER_API_KEY\)/);
   assert.match(server, /options\.zeroCostOnly === true && !zeroCostProviderAvailable/);
   assert.match(server, /\.\.\.\(options\.zeroCostOnly === true \? \{ zeroCostOnly: true \} : \{\}\)/);
 });
