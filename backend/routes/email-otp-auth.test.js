@@ -38,7 +38,10 @@ test("frontend persists the JWT returned by email OTP sign-in", () => {
   assert.match(frontend, /if \(mode === "otp-verify"\)[\s\S]{0,500}saveAuth\(data\.token, data\.user \|\| null\)/);
 });
 
-test("email OTP request captures the inserted database row before delivery", () => {
-  assert.match(source, /const inserted = await pool\.query\([\s\S]{0,300}RETURNING id/);
-  assert.match(source, /pendingOtpId = Number\(inserted\.rows\[0\]\?\.id\)/);
+test("email OTP issuance serializes concurrent requests and commits before delivery", () => {
+  assert.match(source, /pg_advisory_xact_lock\\(hashtext\\(\\$1\\)\\)/);
+  assert.match(source, /const inserted = await client\\.query\\([\\s\\S]{0,300}RETURNING id/);
+  assert.match(source, /pendingOtpId = Number\\(inserted\\.rows\\[0\\]\\?\\.id\\)/);
+  assert.match(source, /await client\\.query\\("COMMIT"\\)[\\s\\S]{0,180}await sendEmail/);
+  assert.match(source, /client\\.release\\(\\)/);
 });
