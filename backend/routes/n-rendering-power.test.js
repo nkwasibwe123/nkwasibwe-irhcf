@@ -128,7 +128,7 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1", fetchImpl
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl
   }));
   const response = await request(app, "/inventory");
   assert.equal(response.status, 200);
@@ -155,7 +155,7 @@ test("inventory loads resource types and strips secret-shaped fields", async () 
 });
 
 test("non-owner is rejected before reading or mutating connection state", async () => {
-  const { app, calls } = makeHarness({ userId: "other-user", ownerUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call provider"); } });
+  const { app, calls } = makeHarness({ userId: "other-user", ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call provider"); } });
   const response = await request(app, "/status");
   assert.equal(response.status, 403);
   assert.equal(calls.length, 0);
@@ -212,7 +212,7 @@ test("deploy history is read-only and redacts secret-shaped fields", async () =>
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1", fetchImpl
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl
   }));
   const response = await request(app, "/service/srv-1234567890abcd123456/deploys");
   assert.equal(response.status, 200);
@@ -244,7 +244,7 @@ test("observability reads bounded metrics and logs for a resource", async () => 
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1", fetchImpl
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl
   }));
   const response = await request(app, "/observability?resourceId=srv-1234567890abcd123456");
   assert.equal(response.status, 200);
@@ -277,7 +277,7 @@ test("service action requires exact confirmation before contacting Render", asyn
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1", fetchImpl: async () => { providerCalls += 1; throw new Error("must not contact Render"); }
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl: async () => { providerCalls += 1; throw new Error("must not contact Render"); }
   }));
   const response = await request(app, "/service/srv-1234567890abcd123456/actions", {
     method: "POST", body: JSON.stringify({ action: "deploy", confirmation: "yes" })
@@ -303,7 +303,7 @@ test("service action verifies workspace ownership before sending deploy", async 
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async (url, options = {}) => {
       const parsed = new URL(url);
       seen.push({ path: parsed.pathname, method: options.method || "GET", body: options.body });
@@ -347,7 +347,7 @@ test("service actions reject resources outside the connected workspace", async (
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async (url, options = {}) => {
       if ((options.method || "GET") === "POST") actionSent = true;
       return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "another-workspace", name: "foreign-service" }), { status: 200 });
@@ -378,7 +378,7 @@ test("service events and custom domains are restricted to the connected workspac
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       paths.push(path);
@@ -416,7 +416,7 @@ test("Postgres backup inspection never exposes signed export URLs", async () => 
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       if (path === "/v1/postgres/dpg-1234567890abcd123456") return new Response(JSON.stringify({ id: "dpg-1234567890abcd123456", ownerId: "tea-test" }), { status: 200 });
@@ -446,7 +446,7 @@ test("disk snapshot inspection exposes metadata but never restore keys", async (
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       if (path === "/v1/disks/dsk-1234567890abcd123456") return new Response(JSON.stringify({ id: "dsk-1234567890abcd123456", ownerId: "tea-test" }), { status: 200 });
@@ -478,7 +478,7 @@ test("owner action audit returns metadata only and is isolated by authenticated 
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1", fetchImpl: async () => { throw new Error("provider must not be called"); }
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl: async () => { throw new Error("provider must not be called"); }
   }));
   const response = await request(app, "/audit");
   assert.equal(response.status, 200);
@@ -507,7 +507,7 @@ test("rollback passes a deactivated deploy for the same service to Render and re
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async (url, options = {}) => {
       const path = new URL(url).pathname;
       seen.push({ path, method: options.method || "GET", body: options.body });
@@ -548,7 +548,7 @@ test("rollback rejects a failed deploy before any rollback request", async () =>
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       seen.push(path);
@@ -580,7 +580,7 @@ test("workflow automation history returns safe run summaries without input or re
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const parsed = new URL(url);
       paths.push(parsed.pathname);
@@ -618,7 +618,7 @@ test("Blueprint validation uploads YAML to Render without applying infrastructur
   app.use(express.json({ limit: "11mb" }));
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async (url, options) => {
       assert.equal(url, "https://api.render.com/v1/blueprints/validate");
       requestOptions = options;
@@ -642,7 +642,7 @@ test("Blueprint validation rejects empty or oversized YAML before provider calls
   app.use(express.json({ limit: "11mb" }));
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call Render"); }
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call Render"); }
   }));
   const empty = await request(app, "/blueprints/validate", { method: "POST", body: JSON.stringify({ yaml: "  " }) });
   assert.equal(empty.status, 400);
@@ -669,7 +669,7 @@ test("custom domain creation requires exact confirmation and workspace ownership
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async (url, options = {}) => {
       const path = new URL(url).pathname;
       seen.push({ path, method: options.method || "GET", body: options.body });
@@ -696,7 +696,7 @@ test("custom domain rejects malformed names and missing confirmation before prov
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call Render"); }
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call Render"); }
   }));
   const id = "srv-1234567890abcd123456";
   const invalid = await request(app, "/service/" + id + "/domains", { method: "POST", body: JSON.stringify({ domain: "not a domain" }) });
@@ -719,7 +719,7 @@ test("service configuration inspection returns variable names but never secret v
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       if (path === "/v1/services/srv-1234567890abcd123456") return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test", name: "api", type: "web_service", status: "running", region: "frankfurt", plan: "free", autoDeploy: true, branch: "main", repo: "https://user:token@git.example.org/org/repo?token=hidden", serviceDetails: { numInstances: 1, autoscaling: { enabled: true, minInstances: 1, maxInstances: 3, targetCPUPercent: 70 }, buildCommand: "echo secret-command" } }), { status: 200 });
@@ -765,7 +765,7 @@ test("environment variable update is typed-confirmed, workspace-scoped and never
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async (url, options = {}) => {
       const path = new URL(url).pathname;
       seen.push({ path, method: options.method || "GET", body: options.body });
@@ -796,7 +796,7 @@ test("environment variable update rejects invalid keys and missing confirmation"
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call Render"); }
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl: async () => { throw new Error("must not call Render"); }
   }));
   const id = "srv-1234567890abcd123456";
   const invalid = await request(app, "/service/" + id + "/env-vars/BAD%20KEY", {
@@ -823,7 +823,7 @@ test("service routing inventory redacts sensitive header values", async () => {
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       if (path === "/v1/services/srv-1234567890abcd123456") return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "tea-test" }), { status: 200 });
@@ -859,7 +859,7 @@ test("deploy history refuses a service outside the connected workspace", async (
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       if (path === "/v1/services/srv-1234567890abcd123456") return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "other-workspace" }), { status: 200 });
@@ -886,7 +886,7 @@ test("observability refuses a resource outside the connected workspace", async (
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       if (path === "/v1/services/srv-1234567890abcd123456") return new Response(JSON.stringify({ id: "srv-1234567890abcd123456", ownerId: "other-workspace" }), { status: 200 });
@@ -914,7 +914,7 @@ test("rollback refuses a deploy with no verified service ownership", async () =>
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", plan: "free" }), { status: 200 });
@@ -945,7 +945,7 @@ test("Render workspace audit log is read-only and redacts actor identity and sec
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       requestedPath = new URL(url).pathname + new URL(url).search;
       return new Response(JSON.stringify([{ cursor: "next", auditLog: {
@@ -1035,7 +1035,7 @@ test("custom-domain DNS verification requires exact confirmation and workspace o
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async (url, options = {}) => {
       const path = new URL(url).pathname;
       if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
@@ -1076,7 +1076,7 @@ test("environment group inspection exposes names and links but never secret valu
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       assert.equal(new URL(url).pathname, "/v1/env-groups/" + envGroupId);
       return new Response(JSON.stringify({ envGroup: {
@@ -1116,7 +1116,7 @@ test("environment group variable update requires confirmation and never records 
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async (url, options = {}) => {
       const parsed = new URL(url);
       if (parsed.pathname === "/v1/env-groups/" + envGroupId) {
@@ -1186,7 +1186,7 @@ test("Postgres diagnostics expose performance metadata but omit SQL text and cli
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       paths.push(path);
@@ -1226,7 +1226,7 @@ test("Postgres diagnostics rejects resources outside the connected workspace", a
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       if (path === "/v1/postgres/dpg-1234567890abcd123456") return new Response(JSON.stringify({ id: "dpg-1234567890abcd123456", ownerId: "other-workspace" }), { status: 200 });
@@ -1254,7 +1254,7 @@ test("service runtime details show instances, outbound IPs and safe one-off job 
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       if (path === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
@@ -1288,7 +1288,7 @@ test("build source history verifies workspace ownership and summarizes nested bu
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       paths.push(path);
@@ -1320,7 +1320,7 @@ test("build source configuration shows names and metadata without env values or 
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       assert.equal(new URL(url).pathname, "/v1/build-sources/" + buildSourceId);
       return new Response(JSON.stringify({
@@ -1361,7 +1361,7 @@ test("webhook delivery history exposes event status but omits response bodies an
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const parsed = new URL(url);
       paths.push(parsed.pathname);
@@ -1395,7 +1395,7 @@ test("observability log output redacts embedded API tokens, passwords, URLs and 
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const parsed = new URL(url);
       if (parsed.pathname === "/v1/services/" + serviceId) return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test" }), { status: 200 });
@@ -1433,7 +1433,7 @@ test("observability stream settings omit tokens and endpoint paths", async () =>
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       if (path === "/v1/metrics-stream/tea-test") return new Response(JSON.stringify({ provider: "DATADOG", url: "https://metrics.example.org/private/path", token: "private-metrics-token" }), { status: 200 });
@@ -1472,7 +1472,7 @@ test("workspace and service notification settings require exact confirmation and
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async (url, options = {}) => {
       const parsed = new URL(url);
       requests.push({ path: parsed.pathname, method: options.method || "GET", body: options.body });
@@ -1510,7 +1510,7 @@ test("notification setting updates reject missing typed confirmation before prov
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async () => { providerCalled = true; throw new Error("must not mutate Render"); }
   }));
   const response = await request(app, "/notifications/workspace", {
@@ -1537,7 +1537,7 @@ test("deploy and resume are blocked for paid or unknown plans under zero-budget 
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async (url, options = {}) => {
       seen.push({ path: new URL(url).pathname, method: options.method || "GET" });
       return new Response(JSON.stringify({ id: serviceId, ownerId: "tea-test", plan: "starter", name: "paid-service" }), { status: 200 });
@@ -1567,7 +1567,7 @@ test("sandbox group resources expose build, snapshot and credential metadata wit
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const parsed = new URL(url);
       paths.push(parsed.pathname);
@@ -1605,7 +1605,7 @@ test("sandbox group resource inspection rejects groups outside the connected wor
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async url => {
       const path = new URL(url).pathname;
       if (path === "/v1/sandbox-groups/" + groupId) return new Response(JSON.stringify({ id: groupId, ownerId: "other-workspace" }), { status: 200 });
@@ -1634,7 +1634,7 @@ test("header and redirect/rewrite rule creation require exact confirmation and h
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1",
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1",
     fetchImpl: async (url, options = {}) => {
       const path = new URL(url).pathname;
       calls.push({ path, method: options.method || "GET", body: options.body });
@@ -1668,7 +1668,7 @@ test("header and route rule validation rejects unsafe paths and external redirec
   app.use(express.json());
   app.use("/api/n-rendering-power", createNRenderingPowerRouter({
     pool, authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
-    ownerUserId: "owner-1", fetchImpl: async () => { providerCalled = true; throw new Error("must not call Render"); }
+    ownerUserId: "owner-1", ownerDbUserId: "owner-1", fetchImpl: async () => { providerCalled = true; throw new Error("must not call Render"); }
   }));
   const serviceId = "srv-1234567890abcd123456";
   const header = await request(app, "/service/" + serviceId + "/headers", {
