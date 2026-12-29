@@ -251,7 +251,7 @@ test("records a successful sandbox health probe without enabling task execution"
  assert.equal(status.parallelTaskCoordinator,"disabled");
 });
 
-test("fails closed and preserves a bounded reason when sandbox health probe throws",async()=>{
+test("fails closed with a safe reason code when sandbox health probe throws",async()=>{
  const integration=createHandOfGodServerIntegration({
   pool:fakePool(true),ownerUserId:"1200680182921081",ownerDbUserId:"123",
   probeSandboxRunner:async()=>{throw new Error("runner unavailable");}
@@ -261,6 +261,6 @@ test("fails closed and preserves a bounded reason when sandbox health probe thro
  assert.equal(status.sandboxRunner,"not_ready");
  assert.equal(status.sandboxRunnerDiagnostics.ready,false);
  assert.equal(status.sandboxRunnerDiagnostics.executionVerified,false);
- assert.equal(status.sandboxRunnerDiagnostics.reason,"runner unavailable");
+ assert.equal(status.sandboxRunnerDiagnostics.reason,"probe_failed");
  assert.equal(status.executionEnabled,false);
 });
