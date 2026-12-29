@@ -1717,3 +1717,14 @@ test("N-Internet dashboard displays bounded owner-only node audit history safely
   assert.match(app, /function renderAuditEvents/);
   assert.doesNotMatch(app, /innerHTML\s*=/);
 });
+
+test("N-Internet approved node receives a one-time heartbeat credential and last-seen status", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "n-internet.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "n-internet.js"), "utf8");
+  assert.match(html, /id="nodeAuthTokenOutput"/);
+  assert.match(app, /ONE-TIME NODE HEARTBEAT TOKEN/);
+  assert.match(app, /last_seen_at/);
+  assert.match(app, /Last heartbeat:/);
+  assert.doesNotMatch(app, /innerHTML\s*=/);
+});
