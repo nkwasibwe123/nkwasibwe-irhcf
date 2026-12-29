@@ -12432,7 +12432,8 @@ function showAuthenticationDialog(options = {}) {
       }
       try {
         saveAuth(event.data.token, event.data.user || null);
-        await getCurrentUser();
+        const restoredUser = await getCurrentUser();
+        if (!restoredUser) throw new Error("Google token ntibyemejwe na seriveri ya IRHCF.");
         overlay.remove();
         setStatus("AI Agent Ready", "online");
         showToast("Winjiye ukoresheje Google neza.", "success");
