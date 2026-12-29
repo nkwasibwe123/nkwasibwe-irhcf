@@ -82,3 +82,20 @@ test("Google sign-in validates OIDC and refuses implicit linking of an existing 
   assert.ok(route.includes("postMessage"));
   assert.ok(!route.includes("?token="));
 });
+
+ 
+test("Google sign-in configuration fails closed until all strong secrets and HTTPS origins exist", () => {
+  const { configured } = require("../routes/google-signin-auth");
+  assert.equal(configured({}), false);
+  const env = {
+    GOOGLE_SIGNIN_CLIENT_ID: "test-client",
+    GOOGLE_SIGNIN_CLIENT_SECRET: "test-secret",
+    GOOGLE_SIGNIN_REDIRECT_URI: "https://nkwasibwe-irhcf.onrender.com/api/auth/google/callback",
+    GOOGLE_OAUTH_STATE_SECRET: "s".repeat(40),
+    IRHCF_OAUTH_CONTEXT_ENCRYPTION_KEY: "A".repeat(43),
+    GOOGLE_SIGNIN_FRONTEND_ORIGIN: "https://nkwasibwe-irhcf-web.onrender.com"
+  };
+  assert.equal(configured(env), true);
+  assert.equal(configured({ ...env, GOOGLE_SIGNIN_FRONTEND_ORIGIN: "http://nkwasibwe-irhcf-web.onrender.com" }), false);
+  assert.equal(configured({ ...env, IRHCF_OAUTH_CONTEXT_ENCRYPTION_KEY: "weak" }), false);
+});
