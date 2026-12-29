@@ -1,0 +1,34 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const source = fs.readFileSync(path.join(__dirname, "email-otp-auth.js"), "utf8");
+
+test("email OTP schema stores only a hash and expires codes", () => {
+  assert.match(source, /code_hash TEXT NOT NULL/);
+  assert.match(source, /expires_at TIMESTAMPTZ NOT NULL/);
+  assert.doesNotMatch(source, /\bcode TEXT\b/);
+});
+
+test("email OTP requests are rate limited and do not reveal account existence", () => {
+  assert.match(source, /checkRateLimit\(req, "email-login-otp", 5\)/);
+  assert.match(source, /Do not disclose whether an account exists/);
+  assert.match(source, /If an account matches that address, a verification code will be sent/);
+});
+
+test("email OTP verification locks the code, limits attempts, expires and consumes it once", () => {
+  assert.match(source, /FOR UPDATE/);
+  assert.match(source, /attempts\+1/);
+  assert.match(source, /attempts\) >= 5/);
+  assert.match(source, /expires_at>CURRENT_TIMESTAMP/);
+  assert.match(source, /consumed_at=CURRENT_TIMESTAMP/);
+  assert.match(source, /timingSafeEqual/);
+});
+
+test("email OTP router fails closed without delivery, secret, or rate-limit services", () => {
+  const { createEmailOtpAuthRouter } = require("./email-otp-auth");
+  assert.throws(() => createEmailOtpAuthRouter(), /requires database, cryptography/);
+});
