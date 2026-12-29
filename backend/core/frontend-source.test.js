@@ -1725,7 +1725,7 @@ test("N-Internet approved node receives a one-time heartbeat credential and last
   assert.match(html, /id="nodeAuthTokenOutput"/);
   assert.match(app, /ONE-TIME NODE HEARTBEAT TOKEN/);
   assert.match(app, /last_seen_at/);
-  assert.match(app, /Last heartbeat:/);
+  assert.match(app, /Last API heartbeat:/);
   assert.doesNotMatch(app, /innerHTML\s*=/);
 });
 
