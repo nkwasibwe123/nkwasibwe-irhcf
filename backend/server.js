@@ -33444,6 +33444,8 @@ app.use(
     pool,
     ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || "",
     wireGuardCidr: process.env.N_INTERNET_WIREGUARD_CIDR || "",
+    wireGuardServerPublicKey: process.env.N_INTERNET_WIREGUARD_SERVER_PUBLIC_KEY || "",
+    wireGuardEndpoint: process.env.N_INTERNET_WIREGUARD_ENDPOINT || "",
     getWorkerSupervisorState: () => workerSupervisor.getRuntimeState()
   })
 );
