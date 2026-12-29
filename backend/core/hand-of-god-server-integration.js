@@ -312,6 +312,12 @@ function createHandOfGodServerIntegration(options = {}) {
         maxParts:256
       });
       await plan.initialize();
+      const requestedTaskId = typeof taskId === "string" ? taskId.trim() : "";
+      if (!requestedTaskId) throw new TypeError("An exact collaboration task ID is required before dispatch");
+      const collaborationTask = await collaborationService.getTask(requestedTaskId);
+      if (!collaborationTask || collaborationTask.state !== "active" || !collaborationTask.createdBy) {
+        throw new Error("The collaboration task must exist, be owner-approved and active before parallel dispatch");
+      }
       const sandboxWorker = createSandboxWorkerAdapter({
         prepareSandboxJob:trustedPrepareSandboxJob,
         runCommand:options.runSandboxCommand,
@@ -330,6 +336,25 @@ function createHandOfGodServerIntegration(options = {}) {
         if (!grant) throw new Error("No exact owner-consent grant exists for this worker and plan part");
         return grant.grant_id;
       };
+      const workerForPart = async (part, candidateWorkerIds, _planId, assignments = []) => {
+        const agents = await collaborationService.listAgents();
+        const byId = new Map(agents.map(agent => [agent.agentId, agent]));
+        const waveReservations = new Map();
+        for (const assignment of assignments) {
+          waveReservations.set(assignment.workerId, (waveReservations.get(assignment.workerId) || 0) + 1);
+        }
+        for (const workerId of candidateWorkerIds) {
+          const agent = byId.get(workerId);
+          if (!agent || agent.departmentId !== part.departmentId) continue;
+          if (!Array.isArray(agent.capabilities) ||
+              !part.requiredCapabilities.every(capability => agent.capabilities.includes(capability))) continue;
+          if (!["available","assigned","busy"].includes(agent.state)) continue;
+          const provisional = waveReservations.get(workerId) || 0;
+          if (agent.activeAssignments + provisional >= agent.capacity) continue;
+          return workerId;
+        }
+        throw new Error("No available registered specialist matches department, capabilities and capacity for part " + part.partId);
+      };
       const coordinator = createTaskExecutionCoordinator({
         runtime:plan,
         consentRepository,
@@ -337,7 +362,8 @@ function createHandOfGodServerIntegration(options = {}) {
         evidenceRepository:executionEvidenceRepository,
         verifierRegistry:{isAuthorizedVerifier:details=>independentVerifierPolicy.isAuthorizedVerifier(details)},
         grantIdForPart,
-        getOwnerActorId:()=>configuredOwnerId || resolvedOwnerId,
+        workerForPart,
+        getOwnerActorId:()=>resolvedOwnerId,
         getVerifierPrincipalId:context=>options.resolveIndependentVerifierPrincipalId(context),
         reviewSandboxResult:input=>options.reviewSandboxResult(input),
         getTaskCreatorPrincipalId:async requestedTaskId=>{
