@@ -1728,3 +1728,11 @@ test("N-Internet approved node receives a one-time heartbeat credential and last
   assert.match(app, /Last heartbeat:/);
   assert.doesNotMatch(app, /innerHTML\s*=/);
 });
+
+test("N-Internet dashboard distinguishes recent and stale API heartbeats from tunnel state", () => {
+  const root = path.join(__dirname, "..", "..");
+  const app = fs.readFileSync(path.join(root, "n-internet.js"), "utf8");
+  assert.match(app, /recent API heartbeat/);
+  assert.match(app, /stale API heartbeat/);
+  assert.match(app, /not tunnel verification/);
+});
