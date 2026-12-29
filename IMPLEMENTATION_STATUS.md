@@ -16,6 +16,9 @@ This file separates repository/CI evidence from production verification. A passi
 - PR #79 added explicit Kinyarwanda/English website-creation phrases so requests such as `Nkorera website yuzuye` enter the software-build route while a general question such as `What is a website?` remains normal chat. Its Node 20/22 CI and architecture validation passed before merge.
 - `backend/core/task-orchestrator.js` plans and classifies work; the persistent executor in `backend/server.js` performs the long-running project execution and invokes the specialist team.
 
+
+- PR #536 fixed a Task Engine polling race: only one polling tick can run at a time, and polling does not claim new work after shutdown begins. Backend Node Tests, IRHCF CI, Architecture Validation, and Continuous Research Watch all passed on the merged commit `712a7623ebf234ed67804c197cb22812e21ab091`.
+
 ## Important limitations still requiring live verification
 
 - The live Render `/api/health` endpoint could not be reached from the current execution environment, so production health and deployment status are **not verified** here.
