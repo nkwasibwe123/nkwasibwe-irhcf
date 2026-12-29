@@ -88,6 +88,10 @@ function createHandOfGodServerIntegration(options = {}) {
   let ownerConfigured = false;
   let ownerVerified = false;
   let initializationError = null;
+  let sandboxRunnerStatus = Object.freeze({
+    configured:false, ready:false, controlPlaneReady:false, executionVerified:false,
+    reason:"not_probed"
+  });
 
   function actorIdProvider() {
     return actorContext.getStore()?.actorId || null;
@@ -149,6 +153,23 @@ function createHandOfGodServerIntegration(options = {}) {
           console.warn("[HAND_OF_GOD] Configured owner user ID was not found; consent repository remains disabled.");
         }
       }
+      if (typeof options.probeSandboxRunner === "function") {
+        try {
+          const probe = await options.probeSandboxRunner();
+          sandboxRunnerStatus = Object.freeze({
+            configured:probe?.configured === true,
+            ready:probe?.ready === true,
+            controlPlaneReady:probe?.controlPlaneReady === true,
+            executionVerified:probe?.executionVerified === true,
+            reason:typeof probe?.reason === "string" ? probe.reason.slice(0,300) : null
+          });
+        } catch (error) {
+          sandboxRunnerStatus = Object.freeze({
+            configured:false, ready:false, controlPlaneReady:false, executionVerified:false,
+            reason:String(error?.message || error).slice(0,300)
+          });
+        }
+      }
       initialized = true;
       initializationError = null;
       return getStatus();
@@ -173,7 +194,9 @@ function createHandOfGodServerIntegration(options = {}) {
       executionEvidenceRepository: executionEvidenceRepository ? "ready" : "disabled",
       verifierRegistry: verifierRegistry ? "ready" : "disabled",
       sandboxWorkerAdapter: typeof trustedPrepareSandboxJob === "function" ? "planner_ready_runner_unverified" : "disabled",
-      sandboxRunner: "not_probed",
+      sandboxRunner: sandboxRunnerStatus.ready ? "verified" :
+        sandboxRunnerStatus.reason === "not_probed" ? "not_probed" : "not_ready",
+      sandboxRunnerDiagnostics: sandboxRunnerStatus,
       sandboxOrchestrator: sandboxOrchestrator.status(),
       parallelPlanPersistence: initialized && ownerVerified && stateRepository ? "ready" : "disabled",
       parallelTaskCoordinator: Boolean(consentRepository && verifierRegistry &&
