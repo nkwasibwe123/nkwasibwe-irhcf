@@ -141,3 +141,22 @@ test("resume fails closed when persisted checkpoint stage order is inconsistent"
   );
   assert.deepEqual(env.calls, [], "no adapter may run when checkpoint ordering is inconsistent");
 });
+
+
+test("resume fails closed when an interrupted stage has an unknown outcome", async () => {
+  const env = setup();
+  const resumeRecord = {
+    id: "lifecycle-interrupted-stage", ...request, status: "running", stage: "research",
+    sourceProposalId: "", repairAttempts: 0, stages: [
+      { name: "research", status: "running", startedAt: "2026-12-22T10:00:00.000Z" }
+    ], evidence: [], artifacts: [], blockers: [], deployment: { attempted: false, verified: false }
+  };
+  await assert.rejects(
+    runCapabilityLifecycle({ request, ...env, resumeRecord }),
+    error => error.code === "LIFECYCLE_STAGE_OUTCOME_UNKNOWN"
+  );
+  assert.deepEqual(env.calls, [], "an interrupted adapter must never be replayed automatically");
+  const persisted = env.records.get(resumeRecord.id);
+  assert.equal(persisted.status, "failed");
+  assert.match(persisted.blockers.at(-1).reason, /outcome is unknown/);
+});
