@@ -153,3 +153,35 @@ test("N-Internet node management rejects non-owner before touching storage",asyn
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test("N-Internet node audit route returns a bounded owner-only event page",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ let receivedLimit=null;
+ const pool={
+  async query(sql,params=[]){
+   if(/CREATE TABLE|CREATE INDEX/.test(sql))return{rows:[]};
+   if(/SELECT event_id,node_id/.test(sql)){receivedLimit=params[1];return{rows:[{event_id:3,event_type:"node_approved"}]};}
+   throw new Error("Unexpected SQL: "+sql);
+  },
+  async connect(){throw new Error("Audit reads do not open a transaction");}
+ };
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:"42"};next();},
+  pool,ownerDbUserId:"42"
+ }));
+ const server=app.listen(0);
+ try{
+  const base="http://127.0.0.1:"+server.address().port+"/api/n-internet/node-events";
+  const response=await fetch(base+"?limit=5");
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(receivedLimit,5);
+  assert.equal(body.events[0].event_type,"node_approved");
+  const invalid=await fetch(base+"?limit=101");
+  assert.equal(invalid.status,400);
+ }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
