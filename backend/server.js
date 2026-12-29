@@ -3168,20 +3168,10 @@ app.post(
       // SECURITY LOG
       // ------------------------------------------------------
 
-      await systemLog(
-
-        "info",
-
-        "authentication",
-
-        "New user registered",
-
-        {
-          userId:
-            user.id
-        }
-
-      );
+      // Registration must not depend on the optional systemLog helper.
+      // This route previously threw ReferenceError after inserting the user,
+      // causing the API to return 500 even though the account row was created.
+      console.info("[AUTH] New user registered", { userId: user.id });
 
 
       // ------------------------------------------------------
