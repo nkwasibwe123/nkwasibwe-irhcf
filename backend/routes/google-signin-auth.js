@@ -1,0 +1,171 @@
+"use strict";
+
+const express = require("express");
+const crypto = require("node:crypto");
+const { createAuthorizationRequest, exchangeAuthorizationCode, verifyIdToken } = require("../integrations/google-oidc");
+const { createOAuthContextCipher } = require("../core/oauth-context-cipher");
+const { createOAuthTransactionStore } = require("../core/oauth-transaction-store");
+
+function configured(env) {
+  return [
+    "GOOGLE_SIGNIN_CLIENT_ID",
+    "GOOGLE_SIGNIN_CLIENT_SECRET",
+    "GOOGLE_SIGNIN_REDIRECT_URI",
+    "GOOGLE_OAUTH_STATE_SECRET",
+    "IRHCF_OAUTH_CONTEXT_ENCRYPTION_KEY",
+    "GOOGLE_SIGNIN_FRONTEND_ORIGIN"
+  ].every((key) => Boolean(String(env[key] || "").trim()));
+}
+
+function safeJson(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+}
+
+function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, env = process.env, fetchImpl = globalThis.fetch } = {}) {
+  if (!pool?.query || !pool?.connect || !bcrypt?.hash || typeof issueToken !== "function" || typeof safeUser !== "function") {
+    throw new TypeError("Google sign-in requires database, password hashing, and token services.");
+  }
+
+  const router = express.Router();
+
+  function getServices() {
+    if (!configured(env)) {
+      throw Object.assign(new Error("Google sign-in is not configured."), { code: "GOOGLE_SIGNIN_NOT_CONFIGURED" });
+    }
+    const cipher = createOAuthContextCipher({ key: env.IRHCF_OAUTH_CONTEXT_ENCRYPTION_KEY });
+    const transactions = createOAuthTransactionStore({
+      pool,
+      encryptPayload: cipher.encryptPayload,
+      decryptPayload: cipher.decryptPayload
+    });
+    return { transactions, frontendOrigin: new URL(env.GOOGLE_SIGNIN_FRONTEND_ORIGIN).origin };
+  }
+
+  router.get("/google/start", async (_req, res) => {
+    try {
+      const { transactions } = getServices();
+      const request = createAuthorizationRequest({ env });
+      await transactions.create({
+        provider: "google",
+        intent: "sign_in",
+        state: request.state,
+        nonce: request.nonce,
+        codeVerifier: request.codeVerifier,
+        redirectUri: env.GOOGLE_SIGNIN_REDIRECT_URI
+      });
+      return res.redirect(302, request.url);
+    } catch (error) {
+      return res.status(error.code === "GOOGLE_SIGNIN_NOT_CONFIGURED" ? 503 : 500).json({
+        success: false,
+        code: error.code || "GOOGLE_SIGNIN_START_FAILED",
+        error: error.code === "GOOGLE_SIGNIN_NOT_CONFIGURED" ? "Google sign-in is not configured." : "Could not start Google sign-in."
+      });
+    }
+  });
+
+  router.get("/google/callback", async (req, res) => {
+    let frontendOrigin = "";
+    try {
+      const services = getServices();
+      frontendOrigin = services.frontendOrigin;
+      if (req.query.error) throw Object.assign(new Error("Google sign-in was cancelled or denied."), { code: "GOOGLE_SIGNIN_CANCELLED" });
+      const transaction = await services.transactions.consume({
+        provider: "google",
+        intent: "sign_in",
+        state: String(req.query.state || "")
+      });
+      const tokens = await exchangeAuthorizationCode({
+        code: String(req.query.code || ""),
+        codeVerifier: transaction.codeVerifier,
+        env,
+        fetchImpl
+      });
+      const identity = await verifyIdToken(tokens.id_token, {
+        clientId: env.GOOGLE_SIGNIN_CLIENT_ID,
+        nonce: transaction.nonce,
+        fetchImpl
+      });
+
+      let userResult = await pool.query(
+        "SELECT id,name,email,created_at,updated_at,token_version FROM users WHERE email = $1 LIMIT 1",
+        [identity.email]
+      );
+      let user = userResult.rows?.[0] || null;
+
+      if (user) {
+        const linked = await pool.query(
+          "SELECT user_id FROM oauth_provider_identities WHERE provider = 'google' AND provider_subject = $1 AND revoked_at IS NULL LIMIT 1",
+          [identity.subject]
+        );
+        if (!linked.rows?.length || Number(linked.rows[0].user_id) !== Number(user.id)) {
+          throw Object.assign(new Error("This email already has an IRHCF account. Sign in with that account first, then link Google from account security."), { code: "OAUTH_ACCOUNT_LINK_REQUIRED" });
+        }
+      } else {
+        const randomPassword = crypto.randomBytes(48).toString("base64url");
+        const passwordHash = await bcrypt.hash(randomPassword, 12);
+        const client = await pool.connect();
+        let inTransaction = false;
+        try {
+          await client.query("BEGIN");
+          inTransaction = true;
+          const inserted = await client.query(
+            "INSERT INTO users (name,email,password_hash) VALUES ($1,$2,$3) RETURNING id,name,email,created_at,updated_at,token_version",
+            [identity.name || identity.email.split("@")[0], identity.email, passwordHash]
+          );
+          user = inserted.rows?.[0];
+          if (!user) throw new Error("Google account creation failed.");
+          await client.query(
+            "INSERT INTO oauth_provider_identities (user_id,provider,provider_subject) VALUES ($1,'google',$2)",
+            [user.id, identity.subject]
+          );
+          await client.query(
+            "INSERT INTO audit_events (user_id,action,platform,resource,status,risk,metadata) VALUES ($1,'oauth_identity_created','google','oauth_provider_identity','success','low',$2::jsonb)",
+            [user.id, JSON.stringify({ provider: "google", email_verified: true })]
+          );
+          await client.query("COMMIT");
+          inTransaction = false;
+        } catch (error) {
+          if (inTransaction) {
+            try { await client.query("ROLLBACK"); } catch {}
+          }
+          if (error.code === "23505") {
+            throw Object.assign(new Error("An IRHCF account already exists for this email. Sign in with that account first, then link Google."), { code: "OAUTH_ACCOUNT_LINK_REQUIRED" });
+          }
+          throw error;
+        } finally {
+          client.release();
+        }
+      }
+
+      const token = issueToken(user);
+      const payload = { type: "IRHCF_GOOGLE_SIGNIN", success: true, token, user: safeUser(user) };
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+      return res.status(200).type("html").send(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Google sign-in</title></head><body><p>Google sign-in complete. You may close this window.</p><script>if(window.opener){window.opener.postMessage(" +
+        safeJson(payload) + "," + safeJson(frontendOrigin) +
+        ");}window.close();</script></body></html>"
+      );
+    } catch (error) {
+      const known = new Set(["GOOGLE_SIGNIN_NOT_CONFIGURED", "GOOGLE_SIGNIN_CANCELLED", "OAUTH_ACCOUNT_LINK_REQUIRED", "OAUTH_TRANSACTION_UNAVAILABLE", "GOOGLE_OIDC_CLAIMS_INVALID"]);
+      const message = known.has(error.code)
+        ? (error.code === "OAUTH_ACCOUNT_LINK_REQUIRED" ? error.message : "Google sign-in could not be completed. Please try again.")
+        : "Google sign-in could not be completed. Please try again.";
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+      return res.status(200).type("html").send(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Google sign-in</title></head><body><p>" +
+        message.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]) +
+        "</p><script>if(window.opener){window.opener.postMessage(" +
+        safeJson({ type: "IRHCF_GOOGLE_SIGNIN", success: false, error: message }) + "," +
+        safeJson(frontendOrigin || String(env.GOOGLE_SIGNIN_FRONTEND_ORIGIN || "")) +
+        ");}window.close();</script></body></html>"
+      );
+    }
+  });
+
+  return router;
+}
+
+module.exports = { createGoogleSignInRouter, configured };
