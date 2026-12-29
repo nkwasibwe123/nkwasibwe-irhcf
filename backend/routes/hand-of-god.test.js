@@ -59,3 +59,26 @@ test("owner-only route rejects non-owner and unconfigured owner",()=>{
  unconfigured.find(route=>route.method==="POST"&&route.path==="/agents").handlers[0]({user:{id:"owner-1"}},unavailable,()=>{});
  assert.equal(unavailable.statusCode,503);
 });
+
+test("normalizes PostgreSQL SERIAL user IDs for owner checks and actor context",()=>{
+ const {routes,actorContext}=setup("42");
+ const req={user:{id:42}};
+ const middleware=routes[1].handlers[0];
+ let nextCalled=false;
+ middleware(req,response(),()=>{nextCalled=true;});
+ assert.equal(nextCalled,true);
+ assert.equal(actorContext,"42");
+ const ownerGuard=routes.find(route=>route.method==="POST"&&route.path==="/agents").handlers[0];
+ let ownerNext=false;
+ ownerGuard(req,response(),()=>{ownerNext=true;});
+ assert.equal(ownerNext,true);
+});
+
+test("rejects invalid numeric actor IDs",()=>{
+ const {routes}=setup("1");
+ const middleware=routes[1].handlers[0];
+ const res=response();
+ middleware({user:{id:0}},res,()=>{});
+ assert.equal(res.statusCode,401);
+ assert.equal(res.body.code,"AUTHENTICATED_ACTOR_REQUIRED");
+});
