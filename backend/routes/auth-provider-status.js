@@ -9,7 +9,7 @@ function isConfigured(env, names) {
 function getSenderDomain(value) {
   const sender = String(value || "").trim();
   const address = sender.match(/<([^<>]+)>/)?.[1] || sender;
-  const match = address.match(/^[^@\\s]+@([^@\\s]+)$/);
+  const match = address.match(/^[^@\s]+@([^@\s]+)$/);
   return match ? match[1].toLowerCase() : "";
 }
 
