@@ -35,7 +35,11 @@ function fakePool() {
     async query(sql,params=[]) {
       if (/SELECT \* FROM hand_of_god_consent_grants WHERE/.test(sql)) return {rows:grants.has(params[0])?[grants.get(params[0])]:[]};
       if (/SELECT \* FROM hand_of_god_consent_grants ORDER/.test(sql)) return {rows:[...grants.values()]};
-      if (/SELECT event_id,grant_id/.test(sql)) return {rows:events.filter(e=>e.grant_id===params[0]&&e.event_id>params[1])};
+      if (/SELECT event_id,grant_id/.test(sql)) {
+        const selected=events.filter(e=>e.grant_id===params[0]);
+        if (/ORDER BY event_id DESC/.test(sql)) return {rows:selected.sort((a,b)=>b.event_id-a.event_id).slice(0,params[1])};
+        return {rows:selected.filter(e=>e.event_id>params[1]).sort((a,b)=>a.event_id-b.event_id).slice(0,params[2])};
+      }
       throw new Error("Unexpected pool SQL: "+sql);
     }
   };
