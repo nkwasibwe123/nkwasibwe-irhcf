@@ -120,7 +120,7 @@ function createAgentOrchestrationFacade({
 
   async function getTask({ userId, taskId } = {}) {
     if (!userId || !taskId) throw new Error("Verified user and task ID are required.");
-    const task = await taskEngine.getTask(taskId);
+    const task = await taskEngine.getTask(taskId, userId);
     if (!task || String(task.user_id) !== String(userId)) return null;
     return task;
   }
