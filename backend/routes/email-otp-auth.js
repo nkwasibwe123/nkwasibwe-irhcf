@@ -28,10 +28,9 @@ async function ensureEmailOtpSchema(pool) {
 }
 
 function createEmailOtpAuthRouter({
-  pool, bcrypt, issueToken, safeUser, hashSecret, sendEmail, checkRateLimit,
-  rounds = 12
+  pool, issueToken, safeUser, hashSecret, sendEmail, checkRateLimit
 } = {}) {
-  if (!pool?.query || !pool?.connect || !bcrypt?.hash || !bcrypt?.compare ||
+  if (!pool?.query || !pool?.connect ||
       typeof issueToken !== "function" || typeof safeUser !== "function" ||
       typeof sendEmail !== "function" || typeof checkRateLimit !== "function" ||
       String(hashSecret || "").length < 32) {
@@ -51,6 +50,7 @@ function createEmailOtpAuthRouter({
       return res.status(429).json({ success: false, code: "AUTH_OTP_RATE_LIMITED" });
     }
 
+    let pendingOtpId = null;
     try {
       const found = await pool.query(
         "SELECT id FROM users WHERE LOWER(email)=LOWER($1) LIMIT 1", [email]
@@ -70,9 +70,10 @@ function createEmailOtpAuthRouter({
         [email]
       );
       await pool.query(
-        "INSERT INTO email_login_otps (email,code_hash,expires_at) VALUES ($1,$2,CURRENT_TIMESTAMP + INTERVAL '10 minutes')",
+        "INSERT INTO email_login_otps (email,code_hash,expires_at) VALUES ($1,$2,CURRENT_TIMESTAMP + INTERVAL '10 minutes') RETURNING id",
         [email, codeHash]
       );
+      pendingOtpId = Number(inserted.rows[0]?.id) || null;
       await sendEmail({
         to: email,
         code,
@@ -83,6 +84,9 @@ function createEmailOtpAuthRouter({
         message: "If an account matches that address, a verification code will be sent."
       });
     } catch (error) {
+      if (pendingOtpId) {
+        await pool.query("UPDATE email_login_otps SET consumed_at=CURRENT_TIMESTAMP WHERE id=$1 AND consumed_at IS NULL", [pendingOtpId]).catch(() => {});
+      }
       console.error("[AUTH] Email OTP delivery failed:", { code: error?.code || "OTP_DELIVERY_FAILED" });
       return res.status(503).json({ success: false, code: "AUTH_OTP_DELIVERY_UNAVAILABLE" });
     }
@@ -100,8 +104,9 @@ function createEmailOtpAuthRouter({
       return res.status(429).json({ success: false, code: "AUTH_OTP_RATE_LIMITED" });
     }
 
-    const client = await pool.connect();
+    let client;
     try {
+      client = await pool.connect();
       await client.query("BEGIN");
       const selected = await client.query(
         "SELECT id,code_hash,attempts FROM email_login_otps WHERE email=$1 AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP ORDER BY created_at DESC,id DESC LIMIT 1 FOR UPDATE",
@@ -142,11 +147,11 @@ function createEmailOtpAuthRouter({
         user: safeUser(user)
       });
     } catch (error) {
-      try { await client.query("ROLLBACK"); } catch {}
+      try { if (client) await client.query("ROLLBACK"); } catch {}
       console.error("[AUTH] Email OTP verification failed:", { code: error?.code || "OTP_VERIFY_FAILED" });
       return res.status(503).json({ success: false, code: "AUTH_OTP_VERIFY_UNAVAILABLE" });
     } finally {
-      client.release();
+      if (client) client.release();
     }
   });
 
