@@ -230,6 +230,23 @@ function createNInternetRouter({
     }
   });
 
+  router.get("/node-events", ownerOnly, async (req,res) => {
+    const registry = registryOrUnavailable(res);
+    if (!registry) return;
+    const rawLimit = req.query?.limit;
+    const limit = rawLimit === undefined ? 50 :
+      typeof rawLimit === "string" && /^\\d+$/.test(rawLimit) ? Number(rawLimit) : NaN;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      return res.status(400).json({ success:false, code:"N_INTERNET_INVALID_LIMIT", error:"limit must be an integer between 1 and 100." });
+    }
+    try {
+      const events = await registry.listEvents(String(req.user.id),limit);
+      return res.json({ success:true, events, limit });
+    } catch (error) {
+      return sendRegistryError(res,error);
+    }
+  });
+
   router.post("/nodes/:nodeId/approve", ownerOnly, async (req,res) => {
     const registry = registryOrUnavailable(res);
     if (!registry) return;
