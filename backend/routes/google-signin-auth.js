@@ -7,14 +7,21 @@ const { createOAuthContextCipher } = require("../core/oauth-context-cipher");
 const { createOAuthTransactionStore } = require("../core/oauth-transaction-store");
 
 function configured(env) {
-  return [
+  const required = [
     "GOOGLE_SIGNIN_CLIENT_ID",
     "GOOGLE_SIGNIN_CLIENT_SECRET",
     "GOOGLE_SIGNIN_REDIRECT_URI",
     "GOOGLE_OAUTH_STATE_SECRET",
     "IRHCF_OAUTH_CONTEXT_ENCRYPTION_KEY",
     "GOOGLE_SIGNIN_FRONTEND_ORIGIN"
-  ].every((key) => Boolean(String(env[key] || "").trim()));
+  ];
+  if (!required.every((key) => Boolean(String(env[key] || "").trim()))) return false;
+  try {
+    const origin = new URL(env.GOOGLE_SIGNIN_FRONTEND_ORIGIN);
+    return origin.protocol === "https:" && origin.pathname === "/" && !origin.search && !origin.hash;
+  } catch {
+    return false;
+  }
 }
 
 function safeJson(value) {
@@ -153,7 +160,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, env = pr
         ? (error.code === "OAUTH_ACCOUNT_LINK_REQUIRED" ? error.message : "Google sign-in could not be completed. Please try again.")
         : "Google sign-in could not be completed. Please try again.";
       res.setHeader("Cache-Control", "no-store");
-      res.setHeader("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
       return res.status(200).type("html").send(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>Google sign-in</title></head><body><p>" +
         message.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]) +
