@@ -63,6 +63,10 @@ Render Free web services can host a control/API surface but may sleep and are no
 - No autonomous production deploy, billing change, destructive action, public network exposure, or privileged device control without explicit policy and approval.
 - Respect local spectrum, telecom, privacy, copyright, and cybersecurity requirements before operating public infrastructure.
 
+## Current configuration diagnostics
+
+The authenticated N-Internet status endpoint performs syntax-only validation of configured gateway URLs, private DNS resolver addresses/hostnames, and cache directory paths. It reports `invalid_configuration`, `configured_unverified`, or `not_configured` without echoing the configured values. A syntactically valid setting is not a live connectivity test and never enables network forwarding. WireGuard, QUIC, mesh, gateway, DNS, cache, and phone-off operation remain unverified until independently tested on real nodes.
+
 ## Delivery phases and exit criteria
 
 ### Phase 0 — Inventory and evidence
