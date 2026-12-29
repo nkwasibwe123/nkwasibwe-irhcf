@@ -33433,6 +33433,13 @@ app.use(
   createHandOfGodRouter({ express, integration: handOfGodIntegration, authenticateToken })
 );
 
+// N-Internet read-only diagnostics. Configuration is reported as unverified until
+// a real transport probe and durable worker checks are implemented.
+app.use(
+  "/api/n-internet",
+  createNInternetRouter({ authenticateToken })
+);
+
 // 404 HANDLER
 // ============================================================
 //
