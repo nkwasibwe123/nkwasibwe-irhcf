@@ -55,7 +55,7 @@ function createDurableParallelWorkExecutor({
       const readyParts = snapshot.parts.filter(part => part.state === "ready");
       const assignments = [];
       for (const part of readyParts) {
-        const workerId = await workerForPart(part, workerIds, planId);
+        const workerId = await workerForPart(part, workerIds, planId, assignments);
         if (typeof workerId !== "string" || !workerIds.includes(workerId)) {
           throw new Error("No eligible worker was selected for part " + part.partId);
         }
