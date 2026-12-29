@@ -194,6 +194,9 @@ const API_ENDPOINTS = Object.freeze({
   emailOtpVerify:
     "/api/auth/email/verify-code",
 
+  authProviders:
+    "/api/auth/providers",
+
   passwordForgot:
     "/api/password/forgot",
 
@@ -2622,6 +2625,10 @@ async function login(
 
 
   return data;
+}
+
+async function getAuthProviderStatus() {
+  return apiRequest(API_ENDPOINTS.authProviders, { method: "GET" });
 }
 
 async function requestEmailLoginCode(email) {
@@ -12338,6 +12345,7 @@ function showAuthenticationDialog(options = {}) {
     );
 
   let mode = "login";
+  let emailOtpAvailable = false;
 
   function setMode(newMode) {
     mode = newMode;
@@ -12352,7 +12360,7 @@ function showAuthenticationDialog(options = {}) {
     emailGroup.style.display = resetMode ? "none" : "block";
     passwordGroup.style.display = (forgotMode || otpMode) ? "none" : "block";
     forgotGroup.style.display = loginMode ? "block" : "none";
-    otpButton.style.display = loginMode ? "inline-block" : "none";
+    otpButton.style.display = loginMode && emailOtpAvailable ? "inline-block" : "none";
     otpCodeGroup.style.display = otpVerifyMode ? "block" : "none";
     confirmGroup.style.display = resetMode ? "block" : "none";
     backButton.style.display = (forgotMode || resetMode) ? "block" : "none";
@@ -12626,6 +12634,14 @@ function showAuthenticationDialog(options = {}) {
     }
   );
   setMode(resetToken ? "reset" : (options.initialMode || "login"));
+  getAuthProviderStatus().then((status) => {
+    const emailCode = status?.providers?.find((provider) => provider.id === "email_code");
+    emailOtpAvailable = Boolean(emailCode?.enabled && emailCode?.implemented);
+    otpButton.style.display = mode === "login" && emailOtpAvailable ? "inline-block" : "none";
+  }).catch(() => {
+    emailOtpAvailable = false;
+    otpButton.style.display = "none";
+  });
 }
 // ============================================================
 // NKWASIBWE IRHCF - APPLICATION INITIALIZATION
