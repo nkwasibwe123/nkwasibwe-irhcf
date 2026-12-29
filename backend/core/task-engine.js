@@ -201,6 +201,7 @@ class TaskEngine {
 
     this.workerId = options.workerId || createWorkerId();
     this.running = false;
+    this.tickInProgress = false;
     this.activeRuns = 0;
     this.timer = null;
     this.activeTaskControllers = new Map();
@@ -1699,33 +1700,42 @@ class TaskEngine {
   }
 
   async tick() {
-    if (!this.running) {
+    // setInterval can fire again while a slow database recovery/claim cycle is
+    // still running. Serialize polling so concurrent ticks cannot each observe
+    // spare capacity and collectively exceed maxConcurrency.
+    if (!this.running || this.tickInProgress) {
       return;
     }
 
-    await this.recoverStaleTasks();
+    this.tickInProgress = true;
+    try {
+      await this.recoverStaleTasks();
 
-    while (
-      this.activeRuns < this.maxConcurrency
-    ) {
-      const task = await this.claimNextTask();
+      while (
+        this.running &&
+        this.activeRuns < this.maxConcurrency
+      ) {
+        const task = await this.claimNextTask();
 
-      if (!task) {
-        break;
+        if (!task) {
+          break;
+        }
+
+        this.activeRuns += 1;
+
+        this.executeClaimedTask(task)
+          .catch((error) => {
+            console.error(
+              "[TASK ENGINE] Worker execution failure:",
+              error
+            );
+          })
+          .finally(() => {
+            this.activeRuns -= 1;
+          });
       }
-
-      this.activeRuns += 1;
-
-      this.executeClaimedTask(task)
-        .catch((error) => {
-          console.error(
-            "[TASK ENGINE] Worker execution failure:",
-            error
-          );
-        })
-        .finally(() => {
-          this.activeRuns -= 1;
-        });
+    } finally {
+      this.tickInProgress = false;
     }
   }
 

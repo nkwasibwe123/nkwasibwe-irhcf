@@ -1278,3 +1278,48 @@ test("TaskEngine accepts an optional verified Software Factory candidate publish
   });
   assert.equal(engine.softwareFactoryCandidatePublisher, publisher);
 });
+
+
+test("overlapping worker ticks are serialized and cannot exceed configured concurrency", async () => {
+  let releaseRecovery;
+  const recoveryGate = new Promise(resolve => { releaseRecovery = resolve; });
+  let recoveryCalls = 0;
+  let claimCalls = 0;
+  const engine = new TaskEngine({
+    pool: { async query() { return { rows: [] }; } },
+    workerId: "worker-overlap-test",
+    maxConcurrency: 1
+  });
+  engine.running = true;
+  engine.recoverStaleTasks = async () => {
+    recoveryCalls += 1;
+    await recoveryGate;
+  };
+  engine.claimNextTask = async () => {
+    claimCalls += 1;
+    return {
+      id: `task-${claimCalls}`,
+      user_id: "user-test",
+      task: "A queued task",
+      attempts: 1,
+      checkpoint: {}
+    };
+  };
+  let releaseTask;
+  engine.executeClaimedTask = () => new Promise(resolve => { releaseTask = resolve; });
+
+  const firstTick = engine.tick();
+  await Promise.resolve();
+  const overlappingTick = engine.tick();
+  await overlappingTick;
+  releaseRecovery();
+  await firstTick;
+
+  assert.equal(recoveryCalls, 1, "only one poll cycle may run at a time");
+  assert.equal(claimCalls, 1, "one poll cycle may claim only the configured capacity");
+  assert.equal(engine.activeRuns, 1, "the claimed task is tracked as active");
+  releaseTask({ status: TASK_STATES.COMPLETED });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(engine.activeRuns, 0, "completed task releases its concurrency slot");
+  engine.running = false;
+});
