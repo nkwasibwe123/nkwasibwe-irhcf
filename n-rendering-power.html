@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="N rendering power — Nkwasibwe IRHCF cloud infrastructure control plane">
   <title>N rendering power · Nkwasibwe IRHCF</title>
-  <link rel="stylesheet" href="n-rendering-power.css?v=1.0.0">
+  <link rel="stylesheet" href="n-rendering-power.css?v=1.0.4">
 </head>
 <body>
   <main class="nr-shell">
@@ -25,8 +25,7 @@
       <div class="nr-section-heading"><div><p class="nr-kicker">PROVIDER CONNECTION</p><h2 id="connectTitle">Huza Render workspace</h2><p id="connectionMessage">API key ibikwa encrypted kuri server. Nta key igaragara muri dashboard nyuma yo kuyibika.</p></div><button id="refreshButton" class="nr-button nr-secondary" type="button">Refresh</button></div>
       <form id="connectForm" class="nr-connect-form">
         <label for="renderApiKey">Render API key</label>
-        <div class="nr-key-row"><input id="renderApiKey" type="password" autocomplete="off" minlength="20" maxlength="5000" placeholder="Paste Render API key here" required><button id="verifyRenderButton" class="nr-button nr-primary" type="submit">Verify API key</button></div>
-        <div id="workspacePicker" class="nr-workspace-picker" hidden><label for="renderWorkspaceSelect">Choose Render workspace</label><select id="renderWorkspaceSelect" required></select></div>
+        <div class="nr-key-row"><input id="renderApiKey" type="password" autocomplete="off" minlength="20" maxlength="5000" placeholder="Paste Render API key here" required><button class="nr-button nr-secondary" type="submit">Verify key</button></div><label for="renderWorkspaceSelect">Choose workspace</label><select id="renderWorkspaceSelect" disabled><option value="">Verify API key first</option></select><button id="saveRenderConnectionButton" class="nr-button nr-primary" type="button" disabled>Connect selected workspace</button>
         <small>Jya muri Render Dashboard → Account Settings → API Keys. Hitamo key ifite uburenganzira bukenewe gusa. Ntuyisangize umuntu cyangwa ngo uyishyire muri GitHub.</small>
       </form>
       <div id="workspaceInfo" class="nr-workspace-info" hidden></div>
@@ -43,11 +42,6 @@
       <button data-tab="migration" type="button">Migration to IRHCF</button>
     </nav>
 
-    <section class="nr-panel nr-live-scope" aria-label="Integration status">
-      <strong>LIVE INTEGRATION:</strong> workspace inventory, deploy history, CPU/memory/latency metrics and logs (read-only).
-      <strong>CATALOGUE / NOT YET CONNECTED:</strong> resource creation, scaling, deploy/restart/rollback actions, SSH, preview environments, billing, networking changes and full Render-to-IRHCF migration. These remain unavailable until separately implemented, authorized and tested.
-    </section>
-
     <section class="nr-tab-panel" data-panel="overview">
       <div class="nr-stat-grid">
         <article class="nr-stat"><span>Resources found</span><strong id="totalResources">—</strong><small>Across connected workspace</small></article>
@@ -57,11 +51,12 @@
       </div>
       <div class="nr-two-col">
         <article class="nr-panel"><div class="nr-section-heading"><div><h2>Workspace inventory</h2><p>Amakuru asomwa kuri Render API, ntabwo ari imibare yahimbwe.</p></div><span id="inventoryTime" class="nr-muted">Not loaded</span></div><div id="inventorySummary" class="nr-resource-list"><p class="nr-empty">Huza Render maze ukande Refresh kugira ngo ubone resources.</p></div></article>
-        <article class="nr-panel"><h2>Platform readiness</h2><div id="readinessList" class="nr-readiness"><div><span>Render API connection</span><b>Not connected</b></div><div><span>Encrypted credential storage</span><b>Server check required</b></div><div><span>IRHCF-native migration</span><b>Design phase</b></div><div><span>Production actions</span><b>Not enabled here</b></div></div><p class="nr-note">Iyi dashboard ntihindura settings za Render cyangwa ngo ikore deploy itabanje kubisaba no kubyemeza.</p></article>
+        <article class="nr-panel"><h2>Platform readiness</h2><div id="readinessList" class="nr-readiness"><div><span>Render API connection</span><b>Not connected</b></div><div><span>Encrypted credential storage</span><b>Server check required</b></div><div><span>IRHCF-native migration</span><b>Design phase</b></div><div><span>Production actions</span><b>Owner confirmation required</b></div></div><p class="nr-note">Iyi dashboard ntihindura settings za Render cyangwa ngo ikore deploy itabanje kubisaba no kubyemeza.</p></article>
       </div>
     </section>
 
     <section class="nr-tab-panel" data-panel="compute" hidden>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Service inventory, deploy history, confirmed deploy/restart/suspend/resume/rollback actions, custom-domain mapping, secret-safe configuration inspection and confirmed single-variable updates. <strong>NOT YET WIRED:</strong> resource creation, scaling, SSH/shell and PR preview management.</p>
       <div class="nr-feature-grid">
         <article class="nr-feature"><span>🌐</span><h3>Web services</h3><p>Public APIs, backend apps, runtimes, Docker, ports, health checks, TLS, deploys and autoscaling.</p></article>
         <article class="nr-feature"><span>🧩</span><h3>Static sites</h3><p>Global CDN, build/publish commands, redirects, rewrites, headers, previews and custom domains.</p></article>
@@ -76,6 +71,7 @@
     </section>
 
     <section class="nr-tab-panel" data-panel="data" hidden>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Read-only Postgres, Key Value, disk and environment-group inventory; secret-safe environment-group configuration inspection and confirmed single-variable updates; Postgres export/recovery metadata, disk snapshot metadata and safe database performance diagnostics (SQL text and client addresses excluded). <strong>NOT YET WIRED:</strong> database provisioning, backup creation, data restore, replicas, disk changes and secret-file edits.</p>
       <div class="nr-feature-grid">
         <article class="nr-feature"><span>🗄️</span><h3>Managed PostgreSQL</h3><p>Databases, credentials, connection pooling, storage, backups, point-in-time recovery, replicas and high availability.</p></article>
         <article class="nr-feature"><span>⚡</span><h3>Key Value</h3><p>Redis-compatible cache, queues, persistence options, memory policies and connection controls.</p></article>
@@ -83,20 +79,28 @@
         <article class="nr-feature"><span>📁</span><h3>Shared filesystems</h3><p>Shared persistent file access for supported compute and sandbox workloads.</p></article>
         <article class="nr-feature"><span>🔐</span><h3>Environment groups</h3><p>Reusable variables, secret files, resource links and controlled configuration propagation.</p></article>
       </div>
-      <div class="nr-panel"><h2>Live data inventory</h2><div id="dataInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load databases and storage.</p></div></div>
+      <div class="nr-panel"><h2>Live data inventory</h2><div id="dataInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load databases and storage.</p></div>
+        <div class="nr-observe-controls"><label for="envGroupSelect">Environment group</label><select id="envGroupSelect" disabled><option value="">Connect Render first</option></select><button id="loadEnvGroupConfigButton" class="nr-button nr-secondary" type="button" disabled>Inspect group variable names</button><div class="nr-env-controls"><h3 class="nr-subheading">Update one environment-group variable</h3><label for="envGroupVarKey">Variable key</label><input id="envGroupVarKey" type="text" autocomplete="off" placeholder="MY_SETTING" disabled><label for="envGroupVarValue">New value (not saved in IRHCF)</label><input id="envGroupVarValue" type="password" autocomplete="new-password" placeholder="Enter new value" disabled><p id="envGroupConfirmationHint" class="nr-note">Choose an environment group and enter a variable key.</p><input id="envGroupConfirmation" type="text" autocomplete="off" placeholder="Type exact confirmation phrase" disabled><button id="updateEnvGroupVarButton" class="nr-button nr-secondary" type="button" disabled>Update environment-group variable</button></div>
+          <label for="postgresSelect">Postgres database</label><select id="postgresSelect" disabled><option value="">Connect Render first</option></select><button id="loadPostgresBackupsButton" class="nr-button nr-secondary" type="button" disabled>Inspect exports & recovery</button><button id="loadPostgresDiagnosticsButton" class="nr-button nr-secondary" type="button" disabled>Inspect database performance</button>
+          <label for="diskSelect">Persistent disk</label><select id="diskSelect" disabled><option value="">Connect Render first</option></select><button id="loadDiskSnapshotsButton" class="nr-button nr-secondary" type="button" disabled>Inspect snapshots</button></div>
+        <pre id="dataOutput" class="nr-output" aria-live="polite">Backup and snapshot metadata has not been loaded.</pre><pre id="postgresDiagnosticsOutput" class="nr-output" aria-live="polite">Postgres performance diagnostics have not been loaded. SQL text and client addresses are never displayed.</pre></div>
     </section>
 
     <section class="nr-tab-panel" data-panel="automation" hidden>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Workflow/Blueprint inventory, task/flow run summaries and validation-only render.yaml checks. <strong>NOT YET WIRED:</strong> workflow execution, task creation, sandbox provisioning and Blueprint apply.</p>
       <div class="nr-feature-grid">
         <article class="nr-feature"><span>🧠</span><h3>Workflows</h3><p>Durable task orchestration, distributed compute, retries, task runs, versions and execution history.</p></article>
         <article class="nr-feature"><span>🧰</span><h3>Sandboxes</h3><p>Disposable Linux microVMs, isolation policies, snapshots, file transfer, resource limits and cleanup.</p></article>
         <article class="nr-feature"><span>🔁</span><h3>One-off jobs</h3><p>On-demand tasks, bounded execution, status and job logs.</p></article>
         <article class="nr-feature"><span>🧱</span><h3>Infrastructure as code</h3><p>Blueprints, render.yaml, Terraform, plan previews, sync approvals and drift awareness.</p></article>
       </div>
-      <div class="nr-panel"><h2>Live automation inventory</h2><div id="automationInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load workflows and scheduled operations.</p></div></div>
+      <div class="nr-panel"><h2>Render Sandboxes (inventory only)</h2><p>Shows sandbox groups, active/suspended sandboxes, builds, snapshots and credential names. No sandbox is created, resumed, executed, or billed by this viewer.</p><div id="sandboxInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load sandbox inventory.</p></div><div class="nr-observe-controls"><label for="sandboxGroupSelect">Sandbox group</label><select id="sandboxGroupSelect" disabled><option value="">Connect Render first</option></select><button id="loadSandboxResourcesButton" class="nr-button nr-secondary" type="button" disabled>Load builds, snapshots & credential metadata</button><pre id="sandboxResourcesOutput" class="nr-output" aria-live="polite">Sandbox group resources have not been loaded.</pre></div></div>
+      <div class="nr-panel"><h2>Live automation inventory</h2><div id="automationInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load workflows and scheduled operations.</p></div><div class="nr-blueprint-editor"><h3 class="nr-subheading">Validate render.yaml (no resources changed)</h3><textarea id="blueprintYaml" rows="10" spellcheck="false" placeholder="services:\n  - type: web\n    name: example\n    runtime: node\n    plan: free\n    buildCommand: npm install\n    startCommand: npm start"></textarea><button id="validateBlueprintButton" class="nr-button nr-secondary" type="button" disabled>Validate Blueprint only</button><pre id="blueprintValidationOutput" class="nr-output" aria-live="polite">Blueprint validation has not run.</pre></div>
+        <h3 class="nr-subheading">Blueprints & infrastructure as code</h3><div id="blueprintInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load Blueprints.</p></div><div class="nr-observe-controls"><button id="loadAutomationRunsButton" class="nr-button nr-secondary" type="button" disabled>Load tasks, flows & run history</button></div><pre id="automationOutput" class="nr-output" aria-live="polite">Workflow execution history has not been loaded.</pre></div>
     </section>
 
     <section class="nr-tab-panel" data-panel="operations" hidden>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Deploy and shared build history, free-plan confirmed deploy/restart/suspend/resume/rollback (paid or unknown-plan deploy/resume/rollback blocked), service runtime instances, outbound IPs, one-off job summaries, confirmed service actions and rollback, service events, custom-domain inventory, DNS verification, CPU/memory/HTTP-latency metrics and logs (read-only). <strong>NOT YET WIRED:</strong> live log streaming and alerts configuration.</p>
       <div class="nr-feature-grid">
         <article class="nr-feature"><span>🚀</span><h3>Deployments & rollbacks</h3><p>Git/image deploys, build logs, deploy history, health checks, zero-downtime deploys and rollback.</p></article>
         <article class="nr-feature"><span>📊</span><h3>Metrics & logs</h3><p>CPU, memory, latency, request counts, database metrics, application/build/request logs and streaming.</p></article>
@@ -105,19 +109,55 @@
         <article class="nr-feature"><span>🧾</span><h3>Audit & usage</h3><p>Audit logs, resource usage, billing signals, workspace limits and operational history.</p></article>
       </div>
       <div class="nr-panel"><h2>Maintenance & service status</h2><div id="operationsInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load operational records.</p></div>
+        <div class="nr-observe-controls"><h3 class="nr-subheading">Service runtime and one-off jobs</h3><label for="runtimeServiceSelect">Service</label><select id="runtimeServiceSelect" disabled><option value="">Connect Render first</option></select><button id="loadRuntimeDetailsButton" class="nr-button nr-secondary" type="button" disabled>Load instances, outbound IPs & jobs</button><button id="loadObservabilityStreamsButton" class="nr-button nr-secondary" type="button" disabled>Inspect metrics/log stream settings</button><pre id="observabilityStreamsOutput" class="nr-output" aria-live="polite">Observability stream settings have not been loaded.</pre><pre id="runtimeDetailsOutput" class="nr-output" aria-live="polite">Runtime details have not been loaded.</pre>
+          <h3 class="nr-subheading">Shared build source history</h3><label for="buildSourceSelect">Build source</label><select id="buildSourceSelect" disabled><option value="">Connect Render first</option></select><button id="loadBuildHistoryButton" class="nr-button nr-secondary" type="button" disabled>Load recent builds</button><button id="loadBuildConfigButton" class="nr-button nr-secondary" type="button" disabled>Inspect build configuration (secrets hidden)</button><pre id="buildConfigOutput" class="nr-output" aria-live="polite">Build source configuration has not been loaded.</pre><pre id="buildHistoryOutput" class="nr-output" aria-live="polite">Build history has not been loaded.</pre></div>
         <div class="nr-observe-controls">
           <label for="resourceSelect">Choose service or datastore</label>
           <select id="resourceSelect" disabled><option value="">Connect Render first</option></select>
           <button id="loadDeploysButton" class="nr-button nr-secondary" type="button" disabled>Load deploy history</button>
           <button id="loadObservabilityButton" class="nr-button nr-secondary" type="button" disabled>Load metrics & logs</button>
-          <button id="restartServiceButton" class="nr-button nr-secondary" type="button" disabled>Restart free service</button>
-          <button id="deployServiceButton" class="nr-button" type="button" disabled>Deploy latest commit</button>
+          <button id="loadEventsButton" class="nr-button nr-secondary" type="button" disabled>Load service events</button><button id="loadConfigurationButton" class="nr-button nr-secondary" type="button" disabled>Inspect service plan/scaling, env names & secret files (values hidden)</button><button id="loadRoutingConfigButton" class="nr-button nr-secondary" type="button" disabled>Load headers & redirect rules</button><div class="nr-routing-controls"><h3 class="nr-subheading">Add one response header rule</h3><label for="routingServiceSelect">Service</label><select id="routingServiceSelect" disabled><option value="">Connect Render first</option></select><label for="headerRulePath">Path (e.g. /static/*)</label><input id="headerRulePath" type="text" placeholder="/static/*" disabled><label for="headerRuleName">Header name</label><input id="headerRuleName" type="text" placeholder="Cache-Control" disabled><label for="headerRuleValue">Header value</label><input id="headerRuleValue" type="password" autocomplete="new-password" placeholder="Header value (hidden)" disabled><p id="headerRuleHint" class="nr-note">Choose a service and enter a valid header rule.</p><input id="headerRuleConfirmation" type="text" placeholder="Exact header confirmation phrase" disabled><button id="addHeaderRuleButton" class="nr-button nr-secondary" type="button" disabled>Add header rule</button><hr><h3 class="nr-subheading">Add one redirect or rewrite rule</h3><label for="routeRuleType">Rule type</label><select id="routeRuleType"><option value="redirect">Redirect</option><option value="rewrite">Rewrite</option></select><label for="routeRuleSource">Source path</label><input id="routeRuleSource" type="text" placeholder="/old-path" disabled><label for="routeRuleDestination">Destination path (local path only)</label><input id="routeRuleDestination" type="text" placeholder="/new-path" disabled><p id="routeRuleHint" class="nr-note">Choose a service and enter safe local paths.</p><input id="routeRuleConfirmation" type="text" placeholder="Exact route confirmation phrase" disabled><button id="addRouteRuleButton" class="nr-button nr-secondary" type="button" disabled>Add redirect/rewrite rule</button></div>
+        <div class="nr-env-controls">
+          <h3 class="nr-subheading">Update one service environment variable</h3>
+          <label for="envVarKey">Variable key</label><input id="envVarKey" type="text" autocomplete="off" placeholder="MY_SETTING" disabled>
+          <label for="envVarValue">New value (not saved in IRHCF)</label><input id="envVarValue" type="password" autocomplete="new-password" placeholder="Enter new value" disabled>
+          <p id="envConfirmationHint" class="nr-note">Choose a service and enter the variable key.</p>
+          <input id="envConfirmation" type="text" autocomplete="off" placeholder="Type exact confirmation phrase" disabled>
+          <button id="updateEnvVarButton" class="nr-button nr-secondary" type="button" disabled>Update environment variable</button>
         </div>
-        <p class="nr-help">Deploy and restart are available only for verified free services. Each action requires typing its exact confirmation phrase. No resources can be created, deleted, scaled or charged from this control.</p>
+          <button id="loadDomainsButton" class="nr-button nr-secondary" type="button" disabled>Load custom domains</button><div class="nr-domain-controls"><label for="verifyDomainRef">Custom-domain ID or domain name</label><input id="verifyDomainRef" type="text" autocomplete="off" placeholder="app.example.com or cdm-…" disabled><p id="verifyDomainHint" class="nr-note">Load domains and enter a domain ID or name.</p><input id="verifyDomainConfirmation" type="text" autocomplete="off" placeholder="Type exact DNS verification phrase" disabled><button id="verifyCustomDomainButton" class="nr-button nr-secondary" type="button" disabled>Trigger DNS verification</button><p id="deleteDomainHint" class="nr-note">Removing a custom domain disconnects it from the service.</p><input id="deleteDomainConfirmation" type="text" autocomplete="off" placeholder="Type exact domain removal phrase" disabled><button id="deleteCustomDomainButton" class="nr-button nr-danger" type="button" disabled>Remove custom domain</button></div>
+        <div class="nr-domain-controls">
+          <h3 class="nr-subheading">Add custom domain</h3>
+          <p class="nr-note">Creation is blocked by the zero-budget policy by default. Render may require billing information or charge for domains beyond the included allowance. It is not available until the owner explicitly approves a budget and enables the server-side guard.</p>
+          <label for="customDomainName">Domain name</label>
+          <input id="customDomainName" type="text" autocomplete="off" placeholder="app.example.com" disabled>
+          <p id="domainConfirmationHint" class="nr-note">Choose a service and enter a domain name.</p>
+          <input id="domainConfirmation" type="text" autocomplete="off" placeholder="Type exact confirmation phrase" disabled>
+          <button id="addCustomDomainButton" class="nr-button nr-secondary" type="button" disabled>Add custom domain</button>
+        </div>
+        </div>
+        <div class="nr-action-controls">
+          <h3 class="nr-subheading">Service actions (owner confirmation required)</h3>
+          <label for="actionServiceSelect">Service</label>
+          <select id="actionServiceSelect" disabled><option value="">No services loaded</option></select>
+          <label for="serviceActionSelect">Action</label>
+          <select id="serviceActionSelect" disabled>
+            <option value="deploy">Deploy latest configured commit</option>
+            <option value="restart">Restart</option>
+            <option value="resume">Resume</option>
+            <option value="suspend">Suspend (causes downtime)</option>
+            <option value="rollback">Rollback to a previous deploy</option>
+          </select>
+          <label for="rollbackDeploySelect">Previous deploy (for rollback)</label><select id="rollbackDeploySelect" disabled><option value="">Load deploy history first</option></select>
+          <p id="actionConfirmationHint" class="nr-note">Choose a service and action to see the exact confirmation phrase.</p>
+          <input id="actionConfirmation" type="text" autocomplete="off" placeholder="Type exact confirmation phrase" disabled>
+          <button id="executeServiceActionButton" class="nr-button nr-primary" type="button" disabled>Run confirmed action</button><button id="loadActionAuditButton" class="nr-button nr-secondary" type="button" disabled>Load action audit</button>
+        </div>
         <pre id="operationsOutput" class="nr-output" aria-live="polite">Choose a resource to inspect deployments, metrics and logs.</pre></div>
     </section>
 
     <section class="nr-tab-panel" data-panel="security" hidden>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Owner-only authorization, encrypted API-key storage, secret redaction and read-only Render workspace audit logs. Other listed governance controls are documented targets, not yet connected actions.</p>
       <div class="nr-feature-grid">
         <article class="nr-feature"><span>🛡️</span><h3>Identity & access</h3><p>Workspace roles, scoped API keys, least privilege, owner-only controls and MFA awareness.</p></article>
         <article class="nr-feature"><span>🔑</span><h3>Secrets & secret files</h3><p>Encrypted-at-rest credentials, environment variables, rotation and redacted output.</p></article>
@@ -125,11 +165,24 @@
         <article class="nr-feature"><span>🌐</span><h3>Domains & TLS</h3><p>DNS verification, custom domains, automatic certificates, HTTPS and edge protection.</p></article>
         <article class="nr-feature"><span>🧯</span><h3>Recovery & safety</h3><p>Backups, restore plans, deployment rollback, change review and audit evidence.</p></article>
       </div>
-      <div class="nr-panel"><h2>Security rules in N rendering power</h2><ul class="nr-security-list"><li>Owner-authenticated access; no client-supplied owner identity.</li><li>Render API key encrypted on the backend using IRHCF credential encryption key.</li><li>API key is never returned to the browser, logs, inventory or migration package.</li><li>Provider requests use a fixed Render API origin and a fixed resource allowlist.</li><li>Resource inventory is read-only in this first integration; no silent deploys, deletion or billing changes.</li><li>Unavailable APIs are reported as unavailable, not marked as successful.</li></ul></div>
+      <div class="nr-panel"><h2>Render workspace audit log</h2><p>Read-only recent events from Render. Personal email fields and secret-shaped metadata are omitted.</p><button id="loadRenderAuditButton" class="nr-button nr-secondary" type="button" disabled>Load Render audit log</button><pre id="renderAuditOutput" class="nr-output" aria-live="polite">Render audit log has not been loaded.</pre></div>
+      <div class="nr-panel"><h2>Notification preferences</h2><p>Owner-confirmed changes to Render email and event notification preferences.</p>
+        <label for="workspaceEmailEnabled">Workspace email notifications</label><select id="workspaceEmailEnabled"><option value="true">Enabled</option><option value="false">Disabled</option></select>
+        <label for="workspacePreviewEnabled">Preview notifications</label><select id="workspacePreviewEnabled"><option value="true">Enabled</option><option value="false">Disabled</option></select>
+        <label for="workspaceNotificationsToSend">Notification level</label><select id="workspaceNotificationsToSend"><option value="none">None</option><option value="failure">Failures only</option><option value="all">All events</option></select>
+        <p id="workspaceNotificationHint" class="nr-note">Type the exact confirmation phrase shown here before updating.</p><input id="workspaceNotificationConfirmation" type="text" autocomplete="off" placeholder="Exact workspace confirmation phrase"><button id="updateWorkspaceNotificationsButton" class="nr-button nr-secondary" type="button" disabled disabled>Update workspace notifications</button>
+        <hr><h3 class="nr-subheading">Service notification overrides</h3><label for="notificationServiceSelect">Service</label><select id="notificationServiceSelect" disabled><option value="">Connect Render first</option></select>
+        <label for="servicePreviewNotifications">Preview notifications</label><select id="servicePreviewNotifications"><option value="default">Use workspace default</option><option value="true">Enabled</option><option value="false">Disabled</option></select>
+        <label for="serviceNotificationsToSend">Notification level</label><select id="serviceNotificationsToSend"><option value="default">Use workspace default</option><option value="none">None</option><option value="failure">Failures only</option><option value="all">All events</option></select>
+        <p id="serviceNotificationHint" class="nr-note">Choose a service to view its exact confirmation phrase.</p><input id="serviceNotificationConfirmation" type="text" autocomplete="off" placeholder="Exact service confirmation phrase"><button id="updateServiceNotificationsButton" class="nr-button nr-secondary" type="button" disabled disabled>Update service notification override</button>
+      </div>
+      <div class="nr-panel"><h2>Build, network & integration resources</h2><p>Read-only metadata for shared build sources, dedicated IP sets, webhooks, registry credentials and notification settings. Secret values are removed.</p><div id="platformIntegrationsInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load integration resources.</p></div><div class="nr-observe-controls"><label for="webhookSelect">Webhook</label><select id="webhookSelect" disabled><option value="">Connect Render first</option></select><button id="loadWebhookEventsButton" class="nr-button nr-secondary" type="button" disabled>Inspect delivery history (payloads hidden)</button><pre id="webhookEventsOutput" class="nr-output" aria-live="polite">Webhook delivery history has not been loaded.</pre></div></div>
+      <div class="nr-panel"><h2>Security rules in N rendering power</h2><ul class="nr-security-list"><li>Owner-authenticated access; no client-supplied owner identity.</li><li>Render API key encrypted on the backend using IRHCF credential encryption key.</li><li>API key is never returned to the browser, logs, inventory or migration package.</li><li>Provider requests use a fixed Render API origin and a fixed resource allowlist.</li><li>All resource mutations require owner authentication and exact typed confirmation; destructive database/disk restores and billing changes are not exposed.</li><li>Authenticated control-plane responses are marked no-store and provider redirects are rejected.</li><li>Unavailable APIs are reported as unavailable, not marked as successful.</li></ul></div>
     </section>
 
     <section class="nr-tab-panel" data-panel="migration" hidden>
-      <div class="nr-migration-hero nr-panel"><p class="nr-kicker">LONG-TERM GOAL</p><h2>Render → Nkwasibwe IRHCF</h2><p>Intego ni uko Nkwasibwe izagira native compute, storage, networking, deployments, monitoring n'ibindi, kugira ngo imirimo itaguma kuri Render. Buri resource igomba kubanza gusesengurwa, kubikwa neza, kwimurwa, kugeragezwa no kwemezwa mbere yo guhindura traffic.</p><button id="analyzeMigrationButton" class="nr-button" type="button" disabled>Analyze dependencies</button><button id="exportMigrationButton" class="nr-button nr-primary" type="button" disabled>Prepare migration manifest</button><p id="migrationMessage" class="nr-muted">Connect Render and load inventory before preparing a manifest.</p><pre id="migrationPlanOutput" class="nr-output" aria-live="polite">Dependency analysis has not run.</pre></div>
+      <p class="nr-live-scope"><strong>LIVE NOW:</strong> Sanitized inventory manifest and dependency/blocker analysis. <strong>NOT YET WIRED:</strong> automatic source export, target provisioning, data restore, parity verification and traffic cutover.</p>
+      <div class="nr-migration-hero nr-panel"><p class="nr-kicker">LONG-TERM GOAL</p><h2>Render → Nkwasibwe IRHCF</h2><p>Intego ni uko Nkwasibwe izagira native compute, storage, networking, deployments, monitoring n'ibindi, kugira ngo imirimo itaguma kuri Render. Buri resource igomba kubanza gusesengurwa, kubikwa neza, kwimurwa, kugeragezwa no kwemezwa mbere yo guhindura traffic.</p><button id="exportMigrationButton" class="nr-button nr-primary" type="button" disabled>Prepare migration manifest</button><button id="analyzeMigrationButton" class="nr-button nr-secondary" type="button" disabled>Analyze dependencies & migration blockers</button><p id="migrationMessage" class="nr-muted">Connect Render and load inventory before preparing a manifest.</p><pre id="migrationPlanOutput" class="nr-output" aria-live="polite">Migration analysis has not run.</pre></div>
       <div class="nr-migration-steps">
         <article><b>01 · Discover</b><span>Read resources, dependencies, regions, runtime and current configuration.</span></article>
         <article><b>02 · Map</b><span>Map each Render resource to an IRHCF-native provider or compatible open-source component.</span></article>
@@ -144,6 +197,6 @@
     <footer class="nr-footer"><span>Nkwasibwe IRHCF · N rendering power</span><span id="footerStatus">Provider not connected</span></footer>
   </main>
   <script src="n-rendering-power-migration.js?v=1.0.0" defer></script>
-  <script src="n-rendering-power.js?v=1.0.6" defer></script>
+  <script src="n-rendering-power.js?v=1.0.22" defer></script>
 </body>
 </html>
