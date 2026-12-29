@@ -73,6 +73,11 @@
       <pre id="nodeAuthTokenOutput" class="nr-output" hidden aria-live="polite"></pre>
     </section>
 
+    <section id="wireGuardPlanPanel" class="nr-panel" hidden>
+      <div class="nr-section-heading"><div><h2>WireGuard peer configuration preview</h2><p>Owner-only preview. This does not install configuration or enable traffic.</p></div><button id="loadWireGuardPlanButton" class="nr-button nr-secondary" type="button">Refresh plan</button></div>
+      <pre id="wireGuardPlanOutput" class="nr-output" aria-live="polite">WireGuard settings are not configured.</pre>
+    </section>
+
     <section id="nodeAuditPanel" class="nr-panel" hidden>
       <div class="nr-section-heading"><div><h2>Node audit history</h2><p>Recent enrollment-token, node enrollment, approval and revocation events.</p></div></div>
       <div id="nodeAuditList" class="ni-node-list"><p class="nr-empty">Audit history has not loaded.</p></div>
