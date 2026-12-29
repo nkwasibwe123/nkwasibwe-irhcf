@@ -10,7 +10,7 @@ function createTaskActivationConsentAdapter(options = {}) {
     throw new TypeError("A PostgreSQL consent repository is required");
   }
   const resource = options.resource || "hand_of_god_task";
-  const action = "run_authorized_test";
+  const action = "run_authorized_test";\n  const scope = options.scope || "selected_project";
   return async function authorizeActivation({ actorId, taskId } = {}) {
     if (typeof actorId !== "string" || !actorId.trim() || typeof taskId !== "string" || !taskId.trim()) {
       throw new TypeError("Authenticated actor and exact task ID are required");
