@@ -64,7 +64,7 @@ test("runs one heartbeat at a time and stops its scheduled loop",async()=>{
   env,
   fetchImpl:async()=>({ok:true,status:200,json:async()=>({success:true,nodeId})}),
   setTimeout:(fn,delay)=>{const item={fn,delay};scheduled.push(item);return item;},
-  clearTimeout:item=>cancelled.push(item)
+  clearTimeout:item=>{cancelled.push(item);const index=scheduled.indexOf(item);if(index>=0)scheduled.splice(index,1);}
  });
  assert.equal(agent.start(),true);
  assert.equal(agent.start(),false);
