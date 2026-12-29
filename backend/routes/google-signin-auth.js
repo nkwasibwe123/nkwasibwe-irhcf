@@ -3,7 +3,7 @@
 const express = require("express");
 const crypto = require("node:crypto");
 const { createAuthorizationRequest, exchangeAuthorizationCode, verifyIdToken } = require("../integrations/google-oidc");
-const { createOAuthContextCipher } = require("../core/oauth-context-cipher");
+const { createOAuthContextCipher, decodeKey } = require("../core/oauth-context-cipher");
 const { createOAuthTransactionStore } = require("../core/oauth-transaction-store");
 
 function configured(env) {
@@ -17,6 +17,10 @@ function configured(env) {
   ];
   if (!required.every((key) => Boolean(String(env[key] || "").trim()))) return false;
   try {
+    if (String(env.GOOGLE_OAUTH_STATE_SECRET).length < 32) return false;
+    decodeKey(env.IRHCF_OAUTH_CONTEXT_ENCRYPTION_KEY);
+    const redirect = new URL(env.GOOGLE_SIGNIN_REDIRECT_URI);
+    if (redirect.protocol !== "https:") return false;
     const origin = new URL(env.GOOGLE_SIGNIN_FRONTEND_ORIGIN);
     return origin.protocol === "https:" && origin.pathname === "/" && !origin.search && !origin.hash;
   } catch {
@@ -28,8 +32,8 @@ function safeJson(value) {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
 }
 
-function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, env = process.env, fetchImpl = globalThis.fetch } = {}) {
-  if (!pool?.query || !pool?.connect || !bcrypt?.hash || typeof issueToken !== "function" || typeof safeUser !== "function") {
+function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRateLimit, env = process.env, fetchImpl = globalThis.fetch } = {}) {
+  if (!pool?.query || !pool?.connect || !bcrypt?.hash || typeof issueToken !== "function" || typeof safeUser !== "function" || typeof checkRateLimit !== "function") {
     throw new TypeError("Google sign-in requires database, password hashing, and token services.");
   }
 
@@ -48,7 +52,12 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, env = pr
     return { transactions, frontendOrigin: new URL(env.GOOGLE_SIGNIN_FRONTEND_ORIGIN).origin };
   }
 
-  router.get("/google/start", async (_req, res) => {
+  router.get("/google/start", async (req, res) => {
+    const rate = checkRateLimit(req, "google-signin-start", 10);
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfter || 60));
+      return res.status(429).json({ success: false, code: "GOOGLE_SIGNIN_RATE_LIMITED" });
+    }
     try {
       const { transactions } = getServices();
       const request = createAuthorizationRequest({ env });
@@ -71,6 +80,11 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, env = pr
   });
 
   router.get("/google/callback", async (req, res) => {
+    const rate = checkRateLimit(req, "google-signin-callback", 20);
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfter || 60));
+      return res.status(429).type("text").send("Too many sign-in attempts. Please try again later.");
+    }
     let frontendOrigin = "";
     try {
       const services = getServices();
