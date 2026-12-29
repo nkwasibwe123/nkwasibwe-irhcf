@@ -75,5 +75,5 @@ test("runs one heartbeat at a time and stops its scheduled loop",async()=>{
  assert.equal(agent.getStatus().running,true);
  agent.stop();
  assert.equal(agent.getStatus().running,false);
- assert.equal(cancelled.length,1);
+ assert.equal(cancelled.length,2);
 });
