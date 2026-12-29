@@ -49,3 +49,45 @@ test("email OTP issuance holds a per-email lock through delivery and releases it
   assert.ok(lock >= 0 && delivery > lock && unlock > delivery);
   assert.ok(source.includes('transactionOpen = false'));
 });
+
+test("email OTP destroys the pooled connection if the session lock cannot be released", () => {
+  assert.match(source, /let releaseError;/);
+  assert.match(source, /catch \(error\) \{\s*releaseError = error;\s*\}/);
+  assert.match(source, /client\.release\(releaseError\)/);
+  assert.doesNotMatch(source, /pg_advisory_unlock\(hashtext\(\$1\)\)[^;]*\.catch\(\(\) => \{\}\)/);
+});
+
+
+test("email OTP destroys a pooled client when PostgreSQL advisory unlock fails", async () => {
+  const { createEmailOtpAuthRouter } = require("./email-otp-auth");
+  const unlockError = new Error("connection lost during advisory unlock");
+  let releasedWith;
+  const client = {
+    async query(sql) {
+      if (sql.includes("SELECT id FROM users")) return { rows: [{ id: 7 }] };
+      if (sql.includes("RETURNING id")) return { rows: [{ id: 41 }] };
+      if (sql.includes("pg_advisory_unlock")) throw unlockError;
+      return { rows: [] };
+    },
+    release(error) { releasedWith = error; }
+  };
+  const router = createEmailOtpAuthRouter({
+    pool: { query: async () => ({ rows: [] }), connect: async () => client },
+    issueToken: () => "unused",
+    safeUser: user => user,
+    hashSecret: "test-hash-secret-with-at-least-32-characters",
+    sendEmail: async () => {},
+    checkRateLimit: () => ({ allowed: true })
+  });
+  const layer = router.stack.find(item => item.route?.path === "/email/request-code");
+  const handler = layer.route.stack[0].handle;
+  const response = {
+    statusCode: 200,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; },
+    setHeader() {}
+  };
+  await handler({ body: { email: "owner@example.test" } }, response);
+  assert.equal(response.statusCode, 202);
+  assert.equal(releasedWith, unlockError);
+});

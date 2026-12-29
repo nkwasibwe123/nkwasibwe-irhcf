@@ -118,10 +118,18 @@ function createEmailOtpAuthRouter({
       return res.status(503).json({ success: false, code: "AUTH_OTP_DELIVERY_UNAVAILABLE" });
     } finally {
       if (client) {
+        // A failed unlock leaves a session-level lock attached to this
+        // PostgreSQL connection. Destroy that connection instead of returning
+        // it to the pool, where it could block later requests indefinitely.
+        let releaseError;
         if (lockAcquired) {
-          await client.query("SELECT pg_advisory_unlock(hashtext($1))", [email]).catch(() => {});
+          try {
+            await client.query("SELECT pg_advisory_unlock(hashtext($1))", [email]);
+          } catch (error) {
+            releaseError = error;
+          }
         }
-        client.release();
+        client.release(releaseError);
       }
     }
   });
