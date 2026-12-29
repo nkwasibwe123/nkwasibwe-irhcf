@@ -1640,7 +1640,7 @@ test("HAND OF GOD owner workspace exposes consent grants and audit history witho
   assert.match(html, /id="handOfGodConsentEventList"/);
   assert.match(app, /async function refreshHandOfGodConsentAudit\(\)/);
   assert.match(app, /\/api\/hand-of-god\/consent\/grants/);
-  assert.match(app, /\/events\?afterEventId=0/);
+  assert.match(app, /\/events\?limit=8/);
   assert.match(app, /consentAuditPanel\.hidden = data\.currentUserIsOwner !== true/);
   assert.match(app, /details\.textContent = \[/);
   assert.match(app, /description\.textContent = \[/);
