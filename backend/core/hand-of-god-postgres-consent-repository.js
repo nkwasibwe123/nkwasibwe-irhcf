@@ -196,14 +196,29 @@ function createPostgresConsentRepository(pool, options = {}) {
     const result = await pool.query("SELECT * FROM hand_of_god_consent_grants ORDER BY created_at DESC,grant_id");
     return result.rows || [];
   }
-  async function listEvents(grantIdValue, afterEventId = 0) {
+  async function listEvents(grantIdValue, afterEventId = 0, limit = 100) {
     const grantId = id(grantIdValue, "grantId");
     if (!Number.isSafeInteger(afterEventId) || afterEventId < 0) throw new RangeError("afterEventId must be non-negative");
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new RangeError("limit must be between 1 and 100");
     await ensureSchema();
-    const result = await pool.query("SELECT event_id,grant_id,actor_id,event_type,occurred_at,details FROM hand_of_god_consent_events WHERE grant_id=$1 AND event_id>$2 ORDER BY event_id", [grantId,afterEventId]);
+    const result = await pool.query(
+      "SELECT event_id,grant_id,actor_id,event_type,occurred_at,details FROM hand_of_god_consent_events WHERE grant_id=$1 AND event_id>$2 ORDER BY event_id LIMIT $3",
+      [grantId,afterEventId,limit]
+    );
     return result.rows || [];
   }
-  return Object.freeze({ ensureSchema, issueGrant, revokeGrant, authorize, getGrant, listGrants, listEvents });
+
+  async function listRecentEvents(grantIdValue, limit = 50) {
+    const grantId = id(grantIdValue, "grantId");
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new RangeError("limit must be between 1 and 100");
+    await ensureSchema();
+    const result = await pool.query(
+      "SELECT event_id,grant_id,actor_id,event_type,occurred_at,details FROM hand_of_god_consent_events WHERE grant_id=$1 ORDER BY event_id DESC LIMIT $2",
+      [grantId,limit]
+    );
+    return result.rows || [];
+  }
+  return Object.freeze({ ensureSchema, issueGrant, revokeGrant, authorize, getGrant, listGrants, listEvents, listRecentEvents });
 }
 
 module.exports = { ACTIONS, SCOPES, createPostgresConsentRepository };

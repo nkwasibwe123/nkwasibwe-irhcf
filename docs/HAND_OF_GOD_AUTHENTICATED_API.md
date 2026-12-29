@@ -34,7 +34,7 @@ The server initializes PostgreSQL state and consent schemas before opening the H
 - `POST /api/hand-of-god/plans/:planId/execute` (owner only; execution remains disabled unless all trusted adapters are configured)
 - `GET /api/hand-of-god/consent/grants` (owner only)
 - `POST /api/hand-of-god/consent/grants` (owner only; requires the exact `ownerApproval: \"APPROVE HAND OF GOD CONSENT\"` confirmation and issues an active grant only after the owner reviews the requester, resource, actions, scopes, target IDs, and expiry)
-- `GET /api/hand-of-god/consent/grants/:grantId/events?afterEventId=0` (owner only; reads append-only grant and authorization audit events with an event-ID cursor)
+- `GET /api/hand-of-god/consent/grants/:grantId/events?limit=50` (owner only; returns at most 100 recent append-only grant and authorization audit events; `afterEventId` enables bounded incremental reads)
 
 The Owner Status workspace provides a read-only view of recent grants and audit events plus a manual grant-approval form. The form rechecks the authenticated owner session, requires all grant fields and exact target IDs, and asks the owner to type the confirmation phrase. The API independently enforces the confirmation phrase and owner-only authorization; browser checks are not treated as a security boundary.
 - `DELETE /api/hand-of-god/consent/grants/:grantId` (owner only)
