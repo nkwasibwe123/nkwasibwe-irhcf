@@ -283,15 +283,25 @@ function createHandOfGodRouter(options = {}) {
   }));
 
   router.get("/consent/grants/:grantId/events", ownerOnly, asyncRoute(async (req,res) => {
-    const rawAfterEventId = req.query?.afterEventId;
-    const afterEventId = rawAfterEventId === undefined ? 0 :
-      typeof rawAfterEventId === "string" && /^\d+$/.test(rawAfterEventId)
-        ? Number(rawAfterEventId) : NaN;
-    if (!Number.isSafeInteger(afterEventId) || afterEventId < 0) {
-      throw new TypeError("afterEventId must be a non-negative integer");
+    const rawLimit = req.query?.limit;
+    const limit = rawLimit === undefined ? 50 :
+      typeof rawLimit === "string" && /^\d+$/.test(rawLimit) ? Number(rawLimit) : NaN;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new TypeError("limit must be an integer between 1 and 100");
     }
-    const events = await consentRepository().listEvents(req.params.grantId, afterEventId);
-    return res.json({ success:true, grantId:req.params.grantId, events });
+    const repository = consentRepository();
+    const rawAfterEventId = req.query?.afterEventId;
+    const events = rawAfterEventId === undefined
+      ? await repository.listRecentEvents(req.params.grantId, limit)
+      : await (async () => {
+          const afterEventId = typeof rawAfterEventId === "string" && /^\d+$/.test(rawAfterEventId)
+            ? Number(rawAfterEventId) : NaN;
+          if (!Number.isSafeInteger(afterEventId) || afterEventId < 0) {
+            throw new TypeError("afterEventId must be a non-negative integer");
+          }
+          return repository.listEvents(req.params.grantId, afterEventId, limit);
+        })();
+    return res.json({ success:true, grantId:req.params.grantId, events, limit });
   }));
 
   router.delete("/consent/grants/:grantId", ownerOnly, asyncRoute(async (req,res) => {
