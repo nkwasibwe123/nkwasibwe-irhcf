@@ -47,7 +47,7 @@ test("fails closed without an authenticated independent verifier identity",async
   cancel:()=>{}
  };
  const coordinator=createTaskExecutionCoordinator({
-  runtime,consentRepository:{authorize:async()=>({allowed:true})},
+  runtime,consentRepository:{authorize:async input=>({allowed:true,grantId:input.grantId})},
   workerAdapter:{runPart:async()=>({output:{ok:true},evidenceRef:"sandbox-runner:123e4567-e89b-12d3-a456-426614174000"})},
   evidenceRepository:{verifyTaskEvidence:async()=>({verified:true,verifierId:"42"})},
   verifierRegistry:{isAuthorizedVerifier:async()=>true},
