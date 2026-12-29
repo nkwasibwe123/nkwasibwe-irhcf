@@ -142,9 +142,17 @@ class WorkerSupervisor {
     this.timer = null;
     if (stopWorkers) {
       for (const entry of this.entries.values()) {
+        // Stop immediately for synchronous/already-running workers, and also
+        // request a second stop after an in-flight async start settles.
         if (entry.starting) entry.stopWhenStarted = true;
-        try { if (!entry.starting) entry.instance.stop?.(); }
-        catch (error) { this.logger.error?.("[WORKER_SUPERVISOR] Stop failed:", entry.name, error); }
+        try {
+          const stopping = entry.instance.stop?.();
+          if (stopping && typeof stopping.then === "function") {
+            stopping.catch(error => this.logger.error?.("[WORKER_SUPERVISOR] Stop failed:", entry.name, error));
+          }
+        } catch (error) {
+          this.logger.error?.("[WORKER_SUPERVISOR] Stop failed:", entry.name, error);
+        }
       }
     }
   }
