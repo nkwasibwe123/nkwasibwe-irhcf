@@ -63,6 +63,16 @@ test("new visitors are shown the account dialog and recovery links take priority
 });
 
  
+
+test("new account registration does not call the undefined systemLog helper after inserting a user", () => {
+  const start = server.indexOf('app.post(\n  "/api/register"');
+  const end = server.indexOf('// LOGIN', start);
+  assert.ok(start >= 0, "Registration route must exist");
+  const registrationRoute = server.slice(start, end > start ? end : start + 12000);
+  assert.doesNotMatch(registrationRoute, /await systemLog\(/);
+  assert.match(registrationRoute, /console\.info\("\[AUTH\] New user registered"/);
+});
+
 test("Google sign-in UI uses a popup and checks the backend message origin", () => {
   assert.ok(app.includes('id="nkwasibweGoogleSignInButton"'));
   assert.ok(app.includes('window.open(API_BASE_URL + "/api/auth/google/start"'));
