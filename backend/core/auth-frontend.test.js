@@ -61,3 +61,24 @@ test("new visitors are shown the account dialog and recovery links take priority
   assert.match(app, /!authenticated/);
   assert.match(app, /showAuthenticationDialog\(\)/);
 });
+
+ 
+test("Google sign-in UI uses a popup and checks the backend message origin", () => {
+  assert.ok(app.includes('id="nkwasibweGoogleSignInButton"'));
+  assert.ok(app.includes('window.open(API_BASE_URL + "/api/auth/google/start"'));
+  assert.ok(app.includes('event.origin !== new URL(API_BASE_URL).origin'));
+  assert.ok(app.includes('event.data?.type !== "IRHCF_GOOGLE_SIGNIN"'));
+  assert.ok(app.includes('googleProvider?.enabled && googleProvider?.implemented'));
+  assert.ok(server.includes("createGoogleSignInRouter"));
+});
+
+test("Google sign-in validates OIDC and refuses implicit linking of an existing email", () => {
+  const route = fs.readFileSync(path.join(root, "backend/routes/google-signin-auth.js"), "utf8");
+  assert.ok(route.includes("verifyIdToken"));
+  assert.ok(route.includes("transactions.consume"));
+  assert.ok(route.includes("codeVerifier"));
+  assert.ok(route.includes("oauth_provider_identities"));
+  assert.ok(route.includes("OAUTH_ACCOUNT_LINK_REQUIRED"));
+  assert.ok(route.includes("postMessage"));
+  assert.ok(!route.includes("?token="));
+});
