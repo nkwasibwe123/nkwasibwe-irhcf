@@ -19,7 +19,7 @@ function numberToIpv4(value) {
 }
 
 function parsePrivateIPv4Cidr(value) {
-  const match=String(value||"").trim().match(/^((?:[0-9]{1,3}\\.){3}[0-9]{1,3})\\/(1[6-9]|2[0-9])$/);
+  const match=String(value||"").trim().match(/^((?:[0-9]{1,3}\.){3}[0-9]{1,3})\/(1[6-9]|2[0-9])$/);
   if(!match)return null;
   const ip=ipv4ToNumber(match[1]);
   const prefix=Number(match[2]);
