@@ -69,6 +69,7 @@ const { createSelfImprovementRouter } = require("./routes/self-improvement-route
 const { createGitHubAppClient } = require("./integrations/github-app-client");
 const { createSoftwareFactoryCandidatePublisher } = require("./core/software-factory-candidate-publisher");
 const { createGitHubAppRouter } = require("./routes/github-app");
+const { createNInternetRouter } = require("./routes/n-internet");
 const { createNRenderingPowerRouter } = require("./routes/n-rendering-power");
 const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
@@ -33430,6 +33431,16 @@ app.use(
 app.use(
   "/api/hand-of-god",
   createHandOfGodRouter({ express, integration: handOfGodIntegration, authenticateToken })
+);
+
+// N-Internet read-only diagnostics. Configuration is reported as unverified until
+// a real transport probe and durable worker checks are implemented.
+app.use(
+  "/api/n-internet",
+  createNInternetRouter({
+    authenticateToken,
+    getWorkerSupervisorState: () => workerSupervisor.getRuntimeState()
+  })
 );
 
 // 404 HANDLER
