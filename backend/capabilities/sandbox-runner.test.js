@@ -194,7 +194,7 @@ test("sandbox health probe validates dedicated runner identity and attestation p
       }) };
     }
   });
-  assert.deepEqual(result, { configured: true, healthEndpointReachable: true, executionEnabled: true, ready: true, controlPlaneReady: true, executionVerified: true, reason: null });
+  assert.deepEqual(result, { configured: true, healthEndpointReachable: true, backendExecutionEnabled: true, runnerExecutionEnabled: true, executionEnabled: true, ready: true, controlPlaneReady: true, executionVerified: true, reason: null });
 });
 
 test("sandbox health probe does not confuse provider API access with proven microVM execution", async () => {
