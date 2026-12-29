@@ -57,6 +57,29 @@ async function createSchema() {
     ON password_reset_tokens (user_id, created_at DESC);
   `);
 
+  // ------------------------------------------------------------
+  // Platform owner identity and one-time hashed recovery codes.
+  // Owner bootstrap is intentionally separate from public registration.
+  // ------------------------------------------------------------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS platform_owners (
+      singleton_key TEXT PRIMARY KEY CHECK (singleton_key = 'primary'),
+      owner_user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE RESTRICT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT
+    );
+    CREATE TABLE IF NOT EXISTS platform_owner_recovery_codes (
+      id BIGSERIAL PRIMARY KEY,
+      owner_user_id INTEGER NOT NULL REFERENCES platform_owners(owner_user_id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      used_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_platform_owner_recovery_unused
+      ON platform_owner_recovery_codes (owner_user_id, created_at DESC)
+      WHERE used_at IS NULL;
+  `);
+
   // ============================================================
   // 2. CONVERSATIONS
   // ============================================================
