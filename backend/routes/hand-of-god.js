@@ -74,6 +74,9 @@ function createHandOfGodRouter(options = {}) {
   }));
 
   router.get("/status", asyncRoute(async (_req,res) => {
+    if (typeof integration.refreshSandboxRunnerStatus === "function") {
+      await integration.refreshSandboxRunnerStatus();
+    }
     const current = integration.getStatus();
     let collaboration = null;
     if (current.runtimePersistence === "ready") collaboration = await services().collaborationService.getStatus();

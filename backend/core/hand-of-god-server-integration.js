@@ -76,6 +76,8 @@ function createHandOfGodServerIntegration(options = {}) {
   }
   let resolvedOwnerId = null;
   const actorContext = new AsyncLocalStorage();
+  let sandboxProbePromise = null;
+  let lastSandboxProbeAt = 0;
   let consentRepository = null;
   let agentIdentityRepository = null;
   let executionEvidenceRepository = null;
@@ -97,6 +99,44 @@ function createHandOfGodServerIntegration(options = {}) {
 
   function actorIdProvider() {
     return actorContext.getStore()?.actorId || null;
+  }
+
+  async function refreshSandboxRunnerStatus({ force = false } = {}) {
+    if (typeof options.probeSandboxRunner !== "function") return sandboxRunnerStatus;
+    const now = Date.now();
+    if (!force && now - lastSandboxProbeAt < 15000) return sandboxRunnerStatus;
+    if (sandboxProbePromise) return sandboxProbePromise;
+    lastSandboxProbeAt = now;
+    sandboxProbePromise = (async () => {
+      try {
+        const probe = await options.probeSandboxRunner();
+        sandboxRunnerStatus = Object.freeze({
+          configured:probe?.configured === true,
+          healthEndpointReachable:probe?.healthEndpointReachable === true,
+          backendExecutionEnabled:probe?.backendExecutionEnabled === true,
+          runnerExecutionEnabled:probe?.runnerExecutionEnabled === true,
+          executionEnabled:probe?.executionEnabled === true,
+          ready:probe?.ready === true,
+          controlPlaneReady:probe?.controlPlaneReady === true,
+          executionVerified:probe?.executionVerified === true,
+          reason:probe?.ready === true ? null :
+            String(probe?.reason || (probe?.configured === true ? "runner_not_ready" : "runner_not_configured")).slice(0, 300)
+        });
+      } catch {
+        sandboxRunnerStatus = Object.freeze({
+          configured:false, healthEndpointReachable:false,
+          backendExecutionEnabled:false, runnerExecutionEnabled:false, executionEnabled:false,
+          ready:false, controlPlaneReady:false, executionVerified:false,
+          reason:"probe_failed"
+        });
+      }
+      return sandboxRunnerStatus;
+    })();
+    try {
+      return await sandboxProbePromise;
+    } finally {
+      sandboxProbePromise = null;
+    }
   }
 
   async function initialize() {
@@ -155,30 +195,7 @@ function createHandOfGodServerIntegration(options = {}) {
           console.warn("[HAND_OF_GOD] Configured owner user ID was not found; consent repository remains disabled.");
         }
       }
-      if (typeof options.probeSandboxRunner === "function") {
-        try {
-          const probe = await options.probeSandboxRunner();
-          sandboxRunnerStatus = Object.freeze({
-            configured:probe?.configured === true,
-            healthEndpointReachable:probe?.healthEndpointReachable === true,
-            backendExecutionEnabled:probe?.backendExecutionEnabled === true,
-            runnerExecutionEnabled:probe?.runnerExecutionEnabled === true,
-            executionEnabled:probe?.executionEnabled === true,
-            ready:probe?.ready === true,
-            controlPlaneReady:probe?.controlPlaneReady === true,
-            executionVerified:probe?.executionVerified === true,
-            reason:probe?.ready === true ? null :
-              String(probe?.reason || (probe?.configured === true ? "runner_not_ready" : "runner_not_configured")).slice(0, 300)
-          });
-        } catch {
-          sandboxRunnerStatus = Object.freeze({
-            configured:false, healthEndpointReachable:false,
-            backendExecutionEnabled:false, runnerExecutionEnabled:false, executionEnabled:false,
-            ready:false, controlPlaneReady:false, executionVerified:false,
-            reason:"probe_failed"
-          });
-        }
-      }
+      await refreshSandboxRunnerStatus({ force: true });
       initialized = true;
       initializationError = null;
       return getStatus();
@@ -406,7 +423,7 @@ function createHandOfGodServerIntegration(options = {}) {
     return initialized && ownerVerified ? resolvedOwnerId : null;
   }
 
-  return Object.freeze({ initialize, getStatus, getRepositories, getRuntimeServices, getOwnerUserId, runWithActor });
+  return Object.freeze({ initialize, getStatus, getRepositories, getRuntimeServices, getOwnerUserId, runWithActor, refreshSandboxRunnerStatus });
 }
 
 module.exports = { createHandOfGodServerIntegration, findPlanConsentGrant };

@@ -248,3 +248,17 @@ test("consent audit event endpoint returns bounded recent events by default or r
  assert.equal(invalid.statusCode,400);
  assert.match(invalid.body.error,/between 1 and 100/);
 });
+
+
+
+test("status endpoint refreshes runner liveness before returning cached runtime diagnostics", async()=>{
+ const {routes,integration}=setup();
+ let refreshed=0;
+ integration.refreshSandboxRunnerStatus=async()=>{refreshed++;};
+ integration.getStatus=()=>({runtimePersistence:"disabled",sandboxRunnerDiagnostics:{healthEndpointReachable:true}});
+ const route=routes.find(item=>item.method==="GET"&&item.path==="/status");
+ const res=response();
+ await route.handlers[0]({},res);
+ assert.equal(refreshed,1);
+ assert.equal(res.body.handOfGod.sandboxRunnerDiagnostics.healthEndpointReachable,true);
+});
