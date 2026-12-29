@@ -17,7 +17,7 @@ test("activation adapter authorizes only a live grant bound to actor, resource, 
   async authorize(input){calls.push(input);return {allowed:true,grantId:input.grantId,expiresAt:"2026-12-28T00:00:00.000Z"};}
  }});
  assert.equal((await adapter({actorId:"agent-1",taskId:"task-1"})).allowed,true);
- assert.deepEqual(calls[0],{grantId:"grant-1",requesterId:"agent-1",resource:"hand_of_god_task",action:"run_authorized_test",targetId:"task-1"});
+ assert.deepEqual(calls[0],{grantId:"grant-1",requesterId:"agent-1",resource:"hand_of_god_task",action:"run_authorized_test",scope:"selected_project",targetId:"task-1"});
 });
 
 test("activation adapter denies wrong actor, wrong task, revoked grants and failed database decisions",async()=>{
@@ -40,4 +40,14 @@ test("activation adapter fails closed when exact matching grant is expired at au
   async authorize(){return {allowed:false,reason:"grant_expired"};}
  }});
  assert.equal((await adapter({actorId:"agent-1",taskId:"task-1"})).allowed,false);
+});
+
+test("activation adapter rejects grants that do not include the required selected-project scope",async()=>{
+ const calls=[];
+ const adapter=createTaskActivationConsentAdapter({consentRepository:{
+  async listGrants(){return [grant({scopes:["selected_device"]})];},
+  async authorize(input){calls.push(input);return {allowed:true,grantId:input.grantId};}
+ }});
+ assert.deepEqual(await adapter({actorId:"agent-1",taskId:"task-1"}),{allowed:false,reason:"no_active_exact_task_consent"});
+ assert.equal(calls.length,0);
 });

@@ -49,7 +49,7 @@ function createParallelWorkExecutor({ runtime, consentRuntime, workerAdapter, ve
           const grantId = grantIdForPart(part, workerId, planId);
           const authorization = await consentRuntime.authorize({
             grantId, requesterId: workerId, resource: planId,
-            action: "run_authorized_test", targetId: part.partId
+            action: "run_authorized_test", scope: "selected_project", targetId: part.partId
           });
           if (authorization.allowed !== true) throw new Error("Owner consent denied for part " + part.partId + ": " + authorization.reason);
           const result = await workerAdapter.runPart({ planId, taskId, part, workerId, authorization });

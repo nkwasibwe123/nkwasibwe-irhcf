@@ -22,7 +22,7 @@ function fixture() {
     authorize(input) {
       const grant = grants.get(input.grantId);
       const allowed = !!grant && grant.requesterId === input.requesterId && grant.resource === input.resource &&
-        grant.actions.includes(input.action) && grant.targetIds.includes(input.targetId);
+        grant.actions.includes(input.action) && grant.scopes.includes(input.scope) && grant.targetIds.includes(input.targetId);
       return { allowed, grantId:allowed ? input.grantId : null, reason: "scope_mismatch" };
     }
   };
@@ -31,7 +31,7 @@ function fixture() {
 
 test("runs bounded parallel waves, checks consent, independently verifies and merges", async () => {
   const { runtime, consentRuntime } = fixture();
-  let active = 0, peak = 0, receivedTaskId = null;
+  let active = 0, peak = 0, receivedTaskId = null, receivedScope = null;
   const executor = createParallelWorkExecutor({
     runtime, consentRuntime, mergeActorId: "owner",
     grantIdForPart: (part, workerId) => workerId + "-" + part.partId,

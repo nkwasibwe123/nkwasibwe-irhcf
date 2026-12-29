@@ -57,8 +57,8 @@ test("persists a narrow grant and records owner issuance",async()=>{
 test("authorization checks actor, resource, action, target and writes decisions",async()=>{
   const repo=createPostgresConsentRepository(fakePool(),{ownerId:"owner-1",now:()=>new Date("2026-01-01T00:00:00Z")});
   await repo.issueGrant(grantInput(),"owner-1");
-  assert.equal((await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",targetId:"repo-1"})).allowed,true);
-  assert.deepEqual(await repo.authorize({grantId:"grant-1",requesterId:"agent-2",resource:"github_repo",action:"read",targetId:"repo-1"}),{allowed:false,reason:"scope_mismatch"});
+  assert.equal((await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",scope:"selected_project",targetId:"repo-1"})).allowed,true);
+  assert.deepEqual(await repo.authorize({grantId:"grant-1",requesterId:"agent-2",resource:"github_repo",action:"read",scope:"selected_project",targetId:"repo-1"}),{allowed:false,reason:"scope_mismatch"});
   assert.equal((await repo.listEvents("grant-1")).filter(e=>e.event_type==="authorization_denied").length,1);
 });
 test("owner revocation is durable and immediately denies later authorization",async()=>{
@@ -66,7 +66,7 @@ test("owner revocation is durable and immediately denies later authorization",as
   await repo.issueGrant(grantInput(),"owner-1");
   await assert.rejects(repo.revokeGrant("grant-1","agent-1"),/authenticated owner/);
   assert.equal(await repo.revokeGrant("grant-1","owner-1","withdrawn"),true);
-  assert.equal((await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",targetId:"repo-1"})).reason,"grant_not_active");
+  assert.equal((await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",scope:"selected_project",targetId:"repo-1"})).reason,"grant_not_active");
 });
 test("expires grants and rejects wildcard targets and excessive duration",async()=>{
   let now=new Date("2026-01-01T00:00:00Z");
@@ -75,5 +75,13 @@ test("expires grants and rejects wildcard targets and excessive duration",async(
   await assert.rejects(repo.issueGrant(grantInput({expiresAt:"2026-03-01T00:00:00Z"}),"owner-1"),/maximum duration/);
   await repo.issueGrant(grantInput(),"owner-1");
   now=new Date("2026-01-01T02:00:00Z");
-  assert.equal((await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",targetId:"repo-1"})).reason,"grant_expired");
+  assert.equal((await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",scope:"selected_project",targetId:"repo-1"})).reason,"grant_expired");
+});
+
+test("authorization denies a scope not explicitly approved by the owner",async()=>{
+  const repo=createPostgresConsentRepository(fakePool(),{ownerId:"owner-1",now:()=>new Date("2026-01-01T00:00:00Z")});
+  await repo.issueGrant(grantInput(), "owner-1");
+  const decision=await repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",scope:"selected_device",targetId:"repo-1"});
+  assert.deepEqual(decision,{allowed:false,reason:"scope_mismatch"});
+  await assert.rejects(repo.authorize({grantId:"grant-1",requesterId:"agent-1",resource:"github_repo",action:"read",targetId:"repo-1"}),/Unsupported scope value/);
 });

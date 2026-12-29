@@ -17,9 +17,9 @@ test("PostgreSQL persists owner grants, authorization decisions and revocation",
       expiresAt:new Date(Date.now()+60*60*1000).toISOString()
     },ownerId);
     assert.equal(grant.state,"active");
-    assert.equal((await repo.authorize({grantId,requesterId:"agent-"+suffix,resource:"github_repo",action:"read",targetId:"repo-"+suffix})).allowed,true);
+    assert.equal((await repo.authorize({grantId,requesterId:"agent-"+suffix,resource:"github_repo",action:"read",scope:"selected_project",targetId:"repo-"+suffix})).allowed,true);
     assert.equal(await repo.revokeGrant(grantId,ownerId,"integration test"),true);
-    assert.equal((await repo.authorize({grantId,requesterId:"agent-"+suffix,resource:"github_repo",action:"read",targetId:"repo-"+suffix})).reason,"grant_not_active");
+    assert.equal((await repo.authorize({grantId,requesterId:"agent-"+suffix,resource:"github_repo",action:"read",scope:"selected_project",targetId:"repo-"+suffix})).reason,"grant_not_active");
     const events=await repo.listEvents(grantId);
     assert.deepEqual(events.map(event=>event.event_type),["grant_issued","authorization_granted","grant_revoked","authorization_denied"]);
   } finally {
