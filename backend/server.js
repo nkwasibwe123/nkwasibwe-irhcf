@@ -33443,6 +33443,7 @@ app.use(
     authenticateToken,
     pool,
     ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || "",
+    wireGuardCidr: process.env.N_INTERNET_WIREGUARD_CIDR || "",
     getWorkerSupervisorState: () => workerSupervisor.getRuntimeState()
   })
 );
