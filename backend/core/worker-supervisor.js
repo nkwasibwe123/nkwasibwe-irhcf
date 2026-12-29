@@ -41,7 +41,7 @@ class WorkerSupervisor {
     if (this.entries.has(key)) throw new Error("Worker is already registered: " + key);
     this.entries.set(key, {
       name: key, instance, failures: 0, nextAttemptAt: 0,
-      lastStartedAt: null, lastError: null, restarts: 0, starting: false
+      lastStartedAt: null, lastError: null, restarts: 0, starting: false, stopWhenStarted: false
     });
     return this;
   }
@@ -54,6 +54,12 @@ class WorkerSupervisor {
       if (entry.starting) return { started: false, reason: "starting" };
       entry.starting = true;
       await entry.instance.start();
+      if (entry.stopWhenStarted) {
+        entry.stopWhenStarted = false;
+        try { await entry.instance.stop?.(); }
+        catch (error) { this.logger.error?.("[WORKER_SUPERVISOR] Deferred stop failed:", entry.name, error); }
+        return { started: false, reason: "stopped_during_start" };
+      }
       entry.failures = 0;
       entry.nextAttemptAt = 0;
       entry.lastStartedAt = new Date(this.now()).toISOString();
@@ -136,7 +142,8 @@ class WorkerSupervisor {
     this.timer = null;
     if (stopWorkers) {
       for (const entry of this.entries.values()) {
-        try { entry.instance.stop?.(); }
+        if (entry.starting) entry.stopWhenStarted = true;
+        try { if (!entry.starting) entry.instance.stop?.(); }
         catch (error) { this.logger.error?.("[WORKER_SUPERVISOR] Stop failed:", entry.name, error); }
       }
     }
