@@ -12616,7 +12616,7 @@ function showAuthenticationDialog(options = {}) {
         submitButton.disabled =
           false;
 
-        submitButton.textContent = mode === "register" ? "Create account" : mode === "forgot" ? "Send recovery link" : mode === "reset" ? "Reset password" : "Sign in";
+        submitButton.textContent = mode === "register" ? "Create account" : mode === "forgot" ? "Send recovery link" : mode === "reset" ? "Reset password" : mode === "otp-request" ? "Send verification code" : mode === "otp-verify" ? "Verify and sign in" : "Sign in";
       }
 
     }
