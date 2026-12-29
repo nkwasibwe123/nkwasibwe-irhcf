@@ -185,3 +185,43 @@ test("N-Internet node audit route returns a bounded owner-only event page",async
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test("N-Internet node heartbeat authenticates with the per-node token before user-session middleware",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ const nodeId="123e4567-e89b-42d3-a456-426614174000";
+ const nodeToken=Buffer.alloc(32,9).toString("base64url");
+ const tokenHash=require("node:crypto").createHash("sha256").update(nodeToken).digest("hex");
+ let userAuthCalls=0;
+ const pool={
+  async query(sql,params=[]){
+   if(/CREATE TABLE|CREATE INDEX|ALTER TABLE/.test(sql))return{rows:[]};
+   if(/UPDATE n_internet_nodes SET last_seen_at/.test(sql)){
+    if(params[0]!==nodeId||params[1]!==tokenHash)return{rows:[]};
+    return{rows:[{node_id:nodeId,state:"active",last_seen_at:"2026-12-29T12:00:00.000Z"}]};
+   }
+   throw new Error("Unexpected SQL: "+sql);
+  },
+  async connect(){throw new Error("Heartbeat does not open a transaction");}
+ };
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{userAuthCalls++;return res.status(401).json({error:"user JWT required"});},
+  pool,ownerDbUserId:"42"
+ }));
+ const server=app.listen(0);
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/nodes/"+nodeId+"/heartbeat";
+  const response=await fetch(url,{method:"POST",headers:{Authorization:"Bearer "+nodeToken}});
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(body.success,true);
+  assert.equal(body.nodeId,nodeId);
+  assert.equal(body.networkForwardingActive,false);
+  assert.equal(userAuthCalls,0);
+  const invalid=await fetch(url,{method:"POST",headers:{Authorization:"Bearer "+"x".repeat(43)}});
+  assert.equal(invalid.status,401);
+ }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
