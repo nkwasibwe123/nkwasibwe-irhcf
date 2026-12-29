@@ -46,6 +46,7 @@ const { createHandOfGodServerIntegration } = require("./core/hand-of-god-server-
 const { createHandOfGodRouter } = require("./routes/hand-of-god");
 const { createPlatformOwnerSecurityRouter } = require("./routes/platform-owner-security");
 const { createEmailOtpAuthRouter, ensureEmailOtpSchema } = require("./routes/email-otp-auth");
+const { createAuthProviderStatusRouter } = require("./routes/auth-provider-status");
 const handOfGodIntegration = createHandOfGodServerIntegration({
   pool,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
@@ -412,6 +413,7 @@ const emailOtpDeliveryConfigured = Boolean(
   (process.env.RESEND_FROM_EMAIL || process.env.AUTH_EMAIL_FROM) &&
   String(process.env.RESEND_FREE_TIER_CONFIRMED || "").toLowerCase() === "true"
 );
+app.use("/api/auth", createAuthProviderStatusRouter());
 app.use("/api/auth", createEmailOtpAuthRouter({
   pool,
   bcrypt,
