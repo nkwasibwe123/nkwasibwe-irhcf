@@ -51,49 +51,50 @@ function createEmailOtpAuthRouter({
     }
 
     let pendingOtpId = null;
+    let client = null;
+    let lockAcquired = false;
+    let transactionOpen = false;
     try {
-      // Serialize concurrent requests for the same address so only the newest
-      // code remains active, even when requests arrive on different instances.
-      const client = await pool.connect();
-      let code;
-      try {
-        await client.query("BEGIN");
-        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [email]);
-        const found = await client.query(
-          "SELECT id FROM users WHERE LOWER(email)=LOWER($1) LIMIT 1", [email]
-        );
-        // Do not disclose whether an account exists.
-        if (!found.rows.length) {
-          await client.query("COMMIT");
-          return res.status(202).json({
-            success: true,
-            message: "If an account matches that address, a verification code will be sent."
-          });
-        }
+      // Keep a session-level lock through delivery so two requests for the
+      // same email cannot invalidate a code while its email is still sending.
+      client = await pool.connect();
+      await client.query("SELECT pg_advisory_lock(hashtext($1))", [email]);
+      lockAcquired = true;
 
-        code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
-        const codeHash = hashCode(hashSecret, email, code);
-        await client.query(
-          "UPDATE email_login_otps SET consumed_at=CURRENT_TIMESTAMP WHERE email=$1 AND consumed_at IS NULL",
-          [email]
-        );
-        const inserted = await client.query(
-          "INSERT INTO email_login_otps (email,code_hash,expires_at) VALUES ($1,$2,CURRENT_TIMESTAMP + INTERVAL '10 minutes') RETURNING id",
-          [email, codeHash]
-        );
-        pendingOtpId = Number(inserted.rows[0]?.id) || null;
-        if (!pendingOtpId) {
-          throw Object.assign(new Error("Email OTP could not be persisted."), { code: "AUTH_OTP_PERSIST_FAILED" });
-        }
+      await client.query("BEGIN");
+      transactionOpen = true;
+      const found = await client.query(
+        "SELECT id FROM users WHERE LOWER(email)=LOWER($1) LIMIT 1", [email]
+      );
+      // Do not disclose whether an account exists.
+      if (!found.rows.length) {
         await client.query("COMMIT");
-      } catch (error) {
-        try { await client.query("ROLLBACK"); } catch {}
-        throw error;
-      } finally {
-        client.release();
+        transactionOpen = false;
+        return res.status(202).json({
+          success: true,
+          message: "If an account matches that address, a verification code will be sent."
+        });
       }
 
-      // Deliver only after the atomic database transaction has committed.
+      const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+      const codeHash = hashCode(hashSecret, email, code);
+      await client.query(
+        "UPDATE email_login_otps SET consumed_at=CURRENT_TIMESTAMP WHERE email=$1 AND consumed_at IS NULL",
+        [email]
+      );
+      const inserted = await client.query(
+        "INSERT INTO email_login_otps (email,code_hash,expires_at) VALUES ($1,$2,CURRENT_TIMESTAMP + INTERVAL '10 minutes') RETURNING id",
+        [email, codeHash]
+      );
+      pendingOtpId = Number(inserted.rows[0]?.id) || null;
+      if (!pendingOtpId) {
+        throw Object.assign(new Error("Email OTP could not be persisted."), { code: "AUTH_OTP_PERSIST_FAILED" });
+      }
+      await client.query("COMMIT");
+      transactionOpen = false;
+
+      // Delivery remains inside the per-email session lock. A concurrent
+      // request waits until this send succeeds or the failed code is consumed.
       await sendEmail({
         to: email,
         code,
@@ -104,11 +105,24 @@ function createEmailOtpAuthRouter({
         message: "If an account matches that address, a verification code will be sent."
       });
     } catch (error) {
-      if (pendingOtpId) {
-        await pool.query("UPDATE email_login_otps SET consumed_at=CURRENT_TIMESTAMP WHERE id=$1 AND consumed_at IS NULL", [pendingOtpId]).catch(() => {});
+      if (client && transactionOpen) {
+        try { await client.query("ROLLBACK"); } catch {}
+      }
+      if (client && pendingOtpId) {
+        await client.query(
+          "UPDATE email_login_otps SET consumed_at=CURRENT_TIMESTAMP WHERE id=$1 AND consumed_at IS NULL",
+          [pendingOtpId]
+        ).catch(() => {});
       }
       console.error("[AUTH] Email OTP delivery failed:", { code: error?.code || "OTP_DELIVERY_FAILED" });
       return res.status(503).json({ success: false, code: "AUTH_OTP_DELIVERY_UNAVAILABLE" });
+    } finally {
+      if (client) {
+        if (lockAcquired) {
+          await client.query("SELECT pg_advisory_unlock(hashtext($1))", [email]).catch(() => {});
+        }
+        client.release();
+      }
     }
   });
 
