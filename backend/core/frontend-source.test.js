@@ -1706,3 +1706,14 @@ test("N-Internet owner dashboard is linked, authenticated and avoids private-key
   assert.doesNotMatch(html, /<input[^>]+(?:privateKey|private-key)/i);
   assert.match(app, /network forwarding remains disabled/i);
 });
+
+test("N-Internet dashboard displays bounded owner-only node audit history safely", () => {
+  const root = path.join(__dirname, "..", "..");
+  const html = fs.readFileSync(path.join(root, "n-internet.html"), "utf8");
+  const app = fs.readFileSync(path.join(root, "n-internet.js"), "utf8");
+  assert.match(html, /id="nodeAuditPanel"/);
+  assert.match(html, /id="nodeAuditList"/);
+  assert.match(app, /\/node-events\?limit=50/);
+  assert.match(app, /function renderAuditEvents/);
+  assert.doesNotMatch(app, /innerHTML\s*=/);
+});
