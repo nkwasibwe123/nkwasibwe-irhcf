@@ -2406,7 +2406,7 @@ async function register(
 
 
   if (
-    cleanPassword.length < 6
+    cleanPassword.length < 8
   ) {
 
     throw new Error(
