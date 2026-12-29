@@ -139,7 +139,9 @@ function createNInternetRouter({
   getWorkerSupervisorState = () => null,
   pool = null,
   ownerDbUserId = "",
-  wireGuardCidr = process.env.N_INTERNET_WIREGUARD_CIDR || ""
+  wireGuardCidr = process.env.N_INTERNET_WIREGUARD_CIDR || "",
+  wireGuardServerPublicKey = process.env.N_INTERNET_WIREGUARD_SERVER_PUBLIC_KEY || "",
+  wireGuardEndpoint = process.env.N_INTERNET_WIREGUARD_ENDPOINT || ""
 } = {}) {
   if (typeof authenticateToken !== "function") {
     throw new TypeError("N-Internet routes require authentication.");
@@ -152,7 +154,7 @@ function createNInternetRouter({
   const configuredOwnerDbUserId = /^[1-9][0-9]{0,9}$/.test(String(ownerDbUserId || "").trim())
     ? String(ownerDbUserId).trim() : "";
   const nodeRegistry = pool && configuredOwnerDbUserId
-    ? createNInternetNodeRegistry(pool, { ownerUserId:configuredOwnerDbUserId, overlayCidr:wireGuardCidr })
+    ? createNInternetNodeRegistry(pool, { ownerUserId:configuredOwnerDbUserId, overlayCidr:wireGuardCidr, wireGuardServerPublicKey, wireGuardEndpoint })
     : null;
 
   function ownerOnly(req, res, next) {
@@ -237,6 +239,17 @@ function createNInternetRouter({
     try {
       const node = await registry.enrollNode(req.body || {}, String(req.user.id));
       return res.status(201).json({ success:true, node });
+    } catch (error) {
+      return sendRegistryError(res,error);
+    }
+  });
+
+  router.get("/wireguard/plan", ownerOnly, async (req,res) => {
+    const registry = registryOrUnavailable(res);
+    if (!registry) return;
+    try {
+      const plan = await registry.getWireGuardPlan(String(req.user.id));
+      return res.json({ success:true, plan });
     } catch (error) {
       return sendRegistryError(res,error);
     }
