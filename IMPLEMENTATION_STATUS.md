@@ -1,6 +1,6 @@
 # Nkwasibwe IRHCF — verified implementation status
 
-Last reviewed: 2026-10-11
+Last reviewed: 2026-12-29
 
 This file separates repository/CI evidence from production verification. A passing test suite does not prove that Render secrets, provider billing, database migrations, or deployed UI are healthy.
 
@@ -18,6 +18,18 @@ This file separates repository/CI evidence from production verification. A passi
 
 
 - PR #536 fixed a Task Engine polling race: only one polling tick can run at a time, and polling does not claim new work after shutdown begins. Backend Node Tests, IRHCF CI, Architecture Validation, and Continuous Research Watch all passed on the merged commit `712a7623ebf234ed67804c197cb22812e21ab091`.
+
+## Verified changes merged on 2026-12-29
+
+- PR #539 and PR #540 enforce owner-approved consent scopes in PostgreSQL authorization and in parallel-plan grant selection. The grant must match the requester, resource, action, approved scope, and exact target.
+- PR #541 adds an authenticated owner consent console for reviewing grants and audit events and issuing grants only after exact owner confirmation. The backend independently enforces owner authorization and the confirmation phrase.
+- PR #542 adds a bounded sandbox-runner health probe during HAND OF GOD startup. The probe reports readiness diagnostics only; it does not submit work or enable execution. The executionEnabled flag remains false.
+- PR #543 adds a read-only dependency-aware cloud migration assessment. It reports dependency order, cycles, ambiguous or missing dependencies, and blockers without moving resources or data.
+- PR #544 bounds consent audit reads to at most 100 events per request; the owner dashboard requests eight recent events per grant.
+- PR #545 expands the fixed, read-only Render inventory catalogue to blueprints, build sources, webhooks, registry credentials, notification overrides, sandboxes, and sandbox groups. Secret-shaped fields remain sanitized.
+- Backend Node Tests, IRHCF CI, and Architecture Validation passed for these changes before their respective merges. The focused General Chat validation also passed for PRs #541–#544.
+- PR #506 was closed as superseded after confirming all 66 changed paths exist on main, with newer versions of the overlapping implementation. No stale branch code was merged.
+- PR #519 remains open and unmerged. Its branch is substantially diverged and must be reviewed and ported in smaller verified changes; it is not evidence that the full cloud control plane is complete.
 
 ## Important limitations still requiring live verification
 
