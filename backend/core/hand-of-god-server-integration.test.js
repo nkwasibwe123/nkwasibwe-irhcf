@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {createHandOfGodServerIntegration}=require("./hand-of-god-server-integration");
+const {createHandOfGodServerIntegration,findPlanConsentGrant}=require("./hand-of-god-server-integration");
 
 function fakePool(ownerExists=true){
  const queries=[];
@@ -214,4 +214,23 @@ test("does not inherit owner identity outside an authenticated actor context",as
   services.collaborationService.registerAgent({agentId:"agent-security-test",roleId:"software_architect"}),
   /authenticatedActorId/
  );
+});
+
+test("parallel consent grant selection requires the exact requested scope", () => {
+ const base = {
+  state:"active", requester_id:"agent-1", resource:"plan-1",
+  actions:["run_authorized_test"], target_ids:["part-1"], grant_id:"grant-1"
+ };
+ assert.equal(findPlanConsentGrant([{...base,scopes:["selected_device"]}],{
+  workerId:"agent-1",planId:"plan-1",partId:"part-1",scope:"selected_project"
+ }),null);
+ assert.equal(findPlanConsentGrant([{...base,scopes:["selected_project"]}],{
+  workerId:"agent-1",planId:"plan-1",partId:"part-1",scope:"selected_project"
+ }).grant_id,"grant-1");
+ assert.equal(findPlanConsentGrant([{...base,scopes:["selected_project"]}],{
+  workerId:"agent-2",planId:"plan-1",partId:"part-1",scope:"selected_project"
+ }),null);
+ assert.equal(findPlanConsentGrant([{...base,scopes:["selected_project"]}],{
+  workerId:"agent-1",planId:"plan-1",partId:"part-2",scope:"selected_project"
+ }),null);
 });
