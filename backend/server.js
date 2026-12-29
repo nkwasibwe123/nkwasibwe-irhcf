@@ -44,6 +44,7 @@ const ZERO_COST_MODE = isZeroCostMode();
 const pool = require("./db/pool");
 const { createHandOfGodServerIntegration } = require("./core/hand-of-god-server-integration");
 const { createHandOfGodRouter } = require("./routes/hand-of-god");
+const { createPlatformOwnerSecurityRouter } = require("./routes/platform-owner-security");
 const handOfGodIntegration = createHandOfGodServerIntegration({
   pool,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
@@ -403,6 +404,19 @@ app.use(
 // ============================================================
 
 registerSearchRoutes(app, authenticateToken);
+
+// Owner bootstrap and recovery use the existing JWT/password policy and PostgreSQL pool.
+// Recovery rotates one-time codes and increments users.token_version to revoke all sessions.
+app.use("/api/owner", createPlatformOwnerSecurityRouter({
+  pool,
+  bcrypt,
+  authenticateToken,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit),
+  validatePassword,
+  bootstrapToken: process.env.IRHCF_OWNER_BOOTSTRAP_TOKEN,
+  bootstrapEmail: process.env.IRHCF_OWNER_BOOTSTRAP_EMAIL,
+  rounds: Number(config.bcryptRounds) >= 10 ? Number(config.bcryptRounds) : 12
+}));
 
 // GitHub App integration is owner-only and creates candidate branches/files and
 // draft PRs. It never merges or deploys; the private key is read from a Render Secret File.
