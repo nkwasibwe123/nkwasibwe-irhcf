@@ -262,3 +262,47 @@ test("owner approval returns a one-time heartbeat credential only once",async()=
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test("N-Internet overlay address assignment requires exact owner confirmation",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ const nodeId="123e4567-e89b-42d3-a456-426614174000";
+ let assigned=null;
+ const pool={
+  async query(sql){if(/CREATE TABLE|CREATE (?:UNIQUE )?INDEX|ALTER TABLE/.test(sql))return{rows:[]};throw new Error("Unexpected SQL: "+sql);},
+  async connect(){return{
+   async query(sql,params=[]){
+    if(/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql.trim()))return{rows:[]};
+    if(/SELECT pg_advisory_xact_lock/.test(sql))return{rows:[]};
+    if(/SELECT node_id,node_name,state,host\(overlay_ip\)/.test(sql))return{rows:[{node_id:nodeId,node_name:"Active Node",state:"active",overlay_ip:null}]};
+    if(/SELECT host\(overlay_ip\)/.test(sql))return{rows:[]};
+    if(/UPDATE n_internet_nodes SET overlay_ip/.test(sql)){assigned=params[2];return{rows:[{node_id:nodeId,node_name:"Active Node",state:"active",overlay_ip:assigned}]};}
+    if(/INSERT INTO n_internet_node_events/.test(sql))return{rows:[]};
+    throw new Error("Unexpected client SQL: "+sql);
+   },
+   release(){}
+  };}
+ };
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:"42"};next();},
+  pool,ownerDbUserId:"42",wireGuardCidr:"10.203.0.0/24"
+ }));
+ const server=app.listen(0);
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/nodes/"+nodeId+"/assign-address";
+  const denied=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({})});
+  assert.equal(denied.status,400);
+  const response=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+   confirmation:"ASSIGN N-INTERNET OVERLAY ADDRESS "+nodeId
+  })});
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(body.node.overlay_ip,"10.203.0.2");
+  assert.equal(body.configurationApplied,false);
+  assert.equal(body.networkForwardingActive,false);
+  assert.equal(assigned,"10.203.0.2");
+ }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
