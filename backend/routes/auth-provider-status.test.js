@@ -42,3 +42,11 @@ test("provider status contains no credential values", () => {
   }));
   assert.equal(result.includes("do-not-return-this"), false);
 });
+
+test("frontend hides email-code sign-in unless backend confirms it is enabled and implemented", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const frontend = fs.readFileSync(path.join(__dirname, "../../app.js"), "utf8");
+  assert.match(frontend, /emailOtpAvailable = Boolean\(emailCode\?\.enabled && emailCode\?\.implemented\)/);
+  assert.match(frontend, /emailOtpAvailable = false;[\s\S]{0,100}otpButton\.style\.display = "none"/);
+});
