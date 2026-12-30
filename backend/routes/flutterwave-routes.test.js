@@ -59,6 +59,59 @@ test("checkout refuses to proceed without test credentials before touching the d
   });
 });
 
+test("checkout refuses to replay an idempotency key for a different quote", async () => {
+  const statements = [];
+  const pool = {
+    async query(sql, params) {
+      statements.push({ sql, params });
+      if (sql.includes("FROM premium_task_quotes")) {
+        return { rows: [{ id: "quote-123", user_id: 12, currency: "RWF", total_price_minor: 5000 }] };
+      }
+      if (sql.includes("FROM financial_transactions")) {
+        return { rows: [{ id: 55, metadata: { quoteId: "another-quote", checkoutUrl: "https://checkout.flutterwave.com/other" } }] };
+      }
+      return { rows: [] };
+    }
+  };
+  await withServer(createFlutterwaveRouter({ pool, authenticateToken: auth, env }), async base => {
+    const response = await fetch(base + "/api/payments/flutterwave/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": "irhcf-idempotency-0003" },
+      body: JSON.stringify({ quoteId: "quote-123", confirmQuote: true, confirmedAmount: 5000 })
+    });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, "IDEMPOTENCY_KEY_ALREADY_USED");
+    assert.equal(statements.some(item => item.sql.includes("UPDATE premium_task_quotes")), false);
+  });
+});
+
+test("checkout restores quote state if idempotent transaction insert loses a race", async () => {
+  const statements = [];
+  const pool = {
+    async query(sql, params) {
+      statements.push({ sql, params });
+      if (sql.includes("FROM premium_task_quotes")) {
+        return { rows: [{ id: "quote-123", user_id: 12, currency: "RWF", total_price_minor: 5000 }] };
+      }
+      if (sql.includes("FROM financial_transactions")) return { rows: [] };
+      if (sql.includes("UPDATE premium_task_quotes")) return { rows: [{ id: "quote-123" }] };
+      if (sql.includes("INSERT INTO financial_transactions")) return { rows: [] };
+      return { rows: [] };
+    }
+  };
+  await withServer(createFlutterwaveRouter({ pool, authenticateToken: auth, env }), async base => {
+    const response = await fetch(base + "/api/payments/flutterwave/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": "irhcf-idempotency-0004" },
+      body: JSON.stringify({ quoteId: "quote-123", confirmQuote: true, confirmedAmount: 5000 })
+    });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, "CHECKOUT_ALREADY_PROCESSING");
+    const rollback = statements.find(item => item.sql.includes("UPDATE premium_task_quotes") && item.sql.includes("status='quoted'"));
+    assert.ok(rollback);
+  });
+});
+
 test("checkout loads server-side quote and sends the expected test split", async () => {
   const statements = [];
   const pool = {
