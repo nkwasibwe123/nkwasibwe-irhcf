@@ -421,15 +421,16 @@
             <article class="ncc-card-preview" aria-label="Nkwasibwe Communication Card design preview">
               <div class="ncc-card-topline"><span class="ncc-chip" aria-hidden="true"></span><span class="ncc-contactless" aria-hidden="true">)))</span><span class="ncc-card-brand"><strong>NCC</strong><small>Nkwasibwe Communication Card</small></span><span class="ncc-irhcf-mark">NKWASIBWE<br>IRHCF</span></div>
               <div class="ncc-card-number-label">NCC MEMBER NUMBER</div>
-              <div class="ncc-card-number" aria-label="Ten digit number placeholder">250 •••• •••</div>
+              <div class="ncc-card-number" id="nccCardNumber" aria-label="NCC ten digit member number">250 •••• •••</div>
               <div class="ncc-card-bottom">
-                <div><small>CARDHOLDER</small><strong>ACCOUNT HOLDER</strong></div>
-                <div><small>VALID THRU</small><strong>MM/YY</strong></div>
+                <div><small>CARDHOLDER</small><strong id="nccCardholderName">ACCOUNT HOLDER</strong></div>
+                <div><small>MEMBER SINCE</small><strong id="nccMemberSince">—</strong></div>
                 <span class="ncc-free-label">FREE MEMBER CARD</span>
               </div>
               <div class="ncc-card-footer"><span>CONNECT · COMMUNICATE · PAY · EMPOWER</span><span>MTN · AIRTEL · eKash*</span></div>
             </article>
-            <p class="ncc-card-disclaimer">This is a visual preview, not an issued payment card. The masked 250-prefixed number is a placeholder, not a personal card number. *Network and payment services require partner approval and may not yet be active. No real payment can be made with this preview.</p>
+            <div class="ncc-card-actions"><button id="nccIssueCardButton" class="task-primary-button" type="button">Get my free NCC member card</button><span id="nccCardStatus" role="status" aria-live="polite">Sign in to request your free NCC member card number.</span></div>
+            <p class="ncc-card-disclaimer">This is an NCC membership card, not an issued payment card. The masked 250-prefixed number is a placeholder, not a personal card number. *Network and payment services require partner approval and may not yet be active. No real payment can be made with this preview.</p>
             <div class="ncc-service-heading"><h4>Services planned for NCC</h4><span>Availability depends on approved partners</span></div>
             <div class="ncc-service-grid">
               <div><strong>Communication</strong><span>Airtime · Voice · SMS · Data</span><em>Coming soon</em></div>
