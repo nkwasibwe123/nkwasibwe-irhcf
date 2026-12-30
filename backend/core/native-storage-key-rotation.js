@@ -140,14 +140,16 @@ function createNativeStorageKeyRotationRepository(pool) {
     return result.rows[0] || null;
   }
 
-  async function fail(job, workerId, errorCode) {
+  async function fail(job, workerId, errorCode, batch = null) {
     const result = await pool.query(`
       UPDATE native_storage_key_rotation_jobs
       SET state='failed',lease_owner=NULL,lease_until=NULL,
+        scanned=scanned+$4,rotated=rotated+$5,failed=failed+$6,
         last_error_code=$3,updated_at=NOW()
       WHERE job_id=$1 AND state='running' AND lease_owner=$2 AND lease_until>NOW()
       RETURNING *
-    `, [job.job_id, workerId, String(errorCode || "N_STORAGE_ROTATION_FAILED").slice(0,80)]);
+    `, [job.job_id, workerId, String(errorCode || "N_STORAGE_ROTATION_FAILED").slice(0,80),
+      Number(batch?.scanned || 0), Number(batch?.rotated || 0), Number(batch?.failed || 0)]);
     return result.rows[0] || null;
   }
 
@@ -236,7 +238,7 @@ function createNativeStorageKeyRotationWorker({
         await heartbeat;
         if (heartbeatError) throw heartbeatError;
         if (batch.failed > 0) {
-          await jobs.fail(job, workerId, "N_STORAGE_ROTATION_BATCH_PARTIAL_FAILURE");
+          await jobs.fail(job, workerId, "N_STORAGE_ROTATION_BATCH_PARTIAL_FAILURE", batch);
           throw rotationError("Key rotation batch has failed objects; the durable job was paused for operator review.", "N_STORAGE_ROTATION_BATCH_PARTIAL_FAILURE");
         }
         const saved = await jobs.saveProgress(job, workerId, batch);
