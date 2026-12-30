@@ -1,0 +1,54 @@
+"use strict";
+
+const TEXT_TYPES = new Set([
+  "text/plain", "text/html", "text/css", "text/javascript", "application/javascript",
+  "application/json", "application/xml", "text/xml", "image/svg+xml"
+]);
+const MEDIA_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "video/mp4", "audio/mpeg"]);
+
+function finiteNonNegative(value, name) {
+  if (!Number.isSafeInteger(value) || value < 0) throw new RangeError(name + " must be a non-negative safe integer.");
+  return value;
+}
+
+function evaluateNInternetDataSaver(input = {}) {
+  const contentType = typeof input.contentType === "string" ? input.contentType.split(";")[0].trim().toLowerCase() : "";
+  const sizeBytes = finiteNonNegative(input.sizeBytes, "sizeBytes");
+  const budgetRemainingBytes = input.budgetRemainingBytes === undefined
+    ? Number.MAX_SAFE_INTEGER
+    : finiteNonNegative(input.budgetRemainingBytes, "budgetRemainingBytes");
+  const optedIn = input.userOptIn === true && input.ownerEnabled === true;
+  const protectedPayload = input.encrypted === true || input.tlsOpaque === true ||
+    input.contentEncoding === "encrypted" || input.contentEncoding === "unknown";
+  const result = {
+    allowed: optedIn && !protectedPayload && sizeBytes <= budgetRemainingBytes,
+    action: "unchanged",
+    reason: "data_saver_not_explicitly_enabled",
+    estimatedSavingsBytes: 0,
+    requiresMeasurement: true
+  };
+  if (!optedIn) return Object.freeze(result);
+  if (protectedPayload) return Object.freeze({ ...result, reason: "opaque_or_encrypted_content_must_not_be_modified" });
+  if (sizeBytes > budgetRemainingBytes) return Object.freeze({ ...result, reason: "user_or_device_budget_exhausted" });
+  if (input.contentEncoding && !["identity", "gzip", "br", "deflate"].includes(input.contentEncoding)) {
+    return Object.freeze({ ...result, reason: "unsupported_existing_content_encoding" });
+  }
+  if (input.contentEncoding && input.contentEncoding !== "identity") {
+    return Object.freeze({ ...result, reason: "already_compressed_content_is_unchanged" });
+  }
+  if (TEXT_TYPES.has(contentType) && sizeBytes >= 1024 && input.compressionSupported === true) {
+    return Object.freeze({ ...result, action: "compress_text_at_application_boundary", reason: "opted_in_text_compression_candidate" });
+  }
+  if (MEDIA_TYPES.has(contentType) && input.mediaAdaptationSupported === true) {
+    return Object.freeze({ ...result, action: "offer_lower_media_quality", reason: "opted_in_media_adaptation_candidate" });
+  }
+  if (input.batchable === true && input.operationIsIdempotent === true) {
+    return Object.freeze({ ...result, action: "batch_idempotent_updates", reason: "safe_batch_candidate" });
+  }
+  if (input.deduplicationSupported === true && input.contentDigestVerified === true) {
+    return Object.freeze({ ...result, action: "deduplicate_verified_content", reason: "verified_deduplication_candidate" });
+  }
+  return Object.freeze({ ...result, allowed: true, reason: "no_safe_optimization_available" });
+}
+
+module.exports = { evaluateNInternetDataSaver };
