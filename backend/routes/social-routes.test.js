@@ -2534,7 +2534,9 @@ test("a valid enrolled-device signature authorizes social requests and nonce rep
     if(/INSERT INTO ncc_device_request_nonces/.test(sql)){nonceInsertions++;return {rows:nonceInsertions===1?[{nonce_hash:"once"}]:[]};}
     return {rows:[]};
   }};
-  const app=express();app.use(express.json());
+  const app=express();
+  app.use((req,res,next)=>{req.rawBody=Buffer.alloc(0);next();});
+  app.use(express.json({verify(req,res,buffer){req.rawBody=Buffer.from(buffer);}}));
   app.use("/api/social",createSocialRouter({pool,authenticateToken:(req,res,next)=>{req.user={id:7};next();}}));
   await withServer(app,async base=>{
     const headers={"X-NCC-Device-ID":deviceId,"X-NCC-Timestamp":timestamp,"X-NCC-Nonce":nonce,"X-NCC-Signature":signature};
