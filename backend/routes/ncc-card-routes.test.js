@@ -25,14 +25,14 @@ test("NCC issue requires explicit free-card and public-category consent",async()
 test("NCC creates 10-digit Rwanda number using fixed NCC and selected category digits",async()=>{
   let insert;
   const pool={async query(sql,values){
-    if(sql.includes("INSERT INTO ncc_member_cards")){insert=values;return{rows:[{member_number:values[2],status:"active",issued_at:"2026-12-30T00:00:00Z"}]};}
+    if(sql.includes("INSERT INTO ncc_member_cards")){insert=values;return{rows:[{member_number:values[2],status:"active",issued_at:"2026-12-30T00:00:00Z",valid_until:"2031-12-30T00:00:00Z"}]};}
     if(sql.includes("SELECT name FROM users"))return{rows:[{name:"Test Member"}]};
     throw new Error("unexpected SQL");
   }};
   await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
     const r=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirmFreeCard:true,sexCode:"7",publicSexCodeConsent:true})});
     const body=await r.json();assert.equal(r.status,201);assert.match(body.card.memberNumber,/^25087\d{5}$/);
-    assert.equal(body.card.memberNumber.length,10);assert.equal(body.card.cardholderName,"Test Member");assert.equal(body.card.paymentCard,false);assert.equal(insert[1],42);
+    assert.equal(body.card.memberNumber.length,10);assert.equal(body.card.cardholderName,"Test Member");assert.equal(body.card.validThru,"12/31");assert.equal(body.card.paymentCard,false);assert.equal(insert[1],42);
   });
 });
 
@@ -42,4 +42,27 @@ test("NCC card lookup is scoped to authenticated account",async()=>{
   await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
     const r=await fetch(base+"/ncc/card");assert.equal(r.status,404);assert.deepEqual(params,[42]);
   });
+});
+
+test("existing member card is returned unchanged with its validity date",async()=>{
+  const pool={async query(sql){
+    if(sql.includes("INSERT INTO ncc_member_cards"))return{rows:[]};
+    if(sql.includes("FROM ncc_member_cards"))return{rows:[{member_number:"2508812345",status:"active",issued_at:"2026-12-30T00:00:00Z",valid_until:"2031-12-30T00:00:00Z",cardholder_name:"Existing Member"}]};
+    throw new Error("unexpected SQL");
+  }};
+  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
+    const r=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirmFreeCard:true,sexCode:"8",publicSexCodeConsent:true})});
+    const body=await r.json();assert.equal(r.status,200);assert.equal(body.alreadyIssued,true);
+    assert.equal(body.card.memberNumber,"2508812345");assert.equal(body.card.validThru,"12/31");
+  });
+});
+
+test("rate-limited issuance returns 429 without creating a card",async()=>{
+  let queried=false;
+  const pool={async query(){queried=true;throw new Error("must not query");}};
+  await serve(createNccCardRouter({pool,authenticateToken:auth,checkRateLimit:()=>({allowed:false,retryAfter:30})}),async base=>{
+    const r=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirmFreeCard:true,sexCode:"7",publicSexCodeConsent:true})});
+    assert.equal(r.status,429);assert.equal(r.headers.get("retry-after"),"30");
+  });
+  assert.equal(queried,false);
 });
