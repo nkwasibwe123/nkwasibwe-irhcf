@@ -81,6 +81,7 @@ const { createNInternetRouter } = require("./routes/n-internet");
 const { createNInternetEdgeCache } = require("./core/n-internet-edge-cache");
 const { createNInternetPostgresQueue } = require("./core/n-internet-postgres-queue");
 const { createNInternetSyncWorker } = require("./core/n-internet-sync-worker");
+const { createNInternetGatewayAgentStore } = require("./core/n-internet-gateway-agent-store");
 const { createNRenderingPowerRouter } = require("./routes/n-rendering-power");
 const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
@@ -33430,6 +33431,7 @@ app.use(
 
 // The edge cache is instantiated only when an operator supplies a safe absolute
 // directory. No directory is created and no disk is touched during startup.
+const nInternetGatewayAgentStore = pool ? createNInternetGatewayAgentStore(pool) : null;
 const nInternetCacheDir = String(process.env.N_INTERNET_CACHE_DIR || "").trim();
 const nInternetCacheSegments = nInternetCacheDir.split(/[\\/]+/);
 const nInternetEdgeCache = path.isAbsolute(nInternetCacheDir) &&
@@ -33450,6 +33452,7 @@ app.use(
     edgeCache: nInternetEdgeCache,
     syncQueue: nInternetSyncQueue,
     syncWorker: nInternetSyncWorker,
+    gatewayAgentStore: nInternetGatewayAgentStore,
     getWorkerSupervisorState: () => workerSupervisor.getRuntimeState()
   })
 );
