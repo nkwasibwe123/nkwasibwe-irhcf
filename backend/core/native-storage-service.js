@@ -14,7 +14,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
   if (!encryptedStorage || !["put", "get", "list", "remove"].every(name => typeof encryptedStorage[name] === "function")) {
     throw new Error("Native storage service requires encrypted file storage.");
   }
-  if (!metadata || !["create", "get", "list", "markDeleted", "markDeletedWithOperationLease", "usage"].every(name => typeof metadata[name] === "function")) {
+  if (!metadata || !["create", "get", "list", "markDeleted", "markDeletedWithOperationLease", "updateEncryptionGeneration", "usage"].every(name => typeof metadata[name] === "function")) {
     throw new Error("Native storage service requires PostgreSQL metadata.");
   }
 
@@ -241,6 +241,67 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
     });
   }
 
+  async function rotateEncryptionKey(userId, objectId) {
+    return withMutationLock(() => withUserLock(userId, async owner => {
+      const row = await metadata.get(Number(owner), objectId);
+      if (!row) return { rotated: false, reason: "not_found" };
+      const oldStorageKey = String(row.storage_key || row.id);
+      const oldKeyId = String(row.key_id || "");
+      const stored = await encryptedStorage.get(owner, row.id, oldStorageKey);
+      if (!stored) {
+        throw storageServiceError("Cannot rotate an object whose encrypted generation is missing.", "N_STORAGE_INTEGRITY_FAILED");
+      }
+      if (stored.metadata.sha256 !== row.sha256 ||
+          Number(stored.metadata.originalBytes) !== Number(row.logical_bytes) ||
+          Number(stored.metadata.storedBytes) !== Number(row.stored_bytes) ||
+          stored.metadata.keyId !== oldKeyId) {
+        throw storageServiceError("Cannot rotate an object whose current generation fails integrity checks.", "N_STORAGE_INTEGRITY_FAILED");
+      }
+      const nextStorageKey = crypto.randomUUID();
+      const next = await encryptedStorage.put(owner, {
+        id: row.id,
+        storageKey: nextStorageKey,
+        name: row.display_name,
+        contentType: row.content_type,
+        data: stored.data
+      });
+      const verified = await encryptedStorage.get(owner, row.id, nextStorageKey);
+      if (!verified || !verified.data.equals(stored.data) ||
+          verified.metadata.keyId !== encryptedStorage.encryptedStorageKeyId) {
+        // Never delete the previous generation if verification of the new one fails.
+        throw storageServiceError("New encryption generation failed verification; previous generation was preserved.", "N_STORAGE_ROTATION_VERIFY_FAILED");
+      }
+      const updated = await metadata.updateEncryptionGeneration({
+        userId: Number(owner),
+        objectId: row.id,
+        expectedStorageKey: oldStorageKey,
+        storageKey: nextStorageKey,
+        keyId: next.keyId,
+        storedBytes: next.storedBytes
+      });
+      if (!updated) {
+        await encryptedStorage.remove(owner, row.id, nextStorageKey).catch(() => {});
+        return { rotated: false, reason: "metadata_generation_changed" };
+      }
+      // The metadata commit is authoritative. If cleanup fails, retain the old
+      // immutable generation as an orphan for later, separately fenced cleanup.
+      let oldGenerationRemoved = false;
+      try {
+        oldGenerationRemoved = await encryptedStorage.remove(owner, row.id, oldStorageKey);
+      } catch {
+        oldGenerationRemoved = false;
+      }
+      return {
+        rotated: true,
+        id: row.id,
+        previousKeyId: oldKeyId,
+        keyId: updated.key_id,
+        storageKey: updated.storage_key,
+        oldGenerationRemoved
+      };
+    }));
+  }
+
   async function usage(userId) {
     const owner = String(validateUserId(userId));
     return metadata.usage(Number(owner));
@@ -277,7 +338,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
     }));
   }
 
-  return Object.freeze({ put, get, list, remove, usage, reconcile, createRecoveryHandlers });
+  return Object.freeze({ put, get, list, remove, usage, reconcile, rotateEncryptionKey, createRecoveryHandlers });
 }
 
 module.exports = { createNativeStorageService };
