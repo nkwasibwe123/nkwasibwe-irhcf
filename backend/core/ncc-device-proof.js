@@ -73,6 +73,33 @@ function createNccDeviceProofMiddleware({ pool, clock = () => Date.now(), allowU
     return next();
   };
 }
+
+async function cleanupExpiredNccDeviceNonces(pool, { limit = 500 } = {}) {
+  if (!pool || typeof pool.query !== "function") throw new TypeError("A PostgreSQL query interface is required.");
+  const batchSize = Number(limit);
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 5000) {
+    throw new RangeError("Nonce cleanup limit must be an integer between 1 and 5000.");
+  }
+  const result = await pool.query(
+    `WITH expired AS (
+       SELECT user_id, device_id, nonce_hash
+       FROM ncc_device_request_nonces
+       WHERE expires_at <= CURRENT_TIMESTAMP
+       ORDER BY expires_at
+       LIMIT $1
+       FOR UPDATE SKIP LOCKED
+     )
+     DELETE FROM ncc_device_request_nonces AS nonce
+     USING expired
+     WHERE nonce.user_id=expired.user_id
+       AND nonce.device_id=expired.device_id
+       AND nonce.nonce_hash=expired.nonce_hash
+     RETURNING nonce.nonce_hash`,
+    [batchSize]
+  );
+  return result.rowCount ?? result.rows?.length ?? 0;
+}
+
 async function ensureNccDeviceProofSchema(pool) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS ncc_device_request_nonces (
@@ -86,5 +113,5 @@ async function ensureNccDeviceProofSchema(pool) {
     CREATE INDEX IF NOT EXISTS idx_ncc_device_request_nonces_expiry ON ncc_device_request_nonces(expires_at);
   `);
 }
-module.exports = { createNccDeviceProofMiddleware, ensureNccDeviceProofSchema,
+module.exports = { createNccDeviceProofMiddleware, ensureNccDeviceProofSchema, cleanupExpiredNccDeviceNonces,
   canonicalRequest, verifyDeviceRequestSignature, requestBodyHash, MAX_CLOCK_SKEW_MS };
