@@ -9,7 +9,11 @@ const key = crypto.randomBytes(32);
 
 test("requires an explicit 256-bit key provider", () => {
   assert.throws(() => createNativeStorageEncryption(), { code: "N_STORAGE_KEY_PROVIDER_REQUIRED" });
-  assert.throws(() => createNativeStorageEncryption({ keyProvider: () => "weak" }), { code: "N_STORAGE_KEY_INVALID" });
+  const invalid = createNativeStorageEncryption({ keyProvider: () => "weak" });
+  assert.throws(() => invalid.encrypt(Buffer.from("x"), {
+    userId: "test-user",
+    objectId: "8c2a35c7-3a7a-4c42-8a44-59b2edc8330f"
+  }), { code: "N_STORAGE_KEY_INVALID" });
 });
 
 test("encrypts and decrypts content using authenticated AES-256-GCM", () => {
