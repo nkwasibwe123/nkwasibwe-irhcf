@@ -193,7 +193,7 @@ function createNativeStorageMetadataRepository(pool, {
       const fenced = await client.query(`
         SELECT operation_id FROM native_storage_operations
         WHERE operation_id=$1 AND user_id=$2 AND object_id=$3
-          AND operation_type='delete' AND state IN ('deleting','failed')
+          AND operation_type='delete' AND state IN ('deleting','active','failed')
           AND lease_owner=$4 AND lease_until > NOW()
         FOR UPDATE
       `, [opId, owner, id, lease]);
