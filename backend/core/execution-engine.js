@@ -170,6 +170,8 @@ class ExecutionEngine {
     provider = null,
     metadata = {}
   } = {}) {
+    await this.quotaPool.initialize?.();
+
     const initialGate =
       validateExecutionRequest({
         action,
@@ -287,7 +289,7 @@ class ExecutionEngine {
           throw error;
         }
 
-        this.quotaPool.recordSuccess(selected.provider);
+        await this.quotaPool.recordSuccess(selected.provider);
         return {
           ...execution,
           verification,
@@ -295,7 +297,7 @@ class ExecutionEngine {
           attemptedAdapters: attempted
         };
       } catch (error) {
-        this.quotaPool.recordFailure(selected.provider, error);
+        await this.quotaPool.recordFailure(selected.provider, error);
         failures.push({
           adapter: selected.name,
           provider: selected.provider,
