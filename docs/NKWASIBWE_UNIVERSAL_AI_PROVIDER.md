@@ -16,7 +16,7 @@ The initial supported tasks are general text, reasoning, coding/tool calling, vi
 
 ### Integration contract
 
-For the live backend, use `createExecutionEngineUniversalAIProvider({ executionEngine, env })`. This facade delegates to the already-configured `ExecutionEngine`; the engine remains the single source of truth for adapter registration, authorization gates, zero-cost eligibility, cooldowns, timeouts and failover. The standalone `createNkwasibweUniversalAIProvider({ providers, env })` remains available for isolated adapter-contract tests, but must not be used to create a competing production registry. Cloud adapters with `free_quota` are eligible only when both `freeQuotaAvailable` and `termsVerified` are true.
+For the live backend, use `createExecutionEngineUniversalAIProvider({ executionEngine, env })`. This facade delegates to the already-configured `ExecutionEngine`; the engine remains the single source of truth for adapter registration, authorization gates, zero-cost eligibility, cooldowns, timeouts and failover. The standalone `createNkwasibweUniversalAIProvider({ providers, env })` remains available for isolated adapter-contract tests, but must not be used to create a competing production registry. Cloud adapters with `free_quota` are eligible only when both `freeQuotaAvailable` and `termsVerified` are true. The production facade and `ExecutionEngine` apply a stricter `zeroCostOnly` gate: only a private/loopback local model or a cloud provider with explicitly verified free quota and terms can run. A separately configured paid budget does not override this mode. Local generation also stays inside the central adapter/engine path; chat does not retry around the engine.
 
 
 ### Device-independent and tool-independent operation
