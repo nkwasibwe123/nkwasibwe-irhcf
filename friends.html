@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Chat with Friends — Nkwasibwe IRHCF social and communication workspace">
-<title>Chat with Friends · Nkwasibwe IRHCF</title>
+<title>NCC 📞 Communication · Nkwasibwe IRHCF</title>
 <style>
 /* Facebook-style dashboard navigation: one focused workspace at a time. */
  .dashboard-launchpad{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;margin:18px 0}.dashboard-launch-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.dashboard-launch-grid button{display:grid;justify-items:start;gap:7px;text-align:left;padding:16px;border:1px solid var(--line);border-radius:13px;background:#fff;color:var(--ink);cursor:pointer;min-width:0}.dashboard-launch-grid button:hover{border-color:#b6c8ff;background:#f8faff}.dashboard-launch-grid button>span{font-size:24px}.dashboard-launch-grid strong{font-size:14px}.dashboard-launch-grid small{font-size:12px;color:var(--muted);line-height:1.45}@media(max-width:700px){.dashboard-launchpad{padding:14px}.dashboard-launch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-launch-grid button{padding:12px}}
@@ -315,8 +315,8 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     <section class="friends-menu-category" aria-labelledby="menu-communication-title">
       <h3 id="menu-communication-title">Communication</h3>
       <div class="friends-menu-grid">
-        <button type="button" data-dashboard-target="messages" data-menu-keywords="messages inbox private group chat"><span>💬</span><strong>Messages</strong><small>Private and group conversations</small></button>
-        <button type="button" data-dashboard-target="communication" data-menu-keywords="calls voice video audio meeting"><span>📞</span><strong>Audio & video calls</strong><small>Calling and communication tools</small></button>
+        <button type="button" data-dashboard-target="messages" data-menu-keywords="messages inbox private group chat"><span>💬</span><strong>NCC Messages</strong><small>Private and group conversations for NCC members</small></button>
+        <button type="button" data-dashboard-target="communication" data-menu-keywords="calls voice video audio meeting"><span>📞</span><strong>NCC Audio & video calls</strong><small>Free NCC-to-NCC calls over an internet connection</small></button>
         <button type="button" data-dashboard-target="communication" data-menu-keywords="share invite links contacts"><span>🔗</span><strong>Share & connect</strong><small>Sharing and connection tools</small></button>
 
         <button type="button" data-dashboard-target="messages" data-menu-keywords="one to one direct messages private inbox"><span>✉️</span><strong>Private conversations</strong><small>Open your direct message inbox</small></button>
@@ -397,7 +397,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   });
 })();
 </script>
-<div class="hero" data-dashboard="overview"><div><div class="eyebrow">Nkwasibwe IRHCF</div><h1>Chat with Friends</h1></div></div>
+<div class="hero" data-dashboard="overview"><div><div class="eyebrow">Nkwasibwe IRHCF</div><h1>NCC 📞 — Nkwasibwe Communication Card</h1></div></div>
 
 <section class="feed-panel notification-center" data-dashboard="notifications" aria-labelledby="notificationInboxTitle">
 <h2 id="notificationInboxTitle">Notifications</h2>
@@ -660,8 +660,8 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 </section>
 <section class="chat-workspace" data-dashboard="messages" aria-labelledby="chatTitle">
 <h2 id="chatTitle">Private messages</h2>
-<p class="feed-subtitle">Search for a public profile to start a private or group conversation. Messages are stored by IRHCF and only conversation members can read them.</p>
-<div class="composer"><input id="peopleSearch" type="search" placeholder="Find people by display name…" aria-label="Search people" style="width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;font:inherit"><div id="peopleResults" class="people-results"></div></div>
+<p class="feed-subtitle">Find NCC members by name or their 10-digit NCC number. Start private or group conversations; calls need an internet connection on both devices.</p>
+<div class="composer"><input id="peopleSearch" type="search" placeholder="Search by name or 10-digit NCC number…" aria-label="Search people" style="width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;font:inherit"><div id="peopleResults" class="people-results"></div></div>
 <form id="groupChatForm" class="composer" style="margin-top:12px">
   <h3>Create a group chat</h3>
   <input id="groupChatTitle" maxlength="100" placeholder="Group name (optional)" aria-label="Group name" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit;margin-bottom:8px">
@@ -2886,7 +2886,15 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       if(!data.people.length){peopleResults.append(node("p","feed-empty","No public profiles found."));return;}
       data.people.forEach(person=>{
         const row=node("div","person-option");
-        row.append(node("span","",person.display_name));
+        const identity=node("div","ncc-person-identity");
+        if(typeof person.avatar_url==="string"&&(person.avatar_url.startsWith("https://")||person.avatar_url.startsWith("/api/"))){
+          const avatar=node("img","ncc-person-avatar");avatar.src=person.avatar_url.startsWith("/")?API_BASE+person.avatar_url:person.avatar_url;avatar.alt="";avatar.loading="lazy";identity.append(avatar);
+        }
+        const details=node("div","ncc-person-details");
+        details.append(node("strong","",person.display_name||"NCC member"));
+        if(person.ncc_number)details.append(node("small","message-meta","NCC · "+String(person.ncc_number).replace(/^(\\d{3})(\\d)(\\d)(\\d{5})$/,"$1 $2 $3 $4")));
+        if(person.bio)details.append(node("small","message-meta",person.bio));
+        identity.append(details);row.append(identity);
         const selectLabel=node("label","feed-subtitle");
         const select=node("input","");select.type="checkbox";select.checked=selectedGroupMembers.has(String(person.id));select.setAttribute("aria-label","Select "+person.display_name+" for group chat");
         select.addEventListener("change",()=>{if(select.checked)selectedGroupMembers.set(String(person.id),person.display_name);else selectedGroupMembers.delete(String(person.id));updateGroupSelectionStatus();});
