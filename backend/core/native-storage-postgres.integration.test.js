@@ -364,3 +364,43 @@ test("PostgreSQL integration: key rotation compare-and-swap switches one immutab
     assert.equal(authoritative.key_id, "new-v2");
   });
 });
+
+
+test("PostgreSQL integration: key rotation cursor pages remain stable as earlier rows change key IDs", {
+  skip: !connectionString
+}, async t => {
+  await withDatabase(t, async ({ pool, userId }) => {
+    const metadata = createNativeStorageMetadataRepository(pool);
+    const ids = [];
+    for (let index = 0; index < 3; index += 1) {
+      const id = crypto.randomUUID();
+      ids.push(id);
+      await metadata.create({
+        userId, id, storageKey: crypto.randomUUID(),
+        name: "rotation-page-" + index, logicalBytes: 8, storedBytes: 40,
+        sha256: crypto.createHash("sha256").update("rotation-page-" + index).digest("hex"),
+        keyId: "old-v1"
+      });
+    }
+    const first = await metadata.listByKeyId(userId, "old-v1", { limit: 2 });
+    assert.equal(first.rows.length, 2);
+    assert.equal(first.hasMore, true);
+    const last = first.rows[1];
+    for (const row of first.rows) {
+      await metadata.updateEncryptionGeneration({
+        userId, objectId: row.id,
+        expectedStorageKey: row.storage_key,
+        storageKey: crypto.randomUUID(),
+        keyId: "new-v2",
+        storedBytes: 44,
+        sha256: crypto.createHash("sha256").update("rotated-" + row.id).digest("hex")
+      });
+    }
+    const second = await metadata.listByKeyId(userId, "old-v1", {
+      limit: 2, afterCreatedAt: last.created_at, afterId: last.id
+    });
+    assert.equal(second.rows.length, 1);
+    assert.equal(second.rows[0].id, ids.find(id => id !== first.rows[0].id && id !== first.rows[1].id));
+    assert.equal(second.hasMore, false);
+  });
+});
