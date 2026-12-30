@@ -161,3 +161,26 @@ test("stops a worker that finishes startup after supervisor shutdown", async () 
   assert.equal(running, false);
   assert.equal(supervisor.getRuntimeState().running, false);
 });
+
+
+test("awaits asynchronous worker shutdown before resolving", async () => {
+  let stopped = false;
+  const worker = {
+    start() {},
+    async stop() {
+      await new Promise(resolve => setTimeout(resolve, 5));
+      stopped = true;
+    },
+    getRuntimeState() { return { running: !stopped }; }
+  };
+  const supervisor = new WorkerSupervisor({
+    workers: [{ name: "durable-worker", instance: worker }],
+    setIntervalFn: () => null,
+    logger: { error() {} }
+  });
+  supervisor.start({ startImmediately: false });
+  const results = await supervisor.stop({ stopWorkers: true });
+  assert.equal(stopped, true);
+  assert.deepEqual(results, []);
+  assert.equal(supervisor.getRuntimeState().running, false);
+});
