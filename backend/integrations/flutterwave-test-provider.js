@@ -21,7 +21,7 @@ function getTestConfig(env = process.env) {
   }
   return {
     secretKey,
-    secretHash: requiredString(env.FLW_TEST_SECRET_HASH || env.FLW_SECRET_HASH, "FLW_TEST_SECRET_HASH"),
+    secretHash: requiredString(env.FLW_TEST_SECRET_HASH, "FLW_TEST_SECRET_HASH"),
     subaccountId: requiredString(env.FLW_TEST_SUBACCOUNT_ID, "FLW_TEST_SUBACCOUNT_ID")
   };
 }
