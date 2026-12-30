@@ -75,3 +75,62 @@ test("stopped agent does not initiate additional heartbeat requests", async () =
   assert.equal(calls, 0);
   assert.equal(result.state, "not_started");
 });
+
+test("agent starts an immediate heartbeat and schedules bounded periodic heartbeats", async () => {
+  let calls = 0;
+  let nextTimer = null;
+  const cleared = [];
+  const agent = createNInternetNodeAgent({
+    config,
+    fetchImpl: async () => {
+      calls++;
+      return { ok: true, json: async () => ({ success: true, nodeId: config.nodeId, state: "active" }) };
+    },
+    setTimeoutImpl: (callback, delay) => {
+      const handle = { callback, delay };
+      nextTimer = handle;
+      return handle;
+    },
+    clearTimeoutImpl: handle => { cleared.push(handle); }
+  });
+  const started = await agent.start();
+  assert.equal(started.state, "online");
+  assert.equal(calls, 1);
+  assert.equal(nextTimer.delay, config.intervalMs);
+  assert.equal(agent.status().running, true);
+  const scheduled = nextTimer;
+  await scheduled.callback();
+  assert.equal(calls, 2);
+  assert.equal(nextTimer.delay, config.intervalMs);
+  agent.stop();
+  assert.equal(agent.status().running, false);
+  assert.equal(agent.status().stopped, true);
+  assert.ok(cleared.length >= 1);
+});
+
+test("agent stop clears scheduled work and aborts an in-flight heartbeat", async () => {
+  let scheduled;
+  let signal;
+  const agent = createNInternetNodeAgent({
+    config,
+    fetchImpl: (_url, options) => {
+      signal = options.signal;
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      });
+    },
+    setTimeoutImpl: (callback, delay) => {
+      const handle = { callback, delay };
+      scheduled = handle;
+      return handle;
+    },
+    clearTimeoutImpl: () => {}
+  });
+  const pending = agent.heartbeat();
+  await Promise.resolve();
+  agent.stop();
+  await pending;
+  assert.equal(signal.aborted, true);
+  assert.equal(agent.status().stopped, true);
+  await assert.rejects(() => agent.start(), /cannot be restarted/);
+});
