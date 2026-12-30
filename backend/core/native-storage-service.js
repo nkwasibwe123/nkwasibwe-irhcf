@@ -99,7 +99,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         const stillOwnsLease = await operations.renewLease(operation.operation_id, leaseOwner, 300000).catch(() => false);
         if (stillOwnsLease) {
           if (metadataRow) await metadata.markDeleted(Number(owner), objectId).catch(() => {});
-          if (saved) await encryptedStorage.remove(owner, saved.id).catch(() => {});
+          if (saved) await encryptedStorage.remove(owner, saved.id, saved.storageKey || objectId).catch(() => {});
           await operations.transition(operation.operation_id, ["pending"], "failed", leaseOwner, error && error.code).catch(() => {});
         }
         throw error;
