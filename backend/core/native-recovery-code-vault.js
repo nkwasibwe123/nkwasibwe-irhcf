@@ -43,6 +43,9 @@ function createNativeRecoveryCodeVault({ pool, keyring, clock = () => new Date()
     const codes = Array.from({ length: count }, () => crypto.randomBytes(CODE_BYTES).toString("hex").toUpperCase());
     try {
       await client.query("BEGIN");
+      // Serialize replacement issuance per account so concurrent requests cannot
+      // leave two independently generated active code sets.
+      await client.query("SELECT pg_advisory_xact_lock($1, $2)", [741924, Number(userId)]);
       await client.query(
         "UPDATE irhcf_recovery_codes SET revoked_at=$2 WHERE user_id=$1 AND consumed_at IS NULL AND revoked_at IS NULL",
         [Number(userId), clock()]
