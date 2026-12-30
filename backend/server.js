@@ -71,6 +71,7 @@ const {
   isUsableTaskResult
 } = require("./core/task-engine");
 const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerce-routes");
+const { ensureFlutterwaveSchema, createFlutterwaveRouter } = require("./routes/flutterwave-routes");
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createGitHubAppClient } = require("./integrations/github-app-client");
@@ -459,6 +460,12 @@ app.use("/api/auth", createGoogleSignInRouter({ pool, bcrypt, issueToken: create
 
 // Owner bootstrap and recovery use the existing JWT/password policy and PostgreSQL pool.
 // Recovery rotates one-time codes and increments users.token_version to revoke all sessions.
+// Flutterwave is deliberately test-only. Live keys are rejected by the provider adapter.
+app.use("/api/payments/flutterwave", createFlutterwaveRouter({
+  pool,
+  authenticateToken
+}));
+
 app.use("/api/owner", createPlatformOwnerSecurityRouter({
   pool,
   bcrypt,
@@ -33681,6 +33688,7 @@ async function startServer() {
       await ensureEmailOtpSchema(pool);
 
       await ensureCommerceSchema(pool);
+      await ensureFlutterwaveSchema(pool);
       await ensureMarketplaceChatSchema(pool);
       await ensureSocialSchema(pool);
       const handOfGodStatus = await handOfGodIntegration.initialize();
