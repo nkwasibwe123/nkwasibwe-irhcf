@@ -5,6 +5,10 @@ on:
     paths:
       - "backend/core/ncc-verified-device-recovery.js"
       - "backend/core/ncc-device-proof.js"
+      - "backend/core/ncc-identity-proof.js"
+      - "backend/core/ncc-identity-proof.test.js"
+      - "backend/core/ncc-google-identity-proof.js"
+      - "backend/core/ncc-google-identity-proof.test.js"
       - "backend/core/ncc-device-proof.test.js"
       - "backend/core/ncc-verified-device-recovery.test.js"
       - "backend/routes/ncc-device-recovery-routes.js"
@@ -27,6 +31,8 @@ jobs:
       - run: node --check backend/core/ncc-verified-device-recovery.js
       - run: node --check backend/core/ncc-device-proof.js
       - run: node --test backend/core/ncc-device-proof.test.js
+      - run: node --check backend/core/ncc-identity-proof.js && node --test backend/core/ncc-identity-proof.test.js
+      - run: node --check backend/core/ncc-google-identity-proof.js && node --test backend/core/ncc-google-identity-proof.test.js
       - run: node --test backend/core/ncc-verified-device-recovery.test.js
       - run: node --check backend/routes/ncc-device-recovery-routes.js
       - run: node --test backend/routes/ncc-device-recovery-routes.test.js

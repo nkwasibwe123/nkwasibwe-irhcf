@@ -131,7 +131,7 @@ function createNccVerifiedDeviceRecovery({
     if (!Number.isSafeInteger(uid) || uid < 1 || !validDeviceId(requestId)) {
       throw new TypeError("Valid user and recovery request identifiers are required.");
     }
-    const identityOk = await verifyIdentityProof({ userId: uid, proof: identityProof });
+    const identityOk = await verifyIdentityProof({ userId: uid, recoveryRequestId: requestId, proof: identityProof });
     if (identityOk !== true) {
       throw Object.assign(new Error("Independent identity verification failed."), { code: "NCC_IDENTITY_PROOF_INVALID" });
     }

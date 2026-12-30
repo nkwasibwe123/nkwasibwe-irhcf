@@ -5,6 +5,7 @@ on:
     paths:
       - "backend/**"
       - ".github/workflows/backend-node-tests.yml"
+      - ".github/workflows/ncc-verified-device-recovery.yml"
   push:
     branches: [main]
     paths:
@@ -29,6 +30,9 @@ jobs:
       - name: Test GitHub App client and routes
         working-directory: backend
         run: node --test integrations/github-app-client.test.js routes/github-app.test.js routes/n-internet.test.js routes/ncc-card-routes.test.js
+      - name: Test NCC identity proof modules
+        working-directory: backend
+        run: node --check core/ncc-identity-proof.js && node --test core/ncc-identity-proof.test.js && node --check core/ncc-google-identity-proof.js && node --test core/ncc-google-identity-proof.test.js
       - name: Test N rendering power routes and security guards
         working-directory: backend
         run: node --test routes/n-rendering-power.test.js
