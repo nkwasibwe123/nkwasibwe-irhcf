@@ -471,7 +471,8 @@ app.use("/api/payments/flutterwave", createFlutterwaveRouter({
 // forcibly disabled in production; it never moves real funds.
 app.use("/api/payments/nkwasibwe-pay", createNkwasibwePayRouter({
   pool,
-  authenticateToken
+  authenticateToken,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
 }));
 
 app.use("/api/owner", createPlatformOwnerSecurityRouter({
