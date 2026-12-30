@@ -79,3 +79,31 @@ test("production cannot enable the simulator", async () => {
     assert.equal((await response.json()).code, "PAY_SANDBOX_DISABLED");
   });
 });
+
+
+test("history is scoped to the authenticated user and paginated", async () => {
+  let values;
+  const pool = { async query(sql, params) { values = params; return { rows: [{ id: "sim-1", amount_minor: "500", currency: "RWF" }] }; } };
+  await withServer(createNkwasibwePayRouter({ pool, authenticateToken: auth, env: enabledEnv }), async base => {
+    const response = await fetch(base + "/api/payments/nkwasibwe-pay/simulations?limit=10&offset=20");
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.deepEqual(values, [12, 10, 20]);
+    assert.equal(body.simulations[0].id, "sim-1");
+    assert.equal(body.realMoneyMoved, false);
+  });
+});
+
+test("simulation route enforces injected rate limits", async () => {
+  const pool = { async query() { throw new Error("must not write when rate limited"); } };
+  const limited = () => ({ allowed: false, retryAfter: 30 });
+  await withServer(createNkwasibwePayRouter({ pool, authenticateToken: auth, checkRateLimit: limited, env: enabledEnv }), async base => {
+    const response = await fetch(base + "/api/payments/nkwasibwe-pay/simulate", {
+      method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": "nkwasibwe-pay-test-0003" },
+      body: JSON.stringify({ sandboxAcknowledged: true, amountMinor: 1000 })
+    });
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get("retry-after"), "30");
+    assert.equal((await response.json()).code, "PAY_RATE_LIMITED");
+  });
+});
