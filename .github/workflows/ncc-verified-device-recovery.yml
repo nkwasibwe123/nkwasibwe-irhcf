@@ -11,7 +11,10 @@ on:
       - "backend/core/ncc-recovery-runtime.js"
       - "backend/core/ncc-recovery-runtime.test.js"
       - "backend/core/ncc-recovery-server-wiring.test.js"
+      - "backend/core/ncc-device-recovery-browser-ui.test.js"
+      - "backend/core/ncc-device-enrollment-browser-ui.test.js"
       - "backend/server.js"
+      - "backend/core/server-request-log-redaction.test.js"
       - "docs/NKWASIBWE_NATIVE_OAUTH_CONTEXT_CIPHER.md"
       - "backend/core/ncc-device-proof.js"
       - "backend/core/ncc-identity-proof.js"
@@ -19,8 +22,19 @@ on:
       - "backend/core/ncc-google-identity-proof.js"
       - "backend/core/ncc-google-identity-proof.test.js"
       - "backend/core/ncc-device-proof.test.js"
+      - "backend/core/ncc-device-nonce-cleanup-worker.js"
+      - "backend/core/ncc-device-nonce-cleanup-worker.test.js"
+      - "backend/core/ncc-device-card-client-script.test.js"
+      - "backend/core/ncc-social-device-client-script.test.js"
+      - "backend/core/ncc-device-app-client-script.test.js"
+      - "app.js"
+      - "backend/routes/social-routes.js"
+      - "backend/routes/social-routes.test.js"
       - "backend/core/ncc-verified-device-recovery.test.js"
       - "backend/routes/ncc-device-recovery-routes.js"
+      - "backend/routes/ncc-card-routes.js"
+      - "backend/routes/ncc-card-routes.test.js"
+      - "backend/routes/ncc-device-enrollment.test.js"
       - "backend/routes/ncc-device-recovery-routes.test.js"
       - "backend/routes/ncc-recovery-code-ui.test.js"
       - "friends.html"
@@ -43,9 +57,16 @@ jobs:
       - run: node --check backend/core/native-recovery-code-vault.js && node --test backend/core/native-recovery-code-vault.test.js
       - run: node --check backend/core/native-oauth-context-cipher.js && node --test backend/core/native-oauth-context-cipher.test.js
       - run: node --check backend/core/ncc-recovery-runtime.js && node --test backend/core/ncc-recovery-runtime.test.js
-      - run: node --check backend/server.js && node --test backend/core/ncc-recovery-server-wiring.test.js
+      - run: node --check backend/server.js && node --test backend/core/ncc-recovery-server-wiring.test.js backend/core/server-request-log-redaction.test.js
+      - run: node --test backend/core/ncc-device-recovery-browser-ui.test.js
+      - run: node --test backend/core/ncc-device-enrollment-browser-ui.test.js
       - run: node --check backend/core/ncc-device-proof.js
       - run: node --test backend/core/ncc-device-proof.test.js
+      - run: node --check backend/core/ncc-device-nonce-cleanup-worker.js
+      - run: node --test backend/core/ncc-device-nonce-cleanup-worker.test.js backend/core/ncc-device-card-client-script.test.js backend/core/ncc-social-device-client-script.test.js backend/core/ncc-device-app-client-script.test.js
+      - run: node --check app.js
+      - run: node --check backend/routes/social-routes.js && node --test backend/routes/social-routes.test.js
+      - run: node --check backend/routes/ncc-card-routes.js && node --test backend/routes/ncc-card-routes.test.js backend/routes/ncc-device-enrollment.test.js
       - run: node --check backend/core/ncc-identity-proof.js && node --test backend/core/ncc-identity-proof.test.js
       - run: node --check backend/core/ncc-google-identity-proof.js && node --test backend/core/ncc-google-identity-proof.test.js
       - run: node --test backend/core/ncc-verified-device-recovery.test.js

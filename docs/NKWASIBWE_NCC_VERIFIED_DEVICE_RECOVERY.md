@@ -53,3 +53,13 @@ The route factory can optionally receive a recoveryCodeVault dependency and expo
 - Issuing a new set revokes all previous unused codes. The UI must explain this before asking for confirmation and tell the user to save the codes offline before leaving the screen.
 - The vault stores keyed HMAC digests only. The route is not mounted in the live server and is not usable until server composition and schema initialization are completed.
 - Never put recovery codes in analytics, browser local storage, URLs, support logs, or ordinary application logs. If the response is lost, the user must explicitly issue a new set; old unused codes will be revoked.
+
+
+## NCC card API device binding
+
+The NCC member-card read and issuance endpoints now require a fresh P-256 signed request after a device is enrolled. Signatures bind method, exact path, timestamp, one-time nonce and request-body hash; replayed nonces and database failures are rejected. First-card bootstrap is permitted only while no device binding exists. This protection is limited to card read/issue; enrollment/status/recovery and other social or communication endpoints are not thereby device-bound.
+
+
+## Expired NCC device nonce retention
+
+The backend runs a native in-process cleanup worker under the existing WorkerSupervisor after NCC schema initialization. It checks once per hour by default and removes expired device-proof nonce rows in bounded batches of 500, up to five batches per tick. PostgreSQL `FOR UPDATE SKIP LOCKED` allows concurrent instances to work without competing for the same rows. The worker prevents overlapping ticks and exposes safe runtime counters and last-error status. `NCC_DEVICE_NONCE_CLEANUP_INTERVAL_MS` adjusts the interval (minimum 60 seconds). It uses only the existing app process and database; no external scheduler or paid service is required. Unexpired nonces remain intact for replay protection.

@@ -2,6 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const express = require("express");
 const { createSocialRouter, ensureSocialSchema } = require("./social-routes");
 
@@ -13,8 +14,9 @@ async function withServer(app, run) {
 }
 function appFor(pool, authenticated=true) {
   const app=express();
-  app.use(express.json());
-  app.use("/api/social",createSocialRouter({pool,authenticateToken:(req,res,next)=>{
+  app.use((req,res,next)=>{req.rawBody=Buffer.alloc(0);next();});
+  app.use(express.json({verify(req,res,buffer){req.rawBody=Buffer.from(buffer);}}));
+  app.use("/api/social",createSocialRouter({pool,requireBoundDeviceProof:(req,res,next)=>next(),authenticateToken:(req,res,next)=>{
     if(!authenticated) return res.status(401).json({success:false,error:"Unauthorized"});
     req.user={id:7}; next();
   }}));
@@ -35,6 +37,43 @@ test("profile update validates display name and HTTPS avatar",async()=>{
     assert.equal(calls.length,0);
   });
 });
+test("social APIs require an enrolled device proof after account authentication",async()=>{
+  const pool={query:async(sql)=> {
+    assert.match(sql,/FROM ncc_device_bindings/);
+    return {rows:[]};
+  }};
+  const app=express();app.use((req,res,next)=>{req.rawBody=Buffer.alloc(0);next();});app.use(express.json({verify(req,res,buffer){req.rawBody=Buffer.from(buffer);}}));
+  app.use("/api/social",createSocialRouter({pool,authenticateToken:(req,res,next)=>{req.user={id:7};next();}}));
+  await withServer(app,async base=>{
+    const r=await fetch(base+"/api/social/feed");
+    assert.equal(r.status,401);
+    const data=await r.json();
+    assert.equal(data.code,"NCC_DEVICE_PROOF_INVALID");
+  });
+});
+
+test("every social API family is blocked when the device proof middleware rejects",async()=>{
+  const calls=[];
+  const pool={query:async()=>{throw new Error("route handler must not reach the database");}};
+  const app=express();
+  app.use(express.json());
+  app.use("/api/social",createSocialRouter({
+    pool,
+    authenticateToken:(req,res,next)=>{calls.push("auth");req.user={id:7};next();},
+    requireBoundDeviceProof:(req,res)=>{calls.push("device-proof");return res.status(401).json({success:false,code:"NCC_DEVICE_PROOF_INVALID"});}
+  }));
+  const paths=["/feed","/posts","/conversations","/friends","/notifications","/calls","/uploads/sign"];
+  await withServer(app,async base=>{
+    for(const path of paths){
+      const response=await fetch(base+"/api/social"+path);
+      assert.equal(response.status,401,path+" must require a valid enrolled-device proof");
+      assert.equal((await response.json()).code,"NCC_DEVICE_PROOF_INVALID");
+    }
+  });
+  assert.deepEqual(calls.flatMap((value,index)=>index%2===0?[value,calls[index+1]]:[]),
+    Array(paths.length).fill(["auth","device-proof"]).flat());
+});
+
 test("social APIs reject unauthenticated requests",async()=>{
   await withServer(appFor({query:async()=>({rows:[]})},false),async base=>{
     const r=await fetch(base+"/api/social/feed");
@@ -1496,7 +1535,7 @@ test("moderation report queue is fail-closed and review decisions are moderator-
       assert.equal(r.status,400);
     });
     const app=express();app.use(express.json());
-    app.use("/api/social",createSocialRouter({pool:{query:async()=>({rows:[]})},authenticateToken:(req,res,next)=>{req.user={id:8};next();}}));
+    app.use("/api/social",createSocialRouter({pool:{query:async()=>({rows:[]})},requireBoundDeviceProof:(req,res,next)=>next(),authenticateToken:(req,res,next)=>{req.user={id:8};next();},requireBoundDeviceProof:(req,res,next)=>next()}));
     await withServer(app,async base=>{
       const r=await fetch(base+"/api/social/moderation/reports");
       assert.equal(r.status,403);
@@ -2497,5 +2536,38 @@ test("notification filters reject unknown types and invalid read states",async()
   await withServer(appFor(pool),async base=>{
     let r=await fetch(base+"/api/social/notifications?type=unknown");assert.equal(r.status,400);
     r=await fetch(base+"/api/social/notifications/read",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({isRead:"false"})});assert.equal(r.status,400);
+  });
+});
+
+test("a valid enrolled-device signature authorizes social requests and nonce replay is rejected",async()=>{
+  const { publicKey, privateKey }=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+  const deviceId="f8b7d2f0-14f1-4a8e-9e3b-0f9b7d1a8c55";
+  const publicKeyJwk=publicKey.export({format:"jwk"});
+  const nonce=crypto.randomBytes(24).toString("base64url");
+  const timestamp=String(Date.now());
+  const path="/api/social/feed?limit=7";
+  const bodyHash=crypto.createHash("sha256").update("").digest("hex");
+  const canonical=["GET",path,timestamp,nonce,bodyHash].join("\n");
+  const signature=crypto.sign("sha256",Buffer.from(canonical),{key:privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");
+  const { verifyDeviceRequestSignature } = require("../core/ncc-device-proof");
+  assert.equal(verifyDeviceRequestSignature({publicKeyJwk,method:"GET",path,timestamp,nonce,signature,bodyHash,now:Number(timestamp)}),true,"test signature must verify before HTTP middleware");
+  let nonceInsertions=0;
+  const pool={query:async(sql)=>{
+    if(/SELECT device_id,status,public_key_jwk FROM ncc_device_bindings/.test(sql))return {rows:[{device_id:deviceId,status:"active",public_key_jwk:publicKeyJwk}]};
+    if(/INSERT INTO ncc_device_request_nonces/.test(sql)){nonceInsertions++;return {rows:nonceInsertions===1?[{nonce_hash:"once"}]:[]};}
+    return {rows:[]};
+  }};
+  const app=express();
+  app.use((req,res,next)=>{req.rawBody=Buffer.alloc(0);next();});
+  app.use(express.json({verify(req,res,buffer){req.rawBody=Buffer.from(buffer);}}));
+  app.use("/api/social",createSocialRouter({pool,authenticateToken:(req,res,next)=>{req.user={id:7};next();}}));
+  await withServer(app,async base=>{
+    const headers={"X-NCC-Device-ID":deviceId,"X-NCC-Timestamp":timestamp,"X-NCC-Nonce":nonce,"X-NCC-Signature":signature};
+    const first=await fetch(base+path,{headers});
+    assert.equal(first.status,200);
+    const second=await fetch(base+path,{headers});
+    assert.equal(second.status,409);
+    const data=await second.json();
+    assert.equal(data.code,"NCC_DEVICE_REQUEST_REPLAYED");
   });
 });

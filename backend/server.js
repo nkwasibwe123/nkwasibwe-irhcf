@@ -100,6 +100,7 @@ try {
 }
 const localModelConfigured = localModelGenerator?.configured === true;
 const { WorkerSupervisor } = require("./core/worker-supervisor");
+const { NccDeviceNonceCleanupWorker } = require("./core/ncc-device-nonce-cleanup-worker");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
 const { createPostgresResearchQueueRepository } = require("./core/research-review-postgres-queue");
@@ -372,7 +373,11 @@ app.use(
       "Authorization",
       "Idempotency-Key",
       "X-Request-ID",
-      "X-Session-ID"
+      "X-Session-ID",
+      "X-NCC-Device-ID",
+      "X-NCC-Timestamp",
+      "X-NCC-Nonce",
+      "X-NCC-Signature"
     ]
   })
 );
@@ -381,10 +386,18 @@ app.use(
 // JSON BODY PARSER
 // ============================================================
 
+app.use((req, res, next) => {
+  // Keep the exact bytes used by NCC device signatures, including empty GET bodies.
+  req.rawBody = Buffer.alloc(0);
+  next();
+});
+
 app.use(
   express.json({
-    limit:
-      LIMITS.requestBodyBytes
+    limit: LIMITS.requestBodyBytes,
+    verify(req, res, buffer) {
+      req.rawBody = Buffer.from(buffer);
+    }
   })
 );
 
@@ -25671,8 +25684,7 @@ function registerIRHCFAuthFailure(
         req.method,
 
       path:
-        req.originalUrl ||
-        req.url,
+        req.path,
 
       message:
         `Authentication failure count: ${count}`
@@ -25829,8 +25841,7 @@ function irhcfSecurityMiddleware(
             req.method,
 
           path:
-            req.originalUrl ||
-            req.url,
+            req.path,
 
           message:
             "IP request rate exceeded"
@@ -25958,8 +25969,7 @@ function irhcfUserSecurityGuard(
             req.method,
 
           path:
-            req.originalUrl ||
-            req.url,
+            req.path,
 
           message:
             "Blocked user attempted request"
@@ -26028,8 +26038,7 @@ function irhcfUserSecurityGuard(
             req.method,
 
           path:
-            req.originalUrl ||
-            req.url,
+            req.path,
 
           message:
             "User request rate exceeded"
@@ -26339,8 +26348,7 @@ function irhcfAgentSecurityGuard(
             req.method,
 
           path:
-            req.originalUrl ||
-            req.url,
+            req.path,
 
           message:
             "Agent execution requires authenticated user"
@@ -26401,8 +26409,7 @@ function irhcfAgentSecurityGuard(
             req.method,
 
           path:
-            req.originalUrl ||
-            req.url,
+            req.path,
 
           message:
             "Agent execution rate exceeded"
@@ -27294,8 +27301,7 @@ function irhcfRequestTimeoutGuard(
               req.method,
 
             path:
-              req.originalUrl ||
-              req.url,
+              req.path,
 
             message:
               "Request exceeded configured timeout"
@@ -30528,7 +30534,7 @@ app.use(
                 req.method,
 
               path:
-                req.originalUrl,
+                req.path,
 
               status:
                 res.statusCode,
@@ -33396,8 +33402,17 @@ const scheduleWorker =
     taskEngine: persistentTaskEngine
   });
 
+const nccDeviceNonceCleanupWorker = new NccDeviceNonceCleanupWorker({
+  pool,
+  intervalMs: Number(process.env.NCC_DEVICE_NONCE_CLEANUP_INTERVAL_MS) || 60 * 60 * 1000,
+  batchSize: 500,
+  maxBatchesPerTick: 5,
+  logger: console
+});
+
 const workerSupervisor = new WorkerSupervisor({
   workers: [
+    { name: "ncc-device-nonce-cleanup", instance: nccDeviceNonceCleanupWorker },
     { name: "task-engine", instance: persistentTaskEngine },
     { name: "schedule", instance: scheduleWorker },
     { name: "self-improvement", instance: selfImprovementWorker },
@@ -33488,7 +33503,7 @@ app.use(
         "ROUTE_NOT_FOUND",
 
       path:
-        req.originalUrl,
+        req.path,
 
       requestId:
         req.requestId ||
@@ -33541,7 +33556,7 @@ app.use(
           req?.method,
 
         path:
-          req?.originalUrl,
+          req?.path,
 
         error
 
@@ -33634,7 +33649,7 @@ app.use(
               req?.method,
 
             path:
-              req?.originalUrl,
+              req?.path,
 
             status:
               safeStatus,

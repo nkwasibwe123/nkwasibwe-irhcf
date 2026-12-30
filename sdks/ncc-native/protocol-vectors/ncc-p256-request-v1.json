@@ -1,0 +1,18 @@
+{
+  "name": "NCC P-256 signed request interoperability vector v1",
+  "deviceId": "123e4567-e89b-12d3-a456-426614174000",
+  "method": "POST",
+  "requestTarget": "/api/ncc/card?view=full&lang=rw",
+  "timestamp": "1798650000000",
+  "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX",
+  "bodyUtf8": "{\"message\":\"NCC protocol vector\",\"count\":7}",
+  "bodySha256": "8897dac084f5dc26aa5d9334e670b53608667cda94315128fb87a3136419e1c4",
+  "canonicalUtf8": "POST\n/api/ncc/card?view=full&lang=rw\n1798650000000\nAAECAwQFBgcICQoLDA0ODxAREhMUFRYX\n8897dac084f5dc26aa5d9334e670b53608667cda94315128fb87a3136419e1c4",
+  "publicKeyJwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "_f6dS_EOVwZI8WWRIv_jOL13M3pbGXfplyeeZ9pcBlc",
+    "y": "gHN4QrwJuHwbi4wbg1eH-NBLTaGIr5A03es2wBs29CE"
+  },
+  "signatureP1363Base64Url": "a-Hb76D4X2wRf87LO5KLCVq2SAb8L5KFXctGH6Bbf0SBItmOblUZFyp5NHFQRDQzwEbE3hPZYmW7ZOTaPe7Efw"
+}

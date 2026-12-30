@@ -1,104 +1,87 @@
 "use strict";
-
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const {
-  createNccDeviceProofMiddleware, canonicalRequest, verifyDeviceRequestSignature
-} = require("./ncc-device-proof");
-
+const { createNccDeviceProofMiddleware, canonicalRequest, verifyDeviceRequestSignature, requestBodyHash } = require("./ncc-device-proof");
 function signed(pair, options = {}) {
-  const timestamp = String(options.timestamp ?? Date.now());
-  const nonce = options.nonce ?? crypto.randomBytes(24).toString("base64url");
-  const method = options.method ?? "POST";
-  const path = options.path ?? "/api/payments/nkwasibwe-pay/ncc/card";
-  const message = canonicalRequest({ method, path, timestamp, nonce });
-  const signature = crypto.sign("sha256", Buffer.from(message), {
-    key: pair.privateKey, dsaEncoding: "ieee-p1363"
-  }).toString("base64url");
-  return { timestamp, nonce, method, path, signature };
+  const timestamp = String(options.timestamp ?? Date.now()), nonce = options.nonce ?? crypto.randomBytes(24).toString("base64url");
+  const method = options.method ?? "POST", path = options.path ?? "/api/payments/nkwasibwe-pay/ncc/card";
+  const bodyHash = options.bodyHash ?? crypto.createHash("sha256").update(options.body ?? "", "utf8").digest("hex");
+  const signature = crypto.sign("sha256", Buffer.from(canonicalRequest({method,path,timestamp,nonce,bodyHash})),
+    {key:pair.privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");
+  return {timestamp,nonce,method,path,bodyHash,signature};
 }
-
-test("accepts only a valid, fresh P-256 signature", () => {
-  const pair = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const publicKeyJwk = pair.publicKey.export({ format: "jwk" });
-  const proof = signed(pair);
-  assert.equal(verifyDeviceRequestSignature({ publicKeyJwk, ...proof }), true);
-  assert.equal(verifyDeviceRequestSignature({ publicKeyJwk, ...proof, path: proof.path + "?changed=1" }), false);
-  assert.equal(verifyDeviceRequestSignature({ publicKeyJwk, ...proof, timestamp: String(Date.now() - 600000) }), false);
+function response() {
+  const state={statusCode:200,body:null,headers:{}};
+  return {state,status(code){state.statusCode=code;return this;},json(value){state.body=value;return this;},setHeader(k,v){state.headers[k]=v;}};
+}
+test("valid fresh P-256 proof binds method, path, timestamp, nonce and body hash",()=>{
+  const pair=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"}),publicKeyJwk=pair.publicKey.export({format:"jwk"});
+  const proof=signed(pair,{body:'{"amount":10}'});
+  assert.equal(verifyDeviceRequestSignature({publicKeyJwk,...proof}),true);
+  assert.equal(verifyDeviceRequestSignature({publicKeyJwk,...proof,path:proof.path+"?x=1"}),false);
+  assert.equal(verifyDeviceRequestSignature({publicKeyJwk,...proof,bodyHash:crypto.createHash("sha256").update('{"amount":11}').digest("hex")}),false);
+  assert.equal(verifyDeviceRequestSignature({publicKeyJwk,...proof,timestamp:String(Date.now()-600000)}),false);
+});
+test("body hash uses captured raw bytes or stable JSON serialization",()=>{
+  const rawBody=Buffer.from('{ "x": 1 }');
+  assert.equal(requestBodyHash({rawBody,body:{x:1}}),crypto.createHash("sha256").update(rawBody).digest("hex"));
+  assert.equal(requestBodyHash({body:{x:1}}),crypto.createHash("sha256").update('{"x":1}').digest("hex"));
+});
+test("requires authenticated user",async()=>{
+  const mw=createNccDeviceProofMiddleware({pool:{async query(){throw Error("must not query");}}}),res=response();
+  await mw({user:null,get:()=>""},res,()=>assert.fail("next must not run"));
+  assert.equal(res.state.statusCode,401);assert.equal(res.state.body.code,"NCC_AUTH_REQUIRED");
+});
+test("requires matching active binding and rejects invalid proof",async()=>{
+  const mw=createNccDeviceProofMiddleware({pool:{async query(){return{rows:[{device_id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",status:"active",public_key_jwk:{}}]};}}}),res=response();
+  await mw({user:{id:1},get:()=>""},res,()=>assert.fail("next must not run"));
+  assert.equal(res.state.statusCode,401);assert.equal(res.state.body.code,"NCC_DEVICE_PROOF_INVALID");
+});
+test("consumes nonce once after valid proof",async()=>{
+  const pair=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"}),jwk=pair.publicKey.export({format:"jwk"});
+  const proof=signed(pair,{body:'{"x":1}'});let used=false;
+  const pool={async query(sql,params){
+    if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[{device_id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",status:"active",public_key_jwk:jwk}]};
+    if(sql.includes("INSERT INTO ncc_device_request_nonces")){assert.equal(params.length,3);if(used)return{rows:[]};used=true;return{rows:[{nonce_hash:"ok"}]};}
+    throw Error("unexpected query");
+  }};
+  const mw=createNccDeviceProofMiddleware({pool}),headers={"X-NCC-Device-ID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","X-NCC-Timestamp":proof.timestamp,"X-NCC-Nonce":proof.nonce,"X-NCC-Signature":proof.signature};
+  const req={user:{id:7},method:proof.method,originalUrl:proof.path,body:{x:1},get:n=>headers[n]||""};
+  const first=response();let next=0;await mw(req,first,()=>next++);assert.equal(next,1);
+  const second=response();await mw(req,second,()=>next++);assert.equal(second.state.statusCode,409);assert.equal(second.state.body.code,"NCC_DEVICE_REQUEST_REPLAYED");assert.equal(next,1);
+});
+test("database failure fails closed",async()=>{
+  const mw=createNccDeviceProofMiddleware({pool:{async query(){throw Error("offline");}}}),res=response();
+  await mw({user:{id:1},get:()=>""},res,()=>assert.fail("must fail closed"));
+  assert.equal(res.state.statusCode,503);assert.equal(res.state.body.code,"NCC_DEVICE_PROOF_UNAVAILABLE");
+});
+test("revoked binding cannot use bootstrap",async()=>{
+  const mw=createNccDeviceProofMiddleware({allowUnboundForBootstrap:true,pool:{async query(){return{rows:[{device_id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",status:"revoked",public_key_jwk:{}}]};}}}),res=response();
+  await mw({user:{id:1},get:()=>""},res,()=>assert.fail("must not pass"));
+  assert.equal(res.state.statusCode,401);assert.equal(res.state.body.code,"NCC_DEVICE_PROOF_INVALID");
+});
+test("bootstrap is allowed only for an account with no binding and no device id",async()=>{
+  const mw=createNccDeviceProofMiddleware({allowUnboundForBootstrap:true,pool:{async query(){return{rows:[]};}}}),res=response();let called=false;
+  await mw({user:{id:1},get:()=>""},res,()=>called=true);
+  assert.equal(called,true);assert.equal(res.state.headers["Cache-Control"],"no-store");
 });
 
-test("rejects malformed signatures, nonces and invalid public keys", () => {
-  assert.equal(verifyDeviceRequestSignature({ publicKeyJwk: {}, method: "GET", path: "/", timestamp: Date.now(), nonce: "bad", signature: "bad" }), false);
+test("expired nonce cleanup deletes at most the requested batch with SKIP LOCKED",async()=>{
+  const { cleanupExpiredNccDeviceNonces } = require("./ncc-device-proof");
+  let captured;
+  const pool={async query(sql,params){captured={sql,params};return{rowCount:3,rows:[{nonce_hash:"a"},{nonce_hash:"b"},{nonce_hash:"c"}]};}};
+  assert.equal(await cleanupExpiredNccDeviceNonces(pool,{limit:25}),3);
+  assert.match(captured.sql,/expires_at <= CURRENT_TIMESTAMP/);
+  assert.match(captured.sql,/LIMIT \$1/);
+  assert.match(captured.sql,/FOR UPDATE SKIP LOCKED/);
+  assert.deepEqual(captured.params,[25]);
 });
-
-test("middleware fails closed without authenticated user or active device proof", async () => {
-  const middleware = createNccDeviceProofMiddleware({ pool: { async query() { throw new Error("must not query"); } } });
-  const responses = [];
-  const res = { status(code) { responses.push(code); return this; }, json(value) { responses.push(value.code); return this; }, setHeader() {} };
-  await middleware({ user: null, get: () => "" }, res, () => assert.fail("next must not run"));
-  assert.deepEqual(responses, [401, "NCC_AUTH_REQUIRED"]);
-});
-
-test("middleware rejects invalid device signatures and never calls next", async () => {
-  const middleware = createNccDeviceProofMiddleware({ pool: { async query() { return { rows: [{ public_key_jwk: {} }] }; } } });
-  const headers = {
-    "X-NCC-Device-ID": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-    "X-NCC-Timestamp": String(Date.now()),
-    "X-NCC-Nonce": crypto.randomBytes(24).toString("base64url"),
-    "X-NCC-Signature": crypto.randomBytes(64).toString("base64url")
-  };
-  const responses = [];
-  const req = { user: { id: 1 }, method: "GET", originalUrl: "/api/test", get: name => headers[name] || "" };
-  const res = { status(code) { responses.push(code); return this; }, json(value) { responses.push(value.code); return this; }, setHeader() {} };
-  await middleware(req, res, () => assert.fail("next must not run"));
-  assert.deepEqual(responses, [401, "NCC_DEVICE_PROOF_INVALID"]);
-});
-
-test("stores nonce after proof validation and rejects replay atomically", async () => {
-  const pair = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const publicKeyJwk = pair.publicKey.export({ format: "jwk" });
-  const proof = signed(pair);
-  const calls = [];
-  let nonceUsed = false;
-  const pool = { async query(sql, params) {
-    calls.push(sql);
-    if (/SELECT public_key_jwk/.test(sql)) return { rows: [{ public_key_jwk: publicKeyJwk }] };
-    if (/INSERT INTO ncc_device_request_nonces/.test(sql)) {
-      if (nonceUsed) return { rows: [] };
-      nonceUsed = true;
-      return { rows: [{ nonce_hash: "ok" }] };
-    }
-    throw new Error("unexpected query");
-  } };
-  const middleware = createNccDeviceProofMiddleware({ pool });
-  const headers = {
-    "X-NCC-Device-ID": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-    "X-NCC-Timestamp": proof.timestamp, "X-NCC-Nonce": proof.nonce, "X-NCC-Signature": proof.signature
-  };
-  const req = { user: { id: 1 }, method: proof.method, originalUrl: proof.path, get: name => headers[name] || "" };
-  function response() {
-    const state = { statusCode: 200, body: null, headers: {} };
-    return { state, status(code) { state.statusCode = code; return this; }, json(value) { state.body = value; return this; }, setHeader(k,v) { state.headers[k]=v; } };
-  }
-  const first = response(); let nextCount = 0;
-  await middleware(req, first, () => { nextCount++; });
-  assert.equal(nextCount, 1);
-  const second = response();
-  await middleware(req, second, () => { nextCount++; });
-  assert.equal(second.state.statusCode, 409);
-  assert.equal(second.state.body.code, "NCC_DEVICE_REQUEST_REPLAYED");
-  assert.equal(nextCount, 1);
-  assert.equal(calls.length, 4);
-});
-
-test("database failure is fail-closed", async () => {
-  const middleware = createNccDeviceProofMiddleware({ pool: { async query() { throw new Error("offline"); } } });
-  const headers = { "X-NCC-Device-ID": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
-  const req = { user: { id: 1 }, get: name => headers[name] || "" };
-  const state = { statusCode: 200 };
-  const res = { status(code) { state.statusCode=code; return this; }, json(value) { state.body=value; return this; }, setHeader() {} };
-  await middleware(req,res,()=>assert.fail("must fail closed"));
-  assert.equal(state.statusCode,503);
-  assert.equal(state.body.code,"NCC_DEVICE_PROOF_UNAVAILABLE");
+test("expired nonce cleanup rejects unsafe batch sizes before database access",async()=>{
+  const { cleanupExpiredNccDeviceNonces } = require("./ncc-device-proof");
+  let queried=false;
+  const pool={async query(){queried=true;return{rowCount:0,rows:[]};}};
+  for(const limit of [0,-1,1.5,5001,"500"]) await assert.rejects(cleanupExpiredNccDeviceNonces(pool,{limit}),/between 1 and 5000/);
+  await assert.rejects(cleanupExpiredNccDeviceNonces(null),/PostgreSQL query interface/);
+  assert.equal(queried,false);
 });

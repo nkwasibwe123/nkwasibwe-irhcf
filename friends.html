@@ -419,13 +419,51 @@ html[data-irhcf-custom-background="true"] .short-video-card{
  const form=document.getElementById("nccGateForm"),button=document.getElementById("nccGateCreate");
  const message=document.getElementById("nccGateMessage"),existing=document.getElementById("nccGateExisting"),number=document.getElementById("nccGateNumber");
  const token=()=>{try{return localStorage.getItem(TOKEN_KEY)||"";}catch(_){return "";}};
+ function openDeviceDb(){return new Promise((resolve,reject)=>{const request=indexedDB.open("irhcf-ncc-device-key-v1",1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains("device"))request.result.createObjectStore("device");};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});}
+ async function readDeviceRecord(){const db=await openDeviceDb();return new Promise((resolve,reject)=>{const tx=db.transaction("device","readonly"),request=tx.objectStore("device").get("current");request.onsuccess=()=>{db.close();resolve(request.result||null);};request.onerror=()=>{db.close();reject(request.error);};});}
+ function base64url(bytes){let binary="";for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
  async function call(path,options={}){
   const t=token();if(!t)throw new Error("Sign in to your Nkwasibwe IRHCF account first.");
-  const response=await fetch(API+path,{...options,headers:{"Content-Type":"application/json","Authorization":"Bearer "+t,...(options.headers||{})}});
+  const headers={"Content-Type":"application/json","Authorization":"Bearer "+t,...(options.headers||{})};
+  if(/\/ncc\/card(?:\/issue)?$/.test(path)){
+   let device=null;try{device=await readDeviceRecord();}catch(_){device=null;}
+   if(device?.enrolled===true&&device?.privateKey&&device?.deviceId){
+    const timestamp=String(Date.now()),nonce=base64url(crypto.getRandomValues(new Uint8Array(24)));
+    const method=String(options.method||"GET").toUpperCase(),bodyText=options.body===undefined?"":String(options.body);
+    const bodyHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bodyText)))).map(value=>value.toString(16).padStart(2,"0")).join("");
+    const canonical=[method,path,timestamp,nonce,bodyHash].join("\n");
+    const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},device.privateKey,new TextEncoder().encode(canonical));
+    Object.assign(headers,{"X-NCC-Device-ID":device.deviceId,"X-NCC-Timestamp":timestamp,"X-NCC-Nonce":nonce,"X-NCC-Signature":base64url(signature)});
+   }
+  }
+  const response=await fetch(API+path,{...options,headers,cache:"no-store",credentials:"omit"});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.message||data.error||data.code||("NCC request failed ("+response.status+")."));
   return data;
  }
+ async function signedSocialFetch(url,options={}){
+  const t=token();if(!t)throw new Error("Sign in to Nkwasibwe IRHCF to use NCC social services.");
+  const target=new URL(url,API),apiOrigin=new URL(API).origin;
+  if(target.origin!==apiOrigin||!target.pathname.startsWith("/api/social/"))throw new Error("NCC device signing is restricted to this account's social API.");
+  const device=await readDeviceRecord();
+  if(device?.enrolled!==true||!device?.privateKey||!device?.deviceId)throw new Error("NCC_DEVICE_ENROLLMENT_REQUIRED: Secure this phone in the NCC Device Security panel before using messages, calls and community services.");
+  const method=String(options.method||"GET").toUpperCase();
+  const bodyText=options.body===undefined?"":typeof options.body==="string"?options.body:null;
+  if(bodyText===null)throw new Error("NCC signed requests require a serialized request body.");
+  const timestamp=String(Date.now()),nonce=base64url(crypto.getRandomValues(new Uint8Array(24)));
+  const bodyHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bodyText)))).map(value=>value.toString(16).padStart(2,"0")).join("");
+  const signedPath=target.pathname+target.search;
+  const canonical=[method,signedPath,timestamp,nonce,bodyHash].join("\n");
+  const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},device.privateKey,new TextEncoder().encode(canonical));
+  const headers=new Headers(options.headers||{});
+  headers.set("Authorization","Bearer "+t);
+  headers.set("X-NCC-Device-ID",device.deviceId);
+  headers.set("X-NCC-Timestamp",timestamp);
+  headers.set("X-NCC-Nonce",nonce);
+  headers.set("X-NCC-Signature",base64url(signature));
+  return fetch(target.href,{...options,headers,cache:"no-store",credentials:"omit"});
+ }
+ window.IRHCFNCCDeviceSignedFetch=signedSocialFetch;
  function show(card){
   number.textContent=String(card.memberNumber||"").replace(/^(\d{3})(\d)(\d)(\d{5})$/,"$1 $2 $3 $4");
   existing.hidden=false;form.hidden=true;
@@ -447,6 +485,46 @@ html[data-irhcf-custom-background="true"] .short-video-card{
  });
  window.addEventListener("storage",e=>{if(e.key===TOKEN_KEY)load();});
  load();
+})();
+</script>
+
+<section class="feed-panel" id="nccDeviceEnrollmentPanel" aria-labelledby="nccDeviceEnrollmentTitle">
+  <h2 id="nccDeviceEnrollmentTitle">🔒 Secure this phone for NCC recovery</h2>
+  <p class="feed-subtitle">Register one cryptographic device key on your current phone. Keep this browser data safe and create offline recovery codes before you lose access.</p>
+  <button id="nccDeviceEnrollButton" class="feed-action" type="button">Secure this phone</button>
+  <p id="nccDeviceEnrollStatus" class="feed-status" role="status" aria-live="polite">Checking this phone’s NCC device status…</p>
+</section>
+<script>
+(function(){
+  "use strict";
+  const API=window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com";
+  const TOKEN_KEY="nkwasibwe_auth_token",DB_NAME="irhcf-ncc-device-key-v1",STORE="device";
+  const button=document.getElementById("nccDeviceEnrollButton"),status=document.getElementById("nccDeviceEnrollStatus");
+  if(!button||!status)return;
+  const token=()=>{try{return localStorage.getItem(TOKEN_KEY)||"";}catch(_){return "";}};
+  function openDb(){return new Promise((resolve,reject)=>{const request=indexedDB.open(DB_NAME,1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains(STORE))request.result.createObjectStore(STORE);};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});}
+  async function save(value){const db=await openDb();return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,"readwrite");tx.objectStore(STORE).put(value,"current");tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};});}
+  async function read(){const db=await openDb();return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,"readonly"),request=tx.objectStore(STORE).get("current");request.onsuccess=()=>{db.close();resolve(request.result||null);};request.onerror=()=>{db.close();reject(request.error);};});}
+  async function call(path,options={}){const t=token();if(!t)throw new Error("Sign in first.");const response=await fetch(API+path,{...options,headers:{"Authorization":"Bearer "+t,"Content-Type":"application/json",...(options.headers||{})},cache:"no-store",credentials:"omit"});const data=await response.json().catch(()=>({}));if(!response.ok||data.success!==true)throw new Error(data.code||"NCC_DEVICE_ENROLLMENT_UNAVAILABLE");return data;}
+  function base64url(bytes){let binary="";for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
+  async function refresh(){if(!token()){status.textContent="Sign in to secure this phone.";button.disabled=true;return;}try{const data=await call("/api/payments/nkwasibwe-pay/ncc/device/status");if(data.bound){button.disabled=true;const local=await read();status.textContent=local?.privateKey?"This phone has an active NCC device key. Keep browser data safe; create and store recovery codes offline.":"An NCC device is already bound, but this browser has no local private key. Do not try to enroll another device; use verified recovery on the replacement phone.";return;}button.disabled=false;status.textContent=data.device?.status==="revoked"?"The prior device is revoked. Use verified device recovery; ordinary enrollment cannot replace it.":"No active NCC device is bound. You can securely enroll this phone."; }catch(error){button.disabled=true;status.textContent="Could not check NCC device status: "+String(error.message||"request failed");}}
+  button.addEventListener("click",async()=>{
+    button.disabled=true;status.textContent="Generating and saving a non-exportable P-256 private key…";
+    let local;
+    try{
+      if(!window.crypto?.subtle||!window.indexedDB)throw new Error("Secure browser cryptography and IndexedDB are required.");
+      local=await read();
+      if(!local?.privateKey){const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);local={privateKey:pair.privateKey,publicKey:await crypto.subtle.exportKey("jwk",pair.publicKey),deviceId:crypto.randomUUID()};await save(local);}
+      const challenge=await call("/api/payments/nkwasibwe-pay/ncc/device/challenge",{method:"POST",body:"{}"});
+      const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},local.privateKey,new TextEncoder().encode(challenge.challenge));
+      const enrolled=await call("/api/payments/nkwasibwe-pay/ncc/device/enroll",{method:"POST",body:JSON.stringify({challengeId:challenge.challengeId,challenge:challenge.challenge,signature:base64url(signature),publicKey:local.publicKey})});
+      local.deviceId=enrolled.device?.deviceId||local.deviceId;local.enrolled=true;await save(local);
+      status.textContent="This phone’s NCC device key is enrolled. Card read and issue requests are device-bound; social messaging, calls and other NCC endpoints are not yet device-bound. Keep browser data safe and store recovery codes offline.";
+    }catch(error){status.textContent="Device enrollment could not be confirmed: "+String(error.message||"request failed")+". Keep this browser data intact and refresh device status before retrying.";}
+    finally{await refresh();}
+  });
+  refresh();
+  window.addEventListener("storage",event=>{if(event.key===TOKEN_KEY)refresh();});
 })();
 </script>
 
@@ -519,6 +597,118 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 })();
 </script>
 
+<section class="feed-panel" id="nccDeviceRecoveryPanel" aria-labelledby="nccDeviceRecoveryTitle">
+  <h2 id="nccDeviceRecoveryTitle">📱 Recover NCC on a replacement phone</h2>
+  <p class="feed-subtitle">If your old phone is lost, start a verified recovery on this phone. A 24-hour security cooldown applies before the replacement can become active.</p>
+  <p class="feed-subtitle">You need an active IRHCF sign-in, one unused NCC recovery code, and either your account password or the Google account already linked to this IRHCF account.</p>
+  <button id="nccRecoveryStartDevice" class="feed-action" type="button">Start recovery on this phone</button>
+  <p id="nccRecoveryDeviceStatus" class="feed-status" role="status" aria-live="polite">Sign in to start NCC device recovery.</p>
+  <div id="nccRecoveryDevicePending" hidden>
+    <p id="nccRecoveryDeviceCountdown" class="feed-subtitle"></p>
+    <label for="nccRecoveryDeviceCode">One-time NCC recovery code</label>
+    <input id="nccRecoveryDeviceCode" type="password" autocomplete="off" maxlength="64" spellcheck="false">
+    <div id="nccRecoveryDeviceMethods" hidden>
+      <label for="nccRecoveryDevicePassword">Account password (password-backed accounts)</label>
+      <input id="nccRecoveryDevicePassword" type="password" autocomplete="current-password" maxlength="1024">
+      <button id="nccRecoveryDevicePasswordComplete" class="feed-action" type="button">Verify password and recover</button>
+      <button id="nccRecoveryDeviceGoogleComplete" class="feed-action" type="button">Verify with linked Google account</button>
+    </div>
+  </div>
+</section>
+<script>
+(function(){
+  "use strict";
+  const API=window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com";
+  const API_ORIGIN=new URL(API,window.location.href).origin;
+  const TOKEN_KEY="nkwasibwe_auth_token";
+  const BASE="/api/payments/nkwasibwe-pay/ncc/device-recovery";
+  const DB_NAME="irhcf-ncc-device-recovery-v1",STORE="pending";
+  const start=document.getElementById("nccRecoveryStartDevice");
+  const status=document.getElementById("nccRecoveryDeviceStatus");
+  const pending=document.getElementById("nccRecoveryDevicePending");
+  const countdown=document.getElementById("nccRecoveryDeviceCountdown");
+  const codeInput=document.getElementById("nccRecoveryDeviceCode");
+  const methods=document.getElementById("nccRecoveryDeviceMethods");
+  const passwordInput=document.getElementById("nccRecoveryDevicePassword");
+  const passwordButton=document.getElementById("nccRecoveryDevicePasswordComplete");
+  const googleButton=document.getElementById("nccRecoveryDeviceGoogleComplete");
+  if(!start||!status||!pending||!countdown||!codeInput||!methods||!passwordInput||!passwordButton||!googleButton)return;
+  let record=null,timer=null;
+  const token=()=>{try{return localStorage.getItem(TOKEN_KEY)||"";}catch(_){return "";}};
+  function openDb(){return new Promise((resolve,reject)=>{const request=indexedDB.open(DB_NAME,1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains(STORE))request.result.createObjectStore(STORE);};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});}
+  async function storeRecord(value){const db=await openDb();return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,"readwrite");tx.objectStore(STORE).put(value,"current");tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};});}
+  async function readRecord(){const db=await openDb();return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,"readonly"),request=tx.objectStore(STORE).get("current");request.onsuccess=()=>{db.close();resolve(request.result||null);};request.onerror=()=>{db.close();reject(request.error);};});}
+  async function clearRecord(){const db=await openDb();return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,"readwrite");tx.objectStore(STORE).delete("current");tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};});}
+  async function openDeviceKeyDb(){return new Promise((resolve,reject)=>{const request=indexedDB.open("irhcf-ncc-device-key-v1",1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains("device"))request.result.createObjectStore("device");};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});}
+  async function stageReplacementKey(){const db=await openDeviceKeyDb();return new Promise((resolve,reject)=>{const tx=db.transaction("device","readwrite");tx.objectStore("device").put({deviceId:record.deviceId,privateKey:record.privateKey,publicKey:record.publicKey,enrolled:false},"pending");tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};});}
+  async function activateReplacementKey(){const db=await openDeviceKeyDb();return new Promise((resolve,reject)=>{const tx=db.transaction("device","readwrite"),store=tx.objectStore("device"),request=store.get("pending");request.onsuccess=()=>{const staged=request.result;if(!staged||staged.deviceId!==record.deviceId){tx.abort();return;}store.put({...staged,enrolled:true},"current");store.delete("pending");};tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error||request.error);};tx.onabort=()=>{db.close();reject(tx.error||new Error("Replacement device key staging record is missing."));};});}
+  async function reconcileCompletedReplacement(){const db=await openDeviceKeyDb();const staged=await new Promise((resolve,reject)=>{const tx=db.transaction("device","readonly"),request=tx.objectStore("device").get("pending");request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>reject(request.error);});db.close();if(!staged?.deviceId)return false;const t=token();if(!t)return false;const response=await fetch(API+"/api/payments/nkwasibwe-pay/ncc/device/status",{headers:{"Authorization":"Bearer "+t},cache:"no-store",credentials:"omit"});if(!response.ok)return false;const statusData=await response.json().catch(()=>({}));if(statusData.success!==true||statusData.bound!==true||statusData.device?.deviceId!==staged.deviceId)return false;const target=await openDeviceKeyDb();await new Promise((resolve,reject)=>{const tx=target.transaction("device","readwrite"),store=tx.objectStore("device");store.put({...staged,enrolled:true},"current");store.delete("pending");tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});target.close();return true;}
+  async function call(path,body){const t=token();if(!t)throw new Error("Sign in to your IRHCF account first.");const response=await fetch(API+BASE+path,{method:"POST",headers:{"Authorization":"Bearer "+t,"Content-Type":"application/json"},cache:"no-store",credentials:"omit",body:JSON.stringify(body)});const data=await response.json().catch(()=>({}));if(!response.ok||data.success!==true)throw new Error(data.code||"NCC_DEVICE_RECOVERY_UNAVAILABLE");return data;}
+  function showMessage(value){status.textContent=value;}
+  function render(){
+    if(!record){pending.hidden=true;start.disabled=false;return;}
+    pending.hidden=false;start.disabled=true;
+    const remaining=new Date(record.recoverAfter).getTime()-Date.now();
+    if(remaining>0){methods.hidden=true;countdown.textContent="Security cooldown remaining: "+Math.ceil(remaining/3600000)+" hour(s). The old device remains bound until recovery completes.";showMessage("Recovery request saved on this phone. Keep this browser data safe until the cooldown ends.");}
+    else if(new Date(record.expiresAt).getTime()<=Date.now()){methods.hidden=true;countdown.textContent="This recovery request has expired. Start a new request to begin a new security cooldown.";showMessage("Recovery request expired.");start.disabled=false;}
+    else{methods.hidden=false;countdown.textContent="Security cooldown completed. Enter an unused recovery code and verify your identity to activate this phone.";showMessage("Ready for identity verification.");}
+  }
+  function base64url(bytes){let binary="";for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
+  async function startRecovery(){
+    if(!token()){showMessage("Sign in first.");return;}
+    if(!window.crypto?.subtle||!window.indexedDB){showMessage("This browser does not support secure device-key storage.");return;}
+    start.disabled=true;showMessage("Creating a private key for this phone…");
+    try{
+      const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
+      const publicKey=await crypto.subtle.exportKey("jwk",pair.publicKey);
+      const deviceId=crypto.randomUUID();
+      const data=await call("/begin",{replacementDeviceId:deviceId,publicKey});
+      record={deviceId,privateKey:pair.privateKey,publicKey,recovery:data.recovery};
+      record.requestId=data.recovery.requestId;record.challenge=data.recovery.challenge;record.recoverAfter=data.recovery.recoverAfter;record.expiresAt=data.recovery.expiresAt;
+      await storeRecord(record);render();
+    }catch(error){start.disabled=false;showMessage("Could not start recovery: "+String(error.message||"request failed")+". An existing active NCC device binding is required.");}
+  }
+  async function signedRequest(){
+    if(!record?.privateKey||!record.requestId||!record.challenge)throw new Error("Replacement-device key or recovery challenge is unavailable.");
+    const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},record.privateKey,new TextEncoder().encode(record.challenge));
+    return base64url(signature);
+  }
+  async function finish(identityProof){
+    if(!record)throw new Error("Start a recovery request first.");
+    if(Date.now()<new Date(record.recoverAfter).getTime())throw new Error("NCC_RECOVERY_COOLDOWN_ACTIVE");
+    if(new Date(record.expiresAt).getTime()<=Date.now())throw new Error("NCC_RECOVERY_REQUEST_EXPIRED");
+    const recoveryCode=codeInput.value.trim();if(!recoveryCode)throw new Error("Enter an unused NCC recovery code.");
+    const signature=await signedRequest();
+    await stageReplacementKey();
+    const result=await call("/complete",{requestId:record.requestId,challenge:record.challenge,signature,recoveryCode,identityProof});
+    await activateReplacementKey();
+    await clearRecord();record=null;codeInput.value="";passwordInput.value="";render();
+    showMessage(result.recovery?.success?"NCC recovery completed. This phone is now the active NCC device; the previous device was revoked.":"NCC recovery completed.");
+  }
+  async function googleProof(){
+    if(Date.now()<new Date(record?.recoverAfter||0).getTime())throw new Error("NCC_RECOVERY_COOLDOWN_ACTIVE");
+    const popup=window.open("about:blank","irhcfNccGoogleRecovery","popup,width=520,height=680");
+    if(!popup)throw new Error("Allow the Google verification popup and try again.");
+    try{
+      const started=await call("/google/begin",{requestId:record.requestId});
+      popup.location.href=started.google.authorizationUrl;
+      const response=await new Promise((resolve,reject)=>{
+        let done=false;const finish=(fn,value)=>{if(done)return;done=true;window.removeEventListener("message",onMessage);clearInterval(watch);clearTimeout(timeout);fn(value);};
+        const onMessage=event=>{if(event.source!==popup||event.origin!==API_ORIGIN||event.data?.type!=="IRHCF_NCC_GOOGLE_RECOVERY")return;if(event.data.success===true&&typeof event.data.code==="string"&&typeof event.data.state==="string")finish(resolve,event.data);else finish(reject,new Error(event.data.error||"GOOGLE_AUTHORIZATION_DENIED"));};
+        const watch=setInterval(()=>{if(popup.closed)finish(reject,new Error("Google verification window closed before completion."));},500);
+        const timeout=setTimeout(()=>finish(reject,new Error("Google verification timed out.")),5*60*1000);
+        window.addEventListener("message",onMessage);
+      });
+      return {method:"google",transactionId:started.google.transactionId,code:response.code,state:response.state};
+    }finally{try{popup.close();}catch(_){}}
+  }
+  start.addEventListener("click",startRecovery);
+  passwordButton.addEventListener("click",async()=>{passwordButton.disabled=true;const password=passwordInput.value;passwordInput.value="";try{await finish({method:"password",password});}catch(error){showMessage("Recovery failed: "+String(error.message||"request failed"));}finally{passwordButton.disabled=false;}});
+  googleButton.addEventListener("click",async()=>{googleButton.disabled=true;try{const proof=await googleProof();await finish(proof);}catch(error){showMessage("Google recovery failed: "+String(error.message||"request failed"));}finally{googleButton.disabled=false;}});
+  (async()=>{try{await reconcileCompletedReplacement();record=await readRecord();if(record&&(!record.privateKey||!record.requestId||!record.challenge)){await clearRecord();record=null;}render();if(record){timer=setInterval(render,1000);}}catch(_){showMessage("Secure recovery storage is unavailable. Do not clear browser data while a recovery request is pending.");}})();
+  window.addEventListener("pagehide",()=>{if(timer)clearInterval(timer);});
+})();
+</script>
 <section class="feed-panel notification-center" data-dashboard="notifications" aria-labelledby="notificationInboxTitle">
 <h2 id="notificationInboxTitle">Notifications</h2>
 <p class="feed-subtitle">A private activity center for friend requests, messages, community activity and important updates.</p>
@@ -1111,7 +1301,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     status.textContent="Connecting live updates…";
     const connectedAt=Date.now();
     try{
-      const response=await fetch(API_BASE+"/api/social/events?conversationId="+encodeURIComponent(conversationId),{
+      const response=await window.IRHCFNCCDeviceSignedFetch(API_BASE+"/api/social/events?conversationId="+encodeURIComponent(conversationId),{
         headers:{"Authorization":"Bearer "+token()},
         signal:controller.signal
       });
@@ -1154,13 +1344,13 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   }
   async function request(path, options={}){
     const t=token(); if(!t) throw new Error("Sign in to Nkwasibwe IRHCF to use the community feed.");
-    const response=await fetch(API_BASE+path,{...options,headers:{...headers(),...(options.headers||{})}});
+    const response=await window.IRHCFNCCDeviceSignedFetch(API_BASE+path,{...options,headers:{...headers(),...(options.headers||{})}});
     let data={};try{data=await response.json();}catch(_){}
     if(!response.ok) throw new Error(data.error || "Request failed (HTTP "+response.status+").");
     return data;
   }
   async function loadInternalMediaBlob(url){
-    const response=await fetch(url,{headers:{"Authorization":"Bearer "+token()}});
+    const response=await window.IRHCFNCCDeviceSignedFetch(url,{headers:{"Authorization":"Bearer "+token()}});
     if(!response.ok){let message="Media request failed (HTTP "+response.status+").";try{const data=await response.json();message=data.error||message;}catch(_){}throw new Error(message);}
     return response.blob();
   }
@@ -2275,7 +2465,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const field=document.getElementById("groupInviteToken");
     let tokenValue=field.value.trim();
     if(!tokenValue){inviteStatus("Paste a group invite token or link first.");return;}
-    try{if(/^https?:\\/\\//i.test(tokenValue)){const url=new URL(tokenValue);tokenValue=url.searchParams.get("groupInvite")||url.pathname.split("/").filter(Boolean).pop()||"";}}
+    try{if(/^https?:\/\//i.test(tokenValue)){const url=new URL(tokenValue);tokenValue=url.searchParams.get("groupInvite")||url.pathname.split("/").filter(Boolean).pop()||"";}}
     catch(_){}
     if(!tokenValue){inviteStatus("That invite link does not contain a token.");return;}
     const button=document.getElementById("joinGroupInvite");button.disabled=true;
@@ -3177,7 +3367,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
         const card=node("article","post"),head=node("div","post-head");head.append(node("strong","",doc.title),node("span","",String(doc.category||"other").replace(/-/g," ")));card.append(head);
         card.append(node("p","post-body",[doc.file_name,doc.issuer,doc.issued_on?"Issued: "+doc.issued_on:"",doc.expires_on?"Expires: "+doc.expires_on:"",doc.notes].filter(Boolean).join(" · ")));
         const actions=node("div","post-actions"),download=node("button","feed-action","Download document");download.type="button";
-        download.addEventListener("click",async()=>{download.disabled=true;try{const response=await fetch("/api/social/profile/documents/"+encodeURIComponent(doc.id)+"/content",{headers:{"Authorization":"Bearer "+token()}});if(!response.ok)throw new Error("Could not download this document.");const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=doc.file_name||"document";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){profileDocumentStatus.textContent=e.message;}finally{download.disabled=false;}});
+        download.addEventListener("click",async()=>{download.disabled=true;try{const response=await window.IRHCFNCCDeviceSignedFetch(API_BASE+"/api/social/profile/documents/"+encodeURIComponent(doc.id)+"/content",{headers:{"Authorization":"Bearer "+token()}});if(!response.ok)throw new Error("Could not download this document.");const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=doc.file_name||"document";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){profileDocumentStatus.textContent=e.message;}finally{download.disabled=false;}});
         const remove=node("button","feed-action","Delete document");remove.type="button";remove.addEventListener("click",async()=>{if(!window.confirm("Permanently delete this saved document?"))return;remove.disabled=true;try{await request("/api/social/profile/documents/"+encodeURIComponent(doc.id),{method:"DELETE"});await loadProfileDocuments();profileDocumentStatus.textContent="Document deleted.";}catch(e){profileDocumentStatus.textContent=e.message;remove.disabled=false;}});
         actions.append(download,remove);card.append(actions);profileDocumentList.append(card);
       });

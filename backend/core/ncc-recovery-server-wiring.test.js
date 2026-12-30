@@ -20,3 +20,9 @@ test("server initializes NCC card schema before recovery-dependent schemas", () 
 test("ordinary NCC card router remains mounted independently of recovery configuration", () => {
   assert.match(source, /app\.use\("\/api\/payments\/nkwasibwe-pay", createNccCardRouter\(/);
 });
+
+test("server CORS allows the NCC device proof headers used by the browser client", () => {
+  for (const header of ["X-NCC-Device-ID", "X-NCC-Timestamp", "X-NCC-Nonce", "X-NCC-Signature"]) {
+    assert.ok(source.includes('"'+header+'"'), "missing CORS header "+header);
+  }
+});

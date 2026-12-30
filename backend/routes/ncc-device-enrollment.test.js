@@ -45,7 +45,8 @@ test("NCC device enrollment requires a fresh challenge and valid P-256 proof",as
     const enrolled=await enrollResponse.json();
     assert.equal(enrollResponse.status,201);
     assert.equal(enrolled.device.status,"active");
-    assert.equal(enrolled.enforcement,"ENROLLMENT_ONLY");
+    assert.equal(enrolled.enforcement,"CARD_API_DEVICE_BOUND");
+    assert.match(enrolled.message,/social and communication endpoints also require the enrolled device signature/i);
     assert.equal(stored.userId,42);
     assert.equal(stored.jwk.d,undefined,"private key material must never be stored");
     const replay=await fetch(base+"/ncc/device/enroll",{method:"POST",

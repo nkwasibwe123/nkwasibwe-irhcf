@@ -1,0 +1,64 @@
+name: NCC Native SDK Validation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "sdks/ncc-native/**"
+      - "backend/core/ncc-device-proof.js"
+      - "backend/core/ncc-native-sdk-interoperability.test.js"
+      - ".github/workflows/ncc-native-sdk-validation.yml"
+  push:
+    branches:
+      - "feature/ncc-device-recovery-browser-ui"
+    paths:
+      - "sdks/ncc-native/**"
+      - "backend/core/ncc-device-proof.js"
+      - "backend/core/ncc-native-sdk-interoperability.test.js"
+      - ".github/workflows/ncc-native-sdk-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backend-interoperability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Verify shared NCC P-256 protocol vector
+        run: node --test backend/core/ncc-native-sdk-interoperability.test.js
+
+  android-kotlin-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Compile Android NCC signer
+        working-directory: sdks/ncc-native/android
+        run: gradle testDebugUnitTest assembleDebug
+
+  ios-swift-build:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-14
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Swift toolchain
+        run: swift --version
+      - name: Build iOS-compatible NCC signing library
+        working-directory: sdks/ncc-native/ios
+        run: swift test
