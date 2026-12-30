@@ -64,6 +64,14 @@ Before any premium task begins:
 - Do not add paid infrastructure, paid provider calls, or billing configuration while implementing this policy.
 - Do not treat a payment provider's transaction fee as an AI provider's share, or assume that a percentage split is supported by a payment processor.
 
+## Flutterwave Test Mode implementation status
+
+The repository now includes a guarded Flutterwave Test Mode adapter, an authenticated checkout route, webhook signature checking, server-side transaction verification, and persistent quote/transaction records. The adapter rejects keys that do not begin with `FLWSECK_TEST-`. Checkout requires an unexpired server-stored quote and a separate confirmation of the exact quoted amount.
+
+This is a development/test integration only. It is not approval to collect live funds or enable premium execution. The premium task-cost metering path must call the internal `createPremiumQuote()` helper with a trusted measured/bounded cost before a checkout can be created. The frontend must display the quote and ask the user to confirm the exact amount. The Flutterwave Test Mode subaccount must belong to the same test merchant and be configured for a 20% percentage split. Test-mode settlement behavior must be verified before any production review.
+
+No live credentials, dashboard settings, Render secrets, deployments, or real payments are changed by this code.
+
 ## Implementation status and release gates
 
 The repository currently contains a provider-neutral financial transaction service and a payment-provider contract, but the credits checkout/webhook tests expect checkout and settlement to remain disabled by default. This policy update does not enable payment collection, split settlement, or premium execution.
