@@ -99,6 +99,8 @@ try {
 }
 const localModelConfigured = localModelGenerator?.configured === true;
 const { WorkerSupervisor } = require("./core/worker-supervisor");
+const { createNativeStorageRuntimeFromEnvironment } = require("./core/native-storage-environment");
+const { createNativeStorageRouter } = require("./routes/native-storage-routes");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
 const { createPostgresResearchQueueRepository } = require("./core/research-review-postgres-queue");
@@ -319,6 +321,11 @@ const {
 } = require("./core/claim-verification-engine");
 
 const app = express();
+
+// Native Storage remains disabled unless explicitly enabled with a persistent
+// absolute storage path and a separately managed 32-byte encryption key.
+const nativeStorageRuntime = createNativeStorageRuntimeFromEnvironment({ pool });
+
 
 app.disable("x-powered-by");
 
@@ -33391,7 +33398,8 @@ const workerSupervisor = new WorkerSupervisor({
     { name: "self-improvement", instance: selfImprovementWorker },
     { name: "self-improvement-build", instance: selfImprovementBuildWorker },
     ...(capabilityDiscoveryWorker ? [{ name: "capability-discovery", instance: capabilityDiscoveryWorker }] : []),
-    ...(researchReviewWorker ? [{ name: "research-review-agent", instance: researchReviewWorker }] : [])
+    ...(researchReviewWorker ? [{ name: "research-review-agent", instance: researchReviewWorker }] : []),
+    ...(nativeStorageRuntime ? [{ name: "native-storage-recovery", instance: nativeStorageRuntime.recoveryWorker }] : [])
   ],
   pollIntervalMs: Number(process.env.IRHCF_WORKER_SUPERVISOR_INTERVAL_MS) || 15000,
   logger: console
@@ -33401,6 +33409,17 @@ app.use(
   "/api/social",
   createSocialRouter({ pool, authenticateToken })
 );
+
+if (nativeStorageRuntime) {
+  app.use("/api/native-storage", createNativeStorageRouter({
+    storage: nativeStorageRuntime.service,
+    authenticateToken,
+    checkRateLimit
+  }));
+} else {
+  console.log("[N_STORAGE] Disabled: set IRHCF_NATIVE_STORAGE_ENABLED=true with an absolute storage directory and encryption key to opt in.");
+}
+
 
 app.use(
   "/api/self-improvement",
@@ -33747,6 +33766,11 @@ async function startServer() {
       console.log(
         "[SCHEDULE ENGINE] Recurring automation worker is online."
       );
+
+      if (nativeStorageRuntime) {
+        await nativeStorageRuntime.initialize();
+        console.log("[N_STORAGE] Encrypted native storage runtime initialized; recovery worker registered.");
+      }
 
       // Recover stopped in-process workers with bounded exponential backoff.
       workerSupervisor.start({ startImmediately: true });
