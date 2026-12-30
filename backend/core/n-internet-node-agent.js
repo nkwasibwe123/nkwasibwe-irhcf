@@ -7,7 +7,7 @@ const NODE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const NODE_TOKEN = /^[A-Za-z0-9_-]{40,60}$/;
 
 function readAgentConfig(env = process.env) {
-  const baseUrl = String(env.N_INTERNET_CONTROL_URL || "").trim().replace(/\/+$/, "");
+  const baseUrl = String(env.N_INTERNET_CONTROL_URL || "").trim().replace(/\\/+$/, "");
   const nodeId = String(env.N_INTERNET_NODE_ID || "").trim();
   const token = String(env.N_INTERNET_NODE_TOKEN || "").trim();
   const rawInterval = env.N_INTERNET_HEARTBEAT_INTERVAL_MS;
@@ -25,19 +25,31 @@ function readAgentConfig(env = process.env) {
   return Object.freeze({ baseUrl, nodeId, token, intervalMs });
 }
 
-function createNInternetNodeAgent({ config, fetchImpl = globalThis.fetch, now = () => new Date(), timeoutMs = 8000 } = {}) {
+function createNInternetNodeAgent({
+  config,
+  fetchImpl = globalThis.fetch,
+  now = () => new Date(),
+  timeoutMs = 8000,
+  setTimeoutImpl = setTimeout,
+  clearTimeoutImpl = clearTimeout
+} = {}) {
   if (!config || typeof config !== "object") throw new TypeError("Validated node-agent config is required.");
   if (typeof fetchImpl !== "function") throw new TypeError("A fetch implementation is required.");
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 30_000) throw new RangeError("timeoutMs must be between 1000 and 30000.");
+  if (typeof setTimeoutImpl !== "function" || typeof clearTimeoutImpl !== "function") throw new TypeError("Timer implementations are required.");
   let stopped = false;
   let inFlight = false;
+  let controllerInFlight = null;
+  let scheduleTimer = null;
+  let running = false;
   let lastResult = Object.freeze({ state: "not_started", checkedAt: null, failures: 0 });
 
   async function heartbeat() {
     if (stopped || inFlight) return lastResult;
     inFlight = true;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    controllerInFlight = controller;
+    const timer = setTimeoutImpl(() => controller.abort(), timeoutMs);
     try {
       const response = await fetchImpl(config.baseUrl + "/nodes/" + encodeURIComponent(config.nodeId) + "/heartbeat", {
         method: "POST",
@@ -48,19 +60,50 @@ function createNInternetNodeAgent({ config, fetchImpl = globalThis.fetch, now = 
       if (!response.ok || body.success !== true || body.nodeId !== config.nodeId) {
         throw new Error("Control plane rejected the node heartbeat.");
       }
-      lastResult = Object.freeze({ state: "online", checkedAt: now().toISOString(), failures: 0, nodeState: String(body.state || "unknown") });
+      if (!stopped) lastResult = Object.freeze({ state: "online", checkedAt: now().toISOString(), failures: 0, nodeState: String(body.state || "unknown") });
     } catch {
-      lastResult = Object.freeze({ state: "offline_or_unverified", checkedAt: now().toISOString(), failures: lastResult.failures + 1 });
+      if (!stopped) lastResult = Object.freeze({ state: "offline_or_unverified", checkedAt: now().toISOString(), failures: lastResult.failures + 1 });
     } finally {
-      clearTimeout(timer);
+      clearTimeoutImpl(timer);
+      if (controllerInFlight === controller) controllerInFlight = null;
       inFlight = false;
     }
     return lastResult;
   }
 
-  function stop() { stopped = true; }
-  function status() { return lastResult; }
-  return Object.freeze({ heartbeat, stop, status });
+  function scheduleNext() {
+    if (!running || stopped) return;
+    scheduleTimer = setTimeoutImpl(async () => {
+      scheduleTimer = null;
+      await heartbeat();
+      scheduleNext();
+    }, config.intervalMs);
+  }
+
+  async function start() {
+    if (stopped) throw new Error("A stopped node agent cannot be restarted; create a new agent instance.");
+    if (running) return lastResult;
+    running = true;
+    await heartbeat();
+    scheduleNext();
+    return lastResult;
+  }
+
+  function stop() {
+    stopped = true;
+    running = false;
+    if (scheduleTimer !== null) {
+      clearTimeoutImpl(scheduleTimer);
+      scheduleTimer = null;
+    }
+    if (controllerInFlight) controllerInFlight.abort();
+  }
+
+  function status() {
+    return Object.freeze({ ...lastResult, running, stopped });
+  }
+
+  return Object.freeze({ heartbeat, start, stop, status });
 }
 
 module.exports = { createNInternetNodeAgent, readAgentConfig, DEFAULT_INTERVAL_MS, MIN_INTERVAL_MS, MAX_INTERVAL_MS };
