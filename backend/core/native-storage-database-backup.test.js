@@ -34,6 +34,27 @@ const operation = {
   updated_at: "2026-12-30T10:01:00.000Z"
 };
 
+const rotationJob = {
+  job_id: "dc2a35c7-3a7a-4c42-8a44-59b2edc8330f",
+  user_id: 42,
+  source_key_id: "old-v1",
+  target_key_id: "new-v2",
+  state: "queued",
+  cursor_created_at: "2026-12-30T10:00:00.000Z",
+  cursor_object_id: "ec2a35c7-3a7a-4c42-8a44-59b2edc8330f",
+  scanned: 2,
+  rotated: 2,
+  failed: 0,
+  attempts: 1,
+  max_attempts: 20,
+  lease_owner: null,
+  lease_until: null,
+  last_error_code: null,
+  created_at: "2026-12-30T09:00:00.000Z",
+  updated_at: "2026-12-30T10:00:00.000Z",
+  completed_at: null
+};
+
 function clientFor({ rows = [row], operations = [operation], rotationJobs = [rotationJob], objectCount = 0, operationCount = objectCount, rotationJobCount = 0 } = {}) {
   const calls = [];
   let insertCount = 0;
