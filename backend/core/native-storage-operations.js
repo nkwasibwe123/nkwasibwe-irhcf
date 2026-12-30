@@ -1,0 +1,153 @@
+"use strict";
+
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const STATES = new Set(["pending", "active", "deleting", "failed"]);
+
+function operationError(message, code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+async function ensureNativeStorageOperationsSchema(pool) {
+  if (!pool || typeof pool.query !== "function") throw new Error("Native storage operations require PostgreSQL.");
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS native_storage_operations (
+      operation_id UUID PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      object_id UUID NOT NULL,
+      operation_type VARCHAR(12) NOT NULL CHECK (operation_type IN ('upload','delete')),
+      state VARCHAR(12) NOT NULL CHECK (state IN ('pending','active','deleting','failed')),
+      attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+      lease_owner VARCHAR(100),
+      lease_until TIMESTAMPTZ,
+      last_error_code VARCHAR(80),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(user_id, object_id, operation_type)
+    );
+    CREATE INDEX IF NOT EXISTS idx_native_storage_operations_recovery
+      ON native_storage_operations(state, updated_at)
+      WHERE state IN ('pending','deleting','failed');
+  `);
+}
+
+function createNativeStorageOperationsRepository(pool) {
+  if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
+    throw new Error("Native storage operations require a PostgreSQL pool.");
+  }
+
+  async function create({ operationId, userId, objectId, operationType }) {
+    if (!UUID.test(String(operationId || "")) || !UUID.test(String(objectId || "")) ||
+        !Number.isSafeInteger(Number(userId)) || Number(userId) <= 0 ||
+        !["upload", "delete"].includes(operationType)) {
+      throw operationError("Invalid durable storage operation.", "N_STORAGE_OPERATION_INVALID");
+    }
+    const result = await pool.query(`
+      INSERT INTO native_storage_operations
+        (operation_id,user_id,object_id,operation_type,state)
+      VALUES ($1,$2,$3,$4,$5)
+      ON CONFLICT (user_id,object_id,operation_type)
+      DO UPDATE SET updated_at=NOW()
+      RETURNING *
+    `, [operationId, Number(userId), objectId, operationType, operationType === "upload" ? "pending" : "deleting"]);
+    return result.rows[0] || null;
+  }
+
+  async function transition(operationId, expectedStates, nextState, errorCode = null) {
+    if (!UUID.test(String(operationId || "")) || !Array.isArray(expectedStates) ||
+        !expectedStates.length || !expectedStates.every(state => STATES.has(state)) || !STATES.has(nextState)) {
+      throw operationError("Invalid storage operation transition.", "N_STORAGE_OPERATION_TRANSITION_INVALID");
+    }
+    const result = await pool.query(`
+      UPDATE native_storage_operations
+      SET state=$3, last_error_code=$4, updated_at=NOW(), lease_owner=NULL, lease_until=NULL
+      WHERE operation_id=$1 AND state = ANY($2::varchar[])
+      RETURNING *
+    `, [operationId, expectedStates, nextState, errorCode]);
+    return result.rows[0] || null;
+  }
+
+  async function claim({ workerId, limit = 25, leaseMs = 60000 } = {}) {
+    const owner = String(workerId || "");
+    const batch = Math.max(1, Math.min(100, Number(limit) || 25));
+    const lease = Math.max(5000, Math.min(300000, Number(leaseMs) || 60000));
+    if (!/^[a-zA-Z0-9_.:-]{1,100}$/.test(owner)) {
+      throw operationError("A valid recovery worker ID is required.", "N_STORAGE_WORKER_INVALID");
+    }
+    const result = await pool.query(`
+      WITH candidates AS (
+        SELECT operation_id FROM native_storage_operations
+        WHERE state IN ('pending','deleting','failed')
+          AND (lease_until IS NULL OR lease_until < NOW())
+        ORDER BY updated_at ASC
+        FOR UPDATE SKIP LOCKED
+        LIMIT $1
+      )
+      UPDATE native_storage_operations AS op
+      SET lease_owner=$2, lease_until=NOW() + ($3::bigint * INTERVAL '1 millisecond'),
+          attempts=op.attempts+1, updated_at=NOW()
+      FROM candidates
+      WHERE op.operation_id=candidates.operation_id
+      RETURNING op.*
+    `, [batch, owner, lease]);
+    return result.rows;
+  }
+
+  async function release(operationId, workerId, errorCode) {
+    const result = await pool.query(`
+      UPDATE native_storage_operations
+      SET lease_owner=NULL, lease_until=NULL, last_error_code=$3, updated_at=NOW()
+      WHERE operation_id=$1 AND lease_owner=$2
+      RETURNING operation_id
+    `, [operationId, workerId, String(errorCode || "N_STORAGE_RECOVERY_RETRY").slice(0,80)]);
+    return result.rowCount === 1;
+  }
+
+  return Object.freeze({ create, transition, claim, release });
+}
+
+function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n-storage-recovery", batchSize = 25 } = {}) {
+  if (!operations || typeof operations.claim !== "function" || typeof operations.transition !== "function" ||
+      typeof operations.release !== "function") throw new Error("Recovery worker requires durable operations.");
+  if (!handlers || typeof handlers.upload !== "function" || typeof handlers.delete !== "function") {
+    throw new Error("Recovery worker requires upload and delete recovery handlers.");
+  }
+  let running = false;
+  async function runOnce() {
+    if (running) return { skipped: "already-running", claimed: 0, completed: 0, failed: 0 };
+    running = true;
+    let completed = 0;
+    let failed = 0;
+    try {
+      const claimed = await operations.claim({ workerId, limit: batchSize });
+      for (const operation of claimed) {
+        try {
+          if (operation.operation_type === "upload") {
+            await handlers.upload(operation);
+            await operations.transition(operation.operation_id, ["pending", "failed"], "active");
+          } else if (operation.operation_type === "delete") {
+            await handlers.delete(operation);
+            await operations.transition(operation.operation_id, ["deleting", "failed"], "active");
+          } else {
+            throw operationError("Unknown storage recovery operation.", "N_STORAGE_OPERATION_UNKNOWN");
+          }
+          completed += 1;
+        } catch (error) {
+          await operations.release(operation.operation_id, workerId, error && error.code);
+          failed += 1;
+        }
+      }
+      return { claimed: claimed.length, completed, failed };
+    } finally {
+      running = false;
+    }
+  }
+  return Object.freeze({ runOnce });
+}
+
+module.exports = {
+  ensureNativeStorageOperationsSchema,
+  createNativeStorageOperationsRepository,
+  createNativeStorageRecoveryWorker
+};
