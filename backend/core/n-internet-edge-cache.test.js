@@ -187,3 +187,21 @@ test("healthy cache inventory reports verified objects and bytes", async () => {
     await fs.rm(fixture.directory, { recursive: true, force: true });
   }
 });
+
+test("cache health inspection validates metadata field types", async () => {
+  const fixture = await temporaryCache();
+  try {
+    const stored = await fixture.cache.put("metadata shape validation");
+    const metadataPath = path.join(fixture.directory, stored.sha256.slice(0, 2), stored.sha256 + ".json");
+    const metadata = JSON.parse(await fs.readFile(metadataPath, "utf8"));
+    metadata.pinned = "true";
+    await fs.writeFile(metadataPath, JSON.stringify(metadata));
+    const report = await fixture.cache.checkHealth();
+    assert.equal(report.healthy, false);
+    assert.equal(report.corruptMetadata, 1);
+    assert.equal(report.destructiveRepairsPerformed, 0);
+    assert.equal(JSON.parse(await fs.readFile(metadataPath, "utf8")).pinned, "true");
+  } finally {
+    await fs.rm(fixture.directory, { recursive: true, force: true });
+  }
+});
