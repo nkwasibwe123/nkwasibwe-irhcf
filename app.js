@@ -9086,6 +9086,7 @@ function showDashboardWorkspace(category) {
   if (payPanel) payPanel.hidden = category !== "pay";
   const nccCardPreviewPanel = document.getElementById("nccCardPreviewPanel");
   if (nccCardPreviewPanel) nccCardPreviewPanel.hidden = category !== "pay";
+  if (category === "pay") refreshNccMemberCard();
   if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay";
   const workspaceChatTitle = document.getElementById("workspaceChatTitle");
   const workspaceChatDescription = document.getElementById("workspaceChatDescription");
@@ -13270,3 +13271,65 @@ window.NkwasibweIRHCF = {
   }
 
 };
+
+
+// ============================================================
+// NCC MEMBER CARD — authenticated internal member ID only
+// ============================================================
+async function refreshNccMemberCard() {
+  const status = document.getElementById("nccCardStatus");
+  if (!status || !authToken) {
+    if (status) status.textContent = "Sign in to request your free NCC member card.";
+    return;
+  }
+  try {
+    const data = await apiRequest("/api/payments/nkwasibwe-pay/ncc/card", { method: "GET", timeoutMs: 10000 });
+    if (!data?.success || !data.card) return;
+    const number = document.getElementById("nccCardNumber");
+    const holder = document.getElementById("nccCardholderName");
+    const since = document.getElementById("nccMemberSince");
+    if (number) number.textContent = data.card.memberNumber;
+    if (holder) holder.textContent = data.card.cardholderName;
+    if (since) since.textContent = String(data.card.memberSinceYear);
+    status.textContent = data.card.status === "active" ? "NCC membership card active." : "NCC membership card status: " + data.card.status;
+    const button = document.getElementById("nccIssueCardButton");
+    if (button) { button.disabled = true; button.textContent = "NCC card already issued"; }
+  } catch (_) {
+    status.textContent = "NCC card has not been issued yet. You can request your free member card.";
+  }
+}
+
+(function bindNccMemberCardRequest() {
+  const button = document.getElementById("nccIssueCardButton");
+  if (!button || button.dataset.nccBound === "true") return;
+  button.dataset.nccBound = "true";
+  button.addEventListener("click", async () => {
+    const status = document.getElementById("nccCardStatus");
+    if (!authToken) {
+      if (status) status.textContent = "Banza winjire muri konti yawe.";
+      if (typeof showAuthenticationDialog === "function") showAuthenticationDialog();
+      return;
+    }
+    button.disabled = true;
+    if (status) status.textContent = "Turimo gusaba NCC membership card...";
+    try {
+      const data = await apiRequest("/api/payments/nkwasibwe-pay/ncc/card/issue", {
+        method: "POST",
+        body: JSON.stringify({ confirmFreeMemberCard: true }),
+        timeoutMs: 15000
+      });
+      if (!data?.success || !data.card) throw new Error("NCC card could not be issued.");
+      const number = document.getElementById("nccCardNumber");
+      const holder = document.getElementById("nccCardholderName");
+      const since = document.getElementById("nccMemberSince");
+      if (number) number.textContent = data.card.memberNumber;
+      if (holder) holder.textContent = data.card.cardholderName;
+      if (since) since.textContent = String(data.card.memberSinceYear);
+      if (status) status.textContent = "NCC free membership card issued successfully.";
+      button.textContent = "NCC card already issued";
+    } catch (error) {
+      button.disabled = false;
+      if (status) status.textContent = String(error?.message || "NCC card request failed.").slice(0, 180);
+    }
+  });
+})();

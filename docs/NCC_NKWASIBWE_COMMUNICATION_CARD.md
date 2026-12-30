@@ -66,3 +66,15 @@ Each route must have a server-controlled availability state: `available`, `tempo
 - No member-number allocation, card issuance, PAN, card processor, MTN/Airtel integration, cash-in/out, or live payment capability is implemented by this preview.
 - No external paid service or real-money operation is enabled.
 - Next implementation stage requires account-schema inspection and a privacy-safe server-side member-number issuance design, followed by approved issuer/provider integrations.
+
+
+## Privacy-safe member-number issuance (implemented in this branch)
+- Authenticated endpoint: `POST /api/payments/nkwasibwe-pay/ncc/card/issue` with `confirmFreeMemberCard: true`.
+- Read endpoint: `GET /api/payments/nkwasibwe-pay/ncc/card`, scoped to the authenticated account.
+- The server creates one membership card per user. A PostgreSQL unique constraint protects both `user_id` and `member_number`.
+- Number format is exactly `250` plus seven cryptographically random decimal digits (10 digits total). The suffix is not derived from year of birth, sex, name, phone, email, or database ID.
+- The card shows the verified account name and `MEMBER SINCE` year separately. Sex and date of birth are not printed or encoded in the public member number.
+- Issuance is idempotent: repeat requests return the existing card rather than creating another. Random-number collisions are retried.
+- The member number is an internal NCC identifier, not a phone number, PAN, or bank-issued card. No funds, payment credentials, or third-party network services are activated.
+- The dashboard request button requires authentication and explicit click; the backend requires a confirmation flag and rate limits when the shared limiter is configured.
+- The new route and tests are mounted in the backend server, with the schema initialized at startup.
