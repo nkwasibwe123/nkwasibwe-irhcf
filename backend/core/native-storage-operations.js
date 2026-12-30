@@ -1,5 +1,7 @@
 "use strict";
 
+const crypto = require("node:crypto");
+
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const STATES = new Set(["pending", "active", "deleting", "failed", "completed", "dead"]);
 
@@ -81,7 +83,7 @@ function createNativeStorageOperationsRepository(pool) {
     const result = await pool.query(`
       UPDATE native_storage_operations
       SET state=$3, last_error_code=$4, updated_at=NOW(), lease_owner=NULL, lease_until=NULL
-      WHERE operation_id=$1 AND state = ANY($2::varchar[]) AND lease_owner=$5
+      WHERE operation_id=$1 AND state = ANY($2::varchar[]) AND lease_owner=$5 AND lease_until > NOW()
       RETURNING *
     `, [operationId, expectedStates, nextState, errorCode, workerId]);
     return result.rows[0] || null;
@@ -178,24 +180,27 @@ function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n
     running = true;
     let completed = 0;
     let failed = 0;
+    // A unique token per claim batch prevents stale invocations from reusing a lease.
+    const leaseOwner = String(workerId) + ":" + crypto.randomUUID();
     try {
-      const claimed = await operations.claim({ workerId, limit: batchSize });
+      const claimed = await operations.claim({ workerId: leaseOwner, limit: batchSize });
       for (const operation of claimed) {
+        const owner = operation.lease_owner || leaseOwner;
         try {
           if (operation.operation_type === "upload") {
             await handlers.upload(operation);
-            const transitioned = await operations.transition(operation.operation_id, ["pending", "failed"], "active", workerId);
+            const transitioned = await operations.transition(operation.operation_id, ["pending", "failed"], "active", owner);
             if (!transitioned) throw operationError("Upload operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           } else if (operation.operation_type === "delete") {
             await handlers.delete(operation);
-            const transitioned = await operations.transition(operation.operation_id, ["deleting", "failed"], "completed", workerId);
+            const transitioned = await operations.transition(operation.operation_id, ["deleting", "failed"], "completed", owner);
             if (!transitioned) throw operationError("Delete operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           } else {
             throw operationError("Unknown storage recovery operation.", "N_STORAGE_OPERATION_UNKNOWN");
           }
           completed += 1;
         } catch (error) {
-          await operations.release(operation.operation_id, workerId, error && error.code);
+          await operations.release(operation.operation_id, owner, error && error.code);
           failed += 1;
         }
       }
