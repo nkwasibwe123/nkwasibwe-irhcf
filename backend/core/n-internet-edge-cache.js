@@ -249,6 +249,100 @@ function createNInternetEdgeCache(options = {}) {
     });
   }
 
+  async function checkHealth() {
+    await ensureReady();
+    return serializeMutation(async () => {
+      const report = {
+        healthy: true,
+        inspectedAt: Number(now()),
+        metadataFiles: 0,
+        verifiedObjects: 0,
+        expiredObjects: 0,
+        corruptMetadata: 0,
+        missingBlobs: 0,
+        sizeMismatches: 0,
+        hashMismatches: 0,
+        orphanBlobs: 0,
+        temporaryFiles: 0,
+        verifiedBytes: 0,
+        destructiveRepairsPerformed: 0
+      };
+      const prefixes = await fs.readdir(root, { withFileTypes: true });
+      for (const prefix of prefixes) {
+        if (!prefix.isDirectory() || !/^[a-f0-9]{2}$/.test(prefix.name)) continue;
+        const directory = path.join(root, prefix.name);
+        const files = await fs.readdir(directory);
+        const metadataHashes = new Set();
+        for (const name of files) {
+          if (name.endsWith(".tmp")) {
+            report.temporaryFiles += 1;
+            continue;
+          }
+          if (name.endsWith(".json")) {
+            const hash = name.slice(0, -5);
+            if (!HASH_RE.test(hash) || hash.slice(0, 2) !== prefix.name) {
+              report.corruptMetadata += 1;
+              continue;
+            }
+            metadataHashes.add(hash);
+            report.metadataFiles += 1;
+            let metadata;
+            try {
+              metadata = JSON.parse(await fs.readFile(path.join(directory, name), "utf8"));
+            } catch {
+              report.corruptMetadata += 1;
+              continue;
+            }
+            if (metadata.version !== 1 || metadata.sha256 !== hash ||
+                !Number.isSafeInteger(metadata.sizeBytes) || metadata.sizeBytes < 0 ||
+                !Number.isSafeInteger(metadata.expiresAt)) {
+              report.corruptMetadata += 1;
+              continue;
+            }
+            if (metadata.expiresAt <= Number(now())) report.expiredObjects += 1;
+            let content;
+            try {
+              content = await fs.readFile(objectPath(hash, ".blob"));
+            } catch (error) {
+              if (error && error.code === "ENOENT") report.missingBlobs += 1;
+              else throw error;
+              continue;
+            }
+            if (content.length !== metadata.sizeBytes) {
+              report.sizeMismatches += 1;
+              continue;
+            }
+            const actualHash = crypto.createHash("sha256").update(content).digest("hex");
+            if (actualHash !== hash) {
+              report.hashMismatches += 1;
+              continue;
+            }
+            report.verifiedObjects += 1;
+            report.verifiedBytes += content.length;
+          } else if (name.endsWith(".blob")) {
+            const hash = name.slice(0, -5);
+            if (!HASH_RE.test(hash) || hash.slice(0, 2) !== prefix.name) {
+              report.orphanBlobs += 1;
+            } else {
+              // Reconciled after metadata enumeration below.
+            }
+          }
+        }
+        for (const name of files) {
+          if (!name.endsWith(".blob")) continue;
+          const hash = name.slice(0, -5);
+          if (HASH_RE.test(hash) && hash.slice(0, 2) === prefix.name && !metadataHashes.has(hash)) {
+            report.orphanBlobs += 1;
+          }
+        }
+      }
+      report.healthy = report.corruptMetadata === 0 && report.missingBlobs === 0 &&
+        report.sizeMismatches === 0 && report.hashMismatches === 0 &&
+        report.orphanBlobs === 0 && report.temporaryFiles === 0;
+      return Object.freeze(report);
+    });
+  }
+
   async function stats() {
     const entries = (await listEntries()).filter((entry) => entry.expiresAt > Number(now()));
     const bytes = entries.reduce((sum, entry) => sum + entry.sizeBytes, 0);
@@ -261,7 +355,7 @@ function createNInternetEdgeCache(options = {}) {
     });
   }
 
-  return Object.freeze({ initialize, put, get, remove, listEntries, setPinned, enforceQuota, stats });
+  return Object.freeze({ initialize, put, get, remove, listEntries, setPinned, enforceQuota, checkHealth, stats });
 }
 
 module.exports = { createNInternetEdgeCache };
