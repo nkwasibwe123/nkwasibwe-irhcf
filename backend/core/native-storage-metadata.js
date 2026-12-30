@@ -299,6 +299,22 @@ function createNativeStorageMetadataRepository(pool, {
     }
   }
 
+  async function keyUsage(userId) {
+    const owner = validateUserId(userId);
+    const result = await pool.query(`
+      SELECT key_id,COUNT(*)::bigint AS object_count,
+        COALESCE(SUM(stored_bytes),0)::bigint AS stored_bytes
+      FROM native_storage_objects
+      WHERE user_id=$1 AND deleted_at IS NULL
+      GROUP BY key_id ORDER BY key_id ASC
+    `, [owner]);
+    return (result.rows || []).map(row => ({
+      keyId: String(row.key_id),
+      objectCount: Number(row.object_count || 0),
+      storedBytes: Number(row.stored_bytes || 0)
+    }));
+  }
+
   async function usage(userId) {
     const owner = validateUserId(userId);
     const result = await pool.query(`
@@ -317,7 +333,7 @@ function createNativeStorageMetadataRepository(pool, {
     };
   }
 
-  return Object.freeze({ create, list, listByKeyId, get, getIncludingDeleted, markDeleted, markDeletedWithOperationLease, updateEncryptionGeneration, usage, limits: Object.freeze({ userQuotaBytes: quota, maxFilesPerUser: maxFiles }) });
+  return Object.freeze({ create, list, listByKeyId, get, getIncludingDeleted, markDeleted, markDeletedWithOperationLease, updateEncryptionGeneration, keyUsage, usage, limits: Object.freeze({ userQuotaBytes: quota, maxFilesPerUser: maxFiles }) });
 }
 
 module.exports = {
