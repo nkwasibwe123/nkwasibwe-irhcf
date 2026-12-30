@@ -1,0 +1,27 @@
+name: NCC Native SDK Validation
+
+on:
+  pull_request:
+    paths:
+      - "sdks/ncc-native/**"
+      - ".github/workflows/ncc-native-sdk-validation.yml"
+  push:
+    branches:
+      - "feature/ncc-device-recovery-browser-ui"
+    paths:
+      - "sdks/ncc-native/**"
+      - ".github/workflows/ncc-native-sdk-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  ios-swift-build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Swift toolchain
+        run: swift --version
+      - name: Build iOS-compatible NCC signing library
+        working-directory: sdks/ncc-native/ios
+        run: swift build
