@@ -55,6 +55,35 @@ test("authorization request uses signed state, nonce and S256 PKCE", () => {
   assert.equal(verifyAuthorizationState(result.state, env.GOOGLE_OAUTH_STATE_SECRET, { now: 1_800_000_001_000 }).nonce, result.nonce);
 });
 
+test("authorization request can use a dedicated recovery callback without changing sign-in defaults", () => {
+  const recoveryUri = "https://api.example.test/ncc/recovery/google/callback";
+  const result = createAuthorizationRequest({ env, redirectUri: recoveryUri });
+  assert.equal(new URL(result.url).searchParams.get("redirect_uri"), recoveryUri);
+  const normal = createAuthorizationRequest({ env });
+  assert.equal(new URL(normal.url).searchParams.get("redirect_uri"), env.GOOGLE_SIGNIN_REDIRECT_URI);
+});
+
+test("token exchange can use a dedicated callback without changing sign-in defaults", async () => {
+  const recoveryUri = "https://api.example.test/ncc/recovery/google/callback";
+  let body;
+  await exchangeAuthorizationCode({
+    code: "recovery-code", codeVerifier: "b".repeat(43), env, redirectUri: recoveryUri,
+    fetchImpl: async (_url, options) => {
+      body = new URLSearchParams(options.body);
+      return { ok: true, json: async () => ({ id_token: "recovery-id-token" }) };
+    }
+  });
+  assert.equal(body.get("redirect_uri"), recoveryUri);
+  let normalBody;
+  await exchangeAuthorizationCode({
+    code: "signin-code", codeVerifier: "c".repeat(43), env,
+    fetchImpl: async (_url, options) => {
+      normalBody = new URLSearchParams(options.body);
+      return { ok: true, json: async () => ({ id_token: "signin-id-token" }) };
+    }
+  });
+  assert.equal(normalBody.get("redirect_uri"), env.GOOGLE_SIGNIN_REDIRECT_URI);
+});
 test("authorization state rejects tampering, weak secrets and expiry", () => {
   const result = createAuthorizationRequest({ env, now: 1_800_000_000_000 });
   assert.throws(() => verifyAuthorizationState(result.state + "x", env.GOOGLE_OAUTH_STATE_SECRET, { now: 1_800_000_000_001 }), error => error.code === "GOOGLE_OIDC_STATE_INVALID");
