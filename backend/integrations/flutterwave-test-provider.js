@@ -126,7 +126,7 @@ async function verifyTestTransaction({ transactionId, expectedTxRef, expectedAmo
     tx.status === "successful" &&
     String(tx.tx_ref || "") === String(expectedTxRef || "") &&
     String(tx.currency || "").toUpperCase() === String(expectedCurrency || "RWF").toUpperCase() &&
-    Number(tx.amount) >= Number(expectedAmount);
+    Number(tx.amount) === Number(expectedAmount);
   if (!valid) {
     const error = new Error("Flutterwave transaction verification did not match the expected payment.");
     error.code = "FLUTTERWAVE_TRANSACTION_MISMATCH";
