@@ -218,6 +218,27 @@ function createNativeStorageMetadataRepository(pool, {
     }
   }
 
+  async function listByKeyId(userId, keyId, { limit = 25 } = {}) {
+    const owner = validateUserId(userId);
+    const sourceKeyId = String(keyId || "");
+    const pageSize = Math.max(1, Math.min(100, Number(limit) || 25));
+    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(sourceKeyId)) {
+      throw metadataError("Invalid encryption key identifier.", "N_STORAGE_KEY_ID_INVALID");
+    }
+    const result = await pool.query(`
+      SELECT id,user_id,display_name,content_type,logical_bytes,stored_bytes,
+        sha256,encrypted,key_id,storage_key,created_at
+      FROM native_storage_objects
+      WHERE user_id=$1 AND key_id=$2 AND deleted_at IS NULL
+      ORDER BY created_at ASC,id ASC
+      LIMIT $3
+    `, [owner, sourceKeyId, pageSize + 1]);
+    return {
+      rows: (result.rows || []).slice(0, pageSize),
+      hasMore: (result.rows || []).length > pageSize
+    };
+  }
+
   async function updateEncryptionGeneration({ userId, objectId, expectedStorageKey, storageKey, keyId, storedBytes, sha256 } = {}) {
     const owner = validateUserId(userId);
     const id = String(objectId || "");
@@ -272,7 +293,7 @@ function createNativeStorageMetadataRepository(pool, {
     };
   }
 
-  return Object.freeze({ create, list, get, getIncludingDeleted, markDeleted, markDeletedWithOperationLease, updateEncryptionGeneration, usage, limits: Object.freeze({ userQuotaBytes: quota, maxFilesPerUser: maxFiles }) });
+  return Object.freeze({ create, list, listByKeyId, get, getIncludingDeleted, markDeleted, markDeletedWithOperationLease, updateEncryptionGeneration, usage, limits: Object.freeze({ userQuotaBytes: quota, maxFilesPerUser: maxFiles }) });
 }
 
 module.exports = {
