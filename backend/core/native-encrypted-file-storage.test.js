@@ -74,6 +74,10 @@ test("encrypted adapter isolates immutable physical generations while preserving
   const listed = await f.encryptedStorage.list("alice");
   assert.equal(listed.length, 2);
   assert.ok(listed.every(item => item.id === logicalId));
+  await f.encryptedStorage.remove("alice", logicalId, firstGeneration);
+  assert.equal(await f.encryptedStorage.get("alice", logicalId, firstGeneration), null);
+  assert.deepEqual((await f.encryptedStorage.get("alice", logicalId, secondGeneration)).data,
+    Buffer.from("generation two"));
 });
 
 test("encrypted adapter requires both storage and encryption components", () => {
