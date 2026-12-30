@@ -242,15 +242,20 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         return { examined: blobs.length, removedOrphans: 0, missingObjects: [], skipped: "metadata-scan-limit" };
       }
       const activeKeys = new Set(rows.map(row => String(row.storage_key || row.id)));
-      const orphanIds = blobs.filter(item => !activeKeys.has(String(item.storageKey || item.id)))
+      const orphanCandidates = blobs.filter(item => !activeKeys.has(String(item.storageKey || item.id)))
         .slice(0, batchLimit).map(item => ({ id: String(item.id), storageKey: String(item.storageKey || item.id) }));
-      let removed = 0;
-      for (const orphan of orphanIds) {
-        if (await encryptedStorage.remove(owner, orphan.id, orphan.storageKey)) removed += 1;
-      }
+      // A physical blob may belong to an upload whose metadata transaction has
+      // not committed yet. Until the ledger exposes a lease-aware reference scan,
+      // reconciliation must never delete an unreferenced generation.
       const blobKeys = new Set(blobs.map(item => String(item.storageKey || item.id)));
       const missingIds = rows.filter(row => !blobKeys.has(String(row.storage_key || row.id))).map(row => String(row.id));
-      return { examined: blobs.length, removedOrphans: removed, missingObjects: missingIds };
+      return {
+        examined: blobs.length,
+        removedOrphans: 0,
+        orphanCandidates: orphanCandidates.length,
+        missingObjects: missingIds,
+        ...(orphanCandidates.length ? { skipped: "orphan-cleanup-requires-operation-fencing" } : {})
+      };
     }));
   }
 
