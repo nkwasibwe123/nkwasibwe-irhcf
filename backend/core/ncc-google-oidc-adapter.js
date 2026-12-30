@@ -3,7 +3,7 @@
 const googleOidc = require("../integrations/google-oidc");
 
 function createNccGoogleOidcAdapters({ env = process.env, fetchImpl = globalThis.fetch, redirectUri } = {}) {
-  const configuredRedirect = String(env.GOOGLE_SIGNIN_REDIRECT_URI || "").trim();
+  const configuredRedirect = String(env.NCC_GOOGLE_RECOVERY_REDIRECT_URI || "").trim();
   const callback = String(redirectUri || configuredRedirect).trim();
   if (!configuredRedirect || !callback || callback !== configuredRedirect) {
     throw Object.assign(new Error("NCC recovery callback must exactly match GOOGLE_SIGNIN_REDIRECT_URI."), {
@@ -21,13 +21,13 @@ function createNccGoogleOidcAdapters({ env = process.env, fetchImpl = globalThis
   return Object.freeze({
     redirectUri: callback,
     createAuthorizationRequest(options = {}) {
-      return googleOidc.createAuthorizationRequest({ env, ...options });
+      return googleOidc.createAuthorizationRequest({ env, ...options, redirectUri: callback });
     },
     async exchangeAuthorizationCode({ code, codeVerifier, redirectUri: requestedRedirect } = {}) {
       if (requestedRedirect !== callback) {
         throw Object.assign(new Error("NCC recovery callback mismatch."), { code: "NCC_GOOGLE_REDIRECT_MISMATCH" });
       }
-      return googleOidc.exchangeAuthorizationCode({ code, codeVerifier, env, fetchImpl });
+      return googleOidc.exchangeAuthorizationCode({ code, codeVerifier, env, fetchImpl, redirectUri: callback });
     },
     verifyIdToken(idToken, options = {}) {
       return googleOidc.verifyIdToken(idToken, {
