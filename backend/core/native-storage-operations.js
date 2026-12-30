@@ -1,7 +1,7 @@
 "use strict";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const STATES = new Set(["pending", "active", "deleting", "failed", "completed"]);
+const STATES = new Set(["pending", "active", "deleting", "failed", "completed", "dead"]);
 
 function operationError(message, code) {
   const error = new Error(message);
@@ -17,8 +17,8 @@ async function ensureNativeStorageOperationsSchema(pool) {
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       object_id UUID NOT NULL,
       operation_type VARCHAR(12) NOT NULL CHECK (operation_type IN ('upload','delete')),
-      state VARCHAR(12) NOT NULL CHECK (state IN ('pending','active','deleting','failed','completed')),
-      attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+      state VARCHAR(12) NOT NULL CHECK (state IN ('pending','active','deleting','failed','completed','dead')),
+      attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),\n      max_attempts INTEGER NOT NULL DEFAULT 8 CHECK (max_attempts > 0),
       lease_owner VARCHAR(100),
       lease_until TIMESTAMPTZ,
       last_error_code VARCHAR(80),
@@ -54,7 +54,7 @@ function createNativeStorageOperationsRepository(pool) {
     return result.rows[0] || null;
   }
 
-  async function transition(operationId, expectedStates, nextState, errorCode = null) {
+  async function transition(operationId, expectedStates, nextState, workerId, errorCode = null) {
     if (!UUID.test(String(operationId || "")) || !Array.isArray(expectedStates) ||
         !expectedStates.length || !expectedStates.every(state => STATES.has(state)) || !STATES.has(nextState)) {
       throw operationError("Invalid storage operation transition.", "N_STORAGE_OPERATION_TRANSITION_INVALID");
@@ -68,7 +68,7 @@ function createNativeStorageOperationsRepository(pool) {
     return result.rows[0] || null;
   }
 
-  async function claim({ workerId, limit = 25, leaseMs = 60000 } = {}) {
+  async function claim({ workerId, limit = 25, leaseMs = 60000, maxAttempts = 8 } = {}) {
     const owner = String(workerId || "");
     const batch = Math.max(1, Math.min(100, Number(limit) || 25));
     const lease = Math.max(5000, Math.min(300000, Number(leaseMs) || 60000));
@@ -90,7 +90,7 @@ function createNativeStorageOperationsRepository(pool) {
       FROM candidates
       WHERE op.operation_id=candidates.operation_id
       RETURNING op.*
-    `, [batch, owner, lease]);
+    `, [batch, owner, lease, Math.max(1, Math.min(50, Number(maxAttempts) || 8))]);
     return result.rows;
   }
 
@@ -125,11 +125,11 @@ function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n
         try {
           if (operation.operation_type === "upload") {
             await handlers.upload(operation);
-            const transitioned = await operations.transition(operation.operation_id, ["pending", "failed"], "active");
+            const transitioned = await operations.transition(operation.operation_id, ["pending", "failed"], "active", workerId);
             if (!transitioned) throw operationError("Upload operation state changed before recovery completed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           } else if (operation.operation_type === "delete") {
             await handlers.delete(operation);
-            const transitioned = await operations.transition(operation.operation_id, ["deleting", "failed"], "completed");
+            const transitioned = await operations.transition(operation.operation_id, ["deleting", "failed"], "completed", workerId);
             if (!transitioned) throw operationError("Delete operation state changed before recovery completed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           } else {
             throw operationError("Unknown storage recovery operation.", "N_STORAGE_OPERATION_UNKNOWN");
