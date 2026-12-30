@@ -81,12 +81,16 @@ test("real /api/chat enforces auth and streams a fail-closed zero-cost provider 
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null) {
       child.kill("SIGTERM");
-      await Promise.race([
+      const exit = await Promise.race([
         once(child, "exit"),
-        delay(15000).then(() => {
-          if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-        })
+        delay(17000).then(() => null)
       ]);
+      if (!exit) {
+        child.kill("SIGKILL");
+        throw new Error(`Backend did not complete graceful shutdown. Logs:\\n${logs}`);
+      }
+      const [code, signal] = exit;
+      assert.equal(code, 0, `Backend shutdown was not clean (signal=${signal}). Logs:\\n${logs}`);
     }
   });
 
