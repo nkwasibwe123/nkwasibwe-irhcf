@@ -111,13 +111,17 @@ const githubActionsOidcVerifier = createGitHubActionsOidcVerifier({
 
 const { AdapterRegistry } = require("./core/adapter-registry");
 const { ExecutionEngine } = require("./core/execution-engine");
+const { ProviderQuotaPool } = require("./core/provider-quota-pool");
+const { createPostgresProviderQuotaStore } = require("./core/provider-quota-postgres-store");
 const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = require("./core/chat-provider-fallback");
 const { registerTextProviders } = require("./core/provider-adapters");
 const { readOpenAIAsyncIterable, readOpenAICompatibleSSE, readGeminiSSE } = require("./core/provider-streaming");
 const adapterRegistry = new AdapterRegistry();
 
+const providerQuotaPool = new ProviderQuotaPool({ store: createPostgresProviderQuotaStore(pool) });
 const executionEngine = new ExecutionEngine({
   adapterRegistry,
+  quotaPool: providerQuotaPool,
   providerSelector: async ({ candidates }) => {
     const available = getAvailableProviders();
     const preferred = available.find(provider =>

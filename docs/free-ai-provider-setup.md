@@ -64,3 +64,25 @@ NVIDIA API Catalog access through the Developer Program is for prototyping, rese
 Do not configure Mistral API under its Free mode: current Mistral documentation says Free mode includes Vibe/Studio allowance but no API usage; API calls require a plan with API allowance or prepaid usage. Cerebras currently describes its $5 credit as a one-time, 30-day promotional credit that requires a verified payment method, not a recurring always-free tier. Neither is eligible for IRHCF's permanent zero-cost pool.
 
 OpenAI API remains blocked by default. ChatGPT Free access does not include API usage. Only an active, explicitly granted API credit benefit visible in the user's API organization may be considered; never infer it from a ChatGPT subscription or from the presence of an API key. Paid usage and auto-recharge must remain disabled.
+
+
+## Quota-aware recovery and durable cooldown ledger
+
+The execution engine maintains provider-specific cooldowns in the existing PostgreSQL database.
+A provider reporting HTTP 429 or a recognized quota error is skipped while cooling down;
+other eligible providers continue to be tried. Provider Retry-After information is honored
+when available. When it is absent, the first cooldown is 15 seconds and repeated quota
+failures use bounded exponential backoff (up to two hours). Once the cooldown expires,
+the provider becomes eligible for the next real user request; that request is the recovery
+probe. The platform does not send extra speculative requests just to test quota, because
+those probes can consume quota or incur cost.
+
+Cooldown state is stored in `irhcf_provider_quota_state` in the existing PostgreSQL
+database and refreshed from shared storage at most every five seconds. If the database
+ledger is temporarily unavailable, the engine logs the problem and falls back to its
+in-process state. This fallback preserves availability but cannot guarantee cross-restart
+cooldown persistence during a database outage.
+
+This mechanism does not create, transfer, or multiply contractual provider quota.
+It cannot guarantee uninterrupted inference when every configured free provider is
+exhausted, unavailable, or not verified as eligible under the zero-cost policy.
