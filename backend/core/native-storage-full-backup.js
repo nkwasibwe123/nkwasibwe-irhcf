@@ -83,7 +83,58 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
     });
   }
 
-  return Object.freeze({ createBackup, restoreBackup });
+  async function pruneBackups({ keepLast = 3, maxBackups = 10, maxAgeMs = 30 * 24 * 60 * 60 * 1000, now = Date.now() } = {}) {
+    const keep = Number(keepLast);
+    const maximum = Number(maxBackups);
+    const ageLimit = Number(maxAgeMs);
+    const clock = Number(now);
+    if (!Number.isSafeInteger(keep) || keep < 1 || !Number.isSafeInteger(maximum) ||
+        maximum < keep || maximum > 1000 || !Number.isSafeInteger(ageLimit) || ageLimit < 0 ||
+        !Number.isFinite(clock)) {
+      throw fullBackupError("Invalid native storage backup retention policy.", "N_STORAGE_BACKUP_RETENTION_INVALID");
+    }
+    return withBackupLock(async () => {
+      await fs.mkdir(root, { recursive: true, mode: 0o700 });
+      const realRoot = await fs.realpath(root);
+      if (realRoot !== root) {
+        throw fullBackupError("Backup root must not resolve through a symlink.", "N_STORAGE_FULL_BACKUP_PATH_UNSAFE");
+      }
+      const entries = await fs.readdir(root, { withFileTypes: true });
+      const names = new Set(entries.filter(entry => entry.isFile()).map(entry => entry.name));
+      const complete = [];
+      for (const name of names) {
+        const match = /^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\\.nmeta$/i.exec(name);
+        if (!match) continue;
+        const id = match[1];
+        const fileName = id + ".nbackup";
+        if (!names.has(fileName)) continue;
+        const [metadataStat, fileStat] = await Promise.all([
+          fs.stat(path.join(root, name)),
+          fs.stat(path.join(root, fileName))
+        ]);
+        complete.push({ id, metadataName: name, fileName, modifiedAt: Math.max(metadataStat.mtimeMs, fileStat.mtimeMs) });
+      }
+      complete.sort((a, b) => b.modifiedAt - a.modifiedAt || a.id.localeCompare(b.id));
+      const removed = [];
+      for (let index = keep; index < complete.length; index += 1) {
+        const item = complete[index];
+        const expired = clock - item.modifiedAt > ageLimit;
+        const overLimit = index >= maximum;
+        if (!expired && !overLimit) continue;
+        await fs.rm(path.join(root, item.metadataName), { force: false });
+        await fs.rm(path.join(root, item.fileName), { force: false });
+        removed.push(item.id);
+      }
+      return {
+        completeBackups: complete.length,
+        retainedBackups: complete.length - removed.length,
+        removedBackupIds: removed,
+        ignoredIncompleteEntries: entries.length - complete.length * 2
+      };
+    });
+  }
+
+  return Object.freeze({ createBackup, restoreBackup, pruneBackups });
 }
 
 module.exports = { createNativeStorageFullBackup };
