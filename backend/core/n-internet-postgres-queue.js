@@ -99,19 +99,28 @@ function createNInternetPostgresQueue(pool, options = {}) {
     try {
       await client.query("BEGIN");
       const selected = await client.query(
-        "SELECT item_id,operation_type,idempotency_key,payload,attempts FROM n_internet_sync_queue WHERE owner_id=$1 AND ((state='pending' AND next_attempt_at<=NOW()) OR (state='leased' AND lease_until<=NOW())) ORDER BY created_at,item_id FOR UPDATE SKIP LOCKED LIMIT $2",
+        "SELECT item_id,operation_type,idempotency_key,payload,attempts,state FROM n_internet_sync_queue WHERE owner_id=$1 AND ((state='pending' AND next_attempt_at<=NOW()) OR (state='leased' AND lease_until<=NOW())) ORDER BY created_at,item_id FOR UPDATE SKIP LOCKED LIMIT $2",
         [ownerId,count]
       );
       const claimed = [];
       for (const row of selected.rows || []) {
+        const reclaimed = row.state === "leased";
+        const attempts = Number(row.attempts) + (reclaimed ? 1 : 0);
+        if (reclaimed && attempts >= maxAttempts) {
+          await client.query(
+            "UPDATE n_internet_sync_queue SET state='dead',attempts=$3,lease_token=NULL,lease_until=NULL,last_error_code='LEASE_EXPIRED_MAX_ATTEMPTS',updated_at=NOW() WHERE item_id=$1 AND owner_id=$2",
+            [row.item_id,ownerId,attempts]
+          );
+          continue;
+        }
         const leaseToken = crypto.randomBytes(24).toString("base64url");
         const updated = await client.query(
-          "UPDATE n_internet_sync_queue SET state='leased',lease_token=$3,lease_until=NOW()+($4::bigint*INTERVAL '1 millisecond'),updated_at=NOW() WHERE item_id=$1 AND owner_id=$2 RETURNING lease_until",
-          [row.item_id,ownerId,leaseToken,leaseMs]
+          "UPDATE n_internet_sync_queue SET state='leased',attempts=$5,lease_token=$3,lease_until=NOW()+($4::bigint*INTERVAL '1 millisecond'),updated_at=NOW() WHERE item_id=$1 AND owner_id=$2 RETURNING lease_until",
+          [row.item_id,ownerId,leaseToken,leaseMs,attempts]
         );
         if (updated.rows?.[0]) claimed.push(Object.freeze({
           id:row.item_id,type:row.operation_type,idempotencyKey:row.idempotency_key,
-          payload:row.payload,attempts:row.attempts,leaseUntil:new Date(updated.rows[0].lease_until).getTime(),leaseToken
+          payload:row.payload,attempts,leaseUntil:new Date(updated.rows[0].lease_until).getTime(),leaseToken
         }));
       }
       await client.query("COMMIT");
