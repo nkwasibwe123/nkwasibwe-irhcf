@@ -107,3 +107,30 @@ test("simulation route enforces injected rate limits", async () => {
     assert.equal((await response.json()).code, "PAY_RATE_LIMITED");
   });
 });
+
+test("simulation detail cannot be read by a different user", async () => {
+  let params;
+  const pool = { async query(sql, values) { params = values; return { rows: [] }; } };
+  await withServer(createNkwasibwePayRouter({ pool, authenticateToken: auth, env: enabledEnv }), async base => {
+    const response = await fetch(base + "/api/payments/nkwasibwe-pay/simulations/123e4567-e89b-12d3-a456-426614174000");
+    assert.equal(response.status, 404);
+    assert.deepEqual(params, ["123e4567-e89b-12d3-a456-426614174000", 12]);
+    assert.equal((await response.json()).code, "SIMULATION_NOT_FOUND");
+  });
+});
+
+test("idempotency key cannot be reused with different simulation details", async () => {
+  const pool = { async query(sql, values) {
+    if (sql.includes("INSERT INTO nkwasibwe_pay_simulations")) return { rows: [] };
+    return { rows: [{ id: "existing-sim", amount_minor: "1000", currency: "RWF", outcome: "success" }] };
+  } };
+  await withServer(createNkwasibwePayRouter({ pool, authenticateToken: auth, env: enabledEnv }), async base => {
+    const response = await fetch(base + "/api/payments/nkwasibwe-pay/simulate", {
+      method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": "nkwasibwe-pay-test-0004" },
+      body: JSON.stringify({ sandboxAcknowledged: true, amountMinor: 2000, currency: "RWF", outcome: "success" })
+    });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, "IDEMPOTENCY_KEY_ALREADY_USED");
+  });
+});
