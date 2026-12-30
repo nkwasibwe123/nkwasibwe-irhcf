@@ -15,6 +15,9 @@ async function fixture(t) {
   const pool = {
     async query(sql, params) {
       calls.push({ sql: String(sql), params });
+      if (/INSERT INTO native_storage_key_rotation_jobs/.test(String(sql))) {
+        return { rows: [{ job_id: params[0], user_id: params[1], source_key_id: params[2], target_key_id: params[3], state: "queued" }], rowCount: 1 };
+      }
       return { rows: [], rowCount: 0 };
     },
     async connect() {
