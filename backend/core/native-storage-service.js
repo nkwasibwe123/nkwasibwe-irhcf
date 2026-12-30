@@ -14,7 +14,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
   if (!encryptedStorage || !["put", "get", "list", "remove"].every(name => typeof encryptedStorage[name] === "function")) {
     throw new Error("Native storage service requires encrypted file storage.");
   }
-  if (!metadata || !["create", "get", "list", "markDeleted", "usage"].every(name => typeof metadata[name] === "function")) {
+  if (!metadata || !["create", "get", "list", "markDeleted", "markDeletedWithOperationLease", "usage"].every(name => typeof metadata[name] === "function")) {
     throw new Error("Native storage service requires PostgreSQL metadata.");
   }
 
@@ -152,9 +152,17 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         // Durable delete intent is recorded before metadata is hidden or blob removed.
         const marked = await withLeaseHeartbeat(operations, operation.operation_id, leaseOwner,
           { leaseMs: 300000, intervalMs: 60000 }, async () => {
-            const hidden = await metadata.markDeleted(Number(owner), objectId);
-            await encryptedStorage.remove(owner, objectId, row.storage_key || objectId);
-            return hidden;
+            const tombstone = await metadata.markDeletedWithOperationLease({
+              userId: Number(owner),
+              objectId: String(objectId),
+              operationId: operation.operation_id,
+              leaseOwner
+            });
+            if (tombstone) {
+              // Delete only the immutable generation fixed by the committed tombstone.
+              await encryptedStorage.remove(owner, objectId, tombstone.storage_key || row.storage_key || objectId);
+            }
+            return tombstone;
           });
         if (!marked) {
           const finalized = await operations.transition(operation.operation_id, [reservation.state], "completed", leaseOwner);
@@ -215,8 +223,13 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         const row = typeof metadata.getIncludingDeleted === "function"
           ? await metadata.getIncludingDeleted(Number(owner), objectId)
           : await metadata.get(Number(owner), objectId);
-        await metadata.markDeleted(Number(owner), objectId);
-        if (row) await encryptedStorage.remove(owner, objectId, row.storage_key || objectId);
+        const operationId = String(operation.operation_id || "");
+        const leaseOwner = String(operation.lease_owner || "");
+        const tombstone = await metadata.markDeletedWithOperationLease({
+          userId: Number(owner), objectId, operationId, leaseOwner
+        });
+        const target = tombstone || row;
+        if (target) await encryptedStorage.remove(owner, objectId, target.storage_key || objectId);
         return true;
         });
       }
