@@ -47,9 +47,12 @@ test("runtime initializes metadata and operation schemas before recovery", async
   await assert.rejects(runtime.recoveryWorker.start(), /Initialize native storage before starting recovery/);
   assert.deepEqual(await runtime.initialize(), { initialized: true, alreadyInitialized: false });
   assert.deepEqual(await runtime.initialize(), { initialized: true, alreadyInitialized: true });
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.match(calls[0].sql, /native_storage_objects/);
   assert.match(calls[1].sql, /native_storage_operations/);
+  assert.match(calls[2].sql, /native_storage_key_rotation_jobs/);
+  assert.equal(runtime.keyRotationWorker.getRuntimeState().enabled, false);
+  await assert.rejects(runtime.startKeyRotation({ userId: 7, sourceKeyId: "old-v1", targetKeyId: "new-v2" }), /not initialized/);
   assert.equal(runtime.getRuntimeState().encrypted, true);
 });
 
@@ -61,7 +64,7 @@ test("concurrent initialize calls share one schema initialization", async t => {
     runtime.initialize(),
     runtime.initialize()
   ]);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.equal(results.filter(result => result.alreadyInitialized === false).length, 1);
   assert.equal(results.filter(result => result.alreadyInitialized === true).length, 2);
   assert.equal(runtime.getRuntimeState().initialized, true);
@@ -129,4 +132,20 @@ test("runtime exposes paired encrypted backup when a separate backup root is con
   const result = await runtime.backup.createBackup();
   assert.equal(result.fileBackup.objectCount, 0);
   assert.equal(result.encryptedMetadataBytes > 0, true);
+});
+
+
+test("runtime exposes trusted durable rotation scheduling after initialization", async t => {
+  const { runtime, calls } = await fixture(t);
+  await assert.rejects(runtime.startKeyRotation({
+    userId: 7, sourceKeyId: "old-v1", targetKeyId: "new-v2"
+  }), /Initialize native storage/);
+  await runtime.initialize();
+  const job = await runtime.startKeyRotation({
+    userId: 7, sourceKeyId: "old-v1", targetKeyId: "new-v2"
+  });
+  assert.equal(job.user_id, 7);
+  assert.equal(job.source_key_id, "old-v1");
+  assert.equal(job.target_key_id, "new-v2");
+  assert.match(calls.at(-1).sql, /native_storage_key_rotation_jobs/);
 });
