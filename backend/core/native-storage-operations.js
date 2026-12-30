@@ -149,13 +149,13 @@ function createNativeStorageOperationsRepository(pool) {
       WITH exhausted AS (
         UPDATE native_storage_operations
         SET state='dead', lease_owner=NULL, lease_until=NULL, updated_at=NOW()
-        WHERE state IN ('pending','deleting','failed')
+        WHERE state IN ('pending','active','deleting','failed')
           AND attempts >= max_attempts
           AND (lease_until IS NULL OR lease_until < NOW())
         RETURNING operation_id
       ), candidates AS (
         SELECT operation_id FROM native_storage_operations
-        WHERE state IN ('pending','deleting','failed')
+        WHERE state IN ('pending','active','deleting','failed')
           AND attempts < max_attempts
           AND (lease_until IS NULL OR lease_until < NOW())
         ORDER BY updated_at ASC
@@ -183,7 +183,7 @@ function createNativeStorageOperationsRepository(pool) {
       UPDATE native_storage_operations
       SET lease_until=NOW() + ($3::bigint * INTERVAL '1 millisecond'), updated_at=NOW()
       WHERE operation_id=$1 AND lease_owner=$2 AND lease_until > NOW()
-        AND state IN ('pending','deleting','failed')
+        AND state IN ('pending','active','deleting','failed')
       RETURNING operation_id
     `, [operationId, workerId, Number(leaseMs)]);
     return result.rowCount === 1;
@@ -274,12 +274,12 @@ function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n
           if (operation.operation_type === "upload") {
             await withLeaseHeartbeat(operations, operation.operation_id, owner,
               { leaseMs: 300000, intervalMs: 60000 }, signal => handlers.upload(operation, signal));
-            const transitioned = await operations.transition(operation.operation_id, ["pending", "failed"], "completed", owner);
+            const transitioned = await operations.transition(operation.operation_id, ["pending", "active", "failed"], "completed", owner);
             if (!transitioned) throw operationError("Upload operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           } else if (operation.operation_type === "delete") {
             await withLeaseHeartbeat(operations, operation.operation_id, owner,
               { leaseMs: 300000, intervalMs: 60000 }, signal => handlers.delete(operation, signal));
-            const transitioned = await operations.transition(operation.operation_id, ["deleting", "failed"], "completed", owner);
+            const transitioned = await operations.transition(operation.operation_id, ["deleting", "active", "failed"], "completed", owner);
             if (!transitioned) throw operationError("Delete operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           } else {
             throw operationError("Unknown storage recovery operation.", "N_STORAGE_OPERATION_UNKNOWN");
