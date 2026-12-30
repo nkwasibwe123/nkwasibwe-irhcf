@@ -44,6 +44,34 @@ function memoryMetadata() {
   };
 }
 
+function memoryOperations() {
+  const rows = new Map();
+  return {
+    rows,
+    async create(input) {
+      const key = input.userId + ":" + input.objectId + ":" + input.operationType;
+      if (rows.has(key)) return rows.get(key);
+      const row = { ...input, operation_id: input.operationId,
+        state: input.operationType === "upload" ? "pending" : "deleting" };
+      rows.set(key, row);
+      return row;
+    },
+    async completeInline(id, expected, next) {
+      const row = [...rows.values()].find(item => item.operation_id === id);
+      if (!row || !expected.includes(row.state)) return null;
+      row.state = next;
+      return row;
+    },
+    async failInline(id, expected, code) {
+      const row = [...rows.values()].find(item => item.operation_id === id);
+      if (!row || !expected.includes(row.state)) return null;
+      row.state = "failed";
+      row.last_error_code = code;
+      return row;
+    }
+  };
+}
+
 async function fixture(t) {
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-storage-service-"));
   t.after(() => fs.rm(rootDir, { recursive: true, force: true }));
@@ -51,8 +79,9 @@ async function fixture(t) {
   const encryption = createNativeStorageEncryption({ keyProvider: () => Buffer.alloc(32, 9) });
   const encryptedStorage = createEncryptedNativeFileStorage({ storage: disk, encryption });
   const metadata = memoryMetadata();
-  return { disk, encryptedStorage, metadata,
-    service: createNativeStorageService({ encryptedStorage, metadata }) };
+  const operations = memoryOperations();
+  return { disk, encryptedStorage, metadata, operations,
+    service: createNativeStorageService({ encryptedStorage, metadata, operations }) };
 }
 
 test("integrated service writes encrypted blobs and makes PostgreSQL metadata authoritative", async t => {
@@ -110,6 +139,26 @@ test("reconciliation refuses cleanup when metadata scan reaches its safety cap",
   assert.equal(result.skipped, "metadata-scan-limit");
   assert.equal(result.removedOrphans, 0);
   assert.ok(await f.disk.get("41", saved.id));
+});
+
+
+test("upload and delete record durable intents before finalizing ledger states", async t => {
+  const f = await fixture(t);
+  const saved = await f.service.put(41, { data: Buffer.from("ledger-bound") });
+  const upload = [...f.operations.rows.values()].find(row => row.objectId === saved.id && row.operationType === "upload");
+  assert.equal(upload.state, "active");
+  assert.equal(await f.service.remove(41, saved.id), true);
+  const deletion = [...f.operations.rows.values()].find(row => row.objectId === saved.id && row.operationType === "delete");
+  assert.equal(deletion.state, "completed");
+});
+
+test("metadata failure leaves a failed durable upload record", async t => {
+  const f = await fixture(t);
+  f.metadata.create = async () => { throw new Error("database unavailable"); };
+  await assert.rejects(f.service.put(41, { data: Buffer.from("temporary") }), /database unavailable/);
+  const operation = [...f.operations.rows.values()][0];
+  assert.equal(operation.operationType, "upload");
+  assert.equal(operation.state, "failed");
 });
 
 test("service rejects invalid account identifiers and incomplete dependencies", async t => {
