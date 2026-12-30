@@ -81,6 +81,12 @@ function createFlutterwaveRouter({ pool, authenticateToken, env = process.env, f
       if (!quoteId || !/^[A-Za-z0-9._:-]{16,200}$/.test(idempotencyKey)) {
         return res.status(400).json({ success: false, code: "QUOTE_OR_IDEMPOTENCY_REQUIRED" });
       }
+      const customerEmail = String(req.user.email || "").trim();
+      const redirectUrl = String(env.FLW_TEST_REDIRECT_URL || "").trim();
+      if (!customerEmail) return res.status(400).json({ success: false, code: "CUSTOMER_EMAIL_REQUIRED" });
+      if (!redirectUrl.startsWith("https://")) {
+        return res.status(503).json({ success: false, code: "FLW_TEST_REDIRECT_URL_REQUIRED" });
+      }
       const found = await pool.query(
         `SELECT * FROM premium_task_quotes
          WHERE id=$1 AND user_id=$2 AND status='quoted' AND expires_at > CURRENT_TIMESTAMP
@@ -127,12 +133,6 @@ function createFlutterwaveRouter({ pool, authenticateToken, env = process.env, f
       );
       if (!inserted.rows.length) return res.status(409).json({ success: false, code: "CHECKOUT_ALREADY_PROCESSING" });
 
-      const customerEmail = String(req.user.email || "").trim();
-      if (!customerEmail) return res.status(400).json({ success: false, code: "CUSTOMER_EMAIL_REQUIRED" });
-      const redirectUrl = String(env.FLW_TEST_REDIRECT_URL || "").trim();
-      if (!redirectUrl.startsWith("https://")) {
-        return res.status(503).json({ success: false, code: "FLW_TEST_REDIRECT_URL_REQUIRED" });
-      }
       const checkout = await createTestCheckout({
         amount: Number(quote.total_price_minor),
         currency: quote.currency,
