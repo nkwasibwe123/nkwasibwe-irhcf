@@ -50,3 +50,18 @@ This file separates repository/CI evidence from production verification. A passi
 ## Reporting rule
 
 Mark a feature production-complete only after the deployed service has been tested end-to-end and the actual output has been inspected. If a check is blocked by unavailable deployment access, network reachability, credentials, or provider quota, report that blocker explicitly.
+
+
+## Live hosting audit — 2026-12-30
+
+Read-only audit performed against the connected Render workspace:
+
+- Backend service `nkwasibwe-irhcf` is on Render's **free** plan and is not suspended. Its latest listed deployment is `dep-dcq2a8s9v7es73d1k110`, status `live`, for commit `570b11a2adf3aee544c2357542edc4483e433283`.
+- Frontend static site `nkwasibwe-irhcf-web` is not suspended. Its latest listed deployment is `dep-dcq2ilvf3r2c73bqbh7g`, status `live`, for commit `ce5fd0334372700fa8d6538b8c8db442c769097d`.
+- Render application logs show successful HTTP 200 responses for the backend root route. This is **not** an end-to-end API or task-engine health check.
+- Provider health logs on 2026-12-30 show Groq and Gemini returning HTTP 429 and being marked unhealthy/cooling down. AI responses may therefore be unavailable until free quotas recover. No paid fallback should be enabled.
+- Google sign-in logs show OAuth token exchange failures with HTTP 401, `invalid_client`, and the provider description `The provided client secret is invalid.` The environment key exists, but its value is not validated by a key-name listing. The owner must rotate the secret for the exact Google OAuth web client and update `GOOGLE_SIGNIN_CLIENT_SECRET` in Render; never send the secret through chat or commit it.
+- The backend environment key inventory includes `RESEND_API_KEY` and `AUTH_EMAIL_FROM`, but does not include `RESEND_FROM_EMAIL` or `RESEND_SENDER_DOMAIN_VERIFIED`. Password recovery must remain fail-closed until a real sender domain is verified and the operator explicitly confirms that the chosen email plan is free. Do not set verification flags without evidence.
+- A direct health-endpoint request could not be completed from the current execution environment because DNS resolution was unavailable. Therefore the live `/api/health` contract, database readiness, task execution, and real user journeys remain unverified in this audit.
+
+This audit did not change Render resources, environment variables, secrets, billing settings, or service plans. No paid resources were created.
