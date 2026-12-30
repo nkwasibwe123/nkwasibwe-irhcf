@@ -29,28 +29,28 @@ fi
 MOCK
 chmod +x "$TMP/bin/docker"
 
-"$WATCHDOG" >/dev/null
+bash "$WATCHDOG" >/dev/null
 ! grep -q 'restart backend' "$DOCKER_CALL_LOG"
 
 : > "$DOCKER_CALL_LOG"
 export DOCKER_HEALTH="unhealthy"
-"$WATCHDOG" >/dev/null
+bash "$WATCHDOG" >/dev/null
 grep -q 'restart backend' "$DOCKER_CALL_LOG"
 
 : > "$DOCKER_CALL_LOG"
 export DOCKER_HEALTH="starting"
-"$WATCHDOG" >/dev/null
+bash "$WATCHDOG" >/dev/null
 ! grep -q 'restart backend' "$DOCKER_CALL_LOG"
 
 : > "$DOCKER_CALL_LOG"
 export DOCKER_STATE="exited"
-"$WATCHDOG" >/dev/null
+bash "$WATCHDOG" >/dev/null
 grep -q 'up -d backend' "$DOCKER_CALL_LOG"
 
 : > "$DOCKER_CALL_LOG"
 export DOCKER_STATE="running"
 export DOCKER_COMPOSE_IDS=""
-"$WATCHDOG" >/dev/null
+bash "$WATCHDOG" >/dev/null
 grep -q 'up -d backend' "$DOCKER_CALL_LOG"
 
 echo "Watchdog tests passed."
