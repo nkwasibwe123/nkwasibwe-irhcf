@@ -192,7 +192,7 @@ test("lease renewal is fenced by owner, state and unexpired lease", async () => 
   assert.equal(await repository.renewLease(OP, "worker-a", 120000), true);
   assert.match(captured.sql, /lease_owner=\$2/);
   assert.match(captured.sql, /lease_until > NOW\(\)/);
-  assert.match(captured.sql, /state IN \('pending','deleting','failed'\)/);
+  assert.match(captured.sql, /state IN \('pending','active','deleting','failed'\)/);
   assert.deepEqual(captured.params, [OP, "worker-a", 120000]);
 });
 
@@ -214,6 +214,32 @@ test("lease heartbeat aborts an in-flight task immediately when ownership is los
     clearTimeout(keepAlive);
   }
   assert.equal(aborted, true);
+});
+
+test("legacy active operations are reclaimed and finalized after their lease expires", async () => {
+  let claimedArgs;
+  let transitioned;
+  const operations = {
+    async claim(args) {
+      claimedArgs = args;
+      return [{ operation_id: OP, operation_type: "upload", state: "active" }];
+    },
+    async transition(id, from, to, owner) {
+      transitioned = { id, from, to, owner };
+      return {};
+    },
+    async renewLease() { return true; },
+    async release() { throw new Error("unexpected release"); }
+  };
+  const worker = createNativeStorageRecoveryWorker({
+    operations,
+    handlers: { async upload() {}, async delete() {} },
+    workerId: "legacy-active-worker"
+  });
+  assert.deepEqual(await worker.runOnce(), { claimed: 1, completed: 1, failed: 0 });
+  assert.equal(claimedArgs.workerId.startsWith("legacy-active-worker:"), true);
+  assert.deepEqual(transitioned.from, ["pending", "active", "failed"]);
+  assert.equal(transitioned.to, "completed");
 });
 
 test("worker rejects incomplete recovery handlers", () => {
