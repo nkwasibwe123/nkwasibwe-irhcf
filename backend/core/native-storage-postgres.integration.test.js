@@ -159,7 +159,7 @@ test("PostgreSQL integration: database backup restores tombstones and in-flight 
       assert.ok(tombstone.deleted_at);
 
       const snapshot = await backup.snapshot();
-      assert.equal(snapshot.version, 3);
+      assert.equal(snapshot.version, 4);
       assert.equal(snapshot.rows[0].storage_key, storageKey);
       assert.equal(snapshot.rows[0].deleted_at != null, true);
       assert.equal(snapshot.operations[0].state, "deleting");
@@ -168,7 +168,7 @@ test("PostgreSQL integration: database backup restores tombstones and in-flight 
       await pool.query("DELETE FROM native_storage_operations WHERE user_id=$1", [userId]);
       await pool.query("DELETE FROM native_storage_objects WHERE user_id=$1", [userId]);
       const restored = await backup.restore(snapshot);
-      assert.deepEqual(restored, { restoredRows: 1, restoredOperations: 1 });
+      assert.deepEqual(restored, { restoredRows: 1, restoredOperations: 1, restoredRotationJobs: 0 });
 
       const restoredTombstone = await metadata.getIncludingDeleted(userId, objectId);
       assert.equal(restoredTombstone.storage_key, storageKey);
