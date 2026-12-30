@@ -38,12 +38,12 @@ function createNccDeviceProofMiddleware({ pool, clock = () => Date.now(), allowU
     }
     try {
       const result = await pool.query(
-        "SELECT public_key_jwk FROM ncc_device_bindings WHERE user_id=$1 AND device_id=$2 AND status='active' LIMIT 1",
+        "SELECT device_id,status,public_key_jwk FROM ncc_device_bindings WHERE user_id=$1 LIMIT 1",
         [userId, deviceId]
       );
       const binding = result.rows?.[0];
       if (!binding && allowUnboundForBootstrap) return next();
-      if (!binding || !verifyDeviceRequestSignature({
+      if (!binding || binding.status !== "active" || String(binding.device_id) !== deviceId || !verifyDeviceRequestSignature({
         publicKeyJwk: binding.public_key_jwk, method: req.method,
         path: req.originalUrl || req.path, timestamp, nonce, signature, now: clock()
       })) {
