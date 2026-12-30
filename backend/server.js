@@ -25671,8 +25671,7 @@ function registerIRHCFAuthFailure(
         req.method,
 
       path:
-        req.originalUrl ||
-        req.url,
+        req.path,
 
       message:
         `Authentication failure count: ${count}`
@@ -25829,8 +25828,7 @@ function irhcfSecurityMiddleware(
             req.method,
 
           path:
-            req.originalUrl ||
-            req.url,
+            req.path,
 
           message:
             "IP request rate exceeded"
@@ -25958,8 +25956,7 @@ function irhcfUserSecurityGuard(
             req.method,
 
           path:
-            req.originalUrl ||
-            req.url,
+            req.path,
 
           message:
             "Blocked user attempted request"
@@ -26028,8 +26025,7 @@ function irhcfUserSecurityGuard(
             req.method,
 
           path:
-            req.originalUrl ||
-            req.url,
+            req.path,
 
           message:
             "User request rate exceeded"
@@ -26339,8 +26335,7 @@ function irhcfAgentSecurityGuard(
             req.method,
 
           path:
-            req.originalUrl ||
-            req.url,
+            req.path,
 
           message:
             "Agent execution requires authenticated user"
@@ -26401,8 +26396,7 @@ function irhcfAgentSecurityGuard(
             req.method,
 
           path:
-            req.originalUrl ||
-            req.url,
+            req.path,
 
           message:
             "Agent execution rate exceeded"
@@ -27294,8 +27288,7 @@ function irhcfRequestTimeoutGuard(
               req.method,
 
             path:
-              req.originalUrl ||
-              req.url,
+              req.path,
 
             message:
               "Request exceeded configured timeout"
@@ -30528,7 +30521,7 @@ app.use(
                 req.method,
 
               path:
-                req.originalUrl,
+                req.path,
 
               status:
                 res.statusCode,
@@ -33488,7 +33481,7 @@ app.use(
         "ROUTE_NOT_FOUND",
 
       path:
-        req.originalUrl,
+        req.path,
 
       requestId:
         req.requestId ||
@@ -33541,7 +33534,7 @@ app.use(
           req?.method,
 
         path:
-          req?.originalUrl,
+          req?.path,
 
         error
 
@@ -33634,7 +33627,7 @@ app.use(
               req?.method,
 
             path:
-              req?.originalUrl,
+              req?.path,
 
             status:
               safeStatus,
