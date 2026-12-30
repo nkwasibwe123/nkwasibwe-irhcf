@@ -14,7 +14,8 @@ async function withServer(app, run) {
 }
 function appFor(pool, authenticated=true) {
   const app=express();
-  app.use(express.json());
+  app.use((req,res,next)=>{req.rawBody=Buffer.alloc(0);next();});
+  app.use(express.json({verify(req,res,buffer){req.rawBody=Buffer.from(buffer);}}));
   app.use("/api/social",createSocialRouter({pool,requireBoundDeviceProof:(req,res,next)=>next(),authenticateToken:(req,res,next)=>{
     if(!authenticated) return res.status(401).json({success:false,error:"Unauthorized"});
     req.user={id:7}; next();
@@ -41,7 +42,7 @@ test("social APIs require an enrolled device proof after account authentication"
     assert.match(sql,/FROM ncc_device_bindings/);
     return {rows:[]};
   }};
-  const app=express();app.use(express.json());
+  const app=express();app.use((req,res,next)=>{req.rawBody=Buffer.alloc(0);next();});app.use(express.json({verify(req,res,buffer){req.rawBody=Buffer.from(buffer);}}));
   app.use("/api/social",createSocialRouter({pool,authenticateToken:(req,res,next)=>{req.user={id:7};next();}}));
   await withServer(app,async base=>{
     const r=await fetch(base+"/api/social/feed");
