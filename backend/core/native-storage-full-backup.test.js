@@ -413,3 +413,19 @@ test("backup key migration checks target key availability before replacing eithe
   assert.deepEqual(await fs.readFile(filePath), beforeFile);
   assert.deepEqual(await fs.readFile(metadataPath), beforeMetadata);
 });
+
+test("full restore rejects symbolic-link metadata before restoring file content", async t => {
+  const f = await fixture(t);
+  await f.full.createBackup();
+  const metadataPath = path.join(f.backupRoot, f.id + ".nmeta");
+  const outside = path.join(path.dirname(f.backupRoot), "outside.nmeta");
+  const original = await fs.readFile(metadataPath);
+  await fs.writeFile(outside, original);
+  await fs.rm(metadataPath);
+  await fs.symlink(outside, metadataPath);
+  await assert.rejects(f.full.restoreBackup(f.id), {
+    code: "N_STORAGE_FULL_BACKUP_PATH_UNSAFE"
+  });
+  assert.deepEqual(await fs.readFile(outside), original);
+  await assert.rejects(fs.access(f.storageRoot), { code: "ENOENT" });
+});
