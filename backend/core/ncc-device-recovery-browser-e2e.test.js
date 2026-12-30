@@ -64,7 +64,7 @@ test("actual NCC recovery browser flow stages, verifies and activates replacemen
   throw new Error("Unexpected recovery endpoint "+pathname);
  };
  const window={IRHCF_API_BASE_URL:"https://irhcf.example",location:{href:"https://irhcf.example/friends.html"},addEventListener(){},removeEventListener(){}};
- vm.runInNewContext(source,{window,document:{getElementById:id=>elements[id]||null},localStorage,indexedDB,crypto:crypto.webcrypto,fetch,btoa,TextEncoder,Uint8Array,Date,setTimeout,clearTimeout,setInterval:()=>1,clearInterval,queueMicrotask,console},{timeout:1000});
+ vm.runInNewContext(source,{window,document:{getElementById:id=>elements[id]||null},localStorage,indexedDB,crypto:crypto.webcrypto,fetch,btoa,URL,TextEncoder,Uint8Array,Date,setTimeout,clearTimeout,setInterval:()=>1,clearInterval,queueMicrotask,console},{timeout:1000});
  assert.equal(typeof listeners.start,"function");
  await listeners.start();
  assert.ok(beginBody?.publicKey);
