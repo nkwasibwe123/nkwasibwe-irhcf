@@ -195,3 +195,53 @@ test("lease renewal is fenced by owner, state and unexpired lease", async () => 
 test("worker rejects incomplete recovery handlers", () => {
   assert.throws(() => createNativeStorageRecoveryWorker({}), /durable operations/);
 });
+
+
+test("recovery worker caps each claim batch at 25 operations", async () => {
+  let claimArgs;
+  const worker = createNativeStorageRecoveryWorker({
+    operations: {
+      async claim(args) { claimArgs = args; return []; },
+      async transition() { return {}; },
+      async renewLease() { return true; },
+      async release() { return true; }
+    },
+    handlers: { async upload() {}, async delete() {} },
+    workerId: "bounded-worker",
+    batchSize: 1000
+  });
+  assert.deepEqual(await worker.runOnce(), { claimed: 0, completed: 0, failed: 0 });
+  assert.equal(claimArgs.limit, 25);
+  assert.equal(claimArgs.leaseMs, 300000);
+});
+
+test("recovery worker executes independent claimed operations concurrently", async () => {
+  const ids = [OP, OBJECT];
+  let started = 0;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const handlers = {
+    async upload() {
+      started += 1;
+      if (started === 2) release();
+      await gate;
+    },
+    async delete() {
+      started += 1;
+      if (started === 2) release();
+      await gate;
+    }
+  };
+  const worker = createNativeStorageRecoveryWorker({
+    operations: {
+      async claim() { return ids.map((operation_id, index) => ({ operation_id, operation_type: index ? "delete" : "upload" })); },
+      async transition() { return {}; },
+      async renewLease() { return true; },
+      async release() { return true; }
+    },
+    handlers,
+    workerId: "parallel-worker"
+  });
+  assert.deepEqual(await worker.runOnce(), { claimed: 2, completed: 2, failed: 0 });
+  assert.equal(started, 2);
+});
