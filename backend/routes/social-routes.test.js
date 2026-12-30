@@ -2526,6 +2526,8 @@ test("a valid enrolled-device signature authorizes social requests and nonce rep
   const bodyHash=crypto.createHash("sha256").update("").digest("hex");
   const canonical=["GET",path,timestamp,nonce,bodyHash].join("\\n");
   const signature=crypto.sign("sha256",Buffer.from(canonical),{key:privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");
+  const { verifyDeviceRequestSignature } = require("../core/ncc-device-proof");
+  assert.equal(verifyDeviceRequestSignature({publicKeyJwk,method:"GET",path,timestamp,nonce,signature,bodyHash,now:Number(timestamp)}),true,"test signature must verify before HTTP middleware");
   let nonceInsertions=0;
   const pool={query:async(sql)=>{
     if(/SELECT device_id,status,public_key_jwk FROM ncc_device_bindings/.test(sql))return {rows:[{device_id:deviceId,status:"active",public_key_jwk:publicKeyJwk}]};
