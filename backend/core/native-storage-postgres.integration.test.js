@@ -544,7 +544,7 @@ test("PostgreSQL integration: full encrypted restore drill restores blobs, metad
     });
 
     const rotation = await sourceJobs.enqueue({ userId, sourceKeyId: "old-v1", targetKeyId: "new-v2" });
-    const [claimed] = await sourceJobs.claim({ workerId: "restore-drill-source", leaseMs: 60000 });
+    const claimed = await sourceJobs.claim({ workerId: "restore-drill-source", leaseMs: 60000 });
     assert.equal(claimed.job_id, rotation.job_id);
     const cursor = { afterCreatedAt: "2026-12-30T10:00:00.000Z", afterId: crypto.randomUUID() };
     await sourceJobs.saveProgress(claimed, "restore-drill-source", {
