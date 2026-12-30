@@ -2,7 +2,6 @@ package rw.nkwasibwe.ncc
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -90,7 +89,7 @@ class NccDeviceSigner(
         signer.initSign(privateKey, random)
         signer.update(canonical)
         val der = signer.sign()
-        return SignedHeaders(deviceId, timestamp, nonce, b64url(derToP1363(der)))
+        return SignedHeaders(deviceId.lowercase(), timestamp, nonce, b64url(derToP1363(der)))
     }
 
     private fun unsigned32(value: java.math.BigInteger): ByteArray {
