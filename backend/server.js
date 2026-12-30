@@ -13734,34 +13734,9 @@ async function executeAIProvider(
       attemptedAdapters: universalResult.attemptedAdapters
     };
   } catch (providerError) {
-    // Use a configured local OpenAI-compatible model only after all cloud
-    // adapters fail. It must be explicitly configured by the administrator.
-    if (options.zeroCostOnly !== true &&
-        localModelGenerator?.configured === true &&
-        isProviderAllowedByBudget("local")) {
-      try {
-        const localResponse = await localModelGenerator.generateText(normalizedMessages, options);
-        Object.defineProperty(localResponse, "__agentProvider", {
-          value: "local",
-          enumerable: false,
-          configurable: true
-        });
-        Object.defineProperty(localResponse, "__agentModel", {
-          value: localModelGenerator.model || "configured-local-model",
-          enumerable: false,
-          configurable: true
-        });
-        return localResponse;
-      } catch (localError) {
-        const unavailable = createProviderUnavailableError(providerError);
-        unavailable.providerFailures.push({
-          provider: "local",
-          code: String(localError?.code || "LOCAL_MODEL_FAILED").slice(0, 80),
-          status: Number.isFinite(Number(localError?.status)) ? Number(localError.status) : null
-        });
-        throw unavailable;
-      }
-    }
+    // Every provider, including the local model, is already registered in the
+    // central AdapterRegistry. Never retry around ExecutionEngine here: doing
+    // so would bypass its timeout, quota, cooldown, verification and failover policy.
     throw createProviderUnavailableError(providerError);
   }
 
