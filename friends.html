@@ -2962,7 +2962,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   document.getElementById("searchPublicWeb")?.addEventListener("click",()=>{
     const query=peopleSearch.value.trim();
     if(query.length<2){say("Enter a name or public organization first.");return;}
-    if(/^\\d{10}$/.test(query.replace(/\\s/g,""))){say("NCC numbers are searched inside Nkwasibwe IRHCF, not on the public web.");return;}
+    if(/^\d{10}$/.test(query.replace(/\s/g,""))){say("NCC numbers are searched inside Nkwasibwe IRHCF, not on the public web.");return;}
     const safeQuery=query+" public profile";
     const url="https://www.google.com/search?q="+encodeURIComponent(safeQuery);
     window.open(url,"_blank","noopener,noreferrer");
