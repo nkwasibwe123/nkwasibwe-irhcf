@@ -47,3 +47,14 @@
 - Production deployment is LIVE before the policy is called active.
 - Each replacement has a test report and explicit resource/quota limits.
 - No claim of fully self-building autonomy until local model generation, safe isolated execution, recovery, and candidate verification have all passed.
+
+
+## Owner build budget versus end-user premium purchases
+
+The 0 RWF owner budget applies throughout development unless the owner explicitly approves a specific charge. It is separate from the commercial product model after launch.
+
+After launch, ordinary chat and everyday Q&A, writing, summarization, translation, and explanations remain free to end users. Users may pay only for a clearly described premium/heavy task they deliberately select, after seeing and confirming its exact price. A user payment does not automatically authorize the platform to incur an unapproved provider or infrastructure charge. Premium execution must remain separately cost-bounded and must not start until payment is verified.
+
+Never put ordinary chat behind an upgrade wall because free model capacity is temporarily unavailable. When all verified free providers are rate-limited or exhausted, show a truthful temporary-unavailability message and allow retry; never silently route free chat to a paid provider. Free access is an entitlement, not a promise of unlimited third-party quota or uninterrupted availability.
+
+See [Free Chat and Premium Tasks Policy](./FREE_CHAT_AND_PREMIUM_TASKS_POLICY.md) for the full consent, payment, and release acceptance rules.
