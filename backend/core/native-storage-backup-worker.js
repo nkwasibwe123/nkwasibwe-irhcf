@@ -20,6 +20,15 @@ function createNativeStorageBackupWorker({
     error.code = "N_STORAGE_BACKUP_INTERVAL_INVALID";
     throw error;
   }
+  const keep = Number(keepLast);
+  const maximum = Number(maxBackups);
+  const ageLimit = Number(maxAgeMs);
+  if (!Number.isSafeInteger(keep) || keep < 1 || !Number.isSafeInteger(maximum) ||
+      maximum < keep || maximum > 1000 || !Number.isSafeInteger(ageLimit) || ageLimit < 0) {
+    const error = new Error("Native storage backup retention policy is invalid.");
+    error.code = "N_STORAGE_BACKUP_RETENTION_INVALID";
+    throw error;
+  }
   let running = false;
   let timer = null;
   let inFlight = null;
