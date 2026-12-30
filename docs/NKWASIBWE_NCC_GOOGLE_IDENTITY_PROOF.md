@@ -14,7 +14,7 @@ The service requires the existing Google OIDC adapters and authenticated encrypt
 ## Integration remains gated
 - The module is not mounted in the production server.
 - The Google callback URL must be explicitly registered in the Google OAuth client and configured as an HTTPS redirect URI. Do not change production OAuth settings without approval.
-- A route must bind the returned proof to the same authenticated user and recovery request before passing it to the recovery coordinator.
+- `createNccRecoveryIdentityVerifier` adapts password and Google proof flows to the recovery coordinator and binds Google proof to the exact recovery request ID.
 - Google-only verification is available only when that Google subject is already linked to the account. It does not auto-link accounts.
 - The existing NCC recovery coordinator expects a boolean-returning identity verifier. Integration must use a server-side, one-time proof adapter and must not accept the module's response object as a client assertion.
 - No provider request is made by unit tests; no secrets, database migration, paid service, merge, or deployment are included.
