@@ -70,7 +70,7 @@ test("claim uses bounded leases and SKIP LOCKED for concurrent workers", async (
   assert.match(captured.sql, /attempts < max_attempts/);
   assert.match(captured.sql, /storage_key=CASE WHEN op.operation_type='upload' THEN COALESCE\(op.storage_key,op.operation_id\)/);
   assert.match(captured.sql, /state=.dead./);
-  assert.match(captured.sql, /state IN \\('pending','active','deleting','failed'\\)/);
+  assert.match(captured.sql, /state IN \('pending','active','deleting','failed'\)/);
   assert.deepEqual(captured.params, [100, "worker-a", 5000]);
 });
 
