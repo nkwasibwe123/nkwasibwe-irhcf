@@ -262,6 +262,25 @@ function createNativeStorageMetadataRepository(pool, {
       await client.query("BEGIN");
       began = true;
       await client.query("SELECT pg_advisory_xact_lock($1::bigint)", [owner]);
+      const current = await client.query(`
+        SELECT stored_bytes FROM native_storage_objects
+        WHERE user_id=$1 AND id=$2 AND storage_key=$3 AND deleted_at IS NULL
+        FOR UPDATE
+      `, [owner, id, expected]);
+      if (!current.rows?.[0]) {
+        await client.query("COMMIT");
+        began = false;
+        return null;
+      }
+      const usage = await client.query(`
+        SELECT COALESCE(SUM(stored_bytes),0)::bigint AS used_bytes
+        FROM native_storage_objects WHERE user_id=$1 AND deleted_at IS NULL
+      `, [owner]);
+      const usedBytes = Number(usage.rows?.[0]?.used_bytes || 0);
+      const previousBytes = Number(current.rows[0].stored_bytes);
+      if (!Number.isSafeInteger(previousBytes) || usedBytes - previousBytes + bytes > quota) {
+        throw metadataError("Key rotation would exceed the account storage quota.", "N_STORAGE_QUOTA_EXCEEDED");
+      }
       const updated = await client.query(`
         UPDATE native_storage_objects
         SET storage_key=$4, key_id=$5, stored_bytes=$6, sha256=$7
