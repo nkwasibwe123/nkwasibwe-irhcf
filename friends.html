@@ -433,7 +433,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   if(deviceId&&path.startsWith(PREFIX+"/ncc/card")){
    const key=await getKey();if(!key)throw new Error("NCC private key missing. Verified recovery is required.");
    const timestamp=String(Date.now()),nonce=b64(crypto.getRandomValues(new Uint8Array(24))),method=String(options.method||"GET").toUpperCase();
-   const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,new TextEncoder().encode([method,path,timestamp,nonce].join("\n")));
+   const bodyText=options.body===undefined?"":String(options.body);\n   const bodyHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bodyText)))).map(v=>v.toString(16).padStart(2,"0")).join("");\n   const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,new TextEncoder().encode([method,path,timestamp,nonce,bodyHash].join("\n")));
    Object.assign(headers,{"X-NCC-Device-ID":deviceId,"X-NCC-Timestamp":timestamp,"X-NCC-Nonce":nonce,"X-NCC-Signature":b64(signature)});
   }
   const response=await fetch(API+path,{...options,headers}),data=await response.json().catch(()=>({}));
