@@ -13239,7 +13239,7 @@ async function initializeNccMemberCardControls() {
     const badge=document.querySelector(".ncc-preview-badge");if(badge)badge.textContent=card.status==="active"?"FREE CARD · ACTIVE":String(card.status||"").toUpperCase();
     const disclaimer=document.querySelector(".ncc-card-disclaimer");if(disclaimer)disclaimer.textContent="NCC membership identifier issued to this signed-in account. Iyi si Visa/Mastercard yo kwishyura; ubwishyu nyabwo na serivisi z’abafatanyabikorwa ntibirakora.";
   };
-  const load=async()=>{if(!authToken)return;try{const result=await apiRequest("/api/payments/nkwasibwe-pay/ncc/card",{method:"GET",timeoutMs:15000});if(result?.success&&result.card)showCard(result.card);}catch(_){}};
+  const load=async()=>{if(!authToken)return;try{const result=await apiRequest("/api/payments/nkwasibwe-pay/ncc/card",{method:"GET",timeoutMs:15000});if(result?.success&&result.card)showCard(result.card);}catch(error){const message=String(error?.message||"");if(status&&/NCC_DEVICE_PROOF_INVALID|NCC_DEVICE_PROOF_UNAVAILABLE/.test(message))status.textContent="NCC: telefoni ntirarinjira. Fungura NCC Device Security kuri Community, uze uyisecure, wongere ugerageze.";}};
   document.addEventListener("ncc-auth-ready",load);
   document.addEventListener("ncc-auth-ready",load);
   window.loadNccMemberCard=load;
