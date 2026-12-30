@@ -151,3 +151,16 @@ The new `backend/core/n-internet-cache-quota.js` module is a pure deterministic 
 - It validates SHA-256 identifiers, duplicate entries, timestamps, and byte counts.
 - It does not delete files itself. A future cache integration must revalidate metadata and remove objects only through the cache's safe hash-based API; quota metadata must be derived from trusted on-disk records.
 - These modules are policy foundations only. They are not yet connected to HTTP routes, media encoders, request batching, or the edge-cache storage lifecycle. Real savings and safe eviction need integration tests and measured traffic results.
+
+
+### Cache storage quota enforcement integration
+
+The edge-cache API now exposes `listEntries()`, `setPinned(hash, boolean)`, and `enforceQuota({ maxBytes, protectedHashes })`.
+
+- Inventory is built from metadata files whose hashes, size fields, timestamps, and matching blob file sizes validate. Corrupt or incomplete entries are omitted from the quota inventory; normal cache reads still perform full SHA-256 integrity verification.
+- `setPinned` explicitly protects or unprotects a known object. Pinned objects are excluded from the eviction plan.
+- `enforceQuota` applies the pure planner's expired-first/LRU selection and removes only validated content-addressed hashes through the cache's own removal method. It reports before/after bytes, removed hashes, quota status, and unreclaimable bytes.
+- Cache reads update last-access metadata using an atomic metadata-file replacement, allowing the LRU planner to use recorded access time.
+- The integration is currently a single-process local filesystem implementation. It does not provide cross-process locking, distributed leases, automatic background scheduling, or a production disk reservation. Operators must call quota enforcement from a controlled maintenance path and monitor actual filesystem free space.
+- Pinning is a cache policy flag, not an authorization boundary. Only trusted application code should expose pin/unpin controls. A future implementation must add an explicit in-use lease if cache objects are streamed directly from disk while eviction can run concurrently.
+- Quota accounting covers valid indexed blob objects, not temporary files, filesystem metadata, logs, or unrelated files under the storage root. Leave operational disk headroom and do not set the cache quota equal to the entire filesystem capacity.
