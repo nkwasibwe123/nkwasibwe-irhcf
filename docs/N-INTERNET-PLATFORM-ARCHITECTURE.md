@@ -133,3 +133,21 @@ The new `backend/core/n-internet-offline-queue.js` module provides a local files
 - A queued record is not proof of delivery. The application must surface pending, conflict, dead-letter, and completed states, and the server must independently enforce idempotency when operations are applied.
 
 Acceptance still requires CI on the current branch head, concurrency/chaos tests, filesystem permission checks on target Linux hosts, integration with specific offline-safe routes, and end-to-end reconnect tests. Financial transfers, payment capture, authentication changes, and other high-risk operations must not be replayed from this generic queue without domain-specific authorization, server-side idempotency, and reconciliation.
+
+
+## Data Saver policy and cache quota planner
+
+The new `backend/core/n-internet-data-saver.js` module is a conservative policy evaluator, not a traffic proxy or packet modifier.
+
+- Optimization candidates require both explicit user opt-in and owner enablement. A depleted byte budget blocks the candidate.
+- TLS-opaque, encrypted, unknown-encoding, and already-compressed content is left unchanged. The module never decrypts, intercepts, or rewrites private traffic.
+- It can recommend an application-boundary text-compression candidate, an explicitly supported lower-media-quality option, batching only for idempotent operations, or deduplication only after content-digest verification.
+- It reports zero estimated savings until an integration measures actual before/after wire bytes. A policy recommendation is not evidence of bandwidth savings.
+
+The new `backend/core/n-internet-cache-quota.js` module is a pure deterministic eviction planner.
+
+- It selects expired objects first, then least-recently-used objects, with a stable hash tie-break.
+- Pinned, in-use, and caller-protected objects are never selected. If protected objects prevent quota recovery, the planner reports the unreclaimable byte count rather than deleting protected content.
+- It validates SHA-256 identifiers, duplicate entries, timestamps, and byte counts.
+- It does not delete files itself. A future cache integration must revalidate metadata and remove objects only through the cache's safe hash-based API; quota metadata must be derived from trusted on-disk records.
+- These modules are policy foundations only. They are not yet connected to HTTP routes, media encoders, request batching, or the edge-cache storage lifecycle. Real savings and safe eviction need integration tests and measured traffic results.
