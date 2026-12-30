@@ -27,7 +27,10 @@ test("queue persists work and idempotently returns the same item", async () => {
     assert.equal(claimed.length, 1);
     assert.deepEqual(claimed[0].payload, { text: "hello" });
     assert.equal(await restarted.acknowledge(claimed[0].id), true);
-    assert.equal((await restarted.status()).total, 0);
+    assert.equal((await restarted.status()).counts.done, 1);
+    const replay = await restarted.enqueue({ idempotencyKey: "message:000001", type: "message.send", payload: { text: "hello" } });
+    assert.equal(replay.id, first.id);
+    assert.equal(replay.duplicate, true);
   } finally {
     await fs.rm(f.directory, { recursive: true, force: true });
   }
