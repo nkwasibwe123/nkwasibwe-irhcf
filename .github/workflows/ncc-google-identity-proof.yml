@@ -5,6 +5,8 @@ on:
     paths:
       - "backend/core/ncc-google-identity-proof.js"
       - "backend/core/ncc-google-identity-proof.test.js"
+      - "backend/core/ncc-google-oidc-adapter.js"
+      - "backend/core/ncc-google-oidc-adapter.test.js"
       - "backend/core/ncc-identity-proof.js"
       - "backend/core/ncc-identity-proof.test.js"
       - "backend/core/ncc-verified-device-recovery.js"
@@ -31,7 +33,7 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Validate Google and password identity proofs
         working-directory: backend
-        run: node --check core/ncc-identity-proof.js && node --test core/ncc-identity-proof.test.js && node --check core/ncc-google-identity-proof.js && node --test core/ncc-google-identity-proof.test.js
+        run: node --check core/ncc-identity-proof.js && node --test core/ncc-identity-proof.test.js && node --check core/ncc-google-identity-proof.js && node --test core/ncc-google-identity-proof.test.js && node --check core/ncc-google-oidc-adapter.js && node --test core/ncc-google-oidc-adapter.test.js
       - name: Validate NCC recovery coordinator and routes
         working-directory: backend
         run: node --check core/ncc-verified-device-recovery.js && node --test core/ncc-verified-device-recovery.test.js && node --check routes/ncc-device-recovery-routes.js && node --test routes/ncc-device-recovery-routes.test.js
