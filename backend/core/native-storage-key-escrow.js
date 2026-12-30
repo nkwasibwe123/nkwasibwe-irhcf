@@ -69,8 +69,20 @@ function createNativeStorageKeyEscrow() {
 
   function importKeyring({ envelope, passphrase } = {}) {
     const secret = validatePassphrase(passphrase);
-    const encodedEnvelope = Buffer.isBuffer(envelope) ? envelope : Buffer.from(String(envelope || ""), "utf8");
-    if (!encodedEnvelope.length || encodedEnvelope.length > MAX_ENVELOPE_BYTES) {
+    // Accept only the two documented representations. Check string byte
+    // length before allocating a Buffer so hostile oversized input cannot
+    // force an avoidable second large allocation.
+    if (typeof envelope !== "string" && !Buffer.isBuffer(envelope)) {
+      throw escrowError("Key escrow envelope size is invalid.", "N_STORAGE_ESCROW_INVALID");
+    }
+    if (typeof envelope === "string" && Buffer.byteLength(envelope, "utf8") > MAX_ENVELOPE_BYTES) {
+      throw escrowError("Key escrow envelope size is invalid.", "N_STORAGE_ESCROW_INVALID");
+    }
+    if (Buffer.isBuffer(envelope) && envelope.length > MAX_ENVELOPE_BYTES) {
+      throw escrowError("Key escrow envelope size is invalid.", "N_STORAGE_ESCROW_INVALID");
+    }
+    const encodedEnvelope = Buffer.isBuffer(envelope) ? envelope : Buffer.from(envelope, "utf8");
+    if (!encodedEnvelope.length) {
       throw escrowError("Key escrow envelope size is invalid.", "N_STORAGE_ESCROW_INVALID");
     }
     let value;
