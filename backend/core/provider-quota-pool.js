@@ -1,13 +1,13 @@
 "use strict";
 
 /**
- * In-process quota-aware provider pool.
- * It does not create, borrow, or multiply contractual provider quota.
- * It avoids repeated calls to providers reporting quota exhaustion and
- * enables failover to other eligible providers. State is process-local.
+ * Durable, quota-aware provider pool.
+ * Cooldowns are provider-local; no provider's contractual quota is transferred.
+ * The optional PostgreSQL store survives backend restarts and coordinates status
+ * across instances sharing the same database.
  */
-const DEFAULT_QUOTA_COOLDOWN_MS = 60_000;
-const MAX_QUOTA_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_QUOTA_COOLDOWN_MS = 15_000;
+const MAX_QUOTA_COOLDOWN_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_TRANSIENT_COOLDOWN_MS = 5_000;
 
 function boundedRetryAfterMs(value) {
@@ -29,12 +29,42 @@ function isTransientFailure(error) {
 }
 class ProviderQuotaPool {
   constructor({ now = () => Date.now(), defaultQuotaCooldownMs = DEFAULT_QUOTA_COOLDOWN_MS,
-    maxQuotaCooldownMs = MAX_QUOTA_COOLDOWN_MS, transientCooldownMs = DEFAULT_TRANSIENT_COOLDOWN_MS } = {}) {
+    maxQuotaCooldownMs = MAX_QUOTA_COOLDOWN_MS, transientCooldownMs = DEFAULT_TRANSIENT_COOLDOWN_MS,
+    store = null, logger = console } = {}) {
     this.now = now;
     this.defaultQuotaCooldownMs = Math.max(1000, Number(defaultQuotaCooldownMs) || DEFAULT_QUOTA_COOLDOWN_MS);
     this.maxQuotaCooldownMs = Math.max(this.defaultQuotaCooldownMs, Number(maxQuotaCooldownMs) || MAX_QUOTA_COOLDOWN_MS);
     this.transientCooldownMs = Math.max(1000, Number(transientCooldownMs) || DEFAULT_TRANSIENT_COOLDOWN_MS);
+    this.store = store;
+    this.logger = logger;
     this.states = new Map();
+    this.initialization = null;
+    this.writeQueues = new Map();
+  }
+  async initialize() {
+    if (!this.initialization) {
+      this.initialization = (async () => {
+        if (!this.store || typeof this.store.loadAll !== "function") return;
+        try {
+          const rows = await this.store.loadAll();
+          for (const row of rows || []) {
+            const name = String(row.provider || "").trim().toLowerCase();
+            if (!name) continue;
+            this.states.set(name, {
+              failures: Number(row.failures) || 0,
+              quotaFailures: Number(row.quotaFailures) || 0,
+              cooldownUntil: Number(row.cooldownUntil) || 0,
+              lastFailureAt: row.lastFailureAt == null ? null : Number(row.lastFailureAt),
+              lastSuccessAt: row.lastSuccessAt == null ? null : Number(row.lastSuccessAt),
+              lastFailureCode: row.lastFailureCode || null
+            });
+          }
+        } catch (error) {
+          this.logger.warn?.("[AI_QUOTA] Durable quota state unavailable; using in-process fallback.", String(error?.message || error).slice(0, 200));
+        }
+      })();
+    }
+    await this.initialization;
   }
   getState(provider) {
     const name = String(provider || "").trim().toLowerCase();
@@ -45,11 +75,24 @@ class ProviderQuotaPool {
     });
     return this.states.get(name);
   }
+  async persist(provider) {
+    if (!this.store || typeof this.store.saveState !== "function") return;
+    const name = String(provider || "").trim().toLowerCase();
+    const previous = this.writeQueues.get(name) || Promise.resolve();
+    const next = previous.catch(() => {}).then(() => {
+      const state = this.getState(name);
+      return this.store.saveState({ provider: name, ...state });
+    }).catch(error => {
+      this.logger.warn?.("[AI_QUOTA] Could not persist provider state.", name, String(error?.message || error).slice(0, 200));
+    });
+    this.writeQueues.set(name, next);
+    await next;
+  }
   isCoolingDown(provider) {
     const state = this.getState(provider);
     return Boolean(state && state.cooldownUntil > this.now());
   }
-  recordFailure(provider, error) {
+  async recordFailure(provider, error) {
     const state = this.getState(provider);
     if (!state) return null;
     state.failures += 1;
@@ -60,15 +103,16 @@ class ProviderQuotaPool {
       const supplied = boundedRetryAfterMs(error?.retryAfterSeconds);
       const exponential = Math.min(this.maxQuotaCooldownMs,
         this.defaultQuotaCooldownMs * (2 ** Math.min(8, state.quotaFailures - 1)));
-      const cooldown = supplied === null ? exponential : Math.max(supplied, this.defaultQuotaCooldownMs);
+      const cooldown = supplied === null ? exponential : Math.max(supplied, Math.min(this.defaultQuotaCooldownMs, supplied));
       state.cooldownUntil = Math.max(state.cooldownUntil,
         this.now() + Math.min(this.maxQuotaCooldownMs, cooldown));
     } else if (isTransientFailure(error)) {
       state.cooldownUntil = Math.max(state.cooldownUntil, this.now() + this.transientCooldownMs);
     }
+    await this.persist(provider);
     return this.getStatus(provider);
   }
-  recordSuccess(provider) {
+  async recordSuccess(provider) {
     const state = this.getState(provider);
     if (!state) return null;
     state.lastSuccessAt = this.now();
@@ -76,6 +120,7 @@ class ProviderQuotaPool {
     state.quotaFailures = 0;
     state.cooldownUntil = 0;
     state.lastFailureCode = null;
+    await this.persist(provider);
     return this.getStatus(provider);
   }
   getStatus(provider) {
@@ -86,6 +131,7 @@ class ProviderQuotaPool {
     return {
       provider: name, coolingDown: remainingMs > 0,
       cooldownUntil: state.cooldownUntil ? new Date(state.cooldownUntil).toISOString() : null,
+      nextProbeAt: state.cooldownUntil ? new Date(state.cooldownUntil).toISOString() : null,
       retryAfterMs: remainingMs, failures: state.failures, quotaFailures: state.quotaFailures,
       lastFailureAt: state.lastFailureAt ? new Date(state.lastFailureAt).toISOString() : null,
       lastSuccessAt: state.lastSuccessAt ? new Date(state.lastSuccessAt).toISOString() : null,
