@@ -62,6 +62,9 @@ function createNccVerifiedDeviceRecovery({
       CREATE INDEX IF NOT EXISTS idx_ncc_device_recovery_user_pending
         ON ncc_device_recovery_requests(user_id, created_at DESC)
         WHERE completed_at IS NULL AND cancelled_at IS NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_ncc_device_recovery_one_pending
+        ON ncc_device_recovery_requests(user_id)
+        WHERE completed_at IS NULL AND cancelled_at IS NULL;
       CREATE TABLE IF NOT EXISTS ncc_device_recovery_audit (
         id BIGSERIAL PRIMARY KEY,
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -79,30 +82,41 @@ function createNccVerifiedDeviceRecovery({
       throw new TypeError("Valid user and replacement device identifiers are required.");
     }
     const publicKey = normalizePublicJwk(publicKeyJwk);
-    const current = await pool.query(
-      "SELECT device_id,status FROM ncc_device_bindings WHERE user_id=$1 LIMIT 1", [uid]
-    );
-    if (!current.rows[0] || !["active", "revoked"].includes(current.rows[0].status)) {
-      throw Object.assign(new Error("No recoverable NCC device binding exists."), { code: "NCC_DEVICE_NOT_RECOVERABLE" });
-    }
-    if (String(current.rows[0].device_id) === replacementDeviceId) {
-      throw Object.assign(new Error("Replacement must be a different device."), { code: "NCC_REPLACEMENT_DEVICE_MUST_DIFFER" });
-    }
     const requestId = crypto.randomUUID();
     const challenge = crypto.randomBytes(32).toString("base64url");
     const challengeHash = crypto.createHash("sha256").update(challenge).digest("hex");
     const recoverAfter = new Date(clock().getTime() + cooldownSeconds * 1000);
     const expiresAt = new Date(recoverAfter.getTime() + 7 * 86400000);
-    await pool.query(
-      `UPDATE ncc_device_recovery_requests SET cancelled_at=CURRENT_TIMESTAMP
-       WHERE user_id=$1 AND completed_at IS NULL AND cancelled_at IS NULL`, [uid]
-    );
-    await pool.query(
-      `INSERT INTO ncc_device_recovery_requests
-       (id,user_id,replacement_device_id,replacement_public_key_jwk,challenge_hash,recover_after,expires_at)
-       VALUES($1,$2,$3,$4::jsonb,$5,$6,$7)`,
-      [requestId, uid, replacementDeviceId, JSON.stringify(publicKey), challengeHash, recoverAfter, expiresAt]
-    );
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock($1, $2)", [741923, uid]);
+      const current = await client.query(
+        "SELECT device_id,status FROM ncc_device_bindings WHERE user_id=$1 LIMIT 1", [uid]
+      );
+      if (!current.rows[0] || !["active", "revoked"].includes(current.rows[0].status)) {
+        throw Object.assign(new Error("No recoverable NCC device binding exists."), { code: "NCC_DEVICE_NOT_RECOVERABLE" });
+      }
+      if (String(current.rows[0].device_id) === replacementDeviceId) {
+        throw Object.assign(new Error("Replacement must be a different device."), { code: "NCC_REPLACEMENT_DEVICE_MUST_DIFFER" });
+      }
+      await client.query(
+        "UPDATE ncc_device_recovery_requests SET cancelled_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND completed_at IS NULL AND cancelled_at IS NULL",
+        [uid]
+      );
+      await client.query(
+        `INSERT INTO ncc_device_recovery_requests
+         (id,user_id,replacement_device_id,replacement_public_key_jwk,challenge_hash,recover_after,expires_at)
+         VALUES($1,$2,$3,$4::jsonb,$5,$6,$7)`,
+        [requestId, uid, replacementDeviceId, JSON.stringify(publicKey), challengeHash, recoverAfter, expiresAt]
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally {
+      client.release();
+    }
     return Object.freeze({
       requestId, challenge, recoverAfter: recoverAfter.toISOString(),
       expiresAt: expiresAt.toISOString(), cooldownSeconds,
