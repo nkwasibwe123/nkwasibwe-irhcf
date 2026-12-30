@@ -133,7 +133,7 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
       return res.status(201).set("Cache-Control","no-store").json({
         success:true,device:{deviceId:saved.rows[0].device_id,status:"active",enrolledAt:saved.rows[0].enrolled_at},
         enforcement:"CARD_API_DEVICE_BOUND",
-        message:"Device key enrolled. NCC card endpoints are not yet device-enforced; complete client proof integration before claiming a one-phone lock."
+        message:"NCC card read and issue requests now require this device signature. Other social and communication endpoints are not yet device-bound."
       });
     } catch(error) {
       console.error("[NCC] device enrollment failed:",String(error?.message||error).slice(0,160));
