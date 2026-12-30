@@ -121,14 +121,19 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
         operationId: crypto.randomUUID(), userId: Number(owner),
         objectId: String(objectId), operationType: "delete"
       });
-      if (!operation || operation.state !== "deleting") {
+      if (!operation || !["deleting", "failed"].includes(operation.state)) {
         if (operation && operation.state === "completed") return true;
         throw storageServiceError("Delete operation could not be reserved safely.", "N_STORAGE_OPERATION_RESERVATION_FAILED");
       }
       try {
         // Durable delete intent is recorded before metadata is hidden or blob removed.
         const marked = await metadata.markDeleted(Number(owner), objectId);
-        if (!marked) return false;
+        if (!marked) {
+          await encryptedStorage.remove(owner, objectId);
+          const finalized = await operations.completeInline(operation.operation_id, ["deleting", "failed"], "completed");
+          if (!finalized) throw storageServiceError("Delete ledger could not be finalized.", "N_STORAGE_OPERATION_STATE_CONFLICT");
+          return true;
+        }
         await encryptedStorage.remove(owner, objectId);
         const completed = await operations.completeInline(operation.operation_id, ["deleting", "failed"], "completed");
         if (!completed) throw storageServiceError("Delete ledger could not be finalized.", "N_STORAGE_OPERATION_STATE_CONFLICT");
