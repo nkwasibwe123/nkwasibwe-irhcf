@@ -89,3 +89,36 @@ test("recovery worker can be registered with WorkerSupervisor", async t => {
   await runtime.recoveryWorker.stop();
   assert.equal(runtime.recoveryWorker.getRuntimeState().running, false);
 });
+
+
+test("runtime exposes paired encrypted backup when a separate backup root is configured", async t => {
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-runtime-data-"));
+  const backupRoot = path.join(path.dirname(rootDir), path.basename(rootDir) + "-backups");
+  t.after(async () => {
+    await fs.rm(rootDir, { recursive: true, force: true });
+    await fs.rm(backupRoot, { recursive: true, force: true });
+  });
+  const pool = {
+    async query() { return { rows: [], rowCount: 0 }; },
+    async connect() {
+      return {
+        async query(sql) {
+          if (/SELECT id,user_id,display_name/.test(String(sql))) return { rows: [] };
+          return { rows: [{ count: "0" }], rowCount: 1 };
+        },
+        release() {}
+      };
+    }
+  };
+  const runtime = createNativeStorageRuntime({
+    pool, rootDir, backupRoot,
+    keyProvider: () => Buffer.alloc(32, 7),
+    logger: { error() {} }
+  });
+  assert.equal(typeof runtime.backup.createBackup, "function");
+  assert.equal(typeof runtime.backup.restoreBackup, "function");
+  await runtime.initialize();
+  const result = await runtime.backup.createBackup();
+  assert.equal(result.fileBackup.objectCount, 0);
+  assert.equal(result.encryptedMetadataBytes > 0, true);
+});
