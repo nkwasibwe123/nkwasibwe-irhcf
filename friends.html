@@ -422,7 +422,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   const t=token();if(!t)throw new Error("Sign in to your Nkwasibwe IRHCF account first.");
   const response=await fetch(API+path,{...options,headers:{"Content-Type":"application/json","Authorization":"Bearer "+t,...(options.headers||{})}});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(data.message||data.error||"NCC card request unavailable.");
+  if(!response.ok)throw new Error(data.message||data.error||data.code||("NCC request failed ("+response.status+")."));
   return data;
  }
  function show(card){
