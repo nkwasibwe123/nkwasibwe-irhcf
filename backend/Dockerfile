@@ -8,6 +8,7 @@ WORKDIR /app
 
 COPY package*.json ./
 RUN npm ci --omit=dev --ignore-scripts \
+    && npm rebuild ffmpeg-static \
     && npm cache clean --force
 
 COPY --chown=node:node . .
