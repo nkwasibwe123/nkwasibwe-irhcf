@@ -161,3 +161,59 @@ test("rotation worker rejects unsafe schedules and batch sizes", () => {
   assert.throws(() => createNativeStorageKeyRotationWorker({ ...base, batchSize: 26 }),
     { code: "N_STORAGE_ROTATION_CONFIG_INVALID" });
 });
+
+
+test("rotation repository saves a lease-fenced durable cursor and counters", async () => {
+  let captured;
+  const pool = {
+    async query(sql, params) {
+      captured = { sql: String(sql), params };
+      return { rows: [{ job_id: params[0], state: "queued", scanned: 3, rotated: 3 }] };
+    }
+  };
+  const repo = createNativeStorageKeyRotationRepository(pool);
+  const current = job();
+  const saved = await repo.saveProgress(current, "worker-a", {
+    scanned: 3, rotated: 3, failed: 0, hasMore: true,
+    nextCursor: {
+      afterCreatedAt: "2026-12-30T10:00:00.000Z",
+      afterId: "d8a8f44c-2d4f-4d1c-9a7a-6a1e2f1c3a4b"
+    }
+  });
+  assert.equal(saved.state, "queued");
+  assert.match(captured.sql, /lease_owner=\$2 AND lease_until>NOW\(\)/);
+  assert.match(captured.sql, /cursor_created_at=\$3,cursor_object_id=\$4/);
+  assert.equal(captured.params.length, 8);
+  assert.equal(captured.params[2], "2026-12-30T10:00:00.000Z");
+  assert.equal(captured.params[3], "d8a8f44c-2d4f-4d1c-9a7a-6a1e2f1c3a4b");
+  assert.deepEqual(captured.params.slice(4), [3, 3, 0, false]);
+});
+
+test("rotation claim expires abandoned jobs after the bounded attempt budget", async () => {
+  let sql = "";
+  const pool = {
+    async query(statement) {
+      sql = String(statement);
+      return { rows: [] };
+    }
+  };
+  const repo = createNativeStorageKeyRotationRepository(pool);
+  await repo.claim({ workerId: "worker-a", leaseMs: 300000 });
+  assert.match(sql, /attempts >= max_attempts/);
+  assert.match(sql, /N_STORAGE_ROTATION_ATTEMPTS_EXHAUSTED/);
+  assert.match(sql, /attempts < max_attempts/);
+});
+
+test("rotation job reporting is account-scoped and bounded", async () => {
+  let params;
+  const pool = {
+    async query(_sql, values) {
+      params = values;
+      return { rows: [{ job_id: "c8a8f44c-2d4f-4d1c-9a7a-6a1e2f1c3a4b", state: "failed" }] };
+    }
+  };
+  const repo = createNativeStorageKeyRotationRepository(pool);
+  const rows = await repo.list(7, { limit: 500 });
+  assert.equal(rows.length, 1);
+  assert.deepEqual(params, [7, 100]);
+});
