@@ -1,0 +1,96 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  ensureNativeStorageOperationsSchema,
+  createNativeStorageOperationsRepository,
+  createNativeStorageRecoveryWorker
+} = require("./native-storage-operations");
+
+const OP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const OBJECT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+test("schema establishes durable state, lease and recovery index", async () => {
+  const calls = [];
+  await ensureNativeStorageOperationsSchema({ query: async sql => { calls.push(sql); return {}; } });
+  assert.match(calls[0], /native_storage_operations/);
+  assert.match(calls[0], /lease_until/);
+  assert.match(calls[0], /FOR UPDATE SKIP LOCKED|CREATE INDEX/);
+  assert.match(calls[0], /'pending','active','deleting','failed','completed'/);
+});
+
+test("repository validates operation identity and operation type", async () => {
+  const pool = { query: async () => ({ rows: [], rowCount: 0 }), connect: async () => ({}) };
+  const repository = createNativeStorageOperationsRepository(pool);
+  await assert.rejects(repository.create({ operationId: "bad", userId: 3, objectId: OBJECT, operationType: "upload" }),
+    { code: "N_STORAGE_OPERATION_INVALID" });
+  await assert.rejects(repository.create({ operationId: OP, userId: 3, objectId: OBJECT, operationType: "unknown" }),
+    { code: "N_STORAGE_OPERATION_INVALID" });
+  await assert.rejects(repository.claim({ workerId: "../bad" }), { code: "N_STORAGE_WORKER_INVALID" });
+});
+
+test("claim uses bounded leases and SKIP LOCKED for concurrent workers", async () => {
+  let captured;
+  const pool = {
+    query: async (sql, params) => {
+      captured = { sql, params };
+      return { rows: [{ operation_id: OP, operation_type: "upload" }] };
+    },
+    connect: async () => ({})
+  };
+  const repository = createNativeStorageOperationsRepository(pool);
+  const rows = await repository.claim({ workerId: "worker-a", limit: 1000, leaseMs: 1 });
+  assert.equal(rows.length, 1);
+  assert.match(captured.sql, /FOR UPDATE SKIP LOCKED/);
+  assert.deepEqual(captured.params, [100, "worker-a", 5000]);
+});
+
+test("recovery worker processes upload and delete operations and records terminal states", async () => {
+  const transitions = [];
+  const calls = [];
+  const operations = {
+    async claim() {
+      return [
+        { operation_id: OP, operation_type: "upload" },
+        { operation_id: OBJECT, operation_type: "delete" }
+      ];
+    },
+    async transition(id, from, to) { transitions.push({ id, from, to }); return {}; },
+    async release() { throw new Error("unexpected release"); }
+  };
+  const worker = createNativeStorageRecoveryWorker({
+    operations,
+    handlers: {
+      async upload(row) { calls.push("upload:" + row.operation_id); },
+      async delete(row) { calls.push("delete:" + row.operation_id); }
+    },
+    workerId: "test-worker"
+  });
+  assert.deepEqual(await worker.runOnce(), { claimed: 2, completed: 2, failed: 0 });
+  assert.deepEqual(calls, ["upload:" + OP, "delete:" + OBJECT]);
+  assert.deepEqual(transitions.map(item => item.to), ["active", "completed"]);
+});
+
+test("failed recovery releases its lease for a later retry", async () => {
+  let released = null;
+  const operations = {
+    async claim() { return [{ operation_id: OP, operation_type: "upload" }]; },
+    async transition() { throw new Error("should not transition"); },
+    async release(id, worker, code) { released = { id, worker, code }; return true; }
+  };
+  const worker = createNativeStorageRecoveryWorker({
+    operations,
+    handlers: {
+      async upload() { const error = new Error("blob unavailable"); error.code = "BLOB_UNAVAILABLE"; throw error; },
+      async delete() {}
+    },
+    workerId: "retry-worker"
+  });
+  assert.deepEqual(await worker.runOnce(), { claimed: 1, completed: 0, failed: 1 });
+  assert.deepEqual(released, { id: OP, worker: "retry-worker", code: "BLOB_UNAVAILABLE" });
+});
+
+test("worker rejects incomplete recovery handlers", () => {
+  assert.throws(() => createNativeStorageRecoveryWorker({}), /durable operations/);
+});
