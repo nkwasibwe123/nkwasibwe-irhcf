@@ -41,6 +41,9 @@ jobs:
           POSTGRES_PASSWORD: "ci-only-postgres-password"
           JWT_SECRET: "ci-only-jwt-secret-not-used-outside-this-job"
         run: docker compose -f docker-compose.self-hosted.yml config --quiet
+
+      - name: Build self-hosted backend image
+        run: docker build --tag nkwasibwe-irhcf-backend:ci --file backend/Dockerfile backend
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
