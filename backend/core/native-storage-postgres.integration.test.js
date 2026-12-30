@@ -142,7 +142,7 @@ test("PostgreSQL integration: per-account advisory lock prevents concurrent quot
     });
   });
 
-test("PostgreSQL integration: database backup restores tombstones and in-flight operation leases", 
+test("PostgreSQL integration: database backup restores tombstones and safely releases source-process operation leases", 
   { skip: !connectionString }, async t => {
     await withDatabase(t, async ({ pool, userId }) => {
       const operations = createNativeStorageOperationsRepository(pool);
@@ -187,8 +187,13 @@ test("PostgreSQL integration: database backup restores tombstones and in-flight 
         [operationId]
       );
       assert.equal(ledger.rows[0].state, "deleting");
-      assert.equal(ledger.rows[0].lease_owner, lease.lease_owner);
-      assert.ok(new Date(ledger.rows[0].lease_until).getTime() > Date.now());
+      assert.equal(ledger.rows[0].lease_owner, null);
+      assert.equal(ledger.rows[0].lease_until, null);
+      const [reclaimed] = await operations.claim({
+        workerId: "restored-recovery-worker", limit: 1, leaseMs: 60000
+      });
+      assert.equal(reclaimed.operation_id, operationId);
+      assert.equal(reclaimed.lease_owner, "restored-recovery-worker");
     });
   });
 
