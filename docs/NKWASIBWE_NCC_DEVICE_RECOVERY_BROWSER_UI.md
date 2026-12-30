@@ -35,3 +35,8 @@ The NCC card read and card issue endpoints now require a signed request after a 
 An account with no binding row may use the initial card bootstrap flow. Once a binding row exists, including a revoked row, bearer-token-only card requests are rejected. The browser card client reads the existing non-exportable private key from the same IndexedDB record created during phone enrollment and signs the card API requests. Device status and enrollment challenge/enroll endpoints remain authenticated by the account token and are not covered by device request signatures. Social messaging, calls, and other APIs are not yet device-bound.
 
 The device-proof nonce table is initialized with the NCC card schema. Expired nonce cleanup still needs a scheduled, bounded maintenance path. The request body hash uses raw bytes when available and otherwise stable JSON serialization; current browser requests serialize JSON with JSON.stringify before signing and sending.
+
+
+## Recovery-to-card key handoff
+
+After the server confirms replacement-device recovery, the browser promotes the same non-exportable P-256 private key from the recovery staging record into the NCC device-key IndexedDB store used by the card client. It marks that record enrolled only after server completion, then clears the pending recovery record. The card client signs requests only when the local key record is marked enrolled. If the completion response is lost after the server commits, the next page load checks the authenticated NCC device status and promotes the staged key only when the active server device ID matches the staged replacement device ID. This prevents a completed recovery from leaving the new phone without the local key needed for card API access.
