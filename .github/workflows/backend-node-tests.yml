@@ -34,6 +34,11 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - name: Validate self-hosted Compose configuration
+        env:
+          POSTGRES_PASSWORD: "ci-only-postgres-password"
+          JWT_SECRET: "ci-only-jwt-secret-not-used-outside-this-job"
+        run: docker compose -f docker-compose.self-hosted.yml config --quiet
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
