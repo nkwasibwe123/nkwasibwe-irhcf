@@ -165,7 +165,7 @@ test("chat renders safe clickable HTTP(S) and Markdown links without injecting H
   assert.ok(app.includes('parsed.protocol !== "https:" && parsed.protocol !== "http:"'));
   assert.ok(app.includes('anchor.target = "_blank"'));
   assert.ok(app.includes('anchor.rel = "noopener noreferrer"'));
-  assert.ok(app.includes("anchor.textContent = markdownLabel || href"));
+  assert.ok(app.includes("anchor.textContent = label || href"));
   assert.ok(app.includes("renderMessageContent(message, text)"));
   assert.ok(!app.includes("message.innerHTML = text"));
 });
@@ -467,7 +467,7 @@ test("dashboard opens as a full-screen app workspace instead of a floating overl
   assert.match(css, /\.capability-dashboard\.open\s*\{\s*display:\s*flex/);
   assert.match(css, /\.capability-dashboard \.dashboard-backdrop\s*\{\s*display:\s*none !important/);
   assert.match(css, /\.capability-dashboard \.dashboard-panel\s*\{[\s\S]*?width:\s*100%/);
-  assert.ok(html.includes("style.css?v=2.0.38"));
+  assert.ok(html.includes("style.css?v=\d+\.\d+\.\d+"));
   assert.match(html, /app\.js\?v=\d+\.\d+\.\d+/);
 });
 
