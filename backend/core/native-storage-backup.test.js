@@ -55,8 +55,11 @@ test("creates an encrypted backup and restores encrypted objects into an empty r
     storage: restoredDisk,
     encryption: createNativeStorageEncryption({ keyProvider: () => Buffer.alloc(32, 11) })
   });
-  const file = await restoredStorage.get("42", first.id);
+  const file = await restoredStorage.get("42", first.id, first.storageKey);
   assert.equal(file.data.toString(), "backup content");
+  const listed = await restoredStorage.list("42");
+  assert.equal(listed[0].id, first.id);
+  assert.equal(listed[0].storageKey, first.storageKey);
 });
 
 test("refuses plaintext objects and refuses restore into a non-empty target", async t => {
