@@ -4,6 +4,7 @@ const express = require("express");
 const net = require("node:net");
 const path = require("node:path");
 const { createNInternetNodeRegistry } = require("../core/n-internet-node-registry");
+const { createNInternetDailyQuotaLedger } = require("../core/n-internet-daily-quota-ledger");
 
 const TRANSPORT_ENV = [
   ["wireguard", "N_INTERNET_WIREGUARD_ENABLED"],
@@ -159,6 +160,7 @@ function createNInternetRouter({
   const nodeRegistry = pool && configuredOwnerDbUserId
     ? createNInternetNodeRegistry(pool, { ownerUserId:configuredOwnerDbUserId, overlayCidr:wireGuardCidr, wireGuardServerPublicKey, wireGuardEndpoint })
     : null;
+  const dailyQuotaLedger = pool ? createNInternetDailyQuotaLedger(pool) : null;
 
   function ownerOnly(req, res, next) {
     if (!configuredOwnerDbUserId || String(req.user?.id || "") !== configuredOwnerDbUserId) {
@@ -222,6 +224,29 @@ function createNInternetRouter({
     }
   });
 
+
+  router.get("/quota/me", async (req,res) => {
+    if (!dailyQuotaLedger) {
+      return res.status(503).json({ success:false, code:"N_INTERNET_QUOTA_LEDGER_UNAVAILABLE", error:"PostgreSQL quota ledger is unavailable." });
+    }
+    try {
+      const quota = await dailyQuotaLedger.getAccountDailyQuota(String(req.user?.id || ""));
+      return res.json({ success:true, quota });
+    } catch (error) {
+      return res.status(503).json({ success:false, code:"N_INTERNET_QUOTA_LOOKUP_FAILED", error:String(error?.message || error).slice(0,200) });
+    }
+  });
+
+  router.get("/quota/status", ownerOnly, async (req,res) => {
+    if (!dailyQuotaLedger) {
+      return res.status(503).json({ success:false, code:"N_INTERNET_QUOTA_LEDGER_UNAVAILABLE", error:"PostgreSQL quota ledger is unavailable." });
+    }
+    try {
+      return res.json({ success:true, ledger:await dailyQuotaLedger.getStatus() });
+    } catch (error) {
+      return res.status(503).json({ success:false, code:"N_INTERNET_QUOTA_STATUS_FAILED", error:String(error?.message || error).slice(0,200) });
+    }
+  });
 
   router.get("/sync/status", ownerOnly, async (req,res) => {
     if (!syncQueue || typeof syncQueue.status !== "function") {
