@@ -33400,7 +33400,8 @@ const workerSupervisor = new WorkerSupervisor({
     ...(capabilityDiscoveryWorker ? [{ name: "capability-discovery", instance: capabilityDiscoveryWorker }] : []),
     ...(researchReviewWorker ? [{ name: "research-review-agent", instance: researchReviewWorker }] : []),
     ...(nativeStorageRuntime ? [{ name: "native-storage-recovery", instance: nativeStorageRuntime.recoveryWorker }] : []),
-    ...(nativeStorageRuntime?.backupWorker?.getRuntimeState().enabled ? [{ name: "native-storage-backup", instance: nativeStorageRuntime.backupWorker }] : [])
+    ...(nativeStorageRuntime?.backupWorker?.getRuntimeState().enabled ? [{ name: "native-storage-backup", instance: nativeStorageRuntime.backupWorker }] : []),
+    ...(nativeStorageRuntime?.keyRotationWorker?.getRuntimeState().enabled ? [{ name: "native-storage-key-rotation", instance: nativeStorageRuntime.keyRotationWorker }] : [])
   ],
   pollIntervalMs: Number(process.env.IRHCF_WORKER_SUPERVISOR_INTERVAL_MS) || 15000,
   logger: console
@@ -33775,6 +33776,11 @@ async function startServer() {
           console.log("[N_STORAGE_BACKUP] Opt-in scheduled local backup worker registered.");
         } else {
           console.log("[N_STORAGE_BACKUP] Automatic backups disabled; configure backup directory and interval to opt in.");
+        }
+        if (nativeStorageRuntime.keyRotationWorker?.getRuntimeState().enabled) {
+          console.log("[N_STORAGE_KEY_ROTATION] Opt-in durable key rotation worker registered.");
+        } else {
+          console.log("[N_STORAGE_KEY_ROTATION] Automatic key rotation disabled; configure interval and enqueue an internal rotation job to opt in.");
         }
       }
 
