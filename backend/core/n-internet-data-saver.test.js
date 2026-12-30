@@ -8,7 +8,7 @@ const enabled = { userOptIn: true, ownerEnabled: true, contentType: "application
 
 test("data saver is disabled unless both user and owner opt in", () => {
   assert.equal(evaluateNInternetDataSaver({ ...enabled, userOptIn: false }).allowed, false);
-  assert.equal(evaluateNInternetDataSaver({ ...enabled, userOptIn: true }).allowed, false);
+  assert.equal(evaluateNInternetDataSaver({ ...enabled, ownerEnabled: false }).allowed, false);
 });
 test("TLS opaque and encrypted content is never modified", () => {
   for (const fields of [{ tlsOpaque: true }, { encrypted: true }, { contentEncoding: "encrypted" }]) {
