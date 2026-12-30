@@ -305,23 +305,53 @@ test("refuses to migrate an incomplete or invalid backup pair before replacing e
 });
 
 
+async function validRekeyFixture(t, keyProvider) {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-backup-rekey-safe-"));
+  const backupRoot = path.join(base, "backups");
+  const storageRoot = path.join(base, "storage");
+  await fs.mkdir(backupRoot);
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const id = "8c2a35c7-3a7a-4c42-8a44-59b2edc8330f";
+  const encryption = createNativeStorageEncryption({ keyId: "old-v1", keyProvider });
+  const manifest = {
+    format: "NKWASIBWE_IRHCF_NATIVE_STORAGE_BACKUP", version: 1,
+    backupId: id, createdAt: "2026-12-30T10:00:00.000Z",
+    objectCount: 0, storedBytes: 0, objects: []
+  };
+  const metadata = {
+    format: "NKWASIBWE_IRHCF_STORAGE_METADATA", version: 2,
+    rowCount: 0, operationCount: 0, operations: [], rows: []
+  };
+  await fs.writeFile(path.join(backupRoot, id + ".nbackup"),
+    encryption.encrypt(Buffer.from(JSON.stringify(manifest)), { userId: "backup", objectId: id }));
+  await fs.writeFile(path.join(backupRoot, id + ".nmeta"),
+    encryption.encrypt(Buffer.from(JSON.stringify(metadata)), { userId: "backup", objectId: id }));
+  const full = createNativeStorageFullBackup({
+    fileBackup: { createBackup: async () => ({}), restoreBackup: async () => ({}) },
+    databaseBackup: { snapshot: async () => metadata, restore: async () => ({}) },
+    encryption, backupRoot, storageRoot
+  });
+  return { id, full, backupRoot };
+}
+
 test("backup key migration rejects symlink members without reading through them", async t => {
-  const f = await fixture(t);
-  const metadataPath = path.join(f.backupRoot, f.id + ".nmeta");
-  await f.full.createBackup();
-  const original = await fs.readFile(metadataPath);
-  const outside = path.join(path.dirname(f.backupRoot), "outside.nmeta");
+  const keys = new Map([["old-v1", Buffer.alloc(32, 5)], ["target-v2", Buffer.alloc(32, 6)]]);
+  const f = await validRekeyFixture(t, keyId => keys.get(keyId));
+  const source = path.join(f.backupRoot, f.id + ".nbackup");
+  const outside = path.join(path.dirname(f.backupRoot), "outside.nbackup");
+  const original = await fs.readFile(source);
   await fs.writeFile(outside, original);
-  await fs.rm(metadataPath);
-  await fs.symlink(outside, metadataPath);
-  await assert.rejects(f.full.migrateBackupEncryptionKey(f.id, { targetKeyId: "target-v2" }), error =>
-    error.code === "ELOOP" || error.code === "N_STORAGE_FULL_BACKUP_PATH_UNSAFE");
+  await fs.rm(source);
+  await fs.symlink(outside, source);
+  await assert.rejects(f.full.migrateBackupEncryptionKey(f.id, { targetKeyId: "target-v2" }), {
+    code: "N_STORAGE_FULL_BACKUP_PATH_UNSAFE"
+  });
   assert.deepEqual(await fs.readFile(outside), original);
 });
 
 test("backup key migration checks target key availability before replacing either member", async t => {
-  const f = await fixture(t);
-  await f.full.createBackup();
+  const keys = new Map([["old-v1", Buffer.alloc(32, 5)]]);
+  const f = await validRekeyFixture(t, keyId => keys.get(keyId));
   const filePath = path.join(f.backupRoot, f.id + ".nbackup");
   const metadataPath = path.join(f.backupRoot, f.id + ".nmeta");
   const beforeFile = await fs.readFile(filePath);
