@@ -1510,7 +1510,7 @@ test("moderation report queue is fail-closed and review decisions are moderator-
       assert.equal(r.status,400);
     });
     const app=express();app.use(express.json());
-    app.use("/api/social",createSocialRouter({pool:{query:async()=>({rows:[]})},authenticateToken:(req,res,next)=>{req.user={id:8};next();},requireBoundDeviceProof:(req,res,next)=>next()}));
+    app.use("/api/social",createSocialRouter({pool:{query:async()=>({rows:[]})},requireBoundDeviceProof:(req,res,next)=>next(),authenticateToken:(req,res,next)=>{req.user={id:8};next();},requireBoundDeviceProof:(req,res,next)=>next()}));
     await withServer(app,async base=>{
       const r=await fetch(base+"/api/social/moderation/reports");
       assert.equal(r.status,403);
