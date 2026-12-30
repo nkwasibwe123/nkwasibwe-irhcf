@@ -87,6 +87,18 @@ sudo systemctl status nkwasibwe-irhcf-compose.service
 
 This only wires boot/start/stop on a Linux host that already has Docker Engine and Compose installed. Docker's `restart: unless-stopped` policy handles container-process exits while the daemon is running. It does not recover from a failed host, failed disk, lost power, or network outage; those require independent physical infrastructure and tested backups.
 
+A separate health watchdog is also included. Install and enable its timer after the Compose service:
+
+```sh
+sudo install -m 0644 deploy/systemd/nkwasibwe-irhcf-watchdog.service /etc/systemd/system/nkwasibwe-irhcf-watchdog.service
+sudo install -m 0644 deploy/systemd/nkwasibwe-irhcf-watchdog.timer /etc/systemd/system/nkwasibwe-irhcf-watchdog.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now nkwasibwe-irhcf-watchdog.timer
+systemctl list-timers nkwasibwe-irhcf-watchdog.timer
+```
+
+The watchdog checks the backend container once per minute and asks Compose to start a missing/stopped container or restart one Docker reports as unhealthy. It deliberately does not restart a container whose health state is merely `starting` or unknown. CI tests this decision logic.
+
 ## 24/7 recovery and failure domains
 
 - The current WorkerSupervisor restarts stopped in-process workers with bounded exponential backoff. This covers worker lifecycle inside one running Node process only.
