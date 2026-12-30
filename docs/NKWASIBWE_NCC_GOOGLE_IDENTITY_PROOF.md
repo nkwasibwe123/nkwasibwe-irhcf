@@ -1,0 +1,20 @@
+# NCC Google identity re-authentication
+
+This module adds a separate, server-side Google OIDC re-authentication coordinator for NCC device recovery.
+
+## Flow
+1. An authenticated account starts a proof transaction for its own active recovery request.
+2. The service stores a SHA-256 hash of OAuth state and encrypts the nonce and PKCE verifier.
+3. The callback atomically consumes the one-time transaction, exchanges the authorization code, and verifies the ID token using the existing Google OIDC verifier.
+4. The verified Google subject must already be linked to the same authenticated IRHCF user in `oauth_provider_identities`.
+5. The recovery request is checked again before returning a server-side verified proof result.
+
+The service requires the existing Google OIDC adapters and authenticated encryption adapters. It does not trust client-provided identity booleans or an arbitrary ID token.
+
+## Integration remains gated
+- The module is not mounted in the production server.
+- The Google callback URL must be explicitly registered in the Google OAuth client and configured as an HTTPS redirect URI. Do not change production OAuth settings without approval.
+- A route must bind the returned proof to the same authenticated user and recovery request before passing it to the recovery coordinator.
+- Google-only verification is available only when that Google subject is already linked to the account. It does not auto-link accounts.
+- The existing NCC recovery coordinator expects a boolean-returning identity verifier. Integration must use a server-side, one-time proof adapter and must not accept the module's response object as a client assertion.
+- No provider request is made by unit tests; no secrets, database migration, paid service, merge, or deployment are included.
