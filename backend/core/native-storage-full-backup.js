@@ -13,6 +13,25 @@ function fullBackupError(message, code) {
   return error;
 }
 
+async function readBoundedRegularFile(filePath, maxBytes) {
+  let handle;
+  try {
+    handle = await fs.open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size < 1 || stat.size > maxBytes) {
+      throw fullBackupError("Backup metadata must be a bounded regular file.", "N_STORAGE_FULL_BACKUP_METADATA_INVALID");
+    }
+    return await handle.readFile();
+  } catch (error) {
+    if (error.code === "ELOOP") {
+      throw fullBackupError("Backup metadata must not be a symbolic link.", "N_STORAGE_FULL_BACKUP_PATH_UNSAFE");
+    }
+    throw error;
+  } finally {
+    if (handle) await handle.close().catch(() => {});
+  }
+}
+
 function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption, backupRoot, storageRoot, snapshotLock = null, maxMigrationBytes = MAX_BACKUP_MIGRATION_BYTES } = {}) {
   if (!fileBackup || typeof fileBackup.createBackup !== "function" || typeof fileBackup.restoreBackup !== "function") {
     throw new Error("Full backup requires a native file backup adapter.");
@@ -71,7 +90,7 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
     const metadataPath = path.join(root, id + ".nmeta");
     let snapshot;
     try {
-      const encrypted = await fs.readFile(metadataPath);
+      const encrypted = await readBoundedRegularFile(metadataPath, migrationLimit);
       const plaintext = encryption.decrypt(encrypted, { userId: "backup", objectId: id });
       snapshot = validateSnapshot(JSON.parse(plaintext.toString("utf8")));
     } catch (error) {
@@ -237,4 +256,4 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
   return Object.freeze({ createBackup, restoreBackup, migrateBackupEncryptionKey, pruneBackups });
 }
 
-module.exports = { createNativeStorageFullBackup, MAX_BACKUP_MIGRATION_BYTES };
+module.exports = { createNativeStorageFullBackup, MAX_BACKUP_MIGRATION_BYTES, readBoundedRegularFile };
