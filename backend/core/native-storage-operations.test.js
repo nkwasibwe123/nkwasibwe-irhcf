@@ -49,7 +49,7 @@ test("inline reservation fences active uploads and deletes from recovery claims"
   assert.equal(reserved.lease_owner, "inline-owner");
   assert.match(captured.sql, /lease_owner IS NULL OR lease_owner=\$2 OR lease_until < NOW\(\)/);
   assert.match(captured.sql, /state IN \('pending','deleting','failed'\)/);
-  assert.match(captured.sql, /storage_key=CASE WHEN operation_type='upload' THEN gen_random_uuid\(\)/);
+  assert.match(captured.sql, /storage_key=CASE WHEN operation_type='upload' THEN COALESCE\\(storage_key,operation_id\\)/);
   assert.deepEqual(captured.params, [OP, "inline-owner", 300000]);
 });
 
@@ -67,7 +67,7 @@ test("claim uses bounded leases and SKIP LOCKED for concurrent workers", async (
   assert.equal(rows.length, 1);
   assert.match(captured.sql, /FOR UPDATE SKIP LOCKED/);
   assert.match(captured.sql, /attempts < max_attempts/);
-  assert.match(captured.sql, /storage_key=CASE WHEN op.operation_type='upload' THEN gen_random_uuid\(\)/);
+  assert.match(captured.sql, /storage_key=CASE WHEN op.operation_type='upload' THEN COALESCE\\(op.storage_key,op.operation_id\\)/);
   assert.match(captured.sql, /state=.dead./);
   assert.deepEqual(captured.params, [100, "worker-a", 5000]);
 });
