@@ -18,6 +18,11 @@ const { createNativeStorageBackup } = require("./native-storage-backup");
 const { createNativeStorageDatabaseBackup } = require("./native-storage-database-backup");
 const { createNativeStorageFullBackup } = require("./native-storage-full-backup");
 const { createNativeStorageBackupWorker } = require("./native-storage-backup-worker");
+const {
+  ensureNativeStorageKeyRotationSchema,
+  createNativeStorageKeyRotationRepository,
+  createNativeStorageKeyRotationWorker
+} = require("./native-storage-key-rotation");
 
 function createNativeStorageRuntime({
   pool,
@@ -33,6 +38,8 @@ function createNativeStorageRuntime({
   backupKeepLast = 3,
   backupMaxBackups = 10,
   backupMaxAgeMs = 30 * 24 * 60 * 60 * 1000,
+  keyRotationIntervalMs = 0,
+  keyRotationBatchSize = 10,
   logger = console,
   metadataOptions
 } = {}) {
@@ -51,6 +58,7 @@ function createNativeStorageRuntime({
   const encryptedStorage = createEncryptedNativeFileStorage({ storage: disk, encryption });
   const metadata = createNativeStorageMetadataRepository(pool, metadataOptions);
   const operations = createNativeStorageOperationsRepository(pool);
+  const keyRotationJobs = createNativeStorageKeyRotationRepository(pool);
   const snapshotLock = createNativeStorageSnapshotLock({ pool });
   const service = createNativeStorageService({ encryptedStorage, metadata, operations, snapshotLock });
   const backup = backupRoot ? createNativeStorageFullBackup({
@@ -61,6 +69,13 @@ function createNativeStorageRuntime({
     storageRoot: rootDir,
     snapshotLock
   }) : null;
+  const keyRotationWorker = createNativeStorageKeyRotationWorker({
+    jobs: keyRotationJobs,
+    service,
+    intervalMs: keyRotationIntervalMs,
+    batchSize: keyRotationBatchSize,
+    logger
+  });
   const backupWorker = backup ? createNativeStorageBackupWorker({
     backup,
     intervalMs: backupIntervalMs,
@@ -137,6 +152,7 @@ function createNativeStorageRuntime({
     initializing = (async () => {
       await ensureNativeStorageMetadataSchema(pool);
       await ensureNativeStorageOperationsSchema(pool);
+      await ensureNativeStorageKeyRotationSchema(pool);
       initialized = true;
       return { initialized: true, alreadyInitialized: false };
     })();
@@ -154,8 +170,10 @@ function createNativeStorageRuntime({
     snapshotLock,
     recoveryWorker,
     backupWorker,
+    keyRotationJobs,
+    keyRotationWorker,
     getRuntimeState() {
-      return { initialized, encrypted: true, recovery: recoveryWorker.getRuntimeState(), backup: backupWorker?.getRuntimeState() || { enabled: false, reason: backup ? "schedule_disabled" : "backup_root_not_configured" } };
+      return { initialized, encrypted: true, recovery: recoveryWorker.getRuntimeState(), backup: backupWorker?.getRuntimeState() || { enabled: false, reason: backup ? "schedule_disabled" : "backup_root_not_configured" }, keyRotation: keyRotationWorker.getRuntimeState() };
     }
   });
 }
