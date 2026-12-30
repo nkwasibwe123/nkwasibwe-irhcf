@@ -93,3 +93,12 @@ test("snapshot validation rejects duplicate IDs and invalid hashes", () => {
     ...base, rowCount: 1, rows: [{ ...row, sha256: "bad" }]
   }), { code: "N_STORAGE_DB_BACKUP_INVALID" });
 });
+
+
+test("snapshot validation rejects malformed creation and deletion timestamps", () => {
+  const base = { format: "NKWASIBWE_IRHCF_STORAGE_METADATA", version: 1, rowCount: 1, rows: [row] };
+  assert.throws(() => validateSnapshot({ ...base, rows: [{ ...row, created_at: "not-a-date" }] }),
+    { code: "N_STORAGE_DB_BACKUP_INVALID" });
+  assert.throws(() => validateSnapshot({ ...base, rows: [{ ...row, deleted_at: "not-a-date" }] }),
+    { code: "N_STORAGE_DB_BACKUP_INVALID" });
+});
