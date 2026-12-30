@@ -67,8 +67,8 @@ test("rejects invalid input and unsafe freshness windows", () => {
   assert.equal(result.mode, "LOCAL_ONLY");
 });
 
-test("unknown cost is not treated as zero-cost, while paid approval is not inferred", () => {
+test("unknown cost is blocked and paid approval is not inferred", () => {
   const policy = createNInternetGatewayPolicy({ now: () => NOW });
-  assert.equal(policy.evaluate([healthy({ costClass: "unknown" })]).selectedGatewayId, "gw-main");
+  assert.equal(policy.evaluate([healthy({ costClass: "unknown" })]).selectedGatewayId, null);
   assert.equal(policy.evaluate([healthy({ costClass: "paid" })]).selectedGatewayId, null);
 });
