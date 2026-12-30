@@ -18,7 +18,7 @@ test("429 quota exhaustion places only the affected provider in cooldown", async
 test("provider Retry-After header value controls cooldown within safe bounds", async () => {
   let now = 5000;
   const pool = new ProviderQuotaPool({ now: () => now, defaultQuotaCooldownMs: 60_000 });
-  const status = pool.recordFailure("gemini", { status: 429, retryAfterSeconds: 120 });
+  const status = await pool.recordFailure("gemini", { status: 429, retryAfterSeconds: 120 });
   assert.equal(status.retryAfterMs, 120_000);
   now += 120_001;
   assert.equal(pool.isCoolingDown("gemini"), false);
@@ -27,16 +27,16 @@ test("provider Retry-After header value controls cooldown within safe bounds", a
 test("repeated quota failures use bounded exponential backoff", async () => {
   let now = 10_000;
   const pool = new ProviderQuotaPool({ now: () => now, defaultQuotaCooldownMs: 10_000, maxQuotaCooldownMs: 30_000 });
-  assert.equal(pool.recordFailure("groq", { status: 429 }).retryAfterMs, 10_000);
+  assert.equal(await pool.recordFailure("groq", { status: 429 }).retryAfterMs, 10_000);
   now += 10_001;
-  assert.equal(pool.recordFailure("groq", { status: 429 }).retryAfterMs, 20_000);
+  assert.equal(await pool.recordFailure("groq", { status: 429 }).retryAfterMs, 20_000);
   now += 20_001;
-  assert.equal(pool.recordFailure("groq", { status: 429 }).retryAfterMs, 30_000);
+  assert.equal(await pool.recordFailure("groq", { status: 429 }).retryAfterMs, 30_000);
 });
 
 test("successful provider response clears its cooldown and failure streak", async () => {
   const pool = new ProviderQuotaPool({ now: () => 1000 });
-  pool.recordFailure("groq", { status: 429 });
+  await pool.recordFailure("groq", { status: 429 });
   const status = await pool.recordSuccess("groq");
   assert.equal(status.coolingDown, false);
   assert.equal(status.failures, 0);
@@ -45,7 +45,7 @@ test("successful provider response clears its cooldown and failure streak", asyn
 
 test("ordinary non-retryable errors do not create quota cooldowns", async () => {
   const pool = new ProviderQuotaPool({ now: () => 1000 });
-  const status = pool.recordFailure("groq", { status: 400, code: "BAD_REQUEST" });
+  const status = await pool.recordFailure("groq", { status: 400, code: "BAD_REQUEST" });
   assert.equal(status.coolingDown, false);
 });
 
