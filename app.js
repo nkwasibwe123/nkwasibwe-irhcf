@@ -13226,8 +13226,6 @@ async function initializeNccMemberCardControls() {
   const numberNode=document.querySelector(".ncc-card-number");
   const holderNode=document.querySelector(".ncc-card-bottom > div:first-child strong");
   const validNode=document.querySelector(".ncc-card-bottom > div:nth-child(2) strong");
-  const validNode=document.querySelector(".ncc-card-bottom > div:nth-child(2) strong");
-  const validNode=document.querySelector(".ncc-card-bottom > div:nth-child(2) strong");
   if(!button||button.dataset.bound==="true") return;
   button.dataset.bound="true";
   const showCard=card=>{
@@ -13240,7 +13238,6 @@ async function initializeNccMemberCardControls() {
     const disclaimer=document.querySelector(".ncc-card-disclaimer");if(disclaimer)disclaimer.textContent="NCC membership identifier issued to this signed-in account. Iyi si Visa/Mastercard yo kwishyura; ubwishyu nyabwo na serivisi z’abafatanyabikorwa ntibirakora.";
   };
   const load=async()=>{if(!authToken)return;try{const result=await apiRequest("/api/payments/nkwasibwe-pay/ncc/card",{method:"GET",timeoutMs:15000});if(result?.success&&result.card)showCard(result.card);}catch(error){const message=String(error?.message||"");if(status&&/NCC_DEVICE_PROOF_INVALID|NCC_DEVICE_PROOF_UNAVAILABLE/.test(message))status.textContent="NCC: telefoni ntirarinjira. Fungura NCC Device Security kuri Community, uze uyisecure, wongere ugerageze.";}};
-  document.addEventListener("ncc-auth-ready",load);
   document.addEventListener("ncc-auth-ready",load);
   window.loadNccMemberCard=load;
   button.addEventListener("click",async()=>{
