@@ -92,3 +92,102 @@ test("PostgreSQL integration: per-account advisory lock prevents concurrent quot
       assert.equal(usage.storedBytes, 60);
     });
   });
+
+test("PostgreSQL integration: recovery completes upload after blob write but before metadata commit",
+  { skip: !connectionString }, async t => {
+    await withDatabase(t, async ({ pool, userId }) => {
+      const operations = createNativeStorageOperationsRepository(pool);
+      const metadata = createNativeStorageMetadataRepository(pool);
+      const objectId = crypto.randomUUID();
+      const operationId = crypto.randomUUID();
+      const blob = {
+        id: objectId,
+        name: "crash-window.bin",
+        contentType: "application/octet-stream",
+        originalBytes: 12,
+        storedBytes: 48,
+        sha256: crypto.createHash("sha256").update("test-content").digest("hex"),
+        keyId: "test-v1",
+        encrypted: true
+      };
+      const encryptedStorage = {
+        async put() { throw new Error("not used"); },
+        async get(owner, id) {
+          return Number(owner) === userId && id === objectId
+            ? { metadata: blob, data: Buffer.alloc(12) }
+            : null;
+        },
+        async list() { return []; },
+        async remove() { return true; }
+      };
+      const { createNativeStorageService } = require("./native-storage-service");
+      const service = createNativeStorageService({ encryptedStorage, metadata, operations });
+      await operations.create({ operationId, userId, objectId, operationType: "upload" });
+
+      // Simulate process death after ciphertext is durable, before metadata insert.
+      const before = await metadata.get(userId, objectId);
+      assert.equal(before, null);
+
+      const worker = require("./native-storage-operations").createNativeStorageRecoveryWorker({
+        operations,
+        handlers: service.createRecoveryHandlers(),
+        workerId: "crash-recovery-test",
+        batchSize: 1
+      });
+      const result = await worker.runOnce();
+      assert.deepEqual(result, { claimed: 1, completed: 1, failed: 0 });
+
+      const recovered = await metadata.get(userId, objectId);
+      assert.ok(recovered);
+      assert.equal(recovered.display_name, blob.name);
+      assert.equal(Number(recovered.logical_bytes), blob.originalBytes);
+      assert.equal(Number(recovered.stored_bytes), blob.storedBytes);
+      const ledger = await pool.query(
+        "SELECT state FROM native_storage_operations WHERE operation_id=$1", [operationId]
+      );
+      assert.equal(ledger.rows[0].state, "active");
+    });
+  });
+
+test("PostgreSQL integration: recovery finishes delete after metadata is hidden but blob removal was interrupted",
+  { skip: !connectionString }, async t => {
+    await withDatabase(t, async ({ pool, userId }) => {
+      const operations = createNativeStorageOperationsRepository(pool);
+      const metadata = createNativeStorageMetadataRepository(pool);
+      const objectId = crypto.randomUUID();
+      const operationId = crypto.randomUUID();
+      await metadata.create({
+        userId, id: objectId, name: "delete-crash.bin",
+        logicalBytes: 8, storedBytes: 40,
+        sha256: crypto.createHash("sha256").update("delete-content").digest("hex"),
+        keyId: "test-v1"
+      });
+      await metadata.markDeleted(userId, objectId);
+      let blobPresent = true;
+      const encryptedStorage = {
+        async put() { throw new Error("not used"); },
+        async get() { return null; },
+        async list() { return []; },
+        async remove(owner, id) {
+          if (Number(owner) === userId && id === objectId) blobPresent = false;
+          return true;
+        }
+      };
+      const { createNativeStorageService } = require("./native-storage-service");
+      const service = createNativeStorageService({ encryptedStorage, metadata, operations });
+      await operations.create({ operationId, userId, objectId, operationType: "delete" });
+      const worker = require("./native-storage-operations").createNativeStorageRecoveryWorker({
+        operations,
+        handlers: service.createRecoveryHandlers(),
+        workerId: "delete-recovery-test",
+        batchSize: 1
+      });
+      const result = await worker.runOnce();
+      assert.deepEqual(result, { claimed: 1, completed: 1, failed: 0 });
+      assert.equal(blobPresent, false);
+      const ledger = await pool.query(
+        "SELECT state FROM native_storage_operations WHERE operation_id=$1", [operationId]
+      );
+      assert.equal(ledger.rows[0].state, "completed");
+    });
+  });
