@@ -295,7 +295,11 @@ function createNInternetEdgeCache(options = {}) {
             }
             if (metadata.version !== 1 || metadata.sha256 !== hash ||
                 !Number.isSafeInteger(metadata.sizeBytes) || metadata.sizeBytes < 0 ||
-                !Number.isSafeInteger(metadata.expiresAt)) {
+                !Number.isSafeInteger(metadata.createdAt) || metadata.createdAt < 0 ||
+                !Number.isSafeInteger(metadata.lastAccessedAt) || metadata.lastAccessedAt < 0 ||
+                !Number.isSafeInteger(metadata.expiresAt) || metadata.expiresAt < 0 ||
+                typeof metadata.pinned !== "boolean" ||
+                typeof metadata.contentType !== "string" || metadata.contentType.length > 120) {
               report.corruptMetadata += 1;
               continue;
             }
