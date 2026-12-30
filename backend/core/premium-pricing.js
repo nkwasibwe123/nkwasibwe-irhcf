@@ -40,8 +40,8 @@ function quotePremiumTask({ serviceCostMinor, currency = "RWF", quoteId, pricing
 
   // 5x pricing makes the exact 80/20 split: 4x cost to the owner and 1x
   // cost to the service fund. All values remain integer minor units.
-  const developerShareMinor = total * 0.8;
-  const serviceFundShareMinor = total - developerShareMinor;
+  const developerShareMinor = cost * 4;
+  const serviceFundShareMinor = cost;
   if (!Number.isSafeInteger(developerShareMinor) || !Number.isSafeInteger(serviceFundShareMinor)) {
     throw new Error("Revenue allocation exceeds the safe integer range.");
   }
@@ -74,8 +74,8 @@ function forecastPremiumSpend({ quote, expectedTasksPerDay } = {}) {
     result[period] = Object.freeze({
       expectedTasks,
       estimatedSpendMinor: Math.ceil(quote.totalPriceMinor * expectedTasks),
-      estimatedDeveloperShareMinor: Math.ceil(quote.developerShareMinor * expectedTasks),
-      estimatedServiceFundMinor: Math.ceil(quote.serviceFundShareMinor * expectedTasks),
+      estimatedDeveloperShareMinor: Math.round(Math.ceil(quote.totalPriceMinor * expectedTasks) * 0.8),
+      estimatedServiceFundMinor: Math.ceil(quote.totalPriceMinor * expectedTasks) - Math.round(Math.ceil(quote.totalPriceMinor * expectedTasks) * 0.8),
       currency: quote.currency,
       estimateOnly: true
     });
