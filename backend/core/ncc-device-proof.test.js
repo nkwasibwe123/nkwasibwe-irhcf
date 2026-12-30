@@ -12,11 +12,12 @@ function signed(pair, options = {}) {
   const nonce = options.nonce ?? crypto.randomBytes(24).toString("base64url");
   const method = options.method ?? "POST";
   const path = options.path ?? "/api/payments/nkwasibwe-pay/ncc/card";
-  const message = canonicalRequest({ method, path, timestamp, nonce });
+  const bodyHash = options.bodyHash ?? crypto.createHash("sha256").update(options.body ?? "", "utf8").digest("hex");
+  const message = canonicalRequest({ method, path, timestamp, nonce, bodyHash });
   const signature = crypto.sign("sha256", Buffer.from(message), {
     key: pair.privateKey, dsaEncoding: "ieee-p1363"
   }).toString("base64url");
-  return { timestamp, nonce, method, path, signature };
+  return { timestamp, nonce, method, path, bodyHash, signature };
 }
 
 test("accepts only a valid, fresh P-256 signature", () => {
@@ -63,7 +64,7 @@ test("stores nonce after proof validation and rejects replay atomically", async 
   let nonceUsed = false;
   const pool = { async query(sql, params) {
     calls.push(sql);
-    if (/SELECT device_id,status,public_key_jwk/.test(sql)) return { rows: [{ device_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "active", public_key_jwk: publicKeyJwk }] };
+    if (/SELECT device_id,status,public_key_jwk/.test(sql)) { assert.equal(params.length, 1); return { rows: [{ device_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "active", public_key_jwk: publicKeyJwk }] }; }
     if (/INSERT INTO ncc_device_request_nonces/.test(sql)) {
       if (nonceUsed) return { rows: [] };
       nonceUsed = true;
