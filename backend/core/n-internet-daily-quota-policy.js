@@ -1,8 +1,8 @@
 "use strict";
 
-const BYTES_PER_GIB = 1024 ** 3;
+const BYTES_PER_GB = 1_000_000_000;
 const MAX_BYTES = Number.MAX_SAFE_INTEGER;
-const DEFAULT_DAILY_TARGET_BYTES = 3 * BYTES_PER_GIB;
+const DEFAULT_DAILY_TARGET_BYTES = 3 * BYTES_PER_GB;
 
 function isSafeByteCount(value) {
   return Number.isSafeInteger(value) && value >= 0 && value <= MAX_BYTES;
@@ -56,7 +56,7 @@ function createNInternetDailyQuotaPolicy({
       return Object.freeze({
         date: utcDate,
         dailyTargetBytes,
-        dailyTargetGiB: Number((dailyTargetBytes / BYTES_PER_GIB).toFixed(3)),
+        dailyTargetGB: Number((dailyTargetBytes / BYTES_PER_GB).toFixed(3)),
         verifiedPoolBytes,
         allocatedBytes: 0,
         unallocatedBytes: verifiedPoolBytes,
@@ -74,7 +74,7 @@ function createNInternetDailyQuotaPolicy({
       date: utcDate,
       targetBytes: dailyTargetBytes,
       allocatedBytes: fairShare,
-      allocatedGiB: Number((fairShare / BYTES_PER_GIB).toFixed(6)),
+      allocatedGB: Number((fairShare / BYTES_PER_GB).toFixed(6)),
       state: fairShare >= dailyTargetBytes ? "FULL_DAILY_TARGET_PLANNED" :
         fairShare > 0 ? "PARTIAL_CAPACITY_ONLY" : "NO_VERIFIED_CAPACITY"
     }));
@@ -84,7 +84,7 @@ function createNInternetDailyQuotaPolicy({
     return Object.freeze({
       date: utcDate,
       dailyTargetBytes,
-      dailyTargetGiB: Number((dailyTargetBytes / BYTES_PER_GIB).toFixed(3)),
+      dailyTargetGB: Number((dailyTargetBytes / BYTES_PER_GB).toFixed(3)),
       verifiedPoolBytes,
       allocatedBytes,
       unallocatedBytes,
@@ -100,7 +100,7 @@ function createNInternetDailyQuotaPolicy({
 }
 
 module.exports = {
-  BYTES_PER_GIB,
+  BYTES_PER_GB,
   DEFAULT_DAILY_TARGET_BYTES,
   createNInternetDailyQuotaPolicy
 };
