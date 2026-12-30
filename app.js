@@ -871,6 +871,10 @@ function updateAuthState(
   appState.authToken =
     authToken;
 
+  if (authToken && typeof document !== "undefined") {
+    document.dispatchEvent(new Event("ncc-auth-ready"));
+  }
+
 }
 
 
