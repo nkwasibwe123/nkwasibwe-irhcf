@@ -107,3 +107,14 @@ Before an operator installs it on a lab gateway:
 The agent sends an immediate heartbeat, then repeats at the configured interval (10 seconds to 5 minutes; default 30 seconds). It stops scheduling on SIGTERM/SIGINT and aborts an in-flight request where supported. The systemd unit restarts the process after an unexpected exit. No service installation or host mutation is performed by CI or by this repository change.
 
 This template has not been validated on physical gateway hardware. A production installation still requires host-specific review, package integrity checks, secret provisioning, and acceptance tests. Do not grant `CAP_NET_ADMIN`, root, or forwarding permissions to this health-only agent.
+
+
+## Node credential revocation and fail-closed behavior
+
+- Enrollment tokens are random one-time credentials; only their SHA-256 hashes are stored. Enrollment consumes the token inside a database transaction and locks the token row to prevent reuse.
+- Enrolled nodes remain `pending` until the verified owner explicitly approves them. Approval creates a fresh random node credential; only its hash is persisted.
+- Every heartbeat is accepted only for an active node whose node ID and credential hash both match. Pending, revoked, unknown, or incorrectly credentialed nodes receive an authentication rejection.
+- Revocation changes the durable node state to `revoked`, clears its stored credential hash, and writes an owner-attributed audit event in the same transaction. A previously issued token can no longer authenticate after that transaction commits.
+- The Node Agent treats HTTP 401/403 from the heartbeat endpoint as terminal `revoked_or_unauthorized`: it stops scheduling heartbeats and cannot restart in that process. A network timeout or server error is instead `offline_or_unverified`; it never means the node was revoked or online.
+- Owner-only node inventory and lifecycle events are scoped to the configured verified owner. One-time secrets must be provisioned directly into the node's root-controlled environment file and must never be added to source control or audit details.
+- This revocation flow disables control-plane heartbeat authentication. It is not yet proof of immediate cryptographic peer removal from a running WireGuard interface, because this project does not apply WireGuard configuration or manage packet forwarding. Any future overlay data-plane implementation must separately verify peer revocation, key rotation, route removal, and firewall state before claiming enforcement.
