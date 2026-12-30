@@ -1615,7 +1615,7 @@ router.delete("/notifications/read",async(req,res,next)=>{
          FROM users u
          LEFT JOIN social_profiles p ON p.user_id=u.id
          LEFT JOIN social_privacy_settings ps ON ps.user_id=u.id
-         LEFT JOIN ncc_member_cards c ON c.user_id=u.id AND c.status='active'
+         JOIN ncc_member_cards c ON c.user_id=u.id AND c.status='active'
          WHERE u.id<>$1 AND COALESCE(p.visibility,'public')='public'
            AND COALESCE(ps.searchable,TRUE)=TRUE AND COALESCE(ps.profile_visibility,'public')='public'
            AND (COALESCE(p.display_name,u.name) ILIKE $2 OR c.member_number=$3)
