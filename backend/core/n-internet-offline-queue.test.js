@@ -87,6 +87,9 @@ test("stale lease token cannot acknowledge, retry, or conflict a reclaimed item"
     const item = await f.queue.enqueue({ idempotencyKey: "fence:0000001", type: "sync.push", payload: { value: 1 } });
     const oldLease = (await f.queue.claim())[0];
     f.setTime(oldLease.leaseUntil + 1);
+    assert.equal(await f.queue.acknowledge(item.id, oldLease.leaseToken), false);
+    assert.equal(await f.queue.retry(item.id, "EXPIRED", oldLease.leaseToken), false);
+    assert.equal(await f.queue.markConflict(item.id, {}, oldLease.leaseToken), false);
     const newLease = (await f.queue.claim())[0];
     assert.equal(newLease.id, item.id);
     assert.notEqual(newLease.leaseToken, oldLease.leaseToken);
