@@ -25,10 +25,10 @@ function fakePool() {
     if (sql.includes("SELECT item_id,operation_type,idempotency_key,payload,attempts FROM n_internet_sync_queue")) {
       const now=Date.now(), owner=values[0], limit=values[1];
       const found=[...rows.values()].filter(r=>r.owner_id===owner&&((r.state==="pending"&&r.next_attempt_at.getTime()<=now)||(r.state==="leased"&&r.lease_until&&r.lease_until.getTime()<=now))).sort((a,b)=>a.created_at-b.created_at).slice(0,limit);
-      return { rows:found.map(r=>({item_id:r.item_id,operation_type:r.operation_type,idempotency_key:r.idempotency_key,payload:r.payload,attempts:r.attempts})) };
+      return { rows:found.map(r=>({item_id:r.item_id,operation_type:r.operation_type,idempotency_key:r.idempotency_key,payload:r.payload,attempts:r.attempts,state:r.state})) };
     }
     if (sql.includes("SET state='leased'")) {
-      const r=rows.get(values[0]); r.state="leased"; r.lease_token=values[2]; r.lease_until=new Date(Date.now()+Number(values[3])); return {rows:[{lease_until:r.lease_until}]};
+      const r=rows.get(values[0]); r.state="leased"; r.attempts=Number(values[4]); r.lease_token=values[2]; r.lease_until=new Date(Date.now()+Number(values[3])); return {rows:[{lease_until:r.lease_until}]};
     }
     if (sql.includes("SET state='done'")) {
       const r=rows.get(values[0]); if(!r||r.owner_id!==values[1]||r.state!=="leased"||r.lease_token!==values[2]||r.lease_until<=new Date()) return {rows:[]};
@@ -86,6 +86,28 @@ test("PostgreSQL queue rejects idempotency conflicts and holds sync conflicts", 
   assert.equal((await queue.status()).counts.conflict,1);
   assert.equal(await queue.resolveConflict(item.id,{action:"retry"}),true);
   assert.equal((await queue.status()).counts.pending,1);
+});
+
+test("expired PostgreSQL leases are reclaimed with a new fencing token and bounded attempts", async () => {
+  const pool=fakePool();
+  const queue=createNInternetPostgresQueue(pool,{ownerId:"owner-4",maxAttempts:2});
+  const item=await queue.enqueue({idempotencyKey:"lease:0000002",type:"sync.push",payload:{x:1}});
+  const first=(await queue.claim())[0];
+  pool.rows.get(item.id).lease_until=new Date(Date.now()-1);
+  const second=(await queue.claim())[0];
+  assert.equal(second.id,item.id);
+  assert.notEqual(second.leaseToken,first.leaseToken);
+  assert.equal(second.attempts,1);
+});
+
+test("expired PostgreSQL lease is dead-lettered at the retry limit", async () => {
+  const pool=fakePool();
+  const queue=createNInternetPostgresQueue(pool,{ownerId:"owner-5",maxAttempts:1});
+  const item=await queue.enqueue({idempotencyKey:"lease:0000003",type:"sync.push",payload:{x:1}});
+  await queue.claim();
+  pool.rows.get(item.id).lease_until=new Date(Date.now()-1);
+  assert.deepEqual(await queue.claim(),[]);
+  assert.equal((await queue.status()).counts.dead,1);
 });
 
 test("PostgreSQL queue validates payload, owner, and retry configuration", () => {
