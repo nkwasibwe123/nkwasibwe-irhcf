@@ -115,8 +115,8 @@ test("conflicts are held for explicit resolution and never overwritten automatic
   const f = await fixture();
   try {
     const item = await f.queue.enqueue({ idempotencyKey: "conflict:000001", type: "profile.sync", payload: { displayName: "A" } });
-    await f.queue.claim();
-    assert.equal(await f.queue.markConflict(item.id, { code: "VERSION_MISMATCH", serverVersion: "v2" }, (await f.queue.claim())[0].leaseToken), true);
+    const lease = (await f.queue.claim())[0];
+    assert.equal(await f.queue.markConflict(item.id, { code: "VERSION_MISMATCH", serverVersion: "v2" }, lease.leaseToken), true);
     assert.equal((await f.queue.status()).counts.conflict, 1);
     await assert.rejects(() => f.queue.resolveConflict(item.id, { action: "overwrite" }), TypeError);
     assert.equal(await f.queue.resolveConflict(item.id, { action: "retry" }), true);
