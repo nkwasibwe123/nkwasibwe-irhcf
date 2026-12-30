@@ -1,5 +1,7 @@
 "use strict";
 
+const zlib = require("node:zlib");
+
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { evaluateNInternetDataSaver } = require("./n-internet-data-saver");
@@ -43,4 +45,37 @@ test("batching requires idempotency and deduplication requires verified digest",
 test("invalid sizes and budgets are rejected", () => {
   assert.throws(() => evaluateNInternetDataSaver({ ...enabled, sizeBytes: -1 }), RangeError);
   assert.throws(() => evaluateNInternetDataSaver({ ...enabled, budgetRemainingBytes: 1.5 }), RangeError);
+});
+
+test("application-boundary gzip compression is measured and requires both opt-ins", () => {
+  const { compressNInternetTextPayload } = require("./n-internet-data-saver");
+  const body = "Nkwasibwe IRHCF offline-first content ".repeat(300);
+  const result = compressNInternetTextPayload({
+    body, contentType: "text/plain; charset=utf-8", userOptIn: true, ownerEnabled: true
+  });
+  assert.equal(result.applied, true);
+  assert.equal(result.contentEncoding, "gzip");
+  assert.ok(result.outputBytes < result.inputBytes);
+  assert.equal(result.savingsBytes, result.inputBytes - result.outputBytes);
+  assert.equal(zlib.gunzipSync(result.body).toString("utf8"), body);
+  const disabled = compressNInternetTextPayload({ body, contentType: "text/plain", userOptIn: true, ownerEnabled: false });
+  assert.equal(disabled.applied, false);
+  assert.equal(disabled.reason, "data_saver_not_explicitly_enabled");
+});
+
+test("application-boundary compression leaves encrypted, already encoded and oversized payloads unchanged", () => {
+  const { compressNInternetTextPayload } = require("./n-internet-data-saver");
+  const body = "x".repeat(4096);
+  for (const options of [
+    { tlsOpaque: true },
+    { encrypted: true },
+    { contentEncoding: "br" },
+    { maxPayloadBytes: 100 }
+  ]) {
+    const result = compressNInternetTextPayload({
+      body, contentType: "text/plain", userOptIn: true, ownerEnabled: true, ...options
+    });
+    assert.equal(result.applied, false);
+    assert.equal(result.body.toString("utf8"), body);
+  }
 });
