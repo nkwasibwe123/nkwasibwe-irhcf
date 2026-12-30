@@ -36,6 +36,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test self-hosted host watchdog
         run: bash scripts/test-nkwasibwe-irhcf-watchdog.sh
+
+      - name: Run read-only host diagnostics
+        run: bash scripts/nkwasibwe-irhcf-host-diagnostics.sh
       - name: Validate self-hosted Compose configuration
         env:
           POSTGRES_PASSWORD: "ci-only-postgres-password"
