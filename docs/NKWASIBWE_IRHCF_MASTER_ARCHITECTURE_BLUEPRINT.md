@@ -423,46 +423,37 @@ A bounded manual backup/restore module now exists in `backend/core/native-storag
 This is a manual local backup/export prototype only. It does not schedule backups, upload them off-site, guarantee disaster recovery, coordinate a point-in-time snapshot with concurrent writers, back up PostgreSQL itself, or escrow encryption keys. Keep backup copies on independently protected storage and test recovery procedures before relying on them. A backup stored on the same host or disk is not a disaster-recovery copy.
 
 
-### 20.10 PostgreSQL-authoritative storage orchestration prototype
+### 20.10 PostgreSQL-authoritative native storage integration
 
-The integrated orchestration module is now implemented in `backend/core/native-storage-service.js` and covered by `backend/core/native-storage-service.test.js`.
+The first integrated Native Storage vertical slice is implemented in `backend/core/native-storage-*` and `backend/routes/native-storage-routes.js`.
 
-Implemented behaviours:
-- Uploads first write an encrypted blob, then commit account-scoped PostgreSQL metadata; if metadata creation fails, the service attempts compensating blob deletion.
-- List, usage and object lookup are driven by PostgreSQL metadata rather than treating a filesystem listing as the authoritative index.
-- Downloads require both an active account-scoped metadata row and an encrypted blob; ciphertext digest, logical byte count, stored byte count and key ID are compared against the database record before plaintext is returned.
-- Delete soft-deletes the authoritative metadata record before removing the ciphertext blob. A crash after metadata deletion can leave an orphan blob but cannot leave it visible through the service.
-- A bounded per-account reconciler removes unindexed blobs and reports active metadata rows whose blobs are missing. It conservatively skips cleanup when the metadata page reaches its 200-row cap, avoiding deletion based on a truncated index.
-- The router factory can accept this service because it implements the existing storage interface.
+Implemented:
+- PostgreSQL is the authoritative account-scoped object metadata and quota index. Each object has a logical UUID and an immutable physical generation key.
+- File content is encrypted with authenticated AES-256-GCM before it is written to the explicitly configured local filesystem. User ID and logical object ID are authenticated as associated data.
+- The API is mounted at `/api/native-storage` only when `IRHCF_NATIVE_STORAGE_ENABLED=true`. It uses the existing account JWT middleware, derives ownership only from the authenticated account, and applies the existing rate limiter.
+- Endpoints: `GET /usage`, `GET /objects`, `POST /objects` (raw `application/octet-stream` upload), `GET /objects/:id`, and `DELETE /objects/:id`.
+- Upload and delete intents are written to the durable operation ledger before filesystem/metadata changes. Lease ownership is renewed during long work, metadata publication and tombstoning are fenced by the live PostgreSQL lease, and physical blob generations are immutable.
+- Recovery uses bounded `FOR UPDATE SKIP LOCKED` claims, lease expiry, bounded attempts and dead-letter state. It also recognizes legacy `active` operations created by earlier versions.
+- Backup/restore pairs encrypted file content with an authenticated-encrypted PostgreSQL metadata/operation snapshot. Snapshot and storage mutations share a PostgreSQL advisory lock. Lock waiters release pool connections while retrying, avoiding pool starvation.
+- The encryption environment adapter supports a keyring through `IRHCF_NATIVE_STORAGE_ENCRYPTION_KEYS` (JSON object mapping key IDs to 32-byte base64url keys) and `IRHCF_NATIVE_STORAGE_KEY_ID` for new writes. Retain previous key IDs until all objects and backups encrypted with them have been re-encrypted or retired. The legacy single-key variable `IRHCF_NATIVE_STORAGE_ENCRYPTION_KEY` remains supported, but changing it without a keyring makes old data unreadable.
+- The API validates file names and content types, sends `no-store` responses and `X-Content-Type-Options: nosniff`, and returns only generic server errors to clients.
 
-Important remaining limitations:
-- This is compensating orchestration, not a distributed transaction. A process crash between filesystem write and metadata commit can leave an orphan until reconciliation; reconciliation is currently callable manually and is not mounted as a scheduled worker.
-- Per-account serialization is in-process only. Cross-instance upload/reconciliation races still require a durable database reservation/lease protocol and cross-host coordination before multi-instance production use.
-- The reconciler currently uses a bounded first-page scan and intentionally refuses cleanup at the page cap. Cursor-based full scans and stale-operation state transitions remain future work.
-- The metadata schema/repository still has no explicit pending/deleting operation states, retry counters or durable reconciliation queue.
-- The native storage router remains unmounted in the production server. No production database migration, key configuration, persistent disk setup, environment-variable change, merge or deployment was performed.
-- The integration tests use a deterministic in-memory metadata test double alongside the real local encrypted filesystem adapter; PostgreSQL behaviour is separately covered by metadata repository unit tests. A live PostgreSQL integration test and multi-process failure tests remain outstanding.
+Focused unit and route tests cover authenticated account isolation, upload/list/download/delete, quotas, immutable generations, AES-GCM tamper/context rejection, key rotation, operation leases, stale workers, crash recovery, backup/restore, and lock contention. PostgreSQL integration tests exercise actual transaction and lease behaviour when the test database is available. CI success is necessary but is not equivalent to a full production restore drill.
 
-Status: integrated prototype with focused automated tests; not production-ready.
+Operational configuration (not applied to production):
+- `IRHCF_NATIVE_STORAGE_ENABLED=true`
+- `IRHCF_NATIVE_STORAGE_DIR` — absolute persistent storage directory
+- `IRHCF_NATIVE_STORAGE_ENCRYPTION_KEY` — 32-byte base64url key for legacy single-key mode; or `IRHCF_NATIVE_STORAGE_ENCRYPTION_KEYS` plus `IRHCF_NATIVE_STORAGE_KEY_ID` for keyring mode
+- `IRHCF_NATIVE_STORAGE_BACKUP_DIR` — optional absolute backup directory separate from the storage directory
 
-### 20.11 Durable storage operation ledger and recovery worker foundation
+The server initializes the storage schemas before starting the recovery worker and mounts the API only when explicitly enabled. No production environment variable, key, persistent disk, database migration, paid service, merge or deployment has been changed.
 
-A PostgreSQL-backed operation ledger and bounded recovery worker foundation are now provided in `backend/core/native-storage-operations.js`.
+Remaining production-readiness work:
+- Configure persistent storage and backup locations only after explicit approval; verify disk capacity, permissions, ownership, backups and restore on the actual host.
+- Run a documented full restore drill against a separate empty database and filesystem, including recovery from process/host interruption.
+- Provide secure key escrow and a tested key rotation/re-encryption procedure. A keyring enables reads across key IDs but does not itself re-encrypt existing objects.
+- Add scheduled backup/retention, off-host backup replication, monitoring/alerting for dead-letter operations and missing blobs, audit/retention policy, malware scanning where required, and multi-host storage replication if multiple hosts are used.
+- The current recovery worker cannot reconstruct upload payloads if a process crashes before the encrypted blob is durably published. Such operations must be surfaced as content loss/dead-letter cases, never recreated with fabricated data.
+- The global advisory lock serializes storage mutations and backup snapshots for correctness; load-test its throughput and PostgreSQL pool capacity before enabling at scale. The local filesystem is not a replicated object store.
 
-- Durable operation records distinguish upload and delete work, with explicit `pending`, `active`, `deleting`, `failed` and `completed` states.
-- Claims use bounded batches, expiring leases and PostgreSQL `FOR UPDATE SKIP LOCKED` so multiple workers do not claim the same live lease concurrently.
-- State transitions are fenced by the current lease owner; a worker whose lease was lost cannot finalize another worker's operation.
-- Each recovery claim batch now uses a unique lease token, and finalization also requires the lease to remain unexpired; this prevents a stale invocation from reusing a worker name or completing work after lease expiry.
-- Retry attempts are bounded by `max_attempts`; exhausted operations move to `dead` for manual inspection instead of retrying forever.
-- Replayed operation creation is idempotent: an existing ledger row is returned unchanged, so a retry cannot silently replace its operation ID or reopen a completed/dead record.
-- The schema initializer includes a compatibility upgrade for installations that created the earlier ledger table before `max_attempts` and `dead` were introduced; it remains a schema initializer, not an approved production migration.
-- The encrypted storage facade accepts a validated stable object ID so an upload intent can be written to the durable ledger before the encrypted blob is created.
-- The storage service now records upload/delete intents before blob and metadata mutations, and finalizes successful inline operations in the ledger. Failed uploads are compensated where possible and leave a failed ledger record; failed deletes remain retryable.
-- The service now exposes idempotent recovery handlers: upload recovery validates an existing encrypted blob and recreates missing metadata; delete recovery hides metadata and removes the blob safely on replay. Missing upload blobs are reported as a recoverable error rather than inventing file content.
-- Upload compensation also removes a metadata row if ledger finalization fails after metadata creation.
-- The ledger reservation, metadata repository and filesystem are still not one atomic transaction. A crash before the encrypted blob is persisted cannot reconstruct the original upload payload, so that operation is surfaced as unrecoverable content loss and must be dead-lettered/alerted rather than silently recreated. The new `backend/core/native-storage-runtime.js` composes the filesystem, encryption, metadata repository, operation ledger, service and recovery worker behind injected PostgreSQL, root-directory and key-provider dependencies; it initializes both schemas explicitly and exposes a WorkerSupervisor-compatible recovery worker. This is a tested composition boundary only: it is not instantiated by `backend/server.js`, its API routes are not mounted, and no production key/root configuration has been introduced.
-- Failed handlers release their lease with a bounded error code so a later worker pass can retry.
-- The worker delegates upload/delete recovery to injected handlers; this keeps storage-specific decisions explicit and testable.
-- Focused tests cover schema shape, input validation, bounded claims, terminal state transitions and retry release.
-
-**Integration boundary:** the ledger is integrated into the service, and a separately tested runtime factory now composes the recovery worker. The factory is not yet instantiated by the server startup supervisor and the native-storage API is not mounted. Before enabling it, integrate reservation creation and state transitions atomically with metadata, add stale-lease/dead-letter review, test against a real PostgreSQL instance, and prove crash recovery across process restarts. No production schema, key, environment variable, paid resource or deployment was changed.
+**Status:** integrated, opt-in, test-covered native storage slice; not yet approved or verified for production use. All development changes remain zero-cost and no paid infrastructure is enabled.
