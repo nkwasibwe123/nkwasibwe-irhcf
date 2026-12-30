@@ -174,3 +174,14 @@ The edge-cache API now exposes `checkHealth()` as a read-only integrity inventor
 - The report includes verified object/byte totals and an explicit `destructiveRepairsPerformed: 0` field. Health inspection never deletes, rewrites, or repairs files; operators can review evidence before scheduling a separate controlled repair.
 - Health inspection is serialized with this cache instance's mutations to avoid reporting a transient state during in-process writes or quota eviction. It still has no cross-process lock, so multiple processes must not share the same directory.
 - A healthy report is only a local filesystem integrity result. It does not prove disk durability, hardware health, upstream connectivity, cache freshness, or internet availability.
+
+
+### Measured application-boundary text compression
+
+The Data Saver foundation now includes `compressNInternetTextPayload()`, a bounded gzip implementation for content handled by an application that owns the plaintext.
+
+- Both the user's explicit opt-in and the operator's enablement are mandatory. It accepts only allowlisted text media types with identity/no existing content encoding.
+- Encrypted, TLS-opaque, unknown-encoding, already-compressed, undersized, over-limit, and over-budget payloads are returned unchanged.
+- Compression uses a bounded input size and returns the compressed bytes only when the measured result saves at least the configured minimum. The response reports actual input/output/savings bytes; it does not infer savings from a policy recommendation.
+- The caller must set the HTTP `Content-Encoding: gzip` header only when `applied` is true, and must preserve correct content length, cache variation, and client negotiation. Do not send gzip to clients that did not advertise support; the route integration must enforce `Accept-Encoding` before calling this helper.
+- This helper is not yet wired into public API routes or static asset delivery. It must not be used as a TLS interception proxy or to compress arbitrary third-party traffic.
