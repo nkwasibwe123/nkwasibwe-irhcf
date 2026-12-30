@@ -24,3 +24,9 @@ The service requires the existing Google OIDC adapters and authenticated encrypt
 The NCC recovery route factory can optionally accept the Google proof coordinator and expose an authenticated, rate-limited `POST /google/begin` endpoint. It scopes the request to `req.user.id`, returns the authorization URL and opaque transaction ID with `Cache-Control: no-store`, and does not accept a caller-supplied user ID.
 
 The endpoint is a route-factory capability only; it is not mounted in the production server. The browser callback transport and final UI remain unimplemented, and the user must keep an authenticated IRHCF session to submit the callback proof to the recovery completion endpoint.
+
+
+## Google OIDC adapter boundary
+`backend/core/ncc-google-oidc-adapter.js` now adapts the repository's existing Google OIDC implementation for NCC recovery. It requires the recovery callback URL to exactly equal `GOOGLE_SIGNIN_REDIRECT_URI`, rejects non-HTTPS public callback URLs, and refuses token exchange if the callback differs. The existing OIDC implementation performs PKCE authorization and ID-token signature/issuer/audience/nonce checks.
+
+This adapter is a tested composition primitive only. It is not yet instantiated or mounted by `backend/server.js`; the exact callback endpoint and browser handoff still need implementation and end-to-end verification.
