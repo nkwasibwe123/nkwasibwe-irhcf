@@ -386,10 +386,18 @@ app.use(
 // JSON BODY PARSER
 // ============================================================
 
+app.use((req, res, next) => {
+  // Keep the exact bytes used by NCC device signatures, including empty GET bodies.
+  req.rawBody = Buffer.alloc(0);
+  next();
+});
+
 app.use(
   express.json({
-    limit:
-      LIMITS.requestBodyBytes
+    limit: LIMITS.requestBodyBytes,
+    verify(req, res, buffer) {
+      req.rawBody = Buffer.from(buffer);
+    }
   })
 );
 
