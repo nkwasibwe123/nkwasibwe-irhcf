@@ -105,6 +105,12 @@ jobs:
           node --check backend/core/premium-pricing.test.js
           node --test backend/core/premium-pricing.test.js
 
+      - name: Run premium pricing calculator tests
+        run: |
+          node --check backend/core/premium-pricing.js
+          node --check backend/core/premium-pricing.test.js
+          node --test backend/core/premium-pricing.test.js
+
       - name: Run AI provider cooldown tests
         run: |
           node --check backend/core/provider-cooldown.js
