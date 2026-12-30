@@ -10,7 +10,7 @@ The Friends page provides an explicit "Secure this phone" action:
 - never sends or persists the private key;
 - refuses silent replacement when an active or revoked binding already exists.
 
-The server labels the current scope as CARD_API_DEVICE_BOUND: NCC card read and issue requests require a signed request after enrollment. Device status and enrollment challenge/enroll endpoints remain account-token authenticated, and social messaging, calls, search and other NCC APIs are not yet device-bound.
+The server protects NCC card read/issue and `/api/social/*` routes with device-bound request signatures after account authentication. Device status, enrollment challenge/enroll and verified recovery endpoints remain account-token authenticated; they use their own challenge/proof controls rather than the signed-request middleware.
 
 ## Replacement-device recovery
 
@@ -32,9 +32,9 @@ Clearing browser data, uninstalling the browser, or losing IndexedDB data destro
 
 The NCC card read and card issue endpoints now require a signed request after a device binding exists. The signature covers the HTTP method, exact request path, timestamp, random nonce, and SHA-256 hash of the request body. The nonce hash is stored with a unique key to reject replay. Rate limiting executes before the device-binding lookup.
 
-An account with no binding row may use the initial card bootstrap flow. Once a binding row exists, including a revoked row, bearer-token-only card requests are rejected. The browser card client reads the existing non-exportable private key from the same IndexedDB record created during phone enrollment and signs the card API requests. Device status and enrollment challenge/enroll endpoints remain authenticated by the account token and are not covered by device request signatures. Social messaging, calls, and other APIs are not yet device-bound.
+An account with no binding row may use the initial card bootstrap flow. Once a binding row exists, including a revoked row, bearer-token-only card requests are rejected. The browser card client reads the existing non-exportable private key from the same IndexedDB record created during phone enrollment and signs card API requests. Device status and enrollment challenge/enroll endpoints remain authenticated by the account token and are not covered by device request signatures. Social API coverage is described below.
 
-The device-proof nonce table is initialized with the NCC card schema. Expired nonce cleanup still needs a scheduled, bounded maintenance path. The request body hash uses raw bytes when available and otherwise stable JSON serialization; current browser requests serialize JSON with JSON.stringify before signing and sending.
+The device-proof nonce table is initialized with the NCC card schema. An in-process supervised cleanup worker runs hourly by default, deletes expired rows in batches of at most 500, and caps each tick at five batches; it starts after schema initialization. The request body hash uses raw bytes when available and otherwise stable JSON serialization; current browser requests serialize JSON with JSON.stringify before signing and sending.
 
 
 ## Recovery-to-card key handoff
