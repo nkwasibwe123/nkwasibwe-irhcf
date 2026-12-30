@@ -3065,3 +3065,24 @@ html[data-irhcf-theme="dark"] .general-chat-mode{background:#0f172a;color:#e5e7e
 /* HAND OF GOD authenticated owner status panel */
 #handOfGodOwnerPanel .workspace-chart-row { grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr); padding: 9px 0; border-bottom: 1px solid var(--border); }
 #handOfGodOwnerPanel .workspace-chart-row strong { overflow-wrap: anywhere; }
+
+
+/* Refined ChatGPT-like conversation typography and markdown blocks. */
+.message { max-width: min(100%, 820px); min-width: 0; overflow-wrap: anywhere; word-break: normal; line-height: 1.68; }
+.message.ai { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 12px 0 16px; }
+.message.user { max-width: min(88%, 720px); padding: 11px 16px; border-radius: 20px 20px 5px 20px; }
+.message p { margin: 0 0 .85em; white-space: pre-wrap; }
+.message p:last-child { margin-bottom: 0; }
+.message h1,.message h2,.message h3,.message h4 { margin: 1.2em 0 .55em; line-height: 1.3; font-weight: 700; letter-spacing: -.02em; }
+.message h1 { font-size: 1.45em; } .message h2 { font-size: 1.28em; } .message h3,.message h4 { font-size: 1.1em; }
+.message ul,.message ol { margin: .45em 0 1em; padding-left: 1.55em; }
+.message li { padding-left: .2em; margin: .25em 0; }
+.message blockquote { margin: .8em 0; padding: .55em 1em; border-left: 3px solid var(--primary); color: var(--text-secondary); background: var(--panel-light); border-radius: 0 10px 10px 0; }
+.message pre { max-width: 100%; overflow-x: auto; margin: .8em 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel-light); line-height: 1.5; }
+.message pre code { white-space: pre; font-size: .9em; }
+.message :not(pre) > code { padding: .12em .38em; border-radius: 5px; background: var(--panel-light); font-size: .9em; }
+.message strong { font-weight: 700; }
+.message-link { text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.message-actions { margin-top: 12px; }
+.input-area #userInput { resize: none; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media(max-width:600px) { .message.ai { padding: 9px 0 14px; } .message.user { max-width: 92%; } .message h1 { font-size: 1.3em; } .message h2 { font-size: 1.18em; } }
