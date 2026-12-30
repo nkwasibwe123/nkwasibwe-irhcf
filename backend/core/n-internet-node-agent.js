@@ -56,9 +56,19 @@ function createNInternetNodeAgent({
         headers: { Authorization: "Bearer " + config.token, Accept: "application/json" },
         signal: controller.signal
       });
+      if (response.status === 401 || response.status === 403) {
+        stopped = true;
+        running = false;
+        if (scheduleTimer !== null) {
+          clearTimeoutImpl(scheduleTimer);
+          scheduleTimer = null;
+        }
+        lastResult = Object.freeze({ state: "revoked_or_unauthorized", checkedAt: now().toISOString(), failures: lastResult.failures + 1 });
+        return lastResult;
+      }
       const body = await response.json().catch(() => ({}));
-      if (!response.ok || body.success !== true || body.nodeId !== config.nodeId) {
-        throw new Error("Control plane rejected the node heartbeat.");
+      if (!response.ok || body.success !== true || body.nodeId !== config.nodeId || body.networkForwardingActive !== false) {
+        throw new Error("Control plane rejected or could not verify the node heartbeat.");
       }
       if (!stopped) lastResult = Object.freeze({ state: "online", checkedAt: now().toISOString(), failures: 0, nodeState: String(body.state || "unknown") });
     } catch {
