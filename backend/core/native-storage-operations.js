@@ -18,6 +18,7 @@ async function ensureNativeStorageOperationsSchema(pool) {
       operation_id UUID PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       object_id UUID NOT NULL,
+      storage_key UUID,
       operation_type VARCHAR(12) NOT NULL CHECK (operation_type IN ('upload','delete')),
       state VARCHAR(12) NOT NULL CHECK (state IN ('pending','active','deleting','failed','completed','dead')),
       attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
@@ -29,6 +30,7 @@ async function ensureNativeStorageOperationsSchema(pool) {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE(user_id, object_id, operation_type)
     );
+    ALTER TABLE native_storage_operations ADD COLUMN IF NOT EXISTS storage_key UUID;
     ALTER TABLE native_storage_operations
       ADD COLUMN IF NOT EXISTS max_attempts INTEGER NOT NULL DEFAULT 8 CHECK (max_attempts > 0);
     ALTER TABLE native_storage_operations
@@ -152,6 +154,7 @@ function createNativeStorageOperationsRepository(pool) {
       )
       UPDATE native_storage_operations AS op
       SET lease_owner=$2, lease_until=NOW() + ($3::bigint * INTERVAL '1 millisecond'),
+          storage_key=CASE WHEN op.operation_type='upload' THEN gen_random_uuid() ELSE op.storage_key END,
           attempts=op.attempts+1, updated_at=NOW()
       FROM candidates
       WHERE op.operation_id=candidates.operation_id
@@ -184,7 +187,9 @@ function createNativeStorageOperationsRepository(pool) {
     }
     const result = await pool.query(`
       UPDATE native_storage_operations
-      SET lease_owner=$2, lease_until=NOW() + ($3::bigint * INTERVAL '1 millisecond'), updated_at=NOW()
+      SET lease_owner=$2, lease_until=NOW() + ($3::bigint * INTERVAL '1 millisecond'),
+          storage_key=CASE WHEN operation_type='upload' THEN gen_random_uuid() ELSE storage_key END,
+          updated_at=NOW()
       WHERE operation_id=$1 AND state IN ('pending','deleting','failed')
         AND (lease_owner IS NULL OR lease_owner=$2 OR lease_until < NOW())
       RETURNING *
