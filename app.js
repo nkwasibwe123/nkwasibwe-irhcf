@@ -5888,51 +5888,84 @@ async function prepareMessageEdit(row, messageId, messageText) {
 // Only http(s) URLs are allowed; javascript:, data:, and other schemes stay text.
 function renderMessageContent(container, value) {
   if (!container) return;
-  const text = String(value ?? "");
-  const linkPattern = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"']+)/gi;
-  let cursor = 0;
-  let match;
-
-  while ((match = linkPattern.exec(text)) !== null) {
-    if (match.index > cursor) {
-      container.appendChild(document.createTextNode(text.slice(cursor, match.index)));
-    }
-
-    const markdownLabel = match[1];
-    const rawUrl = match[2] || match[3];
-    // Keep common sentence punctuation outside the clickable URL.
-    const trailing = /[.,!?;:]+$/.exec(rawUrl)?.[0] || "";
-    const href = trailing ? rawUrl.slice(0, -trailing.length) : rawUrl;
-    if (!/^https?:\/\//i.test(href)) {
-      container.appendChild(document.createTextNode(match[0]));
-    } else {
-      try {
-        const parsed = new URL(href);
-        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-          container.appendChild(document.createTextNode(match[0]));
-        } else {
+  const source = String(value ?? "").replace(/\r\n?/g, "\n");
+  const appendInline = (parent, raw) => {
+    const pattern = /(\`[^\`\n]+\`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>"']+)/g;
+    let cursor = 0, match;
+    while ((match = pattern.exec(raw))) {
+      if (match.index > cursor) parent.appendChild(document.createTextNode(raw.slice(cursor, match.index)));
+      const token = match[0];
+      if (token.startsWith("\`")) {
+        const code = document.createElement("code"); code.textContent = token.slice(1, -1); parent.appendChild(code);
+      } else if (token.startsWith("**") || token.startsWith("__")) {
+        const strong = document.createElement("strong"); appendInline(strong, token.slice(2, -2)); parent.appendChild(strong);
+      } else if (token.startsWith("*") || token.startsWith("_")) {
+        const em = document.createElement("em"); appendInline(em, token.slice(1, -1)); parent.appendChild(em);
+      } else {
+        const label = match[2], rawUrl = match[3] || token;
+        const trailing = /[.,!?;:]+$/.exec(rawUrl)?.[0] || "";
+        const href = trailing ? rawUrl.slice(0, -trailing.length) : rawUrl;
+        try {
+          const parsed = new URL(href);
+          if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("Unsafe URL");
           const anchor = document.createElement("a");
-          anchor.href = parsed.href;
-          anchor.textContent = markdownLabel || href;
-          anchor.target = "_blank";
-          anchor.rel = "noopener noreferrer";
-          anchor.referrerPolicy = "no-referrer";
-          anchor.className = "message-link";
-          container.appendChild(anchor);
-          if (trailing) container.appendChild(document.createTextNode(trailing));
-        }
-      } catch (_) {
-        container.appendChild(document.createTextNode(match[0]));
+          anchor.href = parsed.href; anchor.textContent = label || href;
+          anchor.target = "_blank"; anchor.rel = "noopener noreferrer";
+          anchor.referrerPolicy = "no-referrer"; anchor.className = "message-link";
+          parent.appendChild(anchor);
+          if (trailing) parent.appendChild(document.createTextNode(trailing));
+        } catch (_) { parent.appendChild(document.createTextNode(token)); }
       }
+      cursor = pattern.lastIndex;
     }
-    cursor = linkPattern.lastIndex;
+    if (cursor < raw.length) parent.appendChild(document.createTextNode(raw.slice(cursor)));
+  };
+  const lines = source.split("\n");
+  let paragraph = [], list = null, listType = "", codeLines = null;
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    const p = document.createElement("p"); appendInline(p, paragraph.join(" "));
+    container.appendChild(p); paragraph = [];
+  };
+  const flushList = () => { if (list) container.appendChild(list); list = null; listType = ""; };
+  for (const line of lines) {
+    if (/^\s*\`\`\`/.test(line)) {
+      flushParagraph(); flushList();
+      if (codeLines) {
+        const pre = document.createElement("pre"), code = document.createElement("code");
+        code.textContent = codeLines.join("\n"); pre.appendChild(code); container.appendChild(pre); codeLines = null;
+      } else codeLines = [];
+      continue;
+    }
+    if (codeLines) { codeLines.push(line); continue; }
+    if (!line.trim()) { flushParagraph(); flushList(); continue; }
+    const heading = /^(#{1,6})\s+(.+)$/.exec(line);
+    if (heading) {
+      flushParagraph(); flushList();
+      const el = document.createElement("h" + Math.min(heading[1].length, 4));
+      appendInline(el, heading[2]); container.appendChild(el); continue;
+    }
+    const bullet = /^\s*[-*+]\s+(.+)$/.exec(line);
+    const numbered = /^\s*\d+[.)]\s+(.+)$/.exec(line);
+    if (bullet || numbered) {
+      flushParagraph();
+      const nextType = bullet ? "ul" : "ol";
+      if (!list || listType !== nextType) { flushList(); list = document.createElement(nextType); listType = nextType; }
+      const item = document.createElement("li"); appendInline(item, (bullet || numbered)[1]); list.appendChild(item); continue;
+    }
+    const quote = /^\s*>\s?(.*)$/.exec(line);
+    if (quote) {
+      flushParagraph(); flushList();
+      const block = document.createElement("blockquote"); appendInline(block, quote[1]); container.appendChild(block); continue;
+    }
+    flushList(); paragraph.push(line.trim());
   }
-
-  if (cursor < text.length) {
-    container.appendChild(document.createTextNode(text.slice(cursor)));
+  flushParagraph(); flushList();
+  if (codeLines) {
+    const pre = document.createElement("pre"), code = document.createElement("code");
+    code.textContent = codeLines.join("\n"); pre.appendChild(code); container.appendChild(pre);
   }
 }
-
 function getRequestedOutputLength(text) {
   const source = String(text || "");
   const wm = source.match(/\b(?:exactly|precisely|about|approximately|at least)?\s*(\d[\d,]*)\s*words?\b/i)
@@ -8727,7 +8760,7 @@ const settingsAiInput = document.getElementById("settingsAiInput");
 const settingsAiStatus = document.getElementById("settingsAiStatus");
 const SETTINGS_DEFAULTS = Object.freeze({
   theme:"system", density:"comfortable", fontSize:"medium", backgroundColor:"#0b1020", interfaceLanguage:"auto", autoLanguage:true,
-  inAppNotifications:true, soundEffects:true, quietMode:false,
+  inAppNotifications:true, soundEffects:true, quietMode:false, enterToSend:false,
   personalization:true, diagnostics:false, sensitivePreviews:false,
   autoplayVideos:true, dataSaver:false, mobileDownloads:false,
   reduceMotion:false, highContrast:false, confirmRiskyActions:true,
@@ -11291,40 +11324,16 @@ if (voiceButton) {
     toggleVoiceRecording
   );
 }
-  // ----------------------------------------------------------
-  // ENTER TO SEND
-  // SHIFT + ENTER FOR NEW LINE
-  // ----------------------------------------------------------
-
-  userInput.addEventListener(
-
-    "keydown",
-
-    function (
-      event
-    ) {
-
-      if (
-
-        event.key ===
-          "Enter" &&
-
-        !event.shiftKey &&
-
-        !event.isComposing
-
-      ) {
-
-        event.preventDefault();
-
-
-        sendMessage();
-
-      }
-
+  // Enter inserts a newline by default. Sending on Enter is an explicit
+  // per-account preference; Shift+Enter always inserts a newline.
+  userInput.addEventListener("keydown", function (event) {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    const enterToSend = Boolean(readAccountSettings().enterToSend);
+    if (enterToSend) {
+      event.preventDefault();
+      void sendMessage();
     }
-
-  );
+  });
 
 }
 
