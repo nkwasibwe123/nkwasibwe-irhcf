@@ -3,8 +3,23 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
-const express = require("express");
 const { beginChatEventStream } = require("./chat-http-transport");
+
+function expressResponseAdapter(res) {
+  return {
+    status(code) { res.statusCode = code; return this; },
+    set(headers) {
+      for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+      return this;
+    },
+    flushHeaders: () => res.flushHeaders(),
+    write: chunk => res.write(chunk),
+    end: () => res.end(),
+    once: (...args) => res.once(...args),
+    get writableEnded() { return res.writableEnded; },
+    get destroyed() { return res.destroyed; }
+  };
+}
 
 function parseSseFrames(body) {
   return body.split("\n\n").filter(Boolean).map(frame => {
@@ -14,18 +29,25 @@ function parseSseFrames(body) {
   });
 }
 
+function startHttpTestServer(path, sendEvents) {
+  const server = http.createServer((req, res) => {
+    if (req.url !== path) {
+      res.writeHead(404).end();
+      return;
+    }
+    const stream = beginChatEventStream(expressResponseAdapter(res));
+    sendEvents(stream);
+  });
+  return new Promise(resolve => server.listen(0, "127.0.0.1", () => resolve(server)));
+}
+
 test("HTTP streaming transport emits ready, delta and final events with valid SSE headers", async t => {
-  const app = express();
-  app.get("/api/chat-stream-test", (req, res) => {
-    const stream = beginChatEventStream(res);
+  const server = await startHttpTestServer("/api/chat-stream-test", stream => {
     stream.write({ type: "ready", requestId: "req-test" });
     stream.write({ type: "delta", text: "Hello " });
     stream.write({ type: "delta", text: "world" });
     stream.end({ type: "final", data: { success: true, requestId: "req-test" } });
   });
-
-  const server = http.createServer(app);
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
 
   const response = await fetch(`http://127.0.0.1:${server.address().port}/api/chat-stream-test`);
@@ -39,15 +61,10 @@ test("HTTP streaming transport emits ready, delta and final events with valid SS
 });
 
 test("HTTP streaming transport terminates with a structured error event", async t => {
-  const app = express();
-  app.get("/api/chat-stream-error-test", (req, res) => {
-    const stream = beginChatEventStream(res);
+  const server = await startHttpTestServer("/api/chat-stream-error-test", stream => {
     stream.write({ type: "ready", requestId: "req-error" });
     stream.end({ type: "error", code: "PROVIDER_UNAVAILABLE", error: "No eligible zero-cost provider." });
   });
-
-  const server = http.createServer(app);
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
 
   const response = await fetch(`http://127.0.0.1:${server.address().port}/api/chat-stream-error-test`);
