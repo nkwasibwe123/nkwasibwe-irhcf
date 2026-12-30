@@ -14,7 +14,7 @@ async function withServer(app, run) {
 function appFor(pool, authenticated=true) {
   const app=express();
   app.use(express.json());
-  app.use("/api/social",createSocialRouter({pool,authenticateToken:(req,res,next)=>{
+  app.use("/api/social",createSocialRouter({pool,requireBoundDeviceProof:(req,res,next)=>next(),authenticateToken:(req,res,next)=>{
     if(!authenticated) return res.status(401).json({success:false,error:"Unauthorized"});
     req.user={id:7}; next();
   }}));
@@ -33,6 +33,20 @@ test("profile update validates display name and HTTPS avatar",async()=>{
     r=await fetch(base+"/api/social/profile",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({displayName:"Test",avatarUrl:"http://bad.example"})});
     assert.equal(r.status,400);
     assert.equal(calls.length,0);
+  });
+});
+test("social APIs require an enrolled device proof after account authentication",async()=>{
+  const pool={query:async(sql)=> {
+    assert.match(sql,/FROM ncc_device_bindings/);
+    return {rows:[]};
+  }};
+  const app=express();app.use(express.json());
+  app.use("/api/social",createSocialRouter({pool,authenticateToken:(req,res,next)=>{req.user={id:7};next();}}));
+  await withServer(app,async base=>{
+    const r=await fetch(base+"/api/social/feed");
+    assert.equal(r.status,401);
+    const data=await r.json();
+    assert.equal(data.code,"NCC_DEVICE_PROOF_INVALID");
   });
 });
 test("social APIs reject unauthenticated requests",async()=>{
