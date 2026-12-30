@@ -409,3 +409,15 @@ Operational safety:
 - PostgreSQL metadata and filesystem blobs are not yet coordinated through an outbox/reconciliation worker. A crash between blob creation and metadata commit can leave an orphan, and deletion must be reconciled. The next integration step must implement a staged/pending state and crash recovery before claiming transactional consistency.
 - The current local filesystem quota guard is process-local; PostgreSQL metadata quota locking is cross-process for metadata records, but does not alone prevent races against independent filesystem writes. The final integrated storage service must make the database reservation authoritative before writing blobs, then reconcile failures.
 - No automated backup/restore, key escrow/recovery, malware scanning, retention policy, audit log, encryption migration, or multi-host replication is implemented yet. The prototype must not be used for sensitive production files until these controls and a security review are complete.
+
+### 20.9 Manual encrypted backup and restore prototype
+
+A bounded manual backup/restore module now exists in `backend/core/native-storage-backup.js`:
+- backup output is encrypted with the configured authenticated encryption adapter;
+- backup destination must be a separate absolute directory outside the storage root;
+- source snapshots reject symlinks, unexpected entries, incomplete blob/metadata pairs and plaintext objects;
+- restore validates the encrypted manifest, each object's SHA-256, key identifier, account namespace and total byte count before writing;
+- restore writes into a fresh staging directory and renames it into place only after the complete restore succeeds;
+- backup archive size is bounded (64 MiB default) to avoid unbounded memory use.
+
+This is a manual local backup/export prototype only. It does not schedule backups, upload them off-site, guarantee disaster recovery, coordinate a point-in-time snapshot with concurrent writers, back up PostgreSQL itself, or escrow encryption keys. Keep backup copies on independently protected storage and test recovery procedures before relying on them. A backup stored on the same host or disk is not a disaster-recovery copy.
