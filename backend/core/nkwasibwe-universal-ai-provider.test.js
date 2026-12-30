@@ -123,17 +123,17 @@ test("universal provider delegates to the existing ExecutionEngine without a sec
   };
   const { createExecutionEngineUniversalAIProvider } = require("./nkwasibwe-universal-ai-provider");
   const universal = createExecutionEngineUniversalAIProvider({ executionEngine, env });
-  assert.deepEqual(universal.listProviders().map(item => item.name), ["local", "groq"]);
+  assert.deepEqual(universal.listProviders().map(item => item.name), ["local"], "unverified cloud quota must not be advertised as eligible");
   const result = await universal.generate({
     messages: [{ role: "user", content: "hello" }],
-    options: { zeroCostOnly: true, temperature: 0.2 }
+    options: { zeroCostOnly: false, temperature: 0.2 }
   });
   assert.equal(result.text, "central engine answer");
   assert.equal(result.selectedProvider, "local");
   assert.equal(result.executionId, "exec-test");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].action, "generate_text");
-  assert.equal(calls[0].metadata.zeroCostOnly, true);
+  assert.equal(calls[0].metadata.zeroCostOnly, true, "caller options must not disable the no-charge policy");
   assert.equal(calls[0].input.options.temperature, 0.2);
   await assert.rejects(universal.generate({
     messages: [{ role: "user", content: "see this picture" }],
@@ -182,4 +182,39 @@ test("universal facade uses the real IRHCF registry, budget gate and failover en
   assert.equal(result.attempts, 2);
   assert.deepEqual(result.attemptedAdapters, ["local-text", "groq-text"]);
   assert.equal(registry.get("openai-text"), null, "paid provider must not be registered in zero-cost mode");
+});
+
+
+test("universal execution bridge enforces zero-cost filtering through the real ExecutionEngine", async () => {
+  const { AdapterRegistry } = require("./adapter-registry");
+  const { ExecutionEngine } = require("./execution-engine");
+  const { registerTextProviders } = require("./provider-adapters");
+  const calls = [];
+  const registry = new AdapterRegistry();
+  const env = {
+    IRHCF_ZERO_COST_MODE: "true",
+    IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:11434/v1",
+    IRHCF_LOCAL_LLM_MODEL: "test-local",
+    IRHCF_OPENAI_COST_CLASS: "paid",
+    IRHCF_OPENAI_API_KEY: "test-key"
+  };
+  registerTextProviders(registry, {
+    local: { execute: async () => "local-only response" },
+    openai: { execute: async () => { calls.push("openai"); return "paid response"; }, costClass: "paid" }
+  }, { env });
+  const executionEngine = new ExecutionEngine({
+    adapterRegistry: registry,
+    costPolicyEnv: env,
+    providerTimeoutMs: 1000
+  });
+  const universal = createExecutionEngineUniversalAIProvider({ executionEngine, env });
+  assert.deepEqual(universal.listProviders().map(item => item.name), ["local"]);
+  const result = await universal.generate({
+    messages: [{ role: "user", content: "Keep this free." }],
+    provider: "openai",
+    options: { zeroCostOnly: false }
+  });
+  assert.equal(result.selectedProvider, "local");
+  assert.equal(result.text, "local-only response");
+  assert.deepEqual(calls, [], "paid provider must never be called through the universal facade");
 });
