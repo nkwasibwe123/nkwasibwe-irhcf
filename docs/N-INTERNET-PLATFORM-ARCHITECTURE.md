@@ -1,0 +1,88 @@
+# Nkwasibwe IRHCF N-Internet Platform Architecture
+
+Status: architecture and implementation contract; not a claim that a working public Internet network exists.
+
+## Mission
+
+Build an IRHCF-owned, zero-cost-by-default networking software platform that can operate local IRHCF services during upstream outages, coordinate approved peer nodes, conserve scarce upstream data, and use a lawful external backhaul when one is available. No module may claim Internet access unless a real gateway and data path have passed end-to-end probes.
+
+## Physical boundary
+
+Software can implement control planes, routing policy, peer orchestration, cache, DNS policy, monitoring, and device agents. Software cannot manufacture radio frequency hardware, antennas, modems, satellite terminals, power, spectrum rights, or upstream connectivity. A gateway needs a physical interface and a lawful upstream. Satellite connectivity needs a compatible terminal, service authorization, and provider capacity. These are explicit external dependencies and must not be purchased or enabled without owner approval.
+
+## Platform modules
+
+1. **N-Internet Control Plane** — owner-authenticated node enrollment, device identity, revocation, inventory, topology, policy, audit events, and desired-versus-observed state.
+2. **Node Agent** — open-source, least-privilege agent for Linux gateways/routers. Reports health, applies signed configuration, and exposes local diagnostics. Android/mobile clients are clients, not assumed routers.
+3. **Secure Overlay** — WireGuard first, with explicit peer allowlists, unique keys, address allocation, rotation/revocation, and no public relay by default. A configuration plan is not a live tunnel.
+4. **Gateway Manager** — discovers and probes explicitly configured Ethernet/Wi-Fi/cellular/satellite uplinks, records cost/capacity/health supplied by the operator, and selects only authorized routes. No automatic carrier bypass or unauthorized tethering.
+5. **Data Plane** — OS routing and firewall integration, NAT only where authorized, IPv4/IPv6 handling, DNS forwarding, MTU/path-MTU checks, and fail-closed policy. Never enable packet forwarding based on an environment flag alone.
+6. **Edge Cache** — local content-addressed cache, bounded storage, TTL, integrity checks, quotas, eviction, optional peer replication, and measured hit/miss/bandwidth metrics. Cache misses require an upstream.
+7. **Data Saver** — compression only where protocol-safe, metadata minimization, image/media quality adaptation, update batching, deduplication, offline queues, and per-user/device quotas. Never break TLS or intercept private traffic.
+8. **Offline IRHCF Services** — local auth/session policy, queued messages, cached app shell, local status, and eventual synchronization with conflict handling. Clearly mark stale data and pending delivery.
+9. **DNS and Service Discovery** — controlled resolver, local service names, DNSSEC-aware upstream behavior where supported, split-horizon rules, and protections against DNS rebinding.
+10. **Observability and SRE** — signed heartbeats, gateway probes, latency/loss/throughput measurements, resource/disk limits, structured logs, alerts, and incident history.
+11. **Security and Governance** — device attestation where available, mTLS or WireGuard identity, encrypted secrets, role-based access, owner approvals for topology/routing changes, abuse controls, privacy-preserving telemetry, and auditable revocation.
+12. **Backhaul Adapters** — provider-neutral adapters for fibre, fixed wireless, mobile broadband, and satellite terminals. Each adapter reports capabilities and requires operator configuration; no provider integration is presumed active.
+
+## Network operating modes
+
+- **LOCAL_ONLY**: IRHCF local services and already cached content work; no public Internet is claimed.
+- **UPLINK_CONNECTED**: one verified authorized gateway provides upstream access.
+- **MESH_DEGRADED**: peers can exchange allowed local traffic, but no upstream path is verified.
+- **MULTI_UPLINK**: multiple independently probed authorized gateways; routing policy may fail over or balance.
+- **OFFLINE_QUEUEING**: store-and-forward services queue permitted writes until a route returns.
+- **EMERGENCY_BLOCKED**: security or policy failure disables forwarding while preserving safe local diagnostics.
+
+## Security invariants
+
+- Default deny for forwarding, peer access, and gateway enrollment.
+- Node enrollment secrets are one-time, short-lived, hashed at rest, and never logged.
+- Every node has a unique identity and revocable credentials.
+- Never expose an unauthenticated open proxy, SOCKS relay, DNS resolver, or public VPN exit.
+- Do not route one user's traffic through another user's device without explicit, revocable consent and clear bandwidth/privacy controls.
+- Never silently merge or trust devices based only on matching names or IP addresses.
+- Configuration flags are not health checks. Report configured, applied, and verified as separate states.
+- No production deployment, paid resource, paid provider, hardware order, or billable API without explicit owner approval.
+
+## Delivery sequence and acceptance gates
+
+### Phase A — Offline foundation
+- Finish edge-cache unit tests, quota/eviction, metadata validation, and safe initialization.
+- Integrate cache behind authenticated, bounded application routes only after route-level tests.
+- Add offline status and queued-sync contracts.
+- Acceptance: repeatable tests prove cache integrity, expiry, eviction, quota enforcement, no arbitrary URL fetching, and offline local-service behavior.
+
+### Phase B — Node control plane
+- Harden node registry and lifecycle: enroll, approve, heartbeat, revoke, rotate credentials, audit.
+- Add signed desired-state configuration and idempotent agent registration.
+- Acceptance: revoked node is rejected; replayed/expired enrollment tokens fail; owner-only actions are audited.
+
+### Phase C — One real gateway
+- Build Linux gateway agent with explicit install/uninstall, health probes, firewall preview, and dry-run mode.
+- Start with a lab gateway and one authorized uplink; WireGuard peer configuration remains disabled until keys and endpoint are operator-provided.
+- Acceptance: end-to-end traffic test, DNS resolution, MTU, reconnect, revocation, and firewall leak tests on real hardware.
+
+### Phase D — Mesh and distributed cache
+- Add peer discovery through the control plane, explicit allowlists, encrypted peer transport, replication, consistency and quota rules.
+- Acceptance: at least two independently operated nodes exchange only permitted traffic; partitions and node revocation are tested.
+
+### Phase E — Multi-uplink and satellite adapters
+- Implement provider-neutral health/capability interfaces, then adapters only for documented compatible hardware/providers.
+- Acceptance: real backhaul availability, route failover, cost accounting, lawful service authorization, and sustained soak test. Satellite is not considered integrated until tested against an actual terminal and service.
+
+### Phase F — Operations and resilience
+- Independent always-on gateway/worker hosting, backup/restore, monitoring, capacity planning, incident response, and disaster recovery.
+- Acceptance: restart recovery, power/network interruption, disk-full behavior, credential compromise drills, and documented recovery objectives.
+
+## Zero-cost policy
+
+Development uses existing repository tools, local test fixtures, open-source software, and existing free-tier capacity only. Do not create paid infrastructure or consume paid APIs. Free-tier hosting may sleep, impose bandwidth/CPU/storage limits, or be unsuitable as a permanent network gateway; do not claim 24/7 availability until independently measured. Hardware and satellite service are outside the zero-cost software assumption and require separate explicit approval.
+
+## Current implementation status
+
+The existing node registry and status route provide an owner-controlled control-plane foundation. The edge-cache module in this change is local filesystem storage only. It is not yet connected to an HTTP data path, replicated across peers, or wired into OS packet forwarding. WireGuard, mesh transport, gateway routing, satellite backhaul, and continuous independent operation remain unverified/not implemented. The API must continue to report those states honestly.
+
+## Definition of done
+
+N-Internet is not complete when code merely exists. Each module needs automated tests, threat-model review, documented configuration, telemetry, rollback, and an acceptance test on the intended operating system/device. Public Internet connectivity is complete only after real traffic traverses an authorized gateway and independent probes confirm it.
