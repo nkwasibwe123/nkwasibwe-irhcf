@@ -1,0 +1,103 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const { createNativeFileStorage } = require("./native-file-storage");
+const { createNativeStorageEncryption } = require("./native-storage-encryption");
+const { createEncryptedNativeFileStorage } = require("./native-encrypted-file-storage");
+const { createNativeStorageService } = require("./native-storage-service");
+
+function memoryMetadata() {
+  const rows = new Map();
+  return {
+    rows,
+    async create(input) {
+      const row = { id: input.id, user_id: input.userId, display_name: input.name,
+        content_type: input.contentType, logical_bytes: input.logicalBytes,
+        stored_bytes: input.storedBytes, sha256: input.sha256, encrypted: true,
+        key_id: input.keyId, created_at: new Date().toISOString() };
+      rows.set(row.id, row);
+      return row;
+    },
+    async get(userId, id) {
+      const row = rows.get(id);
+      return row && row.user_id === userId ? row : null;
+    },
+    async list(userId, { limit = 100 } = {}) {
+      return [...rows.values()].filter(row => row.user_id === userId).slice(0, limit);
+    },
+    async markDeleted(userId, id) {
+      const row = rows.get(id);
+      if (!row || row.user_id !== userId) return false;
+      rows.delete(id);
+      return true;
+    },
+    async usage(userId) {
+      const items = [...rows.values()].filter(row => row.user_id === userId);
+      return { fileCount: items.length, logicalBytes: items.reduce((n, x) => n + Number(x.logical_bytes), 0),
+        storedBytes: items.reduce((n, x) => n + Number(x.stored_bytes), 0) };
+    }
+  };
+}
+
+async function fixture(t) {
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-storage-service-"));
+  t.after(() => fs.rm(rootDir, { recursive: true, force: true }));
+  const disk = createNativeFileStorage({ rootDir });
+  const encryption = createNativeStorageEncryption({ keyProvider: () => Buffer.alloc(32, 9) });
+  const encryptedStorage = createEncryptedNativeFileStorage({ storage: disk, encryption });
+  const metadata = memoryMetadata();
+  return { disk, encryptedStorage, metadata,
+    service: createNativeStorageService({ encryptedStorage, metadata }) };
+}
+
+test("integrated service writes encrypted blobs and makes PostgreSQL metadata authoritative", async t => {
+  const f = await fixture(t);
+  const data = Buffer.from("integrated native storage");
+  const saved = await f.service.put(41, { name: "private.txt", contentType: "text/plain", data });
+  assert.equal(saved.encrypted, true);
+  assert.equal(saved.name, "private.txt");
+  assert.equal((await f.service.list(41)).length, 1);
+  assert.deepEqual((await f.service.get(41, saved.id)).data, data);
+  assert.equal((await f.service.get(42, saved.id)), null);
+  const usage = await f.service.usage(41);
+  assert.equal(usage.fileCount, 1);
+  assert.equal(usage.logicalBytes, data.length);
+});
+
+test("metadata commit failure compensates by removing the ciphertext blob", async t => {
+  const f = await fixture(t);
+  f.metadata.create = async () => { throw new Error("database unavailable"); };
+  await assert.rejects(f.service.put(41, { data: Buffer.from("temporary") }), /database unavailable/);
+  assert.deepEqual(await f.disk.list("41"), []);
+});
+
+test("reconciliation removes unindexed blobs and reports missing active blobs", async t => {
+  const f = await fixture(t);
+  const active = await f.service.put(41, { data: Buffer.from("active") });
+  const orphan = await f.encryptedStorage.put("41", { data: Buffer.from("orphan") });
+  await f.disk.remove("41", active.id);
+  const result = await f.service.reconcile(41);
+  assert.equal(result.removedOrphans, 1);
+  assert.deepEqual(result.missingObjects, [active.id]);
+  assert.equal(await f.disk.get("41", orphan.id), null);
+});
+
+test("delete hides metadata before removing the blob and remains account-scoped", async t => {
+  const f = await fixture(t);
+  const saved = await f.service.put(41, { data: Buffer.from("delete me") });
+  assert.equal(await f.service.remove(42, saved.id), false);
+  assert.equal(await f.service.remove(41, saved.id), true);
+  assert.equal(await f.service.get(41, saved.id), null);
+  assert.equal(await f.disk.get("41", saved.id), null);
+});
+
+test("service rejects invalid account identifiers and incomplete dependencies", async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.service.list("not-an-account"), { code: "N_STORAGE_USER_INVALID" });
+  assert.throws(() => createNativeStorageService(), /encrypted file storage/);
+});
