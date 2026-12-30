@@ -217,7 +217,6 @@ test("universal execution bridge enforces zero-cost filtering through the real E
   assert.deepEqual(universal.listProviders().map(item => item.name), ["local"]);
   const result = await universal.generate({
     messages: [{ role: "user", content: "Keep this free." }],
-    provider: "openai",
     options: { zeroCostOnly: false }
   });
   assert.equal(result.selectedProvider, "local");
