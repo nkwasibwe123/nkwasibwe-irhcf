@@ -7,6 +7,7 @@ const { createNativeStorageMetadataRepository, ensureNativeStorageMetadataSchema
 const object = {
   userId: 17,
   id: "8c2a35c7-3a7a-4c42-8a44-59b2edc8330f",
+  storageKey: "9c2a35c7-3a7a-4c42-8a44-59b2edc8330f",
   name: "file.txt",
   contentType: "text/plain",
   logicalBytes: 20,
@@ -15,7 +16,7 @@ const object = {
   keyId: "local-v1"
 };
 
-function mockPool({ usage = { file_count: "0", used_bytes: "0" }, insert = { rows: [{ id: object.id }] } } = {}) {
+function mockPool({ usage = { file_count: "0", used_bytes: "0" }, insert = { rows: [{ id: object.id, storage_key: object.storageKey }] } } = {}) {
   const calls = [];
   const client = {
     async query(sql, params) {
@@ -47,6 +48,7 @@ test("metadata creation locks the account and commits a quota-checked insert", a
   const repo = createNativeStorageMetadataRepository(pool, { userQuotaBytes: 1000, maxFilesPerUser: 5 });
   const result = await repo.create(object);
   assert.equal(result.id, object.id);
+  assert.equal(result.storage_key, object.storageKey);
   const sql = pool.calls.map(x => x.sql);
   assert.ok(sql.indexOf("BEGIN") < sql.findIndex(x => x.includes("pg_advisory_xact_lock")));
   assert.ok(sql.findIndex(x => x.includes("pg_advisory_xact_lock")) < sql.findIndex(x => x.includes("SELECT COUNT(*)")));
@@ -72,6 +74,16 @@ test("metadata repository scopes reads and deletes by authenticated user id", as
   assert.deepEqual(scoped.map(x => x.params.slice(0, 2)), [[17, object.id], [17, object.id]]);
   assert.match(scoped[0].sql, /user_id=\$1 AND id=\$2/);
   assert.match(scoped[1].sql, /user_id=\$1 AND id=\$2/);
+});
+
+
+test("metadata defaults legacy physical keys to the logical ID and exposes tombstones for recovery", async () => {
+  const pool = mockPool();
+  const repo = createNativeStorageMetadataRepository(pool);
+  await repo.create({ ...object, storageKey: object.id });
+  await repo.getIncludingDeleted(17, object.id);
+  assert.ok(pool.calls.some(x => x.sql.includes("storage_key")));
+  assert.ok(pool.calls.some(x => x.sql.includes("deleted_at") && x.sql.includes("LIMIT 1")));
 });
 
 test("rejects invalid account IDs, object IDs, digests and encryption key IDs", async () => {
