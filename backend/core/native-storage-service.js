@@ -241,12 +241,17 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
     });
   }
 
-  async function rotateEncryptionKey(userId, objectId) {
+  async function rotateEncryptionKey(userId, objectId, targetKeyId = encryptedStorage.activeKeyId) {
     return withMutationLock(() => withUserLock(userId, async owner => {
       const row = await metadata.get(Number(owner), objectId);
       if (!row) return { rotated: false, reason: "not_found" };
       const oldStorageKey = String(row.storage_key || row.id);
       const oldKeyId = String(row.key_id || "");
+      const nextKeyId = String(targetKeyId || "");
+      if (!/^[a-zA-Z0-9_-]{1,40}$/.test(nextKeyId)) {
+        throw storageServiceError("Invalid target encryption key identifier.", "N_STORAGE_KEY_ID_INVALID");
+      }
+      if (oldKeyId === nextKeyId) return { rotated: false, reason: "already_on_target_key", keyId: oldKeyId };
       const stored = await encryptedStorage.get(owner, row.id, oldStorageKey);
       if (!stored) {
         throw storageServiceError("Cannot rotate an object whose encrypted generation is missing.", "N_STORAGE_INTEGRITY_FAILED");
@@ -263,11 +268,12 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         storageKey: nextStorageKey,
         name: row.display_name,
         contentType: row.content_type,
-        data: stored.data
+        data: stored.data,
+        keyId: nextKeyId
       });
       const verified = await encryptedStorage.get(owner, row.id, nextStorageKey);
       if (!verified || !verified.data.equals(stored.data) ||
-          verified.metadata.keyId !== encryptedStorage.activeKeyId) {
+          verified.metadata.keyId !== nextKeyId) {
         // Never delete the previous generation if verification of the new one fails.
         throw storageServiceError("New encryption generation failed verification; previous generation was preserved.", "N_STORAGE_ROTATION_VERIFY_FAILED");
       }
