@@ -149,11 +149,9 @@ test("stops a worker that finishes startup after supervisor shutdown", async () 
     logger: { error() {} }
   });
   supervisor.start({ startImmediately: false });
-  supervisor.stop({ stopWorkers: true });
+  const shutdown = supervisor.stop({ stopWorkers: true });
   resolveStart();
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  await shutdown;
   assert.equal(starts, 1);
   // Stop is requested immediately and again after the pending start settles;
   // worker stop() must therefore be idempotent.
