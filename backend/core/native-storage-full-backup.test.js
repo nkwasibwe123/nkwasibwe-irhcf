@@ -154,3 +154,63 @@ test("preserves restored ciphertext when database metadata restore outcome is am
   await assert.rejects(broken.restoreBackup(f.id), /db restore failed/);
   assert.equal(await fs.readFile(path.join(f.storageRoot, "blob"), "utf8"), "ciphertext");
 });
+
+
+test("backup retention prunes only complete old pairs and always keeps the newest configured count", async t => {
+  const f = await fixture(t);
+  let sequence = 0;
+  const fileBackup = {
+    async createBackup() {
+      sequence += 1;
+      const id = [
+        "00000000-0000-4000-8000-" + String(sequence).padStart(12, "0")
+      ][0];
+      const filePath = path.join(f.backupRoot, id + ".nbackup");
+      await fs.writeFile(filePath, "encrypted-file-backup-" + sequence, { flag: "wx" });
+      return { backupId: id, path: filePath, objectCount: 0 };
+    },
+    async restoreBackup() { return { restoredObjects: 0 }; }
+  };
+  const full = createNativeStorageFullBackup({
+    fileBackup,
+    databaseBackup: { snapshot: async () => ({ ...snapshot }), restore: async () => ({}) },
+    encryption: createNativeStorageEncryption({ keyProvider: () => Buffer.alloc(32, 9) }),
+    backupRoot: f.backupRoot,
+    storageRoot: f.storageRoot
+  });
+  const ids = [];
+  for (let index = 0; index < 5; index += 1) {
+    ids.push((await full.createBackup()).backupId);
+  }
+  const old = new Date("2020-01-01T00:00:00.000Z");
+  for (const id of ids.slice(0, 3)) {
+    await fs.utimes(path.join(f.backupRoot, id + ".nbackup"), old, old);
+    await fs.utimes(path.join(f.backupRoot, id + ".nmeta"), old, old);
+  }
+  const orphan = path.join(f.backupRoot, "orphan.nbackup");
+  await fs.writeFile(orphan, "leave untouched");
+  const result = await full.pruneBackups({
+    keepLast: 2,
+    maxBackups: 3,
+    maxAgeMs: 1000,
+    now: Date.now()
+  });
+  assert.deepEqual(result.removedBackupIds.sort(), ids.slice(0, 3).sort());
+  assert.equal(result.retainedBackups, 2);
+  for (const id of ids.slice(0, 3)) {
+    await assert.rejects(fs.access(path.join(f.backupRoot, id + ".nbackup")));
+    await assert.rejects(fs.access(path.join(f.backupRoot, id + ".nmeta")));
+  }
+  for (const id of ids.slice(3)) {
+    await fs.access(path.join(f.backupRoot, id + ".nbackup"));
+    await fs.access(path.join(f.backupRoot, id + ".nmeta"));
+  }
+  assert.equal(await fs.readFile(orphan, "utf8"), "leave untouched");
+});
+
+test("backup retention rejects unsafe limits before deleting anything", async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.full.pruneBackups({ keepLast: 0 }), {
+    code: "N_STORAGE_BACKUP_RETENTION_INVALID"
+  });
+});
