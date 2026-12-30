@@ -73,7 +73,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         // The stable object ID is recorded durably before ciphertext is written.
         const row = await withLeaseHeartbeat(operations, operation.operation_id, leaseOwner,
           { leaseMs: 300000, intervalMs: 60000 }, async () => {
-            saved = await encryptedStorage.put(owner, { ...input, id: objectId });
+            saved = await encryptedStorage.put(owner, { ...input, id: objectId, storageKey: operationId });
             return metadata.create({
               userId: Number(owner),
               id: saved.id,
@@ -82,7 +82,8 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
               logicalBytes: saved.bytes,
               storedBytes: saved.storedBytes,
               sha256: saved.sha256,
-              keyId: saved.keyId
+              keyId: saved.keyId,
+              storageKey: saved.storageKey || objectId
             });
           });
         if (!row) throw storageServiceError("Storage metadata could not be committed.", "N_STORAGE_METADATA_COMMIT_FAILED");
@@ -110,7 +111,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
     const owner = String(validateUserId(userId));
     const row = await metadata.get(Number(owner), objectId);
     if (!row) return null;
-    const stored = await encryptedStorage.get(owner, objectId);
+    const stored = await encryptedStorage.get(owner, objectId, row.storage_key || objectId);
     if (!stored) {
       throw storageServiceError("Metadata exists but encrypted content is missing.", "N_STORAGE_INTEGRITY_FAILED");
     }
@@ -148,7 +149,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         const marked = await withLeaseHeartbeat(operations, operation.operation_id, leaseOwner,
           { leaseMs: 300000, intervalMs: 60000 }, async () => {
             const hidden = await metadata.markDeleted(Number(owner), objectId);
-            await encryptedStorage.remove(owner, objectId);
+            await encryptedStorage.remove(owner, objectId, row.storage_key || objectId);
             return hidden;
           });
         if (!marked) {
@@ -172,7 +173,8 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         return withMutationLock(async () => {
         const owner = String(validateUserId(operation.user_id));
         const objectId = String(operation.object_id);
-        const stored = await encryptedStorage.get(owner, objectId);
+        const storageKey = operation.operation_id || objectId;
+        const stored = await encryptedStorage.get(owner, objectId, storageKey);
         if (!stored) {
           throw storageServiceError("Pending upload has no encrypted blob to recover.", "N_STORAGE_RECOVERY_BLOB_MISSING");
         }
@@ -187,7 +189,8 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
           logicalBytes: Number(item.originalBytes),
           storedBytes: Number(item.storedBytes),
           sha256: item.sha256,
-          keyId: item.keyId
+          keyId: item.keyId,
+          storageKey
         });
         if (!row) throw storageServiceError("Recovered upload metadata could not be committed.", "N_STORAGE_METADATA_COMMIT_FAILED");
         return row;
@@ -197,8 +200,11 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         return withMutationLock(async () => {
         const owner = String(validateUserId(operation.user_id));
         const objectId = String(operation.object_id);
+        const row = typeof metadata.getIncludingDeleted === "function"
+          ? await metadata.getIncludingDeleted(Number(owner), objectId)
+          : await metadata.get(Number(owner), objectId);
         await metadata.markDeleted(Number(owner), objectId);
-        await encryptedStorage.remove(owner, objectId);
+        if (row) await encryptedStorage.remove(owner, objectId, row.storage_key || objectId);
         return true;
         });
       }
@@ -223,15 +229,15 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
       if (rows.length >= 200) {
         return { examined: blobs.length, removedOrphans: 0, missingObjects: [], skipped: "metadata-scan-limit" };
       }
-      const activeIds = new Set(rows.map(row => String(row.id)));
-      const orphanIds = blobs.filter(item => !activeIds.has(String(item.id)))
-        .slice(0, batchLimit).map(item => String(item.id));
+      const activeKeys = new Set(rows.map(row => String(row.storage_key || row.id)));
+      const orphanIds = blobs.filter(item => !activeKeys.has(String(item.storageKey || item.id)))
+        .slice(0, batchLimit).map(item => ({ id: String(item.id), storageKey: String(item.storageKey || item.id) }));
       let removed = 0;
-      for (const id of orphanIds) {
-        if (await encryptedStorage.remove(owner, id)) removed += 1;
+      for (const orphan of orphanIds) {
+        if (await encryptedStorage.remove(owner, orphan.id, orphan.storageKey)) removed += 1;
       }
-      const blobIds = new Set(blobs.map(item => String(item.id)));
-      const missingIds = rows.filter(row => !blobIds.has(String(row.id))).map(row => String(row.id));
+      const blobKeys = new Set(blobs.map(item => String(item.storageKey || item.id)));
+      const missingIds = rows.filter(row => !blobKeys.has(String(row.storage_key || row.id))).map(row => String(row.id));
       return { examined: blobs.length, removedOrphans: removed, missingObjects: missingIds };
     }));
   }
