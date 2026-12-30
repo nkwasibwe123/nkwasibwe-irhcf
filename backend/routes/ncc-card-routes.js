@@ -16,6 +16,25 @@ async function ensureNccCardSchema(pool) {
     ALTER TABLE ncc_member_cards
       ADD COLUMN IF NOT EXISTS valid_until TIMESTAMPTZ
       NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '5 years');
+    CREATE TABLE IF NOT EXISTS ncc_device_bindings (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      device_id UUID NOT NULL UNIQUE,
+      public_key_jwk JSONB NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')),
+      enrolled_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      revoked_at TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS ncc_device_challenges (
+      id UUID PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      challenge_hash CHAR(64) NOT NULL,
+      purpose TEXT NOT NULL CHECK (purpose IN ('enroll')),
+      expires_at TIMESTAMPTZ NOT NULL,
+      consumed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_ncc_device_challenges_user_created
+      ON ncc_device_challenges(user_id, created_at DESC);
   `);
 }
 
