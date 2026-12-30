@@ -149,6 +149,15 @@ jobs:
           node --check backend/core/n-internet-provider-meter-quota-bridge.test.js
           node --test backend/core/n-internet-provider-meter-quota-bridge.test.js
 
+      - name: Run N-Internet gateway meter reconciliation tests
+        run: |
+          node --check backend/core/n-internet-gateway-meter-reconciler.js
+          node --check backend/core/n-internet-gateway-meter-reconciler.test.js
+          node --test backend/core/n-internet-gateway-meter-reconciler.test.js
+          node --check backend/core/n-internet-gateway-meter-store.js
+          node --check backend/core/n-internet-gateway-meter-store.test.js
+          node --test backend/core/n-internet-gateway-meter-store.test.js
+
       - name: Run HAND OF GOD department runtime tests
         run: |
           node --check backend/core/hand-of-god-department-runtime.js
