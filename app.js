@@ -1757,7 +1757,7 @@ async function attachNccDeviceProof(endpoint, options, headers) {
     for (const byte of nonceBytes) binary += String.fromCharCode(byte);
     const nonce = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
     const path = String(endpoint);
-    const canonical = [method, path, timestamp, nonce, bodyHash].join("\\n");
+    const canonical = [method, path, timestamp, nonce, bodyHash].join("\n");
     const signature = await crypto.subtle.sign(
       { name: "ECDSA", hash: "SHA-256" }, device.privateKey, new TextEncoder().encode(canonical)
     );
