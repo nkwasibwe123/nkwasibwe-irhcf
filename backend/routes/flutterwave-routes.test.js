@@ -52,7 +52,7 @@ test("checkout refuses to proceed without test credentials before touching the d
     const response = await fetch(base + "/checkout", {
       method: "POST",
       headers: { "content-type": "application/json", "Idempotency-Key": "irhcf-idempotency-0001" },
-      body: JSON.stringify({ quoteId: "quote-123" })
+      body: JSON.stringify({ quoteId: "quote-123", confirmQuote: true, confirmedAmount: 5000 })
     });
     assert.equal(response.status, 503);
     assert.equal((await response.json()).code, "FLUTTERWAVE_CONFIG_REQUIRED");
@@ -72,6 +72,7 @@ test("checkout loads server-side quote and sends the expected test split", async
         }] };
       }
       if (sql.includes("FROM financial_transactions")) return { rows: [] };
+      if (sql.includes("UPDATE premium_task_quotes")) return { rows: [{ id: "quote-123" }] };
       if (sql.includes("INSERT INTO financial_transactions")) {
         return { rows: [{ id: 44 }] };
       }
