@@ -199,8 +199,8 @@ function createNInternetOfflineQueue(options = {}) {
   async function markConflictUnsafe(id, details = {}, leaseToken) {
     await ensure();
     const item = await read(id);
-    if (!item || item.state !== "leased" || typeof leaseToken !== "string" ||
-        !item.leaseToken || !crypto.timingSafeEqual(Buffer.from(item.leaseToken), Buffer.from(leaseToken))) return false;
+    if (!item || item.state !== "leased" || item.leaseUntil <= Number(now()) ||
+        !sameSecret(item.leaseToken, leaseToken)) return false;
     item.state = "conflict";
     item.leaseUntil = 0;
     item.leaseToken = null;
