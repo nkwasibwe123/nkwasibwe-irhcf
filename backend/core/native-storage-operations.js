@@ -42,6 +42,40 @@ async function ensureNativeStorageOperationsSchema(pool) {
   `);
 }
 
+
+function withLeaseHeartbeat(operations, operationId, workerId, {
+  leaseMs = 300000,
+  intervalMs = 60000
+} = {}, task) {
+  if (!operations || typeof operations.renewLease !== "function" || typeof task !== "function") {
+    throw new Error("Lease heartbeat requires a renewable operation and task.");
+  }
+  let active = true;
+  let heartbeatError = null;
+  let heartbeatPromise = Promise.resolve();
+  const timer = setInterval(() => {
+    if (!active || heartbeatError) return;
+    heartbeatPromise = heartbeatPromise.then(async () => {
+      if (!active) return;
+      const renewed = await operations.renewLease(operationId, workerId, leaseMs);
+      if (!renewed) throw operationError("Storage operation lease was lost.", "N_STORAGE_OPERATION_LEASE_LOST");
+    }).catch(error => { heartbeatError = error; });
+  }, Math.max(1000, Math.min(intervalMs, Math.floor(leaseMs / 2))));
+  if (typeof timer.unref === "function") timer.unref();
+  return (async () => {
+    try {
+      const result = await task();
+      await heartbeatPromise;
+      if (heartbeatError) throw heartbeatError;
+      return result;
+    } finally {
+      active = false;
+      clearInterval(timer);
+      await heartbeatPromise;
+    }
+  })();
+}
+
 function createNativeStorageOperationsRepository(pool) {
   if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
     throw new Error("Native storage operations repository requires PostgreSQL.");
@@ -126,6 +160,22 @@ function createNativeStorageOperationsRepository(pool) {
     return result.rows;
   }
 
+  async function renewLease(operationId, workerId, leaseMs = 300000) {
+    if (!UUID.test(String(operationId || "")) ||
+        !/^[a-zA-Z0-9_.:-]{1,100}$/.test(String(workerId || "")) ||
+        !Number.isSafeInteger(Number(leaseMs)) || Number(leaseMs) < 5000 || Number(leaseMs) > 300000) {
+      throw operationError("Invalid storage lease renewal.", "N_STORAGE_OPERATION_TRANSITION_INVALID");
+    }
+    const result = await pool.query(`
+      UPDATE native_storage_operations
+      SET lease_until=NOW() + ($3::bigint * INTERVAL '1 millisecond'), updated_at=NOW()
+      WHERE operation_id=$1 AND lease_owner=$2 AND lease_until > NOW()
+        AND state IN ('pending','deleting','failed')
+      RETURNING operation_id
+    `, [operationId, workerId, Number(leaseMs)]);
+    return result.rowCount === 1;
+  }
+
   async function reserveInline(operationId, workerId, leaseMs = 300000) {
     if (!UUID.test(String(operationId || "")) ||
         !/^[a-zA-Z0-9_.:-]{1,100}$/.test(String(workerId || "")) ||
@@ -184,12 +234,12 @@ function createNativeStorageOperationsRepository(pool) {
     return result.rowCount === 1;
   }
 
-  return Object.freeze({ create, transition, reserveInline, completeInline, failInline, claim, release });
+  return Object.freeze({ create, transition, reserveInline, renewLease, completeInline, failInline, claim, release });
 }
 
 function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n-storage-recovery", batchSize = 25 } = {}) {
   if (!operations || typeof operations.claim !== "function" || typeof operations.transition !== "function" ||
-      typeof operations.release !== "function") throw new Error("Recovery worker requires durable operations.");
+      typeof operations.release !== "function" || typeof operations.renewLease !== "function") throw new Error("Recovery worker requires durable operations with lease renewal.");
   if (!handlers || typeof handlers.upload !== "function" || typeof handlers.delete !== "function") {
     throw new Error("Recovery worker requires upload and delete recovery handlers.");
   }
@@ -202,21 +252,25 @@ function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n
     // A unique token per claim batch prevents stale invocations from reusing a lease.
     const leaseOwner = String(workerId) + ":" + crypto.randomUUID();
     try {
-      const claimed = await operations.claim({ workerId: leaseOwner, limit: batchSize });
+      const claimed = await operations.claim({ workerId: leaseOwner, limit: batchSize, leaseMs: 300000 });
       for (const operation of claimed) {
         const owner = operation.lease_owner || leaseOwner;
         try {
-          if (operation.operation_type === "upload") {
-            await handlers.upload(operation);
-            const transitioned = await operations.transition(operation.operation_id, ["pending", "failed"], "active", owner);
-            if (!transitioned) throw operationError("Upload operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
-          } else if (operation.operation_type === "delete") {
-            await handlers.delete(operation);
-            const transitioned = await operations.transition(operation.operation_id, ["deleting", "failed"], "completed", owner);
-            if (!transitioned) throw operationError("Delete operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
-          } else {
-            throw operationError("Unknown storage recovery operation.", "N_STORAGE_OPERATION_UNKNOWN");
-          }
+          await withLeaseHeartbeat(operations, operation.operation_id, owner, {
+            leaseMs: 300000, intervalMs: 60000
+          }, async () => {
+            if (operation.operation_type === "upload") {
+              await handlers.upload(operation);
+              const transitioned = await operations.transition(operation.operation_id, ["pending", "failed"], "active", owner);
+              if (!transitioned) throw operationError("Upload operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
+            } else if (operation.operation_type === "delete") {
+              await handlers.delete(operation);
+              const transitioned = await operations.transition(operation.operation_id, ["deleting", "failed"], "completed", owner);
+              if (!transitioned) throw operationError("Delete operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
+            } else {
+              throw operationError("Unknown storage recovery operation.", "N_STORAGE_OPERATION_UNKNOWN");
+            }
+          });
           completed += 1;
         } catch (error) {
           await operations.release(operation.operation_id, owner, error && error.code);
@@ -234,5 +288,6 @@ function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n
 module.exports = {
   ensureNativeStorageOperationsSchema,
   createNativeStorageOperationsRepository,
-  createNativeStorageRecoveryWorker
+  createNativeStorageRecoveryWorker,
+  withLeaseHeartbeat
 };
