@@ -211,6 +211,88 @@ function createNkwasibweUniversalAIProvider({ providers = [], env = process.env,
   });
 }
 
+
+/**
+ * Production bridge to IRHCF's existing ExecutionEngine.
+ *
+ * This deliberately owns no second provider registry: eligibility, quota,
+ * cooldown, authorization and failover remain in the existing engine.
+ * The bridge currently advertises text generation only; richer capabilities
+ * must be added only when the underlying execution adapters implement them.
+ */
+function createExecutionEngineUniversalAIProvider({ executionEngine, env = process.env } = {}) {
+  if (!executionEngine || typeof executionEngine.execute !== "function" ||
+      typeof executionEngine.listAdapters !== "function") {
+    throw new TypeError("A configured IRHCF ExecutionEngine is required.");
+  }
+
+  function listProviders() {
+    return executionEngine.listAdapters()
+      .filter((adapter) => adapter.enabled && adapter.actions?.includes("generate_text"))
+      .map((adapter) => ({
+        name: adapter.provider,
+        adapter: adapter.name,
+        enabled: true,
+        costClass: adapter.metadata?.costClass || (adapter.provider === "local" ? "free_local" : "unknown"),
+        allowedByBudget: isProviderAllowedByBudget(adapter.provider, env),
+        capabilities: ["text"]
+      }));
+  }
+
+  async function generate({ messages, task = "general", capabilities = [], provider = null, options = {} } = {}) {
+    const normalizedTask = normalize(task) || "general";
+    const requestedCapabilities = Array.isArray(capabilities) ? capabilities.map(normalize) : [];
+    if (normalizedTask !== "general" || requestedCapabilities.some((item) => item !== "text")) {
+      throw Object.assign(new Error("The connected execution adapters currently support text generation only."), {
+        code: "IRHCF_AI_CAPABILITY_UNAVAILABLE"
+      });
+    }
+    const safeMessages = validateMessages(messages);
+    const result = await executionEngine.execute({
+      action: "generate_text",
+      capabilities: ["response_generation"],
+      authorized: false,
+      userId: options.userId || null,
+      taskId: options.taskId || null,
+      taskRunId: options.taskRunId || null,
+      input: { messages: safeMessages, options },
+      provider: provider || null,
+      metadata: {
+        providerOptions: options,
+        ...(options.zeroCostOnly === true ? { zeroCostOnly: true } : {})
+      }
+    });
+    const response = result?.result;
+    const text = typeof response === "string"
+      ? response
+      : response?.choices?.[0]?.message?.content ?? response?.text ?? response?.content;
+    if (typeof text !== "string" || !text.trim() || text.length > MAX_RESPONSE_CHARS) {
+      throw Object.assign(new Error("ExecutionEngine returned an empty or oversized text response."), {
+        code: "IRHCF_AI_INVALID_PROVIDER_RESPONSE"
+      });
+    }
+    return {
+      provider: PROVIDER_ID,
+      version: PROVIDER_VERSION,
+      selectedProvider: result.provider,
+      adapter: result.adapter,
+      executionId: result.executionId,
+      response,
+      text,
+      attempts: result.attempts,
+      attemptedAdapters: result.attemptedAdapters || []
+    };
+  }
+
+  return Object.freeze({
+    id: PROVIDER_ID,
+    version: PROVIDER_VERSION,
+    listProviders,
+    select: () => ({ provider: PROVIDER_ID, candidates: listProviders() }),
+    generate
+  });
+}
+
 module.exports = {
   PROVIDER_ID,
   PROVIDER_VERSION,
@@ -218,5 +300,6 @@ module.exports = {
   validateMessages,
   buildProviderProfiles,
   selectCandidates,
-  createNkwasibweUniversalAIProvider
+  createNkwasibweUniversalAIProvider,
+  createExecutionEngineUniversalAIProvider
 };
