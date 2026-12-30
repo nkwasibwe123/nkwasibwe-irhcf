@@ -13166,6 +13166,36 @@ async function initializeApp() {
 
 
 // ============================================================
+// NCC member-card issuance: internal membership identifier only.
+async function initializeNccMemberCardControls() {
+  const button=document.getElementById("nccIssueButton"), status=document.getElementById("nccIssueStatus");
+  const numberNode=document.querySelector(".ncc-card-number"), holderNode=document.querySelector(".ncc-card-bottom > div:first-child strong");
+  if(!button||button.dataset.bound==="true") return;
+  button.dataset.bound="true";
+  const showCard=card=>{
+    if(numberNode){numberNode.textContent=String(card.memberNumber||"").replace(/^(\\d{3})(\\d)(\\d)(\\d{5})$/,"$1 $2 $3 $4");numberNode.setAttribute("aria-label","NCC member number");}
+    if(holderNode&&card.cardholderName) holderNode.textContent=card.cardholderName;
+    const badge=document.querySelector(".ncc-preview-badge");if(badge)badge.textContent="FREE MEMBER CARD";
+    const disclaimer=document.querySelector(".ncc-card-disclaimer");if(disclaimer)disclaimer.textContent="NCC membership identifier issued to this signed-in account. This is not a payment card; live payments and partner services are not enabled.";
+  };
+  const load=async()=>{if(!authToken)return;try{const result=await apiRequest("/api/payments/nkwasibwe-pay/ncc/card",{method:"GET",timeoutMs:15000});if(result?.success&&result.card)showCard(result.card);}catch(_){}};
+  button.addEventListener("click",async()=>{
+    const sexCode=document.getElementById("nccSexCode")?.value||"";
+    const consent=document.getElementById("nccPublicSexConsent")?.checked===true;
+    if(!authToken){if(status)status.textContent="Banza winjire muri konti yawe.";if(typeof showAuthenticationDialog==="function")showAuthenticationDialog();return;}
+    if(!consent){if(status)status.textContent="Emeza ko wumva ko imibare 7/8 igaragaza category wahisemo iyo usangije nimero.";return;}
+    button.disabled=true;if(status)status.textContent="Turimo gusaba NCC member card...";
+    try{
+      const result=await apiRequest("/api/payments/nkwasibwe-pay/ncc/card/issue",{method:"POST",timeoutMs:20000,body:JSON.stringify({confirmFreeCard:true,sexCode,publicSexCodeConsent:true})});
+      if(!result?.success||!result.card)throw new Error(result?.message||"NCC card ntishoboye gutangwa ubu.");
+      showCard(result.card);if(status)status.textContent=result.alreadyIssued?"Ufite NCC card isanzwe.":"NCC free member card number yatanzwe neza.";
+    }catch(error){if(status)status.textContent=String(error?.message||"Ntibyashobotse gusaba NCC card.").slice(0,220);}
+    finally{button.disabled=false;}
+  });
+  load();
+}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initializeNccMemberCardControls,{once:true});else initializeNccMemberCardControls();
+
 // PUBLIC APPLICATION API
 // ============================================================
 window.NkwasibweIRHCF = {
