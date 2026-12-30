@@ -91,6 +91,7 @@ const { createCapabilityLifecycleAdapters } = require("./capabilities/lifecycle-
 const { runIsolatedCommand, getRunnerConfig, checkSandboxRunner } = require("./capabilities/sandbox-runner");
 const { createLocalModelGenerator } = require("./core/local-llm-provider");
 const { startSseHeartbeat } = require("./core/sse-heartbeat");
+const { beginChatEventStream } = require("./core/chat-http-transport");
 let localModelGenerator = null;
 try {
   localModelGenerator = createLocalModelGenerator();
@@ -14940,11 +14941,9 @@ app.post(
 
     const wantsStream = req.body?.stream === true;
     let streamStarted = false;
+    let streamTransport = null;
     let stopStreamHeartbeat = () => {};
-    const writeStreamEvent = payload => {
-      if (!streamStarted || res.writableEnded || res.destroyed) return;
-      res.write("data: " + JSON.stringify(payload) + "\n\n");
-    };
+    const writeStreamEvent = payload => streamTransport?.write(payload) || false;
 
     try {
 
@@ -15177,14 +15176,7 @@ app.post(
       );
 
       if (wantsStream) {
-        res.status(200);
-        res.set({
-          "Content-Type": "text/event-stream; charset=utf-8",
-          "Cache-Control": "no-cache, no-transform",
-          "Connection": "keep-alive",
-          "X-Accel-Buffering": "no"
-        });
-        res.flushHeaders?.();
+        streamTransport = beginChatEventStream(res);
         streamStarted = true;
         writeStreamEvent({ type: "ready", requestId });
         stopStreamHeartbeat = startSseHeartbeat(res);
@@ -15320,8 +15312,8 @@ app.post(
 
       if (wantsStream) {
         stopStreamHeartbeat();
-        writeStreamEvent({ type: "final", data: response });
-        return res.end();
+        streamTransport?.end({ type: "final", data: response });
+        return;
       }
 
       return res
@@ -15375,7 +15367,7 @@ app.post(
 
       if (streamStarted) {
         stopStreamHeartbeat();
-        writeStreamEvent({
+        streamTransport?.end({
           type: "error",
           error: normalized.message || "Agent execution failed",
           code: normalized.code || "AGENT_EXECUTION_FAILED",
@@ -15383,7 +15375,7 @@ app.post(
           sessionId: error?.sessionId || error?.conversation?.session_id || null,
           conversation: error?.conversation || null
         });
-        return res.end();
+        return;
       }
 
       return res
