@@ -27,3 +27,11 @@ Clearing browser data, uninstalling the browser, or losing IndexedDB data destro
 - Reverse-proxy and application access logs must redact OAuth code/state query parameters.
 - The deployment must serve the frontend and callback over HTTPS.
 - Full real-browser E2E testing is still required. No production activation is claimed.
+
+## Device-bound NCC card API enforcement
+
+The NCC card read and card issue endpoints now require a signed request after a device binding exists. The signature covers the HTTP method, exact request path, timestamp, random nonce, and SHA-256 hash of the request body. The nonce hash is stored with a unique key to reject replay. Rate limiting executes before the device-binding lookup.
+
+An account with no binding row may use the initial card bootstrap flow. Once a binding row exists, including a revoked row, bearer-token-only card requests are rejected. The browser card client reads the existing non-exportable private key from the same IndexedDB record created during phone enrollment and signs the card API requests. Device status and enrollment challenge/enroll endpoints remain authenticated by the account token and are not covered by device request signatures. Social messaging, calls, and other APIs are not yet device-bound.
+
+The device-proof nonce table is initialized with the NCC card schema. Expired nonce cleanup still needs a scheduled, bounded maintenance path. The request body hash uses raw bytes when available and otherwise stable JSON serialization; current browser requests serialize JSON with JSON.stringify before signing and sending.
