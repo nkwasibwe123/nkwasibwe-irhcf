@@ -73,6 +73,7 @@ test("PostgreSQL integration: expired legacy active operations are reclaimable b
   { skip: !connectionString }, async t => {
     await withDatabase(t, async ({ pool, userId }) => {
       const operations = createNativeStorageOperationsRepository(pool);
+      const metadata = createNativeStorageMetadataRepository(pool);
       const operationId = crypto.randomUUID();
       const objectId = crypto.randomUUID();
       await operations.create({ operationId, objectId, userId, operationType: "upload" });
@@ -87,6 +88,13 @@ test("PostgreSQL integration: expired legacy active operations are reclaimable b
       assert.equal(claimed.operation_id, operationId);
       assert.equal(claimed.state, "active");
       assert.equal(await operations.renewLease(operationId, claimed.lease_owner, 30000), true);
+      const published = await metadata.create({
+        userId, id: objectId, name: "legacy-active.bin",
+        logicalBytes: 12, storedBytes: 44,
+        sha256: crypto.createHash("sha256").update("legacy-active").digest("hex"),
+        keyId: "test-v1", operationId, leaseOwner: claimed.lease_owner
+      });
+      assert.equal(published.id, objectId);
       const completed = await operations.transition(
         operationId, ["pending", "active", "failed"], "completed", claimed.lease_owner
       );
