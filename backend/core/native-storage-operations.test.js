@@ -80,6 +80,7 @@ test("recovery worker processes upload and delete operations and records termina
       ];
     },
     async transition(id, from, to, workerId) { transitions.push({ id, from, to, workerId }); return {}; },
+    async renewLease() { return true; },
     async release() { throw new Error("unexpected release"); }
   };
   const worker = createNativeStorageRecoveryWorker({
@@ -172,6 +173,21 @@ test("operation replay preserves the original ID and terminal state", async () =
   assert.equal(result.state, "completed");
   assert.match(calls[0].sql, /DO NOTHING/);
   assert.match(calls[1].sql, /SELECT \* FROM native_storage_operations/);
+});
+
+
+test("lease renewal is fenced by owner, state and unexpired lease", async () => {
+  let captured;
+  const pool = {
+    query: async (sql, params) => { captured = { sql: String(sql), params }; return { rowCount: 1, rows: [{ operation_id: OP }] }; },
+    connect: async () => ({})
+  };
+  const repository = createNativeStorageOperationsRepository(pool);
+  assert.equal(await repository.renewLease(OP, "worker-a", 120000), true);
+  assert.match(captured.sql, /lease_owner=\$2/);
+  assert.match(captured.sql, /lease_until > NOW\(\)/);
+  assert.match(captured.sql, /state IN \('pending','deleting','failed'\)/);
+  assert.deepEqual(captured.params, [OP, "worker-a", 120000]);
 });
 
 test("worker rejects incomplete recovery handlers", () => {
