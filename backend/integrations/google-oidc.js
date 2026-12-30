@@ -50,9 +50,9 @@ function verifyAuthorizationState(state, secret, { now = Date.now(), maxAgeMs = 
   return { nonce: payload.nonce, issuedAt: payload.iat };
 }
 
-function createAuthorizationRequest({ env = process.env, now = Date.now(), scopes = ["openid", "email", "profile"] } = {}) {
+function createAuthorizationRequest({ env = process.env, now = Date.now(), scopes = ["openid", "email", "profile"], redirectUri: redirectUriOverride } = {}) {
   const clientId = required(env, "GOOGLE_SIGNIN_CLIENT_ID");
-  const redirectUri = required(env, "GOOGLE_SIGNIN_REDIRECT_URI");
+  const redirectUri = String(redirectUriOverride || required(env, "GOOGLE_SIGNIN_REDIRECT_URI")).trim();
   const secret = stateSecret(env);
   if (!Array.isArray(scopes) || !scopes.includes("openid") || scopes.some(scope => typeof scope !== "string" || !scope.trim())) {
     throw new TypeError("Google OIDC scopes must include openid.");
@@ -105,7 +105,7 @@ async function requestJson(url, options, fetchImpl) {
   }
 }
 
-async function exchangeAuthorizationCode({ code, codeVerifier, env = process.env, fetchImpl = globalThis.fetch } = {}) {
+async function exchangeAuthorizationCode({ code, codeVerifier, env = process.env, fetchImpl = globalThis.fetch, redirectUri: redirectUriOverride } = {}) {
   if (typeof code !== "string" || !code || code.length > 4096) throw new TypeError("Google authorization code is required.");
   if (typeof codeVerifier !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(codeVerifier)) throw new TypeError("A valid PKCE code verifier is required.");
   if (typeof fetchImpl !== "function") throw new Error("Fetch is unavailable.");
@@ -113,7 +113,7 @@ async function exchangeAuthorizationCode({ code, codeVerifier, env = process.env
     code,
     client_id: required(env, "GOOGLE_SIGNIN_CLIENT_ID"),
     client_secret: required(env, "GOOGLE_SIGNIN_CLIENT_SECRET"),
-    redirect_uri: required(env, "GOOGLE_SIGNIN_REDIRECT_URI"),
+    redirect_uri: String(redirectUriOverride || required(env, "GOOGLE_SIGNIN_REDIRECT_URI")).trim(),
     code_verifier: codeVerifier,
     grant_type: "authorization_code"
   });
