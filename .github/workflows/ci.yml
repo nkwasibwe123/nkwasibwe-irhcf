@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
       - name: Install dependencies
-        run: npm install
+        run: npm ci --no-audit --no-fund --ignore-scripts
       - name: Validate root lockfile and report frontend build dependency audit
         shell: bash
         run: |
@@ -99,12 +99,6 @@ jobs:
             }
           }
           NODE
-      - name: Run premium pricing calculator tests
-        run: |
-          node --check backend/core/premium-pricing.js
-          node --check backend/core/premium-pricing.test.js
-          node --test backend/core/premium-pricing.test.js
-
       - name: Run premium pricing calculator tests
         run: |
           node --check backend/core/premium-pricing.js
@@ -329,7 +323,7 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund --ignore-scripts
       - name: Run real PostgreSQL buyer/seller integration test
         run: npm run test:marketplace-chat-integration
       - name: Run real PostgreSQL HAND OF GOD audit integration test
