@@ -32,7 +32,7 @@ test("Google popup messages are bound to exact source, API origin, and message t
 });
 
 test("recovery code and identity proof are submitted only to authenticated no-store completion", () => {
-  assert.match(script, /Authorization:"Bearer "\+t/);
+  assert.match(script, /"Authorization":"Bearer "\+t/);
   assert.match(script, /cache:"no-store"/);
   assert.match(script, /recoveryCode,identityProof/);
   assert.doesNotMatch(script, /storeRecord\([^)]*recoveryCode/);
