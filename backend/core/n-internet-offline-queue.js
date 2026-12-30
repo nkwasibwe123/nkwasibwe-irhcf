@@ -136,6 +136,18 @@ function createNInternetOfflineQueue(options = {}) {
       .slice(0, count);
     const claimed = [];
     for (const item of candidates) {
+      if (item.state === "leased") {
+        item.attempts += 1;
+        if (item.attempts >= maxAttempts) {
+          item.state = "dead";
+          item.leaseUntil = 0;
+          item.leaseToken = null;
+          item.lastErrorCode = "LEASE_EXPIRED_MAX_ATTEMPTS";
+          item.updatedAt = timestamp;
+          await write(item);
+          continue;
+        }
+      }
       item.state = "leased";
       item.leaseToken = crypto.randomBytes(24).toString("base64url");
       item.leaseUntil = timestamp + leaseMs;
