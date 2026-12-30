@@ -105,7 +105,37 @@ async function ensureNccDeviceProofSchema(pool) {
   `);
 }
 
+
+/**
+ * Remove expired replay nonces in bounded batches. Invoke from an existing
+ * maintenance worker; this module deliberately creates no scheduler.
+ */
+async function cleanupExpiredNccDeviceNonces(pool, { limit = 500 } = {}) {
+  if (!pool || typeof pool.query !== "function") {
+    throw new TypeError("A PostgreSQL query interface is required.");
+  }
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5000) {
+    throw new RangeError("Cleanup limit must be an integer between 1 and 5000.");
+  }
+  const result = await pool.query(
+    `WITH expired AS (
+       SELECT user_id,device_id,nonce_hash
+       FROM ncc_device_request_nonces
+       WHERE expires_at <= CURRENT_TIMESTAMP
+       ORDER BY expires_at
+       LIMIT $1
+       FOR UPDATE SKIP LOCKED
+     )
+     DELETE FROM ncc_device_request_nonces n
+     USING expired e
+     WHERE n.user_id=e.user_id AND n.device_id=e.device_id AND n.nonce_hash=e.nonce_hash
+     RETURNING n.nonce_hash`,
+    [limit]
+  );
+  return result.rows?.length || 0;
+}
+
 module.exports = {
-  createNccDeviceProofMiddleware, ensureNccDeviceProofSchema,
+  createNccDeviceProofMiddleware, ensureNccDeviceProofSchema, cleanupExpiredNccDeviceNonces,
   canonicalRequest, verifyDeviceRequestSignature, MAX_CLOCK_SKEW_MS, requestBodyHash
 };
