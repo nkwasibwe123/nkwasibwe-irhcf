@@ -287,3 +287,86 @@ A mock, placeholder, catalogue item, external link, or documentation entry must 
 ## 19. Delivery and release policy
 
 Work is developed on feature branches and reviewed through pull requests. Do not merge to the default branch or deploy to production without explicit owner approval. Report exact commit, changed files, test runs, failures, and remaining limitations. The platform must evolve incrementally; a blueprint is not proof of implementation.
+
+## 20. Native-first services and third-party replacement policy
+
+### 20.1 Ownership rule
+
+Nkwasibwe IRHCF should own the product experience, service contracts, data model, policy enforcement, user permissions, audit trail, and portability layer for its core capabilities. A third-party provider must not become a hidden mandatory dependency when a safe native implementation is feasible.
+
+For every capability that is commonly sold as a separate service, the implementation plan must first evaluate a native IRHCF implementation. Use an external provider only when a documented technical, legal, safety, or operational constraint makes the native option infeasible or materially inferior. Record that reason, the data shared, the exit path, and any cost. A paid provider always requires explicit owner approval before activation or spend.
+
+“Native” means code and service ownership within the IRHCF repository and its approved runtime. It does not mean that compute, bandwidth, storage, domains, electricity, or internet access have no underlying cost. Do not promise zero operating cost where resources are finite or externally metered.
+
+### 20.2 Native service catalogue
+
+Build these as independently testable modules with versioned internal APIs. This is a target catalogue; each item remains planned or experimental until its acceptance evidence exists.
+
+| Native service | Owned capability target | External dependency boundary |
+|---|---|---|
+| N-Intelligence | Model gateway, prompt/context assembly, policy routing, local/open model runtime adapters, evaluations | A proprietary model is optional and must never be silently required |
+| N-Agent Runtime | Agent registry, permissions, task planning, durable jobs, checkpoints, retries, review and cancellation | External agent frameworks are optional adapters, not the system of record |
+| N-Search | Query orchestration, crawl/import pipeline for permitted sources, indexing, ranking, citations and freshness | Search APIs may be optional sources; obey robots, copyright, terms and access controls |
+| N-Knowledge | User-owned documents, metadata, chunking, embeddings adapter, retrieval, provenance, export and deletion | External vector databases are replaceable adapters |
+| N-Storage | File/object API, metadata, quotas, encryption, lifecycle, versioning and backup/restore | Local disk or self-hosted object storage; remote storage only by approval |
+| N-Database | Relational schema, migrations, tenant isolation, connection layer, backup and restore procedures | Open-source database engines can be self-hosted; managed tiers require approval |
+| N-Compute / N-Sandbox | Isolated jobs, resource quotas, artifact capture, cleanup and execution policies | Any hosted sandbox or compute service stays disabled until approved |
+| N-Workflow | Visual/task workflows, triggers, schedules, event delivery, retries and audit | Third-party automation tools are optional integrations |
+| N-CodeForge | Repository metadata, Git operations, code review, issues, CI orchestration and artifact registry | External Git hosts may be used as mirrors/adapters, not falsely presented as owned hosting |
+| N-Communications / NCC | Identity directory, messaging, notifications, media transfer and WebRTC signalling | Carrier networks and push delivery may require platform/provider services |
+| N-Analytics | First-party event schema, privacy controls, aggregation, dashboards and export | External analytics is optional and off by default |
+| N-Security | Identity, device trust, policy engine, audit, rate limits, key management interfaces and incident records | Hardware-backed keys and specialist scanning may require platform support |
+| N-Media Studio | Media job orchestration, transformations, metadata, queues and local tool adapters | Generation models/codecs may have hardware, licence or provider constraints |
+| N-Mail / N-Calendar / N-Docs | Native notes, documents, tables, calendar events and notification workflows | Email delivery and calendar federation require standards-compatible servers or explicit providers |
+| N-Payments Ledger | Internal orders, invoices, credits, usage metering, reconciliation and immutable ledger events | Real payment settlement requires regulated payment providers; never simulate it as live money movement |
+
+### 20.3 Common service contract
+
+Each module should expose:
+- A versioned API and a stable internal capability identifier.
+- A manifest declaring owner, status, data classes, permissions, resource needs and dependencies.
+- A health/readiness check and a machine-readable capability status.
+- Tenant-scoped authorization and audit events.
+- Idempotency for writes and durable jobs.
+- Timeouts, bounded retries, cancellation and graceful degradation.
+- Export and deletion paths for user data.
+- Unit, integration, security and relevant end-to-end tests.
+- A cost classification: zero-marginal-cost local, existing approved resource, metered external, or unknown.
+
+Unknown cost must fail closed for billable operations. A service cannot start a metered action until the user sees the price or credit amount and confirms it, and the owner has approved the provider/cost arrangement.
+
+### 20.4 Provider adapter and portability rules
+
+- Keep provider-specific code behind narrow interfaces; business logic must depend on IRHCF contracts, not provider SDK types.
+- Maintain a native/default adapter where technically feasible and a separately labelled external adapter where approved.
+- Store provider credentials only in approved secret management; never commit secrets or request PINs/OTPs in chat.
+- Apply least-privilege scopes, tenant boundaries, data minimization, timeouts and provider-specific rate limits.
+- Record which provider actually served a request; never label an external result as native.
+- Provide migration/export and fallback plans before making a provider a critical dependency.
+- Do not scrape, bypass access controls, clone proprietary source code, or violate licences/terms in an attempt to replace a provider.
+
+### 20.5 Zero-cost execution profile
+
+The default development profile must:
+1. Use existing free tools and locally runnable open-source software where feasible.
+2. Avoid new paid CI runners, hosted model endpoints, managed databases, object storage, sandboxes and monitoring tiers.
+3. Keep optional provider integrations disabled unless their cost and permissions are approved.
+4. Enforce a server-side cost/credit guard before any billable job, including retries and background work.
+5. Stop safely when a free quota is exhausted rather than silently upgrading or switching to a paid tier.
+6. Make local development possible with documented mock fixtures and optional self-hosted services.
+7. Distinguish “no additional provider charge” from “no infrastructure or bandwidth cost.”
+
+### 20.6 Implementation sequence and acceptance
+
+Implement the shared service registry, service manifest schema, adapter interfaces, cost guard and audit events before adding many domain services. Then deliver one vertical slice at a time: native storage and file lifecycle; database and search; durable workflow/agent runtime; sandbox; CodeForge; NCC communications; media and analytics.
+
+For each slice, publish an implementation record with:
+- exact files and APIs changed;
+- supported operations and known limits;
+- dependency and cost inventory;
+- tests actually run and their results;
+- security/privacy review;
+- recovery, export and deletion evidence;
+- status: planned, prototype, tested, production-ready, or externally dependent.
+
+No catalogue entry or mock is proof of a working service. Do not merge or deploy without explicit owner approval.
