@@ -14,6 +14,10 @@ const {
 } = require("./native-storage-metadata");
 
 const { createNativeStorageDatabaseBackup } = require("./native-storage-database-backup");
+const {
+  ensureNativeStorageKeyRotationSchema,
+  createNativeStorageKeyRotationRepository
+} = require("./native-storage-key-rotation");
 
 const connectionString = process.env.N_STORAGE_TEST_DATABASE_URL || "";
 
@@ -35,6 +39,7 @@ async function withDatabase(t, run) {
   const user = await pool.query("INSERT INTO users DEFAULT VALUES RETURNING id");
   await ensureNativeStorageOperationsSchema(pool);
   await ensureNativeStorageMetadataSchema(pool);
+  await ensureNativeStorageKeyRotationSchema(pool);
   await run({ pool, userId: user.rows[0].id });
 }
 
@@ -402,5 +407,69 @@ test("PostgreSQL integration: key rotation cursor pages remain stable as earlier
     assert.equal(second.rows.length, 1);
     assert.equal(second.rows[0].id, ids.find(id => id !== first.rows[0].id && id !== first.rows[1].id));
     assert.equal(second.hasMore, false);
+  });
+});
+
+
+test("PostgreSQL integration: durable rotation jobs serialize claims and persist resumable cursors", {
+  skip: !connectionString
+}, async t => {
+  await withDatabase(t, async ({ pool, userId }) => {
+    const jobs = createNativeStorageKeyRotationRepository(pool);
+    const created = await jobs.enqueue({ userId, sourceKeyId: "old-v1", targetKeyId: "new-v2" });
+    const replay = await jobs.enqueue({ userId, sourceKeyId: "old-v1", targetKeyId: "new-v2" });
+    assert.equal(replay.job_id, created.job_id);
+    const [first, second] = await Promise.all([
+      jobs.claim({ workerId: "rotation-worker-a", leaseMs: 60000 }),
+      jobs.claim({ workerId: "rotation-worker-b", leaseMs: 60000 })
+    ]);
+    assert.equal(Number(Boolean(first)) + Number(Boolean(second)), 1);
+    const claimed = first || second;
+    const owner = claimed.lease_owner;
+    const progress = await jobs.saveProgress(claimed, owner, {
+      scanned: 2, rotated: 2, failed: 0, hasMore: true,
+      nextCursor: {
+        afterCreatedAt: "2026-12-30T10:00:00.000Z",
+        afterId: crypto.randomUUID()
+      }
+    });
+    assert.equal(progress.state, "queued");
+    assert.equal(Number(progress.scanned), 2);
+    assert.equal(progress.cursor_object_id.length, 36);
+    const resumed = await jobs.claim({ workerId: "rotation-worker-next", leaseMs: 60000 });
+    assert.equal(resumed.job_id, created.job_id);
+    assert.equal(resumed.cursor_object_id, progress.cursor_object_id);
+    assert.equal(await jobs.saveProgress(resumed, "rotation-worker-next", {
+      scanned: 1, rotated: 1, failed: 0, hasMore: false, nextCursor: null
+    }).then(row => row.state), "completed");
+    assert.equal((await jobs.get(created.job_id)).state, "completed");
+    assert.equal((await jobs.list(userId)).length, 1);
+  });
+});
+
+test("PostgreSQL integration: expired rotation leases are fenced and exhausted jobs pause", {
+  skip: !connectionString
+}, async t => {
+  await withDatabase(t, async ({ pool, userId }) => {
+    const jobs = createNativeStorageKeyRotationRepository(pool);
+    const created = await jobs.enqueue({ userId, sourceKeyId: "old-v3", targetKeyId: "new-v4" });
+    const first = await jobs.claim({ workerId: "rotation-old", leaseMs: 60000 });
+    await pool.query(
+      "UPDATE native_storage_key_rotation_jobs SET lease_until=NOW()-INTERVAL '1 second' WHERE job_id=$1",
+      [created.job_id]
+    );
+    const second = await jobs.claim({ workerId: "rotation-new", leaseMs: 60000 });
+    assert.equal(second.lease_owner, "rotation-new");
+    assert.equal(await jobs.saveProgress(first, "rotation-old", {
+      scanned: 1, rotated: 1, failed: 0, hasMore: false, nextCursor: null
+    }), null);
+    await pool.query(
+      "UPDATE native_storage_key_rotation_jobs SET attempts=max_attempts,lease_until=NOW()-INTERVAL '1 second' WHERE job_id=$1",
+      [created.job_id]
+    );
+    assert.equal(await jobs.claim({ workerId: "rotation-next", leaseMs: 60000 }), null);
+    const exhausted = await jobs.get(created.job_id);
+    assert.equal(exhausted.state, "failed");
+    assert.equal(exhausted.last_error_code, "N_STORAGE_ROTATION_ATTEMPTS_EXHAUSTED");
   });
 });
