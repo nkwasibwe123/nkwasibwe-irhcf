@@ -32,3 +32,10 @@ jobs:
       - name: Test N rendering power routes and security guards
         working-directory: backend
         run: node --test routes/n-rendering-power.test.js
+      - name: Test NCC member-card issuance and privacy rules
+        working-directory: backend
+        run: |
+          node --check routes/ncc-member-card-routes.js
+          node --check routes/ncc-member-card-routes.test.js
+          node --check server.js
+          node --test routes/ncc-member-card-routes.test.js
