@@ -217,7 +217,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 
 .discover-feature-page [id$="Mount"]{display:grid;gap:12px}.discover-feature-page [id$="Mount"]>.channels-panel,.discover-feature-page [id$="Mount"]>.short-video-panel{margin:12px 0}.watch-feature-shortcuts{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.share-discover-card{width:100%;font:inherit;text-align:left;color:inherit;cursor:pointer;appearance:none}.share-discover-card:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.share-discover-card .pill+.pill{margin-top:6px}.share-discover-card:hover{border-color:var(--accent);transform:translateY(-1px)}#shortVideoPanel,#watchCreatorChannelsPanel,#watchCreatorAnalyticsPanel{scroll-margin-top:90px}
 .ncc-person-identity{display:flex;align-items:center;gap:10px;min-width:0;flex:1}.ncc-person-avatar{width:42px;height:42px;border-radius:50%;object-fit:cover;border:1px solid var(--line);background:var(--wash);flex:0 0 42px}.ncc-person-details{display:grid;gap:2px;min-width:0}.ncc-person-details small{overflow-wrap:anywhere}.ncc-call-free-note{margin:10px 0;padding:10px 12px;border:1px solid #b8dfc8;border-radius:10px;background:#f0fbf4;color:#17633b;font-size:13px}
-</style>
+.ncc-public-results{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.ncc-public-results h3{font-size:14px;margin:0 0 8px}.ncc-public-results .person-option{display:grid;gap:6px}.ncc-public-results .person-option p{margin:0}.ncc-public-results a{display:inline-block;width:max-content;max-width:100%;text-decoration:none}\n</style>
 </head>
 <body class="dashboard-focused">
 <header class="top"><a class="top-back" href="index.html" aria-label="Back to IRHCF">← Back</a></header>
@@ -711,7 +711,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 <section class="chat-workspace" data-dashboard="messages" aria-labelledby="chatTitle">
 <h2 id="chatTitle">Private messages</h2>
 <p class="feed-subtitle">Find NCC members by name or their 10-digit NCC number. Start private or group conversations; calls need an internet connection on both devices.</p>
-<div class="composer"><input id="peopleSearch" type="search" placeholder="Search by name or 10-digit NCC number…" aria-label="Search people" style="width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;font:inherit"><div class="post-actions"><button id="searchPublicWeb" type="button" class="feed-action">Search public web ↗</button><span class="feed-subtitle">Search public, non-sensitive information only. Web results open in a new tab; private accounts and non-public data are not searched.</span></div><div id="peopleResults" class="people-results"></div></div>
+<div class="composer"><input id="peopleSearch" type="search" placeholder="Search by name or 10-digit NCC number…" aria-label="Search people" style="width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;font:inherit"><p class="feed-subtitle">Search starts automatically as you type. NCC members and public reference results appear separately. Public results are limited to indexed Wikimedia/Wikidata entries; this is not a search of every website.</p><div id="peopleResults" class="people-results" aria-live="polite"></div><section class="ncc-public-results" aria-labelledby="nccPublicResultsTitle"><h3 id="nccPublicResultsTitle">Public web references</h3><div id="publicWebResults" class="people-results" aria-live="polite"><p class="feed-empty">Type a name to search public references.</p></div></section></div>
 <form id="groupChatForm" class="composer" style="margin-top:12px">
   <h3>Create a group chat</h3>
   <input id="groupChatTitle" maxlength="100" placeholder="Group name (optional)" aria-label="Group name" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit;margin-bottom:8px">
@@ -2959,15 +2959,47 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       });
     }catch(e){say(e.message);}
   }
-  document.getElementById("searchPublicWeb")?.addEventListener("click",()=>{
+  let publicSearchSequence=0;
+  async function searchPublicWebAutomatically(query){
+    const results=document.getElementById("publicWebResults");
+    if(!results)return;
+    const q=String(query||"").trim();
+    const sequence=++publicSearchSequence;
+    results.replaceChildren();
+    if(q.length<3||/^\d{10}$/.test(q.replace(/\s/g,""))){
+      results.append(node("p","feed-empty",q.length<3?"Type at least 3 letters to search public references.":"NCC numbers are searched only inside NCC."));
+      return;
+    }
+    results.append(node("p","feed-empty","Searching public reference sources…"));
+    try{
+      const endpoint="https://www.wikidata.org/w/api.php?action=wbsearchentities&search="+encodeURIComponent(q)+"&language=en&uselang=en&type=item&limit=6&format=json&origin=*";
+      const response=await fetch(endpoint,{headers:{Accept:"application/json"}});
+      if(!response.ok)throw new Error("Public reference search is temporarily unavailable.");
+      const payload=await response.json();
+      if(sequence!==publicSearchSequence)return;
+      results.replaceChildren();
+      const entries=Array.isArray(payload.search)?payload.search:[];
+      if(!entries.length){results.append(node("p","feed-empty","No matching public reference entries found. Try a fuller name."));return;}
+      entries.forEach(entry=>{
+        if(!entry||!entry.id||!entry.concepturi)return;
+        const row=node("article","person-option");
+        const title=node("strong","",entry.label||entry.id);
+        const description=node("p","feed-subtitle",entry.description||"Public reference entry");
+        const link=node("a","feed-action","Open public reference ↗");
+        link.href=entry.concepturi;link.target="_blank";link.rel="noopener noreferrer";
+        row.append(title,description,link);results.append(row);
+      });
+      if(!results.children.length)results.append(node("p","feed-empty","No usable public reference entries found."));
+    }catch(error){
+      if(sequence!==publicSearchSequence)return;
+      results.replaceChildren(node("p","feed-empty","Public reference search is unavailable right now. NCC member search still works. "+(error.message||"")));
+    }
+  }
+  peopleSearch.addEventListener("input",()=>{
+    clearTimeout(searchTimer);
     const query=peopleSearch.value.trim();
-    if(query.length<2){say("Enter a name or public organization first.");return;}
-    if(/^\d{10}$/.test(query.replace(/\s/g,""))){say("NCC numbers are searched inside Nkwasibwe IRHCF, not on the public web.");return;}
-    const safeQuery=query+" public profile";
-    const url="https://www.google.com/search?q="+encodeURIComponent(safeQuery);
-    window.open(url,"_blank","noopener,noreferrer");
+    searchTimer=setTimeout(()=>{searchPeople();searchPublicWebAutomatically(query);},350);
   });
-  peopleSearch.addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(searchPeople,250);});
   messageBody.addEventListener("input",()=>{
     if(!activeConversation)return;
     if(typingDebounce)clearTimeout(typingDebounce);
