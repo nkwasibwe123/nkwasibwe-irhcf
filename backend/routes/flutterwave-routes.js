@@ -133,18 +133,27 @@ function createFlutterwaveRouter({ pool, authenticateToken, env = process.env, f
       );
       if (!inserted.rows.length) return res.status(409).json({ success: false, code: "CHECKOUT_ALREADY_PROCESSING" });
 
-      const checkout = await createTestCheckout({
-        amount: Number(quote.total_price_minor),
-        currency: quote.currency,
-        txRef,
-        redirectUrl,
-        customer: { email: customerEmail, name: req.user.name },
-        quoteId: quote.id,
-        fetchImpl,
-        env: { ...env, FLW_TEST_SECRET_KEY: config.secretKey }
-      });
+      let checkout;
+      try {
+        checkout = await createTestCheckout({
+          amount: Number(quote.total_price_minor),
+          currency: quote.currency,
+          txRef,
+          redirectUrl,
+          customer: { email: customerEmail, name: req.user.name },
+          quoteId: quote.id,
+          fetchImpl,
+          env: { ...env, FLW_TEST_SECRET_KEY: config.secretKey }
+        });
+      } catch (providerError) {
+        await pool.query(
+          "UPDATE financial_transactions SET status='failed',error=$2,updated_at=CURRENT_TIMESTAMP WHERE id=$1",
+          [inserted.rows[0].id, String(providerError?.message || providerError).slice(0, 1000)]
+        );
+        throw providerError;
+      }
       await pool.query(
-        "UPDATE financial_transactions SET metadata=metadata || $2::jsonb,updated_at=CURRENT_TIMESTAMP WHERE id=$1",
+        "UPDATE financial_transactions SET status='submitted',metadata=metadata || $2::jsonb,updated_at=CURRENT_TIMESTAMP WHERE id=$1",
         [inserted.rows[0].id, JSON.stringify({ checkoutUrl: checkout.checkoutUrl })]
       );
       return res.status(201).json({
@@ -154,8 +163,8 @@ function createFlutterwaveRouter({ pool, authenticateToken, env = process.env, f
         amount: Number(quote.total_price_minor),
         currency: quote.currency,
         allocation: {
-          developerShare: Number(quote.developer_share_minor) / 100,
-          serviceFundShare: Number(quote.service_fund_share_minor) / 100
+          developerShare: Number(quote.developer_share_minor),
+          serviceFundShare: Number(quote.service_fund_share_minor)
         },
         mode: "test"
       });
