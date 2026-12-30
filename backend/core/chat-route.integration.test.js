@@ -92,7 +92,7 @@ test("real /api/chat enforces auth and streams a fail-closed zero-cost provider 
 
   await waitForServer(port, child, () => logs);
   const baseUrl = `http://127.0.0.1:${port}`;
-  const message = "Explain in detail how database transaction isolation prevents write skew, with a concrete example.";
+  const message = "Explain the water cycle in simple terms, including evaporation, condensation, and precipitation.";
   const jsonHeaders = { "Content-Type": "application/json" };
 
   const missingToken = await fetch(baseUrl + "/api/chat", {
