@@ -1727,6 +1727,53 @@ function clearRequestController(
 // API REQUEST
 // ============================================================
 
+async function attachNccDeviceProof(endpoint, options, headers) {
+  if (!/^\/api\/payments\/nkwasibwe-pay\/ncc\/card(?:\/issue)?(?:\?.*)?$/.test(String(endpoint || ""))) return;
+  try {
+    if (!window.crypto?.subtle || !window.indexedDB) return;
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("irhcf-ncc-device-key-v1", 1);
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains("device")) request.result.createObjectStore("device");
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const device = await new Promise((resolve, reject) => {
+      const tx = db.transaction("device", "readonly");
+      const request = tx.objectStore("device").get("current");
+      request.onsuccess = () => { db.close(); resolve(request.result || null); };
+      request.onerror = () => { db.close(); reject(request.error); };
+    });
+    if (device?.enrolled !== true || !device?.privateKey || !device?.deviceId) return;
+    const method = String(options.method || "GET").toUpperCase();
+    const bodyText = options.body === undefined ? "" : String(options.body);
+    const bodyHash = Array.from(new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", new TextEncoder().encode(bodyText)
+    ))).map(value => value.toString(16).padStart(2, "0")).join("");
+    const timestamp = String(Date.now());
+    const nonceBytes = crypto.getRandomValues(new Uint8Array(24));
+    let binary = "";
+    for (const byte of nonceBytes) binary += String.fromCharCode(byte);
+    const nonce = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    const path = String(endpoint);
+    const canonical = [method, path, timestamp, nonce, bodyHash].join("\\n");
+    const signature = await crypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" }, device.privateKey, new TextEncoder().encode(canonical)
+    );
+    let signatureBinary = "";
+    for (const byte of new Uint8Array(signature)) signatureBinary += String.fromCharCode(byte);
+    const signatureBase64 = btoa(signatureBinary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    headers["X-NCC-Device-ID"] = device.deviceId;
+    headers["X-NCC-Timestamp"] = timestamp;
+    headers["X-NCC-Nonce"] = nonce;
+    headers["X-NCC-Signature"] = signatureBase64;
+  } catch (_) {
+    // An unbound account may still use first-card bootstrap. A bound account is
+    // rejected by the server if its device proof is unavailable.
+  }
+}
+
 async function apiRequest(
   endpoint,
   options = {}
@@ -1844,6 +1891,7 @@ async function apiRequest(
 
     const fetchOptions = { ...options };
     delete fetchOptions.onStreamEvent;
+    await attachNccDeviceProof(endpoint, fetchOptions, headers);
 
     response =
       await fetch(
