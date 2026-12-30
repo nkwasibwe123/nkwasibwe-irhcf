@@ -1,0 +1,26 @@
+name: Native Capability Registry Validation
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/capability-registry.js"
+      - "backend/core/capability-registry.test.js"
+      - "docs/NKWASIBWE_NATIVE_CAPABILITY_REGISTRY.md"
+      - ".github/workflows/native-capability-registry.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capability-registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check syntax
+        run: node --check backend/core/capability-registry.js && node --check backend/core/capability-registry.test.js
+      - name: Run registry tests
+        run: node --test backend/core/capability-registry.test.js
