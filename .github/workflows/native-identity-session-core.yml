@@ -1,0 +1,26 @@
+name: Native Identity Session Core Validation
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/native-identity-session.js"
+      - "backend/core/native-identity-session.test.js"
+      - "docs/NKWASIBWE_NATIVE_IDENTITY_SESSION_CORE.md"
+      - ".github/workflows/native-identity-session-core.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-identity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Syntax checks
+        run: node --check backend/core/native-identity-session.js && node --check backend/core/native-identity-session.test.js
+      - name: Session lifecycle tests
+        run: node --test backend/core/native-identity-session.test.js
