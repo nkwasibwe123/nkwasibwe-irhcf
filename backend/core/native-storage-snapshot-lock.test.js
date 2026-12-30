@@ -78,12 +78,26 @@ test("lock waiters release their pool connection before retrying", async () => {
   assert.ok(events.includes("second-entered"));
 });
 
+test("destroys a pool connection when advisory unlock fails", async () => {
+  let releasedWith = null;
+  const client = {
+    async query(sql) {
+      if (/pg_try_advisory_lock/.test(sql)) return { rows: [{ locked: true }] };
+      throw new Error("unlock failed");
+    },
+    release(error) { releasedWith = error; }
+  };
+  const lock = createNativeStorageSnapshotLock({ pool: { connect: async () => client } });
+  await lock.withMutationLock(async () => "done");
+  assert.match(releasedWith.message, /unlock failed/);
+});
+
 test("releases its database connection when lock acquisition fails", async () => {
   let released = false;
   const lock = createNativeStorageSnapshotLock({
     pool: { connect: async () => ({
       async query() { throw new Error("database unavailable"); },
-      release() { released = true; }
+      release(error) { released = Boolean(error); }
     }) }
   });
   await assert.rejects(lock.withBackupLock(async () => true), /database unavailable/);
