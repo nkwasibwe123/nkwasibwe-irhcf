@@ -56,6 +56,18 @@ test("stale, unapproved, malformed, and offline samples fail closed",()=>{
   assert.equal(result.forwardingMayBeEnabled,false);
 });
 
+test("duplicate gateway IDs and string-coerced metrics are excluded",()=>{
+  const policy=createNInternetPerformancePolicy({now:()=>now});
+  const result=policy.evaluate([
+    sample({id:"duplicate",downMbps:100}),
+    sample({id:"duplicate",downMbps:900}),
+    sample({id:"string-metric",rttMs:"1"})
+  ],{mode:"throughput"});
+  assert.equal(result.links.length,1);
+  assert.equal(result.links[0].id,"duplicate");
+  assert.equal(result.measuredSumOfEligibleLinkCapacity.downMbps,100);
+});
+
 test("invalid policy inputs and sample age bounds are rejected",()=>{
   assert.throws(()=>createNInternetPerformancePolicy({maxSampleAgeMs:0}),RangeError);
   const policy=createNInternetPerformancePolicy({now:()=>now});
