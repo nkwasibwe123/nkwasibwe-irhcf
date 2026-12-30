@@ -5,6 +5,7 @@ const { parseKey } = require("./native-storage-encryption");
 
 const FORMAT = "NKWASIBWE_IRHCF_KEY_ESCROW";
 const VERSION = 1;
+const MAX_ENVELOPE_BYTES = 64 * 1024;
 const AAD = Buffer.from("NKWASIBWE-IRHCF-OFFLINE-KEY-ESCROW-v1", "utf8");
 const SCRYPT = Object.freeze({ N: 32768, r: 8, p: 1, keyLength: 32, maxmem: 64 * 1024 * 1024 });
 
@@ -58,8 +59,12 @@ function createNativeStorageKeyEscrow() {
 
   function importKeyring({ envelope, passphrase } = {}) {
     const secret = validatePassphrase(passphrase);
+    const encodedEnvelope = Buffer.isBuffer(envelope) ? envelope : Buffer.from(String(envelope || ""), "utf8");
+    if (!encodedEnvelope.length || encodedEnvelope.length > MAX_ENVELOPE_BYTES) {
+      throw escrowError("Key escrow envelope size is invalid.", "N_STORAGE_ESCROW_INVALID");
+    }
     let value;
-    try { value = JSON.parse(Buffer.isBuffer(envelope) ? envelope.toString("utf8") : String(envelope || "")); }
+    try { value = JSON.parse(encodedEnvelope.toString("utf8")); }
     catch { throw escrowError("Key escrow envelope is invalid.", "N_STORAGE_ESCROW_INVALID"); }
     if (!value || value.format !== FORMAT || value.version !== VERSION ||
         value.kdf !== "scrypt" || value.cipher !== "aes-256-gcm" ||
@@ -114,4 +119,4 @@ function createNativeStorageKeyEscrow() {
   return Object.freeze({ exportKeyring, importKeyring });
 }
 
-module.exports = { createNativeStorageKeyEscrow, SCRYPT };
+module.exports = { createNativeStorageKeyEscrow, SCRYPT, MAX_ENVELOPE_BYTES };
