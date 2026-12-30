@@ -54,6 +54,19 @@ docker compose --env-file .env.self-hosted -f docker-compose.self-hosted.yml ps
 
 The API binds to `127.0.0.1:3000` by default. Do not expose it directly to the public internet; configure a TLS reverse proxy and firewall first. This stack is a single-host recovery baseline, not high availability. It does not install or download a language model, enable a paid provider, provision physical hardware, or guarantee 24/7 uptime. A local model endpoint must be configured separately and must satisfy the strict zero-cost policy.
 
+### Start the self-hosted stack at Linux boot
+
+A systemd unit template is included at `deploy/systemd/nkwasibwe-irhcf-compose.service`. After cloning the repository to `/opt/nkwasibwe-irhcf`, creating `.env.self-hosted`, and validating the Compose configuration, an administrator can install it:
+
+```sh
+sudo install -m 0644 deploy/systemd/nkwasibwe-irhcf-compose.service /etc/systemd/system/nkwasibwe-irhcf-compose.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now nkwasibwe-irhcf-compose.service
+sudo systemctl status nkwasibwe-irhcf-compose.service
+```
+
+This only wires boot/start/stop on a Linux host that already has Docker Engine and Compose installed. Docker's `restart: unless-stopped` policy handles container-process exits while the daemon is running. It does not recover from a failed host, failed disk, lost power, or network outage; those require independent physical infrastructure and tested backups.
+
 ## 24/7 recovery and failure domains
 
 - The current WorkerSupervisor restarts stopped in-process workers with bounded exponential backoff. This covers worker lifecycle inside one running Node process only.
