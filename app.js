@@ -13173,7 +13173,7 @@ async function initializeNccMemberCardControls() {
   if(!button||button.dataset.bound==="true") return;
   button.dataset.bound="true";
   const showCard=card=>{
-    if(numberNode){numberNode.textContent=String(card.memberNumber||"").replace(/^(\\d{3})(\\d)(\\d)(\\d{5})$/,"$1 $2 $3 $4");numberNode.setAttribute("aria-label","NCC member number");}
+    if(numberNode){numberNode.textContent=String(card.memberNumber||"").replace(/^(\d{3})(\d)(\d)(\d{5})$/,"$1 $2 $3 $4");numberNode.setAttribute("aria-label","NCC member number");}
     if(holderNode&&card.cardholderName) holderNode.textContent=card.cardholderName;
     const badge=document.querySelector(".ncc-preview-badge");if(badge)badge.textContent="FREE MEMBER CARD";
     const disclaimer=document.querySelector(".ncc-card-disclaimer");if(disclaimer)disclaimer.textContent="NCC membership identifier issued to this signed-in account. This is not a payment card; live payments and partner services are not enabled.";
