@@ -164,3 +164,13 @@ The edge-cache API now exposes `listEntries()`, `setPinned(hash, boolean)`, and 
 - The integration is currently a single-process local filesystem implementation. It does not provide cross-process locking, distributed leases, automatic background scheduling, or a production disk reservation. Operators must call quota enforcement from a controlled maintenance path and monitor actual filesystem free space.
 - Pinning is a cache policy flag, not an authorization boundary. Only trusted application code should expose pin/unpin controls. A future implementation must add an explicit in-use lease if cache objects are streamed directly from disk while eviction can run concurrently.
 - Quota accounting covers valid indexed blob objects, not temporary files, filesystem metadata, logs, or unrelated files under the storage root. Leave operational disk headroom and do not set the cache quota equal to the entire filesystem capacity.
+
+
+### Non-destructive cache health inspection
+
+The edge-cache API now exposes `checkHealth()` as a read-only integrity inventory.
+
+- It verifies metadata shape, blob presence, recorded byte length, and SHA-256 content digest. It separately reports expired objects, corrupt metadata, missing blobs, size/hash mismatches, orphan blobs, and leftover temporary files.
+- The report includes verified object/byte totals and an explicit `destructiveRepairsPerformed: 0` field. Health inspection never deletes, rewrites, or repairs files; operators can review evidence before scheduling a separate controlled repair.
+- Health inspection is serialized with this cache instance's mutations to avoid reporting a transient state during in-process writes or quota eviction. It still has no cross-process lock, so multiple processes must not share the same directory.
+- A healthy report is only a local filesystem integrity result. It does not prove disk durability, hardware health, upstream connectivity, cache freshness, or internet availability.
