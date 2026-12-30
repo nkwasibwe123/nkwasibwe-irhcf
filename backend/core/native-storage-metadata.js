@@ -129,7 +129,7 @@ function createNativeStorageMetadataRepository(pool, {
     const id = String(objectId || "");
     if (!UUID.test(id)) throw metadataError("Invalid storage object identifier.", "N_STORAGE_ID_INVALID");
     const result = await pool.query(`
-      SELECT id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id,created_at
+      SELECT id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id,storage_key,created_at
       FROM native_storage_objects WHERE user_id=$1 AND id=$2 AND deleted_at IS NULL LIMIT 1
     `, [owner, id]);
     return result.rows[0] || null;
