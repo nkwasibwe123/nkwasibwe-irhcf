@@ -97,7 +97,7 @@ test("metadata publication locks and validates the exact live upload lease", asy
           if (/SELECT operation_id FROM native_storage_operations/.test(sql)) {
             return { rows: [{ operation_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }] };
           }
-          if (/SELECT COUNT\\(\\*\\)/.test(sql)) return { rows: [{ file_count: "0", used_bytes: "0" }] };
+          if (/SELECT COUNT\(\*\)/.test(sql)) return { rows: [{ file_count: "0", used_bytes: "0" }] };
           if (/INSERT INTO native_storage_objects/.test(sql)) return { rows: [{ id: object.id, storage_key: object.storageKey }] };
           return { rows: [] };
         },
