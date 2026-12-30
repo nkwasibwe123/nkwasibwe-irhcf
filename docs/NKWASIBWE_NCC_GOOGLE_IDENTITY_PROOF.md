@@ -18,3 +18,9 @@ The service requires the existing Google OIDC adapters and authenticated encrypt
 - Google-only verification is available only when that Google subject is already linked to the account. It does not auto-link accounts.
 - The existing NCC recovery coordinator expects a boolean-returning identity verifier. Integration must use a server-side, one-time proof adapter and must not accept the module's response object as a client assertion.
 - No provider request is made by unit tests; no secrets, database migration, paid service, merge, or deployment are included.
+
+
+## Route contract
+The NCC recovery route factory can optionally accept the Google proof coordinator and expose an authenticated, rate-limited `POST /google/begin` endpoint. It scopes the request to `req.user.id`, returns the authorization URL and opaque transaction ID with `Cache-Control: no-store`, and does not accept a caller-supplied user ID.
+
+The endpoint is a route-factory capability only; it is not mounted in the production server. The browser callback transport and final UI remain unimplemented, and the user must keep an authenticated IRHCF session to submit the callback proof to the recovery completion endpoint.
