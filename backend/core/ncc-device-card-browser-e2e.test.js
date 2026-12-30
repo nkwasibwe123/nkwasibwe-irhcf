@@ -13,7 +13,7 @@ const SCRIPT_START = HTML.indexOf("<script>", PANEL);
 const SCRIPT_END = HTML.indexOf("</script>", SCRIPT_START);
 assert.ok(PANEL >= 0 && SCRIPT_START > PANEL && SCRIPT_END > SCRIPT_START);
 const CLIENT_SCRIPT = HTML.slice(SCRIPT_START + "<script>".length, SCRIPT_END);
-const SIGNING_SCRIPT = CLIENT_SCRIPT.replace(/async function readDeviceRecord\(\)\{[\s\S]*?\n function base64url/, "async function readDeviceRecord(){return window.__deviceRecord;}\n function base64url");
+const SIGNING_SCRIPT = CLIENT_SCRIPT.replace(/async function readDeviceRecord\(\)\{[\s\S]*?\n function base64url/, "async function readDeviceRecord(){return testDeviceRecord;}\n function base64url");
 
 function waitFor(predicate, timeoutMs = 1000) {
   const started = Date.now();
@@ -75,7 +75,7 @@ test("real NCC card browser script signs GET and POST with its IndexedDB P-256 k
   const window = { IRHCF_API_BASE_URL: "https://irhcf.example", __deviceRecord: record, addEventListener() {} };
   vm.runInNewContext(SIGNING_SCRIPT, {
     window, document: { getElementById: id => elements[id] || null },
-    localStorage, indexedDB, crypto: crypto.webcrypto, fetch, btoa,
+    testDeviceRecord: record, localStorage, indexedDB, crypto: crypto.webcrypto, fetch, btoa,
     TextEncoder, Uint8Array, Date, setTimeout, clearTimeout, console
   }, { timeout: 1000 });
 
