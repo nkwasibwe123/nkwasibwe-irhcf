@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "NCCDeviceSigner", targets: ["NCCDeviceSigner"])
     ],
     targets: [
-        .target(name: "NCCDeviceSigner", path: "Sources")
+        .target(name: "NCCDeviceSigner", path: "Sources"),
+        .testTarget(name: "NCCDeviceSignerTests", dependencies: ["NCCDeviceSigner"], path: "Tests")
     ]
 )
