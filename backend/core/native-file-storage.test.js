@@ -82,6 +82,25 @@ test("deletes an object and updates quota usage", async t => {
   });
 });
 
+
+test("physical storage generations are immutable and cannot overwrite existing content", async t => {
+  const f = await fixture();
+  t.after(f.cleanup);
+  const generation = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const logicalId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const first = await f.storage.put("alice", {
+    id: generation, objectId: logicalId, data: Buffer.from("first payload")
+  });
+  await assert.rejects(
+    f.storage.put("alice", { id: generation, objectId: logicalId, data: Buffer.from("replacement") }),
+    { code: "N_STORAGE_GENERATION_EXISTS" }
+  );
+  const restored = await f.storage.get("alice", generation);
+  assert.deepEqual(restored.data, Buffer.from("first payload"));
+  assert.equal(restored.metadata.objectId, logicalId);
+  assert.equal(first.id, generation);
+});
+
 test("serializes same-process writes so user quota is not exceeded concurrently", async t => {
   const f = await fixture({ maxFileBytes: 10, userQuotaBytes: 10, maxFilesPerUser: 10 });
   t.after(f.cleanup);
