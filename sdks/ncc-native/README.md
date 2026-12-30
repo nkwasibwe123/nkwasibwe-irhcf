@@ -31,7 +31,7 @@ val headers = signer.sign(
 - Uses CryptoKit Secure Enclave P-256 signing keys and Keychain storage for the opaque key representation.
 - Returns CryptoKit's raw 64-byte P-1363 signature representation, base64url encoded.
 - Secure Enclave availability is device-dependent. Do not silently downgrade to an exportable software key.
-- Build from `ios/` with Swift 5.9 or later on a supported Apple platform.
+- Build and run protocol tests from `ios/` with `swift test` using Swift 5.9 or later on a supported Apple platform. The tests validate the same body hash and canonical request bytes as the backend vector.
 
 Usage:
 ```swift
