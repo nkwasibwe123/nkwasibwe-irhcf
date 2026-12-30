@@ -3122,3 +3122,6 @@ html[data-irhcf-theme="dark"] .general-chat-mode{background:#0f172a;color:#e5e7e
 .ncc-service-grid span{font-size:10px;line-height:1.4;color:var(--text-muted,#667085)}
 .ncc-service-grid em{font-size:9px;font-style:normal;font-weight:700;color:#9a7020}
 @media(max-width:480px){.ncc-card-section{padding:13px}.ncc-card-preview{min-height:205px;padding:14px}.ncc-card-topline{gap:7px}.ncc-irhcf-mark{font-size:7px}.ncc-card-footer{font-size:7px}.ncc-service-grid{grid-template-columns:1fr}.ncc-section-heading{flex-direction:column}}
+
+.ncc-issue-controls{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid var(--border,#dbe2ee);border-radius:12px;background:var(--panel-light,#f8fafc)}
+.ncc-issue-controls>label{font-size:12px;font-weight:700}.ncc-issue-controls select{max-width:220px;padding:9px;border:1px solid var(--border,#cbd5e1);border-radius:8px;background:var(--panel-bg,#fff);color:var(--text-primary,#14213d)}.ncc-consent{display:flex;align-items:flex-start;gap:8px;font-size:11px!important;font-weight:500!important;line-height:1.45}.ncc-consent input{margin-top:2px}.ncc-issue-controls button{justify-self:start;max-width:100%}.ncc-issue-controls [role=status]{margin:0;font-size:11px;color:var(--text-muted,#667085)}
