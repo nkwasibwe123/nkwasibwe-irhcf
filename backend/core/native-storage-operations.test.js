@@ -16,6 +16,7 @@ test("schema establishes durable state, lease and recovery index", async () => {
   await ensureNativeStorageOperationsSchema({ query: async sql => { calls.push(sql); return {}; } });
   assert.match(calls[0], /native_storage_operations/);
   assert.match(calls[0], /lease_until/);
+  assert.match(calls[0], /ADD COLUMN IF NOT EXISTS storage_key/);
   assert.match(calls[0], /max_attempts/);
   assert.match(calls[0], /ADD COLUMN IF NOT EXISTS max_attempts/);
   assert.match(calls[0], /native_storage_operations_state_check/);
@@ -65,6 +66,7 @@ test("claim uses bounded leases and SKIP LOCKED for concurrent workers", async (
   assert.equal(rows.length, 1);
   assert.match(captured.sql, /FOR UPDATE SKIP LOCKED/);
   assert.match(captured.sql, /attempts < max_attempts/);
+  assert.match(captured.sql, /storage_key=CASE WHEN op.operation_type='upload' THEN gen_random_uuid\\(\\)/);
   assert.match(captured.sql, /state=.dead./);
   assert.deepEqual(captured.params, [100, "worker-a", 5000]);
 });
