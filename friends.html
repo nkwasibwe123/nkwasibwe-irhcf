@@ -419,9 +419,23 @@ html[data-irhcf-custom-background="true"] .short-video-card{
  const form=document.getElementById("nccGateForm"),button=document.getElementById("nccGateCreate");
  const message=document.getElementById("nccGateMessage"),existing=document.getElementById("nccGateExisting"),number=document.getElementById("nccGateNumber");
  const token=()=>{try{return localStorage.getItem(TOKEN_KEY)||"";}catch(_){return "";}};
+ function openDeviceDb(){return new Promise((resolve,reject)=>{const request=indexedDB.open("irhcf-ncc-device-key-v1",1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains("device"))request.result.createObjectStore("device");};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});}
+ async function readDevice(){const db=await openDeviceDb();return new Promise((resolve,reject)=>{const tx=db.transaction("device","readonly"),request=tx.objectStore("device").get("current");request.onsuccess=()=>{db.close();resolve(request.result||null);};request.onerror=()=>{db.close();reject(request.error);};});}
+ function base64url(bytes){let binary="";for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);return btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");}
  async function call(path,options={}){
   const t=token();if(!t)throw new Error("Sign in to your Nkwasibwe IRHCF account first.");
-  const response=await fetch(API+path,{...options,headers:{"Content-Type":"application/json","Authorization":"Bearer "+t,...(options.headers||{})}});
+  const headers={"Content-Type":"application/json","Authorization":"Bearer "+t,...(options.headers||{})};
+  if(path.startsWith("/api/payments/nkwasibwe-pay/ncc/card")){
+   const local=await readDevice();
+   if(local?.enrolled&&local?.deviceId&&local?.privateKey){
+    const timestamp=String(Date.now()),nonce=base64url(crypto.getRandomValues(new Uint8Array(24)));
+    const method=String(options.method||"GET").toUpperCase(),bodyText=options.body===undefined?"":String(options.body);
+    const bodyHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bodyText)))).map(v=>v.toString(16).padStart(2,"0")).join("");
+    const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},local.privateKey,new TextEncoder().encode([method,path,timestamp,nonce,bodyHash].join("\\n")));
+    Object.assign(headers,{"X-NCC-Device-ID":local.deviceId,"X-NCC-Timestamp":timestamp,"X-NCC-Nonce":nonce,"X-NCC-Signature":base64url(signature)});
+   }
+  }
+  const response=await fetch(API+path,{...options,headers,cache:"no-store",credentials:"omit"});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.message||data.error||data.code||("NCC request failed ("+response.status+")."));
   return data;
@@ -481,7 +495,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},local.privateKey,new TextEncoder().encode(challenge.challenge));
       const enrolled=await call("/api/payments/nkwasibwe-pay/ncc/device/enroll",{method:"POST",body:JSON.stringify({challengeId:challenge.challengeId,challenge:challenge.challenge,signature:base64url(signature),publicKey:local.publicKey})});
       local.deviceId=enrolled.device?.deviceId||local.deviceId;local.enrolled=true;await save(local);
-      status.textContent="This phone’s NCC device key is enrolled. Keep browser data safe and generate offline recovery codes. Note: enrollment alone does not mean every NCC endpoint enforces device signatures yet.";
+      status.textContent="This phone’s NCC device key is enrolled. Keep browser data safe and generate offline recovery codes. NCC card reads and issuance now require this phone’s cryptographic signature. Other NCC and social endpoints have separate security coverage.";
     }catch(error){status.textContent="Device enrollment could not be confirmed: "+String(error.message||"request failed")+". Keep this browser data intact and refresh device status before retrying.";}
     finally{await refresh();}
   });
