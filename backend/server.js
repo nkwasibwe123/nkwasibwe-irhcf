@@ -99,6 +99,7 @@ try {
 }
 const localModelConfigured = localModelGenerator?.configured === true;
 const { WorkerSupervisor } = require("./core/worker-supervisor");
+const { summarizeWorkerHealth } = require("./core/worker-health");
 const { createNativeStorageRuntimeFromEnvironment } = require("./core/native-storage-environment");
 const { createNativeStorageRouter } = require("./routes/native-storage-routes");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
@@ -30981,6 +30982,9 @@ async function collectSystemHealth() {
   const agent =
     checkAgentHealth();
 
+  const workers =
+    summarizeWorkerHealth(workerSupervisor.getRuntimeState());
+
 
   const components = {
 
@@ -30994,7 +30998,9 @@ async function collectSystemHealth() {
 
     conversations,
 
-    agent
+    agent,
+
+    workers
 
   };
 
@@ -31015,7 +31021,9 @@ async function collectSystemHealth() {
       "healthy" &&
 
     authentication.status ===
-      "healthy";
+      "healthy" &&
+
+    workers.ready === true;
 
 
   const fullyReady =
@@ -31029,6 +31037,9 @@ async function collectSystemHealth() {
       "healthy" &&
 
     agent.status ===
+      "healthy" &&
+
+    workers.status ===
       "healthy";
 
 
