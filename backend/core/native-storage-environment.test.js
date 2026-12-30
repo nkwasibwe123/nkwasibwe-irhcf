@@ -2,7 +2,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createNativeStorageRuntimeFromEnvironment } = require("./native-storage-environment");
+const { createNativeStorageRuntimeFromEnvironment, createNativeStorageKeyProvider } = require("./native-storage-environment");
+const { createNativeStorageEncryption } = require("./native-storage-encryption");
 
 const KEY = Buffer.alloc(32, 7).toString("base64url");
 
@@ -71,4 +72,35 @@ test("optional full backup requires a separate absolute backup directory", () =>
     }
   });
   assert.equal(typeof runtime.backup.createBackup, "function");
+});
+
+test("environment keyring retains old encryption keys while writing with the active key", () => {
+  const oldKey = Buffer.alloc(32, 1);
+  const newKey = Buffer.alloc(32, 2);
+  const provider = createNativeStorageKeyProvider({
+    encodedKeyring: JSON.stringify({
+      "old-v1": oldKey.toString("base64url"),
+      "current-v2": newKey.toString("base64url")
+    }),
+    keyId: "current-v2"
+  });
+  const oldAdapter = createNativeStorageEncryption({ keyId: "old-v1", keyProvider: provider });
+  const currentAdapter = createNativeStorageEncryption({ keyId: "current-v2", keyProvider: provider });
+  const context = { userId: "account-1", objectId: "8c2a35c7-3a7a-4c42-8a44-59b2edc8330f" };
+  const oldEnvelope = oldAdapter.encrypt(Buffer.from("existing data"), context);
+  assert.deepEqual(currentAdapter.decrypt(oldEnvelope, context), Buffer.from("existing data"));
+  const newEnvelope = currentAdapter.encrypt(Buffer.from("new data"), context);
+  assert.deepEqual(oldAdapter.decrypt(newEnvelope, context), Buffer.from("new data"));
+});
+
+test("environment keyring rejects invalid JSON and a missing active key", () => {
+  assert.throws(() => createNativeStorageKeyProvider({
+    encodedKeyring: "not-json", keyId: "active"
+  }), { code: "N_STORAGE_KEYRING_INVALID" });
+  assert.throws(() => createNativeStorageKeyProvider({
+    encodedKeyring: JSON.stringify({ previous: KEY }), keyId: "active"
+  }), { code: "N_STORAGE_KEYRING_ACTIVE_KEY_MISSING" });
+  assert.throws(() => createNativeStorageKeyProvider({
+    encodedKeyring: JSON.stringify({ active: "weak" }), keyId: "active"
+  }), { code: "N_STORAGE_KEY_INVALID" });
 });
