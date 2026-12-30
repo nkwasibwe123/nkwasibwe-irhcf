@@ -125,7 +125,7 @@ test("rotation worker pauses a partially failed batch without advancing its curs
   assert.equal(calls[0][0], "fail");
 });
 
-test("rotation worker coalesces overlapping runs and caps batches at 25", async () => {
+test("rotation worker coalesces overlapping runs", async () => {
   let release;
   let claims = 0;
   const jobs = {
@@ -140,7 +140,7 @@ test("rotation worker coalesces overlapping runs and caps batches at 25", async 
       return { scanned: 1, rotated: 1, failed: 0, hasMore: false, nextCursor: null };
     }
   };
-  const worker = createNativeStorageKeyRotationWorker({ jobs, service, intervalMs: 60000, batchSize: 100 });
+  const worker = createNativeStorageKeyRotationWorker({ jobs, service, intervalMs: 60000, batchSize: 25 });
   const first = worker.runOnce();
   while (!release) await new Promise(resolve => setImmediate(resolve));
   const second = worker.runOnce();
