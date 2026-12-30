@@ -15,7 +15,9 @@ const auth=(req,res,next)=>{req.user={id:42};next();};
 test("NCC issue requires explicit free-card and public-category consent",async()=>{
   const pool={async query(){throw new Error("must not touch database");}};
   await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
-    const r=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirmFreeCard:true,sexCode:"7"})});
+    let r=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({})});
+    assert.equal(r.status,400);assert.equal((await r.json()).code,"CONFIRM_FREE_CARD_REQUIRED");
+    r=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirmFreeCard:true,sexCode:"7"})});
     assert.equal(r.status,400);assert.equal((await r.json()).code,"PUBLIC_SEX_CODE_CONSENT_REQUIRED");
   });
 });
