@@ -2,6 +2,7 @@
 
 const crypto = require("node:crypto");
 const { validateUserId } = require("./native-storage-metadata");
+const { withLeaseHeartbeat } = require("./native-storage-operations");
 
 function storageServiceError(message, code) {
   const error = new Error(message);
@@ -17,7 +18,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
     throw new Error("Native storage service requires PostgreSQL metadata.");
   }
 
-  if (!operations || !["create", "reserveInline", "transition"].every(name => typeof operations[name] === "function")) {
+  if (!operations || !["create", "reserveInline", "renewLease", "transition"].every(name => typeof operations[name] === "function")) {
     throw new Error("Native storage service requires durable operation ledger transitions.");
   }
 
@@ -68,17 +69,20 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
       let metadataRow = null;
       try {
         // The stable object ID is recorded durably before ciphertext is written.
-        saved = await encryptedStorage.put(owner, { ...input, id: objectId });
-        const row = await metadata.create({
-          userId: Number(owner),
-          id: saved.id,
-          name: saved.name,
-          contentType: saved.contentType,
-          logicalBytes: saved.bytes,
-          storedBytes: saved.storedBytes,
-          sha256: saved.sha256,
-          keyId: saved.keyId
-        });
+        const row = await withLeaseHeartbeat(operations, operation.operation_id, leaseOwner,
+          { leaseMs: 300000, intervalMs: 60000 }, async () => {
+            saved = await encryptedStorage.put(owner, { ...input, id: objectId });
+            return metadata.create({
+              userId: Number(owner),
+              id: saved.id,
+              name: saved.name,
+              contentType: saved.contentType,
+              logicalBytes: saved.bytes,
+              storedBytes: saved.storedBytes,
+              sha256: saved.sha256,
+              keyId: saved.keyId
+            });
+          });
         if (!row) throw storageServiceError("Storage metadata could not be committed.", "N_STORAGE_METADATA_COMMIT_FAILED");
         metadataRow = row;
         const completed = await operations.transition(operation.operation_id, ["pending"], "active", leaseOwner);
@@ -134,14 +138,17 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
       }
       try {
         // Durable delete intent is recorded before metadata is hidden or blob removed.
-        const marked = await metadata.markDeleted(Number(owner), objectId);
+        const marked = await withLeaseHeartbeat(operations, operation.operation_id, leaseOwner,
+          { leaseMs: 300000, intervalMs: 60000 }, async () => {
+            const hidden = await metadata.markDeleted(Number(owner), objectId);
+            await encryptedStorage.remove(owner, objectId);
+            return hidden;
+          });
         if (!marked) {
-          await encryptedStorage.remove(owner, objectId);
           const finalized = await operations.transition(operation.operation_id, [reservation.state], "completed", leaseOwner);
           if (!finalized) throw storageServiceError("Delete ledger could not be finalized.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           return true;
         }
-        await encryptedStorage.remove(owner, objectId);
         const completed = await operations.transition(operation.operation_id, [reservation.state], "completed", leaseOwner);
         if (!completed) throw storageServiceError("Delete ledger could not be finalized.", "N_STORAGE_OPERATION_STATE_CONFLICT");
         return true;
