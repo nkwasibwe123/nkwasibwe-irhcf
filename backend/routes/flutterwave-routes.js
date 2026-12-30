@@ -24,8 +24,10 @@ async function ensureFlutterwaveSchema(pool) {
       status TEXT NOT NULL DEFAULT 'quoted',
       expires_at TIMESTAMPTZ NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      accepted_at TIMESTAMPTZ
     );
+    ALTER TABLE premium_task_quotes ADD COLUMN IF NOT EXISTS accepted_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS idx_premium_task_quotes_user_created
       ON premium_task_quotes(user_id, created_at DESC);
   `);
@@ -97,6 +99,14 @@ function createFlutterwaveRouter({ pool, authenticateToken, env = process.env, f
         return res.status(404).json({ success: false, code: "PREMIUM_QUOTE_NOT_FOUND_OR_EXPIRED" });
       }
       const quote = found.rows[0];
+      if (req.body?.confirmQuote !== true || Number(req.body?.confirmedAmount) !== Number(quote.total_price_minor)) {
+        return res.status(409).json({
+          success: false,
+          code: "EXPLICIT_QUOTE_CONFIRMATION_REQUIRED",
+          amount: Number(quote.total_price_minor),
+          currency: quote.currency
+        });
+      }
       const existing = await pool.query(
         "SELECT * FROM financial_transactions WHERE user_id=$1 AND idempotency_key=$2 LIMIT 1",
         [req.user.id, idempotencyKey]
@@ -107,6 +117,15 @@ function createFlutterwaveRouter({ pool, authenticateToken, env = process.env, f
         if (checkoutUrl) return res.json({ success: true, transactionId: prior.id, checkoutUrl, mode: "test", reused: true });
         return res.status(409).json({ success: false, code: "CHECKOUT_ALREADY_PROCESSING" });
       }
+
+      const accepted = await pool.query(
+        `UPDATE premium_task_quotes
+         SET status='checkout_pending',accepted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
+         WHERE id=$1 AND user_id=$2 AND status='quoted' AND expires_at > CURRENT_TIMESTAMP
+         RETURNING id`,
+        [quote.id, req.user.id]
+      );
+      if (!accepted.rows.length) return res.status(409).json({ success: false, code: "QUOTE_ALREADY_ACCEPTED_OR_EXPIRED" });
 
       const txRef = "IRHCF-" + crypto.randomUUID();
       const inserted = await pool.query(
@@ -149,6 +168,10 @@ function createFlutterwaveRouter({ pool, authenticateToken, env = process.env, f
         await pool.query(
           "UPDATE financial_transactions SET status='failed',error=$2,updated_at=CURRENT_TIMESTAMP WHERE id=$1",
           [inserted.rows[0].id, String(providerError?.message || providerError).slice(0, 1000)]
+        );
+        await pool.query(
+          "UPDATE premium_task_quotes SET status='quoted',accepted_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='checkout_pending'",
+          [quote.id]
         );
         throw providerError;
       }
