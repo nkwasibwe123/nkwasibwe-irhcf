@@ -11,7 +11,7 @@ const path = require("node:path");
 const { createNativeFileStorage } = require("../core/native-file-storage");
 const { createNativeStorageEncryption } = require("../core/native-storage-encryption");
 const { createEncryptedNativeFileStorage } = require("../core/native-encrypted-file-storage");
-const { createNativeStorageRouter } = require("./native-storage-routes");
+const { createNativeStorageRouter, statusForStorageError } = require("./native-storage-routes");
 
 async function fixture(t) {
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-storage-api-"));
@@ -109,4 +109,26 @@ test("rate limiting is enforced when configured", async t => {
   const response = await fetch(`http://127.0.0.1:${server.address().port}/api/native-storage/objects`);
   assert.equal(response.status, 429);
   assert.equal(response.headers.get("retry-after"), "5");
+});
+
+test("native storage rejects filename validation errors as client errors", () => {
+  assert.equal(statusForStorageError({ code: "N_STORAGE_NAME_INVALID" }), 400);
+});
+
+test("native storage falls back to a safe download content type", async t => {
+  const f = await fixture(t);
+  const upload = await fetch(f.base + "/objects", {
+    method: "POST",
+    headers: { authorization: "Bearer test-token", "content-type": "application/octet-stream",
+      "x-file-name": "report.txt", "x-file-content-type": "text/plain; charset=utf-8" },
+    body: Buffer.from("safe content type")
+  });
+  assert.equal(upload.status, 201);
+  const object = (await upload.json()).object;
+  const download = await fetch(f.base + "/objects/" + object.id, {
+    headers: { authorization: "Bearer test-token" }
+  });
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get("content-type"), "application/octet-stream");
+  assert.equal(download.headers.get("x-content-type-options"), "nosniff");
 });
