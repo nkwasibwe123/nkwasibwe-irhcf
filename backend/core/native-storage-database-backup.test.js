@@ -22,6 +22,7 @@ const operation = {
   operation_id: "9c2a35c7-3a7a-4c42-8a44-59b2edc8330f",
   user_id: 42,
   object_id: row.id,
+  storage_key: "bc2a35c7-3a7a-4c42-8a44-59b2edc8330f",
   operation_type: "upload",
   state: "completed",
   attempts: 1,
@@ -75,6 +76,7 @@ test("snapshot captures metadata and durable operations in one repeatable-read t
   assert.equal(snapshot.rows[0].id, row.id);
   assert.equal(snapshot.rows[0].storage_key, row.storage_key);
   assert.equal(snapshot.operations[0].operation_id, operation.operation_id);
+  assert.equal(snapshot.operations[0].storage_key, operation.storage_key);
   assert.match(client.calls[0].sql, /REPEATABLE READ READ ONLY/);
   assert.equal(client.calls.filter(call => typeof call.sql === "string").at(-1).sql, "COMMIT");
 });
