@@ -61,4 +61,4 @@ jobs:
         run: swift --version
       - name: Build iOS-compatible NCC signing library
         working-directory: sdks/ncc-native/ios
-        run: swift build
+        run: swift test
