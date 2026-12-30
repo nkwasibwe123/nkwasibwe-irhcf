@@ -1622,7 +1622,7 @@ router.delete("/notifications/read",async(req,res,next)=>{
            AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE
              (b.blocker_id=$1 AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=$1))
          ORDER BY COALESCE(p.display_name,u.name) LIMIT 20`,
-        [userId(req), "%" + query + "%", query.replace(/\\s/g,"")]
+        [userId(req), "%" + query + "%", query.replace(/\s/g,"")]
       );
       return res.json({success:true,people:result.rows});
     } catch(error){return next(error);}
