@@ -25,9 +25,16 @@ function createEncryptedNativeFileStorage({ storage, encryption } = {}) {
       error.code = "N_STORAGE_ID_INVALID";
       throw error;
     }
+    const storageKey = input.storageKey ? String(input.storageKey) : id;
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(storageKey)) {
+      const error = new Error("Invalid physical storage generation identifier.");
+      error.code = "N_STORAGE_ID_INVALID";
+      throw error;
+    }
     const encrypted = encryption.encrypt(data, { userId, objectId: id });
     const stored = await storage.put(userId, {
-      id,
+      id: storageKey,
+      objectId: id,
       name: input.name,
       contentType: input.contentType,
       data: encrypted,
@@ -37,6 +44,8 @@ function createEncryptedNativeFileStorage({ storage, encryption } = {}) {
     });
     return {
       ...stored,
+      id,
+      storageKey: stored.id,
       bytes: data.length,
       storedBytes: stored.bytes,
       encrypted: true,
@@ -44,8 +53,8 @@ function createEncryptedNativeFileStorage({ storage, encryption } = {}) {
     };
   }
 
-  async function get(userId, objectId) {
-    const stored = await storage.get(userId, objectId);
+  async function get(userId, objectId, storageKey = objectId) {
+    const stored = await storage.get(userId, storageKey);
     if (!stored) return null;
     if (stored.metadata.encrypted !== true || !stored.metadata.keyId) {
       const error = new Error("Refusing to return an unencrypted object through the encrypted storage adapter.");
@@ -61,6 +70,8 @@ function createEncryptedNativeFileStorage({ storage, encryption } = {}) {
     return {
       metadata: {
         ...stored.metadata,
+        id: objectId,
+        storageKey: stored.metadata.id,
         bytes: data.length,
         storedBytes: stored.metadata.bytes,
         encrypted: true
@@ -73,14 +84,16 @@ function createEncryptedNativeFileStorage({ storage, encryption } = {}) {
     const objects = await storage.list(userId);
     return objects.map(item => ({
       ...item,
+      storageKey: item.id,
+      id: item.objectId || item.id,
       bytes: Number.isSafeInteger(item.originalBytes) ? item.originalBytes : item.bytes,
       storedBytes: item.bytes,
       encrypted: item.encrypted === true
     }));
   }
 
-  async function remove(userId, objectId) {
-    return storage.remove(userId, objectId);
+  async function remove(userId, objectId, storageKey = objectId) {
+    return storage.remove(userId, storageKey);
   }
 
   async function usage(userId) {
