@@ -1,0 +1,24 @@
+name: Native Access Control Core Validation
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/native-access-control.js"
+      - "backend/core/native-access-control.test.js"
+      - "docs/NKWASIBWE_NATIVE_ACCESS_CONTROL_CORE.md"
+      - ".github/workflows/native-access-control-core.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-access-control:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --check backend/core/native-access-control.js && node --check backend/core/native-access-control.test.js
+      - run: node --test backend/core/native-access-control.test.js
