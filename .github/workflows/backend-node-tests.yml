@@ -64,3 +64,9 @@ jobs:
           DATABASE_URL: postgres://irhcf_test:irhcf_test@localhost:5432/irhcf_test
         working-directory: backend
         run: node --test core/chat-route.integration.test.js
+
+      - name: Test successful /api/chat local-provider integration
+        env:
+          DATABASE_URL: postgres://irhcf_test:irhcf_test@localhost:5432/irhcf_test
+        working-directory: backend
+        run: node --test core/chat-route-local-provider.integration.test.js
