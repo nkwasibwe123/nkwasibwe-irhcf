@@ -125,10 +125,12 @@ function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n
         try {
           if (operation.operation_type === "upload") {
             await handlers.upload(operation);
-            await operations.transition(operation.operation_id, ["pending", "failed"], "active");
+            const transitioned = await operations.transition(operation.operation_id, ["pending", "failed"], "active");
+            if (!transitioned) throw operationError("Upload operation state changed before recovery completed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           } else if (operation.operation_type === "delete") {
             await handlers.delete(operation);
-            await operations.transition(operation.operation_id, ["deleting", "failed"], "completed");
+            const transitioned = await operations.transition(operation.operation_id, ["deleting", "failed"], "completed");
+            if (!transitioned) throw operationError("Delete operation state changed before recovery completed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           } else {
             throw operationError("Unknown storage recovery operation.", "N_STORAGE_OPERATION_UNKNOWN");
           }
