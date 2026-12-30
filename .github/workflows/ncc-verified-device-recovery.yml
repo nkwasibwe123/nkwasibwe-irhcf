@@ -13,6 +13,8 @@ on:
       - "backend/core/ncc-verified-device-recovery.test.js"
       - "backend/routes/ncc-device-recovery-routes.js"
       - "backend/routes/ncc-device-recovery-routes.test.js"
+      - "backend/routes/ncc-recovery-code-ui.test.js"
+      - "friends.html"
       - "docs/NKWASIBWE_NCC_VERIFIED_DEVICE_RECOVERY.md"
       - ".github/workflows/ncc-verified-device-recovery.yml"
   workflow_dispatch:
@@ -36,3 +38,4 @@ jobs:
       - run: node --test backend/core/ncc-verified-device-recovery.test.js
       - run: node --check backend/routes/ncc-device-recovery-routes.js
       - run: node --test backend/routes/ncc-device-recovery-routes.test.js
+      - run: node --test backend/routes/ncc-recovery-code-ui.test.js
