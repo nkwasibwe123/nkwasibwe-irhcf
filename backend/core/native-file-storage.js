@@ -175,14 +175,29 @@ function createNativeFileStorage({
       const metadataPath = path.join(directory, `${id}.json`);
       const dataTemp = path.join(directory, `.${id}.blob.tmp`);
       const metadataTemp = path.join(directory, `.${id}.json.tmp`);
+      let dataPublished = false;
+      let metadataPublished = false;
       try {
         await fs.writeFile(dataTemp, buffer, { flag: "wx", mode: 0o600 });
-        await fs.rename(dataTemp, dataPath);
+        // Hard-link publication is atomic and exclusive: a stale retry cannot
+        // replace a generation that another worker has already published.
+        await fs.link(dataTemp, dataPath);
+        dataPublished = true;
+        await fs.rm(dataTemp, { force: true });
         await fs.writeFile(metadataTemp, JSON.stringify(metadata), { flag: "wx", mode: 0o600 });
-        await fs.rename(metadataTemp, metadataPath);
+        await fs.link(metadataTemp, metadataPath);
+        metadataPublished = true;
+        await fs.rm(metadataTemp, { force: true });
       } catch (error) {
-        await Promise.all([fs.rm(dataTemp, { force: true }), fs.rm(metadataTemp, { force: true }),
-          fs.rm(dataPath, { force: true }), fs.rm(metadataPath, { force: true })]);
+        await Promise.all([
+          fs.rm(dataTemp, { force: true }),
+          fs.rm(metadataTemp, { force: true }),
+          ...(dataPublished ? [fs.rm(dataPath, { force: true })] : []),
+          ...(metadataPublished ? [fs.rm(metadataPath, { force: true })] : [])
+        ]);
+        if (error.code === "EEXIST") {
+          throw storageError("This physical storage generation is immutable and already exists.", "N_STORAGE_GENERATION_EXISTS");
+        }
         throw error;
       }
       return { ...metadata };
