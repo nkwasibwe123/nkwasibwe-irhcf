@@ -126,6 +126,22 @@ function createNativeStorageOperationsRepository(pool) {
     return result.rows;
   }
 
+  async function reserveInline(operationId, workerId, leaseMs = 300000) {
+    if (!UUID.test(String(operationId || "")) ||
+        !/^[a-zA-Z0-9_.:-]{1,100}$/.test(String(workerId || "")) ||
+        !Number.isSafeInteger(Number(leaseMs)) || Number(leaseMs) < 5000 || Number(leaseMs) > 300000) {
+      throw operationError("Invalid inline storage operation reservation.", "N_STORAGE_OPERATION_TRANSITION_INVALID");
+    }
+    const result = await pool.query(`
+      UPDATE native_storage_operations
+      SET lease_owner=$2, lease_until=NOW() + ($3::bigint * INTERVAL '1 millisecond'), updated_at=NOW()
+      WHERE operation_id=$1 AND state IN ('pending','deleting','failed')
+        AND (lease_owner IS NULL OR lease_owner=$2 OR lease_until < NOW())
+      RETURNING *
+    `, [operationId, workerId, Number(leaseMs)]);
+    return result.rows[0] || null;
+  }
+
   async function completeInline(operationId, expectedStates, nextState) {
     if (!UUID.test(String(operationId || "")) || !Array.isArray(expectedStates) ||
         !expectedStates.length || !expectedStates.every(state => STATES.has(state)) ||
@@ -168,7 +184,7 @@ function createNativeStorageOperationsRepository(pool) {
     return result.rowCount === 1;
   }
 
-  return Object.freeze({ create, transition, completeInline, failInline, claim, release });
+  return Object.freeze({ create, transition, reserveInline, completeInline, failInline, claim, release });
 }
 
 function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n-storage-recovery", batchSize = 25 } = {}) {
