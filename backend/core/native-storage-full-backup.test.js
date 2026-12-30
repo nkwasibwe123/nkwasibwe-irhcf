@@ -134,7 +134,7 @@ test("removes partial file backup when metadata snapshot fails", async t => {
   await assert.rejects(fs.access(f.filePath));
 });
 
-test("rolls back restored file tree when database metadata restore fails", async t => {
+test("preserves restored ciphertext when database metadata restore outcome is ambiguous", async t => {
   const f = await fixture(t);
   await f.full.createBackup();
   const broken = createNativeStorageFullBackup({
@@ -152,5 +152,5 @@ test("rolls back restored file tree when database metadata restore fails", async
     storageRoot: f.storageRoot
   });
   await assert.rejects(broken.restoreBackup(f.id), /db restore failed/);
-  await assert.rejects(fs.access(f.storageRoot));
+  assert.equal(await fs.readFile(path.join(f.storageRoot, "blob"), "utf8"), "ciphertext");
 });
