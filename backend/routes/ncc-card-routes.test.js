@@ -13,7 +13,7 @@ async function serve(router,fn){
 const auth=(req,res,next)=>{req.user={id:42};next();};
 
 test("NCC issue requires explicit free-card and public-category consent",async()=>{
-  const pool={async query(){throw new Error("must not touch database");}};
+  const pool={async query(sql){if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[]};throw new Error("unexpected database access");}};
   await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
     let r=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({})});
     assert.equal(r.status,400);assert.equal((await r.json()).code,"CONFIRM_FREE_CARD_REQUIRED");
@@ -25,6 +25,7 @@ test("NCC issue requires explicit free-card and public-category consent",async()
 test("NCC creates 10-digit Rwanda number using fixed NCC and selected category digits",async()=>{
   let insert;
   const pool={async query(sql,values){
+    if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[]};
     if(sql.includes("INSERT INTO ncc_member_cards")){insert=values;return{rows:[{member_number:values[2],status:"active",issued_at:"2026-12-30T00:00:00Z",valid_until:"2031-12-30T00:00:00Z"}]};}
     if(sql.includes("SELECT name FROM users"))return{rows:[{name:"Test Member"}]};
     throw new Error("unexpected SQL");
@@ -38,7 +39,7 @@ test("NCC creates 10-digit Rwanda number using fixed NCC and selected category d
 
 test("NCC card lookup is scoped to authenticated account",async()=>{
   let params;
-  const pool={async query(sql,p){params=p;return{rows:[]};}};
+  const pool={async query(sql,p){if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[]};params=p;return{rows:[]};}};
   await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
     const r=await fetch(base+"/ncc/card");assert.equal(r.status,404);assert.deepEqual(params,[42]);
   });
@@ -46,6 +47,7 @@ test("NCC card lookup is scoped to authenticated account",async()=>{
 
 test("existing member card is returned unchanged with its validity date",async()=>{
   const pool={async query(sql){
+    if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[]};
     if(sql.includes("INSERT INTO ncc_member_cards"))return{rows:[]};
     if(sql.includes("FROM ncc_member_cards"))return{rows:[{member_number:"2508812345",status:"active",issued_at:"2026-12-30T00:00:00Z",valid_until:"2031-12-30T00:00:00Z",cardholder_name:"Existing Member"}]};
     throw new Error("unexpected SQL");
@@ -65,4 +67,19 @@ test("rate-limited issuance returns 429 without creating a card",async()=>{
     assert.equal(r.status,429);assert.equal(r.headers.get("retry-after"),"30");
   });
   assert.equal(queried,false);
+});
+
+test("bound NCC card read rejects bearer-only requests without a device signature",async()=>{
+  let cardRead=false;
+  const pool={async query(sql){
+    if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[{device_id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",status:"active",public_key_jwk:{}}]};
+    if(sql.includes("FROM ncc_member_cards")){cardRead=true;return{rows:[]};}
+    throw new Error("unexpected SQL");
+  }};
+  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
+    const r=await fetch(base+"/ncc/card");
+    assert.equal(r.status,401);
+    assert.equal((await r.json()).code,"NCC_DEVICE_PROOF_INVALID");
+  });
+  assert.equal(cardRead,false);
 });
