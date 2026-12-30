@@ -29,6 +29,27 @@ The application must not require a particular handset, CPU vendor, GPU model, or
 - **Multi-node target:** separate API, worker, database, and inference roles as load requires. Use health-checked routing and durable shared state; do not rely on in-process memory as the source of truth.
 - **Hardware connectors:** USB, Bluetooth, camera, microphone, sensors, printers, and device controls require a specific supported OS/driver, explicit user permission, and a local bridge when accessed from a remote server. Never claim universal hardware control.
 
+## Self-hosted single-host bootstrap
+
+A portable, no-paid-hosting starting point is included:
+
+- `backend/Dockerfile` builds the Node.js API as a non-root container.
+- `docker-compose.self-hosted.yml` runs the API and PostgreSQL with persistent database storage, restart policies, database health dependency, a readiness probe, and a loopback-only published port by default.
+- `.env.self-hosted.example` contains placeholders only; `.gitignore` excludes the real local environment file.
+
+On a Linux machine with Docker Engine and the Compose plugin installed:
+
+```sh
+cp .env.self-hosted.example .env.self-hosted
+# Replace POSTGRES_PASSWORD and JWT_SECRET with separate outputs from:
+openssl rand -hex 32
+docker compose --env-file .env.self-hosted -f docker-compose.self-hosted.yml config
+docker compose --env-file .env.self-hosted -f docker-compose.self-hosted.yml up -d --build
+docker compose --env-file .env.self-hosted -f docker-compose.self-hosted.yml ps
+```
+
+The API binds to `127.0.0.1:3000` by default. Do not expose it directly to the public internet; configure a TLS reverse proxy and firewall first. This stack is a single-host recovery baseline, not high availability. It does not install or download a language model, enable a paid provider, provision physical hardware, or guarantee 24/7 uptime. A local model endpoint must be configured separately and must satisfy the strict zero-cost policy.
+
 ## 24/7 recovery and failure domains
 
 - The current WorkerSupervisor restarts stopped in-process workers with bounded exponential backoff. This covers worker lifecycle inside one running Node process only.
