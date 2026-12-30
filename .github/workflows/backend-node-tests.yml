@@ -56,3 +56,9 @@ jobs:
       - name: Test device-independent provider routing
         working-directory: backend
         run: node --check core/nkwasibwe-universal-ai-provider.js && node --check core/provider-adapters.js && node --test core/nkwasibwe-universal-ai-provider.test.js core/provider-adapters.test.js core/execution-engine.test.js core/worker-supervisor.test.js core/worker-health.test.js core/chat-http-transport.test.js
+
+      - name: Test authenticated /api/chat HTTP integration
+        env:
+          DATABASE_URL: postgres://irhcf_test:irhcf_test@localhost:5432/irhcf_test
+        working-directory: backend
+        run: node --test core/chat-route.integration.test.js
