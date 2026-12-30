@@ -10,7 +10,7 @@ function fullBackupError(message, code) {
   return error;
 }
 
-function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption, backupRoot, storageRoot } = {}) {
+function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption, backupRoot, storageRoot, snapshotLock = null } = {}) {
   if (!fileBackup || typeof fileBackup.createBackup !== "function" || typeof fileBackup.restoreBackup !== "function") {
     throw new Error("Full backup requires a native file backup adapter.");
   }
@@ -26,7 +26,11 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
   const root = path.resolve(backupRoot);
   const dataRoot = path.resolve(storageRoot);
 
+  const withBackupLock = task => snapshotLock && typeof snapshotLock.withBackupLock === "function"
+    ? snapshotLock.withBackupLock(task) : task();
+
   async function createBackup() {
+    return withBackupLock(async () => {
     const files = await fileBackup.createBackup();
     const metadataPath = path.join(root, files.backupId + ".nmeta");
     const temporaryPath = path.join(root, "." + files.backupId + ".nmeta.tmp");
@@ -48,9 +52,11 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
       await fs.rm(files.path, { force: true }).catch(() => {});
       throw error;
     }
+    });
   }
 
   async function restoreBackup(backupId) {
+    return withBackupLock(async () => {
     const id = String(backupId || "");
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) {
       throw fullBackupError("Invalid full backup identifier.", "N_STORAGE_FULL_BACKUP_ID_INVALID");
@@ -78,6 +84,7 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
       if (filesRestored) await fs.rm(dataRoot, { recursive: true, force: true }).catch(() => {});
       throw error;
     }
+    });
   }
 
   return Object.freeze({ createBackup, restoreBackup });
