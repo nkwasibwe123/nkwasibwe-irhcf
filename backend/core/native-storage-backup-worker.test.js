@@ -65,10 +65,10 @@ test("scheduled backup runs backup and bounded retention without overlapping run
   assert.equal(timers.timers[0].unrefCalled, true);
   const first = worker.runOnce();
   const second = worker.runOnce();
-  assert.equal(first, second);
   assert.equal(creates, 1);
   release();
-  const result = await first;
+  const [result, duplicateResult] = await Promise.all([first, second]);
+  assert.deepEqual(duplicateResult, result);
   assert.equal(result.backupId, "backup-1");
   assert.equal(prunes, 1);
   assert.equal(worker.getRuntimeState().lastBackupId, "backup-1");
