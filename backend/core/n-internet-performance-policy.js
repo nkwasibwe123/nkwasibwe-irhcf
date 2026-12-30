@@ -4,7 +4,8 @@ const BACKHAULS = new Set(["ethernet","wifi","cellular","satellite","fiber","fix
 const MODES = new Set(["latency","balanced","throughput","data-saver"]);
 
 function finite(value, min, max) {
-  const n = Number(value);
+  if (typeof value !== "number") return null;
+  const n = value;
   return Number.isFinite(n) && n >= min && n <= max ? n : null;
 }
 
@@ -53,7 +54,13 @@ function createNInternetPerformancePolicy(options = {}) {
     if (!policy || typeof policy !== "object" || Array.isArray(policy)) throw new TypeError("policy must be an object.");
     const mode = MODES.has(policy.mode) ? policy.mode : "balanced";
     const timestamp = Number(now());
-    const links = samples.map(sample => normalizeSample(sample,timestamp,maxSampleAgeMs,policy)).filter(Boolean);
+    const seenIds = new Set();
+    const links = samples.map(sample => normalizeSample(sample,timestamp,maxSampleAgeMs,policy))
+      .filter(link => {
+        if (!link || seenIds.has(link.id)) return false;
+        seenIds.add(link.id);
+        return true;
+      });
     const eligible = links.filter(link => link.approved && link.paidAllowed && link.online)
       .map(link => ({...link,score:Number(scoreLink(link,mode).toFixed(2))}))
       .sort((a,b)=>b.score-a.score || a.id.localeCompare(b.id));
