@@ -261,3 +261,24 @@ test("metadata key rotation refuses a ciphertext generation that exceeds the acc
   assert.equal(calls.some(call => call.sql.includes("UPDATE native_storage_objects")), false);
   assert.ok(calls.some(call => call.sql === "ROLLBACK"));
 });
+
+
+test("metadata key usage reports active object counts and stored bytes by key ID", async () => {
+  const pool = {
+    async query(sql, params) {
+      assert.match(String(sql), /GROUP BY key_id/);
+      assert.match(String(sql), /deleted_at IS NULL/);
+      assert.deepEqual(params, [object.userId]);
+      return { rows: [
+        { key_id: "new-v2", object_count: "3", stored_bytes: "120" },
+        { key_id: "old-v1", object_count: "1", stored_bytes: "48" }
+      ] };
+    },
+    async connect() { throw new Error("not used"); }
+  };
+  const repo = createNativeStorageMetadataRepository(pool);
+  assert.deepEqual(await repo.keyUsage(object.userId), [
+    { keyId: "new-v2", objectCount: 3, storedBytes: 120 },
+    { keyId: "old-v1", objectCount: 1, storedBytes: 48 }
+  ]);
+});
