@@ -53,7 +53,8 @@ test("consumes a code using a conditional atomic update", async () => {
   assert.equal(await vault.consume({ userId: 3, code: "aabbccddeeff00112233" }), true);
   assert.match(pool.updates[0].sql, /consumed_at IS NULL AND revoked_at IS NULL/);
   assert.equal(pool.updates[0].params[1].length, 64);
-  assert.equal(pool.updates[0].params[1], "AABBCCDDEEFF00112233");
+  assert.match(pool.updates[0].params[1], /^[a-f0-9]{64}$/i);
+  assert.notEqual(pool.updates[0].params[1], "AABBCCDDEEFF00112233");
 });
 
 test("rejects malformed codes without querying the database", async () => {
