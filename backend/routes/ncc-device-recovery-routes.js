@@ -15,7 +15,7 @@ const SAFE_ERRORS = new Map([
 ]);
 
 function createNccDeviceRecoveryRouter({
-  recovery, googleProof, googleRecoveryFrontendOrigin,
+  recovery, recoveryCodeVault, googleProof, googleRecoveryFrontendOrigin,
   authenticateToken, checkRateLimit
 } = {}) {
   if (!recovery || typeof recovery.begin !== "function" || typeof recovery.complete !== "function") {
@@ -64,6 +64,38 @@ function createNccDeviceRecoveryRouter({
     const target = JSON.stringify(recoveryFrontendOrigin);
     const html = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\"><title>NCC recovery verification</title></head><body><p>Google verification response received. Return to the NCC recovery window.</p><script>if(window.opener){window.opener.postMessage(" + message + "," + target + ");}window.close();</script></body></html>";
     return html;
+  }
+
+  if (recoveryCodeVault && typeof recoveryCodeVault.issue === "function") {
+    // Plaintext recovery codes are returned once, never logged or persisted by this route.
+    router.post("/codes/issue", authenticateToken, limit("ncc-recovery-codes-issue", 2), async (req, res) => {
+      const id = userId(req);
+      if (!id) return res.status(401).set("Cache-Control", "no-store").json({ success: false, code: "AUTH_REQUIRED" });
+      if (req.body?.confirmReplace !== true) {
+        return res.status(400).set("Cache-Control", "no-store").json({
+          success: false, code: "NCC_RECOVERY_CODE_REPLACEMENT_CONFIRMATION_REQUIRED"
+        });
+      }
+      try {
+        const issued = await recoveryCodeVault.issue({ userId: id });
+        if (!issued || !Array.isArray(issued.codes) || issued.codes.length < 1) {
+          return res.status(503).set("Cache-Control", "no-store").json({
+            success: false, code: "NCC_RECOVERY_CODE_ISSUANCE_UNAVAILABLE"
+          });
+        }
+        return res.status(201).set("Cache-Control", "no-store").json({
+          success: true,
+          recoveryCodes: issued.codes,
+          count: issued.codes.length,
+          displayOnce: true,
+          message: "Save these codes offline now. They will not be shown again. Issuing them revoked all previous unused recovery codes."
+        });
+      } catch {
+        return res.status(503).set("Cache-Control", "no-store").json({
+          success: false, code: "NCC_RECOVERY_CODE_ISSUANCE_UNAVAILABLE"
+        });
+      }
+    });
   }
 
   router.post("/begin", authenticateToken, limit("ncc-device-recovery-begin", 3), async (req, res) => {
