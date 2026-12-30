@@ -164,6 +164,9 @@ function createNativeFileStorage({
         name: safeDisplayName(input.name),
         contentType: String(input.contentType || "application/octet-stream").slice(0, 120),
         bytes: buffer.length,
+        originalBytes: Number.isSafeInteger(input.originalBytes) && input.originalBytes >= 0 ? input.originalBytes : buffer.length,
+        encrypted: input.encrypted === true,
+        keyId: input.keyId ? String(input.keyId).slice(0, 40) : null,
         sha256: crypto.createHash("sha256").update(buffer).digest("hex"),
         createdAt: new Date().toISOString()
       };
