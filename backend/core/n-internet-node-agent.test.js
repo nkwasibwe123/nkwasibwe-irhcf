@@ -153,3 +153,28 @@ test("service entrypoint rejects missing credentials without starting a process"
   const { runNodeAgent } = require("../scripts/n-internet-node-agent");
   assert.throws(() => runNodeAgent({ env: {} }), /N_INTERNET_CONTROL_URL/);
 });
+
+test("agent permanently stops scheduling when the control plane rejects a revoked node token", async () => {
+  let calls = 0;
+  let scheduled = null;
+  const agent = createNInternetNodeAgent({
+    config,
+    fetchImpl: async () => {
+      calls++;
+      return { ok: false, status: 401, json: async () => ({ success: false, code: "N_INTERNET_NODE_AUTH_INVALID" }) };
+    },
+    setTimeoutImpl: (callback, delay) => {
+      scheduled = { callback, delay };
+      return scheduled;
+    },
+    clearTimeoutImpl: () => { scheduled = null; }
+  });
+  const result = await agent.start();
+  assert.equal(result.state, "revoked_or_unauthorized");
+  assert.equal(agent.status().stopped, true);
+  assert.equal(agent.status().running, false);
+  assert.equal(scheduled, null);
+  const after = await agent.heartbeat();
+  assert.equal(after.state, "revoked_or_unauthorized");
+  assert.equal(calls, 1);
+});
