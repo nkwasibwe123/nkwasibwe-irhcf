@@ -182,3 +182,25 @@ test("engine reports retry timing instead of hammering providers when all are co
     return true;
   });
 });
+
+
+test("zeroCostOnly blocks paid providers even when a paid budget is separately authorized", async () => {
+  const env = {
+    IRHCF_ZERO_COST_MODE: "false",
+    IRHCF_PAID_AI_ENABLED: "true",
+    IRHCF_AI_MONTHLY_BUDGET_RWF: "5000",
+    IRHCF_AI_SPEND_GUARD_READY: "true",
+    IRHCF_OPENAI_COST_CLASS: "paid"
+  };
+  let calls = 0;
+  const adapters = [{ name: "openai-text", provider: "openai" }];
+  const engine = new ExecutionEngine({
+    adapterRegistry: registry(adapters, async () => { calls += 1; return { result: "paid answer" }; }),
+    costPolicyEnv: env
+  });
+  await assert.rejects(engine.execute({
+    ...request,
+    metadata: { zeroCostOnly: true }
+  }), error => error.code === "ADAPTER_UNAVAILABLE");
+  assert.equal(calls, 0, "zero-cost-only mode must never call a billable provider");
+});
