@@ -119,10 +119,7 @@ class ExecutionEngine {
       // zeroCostOnly is stricter than the optional paid-budget policy:
       // even an owner-authorized paid provider must not be used in this mode.
       candidates = candidates.filter(item =>
-        isProviderStrictlyZeroCost({
-          name: item.provider,
-          costClass: item.metadata?.costClass
-        }, this.costPolicyEnv)
+        isProviderStrictlyZeroCost(item.provider, this.costPolicyEnv)
       );
     }
 
