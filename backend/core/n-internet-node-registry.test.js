@@ -8,10 +8,10 @@ function fakePool(){
  const tokens=new Map(),nodes=new Map(),events=[];
  function event(row){events.push(row);}
  function recordEvent(sql,params){
-  const literal=sql.match(/VALUES\\s*\\([^)]*'([a-z_]+)'\\s*,\\s*\\$(\\d+)::jsonb/i);
+  const literal=sql.match(/VALUES\s*\([^)]*'([a-z_]+)'\s*,\s*\$(\d+)::jsonb/i);
   const eventType=literal?literal[1]:params[3];
   const details=literal?params[Number(literal[2])-1]:params[4];
-  const nodeId=/VALUES\\s*\\(\\$1,\\s*NULL,/.test(sql)?null:params[1];
+  const nodeId=/VALUES\s*\(\$1,\s*NULL,/.test(sql)?null:params[1];
   event({owner_user_id:params[0],node_id:nodeId,actor_user_id:literal&&nodeId===null?params[1]:params[2],event_type:eventType,details});
  }
  const pool={
