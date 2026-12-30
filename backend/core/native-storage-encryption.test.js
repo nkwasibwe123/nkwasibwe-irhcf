@@ -56,3 +56,43 @@ test("rejects unsupported envelope versions and malformed identifiers", () => {
   invalid[8] = 99;
   assert.throws(() => encryption.decrypt(invalid, context), { code: "N_STORAGE_ENVELOPE_VERSION" });
 });
+
+
+test("offline key escrow exports and imports an encrypted keyring without plaintext key material", () => {
+  const { createNativeStorageKeyEscrow } = require("./native-storage-key-escrow");
+  const keys = new Map([
+    ["old-v1", Buffer.alloc(32, 11)],
+    ["new-v2", Buffer.alloc(32, 22)]
+  ]);
+  const escrow = createNativeStorageKeyEscrow();
+  const passphrase = "correct horse battery staple 2026";
+  const envelope = escrow.exportKeyring({
+    keyProvider: id => keys.get(id),
+    keyIds: ["old-v1", "new-v2"],
+    passphrase
+  });
+  assert.equal(envelope.includes(Buffer.alloc(32, 11).toString("base64url")), false);
+  assert.equal(envelope.includes(Buffer.alloc(32, 22).toString("base64url")), false);
+  const restored = escrow.importKeyring({ envelope, passphrase });
+  assert.deepEqual(restored.keyIds, ["new-v2", "old-v1"]);
+  assert.equal(Buffer.from(restored.keyring["old-v1"], "base64url").equals(keys.get("old-v1")), true);
+  assert.equal(Buffer.from(restored.keyring["new-v2"], "base64url").equals(keys.get("new-v2")), true);
+});
+
+test("offline key escrow rejects wrong passphrases and invalid key material", () => {
+  const { createNativeStorageKeyEscrow } = require("./native-storage-key-escrow");
+  const escrow = createNativeStorageKeyEscrow();
+  const envelope = escrow.exportKeyring({
+    keyProvider: () => Buffer.alloc(32, 1),
+    keyIds: ["local-v1"],
+    passphrase: "a sufficiently long escrow passphrase"
+  });
+  assert.throws(() => escrow.importKeyring({
+    envelope, passphrase: "a different sufficiently long passphrase"
+  }), { code: "N_STORAGE_ESCROW_AUTH_FAILED" });
+  assert.throws(() => escrow.exportKeyring({
+    keyProvider: () => Buffer.alloc(16),
+    keyIds: ["local-v1"],
+    passphrase: "a sufficiently long escrow passphrase"
+  }), { code: "N_STORAGE_KEY_INVALID" });
+});
