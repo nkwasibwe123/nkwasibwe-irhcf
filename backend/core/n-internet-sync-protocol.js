@@ -43,7 +43,9 @@ function createNInternetSyncProtocol(options = {}) {
     const from = validateId(input.from, "from");
     const to = validateId(input.to, "to");
     const type = validateId(input.type, "type");
-    const payloadText = canonical(input.payload);
+    const serializedPayload = JSON.stringify(input.payload);
+    if (serializedPayload === undefined) throw new TypeError("A JSON-serializable payload is required.");
+    const payloadText = canonical(JSON.parse(serializedPayload));
     const payloadBytes = Buffer.byteLength(payloadText);
     if (payloadBytes > maxPayloadBytes) throw new RangeError("Sync payload exceeds the configured limit.");
     const timestamp = Number(now());
@@ -94,7 +96,14 @@ function createNInternetSyncProtocol(options = {}) {
     if (!Number.isSafeInteger(envelope.issuedAt) || !Number.isSafeInteger(envelope.expiresAt) || envelope.expiresAt <= envelope.issuedAt || envelope.expiresAt - envelope.issuedAt > maxTtlMs) return { valid:false, reason:"invalid_time_window" };
     if (envelope.issuedAt > timestamp + 30_000) return { valid:false, reason:"issued_in_future" };
     if (envelope.expiresAt <= timestamp) return { valid:false, reason:"expired" };
-    const payloadText = canonical(envelope.payload);
+    let payloadText;
+    try {
+      const serializedPayload = JSON.stringify(envelope.payload);
+      if (serializedPayload === undefined) return { valid:false, reason:"payload_integrity_failed" };
+      payloadText = canonical(JSON.parse(serializedPayload));
+    } catch {
+      return { valid:false, reason:"payload_integrity_failed" };
+    }
     if (Buffer.byteLength(payloadText) > maxPayloadBytes || !safeEqualHex(digest(payloadText), envelope.payloadSha256)) return { valid:false, reason:"payload_integrity_failed" };
     const unsigned = { ...envelope };
     delete unsigned.signature;
