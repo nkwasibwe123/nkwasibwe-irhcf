@@ -6,6 +6,15 @@ function createNativeStorageSnapshotLock({ pool, lockKey = SNAPSHOT_LOCK_KEY } =
   if (!pool || typeof pool.connect !== "function") {
     throw new Error("Native storage snapshot lock requires a PostgreSQL pool.");
   }
+  // The lock holds one dedicated pool connection while the protected task
+  // performs its own repository queries through the pool. A single-connection
+  // pool would therefore wait forever for the connection held by this lock.
+  const configuredMax = Number(pool.options?.max);
+  if (Number.isFinite(configuredMax) && configuredMax > 0 && configuredMax < 2) {
+    const error = new Error("Native storage snapshot lock requires a PostgreSQL pool with at least two connections.");
+    error.code = "N_STORAGE_POOL_CAPACITY_INVALID";
+    throw error;
+  }
   const key = String(lockKey);
   if (!/^-?\d+$/.test(key)) throw new Error("Native storage snapshot lock key must be a bigint.");
 
