@@ -102,6 +102,20 @@ test("stale lease token cannot acknowledge, retry, or conflict a reclaimed item"
   }
 });
 
+test("malformed fencing tokens fail closed without throwing", async () => {
+  const f = await fixture();
+  try {
+    const item = await f.queue.enqueue({idempotencyKey:"token:0000001",type:"sync.push",payload:{}});
+    const lease = (await f.queue.claim())[0];
+    assert.equal(await f.queue.acknowledge(item.id, "x"), false);
+    assert.equal(await f.queue.retry(item.id, "BAD_TOKEN", "x"), false);
+    assert.equal(await f.queue.markConflict(item.id, {}, "x"), false);
+    assert.equal(await f.queue.acknowledge(item.id, lease.leaseToken), true);
+  } finally {
+    await fs.rm(f.directory,{recursive:true,force:true});
+  }
+});
+
 test("repeated worker crashes eventually dead-letter an expired lease", async () => {
   const f = await fixture({ maxAttempts:2 });
   try {
