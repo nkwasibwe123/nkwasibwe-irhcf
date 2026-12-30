@@ -16,3 +16,8 @@ This module is not mounted into authentication or NCC routes. A caller must comb
 
 ## Deployment requirements
 Before production use, validate the actual users.id type, provision the native keyring root securely, back up and recover that root, add database migration/retention controls, and perform security review. No production migration is performed by this change.
+
+
+## Concurrent issuance protection
+
+Recovery-code replacement now takes a PostgreSQL transaction-scoped advisory lock keyed by the user ID before revoking the prior unused set and inserting the replacement set. This serializes simultaneous issuance attempts for one account, preventing concurrent transactions from leaving two separately issued active sets. Different accounts use different lock keys.
