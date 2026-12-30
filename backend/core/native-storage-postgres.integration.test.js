@@ -329,3 +329,36 @@ test("PostgreSQL integration: recovery finishes delete after metadata is hidden 
       assert.equal(ledger.rows[0].state, "completed");
     });
   });
+
+
+test("PostgreSQL integration: key rotation compare-and-swap switches one immutable generation", {
+  skip: !connectionString
+}, async t => {
+  await withDatabase(t, async ({ pool, userId }) => {
+    const metadata = createNativeStorageMetadataRepository(pool);
+    const objectId = crypto.randomUUID();
+    const oldStorageKey = crypto.randomUUID();
+    const newStorageKey = crypto.randomUUID();
+    await metadata.create({
+      userId, id: objectId, storageKey: oldStorageKey,
+      name: "key-rotation.bin", logicalBytes: 14, storedBytes: 46,
+      sha256: crypto.createHash("sha256").update("key-rotation").digest("hex"),
+      keyId: "old-v1"
+    });
+    const updated = await metadata.updateEncryptionGeneration({
+      userId, objectId, expectedStorageKey: oldStorageKey,
+      storageKey: newStorageKey, keyId: "new-v2", storedBytes: 62
+    });
+    assert.equal(updated.storage_key, newStorageKey);
+    assert.equal(updated.key_id, "new-v2");
+    assert.equal(Number(updated.stored_bytes), 62);
+    const stale = await metadata.updateEncryptionGeneration({
+      userId, objectId, expectedStorageKey: oldStorageKey,
+      storageKey: crypto.randomUUID(), keyId: "other-v3", storedBytes: 70
+    });
+    assert.equal(stale, null);
+    const authoritative = await metadata.get(userId, objectId);
+    assert.equal(authoritative.storage_key, newStorageKey);
+    assert.equal(authoritative.key_id, "new-v2");
+  });
+});
