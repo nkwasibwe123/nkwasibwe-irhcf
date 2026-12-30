@@ -31,7 +31,8 @@ function createEncryptedNativeFileStorage({ storage, encryption } = {}) {
       error.code = "N_STORAGE_ID_INVALID";
       throw error;
     }
-    const encrypted = encryption.encrypt(data, { userId, objectId: id });
+    const keyId = String(input.keyId || encryption.activeKeyId);
+    const encrypted = encryption.encrypt(data, { userId, objectId: id, keyId });
     const stored = await storage.put(userId, {
       id: storageKey,
       objectId: id,
@@ -40,7 +41,7 @@ function createEncryptedNativeFileStorage({ storage, encryption } = {}) {
       data: encrypted,
       originalBytes: data.length,
       encrypted: true,
-      keyId: encryption.activeKeyId
+      keyId
     });
     return {
       ...stored,
@@ -49,7 +50,7 @@ function createEncryptedNativeFileStorage({ storage, encryption } = {}) {
       bytes: data.length,
       storedBytes: stored.bytes,
       encrypted: true,
-      keyId: encryption.activeKeyId
+      keyId
     };
   }
 
