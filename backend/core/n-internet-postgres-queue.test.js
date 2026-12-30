@@ -22,10 +22,13 @@ function fakePool() {
       const row=rows.get(keyIndex.get(values[0]+":"+values[1]));
       return { rows:row?[{item_id:row.item_id,operation_type:row.operation_type,payload_sha256:row.payload_sha256,state:row.state}]:[] };
     }
-    if (sql.includes("SELECT item_id,operation_type,idempotency_key,payload,attempts FROM n_internet_sync_queue")) {
+    if (sql.includes("SELECT item_id,operation_type,idempotency_key,payload,attempts,state FROM n_internet_sync_queue")) {
       const now=Date.now(), owner=values[0], limit=values[1];
       const found=[...rows.values()].filter(r=>r.owner_id===owner&&((r.state==="pending"&&r.next_attempt_at.getTime()<=now)||(r.state==="leased"&&r.lease_until&&r.lease_until.getTime()<=now))).sort((a,b)=>a.created_at-b.created_at).slice(0,limit);
       return { rows:found.map(r=>({item_id:r.item_id,operation_type:r.operation_type,idempotency_key:r.idempotency_key,payload:r.payload,attempts:r.attempts,state:r.state})) };
+    }
+    if (sql.includes("SET state='dead'")) {
+      const r=rows.get(values[0]);r.state="dead";r.attempts=Number(values[2]);r.lease_token=null;r.lease_until=null;return {rows:[]};
     }
     if (sql.includes("SET state='leased'")) {
       const r=rows.get(values[0]); r.state="leased"; r.attempts=Number(values[4]); r.lease_token=values[2]; r.lease_until=new Date(Date.now()+Number(values[3])); return {rows:[{lease_until:r.lease_until}]};
