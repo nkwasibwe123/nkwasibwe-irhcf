@@ -120,6 +120,69 @@ test("metadata publication locks and validates the exact live upload lease", asy
   ]);
 });
 
+test("transactional delete tombstone rejects stale lease owners before changing metadata", async () => {
+  const calls = [];
+  const pool = {
+    async connect() {
+      return {
+        async query(sql, params) {
+          calls.push({ sql: String(sql).trim(), params });
+          if (/SELECT operation_id FROM native_storage_operations/.test(sql)) return { rows: [] };
+          return { rows: [] };
+        },
+        release() {}
+      };
+    },
+    async query() { return { rows: [] }; }
+  };
+  const repo = createNativeStorageMetadataRepository(pool);
+  await assert.rejects(repo.markDeletedWithOperationLease({
+    userId: object.userId,
+    objectId: object.id,
+    operationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    leaseOwner: "stale-worker"
+  }), { code: "N_STORAGE_OPERATION_LEASE_LOST" });
+  assert.ok(calls.some(call => call.sql === "ROLLBACK"));
+  assert.equal(calls.some(call => call.sql.includes("UPDATE native_storage_objects SET deleted_at")), false);
+});
+
+test("transactional delete tombstone validates and locks the current lease in its transaction", async () => {
+  const calls = [];
+  const tombstone = { id: object.id, storage_key: object.storageKey, deleted_at: new Date().toISOString() };
+  const pool = {
+    async connect() {
+      return {
+        async query(sql, params) {
+          calls.push({ sql: String(sql).trim(), params });
+          if (/SELECT operation_id FROM native_storage_operations/.test(sql)) {
+            return { rows: [{ operation_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }] };
+          }
+          if (/UPDATE native_storage_objects SET deleted_at/.test(sql)) return { rows: [tombstone] };
+          return { rows: [] };
+        },
+        release() {}
+      };
+    },
+    async query() { return { rows: [] }; }
+  };
+  const repo = createNativeStorageMetadataRepository(pool);
+  const result = await repo.markDeletedWithOperationLease({
+    userId: object.userId,
+    objectId: object.id,
+    operationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    leaseOwner: "current-worker"
+  });
+  assert.equal(result.storage_key, object.storageKey);
+  const fence = calls.find(call => call.sql.includes("SELECT operation_id FROM native_storage_operations"));
+  const update = calls.find(call => call.sql.includes("UPDATE native_storage_objects SET deleted_at"));
+  assert.match(fence.sql, /operation_type='delete'/);
+  assert.match(fence.sql, /state IN \('deleting','failed'\)/);
+  assert.match(fence.sql, /lease_owner=\$4 AND lease_until > NOW\(\)/);
+  assert.ok(calls.findIndex(call => call.sql === "BEGIN") < calls.indexOf(fence));
+  assert.ok(calls.indexOf(fence) < calls.indexOf(update));
+  assert.ok(calls.indexOf(update) < calls.findIndex(call => call.sql === "COMMIT"));
+});
+
 test("rejects invalid account IDs, object IDs, digests and encryption key IDs", async () => {
   const repo = createNativeStorageMetadataRepository(mockPool());
   await assert.rejects(repo.get(0, object.id), { code: "N_STORAGE_USER_INVALID" });
