@@ -132,4 +132,31 @@ function createNccGoogleIdentityProof({
   return Object.freeze({ ensureSchema, begin, complete });
 }
 
-module.exports = { createNccGoogleIdentityProof, stateDigest };
+function createNccRecoveryIdentityVerifier({ passwordVerifier, googleProof } = {}) {
+  if (!passwordVerifier || typeof passwordVerifier.verifyIdentityProof !== "function" ||
+      !googleProof || typeof googleProof.complete !== "function") {
+    throw new TypeError("Password and Google proof verifiers are required.");
+  }
+  async function verifyIdentityProof({ userId, recoveryRequestId, proof } = {}) {
+    if (!proof || typeof proof !== "object" || Array.isArray(proof)) return false;
+    if (proof.method === "password") {
+      return passwordVerifier.verifyIdentityProof({ userId, proof });
+    }
+    if (proof.method !== "google" || typeof proof.transactionId !== "string" ||
+        typeof proof.state !== "string" || typeof proof.code !== "string") return false;
+    try {
+      const verified = await googleProof.complete({
+        userId, transactionId: proof.transactionId, state: proof.state, code: proof.code
+      });
+      return verified?.verified === true &&
+        verified.recoveryRequestId === recoveryRequestId;
+    } catch {
+      return false;
+    }
+  }
+  return Object.freeze({ verifyIdentityProof });
+}
+
+module.exports = {
+  createNccGoogleIdentityProof, createNccRecoveryIdentityVerifier, stateDigest
+};
