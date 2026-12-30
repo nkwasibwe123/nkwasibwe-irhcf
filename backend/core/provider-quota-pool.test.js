@@ -27,11 +27,11 @@ test("provider Retry-After header value controls cooldown within safe bounds", a
 test("repeated quota failures use bounded exponential backoff", async () => {
   let now = 10_000;
   const pool = new ProviderQuotaPool({ now: () => now, defaultQuotaCooldownMs: 10_000, maxQuotaCooldownMs: 30_000 });
-  assert.equal(await pool.recordFailure("groq", { status: 429 }).retryAfterMs, 10_000);
+  assert.equal((await pool.recordFailure("groq", { status: 429 })).retryAfterMs, 10_000);
   now += 10_001;
-  assert.equal(await pool.recordFailure("groq", { status: 429 }).retryAfterMs, 20_000);
+  assert.equal((await pool.recordFailure("groq", { status: 429 })).retryAfterMs, 20_000);
   now += 20_001;
-  assert.equal(await pool.recordFailure("groq", { status: 429 }).retryAfterMs, 30_000);
+  assert.equal((await pool.recordFailure("groq", { status: 429 })).retryAfterMs, 30_000);
 });
 
 test("successful provider response clears its cooldown and failure streak", async () => {
