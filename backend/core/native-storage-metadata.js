@@ -30,9 +30,15 @@ async function ensureNativeStorageMetadataSchema(pool) {
       sha256 CHAR(64) NOT NULL CHECK (sha256 ~ '^[a-f0-9]{64}$'),
       encrypted BOOLEAN NOT NULL DEFAULT TRUE CHECK (encrypted = TRUE),
       key_id VARCHAR(40) NOT NULL,
+      storage_key UUID,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       deleted_at TIMESTAMPTZ
     );
+    ALTER TABLE native_storage_objects ADD COLUMN IF NOT EXISTS storage_key UUID;
+    UPDATE native_storage_objects SET storage_key=id WHERE storage_key IS NULL;
+    ALTER TABLE native_storage_objects ALTER COLUMN storage_key SET NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_native_storage_user_storage_key
+      ON native_storage_objects(user_id, storage_key);
     CREATE INDEX IF NOT EXISTS idx_native_storage_user_created
       ON native_storage_objects(user_id, created_at DESC, id)
       WHERE deleted_at IS NULL;
@@ -62,7 +68,8 @@ function createNativeStorageMetadataRepository(pool, {
     const storedBytes = Number(input.storedBytes);
     const digest = String(input.sha256 || "").toLowerCase();
     const keyId = String(input.keyId || "");
-    if (!UUID.test(id) || !Number.isSafeInteger(logicalBytes) || logicalBytes < 1 ||
+    const storageKey = String(input.storageKey || id);
+    if (!UUID.test(id) || !UUID.test(storageKey) || !Number.isSafeInteger(logicalBytes) || logicalBytes < 1 ||
         !Number.isSafeInteger(storedBytes) || storedBytes < 1 || !SHA256.test(digest) ||
         !/^[a-zA-Z0-9_-]{1,40}$/.test(keyId)) {
       throw metadataError("Invalid native storage object metadata.", "N_STORAGE_METADATA_INVALID");
@@ -87,12 +94,12 @@ function createNativeStorageMetadataRepository(pool, {
 
       const inserted = await client.query(`
         INSERT INTO native_storage_objects
-          (id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE,$8)
-        RETURNING id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id,created_at
+          (id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id,storage_key)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE,$8,$9)
+        RETURNING id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id,storage_key,created_at
       `, [id, userId, String(input.name || "file").slice(0,180),
         String(input.contentType || "application/octet-stream").slice(0,120),
-        logicalBytes, storedBytes, digest, keyId]);
+        logicalBytes, storedBytes, digest, keyId, storageKey]);
       await client.query("COMMIT");
       began = false;
       return inserted.rows[0] || null;
@@ -108,7 +115,7 @@ function createNativeStorageMetadataRepository(pool, {
     const owner = validateUserId(userId);
     const pageSize = Math.max(1, Math.min(200, Number(limit) || 100));
     const result = await pool.query(`
-      SELECT id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id,created_at
+      SELECT id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id,storage_key,created_at
       FROM native_storage_objects
       WHERE user_id=$1 AND deleted_at IS NULL
         AND ($2::timestamptz IS NULL OR created_at < $2)
@@ -124,6 +131,17 @@ function createNativeStorageMetadataRepository(pool, {
     const result = await pool.query(`
       SELECT id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id,created_at
       FROM native_storage_objects WHERE user_id=$1 AND id=$2 AND deleted_at IS NULL LIMIT 1
+    `, [owner, id]);
+    return result.rows[0] || null;
+  }
+
+  async function getIncludingDeleted(userId, objectId) {
+    const owner = validateUserId(userId);
+    const id = String(objectId || "");
+    if (!UUID.test(id)) throw metadataError("Invalid storage object identifier.", "N_STORAGE_ID_INVALID");
+    const result = await pool.query(`
+      SELECT id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id,storage_key,created_at,deleted_at
+      FROM native_storage_objects WHERE user_id=$1 AND id=$2 LIMIT 1
     `, [owner, id]);
     return result.rows[0] || null;
   }
@@ -157,7 +175,7 @@ function createNativeStorageMetadataRepository(pool, {
     };
   }
 
-  return Object.freeze({ create, list, get, markDeleted, usage, limits: Object.freeze({ userQuotaBytes: quota, maxFilesPerUser: maxFiles }) });
+  return Object.freeze({ create, list, get, getIncludingDeleted, markDeleted, usage, limits: Object.freeze({ userQuotaBytes: quota, maxFilesPerUser: maxFiles }) });
 }
 
 module.exports = {
