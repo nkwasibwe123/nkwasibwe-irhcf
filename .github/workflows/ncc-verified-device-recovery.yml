@@ -14,6 +14,7 @@ on:
       - "backend/core/ncc-device-recovery-browser-ui.test.js"
       - "backend/core/ncc-device-enrollment-browser-ui.test.js"
       - "backend/server.js"
+      - "backend/core/server-request-log-redaction.test.js"
       - "docs/NKWASIBWE_NATIVE_OAUTH_CONTEXT_CIPHER.md"
       - "backend/core/ncc-device-proof.js"
       - "backend/core/ncc-identity-proof.js"
@@ -45,7 +46,7 @@ jobs:
       - run: node --check backend/core/native-recovery-code-vault.js && node --test backend/core/native-recovery-code-vault.test.js
       - run: node --check backend/core/native-oauth-context-cipher.js && node --test backend/core/native-oauth-context-cipher.test.js
       - run: node --check backend/core/ncc-recovery-runtime.js && node --test backend/core/ncc-recovery-runtime.test.js
-      - run: node --check backend/server.js && node --test backend/core/ncc-recovery-server-wiring.test.js
+      - run: node --check backend/server.js && node --test backend/core/ncc-recovery-server-wiring.test.js backend/core/server-request-log-redaction.test.js
       - run: node --test backend/core/ncc-device-recovery-browser-ui.test.js
       - run: node --test backend/core/ncc-device-enrollment-browser-ui.test.js
       - run: node --check backend/core/ncc-device-proof.js
