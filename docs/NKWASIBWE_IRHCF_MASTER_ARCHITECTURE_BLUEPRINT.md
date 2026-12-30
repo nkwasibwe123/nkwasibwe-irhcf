@@ -451,6 +451,7 @@ The server initializes the storage schemas before starting the recovery worker a
 Remaining production-readiness work:
 - Configure persistent storage and backup locations only after explicit approval; verify disk capacity, permissions, ownership, backups and restore on the actual host.
 - Run a documented full restore drill against a separate empty database and filesystem, including recovery from process/host interruption.
+- If database restore reports an error during or after COMMIT, preserve the restored encrypted file tree until the database outcome is verified; do not automatically delete ciphertext on an ambiguous commit result.
 - Provide secure key escrow and a tested key rotation/re-encryption procedure. A keyring enables reads across key IDs but does not itself re-encrypt existing objects.
 - Add scheduled backup/retention, off-host backup replication, monitoring/alerting for dead-letter operations and missing blobs, audit/retention policy, malware scanning where required, and multi-host storage replication if multiple hosts are used.
 - The current recovery worker cannot reconstruct upload payloads if a process crashes before the encrypted blob is durably published. Such operations must be surfaced as content loss/dead-letter cases, never recreated with fabricated data.
