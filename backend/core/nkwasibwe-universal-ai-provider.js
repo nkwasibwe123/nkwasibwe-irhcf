@@ -236,7 +236,8 @@ function createExecutionEngineUniversalAIProvider({ executionEngine, env = proce
         costClass: adapter.metadata?.costClass || (adapter.provider === "local" ? "free_local" : "unknown"),
         allowedByBudget: isProviderAllowedByBudget(adapter.provider, env),
         capabilities: ["text"]
-      }));
+      }))
+      .filter((provider) => provider.allowedByBudget);
   }
 
   async function generate({ messages, task = "general", capabilities = [], provider = null, options = {} } = {}) {
@@ -257,9 +258,11 @@ function createExecutionEngineUniversalAIProvider({ executionEngine, env = proce
       taskRunId: options.taskRunId || null,
       input: { messages: safeMessages, options },
       provider: provider || null,
+      // This facade is governed by the project's strict no-charge default.
+      // Never let a caller-supplied option disable the execution engine's budget gate.
       metadata: {
         providerOptions: options,
-        ...(options.zeroCostOnly === true ? { zeroCostOnly: true } : {})
+        zeroCostOnly: true
       }
     });
     const response = result?.result;
