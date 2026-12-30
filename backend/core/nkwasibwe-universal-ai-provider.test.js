@@ -174,10 +174,15 @@ test("universal facade uses the real IRHCF registry, budget gate and failover en
   const engine = new ExecutionEngine({ adapterRegistry: registry, costPolicyEnv: env });
   const { createExecutionEngineUniversalAIProvider } = require("./nkwasibwe-universal-ai-provider");
   const universal = createExecutionEngineUniversalAIProvider({ executionEngine: engine, env });
-  const result = await universal.generate({
-    messages: [{ role: "user", content: "test central routing" }],
-    options: { zeroCostOnly: true }
-  });
+  let result;
+  try {
+    result = await universal.generate({
+      messages: [{ role: "user", content: "test central routing" }],
+      options: { zeroCostOnly: true }
+    });
+  } catch (error) {
+    assert.fail(JSON.stringify({ code: error.code, failures: error.failures, message: error.message }));
+  }
   assert.equal(result.text, "verified fallback");
   assert.equal(result.selectedProvider, "groq");
   assert.equal(result.attempts, 2);
