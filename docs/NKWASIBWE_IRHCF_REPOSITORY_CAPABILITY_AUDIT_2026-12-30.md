@@ -107,3 +107,26 @@ A capability can move to **verified/working** only when implementation, authoriz
 ## 8. Release safety
 
 This audit is documentation-only. It does not merge the PR, deploy services, change secrets, enable sandbox execution, or authorize paid services. All production-impacting and billable actions remain behind explicit owner approval.
+
+## 9. NCC card focused security inspection (2026-12-30)
+
+The following findings were confirmed by reading `backend/routes/ncc-card-routes.js`, `backend/routes/ncc-card-routes.test.js`, and the authentication setup in `backend/server.js` on `feature/nkwasibwe-ncc-card-preview`:
+
+- `GET /ncc/card` and `POST /ncc/card/issue` are protected by the existing bearer-token `authenticateToken` middleware and scope card lookup/issuance to the authenticated `req.user.id`.
+- Issuance requires explicit confirmation that the card is free, a selected category digit (7 or 8), and explicit consent to publicly reveal that category digit in the member number.
+- The member number is generated as a unique 10-digit value in the `25087xxxxx` or `25088xxxxx` format; issuance is idempotent per user through a unique database constraint and `ON CONFLICT(user_id) DO NOTHING`.
+- Rate limiting is applied to card reads and issuance when the supplied rate-limit function is configured.
+- The returned card explicitly reports `paymentCard: false` and `realPaymentsEnabled: false`; this NCC membership identifier is not a payment card.
+- Existing route tests cover consent, number format, account-scoped lookup, idempotent return of an existing card, and rate limiting.
+
+**Confirmed gap:** these two card endpoints do not implement cryptographic device binding, device enrollment, device revocation, or account recovery. They currently rely on the bearer-token authentication middleware. Therefore, the product must not claim that an NCC card is locked to one phone until a server-enforced device proof is implemented and tested.
+
+**Required safe implementation sequence before enabling a one-phone lock:**
+1. Add a device enrollment flow using a non-exportable browser-held private key and a server-stored public key; never accept a client-supplied device ID as proof.
+2. Add short-lived, single-use server challenges and verify signatures server-side with strict algorithm/key validation and replay protection.
+3. Enforce device proof on every NCC card operation and on related sensitive NCC services, not just on the card issue screen.
+4. Add explicit device replacement/recovery with verified account recovery, audit events, rate limits, and a way to revoke lost devices without permanently locking out the legitimate owner.
+5. Test enrollment, valid/invalid signatures, replay, wrong-account keys, concurrent enrollment, lost-device recovery, revoked devices, and all protected endpoints.
+6. Roll out in stages; do not silently lock existing members out. Keep the existing bearer-token-only path clearly marked as not device-bound until migration is complete.
+
+No device-binding code, database migration, secret, paid service, deployment, or production setting was changed during this focused inspection.
