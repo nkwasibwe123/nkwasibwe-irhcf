@@ -103,8 +103,9 @@ function validateSnapshot(snapshot) {
         !/^[a-zA-Z0-9_-]{1,40}$/.test(targetKeyId) || sourceKeyId === targetKeyId ||
         !ROTATION_STATES.has(job.state) ||
         !Number.isSafeInteger(attempts) || attempts < 0 ||
-        !Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 50 ||
+        !Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 50 || attempts > maxAttempts ||
         ![scanned, rotated, failed].every(value => Number.isSafeInteger(value) && value >= 0) ||
+        rotated + failed > scanned ||
         ((cursorCreatedAt === null) !== (cursorObjectId === null)) ||
         (cursorCreatedAt !== null && !isValidTimestamp(cursorCreatedAt)) ||
         (cursorObjectId !== null && !UUID.test(String(cursorObjectId))) ||
