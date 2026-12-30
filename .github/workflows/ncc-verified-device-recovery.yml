@@ -21,6 +21,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci --ignore-scripts
       - run: node --check backend/core/ncc-verified-device-recovery.js
       - run: node --check backend/core/ncc-device-proof.js
       - run: node --test backend/core/ncc-device-proof.test.js
