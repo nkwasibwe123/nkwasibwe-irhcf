@@ -216,6 +216,7 @@
             <button class="dashboard-category-card" type="button" data-dashboard-category="agents"><span class="dashboard-card-icon">🤖</span><strong>Agents & Automation</strong><span>Long tasks, agent teams, capabilities and business research.</span><span class="category-open">Open workspace →</span></button>
             <button class="dashboard-category-card" type="button" data-dashboard-category="settings"><span class="dashboard-card-icon">⚙️</span><strong>Settings</strong><span>Language and interface preferences.</span><span class="category-open">Open settings →</span></button>
             <a class="dashboard-category-card" href="friends.html" style="text-decoration:none;color:inherit"><span class="dashboard-card-icon">💬</span><strong>Chat with Friends</strong><span>Social feed, private chats, communities, creators and professional connections.</span><span class="category-open">Open social workspace →</span></a>
+            <a class="dashboard-category-card ncc-card-launch" href="ncc-card.html" style="text-decoration:none;color:inherit"><span class="dashboard-card-icon">📞</span><strong>NCC – Nkwasibwe Communication Card</strong><span>Free personal member card for communication and Nkwasibwe services.</span><span class="category-open">Open your FREE NCC card →</span></a>
             <a class="dashboard-category-card" href="market.html" style="text-decoration:none;color:inherit"><span class="dashboard-card-icon">🛍️</span><strong>Nkwasibwe Market</strong><span>Manage products, keep a saved cart, and continue to hosted checkout.</span><span class="category-open">Open marketplace →</span></a>
             <a class="dashboard-category-card n-rendering-power-card" href="n-rendering-power.html" style="text-decoration:none;color:inherit"><span class="dashboard-card-icon">☁️</span><strong>N rendering power</strong><span>Cloud infrastructure, deployments, databases, workflows, networking, monitoring, security and migration to IRHCF.</span><span class="category-open">Open cloud control plane →</span></a>
             <a class="dashboard-category-card n-internet-card" href="n-internet.html" style="text-decoration:none;color:inherit"><span class="dashboard-card-icon">🌐</span><strong>N-Internet</strong><span>Private network status, one-time node enrollment, owner approval and revocation.</span><span class="category-open">Open network workspace →</span></a>
@@ -381,6 +382,11 @@
                 </section>
                 <section class="settings-group" data-settings-group="account" hidden><h4>Account & session</h4>
                   <div class="settings-account-summary" id="settingsAccountSummary">Sign in to manage account-scoped preferences.</div>
+                  <div class="settings-account-link-card">
+                    <div><strong>Google account</strong><p>Link Google to this existing IRHCF account after signing in. The verified Google email must match this account's email; accounts are never merged automatically.</p></div>
+                    <button type="button" class="task-secondary-button" id="settingsGoogleLinkButton">Link Google account</button>
+                    <p id="settingsGoogleLinkStatus" role="status" aria-live="polite">Google linking is available only while signed in.</p>
+                  </div>
                   <p>These preferences are stored separately for the currently signed-in account on this browser. Cross-device sync requires a secure server-side account settings service.</p>
                 </section>
                 <section class="settings-group" data-settings-group="advanced" hidden><h4>Advanced</h4>

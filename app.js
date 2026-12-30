@@ -8842,6 +8842,7 @@ function updateAccountSetting(key, value) {
 }
 function showSettingsCategory(category) {
   if (!generalSettingsPanel) return;
+  if (category === "account") refreshGoogleLinkStatus();
   generalSettingsPanel.querySelectorAll("[data-settings-category]").forEach(button => {
     const active = button.dataset.settingsCategory === category;
     button.classList.toggle("active", active);
@@ -8893,10 +8894,91 @@ function applySettingsRequest(request) {
   const label = match.key.replace(/([A-Z])/g," $1").toLowerCase();
   return {ok:true,message:"Applied and saved: " + label + " = " + String(match.value) + ". I updated this account's settings profile on this browser."};
 }
+async function refreshGoogleLinkStatus() {
+  const button = document.getElementById("settingsGoogleLinkButton");
+  const status = document.getElementById("settingsGoogleLinkStatus");
+  if (!authToken) {
+    if (button) { button.disabled = false; button.textContent = "Link Google account"; }
+    if (status) status.textContent = "Sign in to your existing IRHCF account before linking Google.";
+    return;
+  }
+  if (status) status.textContent = "Checking Google account link status…";
+  try {
+    const data = await apiRequest("/api/auth/google/link/status");
+    if (data?.linked) {
+      if (button) { button.disabled = true; button.textContent = "Google account linked"; }
+      if (status) status.textContent = "A Google account is already linked to this IRHCF account.";
+    } else {
+      if (button) { button.disabled = false; button.textContent = "Link Google account"; }
+      if (status) status.textContent = "No Google account is linked yet.";
+    }
+  } catch (error) {
+    if (button) { button.disabled = false; button.textContent = "Link Google account"; }
+    if (status) status.textContent = String(error?.message || "Could not check Google link status.");
+  }
+}
+
+function startGoogleAccountLinking() {
+  const button = document.getElementById("settingsGoogleLinkButton");
+  const status = document.getElementById("settingsGoogleLinkStatus");
+  if (!authToken) {
+    if (status) status.textContent = "Sign in to your existing IRHCF account before linking Google.";
+    showAuthenticationDialog();
+    return;
+  }
+  const password = window.prompt("Re-enter your IRHCF password to confirm that you own this account. Your password is sent only to IRHCF for verification and is not stored by this linking flow.");
+  if (!password) return;
+  const popup = window.open("about:blank", "irhcf-google-link", "popup,width=520,height=680");
+  if (!popup) {
+    if (status) status.textContent = "Browser blocked the popup. Allow popups for IRHCF and try again.";
+    return;
+  }
+  if (button) button.disabled = true;
+  if (status) status.textContent = "Starting secure Google account linking…";
+  let completed = false;
+  const onMessage = async event => {
+    if (event.origin !== new URL(API_BASE_URL).origin || event.data?.type !== "IRHCF_GOOGLE_LINK") return;
+    completed = true;
+    window.removeEventListener("message", onMessage);
+    if (button) button.disabled = false;
+    if (event.data.success) {
+      if (status) status.textContent = "Google account linked to this IRHCF account.";
+      if (button) { button.disabled = true; button.textContent = "Google account linked"; }
+      showToast("Google account linked successfully.", "success");
+    } else {
+      const message = String(event.data.error || "Google account linking could not be completed.");
+      if (status) status.textContent = message;
+      showToast(message, "error");
+    }
+    try { popup.close(); } catch {}
+  };
+  window.addEventListener("message", onMessage);
+  apiRequest("/api/auth/google/link/start", { method: "POST", body: JSON.stringify({ password }) }).then(data => {
+    if (!data?.authorizationUrl) throw new Error("The server did not return a Google authorization URL.");
+    popup.location.href = data.authorizationUrl;
+  }).catch(error => {
+    window.removeEventListener("message", onMessage);
+    if (button) button.disabled = false;
+    if (status) status.textContent = String(error?.message || "Could not start Google account linking.");
+    try { popup.close(); } catch {}
+  });
+  const popupCheck = window.setInterval(() => {
+    if (popup.closed) {
+      window.clearInterval(popupCheck);
+      window.removeEventListener("message", onMessage);
+      if (button) button.disabled = false;
+      if (!completed && status && status.textContent === "Starting secure Google account linking…") {
+        status.textContent = "Google linking was closed before completion.";
+      }
+    }
+  }, 500);
+}
+
 function initializeGeneralSettings() {
   if (!generalSettingsPanel) return;
   renderAccountSettings();
   showSettingsCategory("appearance");
+  document.getElementById("settingsGoogleLinkButton")?.addEventListener("click", startGoogleAccountLinking);
   generalSettingsPanel.querySelectorAll("[data-account-setting]").forEach(control => {
     control.addEventListener("change", () => {
       const key = control.dataset.accountSetting;
