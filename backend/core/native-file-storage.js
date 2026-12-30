@@ -157,7 +157,7 @@ function createNativeFileStorage({
         throw storageError("User storage quota would be exceeded.", "N_STORAGE_QUOTA_EXCEEDED");
       }
 
-      const id = crypto.randomUUID();
+      const id = input.id ? validateId(input.id) : crypto.randomUUID();
       const metadata = {
         id,
         userId: user,
