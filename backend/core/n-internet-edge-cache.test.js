@@ -152,7 +152,7 @@ test("cache health inspection reports corruption and orphan files without modify
   try {
     const stored = await fixture.cache.put("health integrity target");
     const blob = path.join(fixture.directory, stored.sha256.slice(0, 2), stored.sha256 + ".blob");
-    await fs.writeFile(blob, "tampered health target");
+    await fs.writeFile(blob, Buffer.alloc(Buffer.byteLength("health integrity target"), 0x78));
     const orphanHash = "a".repeat(64);
     const orphanDir = path.join(fixture.directory, orphanHash.slice(0, 2));
     await fs.mkdir(orphanDir, { recursive: true });
@@ -166,7 +166,7 @@ test("cache health inspection reports corruption and orphan files without modify
     assert.equal(report.orphanBlobs, 1);
     assert.equal(report.temporaryFiles, 1);
     assert.equal(report.destructiveRepairsPerformed, 0);
-    assert.equal(await fs.readFile(blob, "utf8"), "tampered health target");
+    assert.deepEqual(await fs.readFile(blob), Buffer.alloc(Buffer.byteLength("health integrity target"), 0x78));
     assert.equal(await fs.readFile(orphan, "utf8"), "orphan");
     assert.equal(await fs.readFile(temporary, "utf8"), "partial");
   } finally {
