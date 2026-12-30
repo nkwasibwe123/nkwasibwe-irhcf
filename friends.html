@@ -421,7 +421,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
  const token=()=>{try{return localStorage.getItem(TOKEN_KEY)||"";}catch(_){return "";}};
  function openDeviceDb(){return new Promise((resolve,reject)=>{const request=indexedDB.open("irhcf-ncc-device-key-v1",1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains("device"))request.result.createObjectStore("device");};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});}
  async function readDevice(){const db=await openDeviceDb();return new Promise((resolve,reject)=>{const tx=db.transaction("device","readonly"),request=tx.objectStore("device").get("current");request.onsuccess=()=>{db.close();resolve(request.result||null);};request.onerror=()=>{db.close();reject(request.error);};});}
- function base64url(bytes){let binary="";for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);return btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");}
+ function base64url(bytes){let binary="";for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
  async function call(path,options={}){
   const t=token();if(!t)throw new Error("Sign in to your Nkwasibwe IRHCF account first.");
   const headers={"Content-Type":"application/json","Authorization":"Bearer "+t,...(options.headers||{})};
@@ -431,7 +431,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const timestamp=String(Date.now()),nonce=base64url(crypto.getRandomValues(new Uint8Array(24)));
     const method=String(options.method||"GET").toUpperCase(),bodyText=options.body===undefined?"":String(options.body);
     const bodyHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bodyText)))).map(v=>v.toString(16).padStart(2,"0")).join("");
-    const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},local.privateKey,new TextEncoder().encode([method,path,timestamp,nonce,bodyHash].join("\\n")));
+    const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},local.privateKey,new TextEncoder().encode([method,path,timestamp,nonce,bodyHash].join("\n")));
     Object.assign(headers,{"X-NCC-Device-ID":local.deviceId,"X-NCC-Timestamp":timestamp,"X-NCC-Nonce":nonce,"X-NCC-Signature":base64url(signature)});
    }
   }
