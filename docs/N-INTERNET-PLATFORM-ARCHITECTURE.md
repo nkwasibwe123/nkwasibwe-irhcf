@@ -231,3 +231,21 @@ The new `backend/core/n-internet-postgres-queue.js` adapter provides a PostgreSQ
 - Completed and discarded records remain as tombstones so the idempotency key cannot be silently reused.
 - The adapter is implemented and unit-tested with a deterministic PostgreSQL pool mock. A real PostgreSQL migration/concurrency integration test is still required against the configured production database before enabling it.
 - The adapter is not yet selected by the production server and no N-Internet sync worker is registered in the production supervisor. This is deliberate until operation handlers, node authorization, durable storage validation, and end-to-end idempotency are in place.
+
+
+## High-performance and 6G-readiness strategy
+
+The performance policy in `backend/core/n-internet-performance-policy.js` ranks only fresh, measured, owner-approved and cost-authorized uplinks. It supports latency-first, balanced, throughput-first and data-saver profiles using measured RTT, jitter, packet loss, downlink and uplink capacity. Stale or invalid samples fail closed. Paid cellular or satellite links remain excluded unless both policy permission and explicit owner confirmation are present.
+
+The policy exposes the sum of measured eligible link capacities as a planning metric only. It is not actual application throughput and must never be presented as a speed test result. The module does not change routes, aggregate traffic, configure MPTCP/QUIC multipath, or enable forwarding. Those require separately reviewed data-plane implementations and end-to-end tests.
+
+Performance engineering acceptance gates:
+- Run repeatable throughput, latency, jitter, loss, DNS, MTU and reconnect tests from each supported gateway and client class.
+- Use active/passive probes with freshness limits and distinguish probe RTT from application latency.
+- Select routes by the workload profile while accounting for packet loss, jitter, capacity, congestion and explicitly authorized cost.
+- Add congestion-aware pacing, queue management (AQM), fair queuing, and per-user/device rate limits at the actual gateway data plane; never claim a policy-only module implements these.
+- Consider Wi-Fi 6/6E/7, 5G standalone/non-standalone and fibre backhaul where locally available and compatible. Real capability depends on modem/router radio bands, antenna design, spectrum, signal quality, provider plan, backhaul, and device support.
+- Keep a standards-neutral capability interface so future 6G-compatible hardware can be integrated after standards, spectrum, equipment and commercial networks are actually available. Software cannot upgrade a 4G/5G radio into 6G.
+- Do not promise a 6G-equivalent speed or fixed Mbps target. Report observed performance from real measurements and expose confidence, sample age and test conditions.
+
+The practical near-term target is to maximize the real capacity of the fastest lawful available uplink, reduce latency and loss, and avoid wasting data. It is not to label a network “6G” without real 6G access hardware and service.
