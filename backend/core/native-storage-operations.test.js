@@ -34,6 +34,23 @@ test("repository validates operation identity and operation type", async () => {
   await assert.rejects(repository.claim({ workerId: "../bad" }), { code: "N_STORAGE_WORKER_INVALID" });
 });
 
+test("inline reservation fences active uploads and deletes from recovery claims", async () => {
+  let captured;
+  const pool = {
+    query: async (sql, params) => {
+      captured = { sql: String(sql), params };
+      return { rows: [{ operation_id: OP, state: "pending", lease_owner: "inline-owner" }] };
+    },
+    connect: async () => ({})
+  };
+  const repository = createNativeStorageOperationsRepository(pool);
+  const reserved = await repository.reserveInline(OP, "inline-owner", 300000);
+  assert.equal(reserved.lease_owner, "inline-owner");
+  assert.match(captured.sql, /lease_owner IS NULL OR lease_owner=\$2 OR lease_until < NOW\(\)/);
+  assert.match(captured.sql, /state IN \('pending','deleting','failed'\)/);
+  assert.deepEqual(captured.params, [OP, "inline-owner", 300000]);
+});
+
 test("claim uses bounded leases and SKIP LOCKED for concurrent workers", async () => {
   let captured;
   const pool = {
