@@ -4,6 +4,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createNativeStorageSnapshotLock } = require("./native-storage-snapshot-lock");
 
+test("rejects a single-connection pool to prevent lock self-deadlock", () => {
+  assert.throws(
+    () => createNativeStorageSnapshotLock({ pool: { options: { max: 1 }, connect: async () => ({}) } }),
+    error => error.code === "N_STORAGE_POOL_CAPACITY_INVALID"
+  );
+});
+
 test("mutation lock acquires and releases a PostgreSQL shared advisory lock", async () => {
   const calls = [];
   const client = {
