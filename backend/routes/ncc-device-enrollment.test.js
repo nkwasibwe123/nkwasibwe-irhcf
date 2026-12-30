@@ -16,7 +16,7 @@ const auth=(req,res,next)=>{req.user={id:42};next();};
 
 test("NCC device enrollment requires a fresh challenge and valid P-256 proof",async()=>{
   const pair=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"});
-  const publicKey=pair.publicKey.export({format:"jwk"});
+  const exported=pair.publicKey.export({format:"jwk"});\n  const publicKey={kty:exported.kty,crv:exported.crv,x:exported.x,y:exported.y,ext:true,key_ops:["verify"]};
   let challengeHash="",consumed=false,stored=null;
   const pool={async query(sql,values){
     if(sql.includes("SELECT status FROM ncc_device_bindings"))return{rows:[]};
