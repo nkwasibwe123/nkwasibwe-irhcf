@@ -13,6 +13,7 @@ on:
       - "backend/core/ncc-recovery-server-wiring.test.js"
       - "backend/core/ncc-device-recovery-browser-ui.test.js"
       - "backend/core/ncc-device-enrollment-browser-ui.test.js"
+      - "backend/core/ncc-device-enrollment-browser-e2e.test.js"
       - "backend/server.js"
       - "backend/core/server-request-log-redaction.test.js"
       - "docs/NKWASIBWE_NATIVE_OAUTH_CONTEXT_CIPHER.md"
