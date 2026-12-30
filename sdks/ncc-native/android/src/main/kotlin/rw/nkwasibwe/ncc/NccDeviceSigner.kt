@@ -78,10 +78,13 @@ class NccDeviceSigner(
         val timestamp = timestampMillis.toString()
         val nonceBytes = ByteArray(24).also(random::nextBytes)
         val nonce = b64url(nonceBytes)
-        val bodyHash = MessageDigest.getInstance("SHA-256").digest(bodyBytes).toHex()
-        val canonical = listOf(method.uppercase(), requestTarget, timestamp, nonce, bodyHash)
-            .joinToString("\n")
-            .toByteArray(StandardCharsets.UTF_8)
+        val canonical = NccRequestCanonicalizer.canonical(
+            method = method,
+            requestTarget = requestTarget,
+            timestamp = timestamp,
+            nonce = nonce,
+            bodyBytes = bodyBytes
+        )
 
         val privateKey = keyStore.getKey(alias, null) as? java.security.PrivateKey
             ?: throw IllegalStateException("NCC device private key is missing; verified recovery is required")
@@ -121,6 +124,4 @@ class NccDeviceSigner(
     private fun b64url(bytes: ByteArray): String =
         Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
 
-    private fun ByteArray.toHex(): String =
-        joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
