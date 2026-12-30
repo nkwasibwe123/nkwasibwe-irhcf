@@ -99,6 +99,16 @@ systemctl list-timers nkwasibwe-irhcf-watchdog.timer
 
 The watchdog checks the backend container once per minute and asks Compose to start a missing/stopped container or restart one Docker reports as unhealthy. It deliberately does not restart a container whose health state is merely `starting` or unknown. CI tests this decision logic.
 
+## Self-hosted hardware inventory
+
+Before selecting or purchasing any server hardware, run the read-only inventory script on the intended Linux host:
+
+```sh
+bash scripts/nkwasibwe-irhcf-host-diagnostics.sh
+```
+
+It reports OS/architecture, logical CPU count, total RAM, free root-disk space, Node.js, Docker/Compose, systemd availability, and detectable NVIDIA/AMD GPU tooling. It makes no changes and contacts no external APIs. It is a capability inventory only: it does not benchmark inference, prove GPU compatibility, verify power/network redundancy, or authorize a purchase. CI executes the script to keep it operational.
+
 ## 24/7 recovery and failure domains
 
 - The current WorkerSupervisor restarts stopped in-process workers with bounded exponential backoff. This covers worker lifecycle inside one running Node process only.
