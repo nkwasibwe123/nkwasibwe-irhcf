@@ -236,7 +236,7 @@ function createNInternetEdgeCache(options = {}) {
   }
 
   async function stats() {
-    const entries = await listEntries();
+    const entries = (await listEntries()).filter((entry) => entry.expiresAt > Number(now()));
     const bytes = entries.reduce((sum, entry) => sum + entry.sizeBytes, 0);
     return Object.freeze({
       objects: entries.length,
