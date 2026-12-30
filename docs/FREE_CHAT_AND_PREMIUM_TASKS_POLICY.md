@@ -100,3 +100,12 @@ No real payment, provider charge, payout, paid infrastructure, or billing settin
 - Production status distinguishes free provider configured, quota verified, currently available, rate-limited, and unavailable.
 - The owner build environment remains at 0 RWF unless the owner explicitly approves a specific charge.
 - Actual split payouts remain disabled until recipient identity, account verification, and payment-provider settlement support are confirmed.
+
+
+## Nkwasibwe Pay sandbox foundation
+
+Nkwasibwe Pay is being developed as a provider-neutral payment core. The initial implementation is only an isolated sandbox simulator, not a licensed payment processor or wallet. It does not contact banks, mobile-money networks, payment gateways, or move real funds. It is opt-in, disabled by default, and forcibly disabled when `NODE_ENV=production`. Simulations are stored in a separate table and never enter the real financial transaction ledger.
+
+Sandbox allocation uses exact integer arithmetic: developer share = floor(total minor units × 80 / 100), and service-fund share = the remainder. This makes the simulated allocations reconcile exactly, including rounding. It is not a payout instruction.
+
+Real collection, custody, transfer, or payout must remain disabled until the legal operating model and applicable BNR authorization/licensing are confirmed, licensed financial partners are contracted, KYC/AML and consumer protections are implemented, and independent security and reconciliation reviews are complete. No real-money feature, paid infrastructure, paid API, or production activation is authorized by the sandbox implementation.
