@@ -14,7 +14,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
   if (!encryptedStorage || !["put", "get", "list", "remove"].every(name => typeof encryptedStorage[name] === "function")) {
     throw new Error("Native storage service requires encrypted file storage.");
   }
-  if (!metadata || !["create", "get", "list", "markDeleted", "markDeletedWithOperationLease", "updateEncryptionGeneration", "usage"].every(name => typeof metadata[name] === "function")) {
+  if (!metadata || !["create", "get", "list", "listByKeyId", "markDeleted", "markDeletedWithOperationLease", "updateEncryptionGeneration", "usage"].every(name => typeof metadata[name] === "function")) {
     throw new Error("Native storage service requires PostgreSQL metadata.");
   }
 
@@ -309,6 +309,48 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
     }));
   }
 
+  async function rotateEncryptionKeys(userId, sourceKeyId, targetKeyId = encryptedStorage.activeKeyId, {
+    limit = 25,
+    afterCreatedAt = null,
+    afterId = null
+  } = {}) {
+    const source = String(sourceKeyId || "");
+    const target = String(targetKeyId || "");
+    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(source) ||
+        !/^[a-zA-Z0-9_-]{1,40}$/.test(target) || source === target) {
+      throw storageServiceError("A distinct valid source and target key ID are required.", "N_STORAGE_KEY_ID_INVALID");
+    }
+    const pageSize = Math.max(1, Math.min(25, Number(limit) || 25));
+    const page = await metadata.listByKeyId(Number(validateUserId(userId)), source, {
+      limit: pageSize, afterCreatedAt, afterId
+    });
+    const results = [];
+    for (const row of page.rows) {
+      try {
+        results.push(await rotateEncryptionKey(userId, row.id, target));
+      } catch (error) {
+        results.push({
+          rotated: false,
+          id: row.id,
+          reason: "rotation_failed",
+          errorCode: String(error?.code || "N_STORAGE_ROTATION_FAILED")
+        });
+      }
+    }
+    const last = page.rows[page.rows.length - 1];
+    return {
+      sourceKeyId: source,
+      targetKeyId: target,
+      scanned: page.rows.length,
+      rotated: results.filter(item => item.rotated).length,
+      skipped: results.filter(item => !item.rotated && item.reason !== "rotation_failed").length,
+      failed: results.filter(item => item.reason === "rotation_failed").length,
+      hasMore: page.hasMore,
+      nextCursor: last ? { afterCreatedAt: last.created_at, afterId: last.id } : null,
+      results
+    };
+  }
+
   async function usage(userId) {
     const owner = String(validateUserId(userId));
     return metadata.usage(Number(owner));
@@ -345,7 +387,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
     }));
   }
 
-  return Object.freeze({ put, get, list, remove, usage, reconcile, rotateEncryptionKey, createRecoveryHandlers });
+  return Object.freeze({ put, get, list, remove, usage, reconcile, rotateEncryptionKey, rotateEncryptionKeys, createRecoveryHandlers });
 }
 
 module.exports = { createNativeStorageService };
