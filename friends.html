@@ -399,6 +399,55 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 })();
 </script>
 <div class="hero" data-dashboard="overview"><div><div class="eyebrow">Nkwasibwe IRHCF</div><h1>NCC 📞 — Nkwasibwe Communication Card</h1></div></div>
+<section class="feed-panel" id="nccMemberGate" aria-labelledby="nccMemberGateTitle">
+  <h2 id="nccMemberGateTitle">📞 Create your free NCC card</h2>
+  <p class="feed-subtitle">Create one unique NCC card for this account to discover other active NCC cardholders, message them and start calls.</p>
+  <div id="nccGateExisting" hidden><strong>Your NCC number</strong><p id="nccGateNumber" class="ncc-card-number"></p><p id="nccGateStatus" class="feed-subtitle"></p></div>
+  <div id="nccGateForm">
+    <label for="nccGateCategory">Choose the public category digit in your number</label>
+    <select id="nccGateCategory"><option value="">Choose…</option><option value="8">8 — Male category</option><option value="7">7 — Female category</option></select>
+    <label class="feed-subtitle"><input id="nccGateConsent" type="checkbox"> I understand that 7/8 reveals this category when I share my NCC number.</label>
+    <button id="nccGateCreate" class="feed-action" type="button">Create my free NCC card</button>
+    <p id="nccGateMessage" class="feed-subtitle" role="status" aria-live="polite">Sign in first. One card is allowed per account.</p>
+  </div>
+</section>
+<script>
+(function(){
+ const API=window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com";
+ const TOKEN_KEY="nkwasibwe_auth_token";
+ const form=document.getElementById("nccGateForm"),button=document.getElementById("nccGateCreate");
+ const message=document.getElementById("nccGateMessage"),existing=document.getElementById("nccGateExisting"),number=document.getElementById("nccGateNumber");
+ const token=()=>{try{return localStorage.getItem(TOKEN_KEY)||"";}catch(_){return "";}};
+ async function call(path,options={}){
+  const t=token();if(!t)throw new Error("Sign in to your Nkwasibwe IRHCF account first.");
+  const response=await fetch(API+path,{...options,headers:{"Content-Type":"application/json","Authorization":"Bearer "+t,...(options.headers||{})}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.message||data.error||"NCC card request unavailable.");
+  return data;
+ }
+ function show(card){
+  number.textContent=String(card.memberNumber||"").replace(/^(\\d{3})(\\d)(\\d)(\\d{5})$/,"$1 $2 $3 $4");
+  existing.hidden=false;form.hidden=true;
+  message.textContent="Your free NCC card is active. Search by name or this NCC number to find other active cardholders.";
+ }
+ async function load(){
+  if(!token()){message.textContent="Sign in to create or view your NCC card.";return;}
+  try{const data=await call("/api/payments/nkwasibwe-pay/ncc/card");if(data.card)show(data.card);}
+  catch(e){if(e.message.includes("404")||e.message.toLowerCase().includes("not found")){message.textContent="No NCC card yet. Choose your category and create one free card.";}else message.textContent=e.message;}
+ }
+ button.addEventListener("click",async()=>{
+  const sexCode=document.getElementById("nccGateCategory").value;
+  if(!["7","8"].includes(sexCode)){message.textContent="Choose a category first.";return;}
+  if(!document.getElementById("nccGateConsent").checked){message.textContent="Confirm the privacy notice before continuing.";return;}
+  button.disabled=true;message.textContent="Creating your NCC card…";
+  try{const data=await call("/api/payments/nkwasibwe-pay/ncc/card/issue",{method:"POST",body:JSON.stringify({confirmFreeCard:true,sexCode,publicSexCodeConsent:true})});show(data.card);}
+  catch(e){message.textContent=e.message;}
+  finally{button.disabled=false;}
+ });
+ window.addEventListener("storage",e=>{if(e.key===TOKEN_KEY)load();});
+ load();
+})();
+</script>
 
 <section class="feed-panel notification-center" data-dashboard="notifications" aria-labelledby="notificationInboxTitle">
 <h2 id="notificationInboxTitle">Notifications</h2>
