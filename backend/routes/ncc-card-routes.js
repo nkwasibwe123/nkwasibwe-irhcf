@@ -63,6 +63,91 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     realPaymentsEnabled: false
   });
 
+
+  // Device enrollment proves possession of a P-256 private key. The private key
+  // remains in the browser/device; only its public JWK is stored by the server.
+  router.post("/ncc/device/challenge",authenticateToken,async(req,res)=>{
+    if(limited(req,res,"ncc-device-challenge",5)) return;
+    const userId=Number(req.user?.id);
+    if(!Number.isSafeInteger(userId)||userId<=0) return res.status(401).json({success:false,code:"AUTH_REQUIRED"});
+    try {
+      const existing=await pool.query("SELECT status FROM ncc_device_bindings WHERE user_id=$1 LIMIT 1",[userId]);
+      if(existing.rows.some(row=>row.status==="active")) return res.status(409).json({success:false,code:"NCC_DEVICE_ALREADY_BOUND"});
+      const challengeId=crypto.randomUUID();
+      const challenge=crypto.randomBytes(32).toString("base64url");
+      const challengeHash=crypto.createHash("sha256").update(challenge,"utf8").digest("hex");
+      await pool.query(`INSERT INTO ncc_device_challenges(id,user_id,challenge_hash,purpose,expires_at)
+        VALUES($1,$2,$3,'enroll',CURRENT_TIMESTAMP + INTERVAL '5 minutes')`,[challengeId,userId,challengeHash]);
+      return res.set("Cache-Control","no-store").json({success:true,challengeId,challenge,expiresInSeconds:300,algorithm:"ECDSA-P256-SHA256"});
+    } catch(error) {
+      console.error("[NCC] device challenge failed:",String(error?.message||error).slice(0,160));
+      return res.status(503).json({success:false,code:"NCC_DEVICE_ENROLLMENT_UNAVAILABLE"});
+    }
+  });
+
+  router.post("/ncc/device/enroll",authenticateToken,async(req,res)=>{
+    if(limited(req,res,"ncc-device-enroll",3)) return;
+    const userId=Number(req.user?.id);
+    if(!Number.isSafeInteger(userId)||userId<=0) return res.status(401).json({success:false,code:"AUTH_REQUIRED"});
+    const challengeId=String(req.body?.challengeId||"");
+    const challenge=String(req.body?.challenge||"");
+    const signature=String(req.body?.signature||"");
+    const jwk=req.body?.publicKey;
+    if(!/^[0-9a-f-]{36}$/i.test(challengeId)||!challenge||challenge.length>128||
+       !/^[A-Za-z0-9_-]{80,100}$/.test(signature)||
+       !jwk||jwk.kty!=="EC"||jwk.crv!=="P-256"||
+       typeof jwk.x!=="string"||typeof jwk.y!=="string"||
+       !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||!/^[A-Za-z0-9_-]{43}$/.test(jwk.y)||
+       Object.keys(jwk).some(key=>!["kty","crv","x","y","ext","key_ops"].includes(key))) {
+      return res.status(400).json({success:false,code:"NCC_DEVICE_PROOF_INVALID"});
+    }
+    try {
+      const challengeHash=crypto.createHash("sha256").update(challenge,"utf8").digest("hex");
+      const pending=await pool.query(`UPDATE ncc_device_challenges SET consumed_at=CURRENT_TIMESTAMP
+        WHERE id=$1 AND user_id=$2 AND purpose='enroll' AND challenge_hash=$3
+          AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP
+        RETURNING id`,[challengeId,userId,challengeHash]);
+      if(!pending.rows.length) return res.status(401).json({success:false,code:"NCC_DEVICE_CHALLENGE_INVALID_OR_EXPIRED"});
+      let publicKey;
+      try { publicKey=crypto.createPublicKey({key:jwk,format:"jwk"}); }
+      catch { return res.status(400).json({success:false,code:"NCC_DEVICE_PUBLIC_KEY_INVALID"}); }
+      let valid=false;
+      try {
+        valid=crypto.verify("sha256",Buffer.from(challenge,"utf8"),
+          {key:publicKey,dsaEncoding:"ieee-p1363"},Buffer.from(signature,"base64url"));
+      } catch { valid=false; }
+      if(!valid) return res.status(401).json({success:false,code:"NCC_DEVICE_SIGNATURE_INVALID"});
+      const deviceId=crypto.randomUUID();
+      const saved=await pool.query(`INSERT INTO ncc_device_bindings(user_id,device_id,public_key_jwk,status)
+        VALUES($1,$2,$3::jsonb,'active') ON CONFLICT(user_id) DO NOTHING RETURNING device_id,enrolled_at`,
+        [userId,deviceId,JSON.stringify({kty:"EC",crv:"P-256",x:jwk.x,y:jwk.y,ext:true,key_ops:["verify"]})]);
+      if(!saved.rows.length) return res.status(409).json({success:false,code:"NCC_DEVICE_ALREADY_BOUND",message:"A device is already enrolled. Verified recovery is required before replacement."});
+      return res.status(201).set("Cache-Control","no-store").json({
+        success:true,device:{deviceId:saved.rows[0].device_id,status:"active",enrolledAt:saved.rows[0].enrolled_at},
+        enforcement:"ENROLLMENT_ONLY",
+        message:"Device key enrolled. NCC card endpoints are not yet device-enforced; complete client proof integration before claiming a one-phone lock."
+      });
+    } catch(error) {
+      console.error("[NCC] device enrollment failed:",String(error?.message||error).slice(0,160));
+      return res.status(503).json({success:false,code:"NCC_DEVICE_ENROLLMENT_UNAVAILABLE"});
+    }
+  });
+
+  router.get("/ncc/device/status",authenticateToken,async(req,res)=>{
+    const userId=Number(req.user?.id);
+    if(!Number.isSafeInteger(userId)||userId<=0) return res.status(401).json({success:false,code:"AUTH_REQUIRED"});
+    try {
+      const result=await pool.query("SELECT device_id,status,enrolled_at,revoked_at FROM ncc_device_bindings WHERE user_id=$1 LIMIT 1",[userId]);
+      res.set("Cache-Control","no-store");
+      if(!result.rows.length) return res.json({success:true,bound:false,enforcement:"NOT_ENABLED"});
+      const row=result.rows[0];
+      return res.json({success:true,bound:row.status==="active",device:{deviceId:row.device_id,status:row.status,enrolledAt:row.enrolled_at,revokedAt:row.revoked_at},enforcement:"ENROLLMENT_ONLY"});
+    } catch(error) {
+      console.error("[NCC] device status failed:",String(error?.message||error).slice(0,160));
+      return res.status(503).json({success:false,code:"NCC_DEVICE_STATUS_UNAVAILABLE"});
+    }
+  });
+
   router.get("/ncc/card",authenticateToken,async(req,res)=>{
     if(limited(req,res,"ncc-card-read",60)) return;
     if(!Number.isSafeInteger(Number(req.user?.id))) return res.status(401).json({success:false,code:"AUTH_REQUIRED"});
