@@ -45,6 +45,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
   function publicObject(row) {
     return {
       id: row.id,
+      storageKey: row.storage_key || row.id,
       name: row.display_name,
       contentType: row.content_type,
       bytes: Number(row.logical_bytes),
