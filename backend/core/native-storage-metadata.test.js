@@ -201,6 +201,8 @@ test("metadata key rotation atomically switches immutable generations using comp
       return {
         async query(sql, params) {
           calls.push({ sql: String(sql).trim(), params });
+          if (/SELECT stored_bytes FROM native_storage_objects/.test(sql)) return { rows: [{ stored_bytes: "48" }] };
+          if (/SELECT COALESCE\(SUM\(stored_bytes\)/.test(sql)) return { rows: [{ used_bytes: "48" }] };
           if (/UPDATE native_storage_objects/.test(sql)) return { rows: [rotated] };
           return { rows: [] };
         },
@@ -221,9 +223,41 @@ test("metadata key rotation atomically switches immutable generations using comp
   });
   assert.equal(result.key_id, "new-v2");
   const update = calls.find(call => call.sql.includes("UPDATE native_storage_objects"));
-  assert.match(update.sql, /storage_key=\$4, key_id=\$5, stored_bytes=\$6/);
+  assert.match(update.sql, /storage_key=\$4, key_id=\$5, stored_bytes=\$6, sha256=\$7/);
   assert.match(update.sql, /storage_key=\$3 AND deleted_at IS NULL/);
   assert.deepEqual(update.params, [object.userId, object.id, object.storageKey, rotated.storage_key, "new-v2", 72, "b".repeat(64)]);
   assert.ok(calls.findIndex(call => call.sql === "BEGIN") < calls.indexOf(update));
   assert.ok(calls.indexOf(update) < calls.findIndex(call => call.sql === "COMMIT"));
+});
+
+
+test("metadata key rotation refuses a ciphertext generation that exceeds the account quota", async () => {
+  const calls = [];
+  const pool = {
+    async connect() {
+      return {
+        async query(sql, params) {
+          calls.push({ sql: String(sql).trim(), params });
+          if (/SELECT stored_bytes FROM native_storage_objects/.test(sql)) return { rows: [{ stored_bytes: "48" }] };
+          if (/SELECT COALESCE\(SUM\(stored_bytes\)/.test(sql)) return { rows: [{ used_bytes: "95" }] };
+          if (/UPDATE native_storage_objects/.test(sql)) throw new Error("update must not execute");
+          return { rows: [] };
+        },
+        release() {}
+      };
+    },
+    async query() { return { rows: [] }; }
+  };
+  const repo = createNativeStorageMetadataRepository(pool, { userQuotaBytes: 100 });
+  await assert.rejects(repo.updateEncryptionGeneration({
+    userId: object.userId,
+    objectId: object.id,
+    expectedStorageKey: object.storageKey,
+    storageKey: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    keyId: "new-v2",
+    storedBytes: 70,
+    sha256: "c".repeat(64)
+  }), { code: "N_STORAGE_QUOTA_EXCEEDED" });
+  assert.equal(calls.some(call => call.sql.includes("UPDATE native_storage_objects")), false);
+  assert.ok(calls.some(call => call.sql === "ROLLBACK"));
 });
