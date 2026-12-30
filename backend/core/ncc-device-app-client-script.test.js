@@ -23,9 +23,25 @@ test("main app JavaScript parses and routes NCC card requests through device pro
 test("main app creates a valid P-256 signature for exact NCC card path and body",async()=>{
   const pair=await webcrypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
   const device={enrolled:true,deviceId:"f8b7d2f0-14f1-4a8e-9e3b-0f9b7d1a8c55",privateKey:pair.privateKey};
-  const db={
-    objectStoreNames:{contains:()=>true},close(){},
-    transaction(){return {objectStore(){return {get(){const request={};queueMicrotask(()=>{request.result=device;request.onsuccess?.();});return request;}}};}
+  const db = {
+    objectStoreNames: { contains: () => true },
+    close() {},
+    transaction() {
+      return {
+        objectStore() {
+          return {
+            get() {
+              const request = {};
+              queueMicrotask(() => {
+                request.result = device;
+                request.onsuccess?.();
+              });
+              return request;
+            }
+          };
+        }
+      };
+    }
   };
   const idb={open(){const request={result:db};queueMicrotask(()=>request.onsuccess?.());return request;}};
   const context={window:{crypto:webcrypto,indexedDB:idb},indexedDB:idb,crypto:webcrypto,TextEncoder,Uint8Array,Promise,Date,
@@ -35,7 +51,7 @@ test("main app creates a valid P-256 signature for exact NCC card path and body"
   await context.attachNccDeviceProof("/api/payments/nkwasibwe-pay/ncc/card/issue",{method:"POST",body:'{"confirmFreeCard":true}'},headers);
   assert.equal(headers["X-NCC-Device-ID"],device.deviceId);
   const bodyHash=Buffer.from(await webcrypto.subtle.digest("SHA-256",new TextEncoder().encode('{"confirmFreeCard":true}'))).toString("hex");
-  const canonical=["POST","/api/payments/nkwasibwe-pay/ncc/card/issue",headers["X-NCC-Timestamp"],headers["X-NCC-Nonce"],bodyHash].join("\\n");
+  const canonical=["POST","/api/payments/nkwasibwe-pay/ncc/card/issue",headers["X-NCC-Timestamp"],headers["X-NCC-Nonce"],bodyHash].join("\n");
   const signature=Buffer.from(headers["X-NCC-Signature"],"base64url");
   assert.equal(await webcrypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},pair.publicKey,signature,new TextEncoder().encode(canonical)),true);
 });
