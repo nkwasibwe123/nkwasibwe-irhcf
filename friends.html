@@ -450,6 +450,75 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 })();
 </script>
 
+<section class="feed-panel" id="nccRecoveryCodesPanel" aria-labelledby="nccRecoveryCodesTitle">
+  <h2 id="nccRecoveryCodesTitle">🔐 NCC device recovery codes</h2>
+  <p class="feed-subtitle">Create one-time backup codes while you still have access to this account and your registered NCC device. Keep them offline and private.</p>
+  <p class="feed-subtitle">Important: issuing a new set immediately revokes every unused code from the previous set. The codes are shown only once and are never saved in this browser.</p>
+  <label class="feed-subtitle"><input id="nccRecoveryReplaceConfirm" type="checkbox"> I understand that old unused codes will be revoked and I will save the new codes offline.</label>
+  <button id="nccRecoveryIssueButton" class="feed-action" type="button">Generate recovery codes</button>
+  <p id="nccRecoveryCodesStatus" class="feed-status" role="status" aria-live="polite">Sign in to manage your NCC recovery codes.</p>
+  <div id="nccRecoveryCodesResult" hidden>
+    <p><strong>Save these codes now. They will not be shown again.</strong></p>
+    <pre id="nccRecoveryCodesText" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+    <button id="nccRecoveryCodesCopy" class="feed-action" type="button">Copy codes</button>
+    <button id="nccRecoveryCodesClose" class="feed-action" type="button">Hide codes</button>
+  </div>
+</section>
+<script>
+(function(){
+  "use strict";
+  const API=window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com";
+  const TOKEN_KEY="nkwasibwe_auth_token";
+  const ENDPOINT="/api/payments/nkwasibwe-pay/ncc/device-recovery/codes/issue";
+  const button=document.getElementById("nccRecoveryIssueButton");
+  const confirmBox=document.getElementById("nccRecoveryReplaceConfirm");
+  const status=document.getElementById("nccRecoveryCodesStatus");
+  const result=document.getElementById("nccRecoveryCodesResult");
+  const output=document.getElementById("nccRecoveryCodesText");
+  const copy=document.getElementById("nccRecoveryCodesCopy");
+  const close=document.getElementById("nccRecoveryCodesClose");
+  if(!button||!confirmBox||!status||!result||!output||!copy||!close)return;
+  let currentCodes=[];
+  const token=()=>{try{return localStorage.getItem(TOKEN_KEY)||"";}catch(_){return "";}};
+  function clearCodes(){currentCodes=[];output.textContent="";result.hidden=true;}
+  button.addEventListener("click",async()=>{
+    if(!token()){status.textContent="Sign in first.";return;}
+    if(!confirmBox.checked){status.textContent="Confirm that previous unused codes will be revoked before continuing.";return;}
+    if(!window.confirm("Generate a new set? All previous unused NCC recovery codes will be revoked. Save the new codes offline immediately."))return;
+    button.disabled=true;status.textContent="Generating recovery codes…";clearCodes();
+    try{
+      const response=await fetch(API+ENDPOINT,{
+        method:"POST",
+        headers:{"Authorization":"Bearer "+token(),"Content-Type":"application/json"},
+        cache:"no-store",
+        credentials:"omit",
+        body:JSON.stringify({confirmReplace:true})
+      });
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok||data.success!==true||!Array.isArray(data.recoveryCodes)||!data.recoveryCodes.length){
+        throw new Error(data.code||"NCC_RECOVERY_CODE_ISSUANCE_UNAVAILABLE");
+      }
+      currentCodes=data.recoveryCodes.map(String);
+      output.textContent=currentCodes.map((code,index)=>(index+1)+". "+code).join("\n");
+      result.hidden=false;
+      status.textContent="Codes generated. Save them offline now. They will disappear when you hide this panel or leave the page.";
+      confirmBox.checked=false;
+    }catch(error){
+      status.textContent=error.message==="NCC_RECOVERY_CODE_ISSUANCE_UNAVAILABLE"?
+        "Recovery code service is not connected yet. Your existing codes were not changed.":
+        "Could not generate codes: "+String(error.message||"request failed");
+    }finally{button.disabled=false;}
+  });
+  copy.addEventListener("click",async()=>{
+    if(!currentCodes.length)return;
+    try{await navigator.clipboard.writeText(currentCodes.join("\n"));status.textContent="Codes copied. Store them in a secure offline location."; }
+    catch(_){status.textContent="Clipboard unavailable. Select and copy the codes manually.";}
+  });
+  close.addEventListener("click",()=>{clearCodes();status.textContent="Codes hidden. They cannot be displayed again; generate a new set only if needed.";});
+  window.addEventListener("pagehide",clearCodes);
+})();
+</script>
+
 <section class="feed-panel notification-center" data-dashboard="notifications" aria-labelledby="notificationInboxTitle">
 <h2 id="notificationInboxTitle">Notifications</h2>
 <p class="feed-subtitle">A private activity center for friend requests, messages, community activity and important updates.</p>
