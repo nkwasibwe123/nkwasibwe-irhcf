@@ -24,6 +24,7 @@ function normalizeSample(input, now, maxAgeMs, policy) {
   const approved = input.ownerApproved === true;
   const paidAllowed = costClass === "zero-cost" || (costClass === "paid" && policy.allowPaidBackhaul === true && policy.ownerConfirmedPaidUsage === true);
   const metricsValid = [rttMs,jitterMs,lossPct,downMbps,upMbps].every(value => value !== null);
+  if (!metricsValid) return null;
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id) || !BACKHAULS.has(backhaul) || !["zero-cost","paid","unknown"].includes(costClass)) return null;
   return {
     id,backhaul,costClass,approved,paidAllowed,fresh,metricsValid,
