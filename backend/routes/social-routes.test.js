@@ -51,6 +51,29 @@ test("social APIs require an enrolled device proof after account authentication"
     assert.equal(data.code,"NCC_DEVICE_PROOF_INVALID");
   });
 });
+
+test("every social API family is blocked when the device proof middleware rejects",async()=>{
+  const calls=[];
+  const pool={query:async()=>{throw new Error("route handler must not reach the database");}};
+  const app=express();
+  app.use(express.json());
+  app.use("/api/social",createSocialRouter({
+    pool,
+    authenticateToken:(req,res,next)=>{calls.push("auth");req.user={id:7};next();},
+    requireBoundDeviceProof:(req,res)=>{calls.push("device-proof");return res.status(401).json({success:false,code:"NCC_DEVICE_PROOF_INVALID"});}
+  }));
+  const paths=["/feed","/posts","/conversations","/friends","/notifications","/calls","/uploads/sign"];
+  await withServer(app,async base=>{
+    for(const path of paths){
+      const response=await fetch(base+"/api/social"+path);
+      assert.equal(response.status,401,path+" must require a valid enrolled-device proof");
+      assert.equal((await response.json()).code,"NCC_DEVICE_PROOF_INVALID");
+    }
+  });
+  assert.deepEqual(calls.flatMap((value,index)=>index%2===0?[value,calls[index+1]]:[]),
+    Array(paths.length).fill(["auth","device-proof"]).flat());
+});
+
 test("social APIs reject unauthenticated requests",async()=>{
   await withServer(appFor({query:async()=>({rows:[]})},false),async base=>{
     const r=await fetch(base+"/api/social/feed");
