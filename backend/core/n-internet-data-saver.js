@@ -54,6 +54,18 @@ function evaluateNInternetDataSaver(input = {}) {
 }
 
 
+function acceptsGzip(header) {
+  if (typeof header !== "string") return false;
+  return header.split(",").some((part) => {
+    const [coding, ...parameters] = part.trim().toLowerCase().split(";");
+    if (coding.trim() !== "gzip") return false;
+    const q = parameters.find((value) => /^\\s*q\\s*=/.test(value));
+    if (!q) return true;
+    const match = q.match(/^\\s*q\\s*=\\s*(0(?:\\.\\d{0,3})?|1(?:\\.0{0,3})?)\\s*$/);
+    return Boolean(match && Number(match[1]) > 0);
+  });
+}
+
 function compressNInternetTextPayload(input = {}) {
   const raw = Buffer.isBuffer(input.body) ? Buffer.from(input.body)
     : typeof input.body === "string" ? Buffer.from(input.body, "utf8")
@@ -79,6 +91,7 @@ function compressNInternetTextPayload(input = {}) {
     return unchanged("existing_content_encoding_must_remain_unchanged");
   }
   if (!TEXT_TYPES.has(contentType)) return unchanged("content_type_not_eligible_for_text_compression");
+  if (!acceptsGzip(input.acceptEncoding)) return unchanged("client_does_not_accept_gzip");
   if (raw.length > maxPayloadBytes) return unchanged("payload_exceeds_compression_limit");
   if (raw.length < 1024) return unchanged("payload_below_compression_threshold");
   if (input.budgetRemainingBytes !== undefined &&
@@ -95,4 +108,4 @@ function compressNInternetTextPayload(input = {}) {
   });
 }
 
-module.exports = { evaluateNInternetDataSaver, compressNInternetTextPayload };
+module.exports = { evaluateNInternetDataSaver, compressNInternetTextPayload, acceptsGzip };
