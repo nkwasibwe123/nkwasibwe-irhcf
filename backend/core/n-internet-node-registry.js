@@ -315,8 +315,8 @@ function createNInternetNodeRegistry(pool, options = {}) {
         return null;
       }
       await client.query(
-        "INSERT INTO n_internet_node_events(owner_user_id,node_id,actor_user_id,event_type,details) VALUES($1,$2,$3,$4,'{}'::jsonb)",
-        [Number(configuredOwnerId), nodeId, Number(configuredOwnerId), nextState === "active" ? "node_approved" : "node_revoked"]
+        "INSERT INTO n_internet_node_events(owner_user_id,node_id,actor_user_id,event_type,details) VALUES($1,$2,$3,$4,$5::jsonb)",
+        [Number(configuredOwnerId), nodeId, Number(configuredOwnerId), nextState === "active" ? "node_approved" : "node_revoked", "{}"]
       );
       await client.query("COMMIT");
       return nextState === "active"
