@@ -354,3 +354,29 @@ test("bounded key rotation batches resume from a stable cursor without reprocess
   const exhausted = await service.rotateEncryptionKeys(41, "old-v1", "new-v2", { limit: 2 });
   assert.equal(exhausted.scanned, 0);
 });
+
+
+test("key rotation removes a new generation after a known quota rollback and keeps the old object", async t => {
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-key-rotation-quota-"));
+  t.after(() => fs.rm(rootDir, { recursive: true, force: true }));
+  const disk = createNativeFileStorage({ rootDir });
+  const keys = { "old-v1": Buffer.alloc(32, 51), "new-v2": Buffer.alloc(32, 52) };
+  const encryption = createNativeStorageEncryption({ keyProvider: id => keys[id] || null, keyId: "old-v1" });
+  const encryptedStorage = createEncryptedNativeFileStorage({ storage: disk, encryption });
+  const metadata = memoryMetadata();
+  const operations = memoryOperations();
+  const service = createNativeStorageService({ encryptedStorage, metadata, operations });
+  const data = Buffer.from("quota-safe key rotation");
+  const saved = await service.put(41, { data });
+  const originalKey = saved.storageKey;
+  metadata.updateEncryptionGeneration = async () => {
+    const error = new Error("rotation would exceed quota");
+    error.code = "N_STORAGE_QUOTA_EXCEEDED";
+    throw error;
+  };
+  await assert.rejects(service.rotateEncryptionKey(41, saved.id, "new-v2"),
+    { code: "N_STORAGE_QUOTA_EXCEEDED" });
+  assert.deepEqual((await service.get(41, saved.id)).data, data);
+  assert.ok(await disk.get("41", originalKey));
+  assert.equal((await disk.list("41")).length, 1);
+});
