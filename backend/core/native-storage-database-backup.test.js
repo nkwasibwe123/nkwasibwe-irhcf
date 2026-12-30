@@ -14,6 +14,7 @@ const row = {
   sha256: "a".repeat(64),
   encrypted: true,
   key_id: "local-v1",
+  storage_key: "ac2a35c7-3a7a-4c42-8a44-59b2edc8330f",
   created_at: "2026-12-30T10:00:00.000Z",
   deleted_at: null
 };
@@ -56,7 +57,7 @@ function clientFor({ rows = [row], operations = [operation], objectCount = 0, op
 function validSnapshot(rows = [row], operations = [operation]) {
   return {
     format: "NKWASIBWE_IRHCF_STORAGE_METADATA",
-    version: 2,
+    version: 3,
     rowCount: rows.length,
     operationCount: operations.length,
     rows,
@@ -70,7 +71,9 @@ test("snapshot captures metadata and durable operations in one repeatable-read t
   const snapshot = await backup.snapshot();
   assert.equal(snapshot.rowCount, 1);
   assert.equal(snapshot.operationCount, 1);
+  assert.equal(snapshot.version, 3);
   assert.equal(snapshot.rows[0].id, row.id);
+  assert.equal(snapshot.rows[0].storage_key, row.storage_key);
   assert.equal(snapshot.operations[0].operation_id, operation.operation_id);
   assert.match(client.calls[0].sql, /REPEATABLE READ READ ONLY/);
   assert.equal(client.calls.filter(call => typeof call.sql === "string").at(-1).sql, "COMMIT");
@@ -106,6 +109,19 @@ test("snapshot rolls back if metadata validation fails", async () => {
   const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
   await assert.rejects(backup.snapshot(), { code: "N_STORAGE_DB_BACKUP_INVALID" });
   assert.equal(client.calls.filter(call => typeof call.sql === "string").at(-1).sql, "ROLLBACK");
+});
+
+
+test("legacy version 2 snapshots restore with the logical ID as their physical key", async () => {
+  const legacyRow = { ...row };
+  delete legacyRow.storage_key;
+  const legacy = { ...validSnapshot([legacyRow], []), version: 2 };
+  assert.equal(validateSnapshot(legacy), legacy);
+  const client = clientFor({ rows: [], operations: [], objectCount: 0, operationCount: 0 });
+  const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
+  await backup.restore(legacy);
+  const insert = client.calls.find(call => call.sql.startsWith("INSERT INTO native_storage_objects"));
+  assert.equal(insert.params[8], row.id);
 });
 
 test("snapshot validation rejects duplicate object IDs and invalid hashes", () => {
