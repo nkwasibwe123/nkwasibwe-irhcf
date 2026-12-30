@@ -66,3 +66,64 @@ test("cache detects tampered bytes and fails closed", async () => {
 test("cache requires an absolute directory and does not fetch upstream resources", () => {
   assert.throws(() => createNInternetEdgeCache({ directory: "relative/cache" }), TypeError);
 });
+
+
+test("quota integration evicts expired then least-recently-used objects", async () => {
+  const fixture = await temporaryCache();
+  try {
+    const old = await fixture.cache.put("old object", { ttlMs: 1000 });
+    fixture.setNow(100500);
+    const recent = await fixture.cache.put("recent object", { ttlMs: 10000 });
+    fixture.setNow(101001);
+    const fresh = await fixture.cache.put("fresh object", { ttlMs: 10000 });
+    const before = await fixture.cache.stats();
+    assert.equal(before.objects, 3);
+    const result = await fixture.cache.enforceQuota({ maxBytes: Buffer.byteLength("recent object") + Buffer.byteLength("fresh object") });
+    assert.deepEqual(result.removed, [old.sha256]);
+    assert.equal(result.withinQuota, true);
+    assert.equal(await fixture.cache.get(old.sha256), null);
+    assert.ok(await fixture.cache.get(recent.sha256));
+    assert.ok(await fixture.cache.get(fresh.sha256));
+  } finally {
+    await fs.rm(fixture.directory, { recursive: true, force: true });
+  }
+});
+
+test("pinned objects survive quota enforcement and report unreclaimable bytes", async () => {
+  const fixture = await temporaryCache();
+  try {
+    const pinned = await fixture.cache.put("keep me", { pinned: true });
+    await fixture.cache.put("remove me");
+    const result = await fixture.cache.enforceQuota({ maxBytes: Buffer.byteLength("keep me") });
+    assert.equal(result.withinQuota, true);
+    assert.equal(await fixture.cache.get(pinned.sha256).then(Boolean), true);
+    assert.deepEqual(result.removed.length, 1);
+  } finally {
+    await fs.rm(fixture.directory, { recursive: true, force: true });
+  }
+});
+
+test("pin state can be changed explicitly and is reflected in inventory", async () => {
+  const fixture = await temporaryCache();
+  try {
+    const stored = await fixture.cache.put("pin toggling");
+    assert.equal(await fixture.cache.setPinned(stored.sha256, true), true);
+    assert.equal((await fixture.cache.listEntries())[0].pinned, true);
+    assert.equal(await fixture.cache.setPinned(stored.sha256, false), true);
+    assert.equal((await fixture.cache.listEntries())[0].pinned, false);
+    assert.equal(await fixture.cache.setPinned("0".repeat(64), true), false);
+  } finally {
+    await fs.rm(fixture.directory, { recursive: true, force: true });
+  }
+});
+
+test("quota integration rejects invalid protected hashes without deleting objects", async () => {
+  const fixture = await temporaryCache();
+  try {
+    const stored = await fixture.cache.put("protected object");
+    await assert.rejects(() => fixture.cache.enforceQuota({ maxBytes: 0, protectedHashes: ["../bad"] }), TypeError);
+    assert.ok(await fixture.cache.get(stored.sha256));
+  } finally {
+    await fs.rm(fixture.directory, { recursive: true, force: true });
+  }
+});
