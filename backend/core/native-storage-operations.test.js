@@ -199,15 +199,20 @@ test("lease renewal is fenced by owner, state and unexpired lease", async () => 
 test("lease heartbeat aborts an in-flight task immediately when ownership is lost", async () => {
   let aborted = false;
   const operations = { async renewLease() { return false; } };
-  await assert.rejects(withLeaseHeartbeat(operations, OP, "lease-worker", {
-    leaseMs: 5000,
-    intervalMs: 1000
-  }, signal => new Promise((resolve, reject) => {
-    signal.addEventListener("abort", () => {
-      aborted = true;
-      reject(signal.reason);
-    }, { once: true });
-  })), { code: "N_STORAGE_OPERATION_LEASE_LOST" });
+  const keepAlive = setTimeout(() => {}, 3000);
+  try {
+    await assert.rejects(withLeaseHeartbeat(operations, OP, "lease-worker", {
+      leaseMs: 5000,
+      intervalMs: 1000
+    }, signal => new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => {
+        aborted = true;
+        reject(signal.reason);
+      }, { once: true });
+    })), { code: "N_STORAGE_OPERATION_LEASE_LOST" });
+  } finally {
+    clearTimeout(keepAlive);
+  }
   assert.equal(aborted, true);
 });
 
