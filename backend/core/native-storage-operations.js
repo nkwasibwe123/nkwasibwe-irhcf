@@ -18,7 +18,8 @@ async function ensureNativeStorageOperationsSchema(pool) {
       object_id UUID NOT NULL,
       operation_type VARCHAR(12) NOT NULL CHECK (operation_type IN ('upload','delete')),
       state VARCHAR(12) NOT NULL CHECK (state IN ('pending','active','deleting','failed','completed','dead')),
-      attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),\n      max_attempts INTEGER NOT NULL DEFAULT 8 CHECK (max_attempts > 0),
+      attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+      max_attempts INTEGER NOT NULL DEFAULT 8 CHECK (max_attempts > 0),
       lease_owner VARCHAR(100),
       lease_until TIMESTAMPTZ,
       last_error_code VARCHAR(80),
@@ -34,41 +35,44 @@ async function ensureNativeStorageOperationsSchema(pool) {
 
 function createNativeStorageOperationsRepository(pool) {
   if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
-    throw new Error("Native storage operations require a PostgreSQL pool.");
+    throw new Error("Native storage operations repository requires PostgreSQL.");
   }
 
-  async function create({ operationId, userId, objectId, operationType }) {
+  async function create({ operationId, userId, objectId, operationType, maxAttempts = 8 }) {
     if (!UUID.test(String(operationId || "")) || !UUID.test(String(objectId || "")) ||
         !Number.isSafeInteger(Number(userId)) || Number(userId) <= 0 ||
-        !["upload", "delete"].includes(operationType)) {
+        !["upload", "delete"].includes(operationType) ||
+        !Number.isSafeInteger(Number(maxAttempts)) || Number(maxAttempts) < 1 || Number(maxAttempts) > 50) {
       throw operationError("Invalid durable storage operation.", "N_STORAGE_OPERATION_INVALID");
     }
     const result = await pool.query(`
       INSERT INTO native_storage_operations
-        (operation_id,user_id,object_id,operation_type,state)
-      VALUES ($1,$2,$3,$4,$5)
+        (operation_id,user_id,object_id,operation_type,state,max_attempts)
+      VALUES ($1,$2,$3,$4,$5,$6)
       ON CONFLICT (user_id,object_id,operation_type)
       DO UPDATE SET updated_at=NOW()
       RETURNING *
-    `, [operationId, Number(userId), objectId, operationType, operationType === "upload" ? "pending" : "deleting"]);
+    `, [operationId, Number(userId), objectId, operationType,
+      operationType === "upload" ? "pending" : "deleting", Number(maxAttempts)]);
     return result.rows[0] || null;
   }
 
   async function transition(operationId, expectedStates, nextState, workerId, errorCode = null) {
     if (!UUID.test(String(operationId || "")) || !Array.isArray(expectedStates) ||
-        !expectedStates.length || !expectedStates.every(state => STATES.has(state)) || !STATES.has(nextState)) {
+        !expectedStates.length || !expectedStates.every(state => STATES.has(state)) ||
+        !STATES.has(nextState) || !/^[a-zA-Z0-9_.:-]{1,100}$/.test(String(workerId || ""))) {
       throw operationError("Invalid storage operation transition.", "N_STORAGE_OPERATION_TRANSITION_INVALID");
     }
     const result = await pool.query(`
       UPDATE native_storage_operations
       SET state=$3, last_error_code=$4, updated_at=NOW(), lease_owner=NULL, lease_until=NULL
-      WHERE operation_id=$1 AND state = ANY($2::varchar[])
+      WHERE operation_id=$1 AND state = ANY($2::varchar[]) AND lease_owner=$5
       RETURNING *
-    `, [operationId, expectedStates, nextState, errorCode]);
+    `, [operationId, expectedStates, nextState, errorCode, workerId]);
     return result.rows[0] || null;
   }
 
-  async function claim({ workerId, limit = 25, leaseMs = 60000, maxAttempts = 8 } = {}) {
+  async function claim({ workerId, limit = 25, leaseMs = 60000 } = {}) {
     const owner = String(workerId || "");
     const batch = Math.max(1, Math.min(100, Number(limit) || 25));
     const lease = Math.max(5000, Math.min(300000, Number(leaseMs) || 60000));
@@ -76,9 +80,17 @@ function createNativeStorageOperationsRepository(pool) {
       throw operationError("A valid recovery worker ID is required.", "N_STORAGE_WORKER_INVALID");
     }
     const result = await pool.query(`
-      WITH candidates AS (
+      WITH exhausted AS (
+        UPDATE native_storage_operations
+        SET state='dead', lease_owner=NULL, lease_until=NULL, updated_at=NOW()
+        WHERE state IN ('pending','deleting','failed')
+          AND attempts >= max_attempts
+          AND (lease_until IS NULL OR lease_until < NOW())
+        RETURNING operation_id
+      ), candidates AS (
         SELECT operation_id FROM native_storage_operations
         WHERE state IN ('pending','deleting','failed')
+          AND attempts < max_attempts
           AND (lease_until IS NULL OR lease_until < NOW())
         ORDER BY updated_at ASC
         FOR UPDATE SKIP LOCKED
@@ -90,7 +102,7 @@ function createNativeStorageOperationsRepository(pool) {
       FROM candidates
       WHERE op.operation_id=candidates.operation_id
       RETURNING op.*
-    `, [batch, owner, lease, Math.max(1, Math.min(50, Number(maxAttempts) || 8))]);
+    `, [batch, owner, lease]);
     return result.rows;
   }
 
@@ -126,11 +138,11 @@ function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n
           if (operation.operation_type === "upload") {
             await handlers.upload(operation);
             const transitioned = await operations.transition(operation.operation_id, ["pending", "failed"], "active", workerId);
-            if (!transitioned) throw operationError("Upload operation state changed before recovery completed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
+            if (!transitioned) throw operationError("Upload operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           } else if (operation.operation_type === "delete") {
             await handlers.delete(operation);
             const transitioned = await operations.transition(operation.operation_id, ["deleting", "failed"], "completed", workerId);
-            if (!transitioned) throw operationError("Delete operation state changed before recovery completed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
+            if (!transitioned) throw operationError("Delete operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           } else {
             throw operationError("Unknown storage recovery operation.", "N_STORAGE_OPERATION_UNKNOWN");
           }
