@@ -151,3 +151,11 @@ test("runtime exposes trusted durable rotation scheduling after initialization",
   assert.equal(job.target_key_id, "new-v2");
   assert.match(calls.at(-1).sql, /native_storage_key_rotation_jobs/);
 });
+
+
+test("runtime exposes encryption key usage only after initialization", async t => {
+  const { runtime } = await fixture(t);
+  await assert.rejects(runtime.getEncryptionKeyUsage(7), /Initialize native storage/);
+  await runtime.initialize();
+  assert.deepEqual(await runtime.getEncryptionKeyUsage(7), []);
+});
