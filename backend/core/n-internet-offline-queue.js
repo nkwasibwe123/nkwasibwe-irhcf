@@ -178,8 +178,8 @@ function createNInternetOfflineQueue(options = {}) {
   async function retryUnsafe(id, errorCode = "UPSTREAM_UNAVAILABLE", leaseToken) {
     await ensure();
     const item = await read(id);
-    if (!item || item.state !== "leased" || typeof leaseToken !== "string" ||
-        !item.leaseToken || !crypto.timingSafeEqual(Buffer.from(item.leaseToken), Buffer.from(leaseToken))) return false;
+    if (!item || item.state !== "leased" || item.leaseUntil <= Number(now()) ||
+        !sameSecret(item.leaseToken, leaseToken)) return false;
     const timestamp = Number(now());
     item.attempts += 1;
     item.updatedAt = timestamp;
