@@ -74,7 +74,23 @@ function createNativeStorageBackup({
       if (!isWithin(roots.source, realDirectory) || realDirectory !== directory) {
         throw backupError("A user storage directory is unsafe.", "N_STORAGE_BACKUP_PATH_UNSAFE");
       }
+      const directoryEntries = await fs.readdir(directory, { withFileTypes: true });
+      const knownFiles = new Set();
+      for (const file of directoryEntries) {
+        if (!file.isFile() || !/^[a-f0-9-]{36}\\.(?:blob|json)$/i.test(file.name)) {
+          throw backupError("Storage directory contains an unexpected or incomplete entry.", "N_STORAGE_BACKUP_SNAPSHOT_INCOMPLETE");
+        }
+        const objectId = file.name.slice(0, 36);
+        const counterpart = objectId + (file.name.endsWith(".blob") ? ".json" : ".blob");
+        knownFiles.add(file.name);
+        if (!directoryEntries.some(candidate => candidate.isFile() && candidate.name === counterpart)) {
+          throw backupError("Storage object is missing its metadata or content file.", "N_STORAGE_BACKUP_SNAPSHOT_INCOMPLETE");
+        }
+      }
       const metadataList = await disk.list(userId);
+      if (metadataList.length * 2 !== knownFiles.size) {
+        throw backupError("Storage directory contains unindexed or duplicate entries.", "N_STORAGE_BACKUP_SNAPSHOT_INCOMPLETE");
+      }
       for (const metadata of metadataList) {
         const result = await disk.get(userId, metadata.id);
         if (!result) throw backupError("A listed storage object disappeared during backup.", "N_STORAGE_BACKUP_SNAPSHOT_INCOMPLETE");
@@ -133,7 +149,8 @@ function createNativeStorageBackup({
     }
     if (!manifest || manifest.format !== BACKUP_FORMAT || manifest.version !== BACKUP_VERSION ||
         manifest.backupId !== id || !Array.isArray(manifest.objects) ||
-        manifest.objectCount !== manifest.objects.length || manifest.objects.length > 10000) {
+        manifest.objectCount !== manifest.objects.length || manifest.objects.length > 10000 ||
+        !Number.isSafeInteger(manifest.storedBytes) || manifest.storedBytes < 0) {
       throw backupError("Backup manifest is invalid or unsupported.", "N_STORAGE_BACKUP_INVALID");
     }
 
@@ -167,6 +184,9 @@ function createNativeStorageBackup({
         keyId: metadata.keyId
       });
       restored.push(saved.id);
+    }
+    if (totalBytes !== manifest.storedBytes) {
+      throw backupError("Backup manifest byte count does not match its objects.", "N_STORAGE_BACKUP_INTEGRITY_FAILED");
     }
     return { backupId: id, restoredObjects: restored.length, restoredIds: restored };
   }
