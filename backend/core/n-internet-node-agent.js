@@ -67,7 +67,7 @@ function createNInternetNodeAgent({
         return lastResult;
       }
       const body = await response.json().catch(() => ({}));
-      if (!response.ok || body.success !== true || body.nodeId !== config.nodeId || body.networkForwardingActive !== false) {
+      if (!response.ok || body.success !== true || body.nodeId !== config.nodeId) {
         throw new Error("Control plane rejected or could not verify the node heartbeat.");
       }
       if (!stopped) lastResult = Object.freeze({ state: "online", checkedAt: now().toISOString(), failures: 0, nodeState: String(body.state || "unknown") });
