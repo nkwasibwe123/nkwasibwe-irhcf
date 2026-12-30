@@ -14,13 +14,17 @@ const SAFE_ERRORS = new Map([
   ["NCC_DEVICE_BINDING_CONFLICT", 409]
 ]);
 
-function createNccDeviceRecoveryRouter({ recovery, googleProof, googleRecoveryFrontendOrigin, authenticateToken, checkRateLimit } = {}) {
+function createNccDeviceRecoveryRouter({
+  recovery, googleProof, googleRecoveryFrontendOrigin,
+  authenticateToken, checkRateLimit
+} = {}) {
   if (!recovery || typeof recovery.begin !== "function" || typeof recovery.complete !== "function") {
     throw new TypeError("NCC device recovery service is required.");
   }
   if (typeof authenticateToken !== "function" || typeof checkRateLimit !== "function") {
     throw new TypeError("Authentication and rate limiting are required.");
   }
+
   let recoveryFrontendOrigin = "";
   if (googleProof) {
     try {
@@ -35,17 +39,6 @@ function createNccDeviceRecoveryRouter({ recovery, googleProof, googleRecoveryFr
     } catch {
       throw new TypeError("A valid HTTPS NCC recovery frontend origin is required when Google proof is enabled.");
     }
-  }
-
-  function safeJson(value) {
-    return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
-  }
-
-  function callbackPage(payload, status = 200) {
-    const message = safeJson({ type: "IRHCF_NCC_GOOGLE_RECOVERY", ...payload });
-    const target = safeJson(recoveryFrontendOrigin);
-    const html = "<!doctype html><html><head><meta charset=\\"utf-8\\"><meta name=\\"referrer\\" content=\\"no-referrer\\"><title>NCC recovery verification</title></head><body><p>Google verification response received. Return to the NCC recovery window.</p><script>if(window.opener){window.opener.postMessage(" + message + "," + target + ");}window.close();</script></body></html>";
-    return { status, html };
   }
 
   const router = express.Router();
@@ -65,9 +58,17 @@ function createNccDeviceRecoveryRouter({ recovery, googleProof, googleRecoveryFr
     return Number.isSafeInteger(id) && id > 0 ? id : null;
   }
 
+  function callbackPage(payload) {
+    const message = JSON.stringify({ type: "IRHCF_NCC_GOOGLE_RECOVERY", ...payload })
+      .replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+    const target = JSON.stringify(recoveryFrontendOrigin);
+    const html = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\"><title>NCC recovery verification</title></head><body><p>Google verification response received. Return to the NCC recovery window.</p><script>if(window.opener){window.opener.postMessage(" + message + "," + target + ");}window.close();</script></body></html>";
+    return html;
+  }
+
   router.post("/begin", authenticateToken, limit("ncc-device-recovery-begin", 3), async (req, res) => {
     const id = userId(req);
-    if (!id) return res.status(401).json({ success: false, code: "AUTH_REQUIRED" });
+    if (!id) return res.status(401).set("Cache-Control", "no-store").json({ success: false, code: "AUTH_REQUIRED" });
     try {
       const result = await recovery.begin({
         userId: id,
@@ -82,11 +83,10 @@ function createNccDeviceRecoveryRouter({ recovery, googleProof, googleRecoveryFr
     }
   });
 
-  if (googleProof && typeof googleProof.begin === "function") {
-    // Google redirects here without the IRHCF bearer token. This page only relays
-    // the one-time OAuth response to the opener at a fixed, configured origin.
-    // The authenticated /google/complete endpoint performs state, transaction,
-    // PKCE, nonce, signature, account-link and recovery-request verification.
+  if (googleProof && typeof googleProof.begin === "function" && typeof googleProof.complete === "function") {
+    // Google redirects without the IRHCF bearer token. This page relays only
+    // the one-time code/state to a fixed origin. The recovery coordinator then
+    // verifies the transaction and consumes the proof atomically with the code.
     router.get("/google/callback", limit("ncc-device-recovery-google-callback", 10), (req, res) => {
       const code = typeof req.query?.code === "string" ? req.query.code : "";
       const state = typeof req.query?.state === "string" ? req.query.state : "";
@@ -99,19 +99,13 @@ function createNccDeviceRecoveryRouter({ recovery, googleProof, googleRecoveryFr
         "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
       });
       if (providerError) {
-        const page = callbackPage({ success: false, error: "GOOGLE_AUTHORIZATION_DENIED" });
-        return res.status(page.status).type("html").send(page.html);
+        return res.status(200).type("html").send(callbackPage({ success: false, error: "GOOGLE_AUTHORIZATION_DENIED" }));
       }
       if (!code || code.length > 4096 || !state || state.length < 32 || state.length > 4096) {
-        const page = callbackPage({ success: false, error: "GOOGLE_CALLBACK_INVALID" }, 400);
-        return res.status(page.status).type("html").send(page.html);
+        return res.status(400).type("html").send(callbackPage({ success: false, error: "GOOGLE_CALLBACK_INVALID" }));
       }
-      const page = callbackPage({ success: true, code, state });
-      return res.status(page.status).type("html").send(page.html);
+      return res.status(200).type("html").send(callbackPage({ success: true, code, state }));
     });
-
-;
-  }
 
     router.post("/google/begin", authenticateToken, limit("ncc-device-recovery-google-begin", 3), async (req, res) => {
       const id = userId(req);
@@ -124,8 +118,6 @@ function createNccDeviceRecoveryRouter({ recovery, googleProof, googleRecoveryFr
         const result = await googleProof.begin({ userId: id, recoveryRequestId });
         return res.status(200).set("Cache-Control", "no-store").json({ success: true, google: result });
       } catch (error) {
-        const status = SAFE_ERRORS.get(error?.code);
-        if (status) return res.status(status).set("Cache-Control", "no-store").json({ success: false, code: error.code });
         if (error?.code === "NCC_OAUTH_REQUEST_INVALID") {
           return res.status(404).set("Cache-Control", "no-store").json({ success: false, code: error.code });
         }
@@ -136,14 +128,14 @@ function createNccDeviceRecoveryRouter({ recovery, googleProof, googleRecoveryFr
 
   router.post("/complete", authenticateToken, limit("ncc-device-recovery-complete", 5), async (req, res) => {
     const id = userId(req);
-    if (!id) return res.status(401).json({ success: false, code: "AUTH_REQUIRED" });
+    if (!id) return res.status(401).set("Cache-Control", "no-store").json({ success: false, code: "AUTH_REQUIRED" });
     const body = req.body || {};
     if (typeof body.requestId !== "string" || typeof body.challenge !== "string" ||
         typeof body.signature !== "string" || typeof body.recoveryCode !== "string" ||
         body.recoveryCode.length > 64 || body.challenge.length > 128 ||
         body.signature.length > 256 || body.requestId.length > 64 ||
         body.identityProof === undefined || body.identityProof === null) {
-      return res.status(400).json({ success: false, code: "NCC_RECOVERY_INPUT_INVALID" });
+      return res.status(400).set("Cache-Control", "no-store").json({ success: false, code: "NCC_RECOVERY_INPUT_INVALID" });
     }
     try {
       const result = await recovery.complete({
