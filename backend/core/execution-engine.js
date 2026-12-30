@@ -170,7 +170,7 @@ class ExecutionEngine {
     provider = null,
     metadata = {}
   } = {}) {
-    await this.quotaPool.initialize?.();
+    await this.quotaPool.refresh?.();
 
     const initialGate =
       validateExecutionRequest({
