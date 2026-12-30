@@ -7,6 +7,7 @@ A native PostgreSQL-backed vault issues high-entropy, single-use recovery codes.
 - Codes contain 80 bits of random entropy and are formatted as 20 hexadecimal characters.
 - Issuing a replacement set revokes all previous unused codes in the same database transaction.
 - Consumption is a single conditional UPDATE, so concurrent attempts cannot both consume the same code.
+- `consumeWithClient(client, input)` allows a recovery coordinator to consume a code on its existing PostgreSQL transaction client, so code consumption can commit or roll back atomically with device replacement and audit records.
 - Malformed codes are rejected before database access.
 - Plaintext codes are not logged or stored.
 
