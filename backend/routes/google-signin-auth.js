@@ -80,7 +80,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
   });
 
   // Account linking requires an authenticated IRHCF session.
-  router.get("/google/link/start", authenticateToken, async (req, res) => {
+  router.post("/google/link/start", authenticateToken, async (req, res) => {
     const rate = checkRateLimit(req, "google-account-link-start", 5);
     if (!rate.allowed) {
       res.setHeader("Retry-After", String(rate.retryAfter || 60));
@@ -95,7 +95,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
         redirectUri: env.GOOGLE_SIGNIN_REDIRECT_URI
       });
       res.setHeader("Cache-Control", "no-store");
-      return res.redirect(302, request.url);
+      return res.json({ success: true, authorizationUrl: request.url });
     } catch (error) {
       return res.status(error.code === "GOOGLE_SIGNIN_NOT_CONFIGURED" ? 503 : 500).json({
         success: false,
@@ -279,9 +279,9 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
           ? error.providerErrorDescription.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 200) : null,
         errorName: /^[A-Za-z0-9_]{1,60}$/.test(String(error?.name || "")) ? String(error.name) : "Error"
       }));
-      const known = new Set(["GOOGLE_SIGNIN_NOT_CONFIGURED", "GOOGLE_SIGNIN_CANCELLED", "OAUTH_ACCOUNT_LINK_REQUIRED", "OAUTH_TRANSACTION_UNAVAILABLE", "GOOGLE_OIDC_CLAIMS_INVALID"]);
+      const known = new Set(["GOOGLE_SIGNIN_NOT_CONFIGURED", "GOOGLE_SIGNIN_CANCELLED", "OAUTH_ACCOUNT_LINK_REQUIRED", "OAUTH_TRANSACTION_UNAVAILABLE", "GOOGLE_OIDC_CLAIMS_INVALID", "OAUTH_LINK_ACCOUNT_NOT_FOUND", "OAUTH_LINK_EMAIL_MISMATCH", "OAUTH_GOOGLE_EMAIL_UNVERIFIED", "OAUTH_IDENTITY_ALREADY_LINKED"]);
       const message = known.has(error.code)
-        ? (error.code === "OAUTH_ACCOUNT_LINK_REQUIRED" ? error.message : "Google sign-in could not be completed. Please try again.")
+        ? (error.code === "OAUTH_ACCOUNT_LINK_REQUIRED" || error.code.startsWith("OAUTH_LINK_") || error.code === "OAUTH_IDENTITY_ALREADY_LINKED" || error.code === "OAUTH_GOOGLE_EMAIL_UNVERIFIED" ? error.message : "Google sign-in could not be completed. Please try again.")
         : "Google sign-in could not be completed. Please try again.";
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
