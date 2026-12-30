@@ -61,4 +61,12 @@ test("escrow rejects oversized envelopes before parsing or deriving keys", () =>
     envelope: Buffer.alloc(MAX_ENVELOPE_BYTES + 1, 0x20),
     passphrase
   }), { code: "N_STORAGE_ESCROW_INVALID" });
+  assert.throws(() => escrow.importKeyring({
+    envelope: "x".repeat(MAX_ENVELOPE_BYTES + 1),
+    passphrase
+  }), { code: "N_STORAGE_ESCROW_INVALID" });
+  assert.throws(() => escrow.importKeyring({
+    envelope: { toString: () => "{}" },
+    passphrase
+  }), { code: "N_STORAGE_ESCROW_INVALID" });
 });
