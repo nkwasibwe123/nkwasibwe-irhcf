@@ -2,6 +2,8 @@
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/i;
+const OPERATION_TYPES = new Set(["upload", "delete"]);
+const OPERATION_STATES = new Set(["pending", "active", "deleting", "failed", "completed", "dead"]);
 
 function databaseBackupError(message, code) {
   const error = new Error(message);
@@ -18,8 +20,11 @@ function isValidTimestamp(value) {
 
 function validateSnapshot(snapshot) {
   if (!snapshot || snapshot.format !== "NKWASIBWE_IRHCF_STORAGE_METADATA" ||
-      snapshot.version !== 1 || !Array.isArray(snapshot.rows) ||
-      snapshot.rowCount !== snapshot.rows.length || snapshot.rows.length > 100000) {
+      snapshot.version !== 2 || !Array.isArray(snapshot.rows) ||
+      !Array.isArray(snapshot.operations) ||
+      snapshot.rowCount !== snapshot.rows.length ||
+      snapshot.operationCount !== snapshot.operations.length ||
+      snapshot.rows.length > 100000 || snapshot.operations.length > 100000) {
     throw databaseBackupError("Storage metadata snapshot is invalid.", "N_STORAGE_DB_BACKUP_INVALID");
   }
   const seen = new Set();
@@ -38,6 +43,36 @@ function validateSnapshot(snapshot) {
     }
     if (seen.has(id)) throw databaseBackupError("Storage metadata snapshot contains duplicate IDs.", "N_STORAGE_DB_BACKUP_INVALID");
     seen.add(id);
+  }
+
+  const operationIds = new Set();
+  const operationKeys = new Set();
+  for (const operation of snapshot.operations) {
+    const id = String(operation?.operation_id || "");
+    const userId = Number(operation?.user_id);
+    const objectId = String(operation?.object_id || "");
+    const attempts = Number(operation?.attempts);
+    const maxAttempts = Number(operation?.max_attempts);
+    const leaseOwner = operation?.lease_owner ?? null;
+    const leaseUntil = operation?.lease_until ?? null;
+    const lastErrorCode = operation?.last_error_code ?? null;
+    if (!UUID.test(id) || !UUID.test(objectId) ||
+        !Number.isSafeInteger(userId) || userId <= 0 ||
+        !OPERATION_TYPES.has(operation.operation_type) || !OPERATION_STATES.has(operation.state) ||
+        !Number.isSafeInteger(attempts) || attempts < 0 ||
+        !Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 1000 ||
+        (leaseOwner !== null && (typeof leaseOwner !== "string" || !/^[a-zA-Z0-9_.:-]{1,100}$/.test(leaseOwner))) ||
+        (leaseUntil !== null && !isValidTimestamp(leaseUntil)) ||
+        (lastErrorCode !== null && (typeof lastErrorCode !== "string" || lastErrorCode.length > 80)) ||
+        !isValidTimestamp(operation.created_at) || !isValidTimestamp(operation.updated_at)) {
+      throw databaseBackupError("Storage metadata snapshot contains an invalid operation.", "N_STORAGE_DB_BACKUP_INVALID");
+    }
+    const key = userId + ":" + objectId + ":" + operation.operation_type;
+    if (operationIds.has(id) || operationKeys.has(key)) {
+      throw databaseBackupError("Storage metadata snapshot contains duplicate operations.", "N_STORAGE_DB_BACKUP_INVALID");
+    }
+    operationIds.add(id);
+    operationKeys.add(key);
   }
   return snapshot;
 }
@@ -59,13 +94,22 @@ function createNativeStorageDatabaseBackup({ pool } = {}) {
         FROM native_storage_objects
         ORDER BY user_id,id
       `);
+      const operationsResult = await client.query(`
+        SELECT operation_id,user_id,object_id,operation_type,state,attempts,max_attempts,
+          lease_owner,lease_until,last_error_code,created_at,updated_at
+        FROM native_storage_operations
+        ORDER BY user_id,operation_id
+      `);
       const rows = result.rows || [];
+      const operations = operationsResult.rows || [];
       const value = {
         format: "NKWASIBWE_IRHCF_STORAGE_METADATA",
-        version: 1,
+        version: 2,
         createdAt: new Date().toISOString(),
         rowCount: rows.length,
-        rows
+        operationCount: operations.length,
+        rows,
+        operations
       };
       validateSnapshot(value);
       await client.query("COMMIT");
@@ -86,12 +130,15 @@ function createNativeStorageDatabaseBackup({ pool } = {}) {
     try {
       await client.query("BEGIN");
       began = true;
-      await client.query("LOCK TABLE native_storage_objects IN SHARE ROW EXCLUSIVE MODE");
-      const existing = await client.query(
-        "SELECT COUNT(*)::bigint AS count FROM native_storage_objects"
-      );
-      if (Number(existing.rows?.[0]?.count || 0) !== 0) {
-        throw databaseBackupError("Storage metadata restore requires an empty metadata table.", "N_STORAGE_DB_RESTORE_TARGET_NOT_EMPTY");
+      await client.query("LOCK TABLE native_storage_objects, native_storage_operations IN SHARE ROW EXCLUSIVE MODE");
+      const existing = await client.query(`
+        SELECT
+          (SELECT COUNT(*) FROM native_storage_objects)::bigint AS object_count,
+          (SELECT COUNT(*) FROM native_storage_operations)::bigint AS operation_count
+      `);
+      if (Number(existing.rows?.[0]?.object_count || 0) !== 0 ||
+          Number(existing.rows?.[0]?.operation_count || 0) !== 0) {
+        throw databaseBackupError("Storage metadata restore requires empty metadata and operation tables.", "N_STORAGE_DB_RESTORE_TARGET_NOT_EMPTY");
       }
       for (const row of value.rows) {
         await client.query(`
@@ -103,9 +150,21 @@ function createNativeStorageDatabaseBackup({ pool } = {}) {
           row.logical_bytes, row.stored_bytes, row.sha256, row.key_id,
           row.created_at, row.deleted_at ?? null]);
       }
+      for (const operation of value.operations) {
+        await client.query(`
+          INSERT INTO native_storage_operations
+            (operation_id,user_id,object_id,operation_type,state,attempts,max_attempts,
+             lease_owner,lease_until,last_error_code,created_at,updated_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+        `, [operation.operation_id, operation.user_id, operation.object_id,
+          operation.operation_type, operation.state, operation.attempts,
+          operation.max_attempts, operation.lease_owner ?? null,
+          operation.lease_until ?? null, operation.last_error_code ?? null,
+          operation.created_at, operation.updated_at]);
+      }
       await client.query("COMMIT");
       began = false;
-      return { restoredRows: value.rows.length };
+      return { restoredRows: value.rows.length, restoredOperations: value.operations.length };
     } catch (error) {
       if (began) await client.query("ROLLBACK").catch(() => {});
       throw error;
