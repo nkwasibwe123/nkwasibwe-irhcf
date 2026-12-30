@@ -32,8 +32,8 @@ function safeJson(value) {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
 }
 
-function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRateLimit, env = process.env, fetchImpl = globalThis.fetch } = {}) {
-  if (!pool?.query || !pool?.connect || !bcrypt?.hash || typeof issueToken !== "function" || typeof safeUser !== "function" || typeof checkRateLimit !== "function") {
+function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRateLimit, authenticateToken, env = process.env, fetchImpl = globalThis.fetch } = {}) {
+  if (!pool?.query || !pool?.connect || !bcrypt?.hash || typeof issueToken !== "function" || typeof safeUser !== "function" || typeof checkRateLimit !== "function" || typeof authenticateToken !== "function") {
     throw new TypeError("Google sign-in requires database, password hashing, and token services.");
   }
 
@@ -79,6 +79,32 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
     }
   });
 
+  // Account linking requires an authenticated IRHCF session.
+  router.get("/google/link/start", authenticateToken, async (req, res) => {
+    const rate = checkRateLimit(req, "google-account-link-start", 5);
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfter || 60));
+      return res.status(429).json({ success: false, code: "GOOGLE_LINK_RATE_LIMITED" });
+    }
+    try {
+      const { transactions } = getServices();
+      const request = createAuthorizationRequest({ env });
+      await transactions.create({
+        provider: "google", intent: "link_account", userId: Number(req.user.id),
+        state: request.state, nonce: request.nonce, codeVerifier: request.codeVerifier,
+        redirectUri: env.GOOGLE_SIGNIN_REDIRECT_URI
+      });
+      res.setHeader("Cache-Control", "no-store");
+      return res.redirect(302, request.url);
+    } catch (error) {
+      return res.status(error.code === "GOOGLE_SIGNIN_NOT_CONFIGURED" ? 503 : 500).json({
+        success: false,
+        code: error.code || "GOOGLE_LINK_START_FAILED",
+        error: error.code === "GOOGLE_SIGNIN_NOT_CONFIGURED" ? "Google sign-in is not configured." : "Could not start secure Google account linking."
+      });
+    }
+  });
+
   router.get("/google/callback", async (req, res) => {
     const rate = checkRateLimit(req, "google-signin-callback", 20);
     if (!rate.allowed) {
@@ -86,6 +112,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
       return res.status(429).type("text").send("Too many sign-in attempts. Please try again later.");
     }
     let frontendOrigin = "";
+    let oauthIntent = "sign_in";
     let failureStage = "configuration";
     try {
       const services = getServices();
@@ -93,11 +120,18 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
       failureStage = "google_authorization_response";
       if (req.query.error) throw Object.assign(new Error("Google sign-in was cancelled or denied."), { code: "GOOGLE_SIGNIN_CANCELLED" });
       failureStage = "oauth_transaction_consume";
-      const transaction = await services.transactions.consume({
-        provider: "google",
-        intent: "sign_in",
-        state: String(req.query.state || "")
-      });
+      let transaction;
+      try {
+        transaction = await services.transactions.consume({
+          provider: "google", intent: "link_account", state: String(req.query.state || "")
+        });
+      } catch (error) {
+        if (error.code !== "OAUTH_TRANSACTION_UNAVAILABLE") throw error;
+        transaction = await services.transactions.consume({
+          provider: "google", intent: "sign_in", state: String(req.query.state || "")
+        });
+      }
+      oauthIntent = transaction.intent;
       failureStage = "authorization_code_exchange";
       const tokens = await exchangeAuthorizationCode({
         code: String(req.query.code || ""),
@@ -112,12 +146,66 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
         fetchImpl
       });
 
+      let user = null;
+      if (transaction.intent === "link_account") {
+        failureStage = "account_link";
+        if (identity.emailVerified !== true) {
+          throw Object.assign(new Error("Google email must be verified before linking."), { code: "OAUTH_GOOGLE_EMAIL_UNVERIFIED" });
+        }
+        const client = await pool.connect();
+        let inTransaction = false;
+        try {
+          await client.query("BEGIN");
+          inTransaction = true;
+          const accountResult = await client.query(
+            "SELECT id,name,email,created_at,updated_at,token_version FROM users WHERE id = $1 FOR UPDATE",
+            [transaction.userId]
+          );
+          user = accountResult.rows?.[0] || null;
+          if (!user) throw Object.assign(new Error("The signed-in IRHCF account could not be found."), { code: "OAUTH_LINK_ACCOUNT_NOT_FOUND" });
+          if (String(user.email || "").trim().toLowerCase() !== String(identity.email || "").trim().toLowerCase()) {
+            throw Object.assign(new Error("Use a Google account with the same verified email address as your IRHCF account. No accounts were merged."), { code: "OAUTH_LINK_EMAIL_MISMATCH" });
+          }
+          const existing = await client.query(
+            "SELECT user_id FROM oauth_provider_identities WHERE provider = 'google' AND provider_subject = $1 AND revoked_at IS NULL LIMIT 1",
+            [identity.subject]
+          );
+          if (existing.rows?.length && Number(existing.rows[0].user_id) !== Number(user.id)) {
+            throw Object.assign(new Error("This Google account is already linked to another IRHCF account."), { code: "OAUTH_IDENTITY_ALREADY_LINKED" });
+          }
+          if (!existing.rows?.length) {
+            await client.query(
+              "INSERT INTO oauth_provider_identities (user_id,provider,provider_subject) VALUES ($1,'google',$2)",
+              [user.id, identity.subject]
+            );
+            await client.query(
+              "INSERT INTO audit_events (user_id,action,platform,resource,status,risk,metadata) VALUES ($1,'oauth_identity_linked','google','oauth_provider_identity','success','low',$2::jsonb)",
+              [user.id, JSON.stringify({ provider: "google", email_verified: true, linking_method: "authenticated_same_email" })]
+            );
+          } else {
+            await client.query(
+              "INSERT INTO audit_events (user_id,action,platform,resource,status,risk,metadata) VALUES ($1,'oauth_identity_link_confirmed','google','oauth_provider_identity','success','low',$2::jsonb)",
+              [user.id, JSON.stringify({ provider: "google", email_verified: true, already_linked: true })]
+            );
+          }
+          await client.query("COMMIT");
+          inTransaction = false;
+        } catch (error) {
+          if (inTransaction) { try { await client.query("ROLLBACK"); } catch {} }
+          if (error.code === "23505") {
+            throw Object.assign(new Error("This Google account is already linked to an IRHCF account. No account changes were made."), { code: "OAUTH_IDENTITY_ALREADY_LINKED" });
+          }
+          throw error;
+        } finally {
+          client.release();
+        }
+      } else {
       failureStage = "account_lookup";
       let userResult = await pool.query(
         "SELECT id,name,email,created_at,updated_at,token_version FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1",
         [identity.email]
       );
-      let user = userResult.rows?.[0] || null;
+      user = userResult.rows?.[0] || null;
 
       if (user) {
         failureStage = "account_link_check";
@@ -165,15 +253,17 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
           client.release();
         }
       }
+      }
 
       failureStage = "session_issue";
-      const token = issueToken(user);
-      const payload = { type: "IRHCF_GOOGLE_SIGNIN", success: true, token, user: safeUser(user) };
+      const token = transaction.intent === "sign_in" ? issueToken(user) : undefined;
+      const payload = { type: transaction.intent === "link_account" ? "IRHCF_GOOGLE_LINK" : "IRHCF_GOOGLE_SIGNIN", success: true, token, user: transaction.intent === "sign_in" ? safeUser(user) : undefined };
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("Pragma", "no-cache");
       res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+      const successText = transaction.intent === "link_account" ? "Google account linked successfully. You may close this window." : "Google sign-in complete. You may close this window.";
       return res.status(200).type("html").send(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Google sign-in</title></head><body><p>Google sign-in complete. You may close this window.</p><script>if(window.opener){window.opener.postMessage(" +
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Google authentication</title></head><body><p>" + successText + "</p><script>if(window.opener){window.opener.postMessage(" +
         safeJson(payload) + "," + safeJson(frontendOrigin) +
         ");}window.close();</script></body></html>"
       );
@@ -199,7 +289,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>Google sign-in</title></head><body><p>" +
         message.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]) +
         "</p><script>if(window.opener){window.opener.postMessage(" +
-        safeJson({ type: "IRHCF_GOOGLE_SIGNIN", success: false, error: message, errorCode: safeCode }) + "," +
+        safeJson({ type: oauthIntent === "link_account" ? "IRHCF_GOOGLE_LINK" : "IRHCF_GOOGLE_SIGNIN", success: false, error: message, errorCode: safeCode }) + "," +
         safeJson(frontendOrigin || String(env.GOOGLE_SIGNIN_FRONTEND_ORIGIN || "")) +
         ");}window.close();</script></body></html>"
       );
