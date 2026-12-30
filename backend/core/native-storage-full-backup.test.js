@@ -303,3 +303,32 @@ test("refuses to migrate an incomplete or invalid backup pair before replacing e
   });
   assert.deepEqual(await fs.readFile(filePath), original);
 });
+
+
+test("backup key migration rejects symlink members without reading through them", async t => {
+  const f = await fixture(t);
+  const metadataPath = path.join(f.backupRoot, f.id + ".nmeta");
+  await f.full.createBackup();
+  const original = await fs.readFile(metadataPath);
+  const outside = path.join(path.dirname(f.backupRoot), "outside.nmeta");
+  await fs.writeFile(outside, original);
+  await fs.rm(metadataPath);
+  await fs.symlink(outside, metadataPath);
+  await assert.rejects(f.full.migrateBackupEncryptionKey(f.id, { targetKeyId: "target-v2" }), error =>
+    error.code === "ELOOP" || error.code === "N_STORAGE_FULL_BACKUP_PATH_UNSAFE");
+  assert.deepEqual(await fs.readFile(outside), original);
+});
+
+test("backup key migration checks target key availability before replacing either member", async t => {
+  const f = await fixture(t);
+  await f.full.createBackup();
+  const filePath = path.join(f.backupRoot, f.id + ".nbackup");
+  const metadataPath = path.join(f.backupRoot, f.id + ".nmeta");
+  const beforeFile = await fs.readFile(filePath);
+  const beforeMetadata = await fs.readFile(metadataPath);
+  await assert.rejects(f.full.migrateBackupEncryptionKey(f.id, { targetKeyId: "missing-key" }), {
+    code: "N_STORAGE_KEY_NOT_FOUND"
+  });
+  assert.deepEqual(await fs.readFile(filePath), beforeFile);
+  assert.deepEqual(await fs.readFile(metadataPath), beforeMetadata);
+});
