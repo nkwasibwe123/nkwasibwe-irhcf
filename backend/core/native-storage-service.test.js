@@ -155,7 +155,7 @@ test("upload and delete record durable intents before finalizing ledger states",
   const f = await fixture(t);
   const saved = await f.service.put(41, { data: Buffer.from("ledger-bound") });
   const upload = [...f.operations.rows.values()].find(row => row.objectId === saved.id && row.operationType === "upload");
-  assert.equal(upload.state, "active");
+  assert.equal(upload.state, "completed");
   assert.equal(await f.service.remove(41, saved.id), true);
   const deletion = [...f.operations.rows.values()].find(row => row.objectId === saved.id && row.operationType === "delete");
   assert.equal(deletion.state, "completed");
