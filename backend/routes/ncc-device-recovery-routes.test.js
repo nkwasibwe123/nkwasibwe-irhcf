@@ -84,3 +84,36 @@ test("maps known recovery failures without exposing internal errors", async () =
   assert.equal(res.statusCode, 401);
   assert.deepEqual(res.body, { success: false, code: "NCC_IDENTITY_PROOF_INVALID" });
 });
+
+test("Google re-authentication start is authenticated, user-scoped, and no-store", async () => {
+  let input;
+  const router = createNccDeviceRecoveryRouter({
+    recovery: { async begin() {}, async complete() {} },
+    googleProof: { async begin(value) {
+      input = value;
+      return { authorizationUrl: "https://accounts.google.test/authorize", transactionId: "tx" };
+    } },
+    authenticateToken() {}, checkRateLimit: () => ({ allowed: true })
+  });
+  const res = makeResponse();
+  await routeHandler(router, "/google/begin")({
+    user: { id: 21 }, body: { requestId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }
+  }, res);
+  assert.deepEqual(input, { userId: 21, recoveryRequestId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers["Cache-Control"], "no-store");
+  assert.equal(res.body.google.transactionId, "tx");
+});
+
+test("Google re-authentication start rejects malformed request before OAuth work", async () => {
+  let called = false;
+  const router = createNccDeviceRecoveryRouter({
+    recovery: { async begin() {}, async complete() {} },
+    googleProof: { async begin() { called = true; } },
+    authenticateToken() {}, checkRateLimit: () => ({ allowed: true })
+  });
+  const res = makeResponse();
+  await routeHandler(router, "/google/begin")({ user: { id: 21 }, body: {} }, res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(called, false);
+});
