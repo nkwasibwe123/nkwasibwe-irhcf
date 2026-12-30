@@ -1,0 +1,169 @@
+"use strict";
+
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const SHA256 = /^[a-f0-9]{64}$/i;
+const DEFAULT_USER_QUOTA_BYTES = 100 * 1024 * 1024;
+const DEFAULT_MAX_FILES_PER_USER = 1000;
+
+function metadataError(message, code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function validateUserId(value) {
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id <= 0) throw metadataError("A valid account ID is required.", "N_STORAGE_USER_INVALID");
+  return id;
+}
+
+async function ensureNativeStorageMetadataSchema(pool) {
+  if (!pool || typeof pool.query !== "function") throw new Error("Native storage metadata requires a PostgreSQL pool.");
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS native_storage_objects (
+      id UUID PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      display_name TEXT NOT NULL,
+      content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+      logical_bytes BIGINT NOT NULL CHECK (logical_bytes > 0),
+      stored_bytes BIGINT NOT NULL CHECK (stored_bytes > 0),
+      sha256 CHAR(64) NOT NULL CHECK (sha256 ~ '^[a-f0-9]{64}$'),
+      encrypted BOOLEAN NOT NULL DEFAULT TRUE CHECK (encrypted = TRUE),
+      key_id VARCHAR(40) NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      deleted_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_native_storage_user_created
+      ON native_storage_objects(user_id, created_at DESC, id)
+      WHERE deleted_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_native_storage_user_usage
+      ON native_storage_objects(user_id, stored_bytes)
+      WHERE deleted_at IS NULL;
+  `);
+}
+
+function createNativeStorageMetadataRepository(pool, {
+  userQuotaBytes = DEFAULT_USER_QUOTA_BYTES,
+  maxFilesPerUser = DEFAULT_MAX_FILES_PER_USER
+} = {}) {
+  if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
+    throw new Error("Native storage metadata repository requires a PostgreSQL pool.");
+  }
+  const quota = Number(userQuotaBytes);
+  const maxFiles = Number(maxFilesPerUser);
+  if (!Number.isSafeInteger(quota) || quota < 1 || !Number.isSafeInteger(maxFiles) || maxFiles < 1) {
+    throw metadataError("Invalid native storage metadata quotas.", "N_STORAGE_LIMIT_INVALID");
+  }
+
+  async function create(input = {}) {
+    const userId = validateUserId(input.userId);
+    const id = String(input.id || "");
+    const logicalBytes = Number(input.logicalBytes);
+    const storedBytes = Number(input.storedBytes);
+    const digest = String(input.sha256 || "").toLowerCase();
+    const keyId = String(input.keyId || "");
+    if (!UUID.test(id) || !Number.isSafeInteger(logicalBytes) || logicalBytes < 1 ||
+        !Number.isSafeInteger(storedBytes) || storedBytes < 1 || !SHA256.test(digest) ||
+        !/^[a-zA-Z0-9_-]{1,40}$/.test(keyId)) {
+      throw metadataError("Invalid native storage object metadata.", "N_STORAGE_METADATA_INVALID");
+    }
+
+    const client = await pool.connect();
+    let began = false;
+    try {
+      await client.query("BEGIN");
+      began = true;
+      await client.query("SELECT pg_advisory_xact_lock($1::bigint)", [userId]);
+      const usage = await client.query(`
+        SELECT COUNT(*)::bigint AS file_count,
+          COALESCE(SUM(stored_bytes),0)::bigint AS used_bytes
+        FROM native_storage_objects
+        WHERE user_id=$1 AND deleted_at IS NULL
+      `, [userId]);
+      const fileCount = Number(usage.rows[0]?.file_count || 0);
+      const usedBytes = Number(usage.rows[0]?.used_bytes || 0);
+      if (fileCount >= maxFiles) throw metadataError("User file-count quota has been reached.", "N_STORAGE_FILE_QUOTA");
+      if (usedBytes + storedBytes > quota) throw metadataError("User storage quota would be exceeded.", "N_STORAGE_QUOTA_EXCEEDED");
+
+      const inserted = await client.query(`
+        INSERT INTO native_storage_objects
+          (id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE,$8)
+        RETURNING id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id,created_at
+      `, [id, userId, String(input.name || "file").slice(0,180),
+        String(input.contentType || "application/octet-stream").slice(0,120),
+        logicalBytes, storedBytes, digest, keyId]);
+      await client.query("COMMIT");
+      began = false;
+      return inserted.rows[0] || null;
+    } catch (error) {
+      if (began) await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async function list(userId, { limit = 100, before = null } = {}) {
+    const owner = validateUserId(userId);
+    const pageSize = Math.max(1, Math.min(200, Number(limit) || 100));
+    const result = await pool.query(`
+      SELECT id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id,created_at
+      FROM native_storage_objects
+      WHERE user_id=$1 AND deleted_at IS NULL
+        AND ($2::timestamptz IS NULL OR created_at < $2)
+      ORDER BY created_at DESC,id DESC LIMIT $3
+    `, [owner, before, pageSize]);
+    return result.rows;
+  }
+
+  async function get(userId, objectId) {
+    const owner = validateUserId(userId);
+    const id = String(objectId || "");
+    if (!UUID.test(id)) throw metadataError("Invalid storage object identifier.", "N_STORAGE_ID_INVALID");
+    const result = await pool.query(`
+      SELECT id,user_id,display_name,content_type,logical_bytes,stored_bytes,sha256,encrypted,key_id,created_at
+      FROM native_storage_objects WHERE user_id=$1 AND id=$2 AND deleted_at IS NULL LIMIT 1
+    `, [owner, id]);
+    return result.rows[0] || null;
+  }
+
+  async function markDeleted(userId, objectId) {
+    const owner = validateUserId(userId);
+    const id = String(objectId || "");
+    if (!UUID.test(id)) throw metadataError("Invalid storage object identifier.", "N_STORAGE_ID_INVALID");
+    const result = await pool.query(`
+      UPDATE native_storage_objects SET deleted_at=NOW()
+      WHERE user_id=$1 AND id=$2 AND deleted_at IS NULL RETURNING id
+    `, [owner, id]);
+    return result.rowCount === 1;
+  }
+
+  async function usage(userId) {
+    const owner = validateUserId(userId);
+    const result = await pool.query(`
+      SELECT COUNT(*)::bigint AS file_count,
+        COALESCE(SUM(logical_bytes),0)::bigint AS logical_bytes,
+        COALESCE(SUM(stored_bytes),0)::bigint AS stored_bytes
+      FROM native_storage_objects WHERE user_id=$1 AND deleted_at IS NULL
+    `, [owner]);
+    const row = result.rows[0] || {};
+    return {
+      fileCount: Number(row.file_count || 0),
+      logicalBytes: Number(row.logical_bytes || 0),
+      storedBytes: Number(row.stored_bytes || 0),
+      quotaBytes: quota,
+      maxFilesPerUser: maxFiles
+    };
+  }
+
+  return Object.freeze({ create, list, get, markDeleted, usage, limits: Object.freeze({ userQuotaBytes: quota, maxFilesPerUser: maxFiles }) });
+}
+
+module.exports = {
+  DEFAULT_USER_QUOTA_BYTES,
+  DEFAULT_MAX_FILES_PER_USER,
+  ensureNativeStorageMetadataSchema,
+  createNativeStorageMetadataRepository,
+  validateUserId
+};
