@@ -370,3 +370,25 @@ For each slice, publish an implementation record with:
 - status: planned, prototype, tested, production-ready, or externally dependent.
 
 No catalogue entry or mock is proof of a working service. Do not merge or deploy without explicit owner approval.
+
+### 20.7 First N-Storage implementation slice
+
+The first native file-storage engine is implemented as a backend module in `backend/core/native-file-storage.js`. It uses an explicitly configured local filesystem root and does not call a paid object-storage provider.
+
+Implemented in this slice:
+- user-scoped namespaces and strict identifier validation;
+- private directory/file permissions where supported by the host OS;
+- bounded per-file size, per-user byte quota and per-user file-count quota;
+- random object IDs, sanitized display names and SHA-256 integrity verification on read;
+- atomic temporary-file writes followed by rename;
+- list, read/export, delete and usage operations;
+- same-process per-user write serialization;
+- automated tests for isolation, path traversal, quotas, tampering, deletion and concurrent same-process writes.
+
+Configuration and operational boundaries:
+- `IRHCF_NATIVE_STORAGE_DIR` must be an explicit absolute path; the module does not silently select an ephemeral system temp directory for production.
+- Default limits are 10 MiB per file, 100 MiB per user and 1,000 files per user; deployments should set limits appropriate to available disk capacity.
+- This first slice is a local filesystem engine, not replicated object storage. Quota serialization is process-local; multiple backend instances sharing the same root need a shared transactional quota/index before this can be treated as production-ready.
+- No authenticated HTTP route, database metadata index, encryption-at-rest/key rotation, backup/restore automation, malware scanning, or multi-host replication is included yet.
+- Do not store sensitive or regulated files in this prototype until encryption, retention, backup, access audit and recovery controls are implemented and reviewed.
+- A successful unit test does not prove filesystem durability, host capacity, or production readiness.
