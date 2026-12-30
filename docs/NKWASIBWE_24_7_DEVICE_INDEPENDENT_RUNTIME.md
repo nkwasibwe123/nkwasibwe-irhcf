@@ -58,6 +58,22 @@ docker compose --env-file .env.self-hosted -f docker-compose.self-hosted.yml ps
 
 The API binds to `127.0.0.1:3000` by default. Do not expose it directly to the public internet; configure a TLS reverse proxy and firewall first. This stack is a single-host recovery baseline, not high availability. It does not install or download a language model, enable a paid provider, provision physical hardware, or guarantee 24/7 uptime. A local model endpoint must be configured separately and must satisfy the strict zero-cost policy.
 
+### Automatic container-health recovery on Linux
+
+Docker restart policies recover a process that exits, but Docker does not automatically restart a container merely because its health check reports `unhealthy`. A host-level systemd timer is included for the single-host Compose setup. It checks the backend container once per minute, asks Compose to recreate a missing or stopped backend, and restarts a backend explicitly marked `unhealthy`. It does not restart a container whose health is still `starting`, and it refuses to treat a missing health check as healthy.
+
+Install and enable the watchdog after installing the main Compose unit:
+
+```sh
+sudo install -m 0644 deploy/systemd/nkwasibwe-irhcf-watchdog.service /etc/systemd/system/nkwasibwe-irhcf-watchdog.service
+sudo install -m 0644 deploy/systemd/nkwasibwe-irhcf-watchdog.timer /etc/systemd/system/nkwasibwe-irhcf-watchdog.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now nkwasibwe-irhcf-watchdog.timer
+sudo systemctl list-timers nkwasibwe-irhcf-watchdog.timer
+```
+
+The watchdog script expects the repository at `/opt/nkwasibwe-irhcf` and the standard `.env.self-hosted` and `docker-compose.self-hosted.yml` files. Its root, env-file, and Compose-file paths can be overridden with `IRHCF_ROOT_DIR`, `IRHCF_ENV_FILE`, and `IRHCF_COMPOSE_FILE`. It is a recovery aid, not high availability: repeated failures still require logs and operator diagnosis, and it cannot repair a failed host, Docker daemon, database volume, power supply, or network.
+
 ### Start the self-hosted stack at Linux boot
 
 A systemd unit template is included at `deploy/systemd/nkwasibwe-irhcf-compose.service`. After cloning the repository to `/opt/nkwasibwe-irhcf`, creating `.env.self-hosted`, and validating the Compose configuration, an administrator can install it:
