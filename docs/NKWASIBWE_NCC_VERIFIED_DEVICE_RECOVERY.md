@@ -30,3 +30,15 @@ No external API, package, paid infrastructure, production migration, merge, or d
 - Cancelling prior pending requests and inserting the replacement request happen atomically; a failed insert rolls back the cancellation.
 - A partial unique index enforces at most one pending recovery request per account, providing a database-level backstop.
 - The old device binding remains active until the verified completion transaction succeeds.
+
+
+## Authenticated HTTP API contract
+
+A separate route factory is provided in `backend/routes/ncc-device-recovery-routes.js`:
+
+- `POST /begin`: requires the existing authenticated account session, rate limit, replacement device UUID and its public P-256 JWK. It returns a one-time challenge and cooldown metadata with `Cache-Control: no-store`.
+- `POST /complete`: requires the authenticated account session, request ID, challenge, replacement-device signature, one-time recovery code, and an opaque `identityProof` object. The route forwards that proof only to the recovery service's server-side `verifyIdentityProof` callback; a client-supplied boolean is not accepted as verification.
+- Known recovery failures are mapped to stable public error codes. Internal exception messages are not returned.
+- Both endpoints apply rate limits before recovery work.
+
+**Not mounted in the live server.** The repository does not yet provide a verified, provider-neutral identity-proof adapter for all account types. The route must not be mounted until a server-side verifier is implemented and tested (for example, password reauthentication for password accounts and a verified OAuth reauthentication flow for OAuth-only accounts). Do not treat an ordinary bearer token or client-provided claim as independent identity proof. The browser recovery UI, device-key persistence and signing flow, server composition, and end-to-end tests remain outstanding.
