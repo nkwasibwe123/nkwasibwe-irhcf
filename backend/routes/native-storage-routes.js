@@ -2,7 +2,7 @@
 
 const express = require("express");
 
-const SAFE_NAME = /^[^\r\n\u0000]{1,180}$/;
+const SAFE_NAME = /^[^\u0000-\u001f\u007f]{1,180}$/;
 const SAFE_CONTENT_TYPE = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i;
 
 function statusForStorageError(error) {
