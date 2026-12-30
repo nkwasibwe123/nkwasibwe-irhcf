@@ -34,6 +34,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - name: Test self-hosted host watchdog
+        run: bash scripts/test-nkwasibwe-irhcf-watchdog.sh
       - name: Validate self-hosted Compose configuration
         env:
           POSTGRES_PASSWORD: "ci-only-postgres-password"
