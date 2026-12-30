@@ -109,34 +109,34 @@ function createNativeStorageKeyEscrow() {
     } finally {
       derived.fill(0);
     }
-    let payload;
-    try { payload = JSON.parse(plaintext.toString("utf8")); }
-    catch {
+    try {
+      let payload;
+      try { payload = JSON.parse(plaintext.toString("utf8")); }
+      catch { throw escrowError("Key escrow payload is invalid.", "N_STORAGE_ESCROW_INVALID"); }
+      if (!payload || payload.format !== FORMAT || payload.version !== VERSION ||
+          !payload.keyring || typeof payload.keyring !== "object" || Array.isArray(payload.keyring)) {
+        throw escrowError("Key escrow payload is invalid.", "N_STORAGE_ESCROW_INVALID");
+      }
+      const keyring = Object.create(null);
+      const entries = Object.entries(payload.keyring);
+      if (entries.length < 1 || entries.length > 100) {
+        throw escrowError("Key escrow key count is invalid.", "N_STORAGE_ESCROW_INVALID");
+      }
+      for (const [id, encoded] of entries) {
+        if (!/^[a-zA-Z0-9_-]{1,40}$/.test(id)) {
+          throw escrowError("Key escrow contains an invalid key ID.", "N_STORAGE_ESCROW_INVALID");
+        }
+        const keyBytes = parseKey(encoded);
+        try {
+          keyring[id] = keyBytes.toString("base64url");
+        } finally {
+          keyBytes.fill(0);
+        }
+      }
+      return Object.freeze({ keyIds: Object.freeze(Object.keys(keyring).sort()), keyring: Object.freeze(keyring) });
+    } finally {
       plaintext.fill(0);
-      throw escrowError("Key escrow payload is invalid.", "N_STORAGE_ESCROW_INVALID");
     }
-    if (!payload || payload.format !== FORMAT || payload.version !== VERSION ||
-        !payload.keyring || typeof payload.keyring !== "object" || Array.isArray(payload.keyring)) {
-      throw escrowError("Key escrow payload is invalid.", "N_STORAGE_ESCROW_INVALID");
-    }
-    const keyring = Object.create(null);
-    const entries = Object.entries(payload.keyring);
-    if (entries.length < 1 || entries.length > 100) {
-      throw escrowError("Key escrow key count is invalid.", "N_STORAGE_ESCROW_INVALID");
-    }
-    for (const [id, encoded] of entries) {
-      if (!/^[a-zA-Z0-9_-]{1,40}$/.test(id)) {
-        throw escrowError("Key escrow contains an invalid key ID.", "N_STORAGE_ESCROW_INVALID");
-      }
-      const keyBytes = parseKey(encoded);
-      try {
-        keyring[id] = keyBytes.toString("base64url");
-      } finally {
-        keyBytes.fill(0);
-      }
-    }
-    plaintext.fill(0);
-    return Object.freeze({ keyIds: Object.freeze(Object.keys(keyring).sort()), keyring: Object.freeze(keyring) });
   }
 
   return Object.freeze({ exportKeyring, importKeyring });
