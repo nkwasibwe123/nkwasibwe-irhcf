@@ -452,6 +452,7 @@ A PostgreSQL-backed operation ledger and bounded recovery worker foundation are 
 - Durable operation records distinguish upload and delete work, with explicit `pending`, `active`, `deleting`, `failed` and `completed` states.
 - Claims use bounded batches, expiring leases and PostgreSQL `FOR UPDATE SKIP LOCKED` so multiple workers do not claim the same live lease concurrently.
 - State transitions are fenced by the current lease owner; a worker whose lease was lost cannot finalize another worker's operation.
+- Each recovery claim batch now uses a unique lease token, and finalization also requires the lease to remain unexpired; this prevents a stale invocation from reusing a worker name or completing work after lease expiry.
 - Retry attempts are bounded by `max_attempts`; exhausted operations move to `dead` for manual inspection instead of retrying forever.
 - Replayed operation creation is idempotent: an existing ledger row is returned unchanged, so a retry cannot silently replace its operation ID or reopen a completed/dead record.
 - The schema initializer includes a compatibility upgrade for installations that created the earlier ledger table before `max_attempts` and `dead` were introduced; it remains a schema initializer, not an approved production migration.
