@@ -53,6 +53,11 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     res.status(429).json({success:false,code:"NCC_RATE_LIMITED"});
     return true;
   };
+  const rateLimit = (key, limit) => (req, res, next) => {
+    if (limited(req, res, key, limit)) return;
+    return next();
+  };
+
   const present = row => ({
     memberNumber: String(row.member_number).trim(),
     cardholderName: row.cardholder_name || "NCC MEMBER",
@@ -151,8 +156,7 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     }
   });
 
-  router.get("/ncc/card",authenticateToken,requireBoundDeviceProof,async(req,res)=>{
-    if(limited(req,res,"ncc-card-read",60)) return;
+  router.get("/ncc/card",authenticateToken,rateLimit("ncc-card-read",60),requireBoundDeviceProof,async(req,res)=>{
     if(!Number.isSafeInteger(Number(req.user?.id))) return res.status(401).json({success:false,code:"AUTH_REQUIRED"});
     try {
       const q=await pool.query(`SELECT c.member_number,c.status,c.issued_at,c.valid_until,u.name AS cardholder_name
@@ -166,8 +170,7 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     }
   });
 
-  router.post("/ncc/card/issue",authenticateToken,requireBoundDeviceProof,async(req,res)=>{
-    if(limited(req,res,"ncc-card-issue",5)) return;
+  router.post("/ncc/card/issue",authenticateToken,rateLimit("ncc-card-issue",5),requireBoundDeviceProof,async(req,res)=>{
     if(!Number.isSafeInteger(Number(req.user?.id))) return res.status(401).json({success:false,code:"AUTH_REQUIRED"});
     if(req.body?.confirmFreeCard!==true) return res.status(400).json({success:false,code:"CONFIRM_FREE_CARD_REQUIRED"});
     const sexCode=String(req.body?.sexCode||"");
