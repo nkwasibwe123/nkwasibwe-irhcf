@@ -28,7 +28,9 @@ test("actual NCC card browser script signs GET and POST using IndexedDB P-256 ke
  };
  const db={
   objectStoreNames:{contains:()=>true},
-  transaction(){return{objectStore(){return{get(key){const request={};queueMicrotask(()=>{request.result=key==="current"?record:null;request.onsuccess?.();});return request;}};}},
+  transaction(){
+   return {objectStore(){return {get(key){const request={};queueMicrotask(()=>{request.result=key==="current"?record:null;request.onsuccess?.();});return request;}};}};
+  },
   close(){}
  };
  const indexedDB={open(){const request={};queueMicrotask(()=>{request.result=db;request.onsuccess?.();});return request;}};
