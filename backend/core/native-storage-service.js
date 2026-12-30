@@ -17,7 +17,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
     throw new Error("Native storage service requires PostgreSQL metadata.");
   }
 
-  if (!operations || !["create", "completeInline", "failInline"].every(name => typeof operations[name] === "function")) {
+  if (!operations || !["create", "reserveInline", "transition"].every(name => typeof operations[name] === "function")) {
     throw new Error("Native storage service requires durable operation ledger transitions.");
   }
 
@@ -56,10 +56,12 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
     return withUserLock(userId, async owner => {
       const objectId = crypto.randomUUID();
       const operationId = crypto.randomUUID();
+      const leaseOwner = "inline-upload:" + crypto.randomUUID();
       const operation = await operations.create({
-        operationId, userId: Number(owner), objectId, operationType: "upload"
+        operationId, userId: Number(owner), objectId, operationType: "upload", leaseOwner
       });
-      if (!operation || operation.state !== "pending") {
+      const reservation = operation && await operations.reserveInline(operation.operation_id, leaseOwner);
+      if (!reservation || reservation.state !== "pending") {
         throw storageServiceError("Upload operation could not be reserved safely.", "N_STORAGE_OPERATION_RESERVATION_FAILED");
       }
       let saved = null;
@@ -79,7 +81,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
         });
         if (!row) throw storageServiceError("Storage metadata could not be committed.", "N_STORAGE_METADATA_COMMIT_FAILED");
         metadataRow = row;
-        const completed = await operations.completeInline(operation.operation_id, ["pending", "failed"], "active");
+        const completed = await operations.transition(operation.operation_id, ["pending"], "active", leaseOwner);
         if (!completed) {
           throw storageServiceError("Upload ledger could not be finalized.", "N_STORAGE_OPERATION_STATE_CONFLICT");
         }
@@ -87,7 +89,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
       } catch (error) {
         if (metadataRow) await metadata.markDeleted(Number(owner), objectId).catch(() => {});
         if (saved) await encryptedStorage.remove(owner, saved.id).catch(() => {});
-        await operations.failInline(operation.operation_id, ["pending"], error && error.code).catch(() => {});
+        await operations.transition(operation.operation_id, ["pending"], "failed", leaseOwner, error && error.code).catch(() => {});
         throw error;
       }
     });
@@ -120,11 +122,13 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
     return withUserLock(userId, async owner => {
       const row = await metadata.get(Number(owner), objectId);
       if (!row) return false;
+      const leaseOwner = "inline-delete:" + crypto.randomUUID();
       const operation = await operations.create({
         operationId: crypto.randomUUID(), userId: Number(owner),
-        objectId: String(objectId), operationType: "delete"
+        objectId: String(objectId), operationType: "delete", leaseOwner
       });
-      if (!operation || !["deleting", "failed"].includes(operation.state)) {
+      const reservation = operation && await operations.reserveInline(operation.operation_id, leaseOwner);
+      if (!reservation || !["deleting", "failed"].includes(reservation.state)) {
         if (operation && operation.state === "completed") return true;
         throw storageServiceError("Delete operation could not be reserved safely.", "N_STORAGE_OPERATION_RESERVATION_FAILED");
       }
@@ -133,16 +137,16 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
         const marked = await metadata.markDeleted(Number(owner), objectId);
         if (!marked) {
           await encryptedStorage.remove(owner, objectId);
-          const finalized = await operations.completeInline(operation.operation_id, ["deleting", "failed"], "completed");
+          const finalized = await operations.transition(operation.operation_id, [reservation.state], "completed", leaseOwner);
           if (!finalized) throw storageServiceError("Delete ledger could not be finalized.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           return true;
         }
         await encryptedStorage.remove(owner, objectId);
-        const completed = await operations.completeInline(operation.operation_id, ["deleting", "failed"], "completed");
+        const completed = await operations.transition(operation.operation_id, [reservation.state], "completed", leaseOwner);
         if (!completed) throw storageServiceError("Delete ledger could not be finalized.", "N_STORAGE_OPERATION_STATE_CONFLICT");
         return true;
       } catch (error) {
-        await operations.failInline(operation.operation_id, ["deleting"], error && error.code).catch(() => {});
+        await operations.transition(operation.operation_id, ["deleting", "failed"], "failed", leaseOwner, error && error.code).catch(() => {});
         throw error;
       }
     });
