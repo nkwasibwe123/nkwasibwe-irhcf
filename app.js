@@ -8988,6 +8988,8 @@ function showDashboardHome() {
   if (ownerPanel) ownerPanel.hidden = true;
   const payPanel = document.getElementById("nkwasibwePayPanel");
   if (payPanel) payPanel.hidden = true;
+  const nccCardPreviewPanel = document.getElementById("nccCardPreviewPanel");
+  if (nccCardPreviewPanel) nccCardPreviewPanel.hidden = true;
   if (dashboardCategories) dashboardCategories.hidden = false;
   if (dashboardGrid) dashboardGrid.hidden = true;
   if (dashboardWorkspaceHeading) dashboardWorkspaceHeading.hidden = true;
@@ -9082,6 +9084,8 @@ function showDashboardWorkspace(category) {
   if (ownerPanel) ownerPanel.hidden = category !== "handOfGodOwner";
   const payPanel = document.getElementById("nkwasibwePayPanel");
   if (payPanel) payPanel.hidden = category !== "pay";
+  const nccCardPreviewPanel = document.getElementById("nccCardPreviewPanel");
+  if (nccCardPreviewPanel) nccCardPreviewPanel.hidden = category !== "pay";
   if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay";
   const workspaceChatTitle = document.getElementById("workspaceChatTitle");
   const workspaceChatDescription = document.getElementById("workspaceChatDescription");
