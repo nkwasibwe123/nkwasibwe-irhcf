@@ -17,6 +17,7 @@ const { createNativeStorageSnapshotLock } = require("./native-storage-snapshot-l
 const { createNativeStorageBackup } = require("./native-storage-backup");
 const { createNativeStorageDatabaseBackup } = require("./native-storage-database-backup");
 const { createNativeStorageFullBackup } = require("./native-storage-full-backup");
+const { createNativeStorageBackupWorker } = require("./native-storage-backup-worker");
 
 function createNativeStorageRuntime({
   pool,
@@ -28,6 +29,10 @@ function createNativeStorageRuntime({
   recoveryWorkerId = "n-storage-recovery",
   recoveryBatchSize = 25,
   recoveryIntervalMs = 15000,
+  backupIntervalMs = 0,
+  backupKeepLast = 3,
+  backupMaxBackups = 10,
+  backupMaxAgeMs = 30 * 24 * 60 * 60 * 1000,
   logger = console,
   metadataOptions
 } = {}) {
@@ -55,6 +60,14 @@ function createNativeStorageRuntime({
     backupRoot,
     storageRoot: rootDir,
     snapshotLock
+  }) : null;
+  const backupWorker = backup ? createNativeStorageBackupWorker({
+    backup,
+    intervalMs: backupIntervalMs,
+    keepLast: backupKeepLast,
+    maxBackups: backupMaxBackups,
+    maxAgeMs: backupMaxAgeMs,
+    logger
   }) : null;
   const recovery = createNativeStorageRecoveryWorker({
     operations,
@@ -140,8 +153,9 @@ function createNativeStorageRuntime({
     backup,
     snapshotLock,
     recoveryWorker,
+    backupWorker,
     getRuntimeState() {
-      return { initialized, encrypted: true, recovery: recoveryWorker.getRuntimeState() };
+      return { initialized, encrypted: true, recovery: recoveryWorker.getRuntimeState(), backup: backupWorker?.getRuntimeState() || { enabled: false, reason: backup ? "schedule_disabled" : "backup_root_not_configured" } };
     }
   });
 }
