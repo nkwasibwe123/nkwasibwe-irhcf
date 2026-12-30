@@ -455,7 +455,7 @@ app.use("/api/auth", createEmailOtpAuthRouter({
 }));
 
 // Google OIDC sign-in is separate from connected Google API access.
-app.use("/api/auth", createGoogleSignInRouter({ pool, bcrypt, issueToken: createToken, safeUser, checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit) }));
+app.use("/api/auth", createGoogleSignInRouter({ pool, bcrypt, issueToken: createToken, safeUser, authenticateToken, checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit) }));
 
 // Owner bootstrap and recovery use the existing JWT/password policy and PostgreSQL pool.
 // Recovery rotates one-time codes and increments users.token_version to revoke all sessions.
