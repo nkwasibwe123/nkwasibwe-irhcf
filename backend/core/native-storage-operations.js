@@ -252,8 +252,8 @@ function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n
     // A unique token per claim batch prevents stale invocations from reusing a lease.
     const leaseOwner = String(workerId) + ":" + crypto.randomUUID();
     try {
-      const claimed = await operations.claim({ workerId: leaseOwner, limit: batchSize, leaseMs: 300000 });
-      for (const operation of claimed) {
+      const claimed = await operations.claim({ workerId: leaseOwner, limit: Math.max(1, Math.min(25, Number(batchSize) || 25)), leaseMs: 300000 });
+      const outcomes = await Promise.all(claimed.map(async operation => {
         const owner = operation.lease_owner || leaseOwner;
         try {
           if (operation.operation_type === "upload") {
@@ -269,12 +269,14 @@ function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n
           } else {
             throw operationError("Unknown storage recovery operation.", "N_STORAGE_OPERATION_UNKNOWN");
           }
-          completed += 1;
+          return true;
         } catch (error) {
           await operations.release(operation.operation_id, owner, error && error.code);
-          failed += 1;
+          return false;
         }
-      }
+      }));
+      completed = outcomes.filter(Boolean).length;
+      failed = outcomes.length - completed;
       return { claimed: claimed.length, completed, failed };
     } finally {
       running = false;
