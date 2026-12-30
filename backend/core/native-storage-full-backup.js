@@ -103,7 +103,7 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
       const names = new Set(entries.filter(entry => entry.isFile()).map(entry => entry.name));
       const complete = [];
       for (const name of names) {
-        const match = /^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\\.nmeta$/i.exec(name);
+        const match = /^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.nmeta$/i.exec(name);
         if (!match) continue;
         const id = match[1];
         const fileName = id + ".nbackup";
