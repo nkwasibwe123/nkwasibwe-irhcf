@@ -5,7 +5,8 @@ const assert = require("node:assert/strict");
 const {
   ensureNativeStorageOperationsSchema,
   createNativeStorageOperationsRepository,
-  createNativeStorageRecoveryWorker
+  createNativeStorageRecoveryWorker,
+  withLeaseHeartbeat
 } = require("./native-storage-operations");
 
 const OP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -193,6 +194,21 @@ test("lease renewal is fenced by owner, state and unexpired lease", async () => 
   assert.match(captured.sql, /lease_until > NOW\(\)/);
   assert.match(captured.sql, /state IN \('pending','deleting','failed'\)/);
   assert.deepEqual(captured.params, [OP, "worker-a", 120000]);
+});
+
+test("lease heartbeat aborts an in-flight task immediately when ownership is lost", async () => {
+  let aborted = false;
+  const operations = { async renewLease() { return false; } };
+  await assert.rejects(withLeaseHeartbeat(operations, OP, "lease-worker", {
+    leaseMs: 5000,
+    intervalMs: 1000
+  }, signal => new Promise((resolve, reject) => {
+    signal.addEventListener("abort", () => {
+      aborted = true;
+      reject(signal.reason);
+    }, { once: true });
+  })), { code: "N_STORAGE_OPERATION_LEASE_LOST" });
+  assert.equal(aborted, true);
 });
 
 test("worker rejects incomplete recovery handlers", () => {
