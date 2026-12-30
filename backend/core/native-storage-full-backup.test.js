@@ -214,3 +214,86 @@ test("backup retention rejects unsafe limits before deleting anything", async t 
     code: "N_STORAGE_BACKUP_RETENTION_INVALID"
   });
 });
+
+
+test("migrates both encrypted backup files to a target key and verifies them before replacement", async t => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-backup-rekey-"));
+  const backupRoot = path.join(base, "backups");
+  const storageRoot = path.join(base, "storage");
+  await fs.mkdir(backupRoot);
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const id = "8c2a35c7-3a7a-4c42-8a44-59b2edc8330f";
+  const keys = new Map([
+    ["old-v1", Buffer.alloc(32, 3)],
+    ["new-v2", Buffer.alloc(32, 7)]
+  ]);
+  const encryption = createNativeStorageEncryption({
+    keyId: "old-v1",
+    keyProvider: keyId => keys.get(keyId)
+  });
+  const manifest = {
+    format: "NKWASIBWE_IRHCF_NATIVE_STORAGE_BACKUP",
+    version: 1,
+    backupId: id,
+    createdAt: "2026-12-30T10:00:00.000Z",
+    objectCount: 0,
+    storedBytes: 0,
+    objects: []
+  };
+  const metadata = {
+    format: "NKWASIBWE_IRHCF_STORAGE_METADATA",
+    version: 2,
+    rowCount: 0,
+    operationCount: 0,
+    operations: [],
+    rows: []
+  };
+  await fs.writeFile(path.join(backupRoot, id + ".nbackup"),
+    encryption.encrypt(Buffer.from(JSON.stringify(manifest)), { userId: "backup", objectId: id }));
+  await fs.writeFile(path.join(backupRoot, id + ".nmeta"),
+    encryption.encrypt(Buffer.from(JSON.stringify(metadata)), { userId: "backup", objectId: id }));
+  const fileBackup = { createBackup: async () => ({}), restoreBackup: async () => ({}) };
+  const databaseBackup = { snapshot: async () => metadata, restore: async () => ({}) };
+  const full = createNativeStorageFullBackup({
+    fileBackup, databaseBackup, encryption, backupRoot, storageRoot
+  });
+
+  const result = await full.migrateBackupEncryptionKey(id, { targetKeyId: "new-v2" });
+  assert.deepEqual(result.migratedFiles.sort(), [id + ".nbackup", id + ".nmeta"].sort());
+  for (const suffix of [".nbackup", ".nmeta"]) {
+    const envelope = await fs.readFile(path.join(backupRoot, id + suffix));
+    const keyLength = envelope[9];
+    assert.equal(envelope.subarray(10, 10 + keyLength).toString("utf8"), "new-v2");
+    const plaintext = encryption.decrypt(envelope, { userId: "backup", objectId: id });
+    assert.ok(plaintext.length > 0);
+  }
+  // Re-running is safe and supports recovery after an interrupted two-file migration.
+  const repeated = await full.migrateBackupEncryptionKey(id, { targetKeyId: "new-v2" });
+  assert.equal(repeated.migratedFiles.length, 2);
+});
+
+test("refuses to migrate an incomplete or invalid backup pair before replacing either file", async t => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-backup-rekey-invalid-"));
+  const backupRoot = path.join(base, "backups");
+  const storageRoot = path.join(base, "storage");
+  await fs.mkdir(backupRoot);
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const id = "8c2a35c7-3a7a-4c42-8a44-59b2edc8330f";
+  const encryption = createNativeStorageEncryption({ keyProvider: () => Buffer.alloc(32, 4) });
+  const filePath = path.join(backupRoot, id + ".nbackup");
+  const original = encryption.encrypt(Buffer.from(JSON.stringify({
+    format: "WRONG_FORMAT", backupId: id
+  })), { userId: "backup", objectId: id });
+  await fs.writeFile(filePath, original);
+  await fs.writeFile(path.join(backupRoot, id + ".nmeta"),
+    encryption.encrypt(Buffer.from(JSON.stringify(snapshot)), { userId: "backup", objectId: id }));
+  const full = createNativeStorageFullBackup({
+    fileBackup: { createBackup: async () => ({}), restoreBackup: async () => ({}) },
+    databaseBackup: { snapshot: async () => snapshot, restore: async () => ({}) },
+    encryption, backupRoot, storageRoot
+  });
+  await assert.rejects(full.migrateBackupEncryptionKey(id, { targetKeyId: "target-v2" }), {
+    code: "N_STORAGE_BACKUP_INVALID"
+  });
+  assert.deepEqual(await fs.readFile(filePath), original);
+});
