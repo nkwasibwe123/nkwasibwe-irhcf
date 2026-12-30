@@ -27,6 +27,13 @@ async function ensureNativeStorageOperationsSchema(pool) {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE(user_id, object_id, operation_type)
     );
+    ALTER TABLE native_storage_operations
+      ADD COLUMN IF NOT EXISTS max_attempts INTEGER NOT NULL DEFAULT 8 CHECK (max_attempts > 0);
+    ALTER TABLE native_storage_operations
+      DROP CONSTRAINT IF EXISTS native_storage_operations_state_check;
+    ALTER TABLE native_storage_operations
+      ADD CONSTRAINT native_storage_operations_state_check
+      CHECK (state IN ('pending','active','deleting','failed','completed','dead'));
     CREATE INDEX IF NOT EXISTS idx_native_storage_operations_recovery
       ON native_storage_operations(state, updated_at)
       WHERE state IN ('pending','deleting','failed');
