@@ -67,7 +67,7 @@ test("actual NCC recovery browser flow stages, verifies and activates replacemen
  vm.runInNewContext(source,{window,document:{getElementById:id=>elements[id]||null},localStorage,indexedDB,crypto:crypto.webcrypto,fetch,btoa,URL,TextEncoder,Uint8Array,Date,setTimeout,clearTimeout,setInterval:()=>1,clearInterval,queueMicrotask,console},{timeout:1000});
  assert.equal(typeof listeners.start,"function");
  await listeners.start();
- assert.ok(beginBody?.publicKey);
+ assert.ok(beginBody?.publicKey,elements.nccRecoveryDeviceStatus.textContent+"; requests="+requests.map(x=>x.url).join(","));
  assert.equal(beginBody.replacementDeviceId.length,36);
  assert.equal(elements.nccRecoveryDeviceMethods.hidden,false);
  assert.equal(elements.nccRecoveryDevicePending.hidden,false);
