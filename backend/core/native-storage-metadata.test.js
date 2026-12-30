@@ -86,6 +86,40 @@ test("metadata defaults legacy physical keys to the logical ID and exposes tombs
   assert.ok(pool.calls.some(x => x.sql.includes("deleted_at") && x.sql.includes("LIMIT 1")));
 });
 
+
+test("metadata publication locks and validates the exact live upload lease", async () => {
+  const calls = [];
+  const pool = {
+    async connect() {
+      return {
+        async query(sql, params) {
+          calls.push({ sql: String(sql).trim(), params });
+          if (/SELECT operation_id FROM native_storage_operations/.test(sql)) {
+            return { rows: [{ operation_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }] };
+          }
+          if (/SELECT COUNT\\(\\*\\)/.test(sql)) return { rows: [{ file_count: "0", used_bytes: "0" }] };
+          if (/INSERT INTO native_storage_objects/.test(sql)) return { rows: [{ id: object.id, storage_key: object.storageKey }] };
+          return { rows: [] };
+        },
+        release() {}
+      };
+    },
+    async query() { return { rows: [] }; }
+  };
+  const repo = createNativeStorageMetadataRepository(pool);
+  await repo.create({
+    ...object,
+    operationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    leaseOwner: "inline-upload:unit-test"
+  });
+  const fence = calls.find(call => call.sql.includes("SELECT operation_id FROM native_storage_operations"));
+  assert.match(fence.sql, /lease_owner=\\$4 AND lease_until > NOW\\(\\)/);
+  assert.match(fence.sql, /FOR UPDATE/);
+  assert.deepEqual(fence.params, [
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", object.userId, object.id, "inline-upload:unit-test"
+  ]);
+});
+
 test("rejects invalid account IDs, object IDs, digests and encryption key IDs", async () => {
   const repo = createNativeStorageMetadataRepository(mockPool());
   await assert.rejects(repo.get(0, object.id), { code: "N_STORAGE_USER_INVALID" });
