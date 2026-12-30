@@ -174,6 +174,50 @@ function createNativeStorageMetadataRepository(pool, {
     return result.rowCount === 1;
   }
 
+  async function markDeletedWithOperationLease({ userId, objectId, operationId, leaseOwner } = {}) {
+    const owner = validateUserId(userId);
+    const id = String(objectId || "");
+    const opId = String(operationId || "");
+    const lease = String(leaseOwner || "");
+    if (!UUID.test(id) || !UUID.test(opId) || !/^[a-zA-Z0-9_.:-]{1,100}$/.test(lease)) {
+      throw metadataError("Invalid fenced delete request.", "N_STORAGE_OPERATION_INVALID");
+    }
+
+    const client = await pool.connect();
+    let began = false;
+    try {
+      await client.query("BEGIN");
+      began = true;
+      // Lock and validate the exact live delete lease in the same transaction
+      // that tombstones the object. A stale worker cannot hide the object.
+      const fenced = await client.query(`
+        SELECT operation_id FROM native_storage_operations
+        WHERE operation_id=$1 AND user_id=$2 AND object_id=$3
+          AND operation_type='delete' AND state IN ('deleting','failed')
+          AND lease_owner=$4 AND lease_until > NOW()
+        FOR UPDATE
+      `, [opId, owner, id, lease]);
+      if (!fenced.rows?.[0]) {
+        throw metadataError("Delete lease is no longer authoritative.", "N_STORAGE_OPERATION_LEASE_LOST");
+      }
+
+      const updated = await client.query(`
+        UPDATE native_storage_objects SET deleted_at=COALESCE(deleted_at,NOW())
+        WHERE user_id=$1 AND id=$2
+        RETURNING id,user_id,display_name,content_type,logical_bytes,stored_bytes,
+          sha256,encrypted,key_id,storage_key,created_at,deleted_at
+      `, [owner, id]);
+      await client.query("COMMIT");
+      began = false;
+      return updated.rows[0] || null;
+    } catch (error) {
+      if (began) await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async function usage(userId) {
     const owner = validateUserId(userId);
     const result = await pool.query(`
@@ -192,7 +236,7 @@ function createNativeStorageMetadataRepository(pool, {
     };
   }
 
-  return Object.freeze({ create, list, get, getIncludingDeleted, markDeleted, usage, limits: Object.freeze({ userQuotaBytes: quota, maxFilesPerUser: maxFiles }) });
+  return Object.freeze({ create, list, get, getIncludingDeleted, markDeleted, markDeletedWithOperationLease, usage, limits: Object.freeze({ userQuotaBytes: quota, maxFilesPerUser: maxFiles }) });
 }
 
 module.exports = {
