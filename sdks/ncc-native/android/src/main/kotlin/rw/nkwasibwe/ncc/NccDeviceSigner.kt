@@ -83,8 +83,8 @@ class NccDeviceSigner(
             .joinToString("\n")
             .toByteArray(StandardCharsets.UTF_8)
 
-        val privateKey = keyStore.getKey(alias, null)
-            ?: throw IllegalStateException("NCC device key is missing; verified recovery is required")
+        val privateKey = keyStore.getKey(alias, null) as? java.security.PrivateKey
+            ?: throw IllegalStateException("NCC device private key is missing; verified recovery is required")
         val signer = Signature.getInstance("SHA256withECDSA")
         signer.initSign(privateKey, random)
         signer.update(canonical)
