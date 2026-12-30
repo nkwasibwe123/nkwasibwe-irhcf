@@ -51,6 +51,31 @@ test("encrypted adapter refuses to expose plaintext for legacy unencrypted objec
   await assert.rejects(f.encryptedStorage.get("alice", saved.id), { code: "N_STORAGE_ENCRYPTION_REQUIRED" });
 });
 
+
+test("encrypted adapter isolates immutable physical generations while preserving logical encryption identity", async t => {
+  const f = await fixture(t);
+  const logicalId = crypto.randomUUID();
+  const firstGeneration = crypto.randomUUID();
+  const secondGeneration = crypto.randomUUID();
+  const first = await f.encryptedStorage.put("alice", {
+    id: logicalId, storageKey: firstGeneration, data: Buffer.from("generation one")
+  });
+  const second = await f.encryptedStorage.put("alice", {
+    id: logicalId, storageKey: secondGeneration, data: Buffer.from("generation two")
+  });
+  assert.equal(first.id, logicalId);
+  assert.equal(second.id, logicalId);
+  assert.equal(first.storageKey, firstGeneration);
+  assert.equal(second.storageKey, secondGeneration);
+  assert.deepEqual((await f.encryptedStorage.get("alice", logicalId, firstGeneration)).data,
+    Buffer.from("generation one"));
+  assert.deepEqual((await f.encryptedStorage.get("alice", logicalId, secondGeneration)).data,
+    Buffer.from("generation two"));
+  const listed = await f.encryptedStorage.list("alice");
+  assert.equal(listed.length, 2);
+  assert.ok(listed.every(item => item.id === logicalId));
+});
+
 test("encrypted adapter requires both storage and encryption components", () => {
   assert.throws(() => createEncryptedNativeFileStorage(), /initialized native file storage adapter/);
 });
