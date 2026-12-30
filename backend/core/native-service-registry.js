@@ -77,7 +77,7 @@ class NativeServiceRegistry {
       throw new Error(`Service already registered: ${normalized.id}`);
     }
     this.services.set(normalized.id, normalized);
-    if (replace && !this.adapters.has(normalized.id)) this.adapters.set(normalized.id, []);
+    if (replace || !this.adapters.has(normalized.id)) this.adapters.set(normalized.id, []);
     return this.describe(normalized.id);
   }
 
@@ -86,12 +86,13 @@ class NativeServiceRegistry {
     if (!this.services.has(id)) throw new Error(`Unknown service: ${id}`);
     const name = String(adapter.name || "").trim().toLowerCase();
     const provider = String(adapter.provider || (adapter.native ? "native" : "external")).trim().toLowerCase();
+    const kind = adapter.kind || (adapter.native ? "native" : "external");
+    const costClass = String(adapter.costClass || this.services.get(id).costClass).trim().toLowerCase();
     if (!name) throw new Error("Adapter name is required.");
     if (typeof adapter.execute !== "function") throw new Error("Adapter execute function is required.");
-    if (!["native", "external"].includes(adapter.kind || (adapter.native ? "native" : "external"))) {
-      throw new Error("Adapter kind must be native or external.");
-    }
-    const kind = adapter.kind || (adapter.native ? "native" : "external");
+    if (!["native", "external"].includes(kind)) throw new Error("Adapter kind must be native or external.");
+    if (!COST_CLASSES.has(costClass)) throw new Error("Unsupported adapter cost class.");
+
     const entries = this.adapters.get(id) || [];
     if (entries.some(entry => entry.name === name)) throw new Error(`Adapter already registered: ${name}`);
     entries.push(Object.freeze({
@@ -99,7 +100,7 @@ class NativeServiceRegistry {
       provider,
       kind,
       enabled: adapter.enabled !== false,
-      costClass: String(adapter.costClass || this.services.get(id).costClass).trim().toLowerCase(),
+      costClass,
       execute: adapter.execute
     }));
     this.adapters.set(id, entries);
@@ -151,17 +152,23 @@ class NativeServiceRegistry {
     }
 
     const adapters = (this.adapters.get(id) || []).filter(adapter => adapter.enabled);
-    const nativeAdapter = adapters.find(adapter => adapter.kind === "native");
+    const nativeAdapter = adapters.find(adapter => adapter.kind === "native" &&
+      ["local_zero_marginal", "approved_existing_resource"].includes(adapter.costClass));
     if (nativeAdapter) return this.publicAdapter(nativeAdapter);
 
+    const meteredNative = adapters.find(adapter => adapter.kind === "native" &&
+      adapter.costClass === "metered_external");
+    if (meteredNative && allowExternal && ownerApproved) return this.publicAdapter(meteredNative);
+
     if (!allowExternal || !ownerApproved) {
-      const error = new Error("External adapter requires explicit owner approval.");
+      const error = new Error("External or metered adapter requires explicit owner approval.");
       error.code = "NATIVE_SERVICE_EXTERNAL_APPROVAL_REQUIRED";
       throw error;
     }
 
     const externalAdapter = adapters.find(adapter =>
-      adapter.kind === "external" && adapter.costClass !== "unknown"
+      adapter.kind === "external" &&
+      ["local_zero_marginal", "approved_existing_resource", "metered_external"].includes(adapter.costClass)
     );
     if (!externalAdapter) {
       const error = new Error("No approved-cost external adapter is available.");
