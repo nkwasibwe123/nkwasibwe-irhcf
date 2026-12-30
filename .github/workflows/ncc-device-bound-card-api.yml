@@ -1,0 +1,24 @@
+name: NCC Device-Bound Card API Validation
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/ncc-device-proof.js"
+      - "backend/core/ncc-device-proof.test.js"
+      - "backend/routes/ncc-card-routes.js"
+      - "friends.html"
+      - "docs/NKWASIBWE_NCC_DEVICE_BOUND_CARD_API.md"
+      - ".github/workflows/ncc-device-bound-card-api.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check backend/core/ncc-device-proof.js
+      - run: node --test backend/core/ncc-device-proof.test.js
+      - run: node --check backend/routes/ncc-card-routes.js
