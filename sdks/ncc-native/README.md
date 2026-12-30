@@ -7,7 +7,8 @@ These are source-level SDK starters for integrating native Android and iOS clien
 - Source: `android/src/main/kotlin/rw/nkwasibwe/ncc/NccDeviceSigner.kt`
 - Uses Android Keystore, EC P-256, SHA256withECDSA and converts the platform DER signature into the server-required IEEE-P1363 `r || s` form.
 - Public JWK coordinates are exported; private key bytes are not.
-- Requires Android API support for Android Keystore EC keys.
+- Android library project: build from `android/` with Gradle 8.7 and JDK 17 (`gradle assembleDebug`). Minimum SDK is 23.
+- Base64url encoding uses Android's `android.util.Base64` for compatibility with the declared minimum SDK.
 
 Usage:
 ```kotlin
@@ -29,6 +30,7 @@ val headers = signer.sign(
 - Uses CryptoKit Secure Enclave P-256 signing keys and Keychain storage for the opaque key representation.
 - Returns CryptoKit's raw 64-byte P-1363 signature representation, base64url encoded.
 - Secure Enclave availability is device-dependent. Do not silently downgrade to an exportable software key.
+- Build from `ios/` with Swift 5.9 or later on a supported Apple platform.
 
 Usage:
 ```swift
@@ -42,6 +44,10 @@ let headers = try signer.sign(
 )
 // Attach the four X-NCC-* headers and the account Authorization header.
 ```
+
+## Shared protocol vector
+
+`protocol-vectors/ncc-p256-request-v1.json` is a fixed signed request fixture used by the backend interoperability test. It verifies body hashing, exact path/query canonicalization and the server's IEEE-P1363 signature format. It is a public test key and must never be used as a real device credential.
 
 ## Critical integration rules
 
