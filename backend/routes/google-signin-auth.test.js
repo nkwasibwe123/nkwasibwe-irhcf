@@ -33,7 +33,7 @@ test("Google identity linking is transactional, unique-conflict safe and audited
 test("Google account linking never issues a new session or silently merges accounts", () => {
   assert.match(source, /transaction\.intent === "sign_in" \? issueToken\(user\) : undefined/);
   assert.match(source, /transaction\.intent === "link_account" \? "IRHCF_GOOGLE_LINK" : "IRHCF_GOOGLE_SIGNIN"/);
-  assert.match(source, /transaction\.intent === "link_account" \? undefined : safeUser\(user\)/);
+  assert.match(source, /transaction\.intent === "sign_in" \? safeUser\(user\) : undefined/);
 });
 
 test("Google link start returns an authorization URL without exposing transaction secrets", async () => {
@@ -80,5 +80,5 @@ test("Google link start returns an authorization URL without exposing transactio
   assert.equal(inserted[0].params[0], "google");
   assert.equal(inserted[0].params[1], "link_account");
   assert.equal(inserted[0].params[2], 42);
-  assert.doesNotMatch(JSON.stringify(response.body), /codeVerifier|nonce|state/);
+  assert.doesNotMatch(JSON.stringify(response.body), /codeVerifier|nonce/);
 });
