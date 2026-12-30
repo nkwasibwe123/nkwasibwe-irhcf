@@ -136,25 +136,32 @@ class WorkerSupervisor {
     return this;
   }
 
-  stop({ stopWorkers = false } = {}) {
+  async stop({ stopWorkers = false } = {}) {
     this.running = false;
     if (this.timer) this.clearIntervalFn(this.timer);
     this.timer = null;
-    if (stopWorkers) {
-      for (const entry of this.entries.values()) {
-        // Stop immediately for synchronous/already-running workers, and also
-        // request a second stop after an in-flight async start settles.
-        if (entry.starting) entry.stopWhenStarted = true;
-        try {
-          const stopping = entry.instance.stop?.();
-          if (stopping && typeof stopping.then === "function") {
-            stopping.catch(error => this.logger.error?.("[WORKER_SUPERVISOR] Stop failed:", entry.name, error));
-          }
-        } catch (error) {
-          this.logger.error?.("[WORKER_SUPERVISOR] Stop failed:", entry.name, error);
+    if (!stopWorkers) return [];
+
+    const stopping = [];
+    for (const entry of this.entries.values()) {
+      // Stop immediately for running workers. If startup is still in flight,
+      // request a second stop after it settles so late startup cannot leak.
+      if (entry.starting) entry.stopWhenStarted = true;
+      try {
+        const result = entry.instance.stop?.();
+        if (result && typeof result.then === "function") {
+          stopping.push(result.catch(error => {
+            this.logger.error?.("[WORKER_SUPERVISOR] Stop failed:", entry.name, error);
+            throw error;
+          }));
         }
+      } catch (error) {
+        this.logger.error?.("[WORKER_SUPERVISOR] Stop failed:", entry.name, error);
+        stopping.push(Promise.reject(error));
       }
     }
+    const results = await Promise.allSettled(stopping);
+    return results;
   }
 
   getRuntimeState() {
