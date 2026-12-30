@@ -1,0 +1,60 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const os = require("node:os");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { createNativeStorageRuntime } = require("./native-storage-runtime");
+
+async function fixture(t) {
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-native-runtime-"));
+  t.after(() => fs.rm(rootDir, { recursive: true, force: true }));
+  const calls = [];
+  const pool = {
+    async query(sql, params) {
+      calls.push({ sql: String(sql), params });
+      return { rows: [], rowCount: 0 };
+    },
+    async connect() {
+      return { query: async () => ({ rows: [], rowCount: 0 }), release() {} };
+    }
+  };
+  const runtime = createNativeStorageRuntime({
+    pool,
+    rootDir,
+    keyProvider: () => Buffer.alloc(32, 7),
+    logger: { error() {} }
+  });
+  return { runtime, calls };
+}
+
+test("runtime requires an injected key provider and explicit storage root", () => {
+  const pool = { query: async () => ({}), connect: async () => ({}) };
+  assert.throws(() => createNativeStorageRuntime({ pool }), /storage root/);
+  assert.throws(() => createNativeStorageRuntime({ pool, rootDir: "/tmp/native-storage-test" }),
+    { code: "N_STORAGE_KEY_PROVIDER_REQUIRED" });
+});
+
+test("runtime initializes metadata and operation schemas before recovery", async t => {
+  const { runtime, calls } = await fixture(t);
+  await assert.rejects(runtime.recoveryWorker.start(), /must be initialized/);
+  assert.deepEqual(await runtime.initialize(), { initialized: true, alreadyInitialized: false });
+  assert.deepEqual(await runtime.initialize(), { initialized: true, alreadyInitialized: true });
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].sql, /native_storage_objects/);
+  assert.match(calls[1].sql, /native_storage_operations/);
+  assert.equal(runtime.getRuntimeState().encrypted, true);
+});
+
+test("composed recovery worker runs against durable operations and stops cleanly", async t => {
+  const { runtime } = await fixture(t);
+  await runtime.initialize();
+  assert.deepEqual(await runtime.recoveryWorker.runOnce(), {
+    claimed: 0, completed: 0, failed: 0
+  });
+  await runtime.recoveryWorker.start();
+  assert.equal(runtime.recoveryWorker.getRuntimeState().running, true);
+  await runtime.recoveryWorker.stop();
+  assert.equal(runtime.recoveryWorker.getRuntimeState().running, false);
+});
