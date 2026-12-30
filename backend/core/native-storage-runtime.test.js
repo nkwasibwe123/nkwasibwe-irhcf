@@ -39,7 +39,7 @@ test("runtime requires an injected key provider and explicit storage root", () =
 
 test("runtime initializes metadata and operation schemas before recovery", async t => {
   const { runtime, calls } = await fixture(t);
-  await assert.rejects(runtime.recoveryWorker.start(), /must be initialized/);
+  await assert.rejects(runtime.recoveryWorker.start(), /Initialize native storage before starting recovery/);
   assert.deepEqual(await runtime.initialize(), { initialized: true, alreadyInitialized: false });
   assert.deepEqual(await runtime.initialize(), { initialized: true, alreadyInitialized: true });
   assert.equal(calls.length, 2);
