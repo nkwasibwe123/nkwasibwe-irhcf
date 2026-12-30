@@ -218,6 +218,41 @@ function createNativeStorageMetadataRepository(pool, {
     }
   }
 
+  async function updateEncryptionGeneration({ userId, objectId, expectedStorageKey, storageKey, keyId, storedBytes } = {}) {
+    const owner = validateUserId(userId);
+    const id = String(objectId || "");
+    const expected = String(expectedStorageKey || "");
+    const next = String(storageKey || "");
+    const nextKeyId = String(keyId || "");
+    const bytes = Number(storedBytes);
+    if (!UUID.test(id) || !UUID.test(expected) || !UUID.test(next) || expected === next ||
+        !/^[a-zA-Z0-9_-]{1,40}$/.test(nextKeyId) || !Number.isSafeInteger(bytes) || bytes < 1) {
+      throw metadataError("Invalid encryption generation update.", "N_STORAGE_METADATA_INVALID");
+    }
+    const client = await pool.connect();
+    let began = false;
+    try {
+      await client.query("BEGIN");
+      began = true;
+      await client.query("SELECT pg_advisory_xact_lock($1::bigint)", [owner]);
+      const updated = await client.query(`
+        UPDATE native_storage_objects
+        SET storage_key=$4, key_id=$5, stored_bytes=$6
+        WHERE user_id=$1 AND id=$2 AND storage_key=$3 AND deleted_at IS NULL
+        RETURNING id,user_id,display_name,content_type,logical_bytes,stored_bytes,
+          sha256,encrypted,key_id,storage_key,created_at
+      `, [owner, id, expected, next, nextKeyId, bytes]);
+      await client.query("COMMIT");
+      began = false;
+      return updated.rows[0] || null;
+    } catch (error) {
+      if (began) await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async function usage(userId) {
     const owner = validateUserId(userId);
     const result = await pool.query(`
@@ -236,7 +271,7 @@ function createNativeStorageMetadataRepository(pool, {
     };
   }
 
-  return Object.freeze({ create, list, get, getIncludingDeleted, markDeleted, markDeletedWithOperationLease, usage, limits: Object.freeze({ userQuotaBytes: quota, maxFilesPerUser: maxFiles }) });
+  return Object.freeze({ create, list, get, getIncludingDeleted, markDeleted, markDeletedWithOperationLease, updateEncryptionGeneration, usage, limits: Object.freeze({ userQuotaBytes: quota, maxFilesPerUser: maxFiles }) });
 }
 
 module.exports = {
