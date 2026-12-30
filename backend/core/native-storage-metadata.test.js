@@ -1,0 +1,83 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createNativeStorageMetadataRepository, ensureNativeStorageMetadataSchema } = require("./native-storage-metadata");
+
+const object = {
+  userId: 17,
+  id: "8c2a35c7-3a7a-4c42-8a44-59b2edc8330f",
+  name: "file.txt",
+  contentType: "text/plain",
+  logicalBytes: 20,
+  storedBytes: 64,
+  sha256: "a".repeat(64),
+  keyId: "local-v1"
+};
+
+function mockPool({ usage = { file_count: "0", used_bytes: "0" }, insert = { rows: [{ id: object.id }] } } = {}) {
+  const calls = [];
+  const client = {
+    async query(sql, params) {
+      calls.push({ sql: String(sql).trim(), params });
+      if (/SELECT COUNT\(\*\)/.test(sql)) return { rows: [usage] };
+      if (/INSERT INTO native_storage_objects/.test(sql)) return insert;
+      return { rows: [] };
+    },
+    release() { calls.push({ sql: "RELEASE" }); }
+  };
+  return {
+    calls,
+    async connect() { return client; },
+    async query(sql, params) { calls.push({ sql: String(sql).trim(), params }); return { rows: [] }; }
+  };
+}
+
+test("metadata schema is idempotently declared with account ownership and encrypted-only rows", async () => {
+  const pool = mockPool();
+  await ensureNativeStorageMetadataSchema(pool);
+  assert.match(pool.calls[0].sql, /CREATE TABLE IF NOT EXISTS native_storage_objects/);
+  assert.match(pool.calls[0].sql, /REFERENCES users\(id\) ON DELETE CASCADE/);
+  assert.match(pool.calls[0].sql, /CHECK \(encrypted = TRUE\)/);
+  assert.match(pool.calls[0].sql, /idx_native_storage_user_created/);
+});
+
+test("metadata creation locks the account and commits a quota-checked insert", async () => {
+  const pool = mockPool();
+  const repo = createNativeStorageMetadataRepository(pool, { userQuotaBytes: 1000, maxFilesPerUser: 5 });
+  const result = await repo.create(object);
+  assert.equal(result.id, object.id);
+  const sql = pool.calls.map(x => x.sql);
+  assert.ok(sql.indexOf("BEGIN") < sql.findIndex(x => x.includes("pg_advisory_xact_lock")));
+  assert.ok(sql.findIndex(x => x.includes("pg_advisory_xact_lock")) < sql.findIndex(x => x.includes("SELECT COUNT(*)")));
+  assert.ok(sql.some(x => x.includes("INSERT INTO native_storage_objects")));
+  assert.ok(sql.includes("COMMIT"));
+  assert.ok(sql.includes("RELEASE"));
+});
+
+test("metadata quota checks roll back before insert when account quota is exceeded", async () => {
+  const pool = mockPool({ usage: { file_count: "1", used_bytes: "950" } });
+  const repo = createNativeStorageMetadataRepository(pool, { userQuotaBytes: 1000, maxFilesPerUser: 5 });
+  await assert.rejects(repo.create(object), { code: "N_STORAGE_QUOTA_EXCEEDED" });
+  assert.ok(pool.calls.some(x => x.sql === "ROLLBACK"));
+  assert.equal(pool.calls.some(x => x.sql.includes("INSERT INTO native_storage_objects")), false);
+});
+
+test("metadata repository scopes reads and deletes by authenticated user id", async () => {
+  const pool = mockPool();
+  const repo = createNativeStorageMetadataRepository(pool);
+  await repo.get(17, object.id);
+  await repo.markDeleted(17, object.id);
+  const scoped = pool.calls.filter(x => x.params);
+  assert.deepEqual(scoped.map(x => x.params.slice(0, 2)), [[17, object.id], [17, object.id]]);
+  assert.match(scoped[0].sql, /user_id=\$1 AND id=\$2/);
+  assert.match(scoped[1].sql, /user_id=\$1 AND id=\$2/);
+});
+
+test("rejects invalid account IDs, object IDs, digests and encryption key IDs", async () => {
+  const repo = createNativeStorageMetadataRepository(mockPool());
+  await assert.rejects(repo.get(0, object.id), { code: "N_STORAGE_USER_INVALID" });
+  await assert.rejects(repo.get(17, "../escape"), { code: "N_STORAGE_ID_INVALID" });
+  await assert.rejects(repo.create({ ...object, sha256: "invalid" }), { code: "N_STORAGE_METADATA_INVALID" });
+  await assert.rejects(repo.create({ ...object, keyId: "unsafe key id" }), { code: "N_STORAGE_METADATA_INVALID" });
+});
