@@ -49,6 +49,7 @@ function createNativeStorageRuntime({
   });
 
   let initialized = false;
+  let initializing = null;
   let timer = null;
   let running = false;
   let lastRunAt = null;
@@ -101,10 +102,21 @@ function createNativeStorageRuntime({
 
   async function initialize() {
     if (initialized) return { initialized: true, alreadyInitialized: true };
-    await ensureNativeStorageMetadataSchema(pool);
-    await ensureNativeStorageOperationsSchema(pool);
-    initialized = true;
-    return { initialized: true, alreadyInitialized: false };
+    if (initializing) {
+      await initializing;
+      return { initialized: true, alreadyInitialized: true };
+    }
+    initializing = (async () => {
+      await ensureNativeStorageMetadataSchema(pool);
+      await ensureNativeStorageOperationsSchema(pool);
+      initialized = true;
+      return { initialized: true, alreadyInitialized: false };
+    })();
+    try {
+      return await initializing;
+    } finally {
+      initializing = null;
+    }
   }
 
   return Object.freeze({
