@@ -161,6 +161,34 @@ test("metadata failure leaves a failed durable upload record", async t => {
   assert.equal(operation.state, "failed");
 });
 
+test("recovery handlers rebuild metadata from an encrypted upload blob and delete idempotently", async t => {
+  const f = await fixture(t);
+  const objectId = crypto.randomUUID();
+  await f.encryptedStorage.put("41", {
+    id: objectId, name: "recovered.txt", contentType: "text/plain",
+    data: Buffer.from("survives a process restart")
+  });
+  const handlers = f.service.createRecoveryHandlers();
+  const uploadOperation = { user_id: 41, object_id: objectId };
+  const recovered = await handlers.upload(uploadOperation);
+  assert.equal(recovered.id, objectId);
+  assert.equal(recovered.display_name, "recovered.txt");
+  assert.deepEqual((await f.service.get(41, objectId)).data, Buffer.from("survives a process restart"));
+  await handlers.delete(uploadOperation);
+  await handlers.delete(uploadOperation);
+  assert.equal(await f.service.get(41, objectId), null);
+  assert.equal(await f.disk.get("41", objectId), null);
+});
+
+test("upload recovery refuses to fabricate content when the encrypted blob is absent", async t => {
+  const f = await fixture(t);
+  const handlers = f.service.createRecoveryHandlers();
+  await assert.rejects(
+    handlers.upload({ user_id: 41, object_id: crypto.randomUUID() }),
+    { code: "N_STORAGE_RECOVERY_BLOB_MISSING" }
+  );
+});
+
 test("service rejects invalid account identifiers and incomplete dependencies", async t => {
   const f = await fixture(t);
   await assert.rejects(f.service.list("not-an-account"), { code: "N_STORAGE_USER_INVALID" });
