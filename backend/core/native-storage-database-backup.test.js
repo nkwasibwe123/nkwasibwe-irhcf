@@ -32,19 +32,18 @@ const operation = {
   updated_at: "2026-12-30T10:01:00.000Z"
 };
 
-function clientFor({ rows = [row], operations = [operation], existing = 0, failAt = null } = {}) {
+function clientFor({ rows = [row], operations = [operation], objectCount = 0, operationCount = objectCount } = {}) {
   const calls = [];
   let insertCount = 0;
   return {
     calls,
     async query(sql, params) {
-      const normalized = String(sql).trim().replace(/\\s+/g, " ");
+      const normalized = String(sql).trim().replace(/\s+/g, " ");
       calls.push({ sql: normalized, params });
-      if (failAt && normalized.startsWith(failAt)) throw new Error("injected database failure");
       if (normalized.startsWith("SELECT id,user_id")) return { rows };
       if (normalized.startsWith("SELECT operation_id")) return { rows: operations };
       if (normalized.startsWith("SELECT (SELECT COUNT")) {
-        return { rows: [{ object_count: String(existing), operation_count: String(existing) }] };
+        return { rows: [{ object_count: String(objectCount), operation_count: String(operationCount) }] };
       }
       if (normalized.startsWith("INSERT INTO")) insertCount += 1;
       return { rows: [], rowCount: 1 };
@@ -78,7 +77,7 @@ test("snapshot captures metadata and durable operations in one repeatable-read t
 });
 
 test("restore inserts metadata and operation ledger transactionally into empty tables", async () => {
-  const client = clientFor({ rows: [], operations: [], existing: 0 });
+  const client = clientFor({ rows: [], operations: [], objectCount: 0, operationCount: 0 });
   const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
   const result = await backup.restore(validSnapshot());
   assert.deepEqual(result, { restoredRows: 1, restoredOperations: 1 });
@@ -87,7 +86,15 @@ test("restore inserts metadata and operation ledger transactionally into empty t
 });
 
 test("restore refuses non-empty metadata or operation tables and rolls back", async () => {
-  const client = clientFor({ existing: 2 });
+  const client = clientFor({ objectCount: 2, operationCount: 0 });
+  const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
+  await assert.rejects(backup.restore(validSnapshot()), { code: "N_STORAGE_DB_RESTORE_TARGET_NOT_EMPTY" });
+  assert.equal(client.insertCount, 0);
+  assert.equal(client.calls.at(-1).sql, "ROLLBACK");
+});
+
+test("restore refuses a non-empty operation ledger even when metadata is empty", async () => {
+  const client = clientFor({ objectCount: 0, operationCount: 1 });
   const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
   await assert.rejects(backup.restore(validSnapshot()), { code: "N_STORAGE_DB_RESTORE_TARGET_NOT_EMPTY" });
   assert.equal(client.insertCount, 0);
