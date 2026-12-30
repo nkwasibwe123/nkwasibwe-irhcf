@@ -1,0 +1,21 @@
+name: Native Recovery Code Vault Validation
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/native-recovery-code-vault.js"
+      - "backend/core/native-recovery-code-vault.test.js"
+      - "docs/NKWASIBWE_NATIVE_RECOVERY_CODE_VAULT.md"
+      - ".github/workflows/native-recovery-code-vault.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check backend/core/native-recovery-code-vault.js
+      - run: node --test backend/core/native-recovery-code-vault.test.js
