@@ -69,6 +69,10 @@ function createNativeStorageKeyRotationRepository(pool) {
           ELSE native_storage_key_rotation_jobs.lease_owner END,
         lease_until=CASE WHEN native_storage_key_rotation_jobs.state='failed' THEN NULL
           ELSE native_storage_key_rotation_jobs.lease_until END,
+        attempts=CASE WHEN native_storage_key_rotation_jobs.state='failed' THEN 0
+          ELSE native_storage_key_rotation_jobs.attempts END,
+        completed_at=CASE WHEN native_storage_key_rotation_jobs.state='failed' THEN NULL
+          ELSE native_storage_key_rotation_jobs.completed_at END,
         last_error_code=CASE WHEN native_storage_key_rotation_jobs.state='failed' THEN NULL
           ELSE native_storage_key_rotation_jobs.last_error_code END,
         updated_at=NOW()
