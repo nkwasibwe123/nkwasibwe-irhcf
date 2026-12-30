@@ -129,6 +129,28 @@ test("recovery worker releases lease when a fenced transition loses ownership", 
   assert.equal(released, true);
 });
 
+
+test("operation replay preserves the original ID and terminal state", async () => {
+  const existing = { operation_id: OP, state: "completed", user_id: 3, object_id: OBJECT, operation_type: "upload" };
+  const calls = [];
+  const pool = {
+    async query(sql, params) {
+      calls.push({ sql: String(sql), params });
+      if (/INSERT INTO native_storage_operations/.test(sql)) return { rows: [] };
+      return { rows: [existing] };
+    },
+    async connect() { return {}; }
+  };
+  const repository = createNativeStorageOperationsRepository(pool);
+  const result = await repository.create({
+    operationId: OBJECT, userId: 3, objectId: OBJECT, operationType: "upload"
+  });
+  assert.equal(result.operation_id, OP);
+  assert.equal(result.state, "completed");
+  assert.match(calls[0].sql, /DO NOTHING/);
+  assert.match(calls[1].sql, /SELECT \* FROM native_storage_operations/);
+});
+
 test("worker rejects incomplete recovery handlers", () => {
   assert.throws(() => createNativeStorageRecoveryWorker({}), /durable operations/);
 });
