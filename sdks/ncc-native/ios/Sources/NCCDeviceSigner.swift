@@ -23,16 +23,23 @@ public final class NCCDeviceSigner {
 
     /// Creates a Secure Enclave key once and returns its public P-256 JWK.
     public func createKeyIfAbsent() throws -> [String: String] {
+        guard SecureEnclave.isAvailable else {
+            throw NSError(domain: "NCCDeviceSigner", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "This device does not support Secure Enclave; NCC signing is unavailable"])
+        }
         let key: SecureEnclave.P256.Signing.PrivateKey
         if let representation = try loadRepresentation() {
             key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: representation)
         } else {
-            let access = SecAccessControlCreateWithFlags(
+            guard let access = SecAccessControlCreateWithFlags(
                 nil,
                 kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
                 [.privateKeyUsage],
                 nil
-            )!
+            ) else {
+                throw NSError(domain: "NCCDeviceSigner", code: 5,
+                              userInfo: [NSLocalizedDescriptionKey: "Unable to create Secure Enclave key access policy"])
+            }
             key = try SecureEnclave.P256.Signing.PrivateKey(compactRepresentable: false, accessControl: access)
             try saveRepresentation(key.dataRepresentation, access: access)
         }
@@ -55,6 +62,10 @@ public final class NCCDeviceSigner {
         body: Data = Data(),
         timestampMillis: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
     ) throws -> SignedHeaders {
+        guard SecureEnclave.isAvailable else {
+            throw NSError(domain: "NCCDeviceSigner", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "This device does not support Secure Enclave; NCC signing is unavailable"])
+        }
         guard UUID(uuidString: deviceID) != nil,
               method.range(of: "^[A-Za-z]+$", options: .regularExpression) != nil,
               requestTarget.hasPrefix("/"),
