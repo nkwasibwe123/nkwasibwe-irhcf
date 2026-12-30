@@ -48,6 +48,20 @@ test("runtime initializes metadata and operation schemas before recovery", async
   assert.equal(runtime.getRuntimeState().encrypted, true);
 });
 
+
+test("concurrent initialize calls share one schema initialization", async t => {
+  const { runtime, calls } = await fixture(t);
+  const results = await Promise.all([
+    runtime.initialize(),
+    runtime.initialize(),
+    runtime.initialize()
+  ]);
+  assert.equal(calls.length, 2);
+  assert.equal(results.filter(result => result.alreadyInitialized === false).length, 1);
+  assert.equal(results.filter(result => result.alreadyInitialized === true).length, 2);
+  assert.equal(runtime.getRuntimeState().initialized, true);
+});
+
 test("composed recovery worker runs against durable operations and stops cleanly", async t => {
   const { runtime } = await fixture(t);
   await runtime.initialize();
