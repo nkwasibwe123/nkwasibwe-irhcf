@@ -48,3 +48,6 @@ jobs:
       - name: Test N rendering power routes and security guards
         working-directory: backend
         run: node --test routes/n-rendering-power.test.js
+      - name: Test Nkwasibwe Universal AI Provider
+        working-directory: backend
+        run: node --check core/nkwasibwe-universal-ai-provider.js && node --test core/nkwasibwe-universal-ai-provider.test.js
