@@ -15,7 +15,7 @@ function fakePool(){
     tokens.set(params[0],{token_hash:params[0],owner_user_id:params[1],expires_at:params[2],used_at:null});return{rows:[]};
    }
    if(/INSERT INTO n_internet_node_events/.test(sql)){
-    event({owner_user_id:params[0],node_id:params[1],actor_user_id:params[2],event_type:sql.match(/'([^']+)'/)?.[1]||"event",details:params[3]});return{rows:[]};
+    event({owner_user_id:params[0],node_id:params[1],actor_user_id:params[2],event_type:params[3],details:params[4]});return{rows:[]};
    }
    if(/SELECT node_id,node_name/.test(sql)){
     const selected=[...nodes.values()].filter(n=>n.owner_user_id===params[0]&&(!/state='active'/.test(sql)||n.state==="active"));
@@ -61,7 +61,7 @@ function fakePool(){
       const token=tokens.get(params[0]);if(token)token.used_at=new Date().toISOString();return{rows:[]};
      }
      if(/INSERT INTO n_internet_node_events/.test(sql)){
-      event({owner_user_id:params[0],node_id:params[1],actor_user_id:params[2],event_type:sql.match(/'([^']+)'/)?.[1]||"event",details:params[3]});return{rows:[]};
+    event({owner_user_id:params[0],node_id:params[1],actor_user_id:params[2],event_type:params[3],details:params[4]});return{rows:[]};
      }
      if(/UPDATE n_internet_nodes SET state='active'/.test(sql)){
       const node=nodes.get(params[0]);if(!node||node.owner_user_id!==params[1]||node.state!=="pending")return{rows:[]};
