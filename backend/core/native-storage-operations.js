@@ -52,29 +52,39 @@ function withLeaseHeartbeat(operations, operationId, workerId, {
   if (!operations || typeof operations.renewLease !== "function" || typeof task !== "function") {
     throw new Error("Lease heartbeat requires a renewable operation and task.");
   }
+  const controller = new AbortController();
   let active = true;
   let heartbeatError = null;
   let heartbeatPromise = Promise.resolve();
+  const loseLease = error => {
+    if (heartbeatError) return;
+    heartbeatError = error;
+    controller.abort(error);
+  };
   const timer = setInterval(() => {
     if (!active || heartbeatError) return;
     heartbeatPromise = heartbeatPromise.then(async () => {
-      if (!active) return;
+      if (!active || heartbeatError) return;
       const renewed = await operations.renewLease(operationId, workerId, leaseMs);
       if (!renewed) throw operationError("Storage operation lease was lost.", "N_STORAGE_OPERATION_LEASE_LOST");
-    }).catch(error => { heartbeatError = error; });
+    }).catch(loseLease);
   }, Math.max(1000, Math.min(intervalMs, Math.floor(leaseMs / 2))));
   if (typeof timer.unref === "function") timer.unref();
   return (async () => {
+    let taskResult;
+    let taskError;
     try {
-      const result = await task();
-      await heartbeatPromise;
-      if (heartbeatError) throw heartbeatError;
-      return result;
+      taskResult = await task(controller.signal);
+    } catch (error) {
+      taskError = error;
     } finally {
       active = false;
       clearInterval(timer);
       await heartbeatPromise;
     }
+    if (heartbeatError) throw heartbeatError;
+    if (taskError) throw taskError;
+    return taskResult;
   })();
 }
 
