@@ -711,7 +711,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 <section class="chat-workspace" data-dashboard="messages" aria-labelledby="chatTitle">
 <h2 id="chatTitle">Private messages</h2>
 <p class="feed-subtitle">Find NCC members by name or their 10-digit NCC number. Start private or group conversations; calls need an internet connection on both devices.</p>
-<div class="composer"><input id="peopleSearch" type="search" placeholder="Search by name or 10-digit NCC number…" aria-label="Search people" style="width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;font:inherit"><div id="peopleResults" class="people-results"></div></div>
+<div class="composer"><input id="peopleSearch" type="search" placeholder="Search by name or 10-digit NCC number…" aria-label="Search people" style="width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;font:inherit"><div class="post-actions"><button id="searchPublicWeb" type="button" class="feed-action">Search public web ↗</button><span class="feed-subtitle">Search public, non-sensitive information only. Web results open in a new tab; private accounts and non-public data are not searched.</span></div><div id="peopleResults" class="people-results"></div></div>
 <form id="groupChatForm" class="composer" style="margin-top:12px">
   <h3>Create a group chat</h3>
   <input id="groupChatTitle" maxlength="100" placeholder="Group name (optional)" aria-label="Group name" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit;margin-bottom:8px">
@@ -2959,6 +2959,14 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       });
     }catch(e){say(e.message);}
   }
+  document.getElementById("searchPublicWeb")?.addEventListener("click",()=>{
+    const query=peopleSearch.value.trim();
+    if(query.length<2){say("Enter a name or public organization first.");return;}
+    if(/^\\d{10}$/.test(query.replace(/\\s/g,""))){say("NCC numbers are searched inside Nkwasibwe IRHCF, not on the public web.");return;}
+    const safeQuery=query+" public profile";
+    const url="https://www.google.com/search?q="+encodeURIComponent(safeQuery);
+    window.open(url,"_blank","noopener,noreferrer");
+  });
   peopleSearch.addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(searchPeople,250);});
   messageBody.addEventListener("input",()=>{
     if(!activeConversation)return;
