@@ -53,16 +53,20 @@ function createNativeStorageEncryption({ keyProvider, keyId = "local-v1" } = {})
     return Buffer.from(["NKWASIBWE-IRHCF-NATIVE-STORAGE", String(VERSION), user, objectId].join("\n"));
   }
 
-  function encrypt(buffer, { userId, objectId } = {}) {
+  function encrypt(buffer, { userId, objectId, keyId = activeKeyId } = {}) {
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
       throw encryptionError("A non-empty Buffer is required.", "N_STORAGE_DATA_INVALID");
     }
+    const selectedKeyId = String(keyId || "");
+    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(selectedKeyId)) {
+      throw encryptionError("Invalid encryption key identifier.", "N_STORAGE_KEY_ID_INVALID");
+    }
     const nonce = crypto.randomBytes(IV_BYTES);
-    const cipher = crypto.createCipheriv("aes-256-gcm", getKey(activeKeyId), nonce);
+    const cipher = crypto.createCipheriv("aes-256-gcm", getKey(selectedKeyId), nonce);
     cipher.setAAD(aad(userId, objectId));
     const ciphertext = Buffer.concat([cipher.update(buffer), cipher.final()]);
     const tag = cipher.getAuthTag();
-    const keyIdBytes = Buffer.from(activeKeyId, "utf8");
+    const keyIdBytes = Buffer.from(selectedKeyId, "utf8");
     if (keyIdBytes.length > 40) throw encryptionError("Key identifier is too long.", "N_STORAGE_KEY_ID_INVALID");
     return Buffer.concat([MAGIC, Buffer.from([VERSION, keyIdBytes.length]), keyIdBytes, nonce, tag, ciphertext]);
   }
