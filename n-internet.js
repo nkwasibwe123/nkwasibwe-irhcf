@@ -171,8 +171,8 @@
         (sum,key)=>sum+(Number(report[key])||0),0
       );
       $("cacheState").textContent=issueCount===0?"HEALTHY":"ISSUES";
-      $("cacheObjects").textContent=String(Number(stats.entries)||0);
-      $("cacheBytes").textContent=String(Number(stats.totalBytes)||0);
+      $("cacheObjects").textContent=String(Number(stats.objects)||0);
+      $("cacheBytes").textContent=String(Number(stats.bytes)||0);
       $("cacheIssues").textContent=String(issueCount);
       $("cacheDiagnosticsOutput").textContent=JSON.stringify({
         health:report,stats,
