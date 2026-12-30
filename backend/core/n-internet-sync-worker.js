@@ -127,7 +127,7 @@ function createNInternetSyncWorker(options = {}) {
     });
   }
 
-  return Object.freeze({ start, stop, runOnce, status });
+  return Object.freeze({ start, stop, runOnce, status, getRuntimeState:status });
 }
 
 module.exports = { createNInternetSyncWorker };
