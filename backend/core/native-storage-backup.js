@@ -48,8 +48,8 @@ function createNativeStorageBackup({
     throw backupError("Invalid maximum backup size.", "N_STORAGE_BACKUP_LIMIT_INVALID");
   }
 
-  const disk = createNativeFileStorage({ rootDir: roots.source, maxFileBytes: Math.min(maxBytes, 10 * 1024 * 1024),
-    userQuotaBytes: Math.max(maxBytes, 100 * 1024 * 1024), maxFilesPerUser: 10000 });
+  const disk = createNativeFileStorage({ rootDir: roots.source, maxFileBytes: maxBytes,
+    userQuotaBytes: maxBytes, maxFilesPerUser: 10000 });
 
   async function ensureBackupRoot() {
     await fs.mkdir(roots.target, { recursive: true, mode: 0o700 });
@@ -67,7 +67,9 @@ function createNativeStorageBackup({
     let storedBytes = 0;
 
     for (const entry of users) {
-      if (!entry.isDirectory()) continue;
+      if (entry.isSymbolicLink() || !entry.isDirectory()) {
+        throw backupError("Storage root contains an unexpected or symbolic entry.", "N_STORAGE_BACKUP_PATH_UNSAFE");
+      }
       const userId = safeUserId(entry.name);
       const directory = path.join(roots.source, entry.name);
       const realDirectory = await fs.realpath(directory);
@@ -154,16 +156,21 @@ function createNativeStorageBackup({
       throw backupError("Backup manifest is invalid or unsupported.", "N_STORAGE_BACKUP_INVALID");
     }
 
-    await fs.mkdir(roots.source, { recursive: true, mode: 0o700 });
-    const existing = await fs.readdir(roots.source);
-    if (existing.length) throw backupError("Restore target must be empty.", "N_STORAGE_RESTORE_TARGET_NOT_EMPTY");
-    const restored = [];
+    const existing = await fs.readdir(roots.source).catch(error =>
+      error.code === "ENOENT" ? null : Promise.reject(error));
+    if (existing && existing.length) throw backupError("Restore target must be empty.", "N_STORAGE_RESTORE_TARGET_NOT_EMPTY");
+    if (existing) throw backupError("Restore target directory must not already exist.", "N_STORAGE_RESTORE_TARGET_EXISTS");
+
+    const validated = [];
     let totalBytes = 0;
     for (const item of manifest.objects) {
       const userId = safeUserId(item?.userId);
       const metadata = item?.metadata;
       if (!metadata || !UUID.test(String(metadata.id || "")) || metadata.userId !== userId ||
-          metadata.encrypted !== true || !metadata.keyId || typeof item.data !== "string") {
+          metadata.encrypted !== true || !/^[a-zA-Z0-9_-]{1,40}$/.test(String(metadata.keyId || "")) ||
+          !/^[a-f0-9]{64}$/i.test(String(metadata.sha256 || "")) ||
+          !Number.isSafeInteger(metadata.originalBytes) || metadata.originalBytes < 1 ||
+          typeof item.data !== "string") {
         throw backupError("Backup contains invalid object metadata.", "N_STORAGE_BACKUP_INVALID");
       }
       const data = Buffer.from(item.data, "base64");
@@ -174,19 +181,34 @@ function createNativeStorageBackup({
       }
       totalBytes += data.length;
       if (totalBytes > maxBytes) throw backupError("Restore exceeds the configured size limit.", "N_STORAGE_BACKUP_TOO_LARGE");
-      const saved = await disk.put(userId, {
-        id: metadata.id,
-        name: metadata.name,
-        contentType: metadata.contentType,
-        data,
-        originalBytes: metadata.originalBytes,
-        encrypted: true,
-        keyId: metadata.keyId
-      });
-      restored.push(saved.id);
+      validated.push({ userId, metadata, data });
     }
     if (totalBytes !== manifest.storedBytes) {
       throw backupError("Backup manifest byte count does not match its objects.", "N_STORAGE_BACKUP_INTEGRITY_FAILED");
+    }
+
+    await fs.mkdir(path.dirname(roots.source), { recursive: true, mode: 0o700 });
+    const stagingRoot = roots.source + ".restore-" + crypto.randomUUID();
+    const stagingDisk = createNativeFileStorage({ rootDir: stagingRoot, maxFileBytes: maxBytes,
+      userQuotaBytes: maxBytes, maxFilesPerUser: 10000 });
+    const restored = [];
+    try {
+      for (const item of validated) {
+        const saved = await stagingDisk.put(item.userId, {
+          id: item.metadata.id,
+          name: item.metadata.name,
+          contentType: item.metadata.contentType,
+          data: item.data,
+          originalBytes: item.metadata.originalBytes,
+          encrypted: true,
+          keyId: item.metadata.keyId
+        });
+        restored.push(saved.id);
+      }
+      await fs.rename(stagingRoot, roots.source);
+    } catch (error) {
+      await fs.rm(stagingRoot, { recursive: true, force: true });
+      throw error;
     }
     return { backupId: id, restoredObjects: restored.length, restoredIds: restored };
   }
