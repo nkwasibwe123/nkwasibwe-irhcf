@@ -1,0 +1,130 @@
+import Foundation
+import CryptoKit
+import Security
+
+/// NCC P-256 signer backed by Apple's Secure Enclave.
+/// The private key is non-exportable; only its opaque Secure Enclave
+/// representation is stored in Keychain.
+public final class NCCDeviceSigner {
+    public struct SignedHeaders {
+        public let deviceID: String
+        public let timestamp: String
+        public let nonce: String
+        public let signature: String
+    }
+
+    private let service: String
+    private let account: String
+
+    public init(service: String = "rw.nkwasibwe.ncc.device", account: String = "signing-key-v1") {
+        self.service = service
+        self.account = account
+    }
+
+    /// Creates a Secure Enclave key once and returns its public P-256 JWK.
+    public func createKeyIfAbsent() throws -> [String: String] {
+        let key: SecureEnclave.P256.Signing.PrivateKey
+        if let representation = try loadRepresentation() {
+            key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: representation)
+        } else {
+            let access = SecAccessControlCreateWithFlags(
+                nil,
+                kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+                [.privateKeyUsage],
+                nil
+            )!
+            key = try SecureEnclave.P256.Signing.PrivateKey(compactRepresentable: false)
+            try saveRepresentation(key.dataRepresentation, access: access)
+        }
+        let point = key.publicKey.x963Representation
+        guard point.count == 65, point[0] == 0x04 else {
+            throw NSError(domain: "NCCDeviceSigner", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unexpected P-256 public key"])
+        }
+        return [
+            "kty": "EC",
+            "crv": "P-256",
+            "x": point.subdata(in: 1..<33).base64URLEncodedString(),
+            "y": point.subdata(in: 33..<65).base64URLEncodedString()
+        ]
+    }
+
+    public func sign(
+        deviceID: String,
+        method: String,
+        requestTarget: String,
+        body: Data = Data(),
+        timestampMillis: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) throws -> SignedHeaders {
+        guard UUID(uuidString: deviceID) != nil,
+              method.range(of: "^[A-Za-z]+$", options: .regularExpression) != nil,
+              requestTarget.hasPrefix("/"),
+              !requestTarget.contains("#"),
+              !requestTarget.contains("\n"),
+              !requestTarget.contains("\r") else {
+            throw NSError(domain: "NCCDeviceSigner", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid NCC request metadata"])
+        }
+
+        guard let representation = try loadRepresentation() else {
+            throw NSError(domain: "NCCDeviceSigner", code: 3, userInfo: [NSLocalizedDescriptionKey: "NCC device key is missing; verified recovery is required"])
+        }
+        let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: representation)
+        let timestamp = String(timestampMillis)
+        var nonceBytes = Data(count: 24)
+        let status = nonceBytes.withUnsafeMutableBytes {
+            SecRandomCopyBytes(kSecRandomDefault, 24, $0.baseAddress!)
+        }
+        guard status == errSecSuccess else {
+            throw NSError(domain: "NCCDeviceSigner", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "Secure random generation failed"])
+        }
+        let nonce = nonceBytes.base64URLEncodedString()
+        let bodyHash = Data(SHA256.hash(data: body)).map { String(format: "%02x", $0) }.joined()
+        let canonical = [method.uppercased(), requestTarget, timestamp, nonce, bodyHash].joined(separator: "\n")
+        let signature = try key.signature(for: Data(canonical.utf8))
+        return SignedHeaders(
+            deviceID: deviceID.lowercased(),
+            timestamp: timestamp,
+            nonce: nonce,
+            signature: signature.rawRepresentation.base64URLEncodedString()
+        )
+    }
+
+    private func loadRepresentation() throws -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else {
+            throw NSError(domain: "NCCDeviceSigner", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "Unable to read NCC key reference"])
+        }
+        return data
+    }
+
+    private func saveRepresentation(_ data: Data, access: SecAccessControl) throws {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecValueData as String: data,
+            kSecAttrAccessControl as String: access
+        ]
+        let status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw NSError(domain: "NCCDeviceSigner", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "Unable to store NCC Secure Enclave key reference"])
+        }
+    }
+}
+
+private extension Data {
+    func base64URLEncodedString() -> String {
+        base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+}
