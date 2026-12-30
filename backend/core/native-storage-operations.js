@@ -49,12 +49,20 @@ function createNativeStorageOperationsRepository(pool) {
       INSERT INTO native_storage_operations
         (operation_id,user_id,object_id,operation_type,state,max_attempts)
       VALUES ($1,$2,$3,$4,$5,$6)
-      ON CONFLICT (user_id,object_id,operation_type)
-      DO UPDATE SET updated_at=NOW()
+      ON CONFLICT (user_id,object_id,operation_type) DO NOTHING
       RETURNING *
     `, [operationId, Number(userId), objectId, operationType,
       operationType === "upload" ? "pending" : "deleting", Number(maxAttempts)]);
-    return result.rows[0] || null;
+    if (result.rows[0]) return result.rows[0];
+
+    // Idempotent replay returns the original ledger row without changing its
+    // operation ID or reopening a completed/dead operation.
+    const existing = await pool.query(`
+      SELECT * FROM native_storage_operations
+      WHERE user_id=$1 AND object_id=$2 AND operation_type=$3
+      LIMIT 1
+    `, [Number(userId), objectId, operationType]);
+    return existing.rows[0] || null;
   }
 
   async function transition(operationId, expectedStates, nextState, workerId, errorCode = null) {
