@@ -285,3 +285,28 @@ test("key rotation preserves the old generation when the metadata compare-and-sw
   assert.ok(await disk.get("41", originalKey));
   assert.equal((await disk.list("41")).length, 1);
 });
+
+
+test("key rotation preserves both generations when metadata commit outcome is ambiguous", async t => {
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-key-rotation-ambiguous-"));
+  t.after(() => fs.rm(rootDir, { recursive: true, force: true }));
+  const disk = createNativeFileStorage({ rootDir });
+  const keys = { "old-v1": Buffer.alloc(32, 31), "new-v2": Buffer.alloc(32, 32) };
+  const encryption = createNativeStorageEncryption({ keyProvider: id => keys[id] || null, keyId: "old-v1" });
+  const encryptedStorage = createEncryptedNativeFileStorage({ storage: disk, encryption });
+  const metadata = memoryMetadata();
+  const operations = memoryOperations();
+  const service = createNativeStorageService({ encryptedStorage, metadata, operations });
+  const data = Buffer.from("preserve both sides of ambiguous commit");
+  const saved = await service.put(41, { data });
+  const originalKey = saved.storageKey;
+  metadata.updateEncryptionGeneration = async () => {
+    const error = new Error("connection lost during COMMIT");
+    error.code = "ECONNRESET";
+    throw error;
+  };
+  await assert.rejects(service.rotateEncryptionKey(41, saved.id, "new-v2"), /connection lost during COMMIT/);
+  assert.deepEqual((await service.get(41, saved.id)).data, data);
+  assert.ok(await disk.get("41", originalKey));
+  assert.equal((await disk.list("41")).length, 2);
+});
