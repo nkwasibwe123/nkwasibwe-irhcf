@@ -3,6 +3,7 @@
 const express = require("express");
 
 const SAFE_NAME = /^[^\r\n\u0000]{1,180}$/;
+const SAFE_CONTENT_TYPE = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i;
 
 function statusForStorageError(error) {
   const code = String(error?.code || "");
@@ -110,7 +111,9 @@ function createNativeStorageRouter({
     try {
       const result = await storage.get(userId, req.params.id);
       if (!result) return res.status(404).set("Cache-Control", "no-store").json({ success: false, code: "N_STORAGE_OBJECT_NOT_FOUND" });
-      const name = String(result.metadata.name || "file").replace(/[\r\n"\\]/g, "_").slice(0, 180);
+      const name = String(result.metadata.name || "file").replace(/[\u0000-\u001f\u007f"\\/]/g, "_").slice(0, 180);
+      const contentType = SAFE_CONTENT_TYPE.test(String(result.metadata.contentType || ""))
+        ? String(result.metadata.contentType) : "application/octet-stream";
       res.set({
         "Cache-Control": "no-store",
         "Content-Type": contentType,
