@@ -1610,15 +1610,19 @@ router.delete("/notifications/read",async(req,res,next)=>{
     if(query.length<2) return res.json({success:true,people:[]});
     try {
       const result=await pool.query(
-        `SELECT u.id,COALESCE(p.display_name,u.name) AS display_name,COALESCE(p.bio,'') AS bio
-         FROM users u LEFT JOIN social_profiles p ON p.user_id=u.id LEFT JOIN social_privacy_settings ps ON ps.user_id=u.id
+        `SELECT u.id,COALESCE(p.display_name,u.name) AS display_name,COALESCE(p.bio,'') AS bio,
+                p.avatar_url,c.member_number AS ncc_number
+         FROM users u
+         LEFT JOIN social_profiles p ON p.user_id=u.id
+         LEFT JOIN social_privacy_settings ps ON ps.user_id=u.id
+         JOIN ncc_member_cards c ON c.user_id=u.id AND c.status='active'
          WHERE u.id<>$1 AND COALESCE(p.visibility,'public')='public'
            AND COALESCE(ps.searchable,TRUE)=TRUE AND COALESCE(ps.profile_visibility,'public')='public'
-           AND (COALESCE(p.display_name,u.name) ILIKE $2)
+           AND (COALESCE(p.display_name,u.name) ILIKE $2 OR c.member_number=$3)
            AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE
              (b.blocker_id=$1 AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=$1))
          ORDER BY COALESCE(p.display_name,u.name) LIMIT 20`,
-        [userId(req), "%" + query + "%"]
+        [userId(req), "%" + query + "%", query.replace(/\s/g,"")]
       );
       return res.json({success:true,people:result.rows});
     } catch(error){return next(error);}

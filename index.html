@@ -208,6 +208,7 @@
           <div id="dashboardCategories" class="dashboard-categories" aria-label="Workspaces">
             <button class="dashboard-category-card" type="button" data-dashboard-category="handOfGodOwner"><span class="dashboard-card-icon">🛡️</span><strong>HAND OF GOD – Owner Status</strong><span>Reba principal ID ya konti winjiyemo n'uko owner verification ihagaze.</span><span class="category-open">Open secure status →</span></button>
             <button class="dashboard-category-card nkwasibwe-pay-card" type="button" data-dashboard-category="pay"><span class="dashboard-card-icon">💳</span><strong>Nkwasibwe Pay</strong><span>Sandbox checkout, transaction simulation and payment-system status. No real money is moved.</span><span class="category-open">Open payment sandbox →</span></button>
+            <button class="dashboard-category-card ncc-dashboard-card" type="button" data-dashboard-category="ncc"><span class="dashboard-card-icon">🪪</span><strong>NCC — Nkwasibwe Communication Card</strong><span>Get and view your free NCC membership card and unique 10-digit Rwanda member number.</span><span class="category-open">Open my NCC card →</span></button>
             <button class="dashboard-category-card main-auto-control-card" type="button" data-dashboard-category="mainControl"><span class="dashboard-card-icon">🧠</span><strong>Main Auto N Control</strong><span>Central intelligence that coordinates every department, researches capability gaps and supervises safe system improvement.</span><span class="category-open">Open central control →</span></button>
             <button class="dashboard-category-card" type="button" data-dashboard-category="files"><span class="dashboard-card-icon">📎</span><strong>Files & Chat Attachments</strong><span>Upload documents, photos, audio or video into your conversation.</span><span class="category-open">Open workspace →</span></button>
             <button class="dashboard-category-card" type="button" data-dashboard-category="create"><span class="dashboard-card-icon">✨</span><strong>Create Media</strong><span>Create images, videos, music and voice-over.</span><span class="category-open">Open workspace →</span></button>
@@ -216,7 +217,7 @@
             <button class="dashboard-category-card" type="button" data-dashboard-category="research"><span class="dashboard-card-icon">🔎</span><strong>Research & Knowledge</strong><span>Research topics, search knowledge and verify sources.</span><span class="category-open">Open workspace →</span></button>
             <button class="dashboard-category-card" type="button" data-dashboard-category="agents"><span class="dashboard-card-icon">🤖</span><strong>Agents & Automation</strong><span>Long tasks, agent teams, capabilities and business research.</span><span class="category-open">Open workspace →</span></button>
             <button class="dashboard-category-card" type="button" data-dashboard-category="settings"><span class="dashboard-card-icon">⚙️</span><strong>Settings</strong><span>Language and interface preferences.</span><span class="category-open">Open settings →</span></button>
-            <a class="dashboard-category-card" href="friends.html" style="text-decoration:none;color:inherit"><span class="dashboard-card-icon">💬</span><strong>Chat with Friends</strong><span>Social feed, private chats, communities, creators and professional connections.</span><span class="category-open">Open social workspace →</span></a>
+            <a class="dashboard-category-card ncc-communication-launch" href="friends.html" style="text-decoration:none;color:inherit"><span class="dashboard-card-icon">📞</span><strong>NCC 📞 — Nkwasibwe Communication Card</strong><span>Create your free NCC card, find members by name or NCC number, message and call other NCC members.</span><span class="category-open">Create NCC 📞 card / Open communication →</span></a>
             <a class="dashboard-category-card" href="market.html" style="text-decoration:none;color:inherit"><span class="dashboard-card-icon">🛍️</span><strong>Nkwasibwe Market</strong><span>Manage products, keep a saved cart, and continue to hosted checkout.</span><span class="category-open">Open marketplace →</span></a>
             <a class="dashboard-category-card n-rendering-power-card" href="n-rendering-power.html" style="text-decoration:none;color:inherit"><span class="dashboard-card-icon">☁️</span><strong>N rendering power</strong><span>Cloud infrastructure, deployments, databases, workflows, networking, monitoring, security and migration to IRHCF.</span><span class="category-open">Open cloud control plane →</span></a>
             <a class="dashboard-category-card n-internet-card" href="n-internet.html" style="text-decoration:none;color:inherit"><span class="dashboard-card-icon">🌐</span><strong>N-Internet</strong><span>Private network status, one-time node enrollment, owner approval and revocation.</span><span class="category-open">Open network workspace →</span></a>
@@ -413,6 +414,40 @@
             <button class="dashboard-card" type="button" data-dashboard-action="capabilities" data-dashboard-category="agents"><span class="dashboard-card-icon">🧩</span><strong>Capabilities</strong><span>Abilities and controlled capability expansion.</span></button>
             <button class="dashboard-card" type="button" data-dashboard-action="economy" data-dashboard-category="agents"><span class="dashboard-card-icon">💰</span><strong>Economic Autopilot</strong><span>Research lawful revenue opportunities and build safe proposals.</span></button>
           </div>
+          <section id="nccCardPreviewPanel" class="ncc-card-section" hidden aria-labelledby="nccCardSectionTitle">
+            <div class="ncc-section-heading">
+              <div><p class="dashboard-eyebrow">NKWASIBWE COMMUNICATION CARD</p><h3 id="nccCardSectionTitle">NCC — Ikarita yawe y'itumanaho</h3><p>Ikarita y'ubunyamuryango ya NCC itangwa ku buntu kuri konti yawe. Iyi si ikarita yo kwishyuriraho.</p></div>
+              <span class="ncc-preview-badge">NCC MEMBER CARD</span>
+            </div>
+            <article class="ncc-card-preview" aria-label="Nkwasibwe Communication Card design preview">
+              <div class="ncc-card-topline"><span class="ncc-chip" aria-hidden="true"></span><span class="ncc-contactless" aria-hidden="true">)))</span><span class="ncc-card-brand"><strong>NCC</strong><small>Nkwasibwe Communication Card</small></span><span class="ncc-irhcf-mark">NKWASIBWE<br>IRHCF</span></div>
+              <div class="ncc-card-number-label">NCC MEMBER NUMBER</div>
+              <div class="ncc-card-number" aria-label="Example ten digit NCC member number">250 8 7 88888</div>
+              <div class="ncc-card-bottom">
+                <div><small>CARDHOLDER</small><strong>ACCOUNT HOLDER</strong></div>
+                <div><small>VALID THRU</small><strong>MM/YY</strong></div>
+                <span class="ncc-free-label">FREE MEMBER CARD</span>
+              </div>
+              <div class="ncc-card-footer"><span>CONNECT · COMMUNICATE · PAY · EMPOWER</span><span>MTN · AIRTEL · eKash*</span></div>
+            </article>
+            <div class="ncc-issue-controls">
+              <label for="nccSexCode">Icyiciro kiri muri nimero (ku bushake)</label>
+              <select id="nccSexCode" required><option value="" selected disabled>Hitamo icyiciro</option><option value="8">8 — Igitsina gabo</option><option value="7">7 — Igitsina gore</option></select>
+              <label class="ncc-consent"><input id="nccPublicSexConsent" type="checkbox"> Ndabyemera ko iyi mibare igaragaza icyiciro nahisemo igihe nsangije nimero yanjye.</label>
+              <button id="nccIssueButton" type="button" class="primary-button">Saba NCC Card y'ubuntu</button>
+              <p id="nccIssueStatus" role="status" aria-live="polite">Iyi nimero ni urugero gusa. Injira muri konti, uhitemo icyiciro, wemere ku bushake, ubone nimero yawe bwite.</p>
+            </div>
+            <p class="ncc-card-disclaimer">Iyi ni NCC membership card gusa, si Visa/Mastercard yo kwishyura. Nimero igaragara ubu ni urugero; nimero yawe bwite itangwa nyuma yo gusaba ikarita. Imiterere ni 250 + 8 (NCC) + 7/8 (icyiciro wahisemo) + imibare 5 yihariye. MTN, Airtel n'ubwishyu nyabwo ntibirakora; bisaba amasezerano n'uburenganzira bw'abafatanyabikorwa.</p>
+            <div class="ncc-service-heading"><h4>Services planned for NCC</h4><span>Availability depends on approved partners</span></div>
+            <div class="ncc-service-grid">
+              <div><strong>Communication</strong><span>Airtime · Voice · SMS · Data</span><em>Coming soon</em></div>
+              <div><strong>Send & receive</strong><span>NCC · MTN · Airtel · Bank</span><em>Partner integration needed</em></div>
+              <div><strong>Pay services</strong><span>Utilities · Government · Bills</span><em>Coming soon</em></div>
+              <div><strong>Card payments</strong><span>Online · Contactless · Merchant</span><em>Issuer required</em></div>
+              <div><strong>Cash services</strong><span>Cash-in · Cash-out · Agents</span><em>Licensed partner required</em></div>
+              <div><strong>Account tools</strong><span>Statements · Freeze · Support</span><em>Design stage</em></div>
+            </div>
+          </section>
           <section id="nkwasibwePayPanel" class="video-editor-panel nkwasibwe-pay-panel" hidden aria-labelledby="nkwasibwePayTitle">
             <div class="task-manager-header">
               <div><h3 id="nkwasibwePayTitle">Nkwasibwe Pay — Sandbox</h3><p>Test payment logic safely. This sandbox never collects or transfers real money.</p></div>
@@ -999,7 +1034,7 @@ STATUS BAR
     });
   </script>
   <script
-        src="app.js?v=2.0.64"
+        src="app.js?v=2.0.65"
   ></script>
   <script
     src="voice-client.js?v=2.0.29"

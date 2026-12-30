@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Chat with Friends — Nkwasibwe IRHCF social and communication workspace">
-<title>Chat with Friends · Nkwasibwe IRHCF</title>
+<title>NCC 📞 Communication · Nkwasibwe IRHCF</title>
 <style>
 /* Facebook-style dashboard navigation: one focused workspace at a time. */
  .dashboard-launchpad{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;margin:18px 0}.dashboard-launch-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.dashboard-launch-grid button{display:grid;justify-items:start;gap:7px;text-align:left;padding:16px;border:1px solid var(--line);border-radius:13px;background:#fff;color:var(--ink);cursor:pointer;min-width:0}.dashboard-launch-grid button:hover{border-color:#b6c8ff;background:#f8faff}.dashboard-launch-grid button>span{font-size:24px}.dashboard-launch-grid strong{font-size:14px}.dashboard-launch-grid small{font-size:12px;color:var(--muted);line-height:1.45}@media(max-width:700px){.dashboard-launchpad{padding:14px}.dashboard-launch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-launch-grid button{padding:12px}}
@@ -216,7 +216,8 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 }
 
 .discover-feature-page [id$="Mount"]{display:grid;gap:12px}.discover-feature-page [id$="Mount"]>.channels-panel,.discover-feature-page [id$="Mount"]>.short-video-panel{margin:12px 0}.watch-feature-shortcuts{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.share-discover-card{width:100%;font:inherit;text-align:left;color:inherit;cursor:pointer;appearance:none}.share-discover-card:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.share-discover-card .pill+.pill{margin-top:6px}.share-discover-card:hover{border-color:var(--accent);transform:translateY(-1px)}#shortVideoPanel,#watchCreatorChannelsPanel,#watchCreatorAnalyticsPanel{scroll-margin-top:90px}
-</style>
+.ncc-person-identity{display:flex;align-items:center;gap:10px;min-width:0;flex:1}.ncc-person-avatar{width:42px;height:42px;border-radius:50%;object-fit:cover;border:1px solid var(--line);background:var(--wash);flex:0 0 42px}.ncc-person-details{display:grid;gap:2px;min-width:0}.ncc-person-details small{overflow-wrap:anywhere}.ncc-call-free-note{margin:10px 0;padding:10px 12px;border:1px solid #b8dfc8;border-radius:10px;background:#f0fbf4;color:#17633b;font-size:13px}
+.ncc-public-results{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.ncc-public-results h3{font-size:14px;margin:0 0 8px}.ncc-public-results .person-option{display:grid;gap:6px}.ncc-public-results .person-option p{margin:0}.ncc-public-results a{display:inline-block;width:max-content;max-width:100%;text-decoration:none}\n</style>
 </head>
 <body class="dashboard-focused">
 <header class="top"><a class="top-back" href="index.html" aria-label="Back to IRHCF">← Back</a></header>
@@ -315,14 +316,15 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     <section class="friends-menu-category" aria-labelledby="menu-communication-title">
       <h3 id="menu-communication-title">Communication</h3>
       <div class="friends-menu-grid">
-        <button type="button" data-dashboard-target="messages" data-menu-keywords="messages inbox private group chat"><span>💬</span><strong>Messages</strong><small>Private and group conversations</small></button>
-        <button type="button" data-dashboard-target="communication" data-menu-keywords="calls voice video audio meeting"><span>📞</span><strong>Audio & video calls</strong><small>Calling and communication tools</small></button>
+        <button type="button" data-dashboard-target="messages" data-menu-keywords="messages inbox private group chat"><span>💬</span><strong>NCC Messages</strong><small>Private and group conversations for NCC members</small></button>
+        <button type="button" data-dashboard-target="communication" data-menu-keywords="calls voice video audio meeting"><span>📞</span><strong>NCC Audio & video calls</strong><small>Free NCC-to-NCC calls over an internet connection</small></button>
         <button type="button" data-dashboard-target="communication" data-menu-keywords="share invite links contacts"><span>🔗</span><strong>Share & connect</strong><small>Sharing and connection tools</small></button>
 
         <button type="button" data-dashboard-target="messages" data-menu-keywords="one to one direct messages private inbox"><span>✉️</span><strong>Private conversations</strong><small>Open your direct message inbox</small></button>
         <button type="button" data-dashboard-target="messages" data-menu-keywords="group chat create group participants"><span>👨‍👩‍👧‍👦</span><strong>Group conversations</strong><small>Create and manage group chats</small></button>
         <button type="button" data-dashboard-target="communication" data-menu-keywords="audio call voice call microphone"><span>🎙️</span><strong>Voice calling</strong><small>Open audio communication tools</small></button>
         <button type="button" data-dashboard-target="communication" data-menu-keywords="video call camera meeting webrtc"><span>📹</span><strong>Video calling</strong><small>Open video communication tools</small></button>
+        <a class="friends-menu-shortcut" href="ncc-services.html" data-menu-keywords="MTN MoMo Airtel Money Irembo WhatsApp Facebook Lite services bills airtime government social apps" style="display:grid;grid-template-columns:38px minmax(0,1fr);gap:5px 10px;align-items:center;padding:13px;border:1px solid var(--line);border-radius:13px;background:#fff;color:var(--ink);text-decoration:none"><span style="grid-row:span 2;font-size:25px">🧩</span><strong>NCC All Services</strong><small style="grid-column:2;color:var(--muted);font-size:12px">MTN, Airtel, Irembo, WhatsApp, Facebook Lite and more</small></a>
       </div>
     </section>
     <section class="friends-menu-category" aria-labelledby="menu-media-title">
@@ -384,7 +386,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     let visible=0;
     categories.forEach(category=>{
       let count=0;
-      category.querySelectorAll(".friends-menu-grid button").forEach(button=>{
+      category.querySelectorAll(".friends-menu-grid button, .friends-menu-grid a").forEach(button=>{
         const haystack=(button.textContent+" "+(button.dataset.menuKeywords||"")).toLocaleLowerCase();
         const match=!query||haystack.includes(query);
         button.hidden=!match;
@@ -397,7 +399,56 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   });
 })();
 </script>
-<div class="hero" data-dashboard="overview"><div><div class="eyebrow">Nkwasibwe IRHCF</div><h1>Chat with Friends</h1></div></div>
+<div class="hero" data-dashboard="overview"><div><div class="eyebrow">Nkwasibwe IRHCF</div><h1>NCC 📞 — Nkwasibwe Communication Card</h1></div></div>
+<section class="feed-panel" id="nccMemberGate" aria-labelledby="nccMemberGateTitle">
+  <h2 id="nccMemberGateTitle">📞 Create your free NCC card</h2>
+  <p class="feed-subtitle">Create one unique NCC card for this account to discover other active NCC cardholders, message them and start calls.</p>
+  <div id="nccGateExisting" hidden><strong>Your NCC number</strong><p id="nccGateNumber" class="ncc-card-number"></p><p id="nccGateStatus" class="feed-subtitle"></p></div>
+  <div id="nccGateForm">
+    <label for="nccGateCategory">Choose the public category digit in your number</label>
+    <select id="nccGateCategory"><option value="">Choose…</option><option value="8">8 — Male category</option><option value="7">7 — Female category</option></select>
+    <label class="feed-subtitle"><input id="nccGateConsent" type="checkbox"> I understand that 7/8 reveals this category when I share my NCC number.</label>
+    <button id="nccGateCreate" class="feed-action" type="button">Create my free NCC card</button>
+    <p id="nccGateMessage" class="feed-subtitle" role="status" aria-live="polite">Sign in first. One card is allowed per account.</p>
+  </div>
+</section>
+<script>
+(function(){
+ const API=window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com";
+ const TOKEN_KEY="nkwasibwe_auth_token";
+ const form=document.getElementById("nccGateForm"),button=document.getElementById("nccGateCreate");
+ const message=document.getElementById("nccGateMessage"),existing=document.getElementById("nccGateExisting"),number=document.getElementById("nccGateNumber");
+ const token=()=>{try{return localStorage.getItem(TOKEN_KEY)||"";}catch(_){return "";}};
+ async function call(path,options={}){
+  const t=token();if(!t)throw new Error("Sign in to your Nkwasibwe IRHCF account first.");
+  const response=await fetch(API+path,{...options,headers:{"Content-Type":"application/json","Authorization":"Bearer "+t,...(options.headers||{})}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.message||data.error||data.code||("NCC request failed ("+response.status+")."));
+  return data;
+ }
+ function show(card){
+  number.textContent=String(card.memberNumber||"").replace(/^(\d{3})(\d)(\d)(\d{5})$/,"$1 $2 $3 $4");
+  existing.hidden=false;form.hidden=true;
+  message.textContent="Your free NCC card is active. Search by name or this NCC number to find other active cardholders.";
+ }
+ async function load(){
+  if(!token()){message.textContent="Sign in to create or view your NCC card.";return;}
+  try{const data=await call("/api/payments/nkwasibwe-pay/ncc/card");if(data.card)show(data.card);}
+  catch(e){if(e.message.includes("404")||e.message.toLowerCase().includes("not found")){message.textContent="No NCC card yet. Choose your category and create one free card.";}else message.textContent=e.message;}
+ }
+ button.addEventListener("click",async()=>{
+  const sexCode=document.getElementById("nccGateCategory").value;
+  if(!["7","8"].includes(sexCode)){message.textContent="Choose a category first.";return;}
+  if(!document.getElementById("nccGateConsent").checked){message.textContent="Confirm the privacy notice before continuing.";return;}
+  button.disabled=true;message.textContent="Creating your NCC card…";
+  try{const data=await call("/api/payments/nkwasibwe-pay/ncc/card/issue",{method:"POST",body:JSON.stringify({confirmFreeCard:true,sexCode,publicSexCodeConsent:true})});show(data.card);}
+  catch(e){message.textContent=e.message;}
+  finally{button.disabled=false;}
+ });
+ window.addEventListener("storage",e=>{if(e.key===TOKEN_KEY)load();});
+ load();
+})();
+</script>
 
 <section class="feed-panel notification-center" data-dashboard="notifications" aria-labelledby="notificationInboxTitle">
 <h2 id="notificationInboxTitle">Notifications</h2>
@@ -660,8 +711,8 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 </section>
 <section class="chat-workspace" data-dashboard="messages" aria-labelledby="chatTitle">
 <h2 id="chatTitle">Private messages</h2>
-<p class="feed-subtitle">Search for a public profile to start a private or group conversation. Messages are stored by IRHCF and only conversation members can read them.</p>
-<div class="composer"><input id="peopleSearch" type="search" placeholder="Find people by display name…" aria-label="Search people" style="width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;font:inherit"><div id="peopleResults" class="people-results"></div></div>
+<p class="feed-subtitle">Find NCC members by name or their 10-digit NCC number. Start private or group conversations; calls need an internet connection on both devices.</p>
+<div class="composer"><input id="peopleSearch" type="search" placeholder="Search by name or 10-digit NCC number…" aria-label="Search people" style="width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;font:inherit"><p class="feed-subtitle">Search starts automatically as you type. NCC members and public reference results appear separately. Public results are limited to indexed Wikimedia/Wikidata entries; this is not a search of every website.</p><div id="peopleResults" class="people-results" aria-live="polite"></div><section class="ncc-public-results" aria-labelledby="nccPublicResultsTitle"><h3 id="nccPublicResultsTitle">Public web references</h3><div id="publicWebResults" class="people-results" aria-live="polite"><p class="feed-empty">Type a name to search public references.</p></div></section></div>
 <form id="groupChatForm" class="composer" style="margin-top:12px">
   <h3>Create a group chat</h3>
   <input id="groupChatTitle" maxlength="100" placeholder="Group name (optional)" aria-label="Group name" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit;margin-bottom:8px">
@@ -680,6 +731,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 </div>
 <div id="messageSearchResults" class="feed-panel" hidden aria-live="polite"></div>
 <div id="pinnedMessagesPanel" class="feed-panel" hidden><strong>Pinned messages</strong><div id="pinnedMessagesList"></div></div>
+<p class="ncc-call-free-note">NCC-to-NCC calls are intended to have no airtime charge. Both devices still need Wi-Fi or mobile internet; calls cannot ring a device that is offline.</p>
 <div class="post-actions" id="callControls">
   <button id="audioCallButton" type="button" class="feed-action" disabled>Audio call</button>
   <button id="videoCallButton" type="button" class="feed-action" disabled>Video call</button>
@@ -2886,7 +2938,15 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       if(!data.people.length){peopleResults.append(node("p","feed-empty","No public profiles found."));return;}
       data.people.forEach(person=>{
         const row=node("div","person-option");
-        row.append(node("span","",person.display_name));
+        const identity=node("div","ncc-person-identity");
+        if(typeof person.avatar_url==="string"&&(person.avatar_url.startsWith("https://")||person.avatar_url.startsWith("/api/"))){
+          const avatar=node("img","ncc-person-avatar");avatar.src=person.avatar_url.startsWith("/")?API_BASE+person.avatar_url:person.avatar_url;avatar.alt="";avatar.loading="lazy";identity.append(avatar);
+        }
+        const details=node("div","ncc-person-details");
+        details.append(node("strong","",person.display_name||"NCC member"));
+        if(person.ncc_number)details.append(node("small","message-meta","NCC · "+String(person.ncc_number).replace(/^(\d{3})(\d)(\d)(\d{5})$/,"$1 $2 $3 $4")));
+        if(person.bio)details.append(node("small","message-meta",person.bio));
+        identity.append(details);row.append(identity);
         const selectLabel=node("label","feed-subtitle");
         const select=node("input","");select.type="checkbox";select.checked=selectedGroupMembers.has(String(person.id));select.setAttribute("aria-label","Select "+person.display_name+" for group chat");
         select.addEventListener("change",()=>{if(select.checked)selectedGroupMembers.set(String(person.id),person.display_name);else selectedGroupMembers.delete(String(person.id));updateGroupSelectionStatus();});
@@ -2900,7 +2960,47 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       });
     }catch(e){say(e.message);}
   }
-  peopleSearch.addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(searchPeople,250);});
+  let publicSearchSequence=0;
+  async function searchPublicWebAutomatically(query){
+    const results=document.getElementById("publicWebResults");
+    if(!results)return;
+    const q=String(query||"").trim();
+    const sequence=++publicSearchSequence;
+    results.replaceChildren();
+    if(q.length<3||/^\d{10}$/.test(q.replace(/\s/g,""))){
+      results.append(node("p","feed-empty",q.length<3?"Type at least 3 letters to search public references.":"NCC numbers are searched only inside NCC."));
+      return;
+    }
+    results.append(node("p","feed-empty","Searching public reference sources…"));
+    try{
+      const endpoint="https://www.wikidata.org/w/api.php?action=wbsearchentities&search="+encodeURIComponent(q)+"&language=en&uselang=en&type=item&limit=6&format=json&origin=*";
+      const response=await fetch(endpoint,{headers:{Accept:"application/json"}});
+      if(!response.ok)throw new Error("Public reference search is temporarily unavailable.");
+      const payload=await response.json();
+      if(sequence!==publicSearchSequence)return;
+      results.replaceChildren();
+      const entries=Array.isArray(payload.search)?payload.search:[];
+      if(!entries.length){results.append(node("p","feed-empty","No matching public reference entries found. Try a fuller name."));return;}
+      entries.forEach(entry=>{
+        if(!entry||!entry.id||!entry.concepturi)return;
+        const row=node("article","person-option");
+        const title=node("strong","",entry.label||entry.id);
+        const description=node("p","feed-subtitle",entry.description||"Public reference entry");
+        const link=node("a","feed-action","Open public reference ↗");
+        link.href=entry.concepturi;link.target="_blank";link.rel="noopener noreferrer";
+        row.append(title,description,link);results.append(row);
+      });
+      if(!results.children.length)results.append(node("p","feed-empty","No usable public reference entries found."));
+    }catch(error){
+      if(sequence!==publicSearchSequence)return;
+      results.replaceChildren(node("p","feed-empty","Public reference search is unavailable right now. NCC member search still works. "+(error.message||"")));
+    }
+  }
+  peopleSearch.addEventListener("input",()=>{
+    clearTimeout(searchTimer);
+    const query=peopleSearch.value.trim();
+    searchTimer=setTimeout(()=>{searchPeople();searchPublicWebAutomatically(query);},350);
+  });
   messageBody.addEventListener("input",()=>{
     if(!activeConversation)return;
     if(typingDebounce)clearTimeout(typingDebounce);

@@ -316,6 +316,7 @@ const DASHBOARD_WORKSPACES = Object.freeze({
     agentMandate: "Display authenticated owner status only."
   },
   pay: { title: "Nkwasibwe Pay — Sandbox", description: "Inspect the payment-system sandbox and simulate outcomes without moving real money.", agentName: "Nkwasibwe Pay", agentMandate: "Explain payment sandbox status and transaction simulations. Never claim that a simulated transaction is real, never request real payment credentials, and never enable real-money movement." },
+  ncc: { title: "NCC — Nkwasibwe Communication Card", description: "Get and view your free NCC membership card and unique Rwanda member number.", agentName: "NCC Card Services", agentMandate: "Help the signed-in user view and request their free NCC membership card. The ten-digit membership identifier is not a phone number, payment card, wallet or evidence of live telecom/payment services. Never claim MTN, Airtel, Visa, Mastercard, banking or money movement integrations are active unless verified." },
   mainControl: {
     title: "Main Auto N Control",
     description: "Central command for coordinating departments, supervising work, discovering capability gaps and governing safe system improvement.",
@@ -869,6 +870,10 @@ function updateAuthState(
 
   appState.authToken =
     authToken;
+
+  if (authToken && typeof document !== "undefined") {
+    document.dispatchEvent(new Event("ncc-auth-ready"));
+  }
 
 }
 
@@ -8988,6 +8993,8 @@ function showDashboardHome() {
   if (ownerPanel) ownerPanel.hidden = true;
   const payPanel = document.getElementById("nkwasibwePayPanel");
   if (payPanel) payPanel.hidden = true;
+  const nccCardPreviewPanel = document.getElementById("nccCardPreviewPanel");
+  if (nccCardPreviewPanel) nccCardPreviewPanel.hidden = true;
   if (dashboardCategories) dashboardCategories.hidden = false;
   if (dashboardGrid) dashboardGrid.hidden = true;
   if (dashboardWorkspaceHeading) dashboardWorkspaceHeading.hidden = true;
@@ -9077,12 +9084,14 @@ function showDashboardWorkspace(category) {
   if (!workspace) return;
   activeDashboardCategory = category;
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
-  if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay";
+  if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay" || category === "ncc";
   const ownerPanel = document.getElementById("handOfGodOwnerPanel");
   if (ownerPanel) ownerPanel.hidden = category !== "handOfGodOwner";
   const payPanel = document.getElementById("nkwasibwePayPanel");
   if (payPanel) payPanel.hidden = category !== "pay";
-  if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay";
+  const nccCardPreviewPanel = document.getElementById("nccCardPreviewPanel");
+  if (nccCardPreviewPanel) nccCardPreviewPanel.hidden = category !== "ncc";
+  if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay" || category === "ncc";
   const workspaceChatTitle = document.getElementById("workspaceChatTitle");
   const workspaceChatDescription = document.getElementById("workspaceChatDescription");
   if (workspaceChatTitle) workspaceChatTitle.textContent = workspace.agentName || ("Ganira na " + workspace.title);
@@ -9098,7 +9107,7 @@ function showDashboardWorkspace(category) {
   if (generalSettingsPanel) generalSettingsPanel.hidden = category !== "settings";
   if (category === "settings") renderAccountSettings();
   if (dashboardGrid) {
-    dashboardGrid.hidden = category === "settings" || category === "pay";
+    dashboardGrid.hidden = category === "settings" || category === "pay" || category === "ncc";
     dashboardGrid.querySelectorAll("[data-dashboard-action]").forEach((card) => {
       card.hidden = card.dataset.dashboardCategory !== category;
     });
@@ -9107,6 +9116,7 @@ function showDashboardWorkspace(category) {
   setDashboardStatus("Workspace: " + workspace.title);
   if (category === "handOfGodOwner") void refreshHandOfGodOwnerStatus();
   if (category === "pay") void refreshNkwasibwePayStatus();
+  if (category === "ncc" && typeof window.loadNccMemberCard === "function") void window.loadNccMemberCard();
   if (category !== "handOfGodOwner" && category !== "pay") void refreshWorkspaceActivities();
 }
 
@@ -13162,6 +13172,47 @@ async function initializeApp() {
 
 
 // ============================================================
+// NCC member-card issuance: internal membership identifier only.
+async function initializeNccMemberCardControls() {
+  const button=document.getElementById("nccIssueButton"), status=document.getElementById("nccIssueStatus");
+  const numberNode=document.querySelector(".ncc-card-number");
+  const holderNode=document.querySelector(".ncc-card-bottom > div:first-child strong");
+  const validNode=document.querySelector(".ncc-card-bottom > div:nth-child(2) strong");
+  const validNode=document.querySelector(".ncc-card-bottom > div:nth-child(2) strong");
+  const validNode=document.querySelector(".ncc-card-bottom > div:nth-child(2) strong");
+  if(!button||button.dataset.bound==="true") return;
+  button.dataset.bound="true";
+  const showCard=card=>{
+    if(numberNode){numberNode.textContent=String(card.memberNumber||"").replace(/^(\\d{3})(\\d)(\\d)(\\d{5})$/,"$1 $2 $3 $4");numberNode.setAttribute("aria-label","NCC member number");}
+    if(holderNode&&card.cardholderName) holderNode.textContent=card.cardholderName;
+    if(validNode&&card.validThru) validNode.textContent=card.validThru;
+    if(validNode&&card.validThru) validNode.textContent=card.validThru;
+    if(validNode&&card.validThru) validNode.textContent=card.validThru;
+    const badge=document.querySelector(".ncc-preview-badge");if(badge)badge.textContent=card.status==="active"?"FREE CARD · ACTIVE":String(card.status||"").toUpperCase();
+    const disclaimer=document.querySelector(".ncc-card-disclaimer");if(disclaimer)disclaimer.textContent="NCC membership identifier issued to this signed-in account. Iyi si Visa/Mastercard yo kwishyura; ubwishyu nyabwo na serivisi z’abafatanyabikorwa ntibirakora.";
+  };
+  const load=async()=>{if(!authToken)return;try{const result=await apiRequest("/api/payments/nkwasibwe-pay/ncc/card",{method:"GET",timeoutMs:15000});if(result?.success&&result.card)showCard(result.card);}catch(_){}};
+  document.addEventListener("ncc-auth-ready",load);
+  document.addEventListener("ncc-auth-ready",load);
+  window.loadNccMemberCard=load;
+  button.addEventListener("click",async()=>{
+    const sexCode=document.getElementById("nccSexCode")?.value||"";
+    const consent=document.getElementById("nccPublicSexConsent")?.checked===true;
+    if(!authToken){if(status)status.textContent="Banza winjire muri konti yawe.";if(typeof showAuthenticationDialog==="function")showAuthenticationDialog();return;}
+    if(!["7","8"].includes(sexCode)){if(status)status.textContent="Banza uhitemo icyiciro cyawe.";return;}
+    if(!consent){if(status)status.textContent="Emeza ko wumva ko imibare 7/8 igaragaza category wahisemo iyo usangije nimero.";return;}
+    button.disabled=true;if(status)status.textContent="Turimo gusaba NCC member card...";
+    try{
+      const result=await apiRequest("/api/payments/nkwasibwe-pay/ncc/card/issue",{method:"POST",timeoutMs:20000,body:JSON.stringify({confirmFreeCard:true,sexCode,publicSexCodeConsent:true})});
+      if(!result?.success||!result.card)throw new Error(result?.message||"NCC card ntishoboye gutangwa ubu.");
+      showCard(result.card);if(status)status.textContent=result.alreadyIssued?"Ufite NCC card isanzwe.":"NCC free member card number yatanzwe neza.";
+    }catch(error){if(status)status.textContent=String(error?.message||"Ntibyashobotse gusaba NCC card.").slice(0,220);}
+    finally{button.disabled=false;}
+  });
+  load();
+}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initializeNccMemberCardControls,{once:true});else initializeNccMemberCardControls();
+
 // PUBLIC APPLICATION API
 // ============================================================
 window.NkwasibweIRHCF = {
