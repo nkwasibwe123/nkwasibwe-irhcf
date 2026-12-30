@@ -6,16 +6,22 @@ IRHCF keeps `IRHCF_ZERO_COST_MODE=true` by default. Cloud providers are never el
 
 For general text generation, eligible adapters are tried in this order:
 
-1. OpenRouter using only `openrouter/free`
-2. SambaNova
-3. Cloudflare Workers AI
-4. Cohere trial
-5. NVIDIA API Catalog
-6. Gemini
-7. Groq
-8. Local model
+1. Local model (only when a private or explicitly verified zero-cost endpoint is configured)
+2. Groq
+3. Gemini
+4. OpenRouter using only `openrouter/free`
+5. SambaNova
+6. Cloudflare Workers AI
+7. Cohere trial
+8. NVIDIA API Catalog (prototype only)
 
-The execution engine tries the next eligible adapter after a provider error, timeout, rate limit, or quota failure. Providers that are not configured or have not passed the zero-cost eligibility gate are skipped. A successful provider ends the chain.
+The actual runtime order is defined in `backend/core/adapter-registry.js`; this list is kept aligned with that source.
+
+## Quota-aware pool and failover
+
+The execution engine now keeps a provider cooldown record when an eligible provider returns HTTP 429 or a recognizable quota/rate-limit error. It honours a valid `Retry-After` value, otherwise applies bounded exponential cooldown. A cooling provider is skipped on later requests while other configured, eligible providers remain available. A successful response clears that provider's failure streak and cooldown. Transient timeouts and server failures receive a shorter cooldown to avoid hammering an unhealthy endpoint.
+
+This is quota-aware scheduling, not quota creation: one provider's quota cannot be transferred to another provider, and no system can guarantee unlimited free inference. Current cooldown state is held in process memory; it resets when the backend process restarts. A durable shared quota ledger across multiple backend instances requires a persistent store and migration and is not claimed by this implementation.
 
 ## Optional providers
 
