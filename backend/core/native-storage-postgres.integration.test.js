@@ -236,6 +236,20 @@ test("PostgreSQL integration: recovery finishes delete after metadata is hidden 
       const { createNativeStorageService } = require("./native-storage-service");
       const service = createNativeStorageService({ encryptedStorage, metadata, operations });
       await operations.create({ operationId, userId, objectId, operationType: "delete" });
+      // Simulate a process crash after the durable tombstone commits but
+      // before the physical generation is removed.
+      const [crashedWorkerLease] = await operations.claim({
+        workerId: "crashed-delete-worker", limit: 1, leaseMs: 60000
+      });
+      assert.ok(crashedWorkerLease);
+      const committedTombstone = await metadata.markDeletedWithOperationLease({
+        userId, objectId, operationId, leaseOwner: crashedWorkerLease.lease_owner
+      });
+      assert.ok(committedTombstone.deleted_at);
+      await pool.query(
+        "UPDATE native_storage_operations SET lease_until=NOW()-INTERVAL '1 second' WHERE operation_id=$1",
+        [operationId]
+      );
       const worker = require("./native-storage-operations").createNativeStorageRecoveryWorker({
         operations,
         handlers: service.createRecoveryHandlers(),
