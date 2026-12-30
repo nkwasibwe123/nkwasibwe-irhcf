@@ -26,7 +26,7 @@ test("queue persists work and idempotently returns the same item", async () => {
     const claimed = await restarted.claim();
     assert.equal(claimed.length, 1);
     assert.deepEqual(claimed[0].payload, { text: "hello" });
-    assert.equal(await restarted.acknowledge(claimed[0].id), true);
+    assert.equal(await restarted.acknowledge(claimed[0].id, claimed[0].leaseToken), true);
     assert.equal((await restarted.status()).counts.done, 1);
     const replay = await restarted.enqueue({ idempotencyKey: "message:000001", type: "message.send", payload: { text: "hello" } });
     assert.equal(replay.id, first.id);
@@ -55,11 +55,11 @@ test("retry uses bounded exponential backoff and eventually dead-letters", async
     const item = await f.queue.enqueue({ idempotencyKey: "sync:0000001", type: "sync.push", payload: { version: 3 } });
     let claimed = await f.queue.claim();
     assert.equal(claimed[0].id, item.id);
-    await f.queue.retry(item.id, "UPSTREAM_TIMEOUT");
+    await f.queue.retry(item.id, "UPSTREAM_TIMEOUT", claimed[0].leaseToken);
     assert.equal((await f.queue.status()).counts.pending, 1);
     f.setTime(101001);
     claimed = await f.queue.claim();
-    await f.queue.retry(item.id, "UPSTREAM_TIMEOUT");
+    await f.queue.retry(item.id, "UPSTREAM_TIMEOUT", claimed[0].leaseToken);
     assert.equal((await f.queue.status()).counts.dead, 1);
   } finally {
     await fs.rm(f.directory, { recursive: true, force: true });
@@ -72,10 +72,28 @@ test("expired leases can be reclaimed but stale acknowledgements cannot", async 
     const item = await f.queue.enqueue({ idempotencyKey: "lease:0000001", type: "sync.push", payload: {} });
     const first = await f.queue.claim();
     f.setTime(first[0].leaseUntil + 1);
-    assert.equal(await f.queue.acknowledge(item.id), false);
+    assert.equal(await f.queue.acknowledge(item.id, first[0].leaseToken), false);
     const second = await f.queue.claim();
     assert.equal(second.length, 1);
-    assert.equal(await f.queue.acknowledge(item.id), true);
+    assert.equal(await f.queue.acknowledge(item.id, second[0].leaseToken), true);
+  } finally {
+    await fs.rm(f.directory, { recursive: true, force: true });
+  }
+});
+
+test("stale lease token cannot acknowledge, retry, or conflict a reclaimed item", async () => {
+  const f = await fixture();
+  try {
+    const item = await f.queue.enqueue({ idempotencyKey: "fence:0000001", type: "sync.push", payload: { value: 1 } });
+    const oldLease = (await f.queue.claim())[0];
+    f.setTime(oldLease.leaseUntil + 1);
+    const newLease = (await f.queue.claim())[0];
+    assert.equal(newLease.id, item.id);
+    assert.notEqual(newLease.leaseToken, oldLease.leaseToken);
+    assert.equal(await f.queue.acknowledge(item.id, oldLease.leaseToken), false);
+    assert.equal(await f.queue.retry(item.id, "STALE", oldLease.leaseToken), false);
+    assert.equal(await f.queue.markConflict(item.id, {}, oldLease.leaseToken), false);
+    assert.equal(await f.queue.acknowledge(item.id, newLease.leaseToken), true);
   } finally {
     await fs.rm(f.directory, { recursive: true, force: true });
   }
@@ -98,7 +116,7 @@ test("conflicts are held for explicit resolution and never overwritten automatic
   try {
     const item = await f.queue.enqueue({ idempotencyKey: "conflict:000001", type: "profile.sync", payload: { displayName: "A" } });
     await f.queue.claim();
-    assert.equal(await f.queue.markConflict(item.id, { code: "VERSION_MISMATCH", serverVersion: "v2" }), true);
+    assert.equal(await f.queue.markConflict(item.id, { code: "VERSION_MISMATCH", serverVersion: "v2" }, (await f.queue.claim())[0].leaseToken), true);
     assert.equal((await f.queue.status()).counts.conflict, 1);
     await assert.rejects(() => f.queue.resolveConflict(item.id, { action: "overwrite" }), TypeError);
     assert.equal(await f.queue.resolveConflict(item.id, { action: "retry" }), true);
