@@ -12,8 +12,8 @@ function makeResponse() {
     json(value) { this.body = value; return this; }
   };
 }
-function routeHandler(router, path) {
-  const layer = router.stack.find(item => item.route?.path === path && item.route.methods.post);
+function routeHandler(router, path, method = "post") {
+  const layer = router.stack.find(item => item.route?.path === path && item.route.methods[method]);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
@@ -92,7 +92,8 @@ test("Google re-authentication start is authenticated, user-scoped, and no-store
     googleProof: { async begin(value) {
       input = value;
       return { authorizationUrl: "https://accounts.google.test/authorize", transactionId: "tx" };
-    } },
+    }, async complete() {} },
+    googleRecoveryFrontendOrigin: "https://app.example.test",
     authenticateToken() {}, checkRateLimit: () => ({ allowed: true })
   });
   const res = makeResponse();
@@ -109,11 +110,68 @@ test("Google re-authentication start rejects malformed request before OAuth work
   let called = false;
   const router = createNccDeviceRecoveryRouter({
     recovery: { async begin() {}, async complete() {} },
-    googleProof: { async begin() { called = true; } },
+    googleProof: { async begin() { called = true; }, async complete() {} },
+    googleRecoveryFrontendOrigin: "https://app.example.test",
     authenticateToken() {}, checkRateLimit: () => ({ allowed: true })
   });
   const res = makeResponse();
   await routeHandler(router, "/google/begin")({ user: { id: 21 }, body: {} }, res);
   assert.equal(res.statusCode, 400);
   assert.equal(called, false);
+});
+
+
+test("Google callback relays only to the configured origin and disables caching", () => {
+  const router = createNccDeviceRecoveryRouter({
+    recovery: { async begin() {}, async complete() {} },
+    googleProof: { async begin() {}, async complete() {} },
+    googleRecoveryFrontendOrigin: "https://app.example.test",
+    authenticateToken() {}, checkRateLimit: () => ({ allowed: true })
+  });
+  const res = {
+    statusCode: 200, headers: {}, body: null,
+    set(values) { Object.assign(this.headers, values); return this; },
+    status(value) { this.statusCode = value; return this; },
+    type() { return this; },
+    send(value) { this.body = value; return this; }
+  };
+  routeHandler(router, "/google/callback", "get")({
+    query: { code: "one-time-code", state: "s".repeat(48) }
+  }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers["Cache-Control"], "no-store, max-age=0");
+  assert.equal(res.headers["Referrer-Policy"], "no-referrer");
+  assert.match(res.headers["Content-Security-Policy"], /default-src 'none'/);
+  assert.ok(res.body.includes("https://app.example.test"));
+  assert.match(res.body, /IRHCF_NCC_GOOGLE_RECOVERY/);
+  assert.match(res.body, /one-time-code/);
+});
+
+test("Google callback rejects malformed state without relaying it as success", () => {
+  const router = createNccDeviceRecoveryRouter({
+    recovery: { async begin() {}, async complete() {} },
+    googleProof: { async begin() {}, async complete() {} },
+    googleRecoveryFrontendOrigin: "https://app.example.test",
+    authenticateToken() {}, checkRateLimit: () => ({ allowed: true })
+  });
+  const res = {
+    statusCode: 200, headers: {}, body: null,
+    set(values) { Object.assign(this.headers, values); return this; },
+    status(value) { this.statusCode = value; return this; },
+    type() { return this; },
+    send(value) { this.body = value; return this; }
+  };
+  routeHandler(router, "/google/callback", "get")({ query: { code: "code", state: "short" } }, res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body, /GOOGLE_CALLBACK_INVALID/);
+  assert.doesNotMatch(res.body, /"code":"code"/);
+});
+
+test("Google callback configuration rejects untrusted origins", () => {
+  assert.throws(() => createNccDeviceRecoveryRouter({
+    recovery: { begin() {}, complete() {} },
+    googleProof: { begin() {}, complete() {} },
+    googleRecoveryFrontendOrigin: "https://attacker.example/path",
+    authenticateToken() {}, checkRateLimit() {}
+  }), /frontend origin/);
 });
