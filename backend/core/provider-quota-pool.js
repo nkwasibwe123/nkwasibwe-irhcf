@@ -40,6 +40,8 @@ class ProviderQuotaPool {
     this.states = new Map();
     this.initialization = null;
     this.writeQueues = new Map();
+    this.lastRefreshAt = 0;
+    this.refreshIntervalMs = 5000;
   }
   async initialize() {
     if (!this.initialization) {
@@ -65,6 +67,30 @@ class ProviderQuotaPool {
       })();
     }
     await this.initialization;
+  }
+  async refresh() {
+    await this.initialize();
+    if (!this.store || typeof this.store.loadAll !== "function") return;
+    const now = this.now();
+    if (now - this.lastRefreshAt < this.refreshIntervalMs) return;
+    this.lastRefreshAt = now;
+    try {
+      const rows = await this.store.loadAll();
+      for (const row of rows || []) {
+        const name = String(row.provider || "").trim().toLowerCase();
+        if (!name) continue;
+        this.states.set(name, {
+          failures: Number(row.failures) || 0,
+          quotaFailures: Number(row.quotaFailures) || 0,
+          cooldownUntil: Number(row.cooldownUntil) || 0,
+          lastFailureAt: row.lastFailureAt == null ? null : Number(row.lastFailureAt),
+          lastSuccessAt: row.lastSuccessAt == null ? null : Number(row.lastSuccessAt),
+          lastFailureCode: row.lastFailureCode || null
+        });
+      }
+    } catch (error) {
+      this.logger.warn?.("[AI_QUOTA] Shared quota refresh failed; retaining cached state.", String(error?.message || error).slice(0, 200));
+    }
   }
   getState(provider) {
     const name = String(provider || "").trim().toLowerCase();
@@ -103,7 +129,7 @@ class ProviderQuotaPool {
       const supplied = boundedRetryAfterMs(error?.retryAfterSeconds);
       const exponential = Math.min(this.maxQuotaCooldownMs,
         this.defaultQuotaCooldownMs * (2 ** Math.min(8, state.quotaFailures - 1)));
-      const cooldown = supplied === null ? exponential : Math.max(supplied, Math.min(this.defaultQuotaCooldownMs, supplied));
+      const cooldown = supplied === null ? exponential : supplied;
       state.cooldownUntil = Math.max(state.cooldownUntil,
         this.now() + Math.min(this.maxQuotaCooldownMs, cooldown));
     } else if (isTransientFailure(error)) {
