@@ -102,6 +102,22 @@ test("stale lease token cannot acknowledge, retry, or conflict a reclaimed item"
   }
 });
 
+test("repeated worker crashes eventually dead-letter an expired lease", async () => {
+  const f = await fixture({ maxAttempts:2 });
+  try {
+    await f.queue.enqueue({ idempotencyKey:"crash:0000001",type:"sync.push",payload:{} });
+    const first=(await f.queue.claim())[0];
+    f.setTime(first.leaseUntil+1);
+    const second=(await f.queue.claim())[0];
+    assert.equal(second.attempts,1);
+    f.setTime(second.leaseUntil+1);
+    assert.deepEqual(await f.queue.claim(),[]);
+    assert.equal((await f.queue.status()).counts.dead,1);
+  } finally {
+    await fs.rm(f.directory,{recursive:true,force:true});
+  }
+});
+
 test("concurrent local claims are serialized so one item is leased only once", async () => {
   const f = await fixture();
   try {
