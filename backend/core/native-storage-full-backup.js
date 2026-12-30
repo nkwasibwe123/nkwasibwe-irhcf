@@ -2,6 +2,7 @@
 
 const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
+const fsConstants = require("node:fs").constants;
 const path = require("node:path");
 const MAX_BACKUP_MIGRATION_BYTES = 256 * 1024 * 1024;
 const { validateSnapshot } = require("./native-storage-database-backup");
@@ -118,7 +119,7 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
         let sourceHandle;
         let original;
         try {
-          sourceHandle = await fs.open(sourcePath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+          sourceHandle = await fs.open(sourcePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
           const sourceStat = await sourceHandle.stat();
           if (!sourceStat.isFile() || sourceStat.size < 1 || sourceStat.size > migrationLimit) {
             throw fullBackupError("Backup pair member is not a bounded regular file.", "N_STORAGE_BACKUP_MIGRATION_FILE_INVALID");
