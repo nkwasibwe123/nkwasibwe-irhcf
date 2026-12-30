@@ -8842,6 +8842,7 @@ function updateAccountSetting(key, value) {
 }
 function showSettingsCategory(category) {
   if (!generalSettingsPanel) return;
+  if (category === "account") refreshGoogleLinkStatus();
   generalSettingsPanel.querySelectorAll("[data-settings-category]").forEach(button => {
     const active = button.dataset.settingsCategory === category;
     button.classList.toggle("active", active);
@@ -8893,6 +8894,30 @@ function applySettingsRequest(request) {
   const label = match.key.replace(/([A-Z])/g," $1").toLowerCase();
   return {ok:true,message:"Applied and saved: " + label + " = " + String(match.value) + ". I updated this account's settings profile on this browser."};
 }
+async function refreshGoogleLinkStatus() {
+  const button = document.getElementById("settingsGoogleLinkButton");
+  const status = document.getElementById("settingsGoogleLinkStatus");
+  if (!authToken) {
+    if (button) { button.disabled = false; button.textContent = "Link Google account"; }
+    if (status) status.textContent = "Sign in to your existing IRHCF account before linking Google.";
+    return;
+  }
+  if (status) status.textContent = "Checking Google account link status…";
+  try {
+    const data = await apiRequest("/api/auth/google/link/status");
+    if (data?.linked) {
+      if (button) { button.disabled = true; button.textContent = "Google account linked"; }
+      if (status) status.textContent = "A Google account is already linked to this IRHCF account.";
+    } else {
+      if (button) { button.disabled = false; button.textContent = "Link Google account"; }
+      if (status) status.textContent = "No Google account is linked yet.";
+    }
+  } catch (error) {
+    if (button) { button.disabled = false; button.textContent = "Link Google account"; }
+    if (status) status.textContent = String(error?.message || "Could not check Google link status.");
+  }
+}
+
 function startGoogleAccountLinking() {
   const button = document.getElementById("settingsGoogleLinkButton");
   const status = document.getElementById("settingsGoogleLinkStatus");
@@ -8916,6 +8941,7 @@ function startGoogleAccountLinking() {
     if (button) button.disabled = false;
     if (event.data.success) {
       if (status) status.textContent = "Google account linked to this IRHCF account.";
+      if (button) { button.disabled = true; button.textContent = "Google account linked"; }
       showToast("Google account linked successfully.", "success");
     } else {
       const message = String(event.data.error || "Google account linking could not be completed.");
