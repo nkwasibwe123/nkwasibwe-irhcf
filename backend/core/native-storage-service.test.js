@@ -30,6 +30,14 @@ function memoryMetadata() {
     async list(userId, { limit = 100 } = {}) {
       return [...rows.values()].filter(row => row.user_id === userId && !row.deleted_at).slice(0, limit);
     },
+    async listByKeyId(userId, keyId, { limit = 25, afterCreatedAt = null, afterId = null } = {}) {
+      const filtered = [...rows.values()].filter(row => row.user_id === userId &&
+        !row.deleted_at && row.key_id === keyId &&
+        (!afterCreatedAt || row.created_at > afterCreatedAt ||
+          (row.created_at === afterCreatedAt && row.id > afterId)))
+        .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+      return { rows: filtered.slice(0, limit), hasMore: filtered.length > limit };
+    },
     async getIncludingDeleted(userId, id) {
       const row = rows.get(id);
       return row && row.user_id === userId ? row : null;
@@ -310,4 +318,39 @@ test("key rotation preserves both generations when metadata commit outcome is am
   assert.deepEqual((await service.get(41, saved.id)).data, data);
   assert.ok(await disk.get("41", originalKey));
   assert.equal((await disk.list("41")).length, 2);
+});
+
+
+test("bounded key rotation batches resume from a stable cursor without reprocessing completed objects", async t => {
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-key-rotation-batch-"));
+  t.after(() => fs.rm(rootDir, { recursive: true, force: true }));
+  const disk = createNativeFileStorage({ rootDir });
+  const keys = { "old-v1": Buffer.alloc(32, 41), "new-v2": Buffer.alloc(32, 42) };
+  const encryption = createNativeStorageEncryption({ keyProvider: id => keys[id] || null, keyId: "old-v1" });
+  const encryptedStorage = createEncryptedNativeFileStorage({ storage: disk, encryption });
+  const metadata = memoryMetadata();
+  const operations = memoryOperations();
+  const service = createNativeStorageService({ encryptedStorage, metadata, operations });
+  const saved = [];
+  for (let index = 0; index < 3; index += 1) {
+    saved.push(await service.put(41, { name: "batch-" + index, data: Buffer.from("batch-data-" + index) }));
+  }
+  const first = await service.rotateEncryptionKeys(41, "old-v1", "new-v2", { limit: 2 });
+  assert.equal(first.scanned, 2);
+  assert.equal(first.rotated, 2);
+  assert.equal(first.failed, 0);
+  assert.equal(first.hasMore, true);
+  assert.ok(first.nextCursor);
+  const second = await service.rotateEncryptionKeys(41, "old-v1", "new-v2", {
+    limit: 2,
+    ...first.nextCursor
+  });
+  assert.equal(second.scanned, 1);
+  assert.equal(second.rotated, 1);
+  assert.equal(second.hasMore, false);
+  for (const item of saved) {
+    assert.equal((await service.get(41, item.id)).metadata.keyId, "new-v2");
+  }
+  const exhausted = await service.rotateEncryptionKeys(41, "old-v1", "new-v2", { limit: 2 });
+  assert.equal(exhausted.scanned, 0);
 });
