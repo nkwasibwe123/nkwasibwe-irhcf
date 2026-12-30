@@ -10,6 +10,7 @@ function createNativeStorageRuntimeFromEnvironment({ pool, env = process.env } =
 
   const rootDir = String(env.IRHCF_NATIVE_STORAGE_DIR || "").trim();
   const encodedKey = String(env.IRHCF_NATIVE_STORAGE_ENCRYPTION_KEY || "").trim();
+  const encodedKeyring = String(env.IRHCF_NATIVE_STORAGE_ENCRYPTION_KEYS || "").trim();
   const backupRoot = String(env.IRHCF_NATIVE_STORAGE_BACKUP_DIR || "").trim();
   const keyId = String(env.IRHCF_NATIVE_STORAGE_KEY_ID || "local-v1").trim();
 
@@ -24,13 +25,55 @@ function createNativeStorageRuntimeFromEnvironment({ pool, env = process.env } =
     throw error;
   }
 
-  // Validate the configured key at startup without logging or exposing it.
-  const key = parseKey(encodedKey);
+  // A keyring keeps old key IDs readable during zero-downtime key rotation.
+  // The active key ID is used only for new writes; previous IDs remain available
+  // for decrypting existing objects and backups until an explicit re-encryption.
+  const keys = Object.create(null);
+  if (encodedKeyring) {
+    let parsed;
+    try { parsed = JSON.parse(encodedKeyring); }
+    catch {
+      const error = new Error("Native storage encryption keyring must be valid JSON.");
+      error.code = "N_STORAGE_KEYRING_INVALID";
+      throw error;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      const error = new Error("Native storage encryption keyring must be an object of key IDs to base64url keys.");
+      error.code = "N_STORAGE_KEYRING_INVALID";
+      throw error;
+    }
+    for (const [id, value] of Object.entries(parsed)) {
+      if (!/^[a-zA-Z0-9_-]{1,40}$/.test(id)) {
+        const error = new Error("Native storage keyring contains an invalid key ID.");
+        error.code = "N_STORAGE_KEYRING_INVALID";
+        throw error;
+      }
+      keys[id] = parseKey(value);
+    }
+    if (!Object.prototype.hasOwnProperty.call(keys, keyId)) {
+      const error = new Error("The active native storage key ID is missing from the configured keyring.");
+      error.code = "N_STORAGE_KEYRING_ACTIVE_KEY_MISSING";
+      throw error;
+    }
+  } else {
+    // Backwards-compatible single-key mode. Rotating this key requires a keyring
+    // so old data remains decryptable.
+    keys[keyId] = parseKey(encodedKey);
+  }
+
   return createNativeStorageRuntime({
     pool,
     rootDir,
     backupRoot: backupRoot || null,
-    keyProvider: () => key,
+    keyProvider: id => {
+      const key = keys[String(id || "")];
+      if (!key) {
+        const error = new Error("The requested native storage encryption key ID is unavailable.");
+        error.code = "N_STORAGE_KEY_NOT_FOUND";
+        throw error;
+      }
+      return key;
+    },
     keyId
   });
 }
