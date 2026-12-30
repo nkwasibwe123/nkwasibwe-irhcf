@@ -25,10 +25,10 @@ function memoryMetadata() {
     },
     async get(userId, id) {
       const row = rows.get(id);
-      return row && row.user_id === userId ? row : null;
+      return row && row.user_id === userId && !row.deleted_at ? row : null;
     },
     async list(userId, { limit = 100 } = {}) {
-      return [...rows.values()].filter(row => row.user_id === userId).slice(0, limit);
+      return [...rows.values()].filter(row => row.user_id === userId && !row.deleted_at).slice(0, limit);
     },
     async getIncludingDeleted(userId, id) {
       const row = rows.get(id);
