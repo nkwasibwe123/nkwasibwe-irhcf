@@ -158,6 +158,11 @@ function createNativeStorageRuntime({
     return keyRotationJobs.list(userId, options);
   }
 
+  async function getEncryptionKeyUsage(userId) {
+    if (!initialized) throw new Error("Initialize native storage before reading encryption key usage.");
+    return metadata.keyUsage(userId);
+  }
+
   async function initialize() {
     if (initialized) return { initialized: true, alreadyInitialized: true };
     if (initializing) {
@@ -190,6 +195,7 @@ function createNativeStorageRuntime({
     startKeyRotation,
     getKeyRotationJob,
     listKeyRotationJobs,
+    getEncryptionKeyUsage,
     getRuntimeState() {
       return { initialized, encrypted: true, recovery: recoveryWorker.getRuntimeState(), backup: backupWorker?.getRuntimeState() || { enabled: false, reason: backup ? "schedule_disabled" : "backup_root_not_configured" }, keyRotation: keyRotationWorker.getRuntimeState() };
     }
