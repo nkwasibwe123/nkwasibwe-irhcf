@@ -77,9 +77,14 @@ public final class NCCDeviceSigner {
             throw NSError(domain: "NCCDeviceSigner", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "Secure random generation failed"])
         }
         let nonce = nonceBytes.base64URLEncodedString()
-        let bodyHash = Data(SHA256.hash(data: body)).map { String(format: "%02x", $0) }.joined()
-        let canonical = [method.uppercased(), requestTarget, timestamp, nonce, bodyHash].joined(separator: "\n")
-        let signature = try key.signature(for: Data(canonical.utf8))
+        let canonical = try NCCRequestCanonicalizer.canonical(
+            method: method,
+            requestTarget: requestTarget,
+            timestamp: timestamp,
+            nonce: nonce,
+            body: body
+        )
+        let signature = try key.signature(for: canonical)
         return SignedHeaders(
             deviceID: deviceID.lowercased(),
             timestamp: timestamp,
