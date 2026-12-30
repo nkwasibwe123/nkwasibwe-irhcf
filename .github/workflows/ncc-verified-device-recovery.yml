@@ -14,6 +14,7 @@ on:
       - "backend/core/ncc-device-recovery-browser-ui.test.js"
       - "backend/core/ncc-device-enrollment-browser-ui.test.js"
       - "backend/core/ncc-device-enrollment-browser-e2e.test.js"
+      - "backend/core/ncc-device-recovery-browser-e2e.test.js"
       - "backend/server.js"
       - "backend/core/server-request-log-redaction.test.js"
       - "docs/NKWASIBWE_NATIVE_OAUTH_CONTEXT_CIPHER.md"
@@ -57,6 +58,7 @@ jobs:
       - run: node --test backend/core/ncc-device-recovery-browser-ui.test.js
       - run: node --test backend/core/ncc-device-enrollment-browser-ui.test.js
       - run: node --test backend/core/ncc-device-enrollment-browser-e2e.test.js
+      - run: node --test backend/core/ncc-device-recovery-browser-e2e.test.js
       - run: node --check backend/core/ncc-device-proof.js
       - run: node --test backend/core/ncc-device-proof.test.js
       - run: node --check backend/core/ncc-device-nonce-cleanup-worker.js
