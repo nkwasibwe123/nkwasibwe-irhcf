@@ -105,7 +105,7 @@ test("runtime exposes paired encrypted backup when a separate backup root is con
         async query(sql) {
           if (/SELECT id,user_id,display_name/.test(String(sql))) return { rows: [] };
           if (/SELECT operation_id/.test(String(sql))) return { rows: [] };
-          if (/SELECT \\(SELECT COUNT/.test(String(sql))) return { rows: [{ object_count: "0", operation_count: "0" }], rowCount: 1 };
+          if (/SELECT \(SELECT COUNT/.test(String(sql))) return { rows: [{ object_count: "0", operation_count: "0" }], rowCount: 1 };
           return { rows: [], rowCount: 0 };
         },
         release() {}
