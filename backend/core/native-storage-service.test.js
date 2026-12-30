@@ -40,6 +40,15 @@ function memoryMetadata() {
       row.deleted_at = new Date().toISOString();
       return true;
     },
+    async updateEncryptionGeneration({ userId, objectId, expectedStorageKey, storageKey, keyId, storedBytes }) {
+      const row = rows.get(objectId);
+      if (!row || row.user_id !== userId || row.deleted_at ||
+          (row.storage_key || row.id) !== expectedStorageKey) return null;
+      row.storage_key = storageKey;
+      row.key_id = keyId;
+      row.stored_bytes = storedBytes;
+      return row;
+    },
     async markDeletedWithOperationLease({ userId, objectId, operationId, leaseOwner }) {
       if (!operationId || !leaseOwner) {
         const error = new Error("Delete lease is no longer authoritative.");
@@ -224,4 +233,55 @@ test("service rejects invalid account identifiers and incomplete dependencies", 
   const f = await fixture(t);
   await assert.rejects(f.service.list("not-an-account"), { code: "N_STORAGE_USER_INVALID" });
   assert.throws(() => createNativeStorageService(), /encrypted file storage/);
+});
+
+
+test("key rotation publishes and verifies a new immutable generation before switching metadata", async t => {
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-key-rotation-"));
+  t.after(() => fs.rm(rootDir, { recursive: true, force: true }));
+  const disk = createNativeFileStorage({ rootDir });
+  const oldKey = Buffer.alloc(32, 11);
+  const newKey = Buffer.alloc(32, 22);
+  const keyProvider = keyId => keyId === "old-v1" ? oldKey : keyId === "new-v2" ? newKey : null;
+  const encryption = createNativeStorageEncryption({ keyProvider, keyId: "old-v1" });
+  const encryptedStorage = createEncryptedNativeFileStorage({ storage: disk, encryption });
+  const metadata = memoryMetadata();
+  const operations = memoryOperations();
+  const service = createNativeStorageService({ encryptedStorage, metadata, operations });
+  const originalData = Buffer.from("sensitive object survives key rotation");
+  const saved = await service.put(41, { name: "rotation.txt", contentType: "text/plain", data: originalData });
+  const oldKeyPath = saved.storageKey;
+  const result = await service.rotateEncryptionKey(41, saved.id, "new-v2");
+  assert.equal(result.rotated, true);
+  assert.equal(result.previousKeyId, "old-v1");
+  assert.equal(result.keyId, "new-v2");
+  assert.equal(result.oldGenerationRemoved, true);
+  const current = await metadata.get(41, saved.id);
+  assert.equal(current.key_id, "new-v2");
+  assert.notEqual(current.storage_key, oldKeyPath);
+  assert.deepEqual((await service.get(41, saved.id)).data, originalData);
+  assert.equal(await disk.get("41", oldKeyPath), null);
+  assert.equal(await service.rotateEncryptionKey(41, saved.id, "new-v2").then(x => x.reason), "already_on_target_key");
+});
+
+test("key rotation preserves the old generation when the metadata compare-and-swap does not commit", async t => {
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-key-rotation-cas-"));
+  t.after(() => fs.rm(rootDir, { recursive: true, force: true }));
+  const disk = createNativeFileStorage({ rootDir });
+  const keys = { "old-v1": Buffer.alloc(32, 3), "new-v2": Buffer.alloc(32, 4) };
+  const encryption = createNativeStorageEncryption({ keyProvider: id => keys[id] || null, keyId: "old-v1" });
+  const encryptedStorage = createEncryptedNativeFileStorage({ storage: disk, encryption });
+  const metadata = memoryMetadata();
+  const operations = memoryOperations();
+  const service = createNativeStorageService({ encryptedStorage, metadata, operations });
+  const data = Buffer.from("do not lose this generation");
+  const saved = await service.put(41, { data });
+  const originalKey = saved.storageKey;
+  metadata.updateEncryptionGeneration = async () => null;
+  const result = await service.rotateEncryptionKey(41, saved.id, "new-v2");
+  assert.equal(result.rotated, false);
+  assert.equal(result.reason, "metadata_generation_changed");
+  assert.deepEqual((await service.get(41, saved.id)).data, data);
+  assert.ok(await disk.get("41", originalKey));
+  assert.equal((await disk.list("41")).length, 1);
 });
