@@ -10,7 +10,7 @@ The Friends page provides an explicit "Secure this phone" action:
 - never sends or persists the private key;
 - refuses silent replacement when an active or revoked binding already exists.
 
-The server currently labels enrollment as ENROLLMENT_ONLY. This UI does not claim that every NCC endpoint is protected by device signatures.
+The server labels the current scope as CARD_API_DEVICE_BOUND: NCC card read and issue requests require a signed request after enrollment. Device status and enrollment challenge/enroll endpoints remain account-token authenticated, and social messaging, calls, search and other NCC APIs are not yet device-bound.
 
 ## Replacement-device recovery
 
@@ -24,7 +24,7 @@ Clearing browser data, uninstalling the browser, or losing IndexedDB data destro
 
 - NCC recovery runtime from PR #635 must be enabled with secure environment variables.
 - The dedicated Google callback must be registered in Google OAuth Console.
-- Reverse-proxy and application access logs must redact OAuth code/state query parameters.
+- Reverse-proxy access logs must redact OAuth code/state query parameters. Application audit/error request paths now omit query strings.
 - The deployment must serve the frontend and callback over HTTPS.
 - Full real-browser E2E testing is still required. No production activation is claimed.
 
