@@ -117,10 +117,10 @@ function createNativeStorageService({ encryptedStorage, metadata } = {}) {
     return withUserLock(userId, async owner => {
       const batchLimit = Math.max(1, Math.min(500, Number(limit) || 100));
       const [rows, blobs] = await Promise.all([
-        metadata.list(Number(owner), { limit: 100000 }),
+        metadata.list(Number(owner), { limit: 200 }),
         encryptedStorage.list(owner)
       ]);
-      const activeIds = new Set(rows.map(row => String(row.id)));
+      // The metadata repository intentionally caps pages at 200. Never infer that\n      // rows beyond a truncated page are orphans; defer cleanup until a cursor-based\n      // full scan is available.\n      if (rows.length >= 200) {\n        return { examined: blobs.length, removedOrphans: 0, missingObjects: [], skipped: "metadata-scan-limit" };\n      }\n      const activeIds = new Set(rows.map(row => String(row.id)));
       const orphanIds = blobs.filter(item => !activeIds.has(String(item.id)))
         .slice(0, batchLimit).map(item => String(item.id));
       let removed = 0;
