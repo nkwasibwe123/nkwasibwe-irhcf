@@ -197,6 +197,7 @@ function createNativeStorageBackup({
       for (const item of validated) {
         const saved = await stagingDisk.put(item.userId, {
           id: item.metadata.id,
+          objectId: item.metadata.objectId || item.metadata.id,
           name: item.metadata.name,
           contentType: item.metadata.contentType,
           data: item.data,
