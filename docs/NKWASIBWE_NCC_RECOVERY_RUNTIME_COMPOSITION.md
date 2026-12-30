@@ -27,15 +27,15 @@ No environment values are read, generated, or changed by this change. Configure 
 
 ## Schema ordering
 
-The server must initialize the existing NCC card schema first, then call runtime.ensureSchema(). The runtime creates recovery-code storage, recovery request/audit storage, and Google re-auth transaction storage in foreign-key dependency order. Schema initialization is idempotent at runtime level.
+The server initializes the existing NCC card schema first, then calls runtime.ensureSchema() only when the runtime is enabled. The runtime creates device-proof nonce storage, recovery-code storage, recovery request/audit storage, and Google re-auth transaction storage in foreign-key dependency order. Schema initialization is idempotent at runtime level.
 
 ## Activation boundary
 
-This PR creates a composition factory and tests only. It does not mount the router in backend/server.js, alter production environment variables, register Google callback URLs, change reverse-proxy query logging, run migrations, merge, or deploy. Production activation requires:
+The server now mounts the recovery router conditionally, only when all required security configuration is present. It initializes recovery schemas only after the existing NCC card schema. No production environment values were read or changed, no Google callback URL was registered, no reverse-proxy query logging was changed, and no production migration, merge, or deployment was performed. Production activation requires:
 - securely provisioned and backed-up root/state secrets;
 - dedicated callback URL registration and reverse-proxy redaction of code/state query parameters;
 - exact frontend origin verification and browser popup source/origin/message checks;
 - end-to-end tests for password and Google recovery, cooldown, one-time code consumption, old-device revocation, and replacement-device activation;
 - operational approval for schema creation and deployment.
 
-The recovery code issuance UI and endpoint remain unavailable until the runtime is explicitly enabled and mounted.
+The recovery code issuance UI and endpoint remain unavailable in environments where required runtime configuration is absent. In configured environments, route availability still depends on secure deployment configuration and the outstanding end-to-end and browser security checks.
