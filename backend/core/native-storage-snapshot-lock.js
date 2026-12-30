@@ -32,7 +32,7 @@ function createNativeStorageSnapshotLock({ pool, lockKey = SNAPSHOT_LOCK_KEY, re
         const result = await client.query("SELECT pg_try_advisory_lock($1::bigint) AS locked", [key]);
         if (result.rows?.[0]?.locked === true) break;
       } catch (error) {
-        client.release();
+        client.release(error);
         throw error;
       }
       client.release();
@@ -42,8 +42,15 @@ function createNativeStorageSnapshotLock({ pool, lockKey = SNAPSHOT_LOCK_KEY, re
     try {
       return await task();
     } finally {
-      await client.query("SELECT pg_advisory_unlock($1::bigint)", [key]).catch(() => {});
-      client.release();
+      let releaseError = null;
+      try {
+        await client.query("SELECT pg_advisory_unlock($1::bigint)", [key]);
+      } catch (error) {
+        // Destroy a connection if unlock cannot be confirmed; returning a
+        // session that may still own the advisory lock would poison the pool.
+        releaseError = error;
+      }
+      client.release(releaseError || undefined);
     }
   }
 
