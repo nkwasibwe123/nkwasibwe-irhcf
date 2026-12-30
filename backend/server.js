@@ -33399,7 +33399,8 @@ const workerSupervisor = new WorkerSupervisor({
     { name: "self-improvement-build", instance: selfImprovementBuildWorker },
     ...(capabilityDiscoveryWorker ? [{ name: "capability-discovery", instance: capabilityDiscoveryWorker }] : []),
     ...(researchReviewWorker ? [{ name: "research-review-agent", instance: researchReviewWorker }] : []),
-    ...(nativeStorageRuntime ? [{ name: "native-storage-recovery", instance: nativeStorageRuntime.recoveryWorker }] : [])
+    ...(nativeStorageRuntime ? [{ name: "native-storage-recovery", instance: nativeStorageRuntime.recoveryWorker }] : []),
+    ...(nativeStorageRuntime?.backupWorker?.getRuntimeState().enabled ? [{ name: "native-storage-backup", instance: nativeStorageRuntime.backupWorker }] : [])
   ],
   pollIntervalMs: Number(process.env.IRHCF_WORKER_SUPERVISOR_INTERVAL_MS) || 15000,
   logger: console
@@ -33770,6 +33771,11 @@ async function startServer() {
       if (nativeStorageRuntime) {
         await nativeStorageRuntime.initialize();
         console.log("[N_STORAGE] Encrypted native storage runtime initialized; recovery worker registered.");
+        if (nativeStorageRuntime.backupWorker?.getRuntimeState().enabled) {
+          console.log("[N_STORAGE_BACKUP] Opt-in scheduled local backup worker registered.");
+        } else {
+          console.log("[N_STORAGE_BACKUP] Automatic backups disabled; configure backup directory and interval to opt in.");
+        }
       }
 
       // Recover stopped in-process workers with bounded exponential backoff.
