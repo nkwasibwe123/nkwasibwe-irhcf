@@ -185,3 +185,27 @@ The Data Saver foundation now includes `compressNInternetTextPayload()`, a bound
 - Compression uses a bounded input size and returns the compressed bytes only when the measured result saves at least the configured minimum. The response reports actual input/output/savings bytes; it does not infer savings from a policy recommendation.
 - The helper requires an explicit `Accept-Encoding` value that permits gzip (including q-value handling) before compressing. The caller must set the HTTP `Content-Encoding: gzip` header only when `applied` is true, and must preserve correct content length and cache variation.
 - This helper is not yet wired into public API routes or static asset delivery. It must not be used as a TLS interception proxy or to compress arbitrary third-party traffic.
+
+
+## Authenticated node sync and conflict-safe recovery foundation
+
+The new `backend/core/n-internet-sync-protocol.js` module defines an application-layer authenticated envelope for future owner-approved node synchronization.
+
+- Each envelope binds a sender, intended recipient, operation type, issue/expiry times, random nonce, payload digest, and HMAC-SHA-256 signature. Verification checks identity, time window, size, payload integrity, and signature using a per-node secret of at least 32 bytes.
+- The bounded in-memory replay guard rejects repeated nonces and fails closed when its capacity is full. It is process-local and is not a durable or distributed replay database.
+- HMAC authenticates and detects tampering; it does not encrypt payloads. Confidential data must use an independently verified encrypted transport such as correctly configured TLS or a future authenticated tunnel. Never send secrets in queue payloads.
+- `resolveNInternetSyncConflict()` applies a local update only when the server version still equals the caller's base version, treats identical content as a duplicate, and otherwise holds the operation for explicit resolution. It never silently overwrites newer server data.
+
+The new `backend/core/n-internet-sync-worker.js` provides a bounded polling worker that processes only explicitly registered operation handlers. It catches transient handler and queue errors, delegates exponential retry and dead-letter policy to the durable queue, and places version conflicts in the explicit conflict state. Unsupported operation types are retried/held rather than executed by a fallback handler.
+
+This worker is a reusable engine, not an active production daemon yet. It must be started by a trusted host process and supplied with narrowly scoped, idempotent handlers. It is not wired to user-facing routes or launched automatically by the Render web service. A single-process local queue and its worker must not be shared by multiple hosts. Production activation requires a persistent queue directory, process supervision, server-side idempotency, authenticated transport/key provisioning, and end-to-end reconnect tests.
+
+### Automatic recovery boundaries
+
+- Temporary upstream failures are retried with bounded exponential backoff; a crashed worker's expired leases can be reclaimed.
+- Queue/storage unavailability is reported and the worker continues polling on its next interval; this cannot recover a failed disk, lost power, stopped host, or unavailable upstream.
+- Conflicts and unrecognized operations are held; they are not automatically overwritten or passed to arbitrary code.
+- No payment, transfer, identity, authentication, or other high-risk operation is eligible for generic offline replay.
+- No claim of continuous internet or 24/7 availability is valid without tested physical connectivity, power, durable storage, host supervision, and a real upstream.
+
+The protocol and worker tests are added to the backend Node test suite. The current branch head still requires exact-head CI and end-to-end integration validation before merge or deployment.
