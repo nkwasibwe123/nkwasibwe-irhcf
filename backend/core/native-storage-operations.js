@@ -256,21 +256,19 @@ function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n
       for (const operation of claimed) {
         const owner = operation.lease_owner || leaseOwner;
         try {
-          await withLeaseHeartbeat(operations, operation.operation_id, owner, {
-            leaseMs: 300000, intervalMs: 60000
-          }, async () => {
-            if (operation.operation_type === "upload") {
-              await handlers.upload(operation);
-              const transitioned = await operations.transition(operation.operation_id, ["pending", "failed"], "active", owner);
-              if (!transitioned) throw operationError("Upload operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
-            } else if (operation.operation_type === "delete") {
-              await handlers.delete(operation);
-              const transitioned = await operations.transition(operation.operation_id, ["deleting", "failed"], "completed", owner);
-              if (!transitioned) throw operationError("Delete operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
-            } else {
-              throw operationError("Unknown storage recovery operation.", "N_STORAGE_OPERATION_UNKNOWN");
-            }
-          });
+          if (operation.operation_type === "upload") {
+            await withLeaseHeartbeat(operations, operation.operation_id, owner,
+              { leaseMs: 300000, intervalMs: 60000 }, () => handlers.upload(operation));
+            const transitioned = await operations.transition(operation.operation_id, ["pending", "failed"], "active", owner);
+            if (!transitioned) throw operationError("Upload operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
+          } else if (operation.operation_type === "delete") {
+            await withLeaseHeartbeat(operations, operation.operation_id, owner,
+              { leaseMs: 300000, intervalMs: 60000 }, () => handlers.delete(operation));
+            const transitioned = await operations.transition(operation.operation_id, ["deleting", "failed"], "completed", owner);
+            if (!transitioned) throw operationError("Delete operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
+          } else {
+            throw operationError("Unknown storage recovery operation.", "N_STORAGE_OPERATION_UNKNOWN");
+          }
           completed += 1;
         } catch (error) {
           await operations.release(operation.operation_id, owner, error && error.code);
