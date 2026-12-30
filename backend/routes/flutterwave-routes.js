@@ -113,6 +113,10 @@ function createFlutterwaveRouter({ pool, authenticateToken, env = process.env, f
       );
       if (existing.rows.length) {
         const prior = existing.rows[0];
+        // An idempotency key may only replay the checkout for the same quote.
+        if (String(prior.metadata?.quoteId || "") !== String(quote.id)) {
+          return res.status(409).json({ success: false, code: "IDEMPOTENCY_KEY_ALREADY_USED" });
+        }
         const checkoutUrl = prior.metadata?.checkoutUrl;
         if (checkoutUrl) return res.json({ success: true, transactionId: prior.id, checkoutUrl, mode: "test", reused: true });
         return res.status(409).json({ success: false, code: "CHECKOUT_ALREADY_PROCESSING" });
@@ -150,7 +154,13 @@ function createFlutterwaveRouter({ pool, authenticateToken, env = process.env, f
           })
         ]
       );
-      if (!inserted.rows.length) return res.status(409).json({ success: false, code: "CHECKOUT_ALREADY_PROCESSING" });
+      if (!inserted.rows.length) {
+        await pool.query(
+          "UPDATE premium_task_quotes SET status='quoted',accepted_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND user_id=$2 AND status='checkout_pending'",
+          [quote.id, req.user.id]
+        );
+        return res.status(409).json({ success: false, code: "CHECKOUT_ALREADY_PROCESSING" });
+      }
 
       let checkout;
       try {
