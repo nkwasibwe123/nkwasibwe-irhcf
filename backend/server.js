@@ -100,6 +100,7 @@ try {
 }
 const localModelConfigured = localModelGenerator?.configured === true;
 const { WorkerSupervisor } = require("./core/worker-supervisor");
+const { NccDeviceNonceCleanupWorker } = require("./core/ncc-device-nonce-cleanup-worker");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
 const { createPostgresResearchQueueRepository } = require("./core/research-review-postgres-queue");
@@ -33393,8 +33394,17 @@ const scheduleWorker =
     taskEngine: persistentTaskEngine
   });
 
+const nccDeviceNonceCleanupWorker = new NccDeviceNonceCleanupWorker({
+  pool,
+  intervalMs: Number(process.env.NCC_DEVICE_NONCE_CLEANUP_INTERVAL_MS) || 60 * 60 * 1000,
+  batchSize: 500,
+  maxBatchesPerTick: 5,
+  logger: console
+});
+
 const workerSupervisor = new WorkerSupervisor({
   workers: [
+    { name: "ncc-device-nonce-cleanup", instance: nccDeviceNonceCleanupWorker },
     { name: "task-engine", instance: persistentTaskEngine },
     { name: "schedule", instance: scheduleWorker },
     { name: "self-improvement", instance: selfImprovementWorker },
