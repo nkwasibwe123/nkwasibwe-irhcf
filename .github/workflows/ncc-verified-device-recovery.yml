@@ -17,6 +17,9 @@ on:
       - "backend/core/server-request-log-redaction.test.js"
       - "docs/NKWASIBWE_NATIVE_OAUTH_CONTEXT_CIPHER.md"
       - "backend/core/ncc-device-proof.js"
+      - "backend/core/ncc-device-client-script.test.js"
+      - "backend/routes/ncc-card-routes.js"
+      - "backend/routes/ncc-card-routes.test.js"
       - "backend/core/ncc-identity-proof.js"
       - "backend/core/ncc-identity-proof.test.js"
       - "backend/core/ncc-google-identity-proof.js"
@@ -50,7 +53,7 @@ jobs:
       - run: node --test backend/core/ncc-device-recovery-browser-ui.test.js
       - run: node --test backend/core/ncc-device-enrollment-browser-ui.test.js
       - run: node --check backend/core/ncc-device-proof.js
-      - run: node --test backend/core/ncc-device-proof.test.js
+      - run: node --test backend/core/ncc-device-proof.test.js backend/routes/ncc-card-routes.test.js backend/core/ncc-device-client-script.test.js
       - run: node --check backend/core/ncc-identity-proof.js && node --test backend/core/ncc-identity-proof.test.js
       - run: node --check backend/core/ncc-google-identity-proof.js && node --test backend/core/ncc-google-identity-proof.test.js
       - run: node --test backend/core/ncc-verified-device-recovery.test.js
