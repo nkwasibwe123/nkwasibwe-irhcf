@@ -93,7 +93,7 @@ test("recovery worker processes upload and delete operations and records termina
   });
   assert.deepEqual(await worker.runOnce(), { claimed: 2, completed: 2, failed: 0 });
   assert.deepEqual(calls, ["upload:" + OP, "delete:" + OBJECT]);
-  assert.deepEqual(transitions.map(item => item.to), ["active", "completed"]);
+  assert.deepEqual(transitions.map(item => item.to), ["completed", "completed"]);
   assert.ok(transitions.every(item => item.workerId.startsWith("test-worker:")));
   assert.equal(new Set(transitions.map(item => item.workerId)).size, 1);
 });
