@@ -3086,3 +3086,39 @@ html[data-irhcf-theme="dark"] .general-chat-mode{background:#0f172a;color:#e5e7e
 .message-actions { margin-top: 12px; }
 .input-area #userInput { resize: none; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media(max-width:600px) { .message.ai { padding: 9px 0 14px; } .message.user { max-width: 92%; } .message h1 { font-size: 1.3em; } .message h2 { font-size: 1.18em; } }
+
+
+/* ============================================================
+   NCC — NKWASIBWE COMMUNICATION CARD (PREVIEW ONLY)
+   ============================================================ */
+.ncc-card-section{margin:0 0 18px;padding:18px;border:1px solid var(--border,#dbe2ee);border-radius:18px;background:var(--panel-bg,#fff);color:var(--text-primary,#14213d)}
+.ncc-section-heading,.ncc-service-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.ncc-section-heading h3{margin:0 0 5px;font-size:18px}
+.ncc-section-heading p:not(.dashboard-eyebrow){margin:0;color:var(--text-muted,#667085);font-size:12px;line-height:1.5}
+.ncc-preview-badge{flex:none;padding:6px 9px;border:1px solid #c7a75b;border-radius:999px;color:#8b6a22;font-size:9px;font-weight:800;letter-spacing:.08em}
+.ncc-card-preview{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:14px;min-height:220px;margin:17px 0 10px;padding:18px 20px;border:1px solid rgba(220,190,112,.65);border-radius:18px;background:radial-gradient(ellipse at 48% 58%,rgba(24,105,220,.55),transparent 50%),linear-gradient(135deg,#071735 0%,#0b2b62 54%,#06132c 100%);box-shadow:0 14px 30px rgba(4,18,45,.24);color:#fff}
+.ncc-card-preview:before{position:absolute;z-index:-1;content:"";width:76%;height:130%;right:-27%;top:-53%;border:1px solid rgba(216,177,87,.34);border-radius:50%;transform:rotate(-24deg);box-shadow:0 0 0 12px rgba(216,177,87,.05),0 0 0 26px rgba(216,177,87,.04)}
+.ncc-card-topline{display:flex;align-items:center;gap:10px}
+.ncc-chip{width:37px;height:29px;flex:none;border:1px solid #f5d78e;border-radius:6px;background:linear-gradient(135deg,#fff0b7,#c99a3e 60%,#f7dfa0)}
+.ncc-contactless{font-size:18px;letter-spacing:-7px;color:#fff;margin-right:auto;transform:rotate(90deg)}
+.ncc-card-brand{display:flex;flex-direction:column;align-items:flex-end;margin-left:auto;text-align:right}
+.ncc-card-brand strong{font-size:28px;line-height:1;color:#fff;letter-spacing:.08em}
+.ncc-card-brand small{font-size:8px;color:#e7c979;letter-spacing:.03em}
+.ncc-irhcf-mark{font-size:8px;line-height:1.3;text-align:right;font-weight:800;color:#fff}
+.ncc-card-number-label,.ncc-card-bottom small{display:block;color:#d9e6ff;font-size:8px;letter-spacing:.12em}
+.ncc-card-number{font-size:clamp(20px,5vw,28px);font-weight:800;letter-spacing:.12em;color:#f5d78e;text-shadow:0 2px 3px #00102a}
+.ncc-card-bottom{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap}
+.ncc-card-bottom>div{display:flex;flex-direction:column;gap:4px}
+.ncc-card-bottom strong{font-size:10px;letter-spacing:.08em}
+.ncc-free-label{margin-left:auto;padding:6px 9px;border:1px solid #e4c36e;border-radius:7px;color:#f5d78e;font-size:10px;font-weight:900}
+.ncc-card-footer{display:flex;justify-content:space-between;gap:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.18);color:#dce8ff;font-size:8px;font-weight:800;letter-spacing:.08em}
+.ncc-card-disclaimer{margin:0;color:var(--text-muted,#667085);font-size:11px;line-height:1.5}
+.ncc-service-heading{align-items:center;margin:19px 0 10px}
+.ncc-service-heading h4{margin:0;font-size:14px}
+.ncc-service-heading span{font-size:10px;color:var(--text-muted,#667085)}
+.ncc-service-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.ncc-service-grid>div{display:flex;flex-direction:column;gap:4px;padding:11px;border:1px solid var(--border,#e2e8f0);border-radius:12px;background:var(--panel-light,#f8fafc)}
+.ncc-service-grid strong{font-size:12px}
+.ncc-service-grid span{font-size:10px;line-height:1.4;color:var(--text-muted,#667085)}
+.ncc-service-grid em{font-size:9px;font-style:normal;font-weight:700;color:#9a7020}
+@media(max-width:480px){.ncc-card-section{padding:13px}.ncc-card-preview{min-height:205px;padding:14px}.ncc-card-topline{gap:7px}.ncc-irhcf-mark{font-size:7px}.ncc-card-footer{font-size:7px}.ncc-service-grid{grid-template-columns:1fr}.ncc-section-heading{flex-direction:column}}
