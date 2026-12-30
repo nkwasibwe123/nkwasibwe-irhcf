@@ -351,7 +351,15 @@ test("backup key migration rejects symlink members without reading through them"
 
 test("backup key migration checks target key availability before replacing either member", async t => {
   const keys = new Map([["old-v1", Buffer.alloc(32, 5)]]);
-  const f = await validRekeyFixture(t, keyId => keys.get(keyId));
+  const f = await validRekeyFixture(t, keyId => {
+    const key = keys.get(keyId);
+    if (!key) {
+      const error = new Error("Native storage encryption key was not found.");
+      error.code = "N_STORAGE_KEY_NOT_FOUND";
+      throw error;
+    }
+    return key;
+  });
   const filePath = path.join(f.backupRoot, f.id + ".nbackup");
   const metadataPath = path.join(f.backupRoot, f.id + ".nmeta");
   const beforeFile = await fs.readFile(filePath);
