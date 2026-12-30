@@ -64,6 +64,7 @@ function validateSnapshot(snapshot) {
         !Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 1000 ||
         (leaseOwner !== null && (typeof leaseOwner !== "string" || !/^[a-zA-Z0-9_.:-]{1,100}$/.test(leaseOwner))) ||
         (leaseUntil !== null && !isValidTimestamp(leaseUntil)) ||
+        (operation.storage_key != null && !UUID.test(String(operation.storage_key))) ||
         (lastErrorCode !== null && (typeof lastErrorCode !== "string" || lastErrorCode.length > 80)) ||
         !isValidTimestamp(operation.created_at) || !isValidTimestamp(operation.updated_at)) {
       throw databaseBackupError("Storage metadata snapshot contains an invalid operation.", "N_STORAGE_DB_BACKUP_INVALID");
@@ -96,7 +97,7 @@ function createNativeStorageDatabaseBackup({ pool } = {}) {
         ORDER BY user_id,id
       `);
       const operationsResult = await client.query(`
-        SELECT operation_id,user_id,object_id,operation_type,state,attempts,max_attempts,
+        SELECT operation_id,user_id,object_id,storage_key,operation_type,state,attempts,max_attempts,
           lease_owner,lease_until,last_error_code,created_at,updated_at
         FROM native_storage_operations
         ORDER BY user_id,operation_id
@@ -154,10 +155,10 @@ function createNativeStorageDatabaseBackup({ pool } = {}) {
       for (const operation of value.operations) {
         await client.query(`
           INSERT INTO native_storage_operations
-            (operation_id,user_id,object_id,operation_type,state,attempts,max_attempts,
+            (operation_id,user_id,object_id,storage_key,operation_type,state,attempts,max_attempts,
              lease_owner,lease_until,last_error_code,created_at,updated_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-        `, [operation.operation_id, operation.user_id, operation.object_id,
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+        `, [operation.operation_id, operation.user_id, operation.object_id, operation.storage_key ?? null,
           operation.operation_type, operation.state, operation.attempts,
           operation.max_attempts, operation.lease_owner ?? null,
           operation.lease_until ?? null, operation.last_error_code ?? null,
