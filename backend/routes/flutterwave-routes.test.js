@@ -49,7 +49,7 @@ test("internal premium quote uses five-times pricing and exact 80/20 allocation"
 test("checkout refuses to proceed without test credentials before touching the database", async () => {
   const pool = { async query() { throw new Error("database must not be touched"); } };
   await withServer(createFlutterwaveRouter({ pool, authenticateToken: auth, env: {} }), async base => {
-    const response = await fetch(base + "/checkout", {
+    const response = await fetch(base + "/api/payments/flutterwave/checkout", {
       method: "POST",
       headers: { "content-type": "application/json", "Idempotency-Key": "irhcf-idempotency-0001" },
       body: JSON.stringify({ quoteId: "quote-123", confirmQuote: true, confirmedAmount: 5000 })
@@ -89,10 +89,10 @@ test("checkout loads server-side quote and sends the expected test split", async
   };
 
   await withServer(createFlutterwaveRouter({ pool, authenticateToken: auth, env, fetchImpl }), async base => {
-    const response = await fetch(base + "/checkout", {
+    const response = await fetch(base + "/api/payments/flutterwave/checkout", {
       method: "POST",
       headers: { "content-type": "application/json", "Idempotency-Key": "irhcf-idempotency-0002" },
-      body: JSON.stringify({ quoteId: "quote-123" })
+      body: JSON.stringify({ quoteId: "quote-123", confirmQuote: true, confirmedAmount: 5000 })
     });
     assert.equal(response.status, 201);
     const body = await response.json();
