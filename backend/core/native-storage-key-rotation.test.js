@@ -112,7 +112,7 @@ test("rotation worker pauses a partially failed batch without advancing its curs
     async claim() { return job(); },
     async renew() { return true; },
     async saveProgress() { calls.push("save"); },
-    async fail(current, workerId, code) { calls.push(["fail", current.job_id, workerId, code]); return current; }
+    async fail(current, workerId, code, batch) { calls.push(["fail", current.job_id, workerId, code, batch]); return current; }
   };
   const service = {
     async rotateEncryptionKeys() {
@@ -123,6 +123,9 @@ test("rotation worker pauses a partially failed batch without advancing its curs
   await assert.rejects(worker.runOnce(), { code: "N_STORAGE_ROTATION_BATCH_PARTIAL_FAILURE" });
   assert.equal(calls.includes("save"), false);
   assert.equal(calls[0][0], "fail");
+  assert.equal(calls[0][4].scanned, 2);
+  assert.equal(calls[0][4].rotated, 1);
+  assert.equal(calls[0][4].failed, 1);
 });
 
 test("rotation worker coalesces overlapping runs", async () => {
@@ -216,4 +219,22 @@ test("rotation job reporting is account-scoped and bounded", async () => {
   const rows = await repo.list(7, { limit: 500 });
   assert.equal(rows.length, 1);
   assert.deepEqual(params, [7, 100]);
+});
+
+
+test("rotation repository persists partial failure counters without advancing the cursor", async () => {
+  let captured;
+  const pool = {
+    async query(sql, params) {
+      captured = { sql: String(sql), params };
+      return { rows: [{ job_id: params[0], state: "failed", scanned: 2, rotated: 1, failed: 1 }] };
+    }
+  };
+  const repo = createNativeStorageKeyRotationRepository(pool);
+  const failed = await repo.fail(job(), "worker-a", "N_STORAGE_ROTATION_BATCH_PARTIAL_FAILURE", {
+    scanned: 2, rotated: 1, failed: 1
+  });
+  assert.equal(failed.state, "failed");
+  assert.match(captured.sql, /scanned=scanned\+\$4,rotated=rotated\+\$5,failed=failed\+\$6/);
+  assert.deepEqual(captured.params.slice(3), [2, 1, 1]);
 });
