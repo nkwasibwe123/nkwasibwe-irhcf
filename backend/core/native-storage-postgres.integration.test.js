@@ -145,7 +145,7 @@ test("PostgreSQL integration: recovery completes upload after blob write but bef
       const ledger = await pool.query(
         "SELECT state FROM native_storage_operations WHERE operation_id=$1", [operationId]
       );
-      assert.equal(ledger.rows[0].state, "active");
+      assert.equal(ledger.rows[0].state, "completed");
     });
   });
 
