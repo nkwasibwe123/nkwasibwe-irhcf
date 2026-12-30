@@ -9077,7 +9077,7 @@ function showDashboardWorkspace(category) {
   if (!workspace) return;
   activeDashboardCategory = category;
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
-  if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings" || category === "handOfGodOwner";
+  if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay";
   const ownerPanel = document.getElementById("handOfGodOwnerPanel");
   if (ownerPanel) ownerPanel.hidden = category !== "handOfGodOwner";
   const payPanel = document.getElementById("nkwasibwePayPanel");
@@ -9107,7 +9107,7 @@ function showDashboardWorkspace(category) {
   setDashboardStatus("Workspace: " + workspace.title);
   if (category === "handOfGodOwner") void refreshHandOfGodOwnerStatus();
   if (category === "pay") void refreshNkwasibwePayStatus();
-  if (category !== "handOfGodOwner") void refreshWorkspaceActivities();
+  if (category !== "handOfGodOwner" && category !== "pay") void refreshWorkspaceActivities();
 }
 
 async function refreshNkwasibwePayStatus() {
