@@ -7,6 +7,13 @@ const path = require("node:path");
 const KEY_RE = /^[A-Za-z0-9._:-]{8,160}$/;
 const ID_RE = /^[a-f0-9]{32}$/;
 
+function sameSecret(left, right) {
+  if (typeof left !== "string" || typeof right !== "string") return false;
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 function integer(value, fallback, min, max, name) {
   const result = value === undefined ? fallback : Number(value);
   if (!Number.isSafeInteger(result) || result < min || result > max) {
@@ -147,7 +154,7 @@ function createNInternetOfflineQueue(options = {}) {
     const item = await read(id);
     if (!item || item.state !== "leased" || item.leaseUntil <= Number(now()) ||
         typeof leaseToken !== "string" || !item.leaseToken ||
-        !crypto.timingSafeEqual(Buffer.from(item.leaseToken), Buffer.from(leaseToken))) return false;
+        !sameSecret(item.leaseToken, leaseToken)) return false;
     item.state = "done";
     item.payloadJson = "{}";
     item.leaseUntil = 0;
