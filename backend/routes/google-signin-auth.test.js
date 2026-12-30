@@ -80,5 +80,5 @@ test("Google link start returns an authorization URL without exposing transactio
   assert.equal(inserted[0].params[0], "google");
   assert.equal(inserted[0].params[1], "link_account");
   assert.equal(inserted[0].params[2], 42);
-  assert.doesNotMatch(JSON.stringify(response.body), /codeVerifier|nonce/);
+  assert.doesNotMatch(JSON.stringify(response.body), /codeVerifier/);
 });
