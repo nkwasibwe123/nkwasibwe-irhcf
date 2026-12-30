@@ -150,7 +150,10 @@ test("universal facade uses the real IRHCF registry, budget gate and failover en
   const env = {
     IRHCF_ZERO_COST_MODE: "true",
     IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:8080/v1",
-    IRHCF_LOCAL_LLM_MODEL: "test-local"
+    IRHCF_LOCAL_LLM_MODEL: "test-local",
+    IRHCF_GROQ_COST_CLASS: "free_quota",
+    IRHCF_GROQ_FREE_QUOTA_AVAILABLE: "true",
+    IRHCF_GROQ_TERMS_VERIFIED: "true"
   };
   registerTextProviders(registry, {
     local: {
