@@ -11,6 +11,7 @@ const {
 } = require("./ncc-google-identity-proof");
 const { createNccVerifiedDeviceRecovery } = require("./ncc-verified-device-recovery");
 const { createNccDeviceRecoveryRouter } = require("../routes/ncc-device-recovery-routes");
+const { ensureNccDeviceProofSchema } = require("./ncc-device-proof");
 
 const REQUIRED_ENV = Object.freeze([
   "IRHCF_CREDENTIALS_KEY",
@@ -92,6 +93,7 @@ function createNccRecoveryRuntime({
     if (initialized) return true;
     // The caller must run ensureNccCardSchema(pool) first because recovery
     // references ncc_device_bindings. Keep foreign-key dependencies ordered.
+    await ensureNccDeviceProofSchema(pool);
     await recoveryCodeVault.ensureSchema();
     await recovery.ensureSchema();
     await googleProof.ensureSchema();
