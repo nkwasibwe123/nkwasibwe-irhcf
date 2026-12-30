@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { createNccGoogleIdentityProof } = require("./ncc-google-identity-proof");
+const { createNccGoogleIdentityProof, createNccRecoveryIdentityVerifier } = require("./ncc-google-identity-proof");
 
 function fixture({ linked = true } = {}) {
   const state = crypto.randomBytes(32).toString("base64url");
@@ -74,4 +74,35 @@ test("requires HTTPS callback outside localhost", () => {
     createAuthorizationRequest() {}, exchangeAuthorizationCode() {}, verifyIdToken() {},
     redirectUri: "http://example.test/callback"
   }), /HTTPS/);
+});
+
+test("recovery verifier binds Google proof to the exact recovery request", async () => {
+  const calls = [];
+  const verifier = createNccRecoveryIdentityVerifier({
+    passwordVerifier: { async verifyIdentityProof() { return false; } },
+    googleProof: { async complete(input) {
+      calls.push(input);
+      return { verified: true, recoveryRequestId: "request-1" };
+    } }
+  });
+  assert.equal(await verifier.verifyIdentityProof({
+    userId: 9, recoveryRequestId: "request-1",
+    proof: { method: "google", transactionId: "tx", state: "s".repeat(32), code: "code" }
+  }), true);
+  assert.equal(await verifier.verifyIdentityProof({
+    userId: 9, recoveryRequestId: "request-2",
+    proof: { method: "google", transactionId: "tx", state: "s".repeat(32), code: "code" }
+  }), false);
+  assert.equal(calls.length, 2);
+});
+
+test("recovery verifier rejects client-supplied verified booleans", async () => {
+  const verifier = createNccRecoveryIdentityVerifier({
+    passwordVerifier: { async verifyIdentityProof() { return false; } },
+    googleProof: { async complete() { throw new Error("must not run"); } }
+  });
+  assert.equal(await verifier.verifyIdentityProof({
+    userId: 9, recoveryRequestId: "request-1",
+    proof: { method: "google", verified: true, subject: "forged" }
+  }), false);
 });
