@@ -15,7 +15,7 @@ function createNativeStorageSnapshotLock({ pool, lockKey = SNAPSHOT_LOCK_KEY, re
     throw error;
   }
   const key = String(lockKey);
-  if (!/^-?\\d+$/.test(key)) throw new Error("Native storage snapshot lock key must be a bigint.");
+  if (!/^-?\d+$/.test(key)) throw new Error("Native storage snapshot lock key must be a bigint.");
   const delayMs = Math.max(10, Math.min(1000, Number(retryDelayMs) || 50));
 
   const wait = () => new Promise(resolve => setTimeout(resolve, delayMs));
