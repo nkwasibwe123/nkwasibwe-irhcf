@@ -371,7 +371,11 @@ app.use(
       "Authorization",
       "Idempotency-Key",
       "X-Request-ID",
-      "X-Session-ID"
+      "X-Session-ID",
+      "X-NCC-Device-ID",
+      "X-NCC-Timestamp",
+      "X-NCC-Nonce",
+      "X-NCC-Signature"
     ]
   })
 );
