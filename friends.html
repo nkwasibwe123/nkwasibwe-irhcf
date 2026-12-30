@@ -619,7 +619,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     }finally{try{popup.close();}catch(_){}}
   }
   start.addEventListener("click",startRecovery);
-  passwordButton.addEventListener("click",async()=>{passwordButton.disabled=true;try{await finish({method:"password",password:passwordInput.value});}catch(error){showMessage("Recovery failed: "+String(error.message||"request failed"));}finally{passwordButton.disabled=false;}});
+  passwordButton.addEventListener("click",async()=>{passwordButton.disabled=true;const password=passwordInput.value;passwordInput.value="";try{await finish({method:"password",password});}catch(error){showMessage("Recovery failed: "+String(error.message||"request failed"));}finally{passwordButton.disabled=false;}});
   googleButton.addEventListener("click",async()=>{googleButton.disabled=true;try{const proof=await googleProof();await finish(proof);}catch(error){showMessage("Google recovery failed: "+String(error.message||"request failed"));}finally{googleButton.disabled=false;}});
   (async()=>{try{record=await readRecord();if(record&&(!record.privateKey||!record.requestId||!record.challenge)){await clearRecord();record=null;}render();if(record){timer=setInterval(render,1000);}}catch(_){showMessage("Secure recovery storage is unavailable. Do not clear browser data while a recovery request is pending.");}})();
   window.addEventListener("pagehide",()=>{if(timer)clearInterval(timer);});
