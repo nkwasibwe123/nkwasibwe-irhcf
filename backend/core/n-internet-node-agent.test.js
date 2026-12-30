@@ -134,3 +134,22 @@ test("agent stop clears scheduled work and aborts an in-flight heartbeat", async
   assert.equal(agent.status().stopped, true);
   await assert.rejects(() => agent.start(), /cannot be restarted/);
 });
+
+test("Linux service entrypoint is importable and unit is least-privilege", async () => {
+  const path = require("node:path");
+  const fs = require("node:fs/promises");
+  const entrypoint = require("../scripts/n-internet-node-agent");
+  assert.equal(typeof entrypoint.runNodeAgent, "function");
+  const unitPath = path.resolve(__dirname, "../../deploy/systemd/nkwasibwe-n-internet-node-agent.service");
+  const unit = await fs.readFile(unitPath, "utf8");
+  assert.match(unit, /^User=n-internet$/m);
+  assert.match(unit, /^NoNewPrivileges=true$/m);
+  assert.match(unit, /^CapabilityBoundingSet=$/m);
+  assert.doesNotMatch(unit, /^User=root$/m);
+  assert.doesNotMatch(unit, /CAP_NET_ADMIN/);
+});
+
+test("service entrypoint rejects missing credentials without starting a process", () => {
+  const { runNodeAgent } = require("../scripts/n-internet-node-agent");
+  assert.throws(() => runNodeAgent({ env: {} }), /N_INTERNET_CONTROL_URL/);
+});
