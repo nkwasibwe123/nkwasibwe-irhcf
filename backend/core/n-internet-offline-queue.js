@@ -133,7 +133,11 @@ function createNInternetOfflineQueue(options = {}) {
     await ensure();
     const item = await read(id);
     if (!item || item.state !== "leased" || item.leaseUntil <= Number(now())) return false;
-    await fs.rm(file(id), { force: true });
+    item.state = "done";
+    item.payloadJson = "{}";
+    item.leaseUntil = 0;
+    item.updatedAt = Number(now());
+    await write(item);
     return true;
   }
   async function retry(id, errorCode = "UPSTREAM_UNAVAILABLE") {
@@ -191,7 +195,7 @@ function createNInternetOfflineQueue(options = {}) {
   }
   async function status() {
     const items = await all();
-    const counts = { pending: 0, leased: 0, conflict: 0, dead: 0 };
+    const counts = { pending: 0, leased: 0, conflict: 0, dead: 0, done: 0 };
     let bytes = 0;
     for (const item of items) {
       if (Object.prototype.hasOwnProperty.call(counts, item.state)) counts[item.state] += 1;
