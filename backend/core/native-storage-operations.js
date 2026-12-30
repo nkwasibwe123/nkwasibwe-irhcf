@@ -121,6 +121,38 @@ function createNativeStorageOperationsRepository(pool) {
     return result.rows;
   }
 
+  async function completeInline(operationId, expectedStates, nextState) {
+    if (!UUID.test(String(operationId || "")) || !Array.isArray(expectedStates) ||
+        !expectedStates.length || !expectedStates.every(state => STATES.has(state)) ||
+        !STATES.has(nextState)) {
+      throw operationError("Invalid inline storage operation transition.", "N_STORAGE_OPERATION_TRANSITION_INVALID");
+    }
+    const result = await pool.query(`
+      UPDATE native_storage_operations
+      SET state=$3, lease_owner=NULL, lease_until=NULL, last_error_code=NULL, updated_at=NOW()
+      WHERE operation_id=$1 AND state=ANY($2::varchar[])
+        AND (lease_owner IS NULL OR lease_until < NOW())
+      RETURNING *
+    `, [operationId, expectedStates, nextState]);
+    return result.rows[0] || null;
+  }
+
+  async function failInline(operationId, expectedStates, errorCode) {
+    if (!UUID.test(String(operationId || "")) || !Array.isArray(expectedStates) ||
+        !expectedStates.length || !expectedStates.every(state => STATES.has(state))) {
+      throw operationError("Invalid inline storage operation failure.", "N_STORAGE_OPERATION_TRANSITION_INVALID");
+    }
+    const result = await pool.query(`
+      UPDATE native_storage_operations
+      SET state='failed', lease_owner=NULL, lease_until=NULL,
+          last_error_code=$3, updated_at=NOW()
+      WHERE operation_id=$1 AND state=ANY($2::varchar[])
+        AND (lease_owner IS NULL OR lease_until < NOW())
+      RETURNING *
+    `, [operationId, expectedStates, String(errorCode || "N_STORAGE_OPERATION_FAILED").slice(0,80)]);
+    return result.rows[0] || null;
+  }
+
   async function release(operationId, workerId, errorCode) {
     const result = await pool.query(`
       UPDATE native_storage_operations
@@ -131,7 +163,7 @@ function createNativeStorageOperationsRepository(pool) {
     return result.rowCount === 1;
   }
 
-  return Object.freeze({ create, transition, claim, release });
+  return Object.freeze({ create, transition, completeInline, failInline, claim, release });
 }
 
 function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n-storage-recovery", batchSize = 25 } = {}) {
