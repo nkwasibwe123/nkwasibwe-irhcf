@@ -105,6 +105,24 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
     }
   });
 
+  router.get("/google/link/status", authenticateToken, async (req, res) => {
+    const rate = checkRateLimit(req, "google-account-link-status", 20);
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfter || 60));
+      return res.status(429).json({ success: false, code: "GOOGLE_LINK_STATUS_RATE_LIMITED" });
+    }
+    try {
+      const result = await pool.query(
+        "SELECT created_at FROM oauth_provider_identities WHERE provider = 'google' AND user_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1",
+        [Number(req.user.id)]
+      );
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({ success: true, linked: Boolean(result.rows?.length), linkedAt: result.rows?.[0]?.created_at || null });
+    } catch {
+      return res.status(503).json({ success: false, code: "GOOGLE_LINK_STATUS_UNAVAILABLE" });
+    }
+  });
+
   router.get("/google/callback", async (req, res) => {
     const rate = checkRateLimit(req, "google-signin-callback", 20);
     if (!rate.allowed) {
@@ -214,7 +232,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
           [identity.subject]
         );
         if (!linked.rows?.length || Number(linked.rows[0].user_id) !== Number(user.id)) {
-          throw Object.assign(new Error("This email already belongs to an IRHCF account. Google sign-in cannot be used for it until a secure account-linking flow is available. Sign in with your existing method."), { code: "OAUTH_ACCOUNT_LINK_REQUIRED" });
+          throw Object.assign(new Error("This email already belongs to an IRHCF account. Sign in with your existing method, then open Settings → Account & session to link the matching Google account."), { code: "OAUTH_ACCOUNT_LINK_REQUIRED" });
         }
       } else {
         failureStage = "account_create";
@@ -246,7 +264,7 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
             try { await client.query("ROLLBACK"); } catch {}
           }
           if (error.code === "23505") {
-            throw Object.assign(new Error("An IRHCF account already exists for this email. Sign in with your existing method; Google linking is not enabled yet."), { code: "OAUTH_ACCOUNT_LINK_REQUIRED" });
+            throw Object.assign(new Error("An IRHCF account already exists for this email. Sign in with your existing method, then link Google from Settings → Account & session."), { code: "OAUTH_ACCOUNT_LINK_REQUIRED" });
           }
           throw error;
         } finally {
