@@ -96,6 +96,39 @@ test("failed recovery releases its lease for a later retry", async () => {
   assert.deepEqual(released, { id: OP, worker: "retry-worker", code: "BLOB_UNAVAILABLE" });
 });
 
+
+test("state transitions are fenced by the current lease owner", async () => {
+  let captured;
+  const pool = {
+    query: async (sql, params) => {
+      captured = { sql, params };
+      return { rows: [], rowCount: 0 };
+    },
+    connect: async () => ({})
+  };
+  const repository = createNativeStorageOperationsRepository(pool);
+  const changed = await repository.transition(OP, ["pending"], "active", "worker-a");
+  assert.equal(changed, null);
+  assert.match(captured.sql, /lease_owner=\$5/);
+  assert.equal(captured.params[4], "worker-a");
+});
+
+test("recovery worker releases lease when a fenced transition loses ownership", async () => {
+  let released = false;
+  const operations = {
+    async claim() { return [{ operation_id: OP, operation_type: "upload" }]; },
+    async transition() { return null; },
+    async release(id, worker) { released = id === OP && worker === "fenced-worker"; return released; }
+  };
+  const worker = createNativeStorageRecoveryWorker({
+    operations,
+    handlers: { async upload() {}, async delete() {} },
+    workerId: "fenced-worker"
+  });
+  assert.deepEqual(await worker.runOnce(), { claimed: 1, completed: 0, failed: 1 });
+  assert.equal(released, true);
+});
+
 test("worker rejects incomplete recovery handlers", () => {
   assert.throws(() => createNativeStorageRecoveryWorker({}), /durable operations/);
 });
