@@ -10,7 +10,7 @@ function storageServiceError(message, code) {
   return error;
 }
 
-function createNativeStorageService({ encryptedStorage, metadata, operations } = {}) {
+function createNativeStorageService({ encryptedStorage, metadata, operations, snapshotLock = null } = {}) {
   if (!encryptedStorage || !["put", "get", "list", "remove"].every(name => typeof encryptedStorage[name] === "function")) {
     throw new Error("Native storage service requires encrypted file storage.");
   }
@@ -23,6 +23,8 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
   }
 
   const userLocks = new Map();
+  const withMutationLock = task => snapshotLock && typeof snapshotLock.withMutationLock === "function"
+    ? snapshotLock.withMutationLock(task) : task();
 
   async function withUserLock(userId, operation) {
     const key = String(validateUserId(userId));
@@ -54,7 +56,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
   }
 
   async function put(userId, input = {}) {
-    return withUserLock(userId, async owner => {
+    return withMutationLock(() => withUserLock(userId, async owner => {
       const objectId = crypto.randomUUID();
       const operationId = crypto.randomUUID();
       const leaseOwner = "inline-upload:" + crypto.randomUUID();
@@ -101,7 +103,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
         }
         throw error;
       }
-    });
+    }));
   }
 
   async function get(userId, objectId) {
@@ -128,7 +130,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
   }
 
   async function remove(userId, objectId) {
-    return withUserLock(userId, async owner => {
+    return withMutationLock(() => withUserLock(userId, async owner => {
       const row = await metadata.get(Number(owner), objectId);
       if (!row) return false;
       const leaseOwner = "inline-delete:" + crypto.randomUUID();
@@ -161,12 +163,13 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
         await operations.transition(operation.operation_id, ["deleting", "failed"], "failed", leaseOwner, error && error.code).catch(() => {});
         throw error;
       }
-    });
+    }));
   }
 
   function createRecoveryHandlers() {
     return Object.freeze({
       async upload(operation) {
+        return withMutationLock(async () => {
         const owner = String(validateUserId(operation.user_id));
         const objectId = String(operation.object_id);
         const stored = await encryptedStorage.get(owner, objectId);
@@ -188,13 +191,16 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
         });
         if (!row) throw storageServiceError("Recovered upload metadata could not be committed.", "N_STORAGE_METADATA_COMMIT_FAILED");
         return row;
+        });
       },
       async delete(operation) {
+        return withMutationLock(async () => {
         const owner = String(validateUserId(operation.user_id));
         const objectId = String(operation.object_id);
         await metadata.markDeleted(Number(owner), objectId);
         await encryptedStorage.remove(owner, objectId);
         return true;
+        });
       }
     });
   }
@@ -227,7 +233,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
       const blobIds = new Set(blobs.map(item => String(item.id)));
       const missingIds = rows.filter(row => !blobIds.has(String(row.id))).map(row => String(row.id));
       return { examined: blobs.length, removedOrphans: removed, missingObjects: missingIds };
-    });
+    }));
   }
 
   return Object.freeze({ put, get, list, remove, usage, reconcile, createRecoveryHandlers });
