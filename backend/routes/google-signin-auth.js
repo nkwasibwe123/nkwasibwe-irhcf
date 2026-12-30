@@ -87,6 +87,15 @@ function createGoogleSignInRouter({ pool, bcrypt, issueToken, safeUser, checkRat
       return res.status(429).json({ success: false, code: "GOOGLE_LINK_RATE_LIMITED" });
     }
     try {
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      if (!password || password.length > 1024) {
+        return res.status(401).json({ success: false, code: "GOOGLE_LINK_REAUTH_REQUIRED", error: "Re-enter your IRHCF password to confirm account ownership." });
+      }
+      const account = await pool.query("SELECT password_hash FROM users WHERE id = $1 LIMIT 1", [Number(req.user.id)]);
+      const passwordHash = account.rows?.[0]?.password_hash;
+      if (!passwordHash || typeof bcrypt.compare !== "function" || !(await bcrypt.compare(password, passwordHash))) {
+        return res.status(401).json({ success: false, code: "GOOGLE_LINK_REAUTH_FAILED", error: "The password could not be verified. No account changes were made." });
+      }
       const { transactions } = getServices();
       const request = createAuthorizationRequest({ env });
       await transactions.create({
