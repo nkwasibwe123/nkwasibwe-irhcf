@@ -47,21 +47,24 @@ function createNativeStorageOperationsRepository(pool) {
     throw new Error("Native storage operations repository requires PostgreSQL.");
   }
 
-  async function create({ operationId, userId, objectId, operationType, maxAttempts = 8 }) {
+  async function create({ operationId, userId, objectId, operationType, maxAttempts = 8, leaseOwner = null, leaseMs = 300000 }) {
     if (!UUID.test(String(operationId || "")) || !UUID.test(String(objectId || "")) ||
         !Number.isSafeInteger(Number(userId)) || Number(userId) <= 0 ||
         !["upload", "delete"].includes(operationType) ||
-        !Number.isSafeInteger(Number(maxAttempts)) || Number(maxAttempts) < 1 || Number(maxAttempts) > 50) {
+        !Number.isSafeInteger(Number(maxAttempts)) || Number(maxAttempts) < 1 || Number(maxAttempts) > 50 ||
+        (leaseOwner !== null && !/^[a-zA-Z0-9_.:-]{1,100}$/.test(String(leaseOwner))) ||
+        !Number.isSafeInteger(Number(leaseMs)) || Number(leaseMs) < 5000 || Number(leaseMs) > 300000) {
       throw operationError("Invalid durable storage operation.", "N_STORAGE_OPERATION_INVALID");
     }
     const result = await pool.query(`
       INSERT INTO native_storage_operations
-        (operation_id,user_id,object_id,operation_type,state,max_attempts)
-      VALUES ($1,$2,$3,$4,$5,$6)
+        (operation_id,user_id,object_id,operation_type,state,max_attempts,lease_owner,lease_until)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7::varchar IS NULL THEN NULL ELSE NOW() + ($8::bigint * INTERVAL '1 millisecond') END)
       ON CONFLICT (user_id,object_id,operation_type) DO NOTHING
       RETURNING *
     `, [operationId, Number(userId), objectId, operationType,
-      operationType === "upload" ? "pending" : "deleting", Number(maxAttempts)]);
+      operationType === "upload" ? "pending" : "deleting", Number(maxAttempts),
+      leaseOwner === null ? null : String(leaseOwner), Number(leaseMs)]);
     if (result.rows[0]) return result.rows[0];
 
     // Idempotent replay returns the original ledger row without changing its
