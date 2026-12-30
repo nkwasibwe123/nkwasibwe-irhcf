@@ -1,0 +1,86 @@
+"use strict";
+
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { validateSnapshot } = require("./native-storage-database-backup");
+
+function fullBackupError(message, code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption, backupRoot, storageRoot } = {}) {
+  if (!fileBackup || typeof fileBackup.createBackup !== "function" || typeof fileBackup.restoreBackup !== "function") {
+    throw new Error("Full backup requires a native file backup adapter.");
+  }
+  if (!databaseBackup || typeof databaseBackup.snapshot !== "function" || typeof databaseBackup.restore !== "function") {
+    throw new Error("Full backup requires a native database metadata backup adapter.");
+  }
+  if (!encryption || typeof encryption.encrypt !== "function" || typeof encryption.decrypt !== "function") {
+    throw new Error("Full backup requires authenticated encryption.");
+  }
+  if (!path.isAbsolute(String(backupRoot || "")) || !path.isAbsolute(String(storageRoot || ""))) {
+    throw fullBackupError("Full backup roots must be absolute paths.", "N_STORAGE_FULL_BACKUP_ROOT_INVALID");
+  }
+  const root = path.resolve(backupRoot);
+  const dataRoot = path.resolve(storageRoot);
+
+  async function createBackup() {
+    const files = await fileBackup.createBackup();
+    const metadataPath = path.join(root, files.backupId + ".nmeta");
+    const temporaryPath = path.join(root, "." + files.backupId + ".nmeta.tmp");
+    try {
+      const snapshot = await databaseBackup.snapshot();
+      const payload = Buffer.from(JSON.stringify(validateSnapshot(snapshot)), "utf8");
+      const encrypted = encryption.encrypt(payload, { userId: "backup", objectId: files.backupId });
+      await fs.writeFile(temporaryPath, encrypted, { flag: "wx", mode: 0o600 });
+      await fs.rename(temporaryPath, metadataPath);
+      return {
+        backupId: files.backupId,
+        fileBackup: files,
+        metadataBackup: metadataPath,
+        encryptedMetadataBytes: encrypted.length
+      };
+    } catch (error) {
+      await fs.rm(temporaryPath, { force: true }).catch(() => {});
+      await fs.rm(metadataPath, { force: true }).catch(() => {});
+      await fs.rm(files.path, { force: true }).catch(() => {});
+      throw error;
+    }
+  }
+
+  async function restoreBackup(backupId) {
+    const id = String(backupId || "");
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) {
+      throw fullBackupError("Invalid full backup identifier.", "N_STORAGE_FULL_BACKUP_ID_INVALID");
+    }
+    const metadataPath = path.join(root, id + ".nmeta");
+    let snapshot;
+    try {
+      const encrypted = await fs.readFile(metadataPath);
+      const plaintext = encryption.decrypt(encrypted, { userId: "backup", objectId: id });
+      snapshot = validateSnapshot(JSON.parse(plaintext.toString("utf8")));
+    } catch (error) {
+      if (error.code?.startsWith("N_STORAGE_")) throw error;
+      throw fullBackupError("Encrypted metadata backup is missing, damaged, or unauthentic.", "N_STORAGE_FULL_BACKUP_METADATA_INVALID");
+    }
+
+    let filesRestored = false;
+    try {
+      const fileResult = await fileBackup.restoreBackup(id);
+      filesRestored = true;
+      const databaseResult = await databaseBackup.restore(snapshot);
+      return { backupId: id, fileResult, databaseResult };
+    } catch (error) {
+      // The file restore target was required to be absent/empty by the file adapter.
+      // Remove the newly created tree if the metadata transaction cannot be restored.
+      if (filesRestored) await fs.rm(dataRoot, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
+  }
+
+  return Object.freeze({ createBackup, restoreBackup });
+}
+
+module.exports = { createNativeStorageFullBackup };
