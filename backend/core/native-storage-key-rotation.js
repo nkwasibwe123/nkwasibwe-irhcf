@@ -27,6 +27,7 @@ async function ensureNativeStorageKeyRotationSchema(pool) {
       rotated BIGINT NOT NULL DEFAULT 0 CHECK (rotated >= 0),
       failed BIGINT NOT NULL DEFAULT 0 CHECK (failed >= 0),
       attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+      max_attempts INTEGER NOT NULL DEFAULT 20 CHECK (max_attempts BETWEEN 1 AND 50),
       lease_owner VARCHAR(100),
       lease_until TIMESTAMPTZ,
       last_error_code VARCHAR(80),
@@ -37,6 +38,8 @@ async function ensureNativeStorageKeyRotationSchema(pool) {
       CHECK (source_key_id <> target_key_id),
       CHECK ((cursor_created_at IS NULL) = (cursor_object_id IS NULL))
     );
+    ALTER TABLE native_storage_key_rotation_jobs
+      ADD COLUMN IF NOT EXISTS max_attempts INTEGER NOT NULL DEFAULT 20 CHECK (max_attempts BETWEEN 1 AND 50);
     CREATE INDEX IF NOT EXISTS idx_native_storage_key_rotation_claim
       ON native_storage_key_rotation_jobs(state, updated_at)
       WHERE state IN ('queued','running');
@@ -81,9 +84,17 @@ function createNativeStorageKeyRotationRepository(pool) {
       throw rotationError("Invalid key rotation worker lease.", "N_STORAGE_ROTATION_LEASE_INVALID");
     }
     const result = await pool.query(`
-      WITH candidate AS (
+      WITH exhausted AS (
+        UPDATE native_storage_key_rotation_jobs
+        SET state='failed',lease_owner=NULL,lease_until=NULL,
+          last_error_code='N_STORAGE_ROTATION_ATTEMPTS_EXHAUSTED',updated_at=NOW()
+        WHERE state='running' AND attempts >= max_attempts
+          AND (lease_until IS NULL OR lease_until < NOW())
+        RETURNING job_id
+      ), candidate AS (
         SELECT job_id FROM native_storage_key_rotation_jobs
-        WHERE state='queued' OR (state='running' AND (lease_until IS NULL OR lease_until < NOW()))
+        WHERE attempts < max_attempts
+          AND (state='queued' OR (state='running' AND (lease_until IS NULL OR lease_until < NOW())))
         ORDER BY updated_at ASC,created_at ASC
         FOR UPDATE SKIP LOCKED LIMIT 1
       )
@@ -136,13 +147,29 @@ function createNativeStorageKeyRotationRepository(pool) {
     return result.rows[0] || null;
   }
 
+  async function list(userId, { limit = 20 } = {}) {
+    const owner = Number(userId);
+    const pageSize = Math.max(1, Math.min(100, Number(limit) || 20));
+    if (!Number.isSafeInteger(owner) || owner <= 0) {
+      throw rotationError("Invalid account ID.", "N_STORAGE_USER_INVALID");
+    }
+    const result = await pool.query(`
+      SELECT job_id,user_id,source_key_id,target_key_id,state,
+        cursor_created_at,cursor_object_id,scanned,rotated,failed,attempts,max_attempts,
+        last_error_code,created_at,updated_at,completed_at
+      FROM native_storage_key_rotation_jobs
+      WHERE user_id=$1 ORDER BY created_at DESC,job_id DESC LIMIT $2
+    `, [owner, pageSize]);
+    return result.rows || [];
+  }
+
   async function get(jobId) {
     if (!UUID.test(String(jobId || ""))) throw rotationError("Invalid rotation job ID.", "N_STORAGE_ROTATION_JOB_INVALID");
     const result = await pool.query("SELECT * FROM native_storage_key_rotation_jobs WHERE job_id=$1", [jobId]);
     return result.rows[0] || null;
   }
 
-  return Object.freeze({ enqueue, claim, renew, saveProgress, fail, get });
+  return Object.freeze({ enqueue, claim, renew, saveProgress, fail, get, list });
 }
 
 function createNativeStorageKeyRotationWorker({
