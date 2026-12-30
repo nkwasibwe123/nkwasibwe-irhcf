@@ -96,6 +96,22 @@ test("delete hides metadata before removing the blob and remains account-scoped"
   assert.equal(await f.disk.get("41", saved.id), null);
 });
 
+test("reconciliation refuses cleanup when metadata scan reaches its safety cap", async t => {
+  const f = await fixture(t);
+  const saved = await f.service.put(41, { data: Buffer.from("keep this object") });
+  const originalList = f.metadata.list;
+  f.metadata.list = async userId => {
+    const rows = await originalList(userId);
+    return [...rows, ...Array.from({ length: 199 }, (_, index) => ({
+      id: "synthetic-" + index, user_id: userId
+    }))];
+  };
+  const result = await f.service.reconcile(41);
+  assert.equal(result.skipped, "metadata-scan-limit");
+  assert.equal(result.removedOrphans, 0);
+  assert.ok(await f.disk.get("41", saved.id));
+});
+
 test("service rejects invalid account identifiers and incomplete dependencies", async t => {
   const f = await fixture(t);
   await assert.rejects(f.service.list("not-an-account"), { code: "N_STORAGE_USER_INVALID" });
