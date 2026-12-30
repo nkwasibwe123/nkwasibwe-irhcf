@@ -40,3 +40,12 @@ The device-proof nonce table is initialized with the NCC card schema. Expired no
 ## Recovery-to-card key handoff
 
 After the server confirms replacement-device recovery, the browser promotes the same non-exportable P-256 private key from the recovery staging record into the NCC device-key IndexedDB store used by the card client. It marks that record enrolled only after server completion, then clears the pending recovery record. The card client signs requests only when the local key record is marked enrolled. If the completion response is lost after the server commits, the next page load checks the authenticated NCC device status and promotes the staged key only when the active server device ID matches the staged replacement device ID. This prevents a completed recovery from leaving the new phone without the local key needed for card API access.
+
+
+## Device-bound NCC social API
+
+The social router now applies the same P-256 device-proof middleware after account authentication, before every `/api/social/*` route. This covers feed/profile, friend requests, notifications, conversations/messages, calls/signals, channels, live sessions, uploads, media delivery, moderation and related social endpoints. Requests must carry a fresh signature over the HTTP method, exact original URL path including query string, timestamp, nonce and SHA-256 request-body hash. The middleware validates the active user/device binding, consumes each nonce once, and fails closed on database errors or replay.
+
+The Friends browser client exposes a shared signed-fetch helper backed by the non-exportable P-256 key already enrolled in IndexedDB. Its JSON request helper, conversation SSE stream, private media fetches and profile-document downloads use that helper. The helper refuses external origins and refuses social API access unless the local key is marked enrolled. Cloudinary binary uploads remain direct uploads using a short-lived server-issued upload ticket; the ticket issue/confirm/cancel API calls are device-signed.
+
+**User impact:** users must secure/enroll the current browser/phone in the NCC Device Security panel before using NCC social APIs. Device status, enrollment challenge/enroll and recovery endpoints remain separately authenticated and are not covered by the social router's request-signature middleware. A browser without its private key must use verified device recovery; it must not silently downgrade to bearer-only access.
