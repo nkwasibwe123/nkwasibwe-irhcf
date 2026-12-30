@@ -90,3 +90,17 @@ test("backup enforces bounded archive size", async t => {
   await f.storage.put("3", { data: Buffer.alloc(900) });
   await assert.rejects(limited.createBackup(), { code: "N_STORAGE_BACKUP_TOO_LARGE" });
 });
+test("supports an empty encrypted backup and atomic empty restore", async t => {
+  const f = await fixture(t);
+  const result = await f.backup.createBackup();
+  assert.equal(result.objectCount, 0);
+  const restoreRoot = path.join(path.dirname(f.storageRoot), "empty-restored");
+  const restore = createNativeStorageBackup({
+    storageRoot: restoreRoot,
+    backupRoot: f.backupRoot,
+    encryption: createNativeStorageEncryption({ keyProvider: () => Buffer.alloc(32, 11) })
+  });
+  const restored = await restore.restoreBackup(result.backupId);
+  assert.equal(restored.restoredObjects, 0);
+  assert.deepEqual(await fs.readdir(restoreRoot), []);
+});
