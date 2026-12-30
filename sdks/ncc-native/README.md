@@ -7,7 +7,8 @@ These are source-level SDK starters for integrating native Android and iOS clien
 - Source: `android/src/main/kotlin/rw/nkwasibwe/ncc/NccDeviceSigner.kt`
 - Uses Android Keystore, EC P-256, SHA256withECDSA and converts the platform DER signature into the server-required IEEE-P1363 `r || s` form.
 - Public JWK coordinates are exported; private key bytes are not.
-- Android library project: build from `android/` with Gradle 8.7 and JDK 17 (`gradle assembleDebug`). Minimum SDK is 23.
+- Android library project: build from `android/` with Gradle 8.7 and JDK 17 (`gradle testDebugUnitTest assembleDebug`). Minimum SDK is 23.
+- JVM unit tests validate the exact shared protocol vector's body hash and canonical request bytes, plus malformed path/nonce rejection.
 - Base64url encoding uses Android's `android.util.Base64` for compatibility with the declared minimum SDK.
 
 Usage:
