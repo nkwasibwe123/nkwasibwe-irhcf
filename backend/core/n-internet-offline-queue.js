@@ -29,6 +29,12 @@ function createNInternetOfflineQueue(options = {}) {
   const ownerId = String(options.ownerId || "local");
   if (ownerId.length > 128) throw new TypeError("ownerId is too long.");
   let ready = false;
+  let mutationTail = Promise.resolve();
+  function serializeMutation(operation) {
+    const current = mutationTail.then(operation, operation);
+    mutationTail = current.catch(() => {});
+    return current;
+  }
 
   function file(id) {
     if (!ID_RE.test(id)) throw new TypeError("Invalid queue item id.");
@@ -76,7 +82,7 @@ function createNInternetOfflineQueue(options = {}) {
     }
     return items;
   }
-  async function enqueue(input = {}) {
+  async function enqueueUnsafe(input = {}) {
     await ensure();
     const key = String(input.idempotencyKey || "");
     if (!KEY_RE.test(key)) throw new TypeError("A valid idempotencyKey is required.");
@@ -108,7 +114,7 @@ function createNInternetOfflineQueue(options = {}) {
     await write(item);
     return Object.freeze({ id, state: item.state, duplicate: false });
   }
-  async function claim(limit = 10) {
+  async function claimUnsafe(limit = 10) {
     await ensure();
     const count = integer(limit, 10, 1, 100, "limit");
     const timestamp = Number(now());
@@ -135,7 +141,7 @@ function createNInternetOfflineQueue(options = {}) {
     }
     return claimed;
   }
-  async function acknowledge(id) {
+  async function acknowledgeUnsafe(id) {
     await ensure();
     const item = await read(id);
     if (!item || item.state !== "leased" || item.leaseUntil <= Number(now())) return false;
@@ -146,7 +152,7 @@ function createNInternetOfflineQueue(options = {}) {
     await write(item);
     return true;
   }
-  async function retry(id, errorCode = "UPSTREAM_UNAVAILABLE") {
+  async function retryUnsafe(id, errorCode = "UPSTREAM_UNAVAILABLE") {
     await ensure();
     const item = await read(id);
     if (!item || item.state !== "leased") return false;
@@ -165,7 +171,7 @@ function createNInternetOfflineQueue(options = {}) {
     await write(item);
     return true;
   }
-  async function markConflict(id, details = {}) {
+  async function markConflictUnsafe(id, details = {}) {
     await ensure();
     const item = await read(id);
     if (!item || item.state !== "leased") return false;
@@ -180,7 +186,7 @@ function createNInternetOfflineQueue(options = {}) {
     await write(item);
     return true;
   }
-  async function resolveConflict(id, resolution) {
+  async function resolveConflictUnsafe(id, resolution) {
     await ensure();
     const item = await read(id);
     if (!item || item.state !== "conflict") return false;
@@ -209,7 +215,16 @@ function createNInternetOfflineQueue(options = {}) {
     }
     return Object.freeze({ total: items.length, counts, payloadBytes: bytes, persistent: "local-filesystem", automaticConflictOverwrite: false });
   }
-  return Object.freeze({ initialize: init, enqueue, claim, acknowledge, retry, markConflict, resolveConflict, status });
+  return Object.freeze({
+    initialize: init,
+    enqueue: input => serializeMutation(() => enqueueUnsafe(input)),
+    claim: limit => serializeMutation(() => claimUnsafe(limit)),
+    acknowledge: id => serializeMutation(() => acknowledgeUnsafe(id)),
+    retry: (id, code) => serializeMutation(() => retryUnsafe(id, code)),
+    markConflict: (id, details) => serializeMutation(() => markConflictUnsafe(id, details)),
+    resolveConflict: (id, resolution) => serializeMutation(() => resolveConflictUnsafe(id, resolution)),
+    status
+  });
 }
 
 module.exports = { createNInternetOfflineQueue };
