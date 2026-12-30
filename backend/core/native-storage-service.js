@@ -277,15 +277,26 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         // Never delete the previous generation if verification of the new one fails.
         throw storageServiceError("New encryption generation failed verification; previous generation was preserved.", "N_STORAGE_ROTATION_VERIFY_FAILED");
       }
-      const updated = await metadata.updateEncryptionGeneration({
-        userId: Number(owner),
-        objectId: row.id,
-        expectedStorageKey: oldStorageKey,
-        storageKey: nextStorageKey,
-        keyId: next.keyId,
-        storedBytes: next.storedBytes,
-        sha256: next.sha256
-      });
+      let updated;
+      try {
+        updated = await metadata.updateEncryptionGeneration({
+          userId: Number(owner),
+          objectId: row.id,
+          expectedStorageKey: oldStorageKey,
+          storageKey: nextStorageKey,
+          keyId: next.keyId,
+          storedBytes: next.storedBytes,
+          sha256: next.sha256
+        });
+      } catch (error) {
+        // A quota rejection is a known rolled-back transaction, so the new
+        // generation is definitely unreferenced and safe to remove. Unknown
+        // commit outcomes deliberately preserve both generations.
+        if (error?.code === "N_STORAGE_QUOTA_EXCEEDED") {
+          await encryptedStorage.remove(owner, row.id, nextStorageKey).catch(() => {});
+        }
+        throw error;
+      }
       if (!updated) {
         await encryptedStorage.remove(owner, row.id, nextStorageKey).catch(() => {});
         return { rotated: false, reason: "metadata_generation_changed" };
