@@ -249,6 +249,13 @@ function createExecutionEngineUniversalAIProvider({ executionEngine, env = proce
       });
     }
     const safeMessages = validateMessages(messages);
+    // A requested provider is a preference, not permission to bypass policy.
+    // Ignore it when it is not currently eligible so the engine can choose a safe fallback.
+    const eligibleProviders = listProviders();
+    const requestedProvider = normalize(provider);
+    const eligiblePreference = requestedProvider && eligibleProviders.some(
+      (item) => normalize(item.name) === requestedProvider
+    ) ? requestedProvider : null;
     const result = await executionEngine.execute({
       action: "generate_text",
       capabilities: ["response_generation"],
@@ -257,7 +264,7 @@ function createExecutionEngineUniversalAIProvider({ executionEngine, env = proce
       taskId: options.taskId || null,
       taskRunId: options.taskRunId || null,
       input: { messages: safeMessages, options },
-      provider: provider || null,
+      provider: eligiblePreference,
       // This facade is governed by the project's strict no-charge default.
       // Never let a caller-supplied option disable the execution engine's budget gate.
       metadata: {
