@@ -347,14 +347,16 @@ test("PostgreSQL integration: key rotation compare-and-swap switches one immutab
     });
     const updated = await metadata.updateEncryptionGeneration({
       userId, objectId, expectedStorageKey: oldStorageKey,
-      storageKey: newStorageKey, keyId: "new-v2", storedBytes: 62
+      storageKey: newStorageKey, keyId: "new-v2", storedBytes: 62,
+      sha256: crypto.createHash("sha256").update("rotated-ciphertext").digest("hex")
     });
     assert.equal(updated.storage_key, newStorageKey);
     assert.equal(updated.key_id, "new-v2");
     assert.equal(Number(updated.stored_bytes), 62);
     const stale = await metadata.updateEncryptionGeneration({
       userId, objectId, expectedStorageKey: oldStorageKey,
-      storageKey: crypto.randomUUID(), keyId: "other-v3", storedBytes: 70
+      storageKey: crypto.randomUUID(), keyId: "other-v3", storedBytes: 70,
+      sha256: crypto.createHash("sha256").update("other-ciphertext").digest("hex")
     });
     assert.equal(stale, null);
     const authoritative = await metadata.get(userId, objectId);
