@@ -209,3 +209,12 @@ This worker is a reusable engine, not an active production daemon yet. It must b
 - No claim of continuous internet or 24/7 availability is valid without tested physical connectivity, power, durable storage, host supervision, and a real upstream.
 
 The protocol and worker tests are added to the backend Node test suite. The current branch head still requires exact-head CI and end-to-end integration validation before merge or deployment.
+
+
+### Queue lease recovery and local concurrency guard
+
+- Queue mutations and claims are serialized through one in-process promise chain. Concurrent claims in the same Node.js process therefore cannot lease the same pending item twice.
+- A worker may reclaim an item whose previous lease expired. This is at-least-once delivery: a previous handler may have completed its remote side effect just before the worker crashed or lost its acknowledgement. Every approved handler must pass the stable idempotency key to a server-side idempotency boundary before any side effect.
+- A stale acknowledgement after lease expiry is rejected. Expired-lease reclaim does not prove that the previous attempt did not execute.
+- The local serialization guard does not coordinate multiple Node.js processes, containers, or hosts. A shared transactional queue adapter and concurrency tests are required before horizontal scaling.
+- The sync worker now exposes the runtime-state interface expected by the existing in-process WorkerSupervisor. It remains a reusable module and is not automatically registered in production because no approved application sync handlers or durable production queue storage have yet been configured.
