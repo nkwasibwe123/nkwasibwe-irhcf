@@ -79,7 +79,7 @@ function createNativeStorageBackup({
       const directoryEntries = await fs.readdir(directory, { withFileTypes: true });
       const knownFiles = new Set();
       for (const file of directoryEntries) {
-        if (!file.isFile() || !/^[a-f0-9-]{36}\\.(?:blob|json)$/i.test(file.name)) {
+        if (!file.isFile() || !/^[a-f0-9-]{36}\.(?:blob|json)$/i.test(file.name)) {
           throw backupError("Storage directory contains an unexpected or incomplete entry.", "N_STORAGE_BACKUP_SNAPSHOT_INCOMPLETE");
         }
         const objectId = file.name.slice(0, 36);
