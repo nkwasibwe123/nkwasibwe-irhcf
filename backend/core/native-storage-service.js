@@ -74,7 +74,8 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         // The stable object ID is recorded durably before ciphertext is written.
         const row = await withLeaseHeartbeat(operations, operation.operation_id, leaseOwner,
           { leaseMs: 300000, intervalMs: 60000 }, async () => {
-            saved = await encryptedStorage.put(owner, { ...input, id: objectId, storageKey: operationId });
+            const storageKey = reservation.storage_key || operationId;
+            saved = await encryptedStorage.put(owner, { ...input, id: objectId, storageKey });
             return metadata.create({
               userId: Number(owner),
               id: saved.id,
@@ -84,7 +85,9 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
               storedBytes: saved.storedBytes,
               sha256: saved.sha256,
               keyId: saved.keyId,
-              storageKey: saved.storageKey || objectId
+              storageKey: saved.storageKey || storageKey,
+              operationId: operation.operation_id,
+              leaseOwner
             });
           });
         if (!row) throw storageServiceError("Storage metadata could not be committed.", "N_STORAGE_METADATA_COMMIT_FAILED");
@@ -174,7 +177,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         return withMutationLock(async () => {
         const owner = String(validateUserId(operation.user_id));
         const objectId = String(operation.object_id);
-        const storageKey = operation.operation_id || objectId;
+        const storageKey = operation.storage_key || operation.operation_id || objectId;
         const stored = await encryptedStorage.get(owner, objectId, storageKey);
         if (!stored) {
           throw storageServiceError("Pending upload has no encrypted blob to recover.", "N_STORAGE_RECOVERY_BLOB_MISSING");
@@ -191,7 +194,9 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
           storedBytes: Number(item.storedBytes),
           sha256: item.sha256,
           keyId: item.keyId,
-          storageKey
+          storageKey,
+          operationId: operation.operation_id || null,
+          leaseOwner: operation.lease_owner || null
         });
         if (!row) throw storageServiceError("Recovered upload metadata could not be committed.", "N_STORAGE_METADATA_COMMIT_FAILED");
         return row;
