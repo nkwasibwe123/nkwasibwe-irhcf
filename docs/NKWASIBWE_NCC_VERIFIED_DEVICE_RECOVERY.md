@@ -22,3 +22,11 @@ This module coordinates recovery of an NCC device binding without treating posse
 
 ## Cost and deployment
 No external API, package, paid infrastructure, production migration, merge, or deployment is introduced by this module.
+
+
+## Concurrent request protection
+
+- Beginning a recovery request now uses a PostgreSQL transaction and a per-user transaction-scoped advisory lock.
+- Cancelling prior pending requests and inserting the replacement request happen atomically; a failed insert rolls back the cancellation.
+- A partial unique index enforces at most one pending recovery request per account, providing a database-level backstop.
+- The old device binding remains active until the verified completion transaction succeeds.
