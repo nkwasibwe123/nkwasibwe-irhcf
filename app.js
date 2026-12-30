@@ -8926,6 +8926,8 @@ function startGoogleAccountLinking() {
     showAuthenticationDialog();
     return;
   }
+  const password = window.prompt("Re-enter your IRHCF password to confirm that you own this account. Your password is sent only to IRHCF for verification and is not stored by this linking flow.");
+  if (!password) return;
   const popup = window.open("about:blank", "irhcf-google-link", "popup,width=520,height=680");
   if (!popup) {
     if (status) status.textContent = "Browser blocked the popup. Allow popups for IRHCF and try again.";
@@ -8951,7 +8953,7 @@ function startGoogleAccountLinking() {
     try { popup.close(); } catch {}
   };
   window.addEventListener("message", onMessage);
-  apiRequest("/api/auth/google/link/start", { method: "POST" }).then(data => {
+  apiRequest("/api/auth/google/link/start", { method: "POST", body: JSON.stringify({ password }) }).then(data => {
     if (!data?.authorizationUrl) throw new Error("The server did not return a Google authorization URL.");
     popup.location.href = data.authorizationUrl;
   }).catch(error => {
