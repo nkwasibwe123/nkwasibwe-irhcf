@@ -1,0 +1,25 @@
+name: NCC Verified Device Recovery Validation
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/ncc-verified-device-recovery.js"
+      - "backend/core/ncc-device-proof.js"
+      - "backend/core/ncc-device-proof.test.js"
+      - "backend/core/ncc-verified-device-recovery.test.js"
+      - "docs/NKWASIBWE_NCC_VERIFIED_DEVICE_RECOVERY.md"
+      - ".github/workflows/ncc-verified-device-recovery.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check backend/core/ncc-verified-device-recovery.js
+      - run: node --check backend/core/ncc-device-proof.js
+      - run: node --test backend/core/ncc-device-proof.test.js
+      - run: node --test backend/core/ncc-verified-device-recovery.test.js
