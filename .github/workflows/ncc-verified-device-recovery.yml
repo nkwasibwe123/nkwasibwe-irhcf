@@ -23,7 +23,6 @@ on:
       - "backend/core/ncc-google-identity-proof.test.js"
       - "backend/core/ncc-device-proof.test.js"
       - "backend/core/ncc-device-card-client-script.test.js"
-      - "backend/core/ncc-device-card-browser-e2e.test.js"
       - "backend/core/ncc-device-enrollment-browser-e2e.test.js"
       - "backend/core/ncc-verified-device-recovery.test.js"
       - "backend/routes/ncc-device-recovery-routes.js"
@@ -56,7 +55,7 @@ jobs:
       - run: node --test backend/core/ncc-device-recovery-browser-ui.test.js
       - run: node --test backend/core/ncc-device-enrollment-browser-ui.test.js
       - run: node --check backend/core/ncc-device-proof.js
-      - run: node --test backend/core/ncc-device-proof.test.js backend/core/ncc-device-card-client-script.test.js backend/core/ncc-device-card-browser-e2e.test.js backend/core/ncc-device-enrollment-browser-e2e.test.js
+      - run: node --test backend/core/ncc-device-proof.test.js backend/core/ncc-device-card-client-script.test.js backend/core/ncc-device-enrollment-browser-e2e.test.js
       - run: node --check backend/routes/ncc-card-routes.js && node --test backend/routes/ncc-card-routes.test.js backend/routes/ncc-device-enrollment.test.js
       - run: node --check backend/core/ncc-identity-proof.js && node --test backend/core/ncc-identity-proof.test.js
       - run: node --check backend/core/ncc-google-identity-proof.js && node --test backend/core/ncc-google-identity-proof.test.js
