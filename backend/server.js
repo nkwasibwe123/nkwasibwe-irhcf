@@ -72,6 +72,7 @@ const {
 } = require("./core/task-engine");
 const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerce-routes");
 const { ensureFlutterwaveSchema, createFlutterwaveRouter } = require("./routes/flutterwave-routes");
+const { ensureNkwasibwePaySchema, createNkwasibwePayRouter } = require("./routes/nkwasibwe-pay-routes");
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createGitHubAppClient } = require("./integrations/github-app-client");
@@ -464,6 +465,14 @@ app.use("/api/auth", createGoogleSignInRouter({ pool, bcrypt, issueToken: create
 app.use("/api/payments/flutterwave", createFlutterwaveRouter({
   pool,
   authenticateToken
+}));
+
+// Nkwasibwe Pay starts with an isolated sandbox simulator. It is opt-in and
+// forcibly disabled in production; it never moves real funds.
+app.use("/api/payments/nkwasibwe-pay", createNkwasibwePayRouter({
+  pool,
+  authenticateToken,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
 }));
 
 app.use("/api/owner", createPlatformOwnerSecurityRouter({
@@ -33689,6 +33698,7 @@ async function startServer() {
 
       await ensureCommerceSchema(pool);
       await ensureFlutterwaveSchema(pool);
+      await ensureNkwasibwePaySchema(pool);
       await ensureMarketplaceChatSchema(pool);
       await ensureSocialSchema(pool);
       const handOfGodStatus = await handOfGodIntegration.initialize();

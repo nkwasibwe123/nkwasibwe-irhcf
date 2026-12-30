@@ -207,6 +207,7 @@
           </div>
           <div id="dashboardCategories" class="dashboard-categories" aria-label="Workspaces">
             <button class="dashboard-category-card" type="button" data-dashboard-category="handOfGodOwner"><span class="dashboard-card-icon">🛡️</span><strong>HAND OF GOD – Owner Status</strong><span>Reba principal ID ya konti winjiyemo n'uko owner verification ihagaze.</span><span class="category-open">Open secure status →</span></button>
+            <button class="dashboard-category-card nkwasibwe-pay-card" type="button" data-dashboard-category="pay"><span class="dashboard-card-icon">💳</span><strong>Nkwasibwe Pay</strong><span>Sandbox checkout, transaction simulation and payment-system status. No real money is moved.</span><span class="category-open">Open payment sandbox →</span></button>
             <button class="dashboard-category-card main-auto-control-card" type="button" data-dashboard-category="mainControl"><span class="dashboard-card-icon">🧠</span><strong>Main Auto N Control</strong><span>Central intelligence that coordinates every department, researches capability gaps and supervises safe system improvement.</span><span class="category-open">Open central control →</span></button>
             <button class="dashboard-category-card" type="button" data-dashboard-category="files"><span class="dashboard-card-icon">📎</span><strong>Files & Chat Attachments</strong><span>Upload documents, photos, audio or video into your conversation.</span><span class="category-open">Open workspace →</span></button>
             <button class="dashboard-category-card" type="button" data-dashboard-category="create"><span class="dashboard-card-icon">✨</span><strong>Create Media</strong><span>Create images, videos, music and voice-over.</span><span class="category-open">Open workspace →</span></button>
@@ -412,6 +413,37 @@
             <button class="dashboard-card" type="button" data-dashboard-action="capabilities" data-dashboard-category="agents"><span class="dashboard-card-icon">🧩</span><strong>Capabilities</strong><span>Abilities and controlled capability expansion.</span></button>
             <button class="dashboard-card" type="button" data-dashboard-action="economy" data-dashboard-category="agents"><span class="dashboard-card-icon">💰</span><strong>Economic Autopilot</strong><span>Research lawful revenue opportunities and build safe proposals.</span></button>
           </div>
+          <section id="nkwasibwePayPanel" class="video-editor-panel nkwasibwe-pay-panel" hidden aria-labelledby="nkwasibwePayTitle">
+            <div class="task-manager-header">
+              <div><h3 id="nkwasibwePayTitle">Nkwasibwe Pay — Sandbox</h3><p>Test payment logic safely. This sandbox never collects or transfers real money.</p></div>
+              <span id="nkwasibwePayStatusBadge" class="status-pill">Checking…</span>
+            </div>
+            <div class="settings-security-note" role="note">
+              <strong>Sandbox only.</strong> Real payments, wallets, bank transfers, Mobile Money and payouts are disabled. Do not enter real card or account details.
+            </div>
+            <p id="nkwasibwePayStatusMessage" aria-live="polite">Checking sandbox availability…</p>
+            <form id="nkwasibwePaySimulationForm" class="video-editor-form" hidden>
+              <label for="nkwasibwePayAmount">Simulation amount (minor units)</label>
+              <input id="nkwasibwePayAmount" type="number" min="1" max="1000000000000" step="1" value="1000" required>
+              <div class="video-editor-fields">
+                <label for="nkwasibwePayCurrency">Currency
+                  <select id="nkwasibwePayCurrency"><option value="RWF">RWF</option><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option><option value="UGX">UGX</option><option value="KES">KES</option><option value="TZS">TZS</option></select>
+                </label>
+                <label for="nkwasibwePayOutcome">Simulated outcome
+                  <select id="nkwasibwePayOutcome"><option value="success">Success</option><option value="failed">Failed</option><option value="pending">Pending</option></select>
+                </label>
+              </div>
+              <label class="settings-row"><span><strong>I understand this is only a simulation</strong><small>No money will be collected, transferred or paid out.</small></span><input id="nkwasibwePaySandboxAck" type="checkbox" required></label>
+              <button id="nkwasibwePaySimulateButton" class="task-primary-button" type="submit">Run sandbox simulation</button>
+            </form>
+            <pre id="nkwasibwePaySimulationResult" class="task-list-empty" aria-live="polite">No sandbox simulation has been run.</pre>
+            <div class="nkwasibwe-pay-history-header">
+              <h4>Recent sandbox simulations</h4>
+              <button id="nkwasibwePayHistoryRefresh" class="task-secondary-button" type="button">Refresh history</button>
+            </div>
+            <p id="nkwasibwePayHistoryMessage" aria-live="polite">Sign in to view your sandbox history.</p>
+            <div id="nkwasibwePayHistoryList" class="task-list" aria-live="polite"></div>
+          </section>
           <section id="videoEditorPanel" class="video-editor-panel" hidden aria-labelledby="videoEditorTitle">
             <div class="task-manager-header">
               <div><h3 id="videoEditorTitle">Video Editor</h3><p>MP4, WebM or MOV up to 6 MB. Rendering requires FFmpeg on the server.</p></div>

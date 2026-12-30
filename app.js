@@ -315,6 +315,7 @@ const DASHBOARD_WORKSPACES = Object.freeze({
     agentName: "HAND OF GOD Security",
     agentMandate: "Display authenticated owner status only."
   },
+  pay: { title: "Nkwasibwe Pay — Sandbox", description: "Inspect the payment-system sandbox and simulate outcomes without moving real money.", agentName: "Nkwasibwe Pay", agentMandate: "Explain payment sandbox status and transaction simulations. Never claim that a simulated transaction is real, never request real payment credentials, and never enable real-money movement." },
   mainControl: {
     title: "Main Auto N Control",
     description: "Central command for coordinating departments, supervising work, discovering capability gaps and governing safe system improvement.",
@@ -8985,6 +8986,8 @@ function showDashboardHome() {
   if (workspaceActivityCenter) workspaceActivityCenter.hidden = true;
   const ownerPanel = document.getElementById("handOfGodOwnerPanel");
   if (ownerPanel) ownerPanel.hidden = true;
+  const payPanel = document.getElementById("nkwasibwePayPanel");
+  if (payPanel) payPanel.hidden = true;
   if (dashboardCategories) dashboardCategories.hidden = false;
   if (dashboardGrid) dashboardGrid.hidden = true;
   if (dashboardWorkspaceHeading) dashboardWorkspaceHeading.hidden = true;
@@ -9074,10 +9077,12 @@ function showDashboardWorkspace(category) {
   if (!workspace) return;
   activeDashboardCategory = category;
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
-  if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings" || category === "handOfGodOwner";
+  if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay";
   const ownerPanel = document.getElementById("handOfGodOwnerPanel");
   if (ownerPanel) ownerPanel.hidden = category !== "handOfGodOwner";
-  if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings" || category === "handOfGodOwner";
+  const payPanel = document.getElementById("nkwasibwePayPanel");
+  if (payPanel) payPanel.hidden = category !== "pay";
+  if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay";
   const workspaceChatTitle = document.getElementById("workspaceChatTitle");
   const workspaceChatDescription = document.getElementById("workspaceChatDescription");
   if (workspaceChatTitle) workspaceChatTitle.textContent = workspace.agentName || ("Ganira na " + workspace.title);
@@ -9093,7 +9098,7 @@ function showDashboardWorkspace(category) {
   if (generalSettingsPanel) generalSettingsPanel.hidden = category !== "settings";
   if (category === "settings") renderAccountSettings();
   if (dashboardGrid) {
-    dashboardGrid.hidden = category === "settings";
+    dashboardGrid.hidden = category === "settings" || category === "pay";
     dashboardGrid.querySelectorAll("[data-dashboard-action]").forEach((card) => {
       card.hidden = card.dataset.dashboardCategory !== category;
     });
@@ -9101,8 +9106,124 @@ function showDashboardWorkspace(category) {
   if (taskManager) taskManager.hidden = true;
   setDashboardStatus("Workspace: " + workspace.title);
   if (category === "handOfGodOwner") void refreshHandOfGodOwnerStatus();
-  if (category !== "handOfGodOwner") void refreshWorkspaceActivities();
+  if (category === "pay") void refreshNkwasibwePayStatus();
+  if (category !== "handOfGodOwner" && category !== "pay") void refreshWorkspaceActivities();
 }
+
+async function refreshNkwasibwePayStatus() {
+  const badge = document.getElementById("nkwasibwePayStatusBadge");
+  const message = document.getElementById("nkwasibwePayStatusMessage");
+  const form = document.getElementById("nkwasibwePaySimulationForm");
+  if (!badge || !message || !form) return;
+  if (!authToken) {
+    badge.textContent = "Sign in required";
+    message.textContent = "Banza winjire muri konti yawe kugira ngo urebe sandbox status.";
+    form.hidden = true;
+    return;
+  }
+  badge.textContent = "Checking…";
+  message.textContent = "Server iri kugenzura niba sandbox yemerewe.";
+  form.hidden = true;
+  try {
+    const data = await apiRequest("/api/payments/nkwasibwe-pay/status", { method: "GET" });
+    const enabled = data?.success === true && data.simulatorEnabled === true && data.realPaymentsEnabled === false;
+    badge.textContent = enabled ? "Sandbox enabled" : "Sandbox disabled";
+    message.textContent = data?.message || "Sandbox status ntibonetse.";
+    form.hidden = !enabled;
+    if (enabled) void refreshNkwasibwePayHistory();
+  } catch (error) {
+    badge.textContent = "Unavailable";
+    message.textContent = "Ntibyashobotse kugenzura sandbox: " + String(error?.message || error);
+    form.hidden = true;
+  }
+}
+
+async function refreshNkwasibwePayHistory() {
+  const message = document.getElementById("nkwasibwePayHistoryMessage");
+  const list = document.getElementById("nkwasibwePayHistoryList");
+  if (!message || !list) return;
+  list.replaceChildren();
+  if (!authToken) {
+    message.textContent = "Banza winjire kugira ngo urebe simulations zawe.";
+    return;
+  }
+  message.textContent = "Amateka ya sandbox arimo kuzana…";
+  try {
+    const data = await apiRequest("/api/payments/nkwasibwe-pay/simulations?limit=20&offset=0", { method: "GET" });
+    if (!data?.success || data.realMoneyMoved !== false || !Array.isArray(data.simulations)) {
+      throw new Error(data?.code || "History response ntiyemejwe.");
+    }
+    if (data.simulations.length === 0) {
+      message.textContent = "Nta sandbox simulations urakora.";
+      return;
+    }
+    message.textContent = "Showing " + data.simulations.length + " recent sandbox simulations. These are not payments.";
+    for (const item of data.simulations) {
+      const row = document.createElement("article");
+      row.className = "task-list-item";
+      const title = document.createElement("strong");
+      title.textContent = String(item.outcome || "unknown").toUpperCase() + " — " +
+        String(item.amount_minor ?? "—") + " " + String(item.currency || "");
+      const detail = document.createElement("p");
+      detail.textContent = "80% developer: " + String(item.developer_share_minor ?? "—") +
+        " · 20% service fund: " + String(item.service_fund_share_minor ?? "—");
+      const ref = document.createElement("small");
+      ref.textContent = "SANDBOX ONLY · " + String(item.id || "");
+      row.append(title, detail, ref);
+      list.append(row);
+    }
+  } catch (error) {
+    message.textContent = "Ntibyashobotse kuzana amateka: " + String(error?.message || error);
+  }
+}
+
+const nkwasibwePayHistoryRefresh = document.getElementById("nkwasibwePayHistoryRefresh");
+if (nkwasibwePayHistoryRefresh) nkwasibwePayHistoryRefresh.addEventListener("click", () => void refreshNkwasibwePayHistory());
+
+const nkwasibwePaySimulationForm = document.getElementById("nkwasibwePaySimulationForm");
+if (nkwasibwePaySimulationForm) nkwasibwePaySimulationForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!authToken) { showAuthenticationDialog(); return; }
+  const amount = document.getElementById("nkwasibwePayAmount");
+  const currency = document.getElementById("nkwasibwePayCurrency");
+  const outcome = document.getElementById("nkwasibwePayOutcome");
+  const acknowledgement = document.getElementById("nkwasibwePaySandboxAck");
+  const button = document.getElementById("nkwasibwePaySimulateButton");
+  const result = document.getElementById("nkwasibwePaySimulationResult");
+  if (!amount || !currency || !outcome || !acknowledgement || !button || !result) return;
+  if (!acknowledgement.checked) { showToast("Emeza ko ari simulation gusa, nta mafaranga nyayo yimurwa.", "warning"); return; }
+  const amountMinor = Number(amount.value);
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) { showToast("Andika umubare wuzuye urenze zero.", "warning"); return; }
+  button.disabled = true;
+  button.textContent = "Simulating…";
+  result.textContent = "Simulation iri gukorwa…";
+  try {
+    const key = "nkwasibwe-pay-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2));
+    const data = await apiRequest("/api/payments/nkwasibwe-pay/simulate", {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+      body: JSON.stringify({ sandboxAcknowledged: true, amountMinor, currency: currency.value, outcome: outcome.value }),
+      timeoutMs: 15000
+    });
+    if (!data?.success || data.realMoneyMoved !== false || !data.simulation) throw new Error(data?.error || data?.code || "Simulation ntiyemejwe.");
+    const simulation = data.simulation;
+    result.textContent = [
+      "SANDBOX SIMULATION — NOT A REAL PAYMENT",
+      "Reference: " + simulation.id,
+      "Outcome: " + simulation.outcome,
+      "Amount: " + simulation.amount_minor + " " + simulation.currency,
+      "Developer allocation (80%): " + simulation.developer_share_minor,
+      "Service fund allocation (remainder): " + simulation.service_fund_share_minor,
+      "Real money moved: No"
+    ].join("\n");
+    void refreshNkwasibwePayHistory();
+  } catch (error) {
+    result.textContent = "Simulation failed: " + String(error?.message || error);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Run sandbox simulation";
+  }
+});
 
 async function refreshHandOfGodOwnerStatus() {
   const panel = document.getElementById("handOfGodOwnerPanel");
