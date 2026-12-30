@@ -88,3 +88,14 @@ test("invalid, empty and oversized provider outputs are not accepted", async () 
     code: "IRHCF_AI_ALL_PROVIDERS_FAILED"
   });
 });
+
+
+test("backend router starts without a phone runtime or any mandatory provider SDK", async () => {
+  const engine = createNkwasibweUniversalAIProvider({ env, providers: [], logger: { warn() {} } });
+  assert.equal(engine.id, "nkwasibwe-universal-ai");
+  assert.deepEqual(engine.listProviders(), []);
+  await assert.rejects(engine.generate({
+    messages: [{ role: "user", content: "Run a reasoning task." }],
+    task: "reasoning"
+  }), { code: "IRHCF_AI_NO_ELIGIBLE_PROVIDER" });
+});
