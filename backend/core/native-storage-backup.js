@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const fsConstants = require("node:fs").constants;
 const { createNativeFileStorage, safeUserId } = require("./native-file-storage");
 
 const BACKUP_FORMAT = "NKWASIBWE_IRHCF_NATIVE_STORAGE_BACKUP";
@@ -19,6 +20,25 @@ function backupError(message, code) {
 function isWithin(parent, candidate) {
   const relative = path.relative(parent, candidate);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+async function readBoundedRegularFile(filePath, maxBytes) {
+  let handle;
+  try {
+    handle = await fs.open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size < 1 || stat.size > maxBytes) {
+      throw backupError("Backup must be a bounded regular file.", "N_STORAGE_BACKUP_FILE_INVALID");
+    }
+    return await handle.readFile();
+  } catch (error) {
+    if (error.code === "ELOOP") {
+      throw backupError("Backup files must not be symbolic links.", "N_STORAGE_BACKUP_PATH_UNSAFE");
+    }
+    throw error;
+  } finally {
+    if (handle) await handle.close().catch(() => {});
+  }
 }
 
 function validateRoots(storageRoot, backupRoot) {
@@ -139,8 +159,15 @@ function createNativeStorageBackup({
     if (!UUID.test(id)) throw backupError("Invalid backup identifier.", "N_STORAGE_BACKUP_ID_INVALID");
     await ensureBackupRoot();
     const sourcePath = path.join(roots.target, id + ".nbackup");
-    const encrypted = await fs.readFile(sourcePath);
-    if (encrypted.length > maxBytes + 1024) throw backupError("Backup exceeds the configured size limit.", "N_STORAGE_BACKUP_TOO_LARGE");
+    let encrypted;
+    try {
+      encrypted = await readBoundedRegularFile(sourcePath, maxBytes + 1024);
+    } catch (error) {
+      if (error.code === "N_STORAGE_BACKUP_FILE_INVALID") {
+        throw backupError("Backup exceeds the configured size limit or is not a regular file.", "N_STORAGE_BACKUP_TOO_LARGE");
+      }
+      throw error;
+    }
     let manifest;
     try {
       const plaintext = encryption.decrypt(encrypted, { userId: "backup", objectId: id });
@@ -218,4 +245,4 @@ function createNativeStorageBackup({
   return Object.freeze({ createBackup, restoreBackup, roots: Object.freeze({ ...roots }), maxBackupBytes: maxBytes });
 }
 
-module.exports = { BACKUP_FORMAT, BACKUP_VERSION, DEFAULT_MAX_BACKUP_BYTES, createNativeStorageBackup, validateRoots };
+module.exports = { BACKUP_FORMAT, BACKUP_VERSION, DEFAULT_MAX_BACKUP_BYTES, createNativeStorageBackup, validateRoots, readBoundedRegularFile };
