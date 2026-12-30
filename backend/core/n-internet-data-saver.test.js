@@ -7,7 +7,7 @@ const { evaluateNInternetDataSaver } = require("./n-internet-data-saver");
 const enabled = { userOptIn: true, ownerEnabled: true, contentType: "application/json", sizeBytes: 4096, compressionSupported: true };
 
 test("data saver is disabled unless both user and owner opt in", () => {
-  assert.equal(evaluateNInternetDataSaver(enabled).allowed, false);
+  assert.equal(evaluateNInternetDataSaver({ ...enabled, userOptIn: false }).allowed, false);
   assert.equal(evaluateNInternetDataSaver({ ...enabled, userOptIn: true }).allowed, false);
 });
 test("TLS opaque and encrypted content is never modified", () => {
@@ -35,10 +35,10 @@ test("media adaptation is only offered when explicitly supported", () => {
   assert.equal(result.action, "offer_lower_media_quality");
 });
 test("batching requires idempotency and deduplication requires verified digest", () => {
-  assert.equal(evaluateNInternetDataSaver({ ...enabled, batchable: true }).action, "unchanged");
-  assert.equal(evaluateNInternetDataSaver({ ...enabled, batchable: true, operationIsIdempotent: true }).action, "batch_idempotent_updates");
-  assert.equal(evaluateNInternetDataSaver({ ...enabled, deduplicationSupported: true }).action, "unchanged");
-  assert.equal(evaluateNInternetDataSaver({ ...enabled, deduplicationSupported: true, contentDigestVerified: true }).action, "deduplicate_verified_content");
+  assert.equal(evaluateNInternetDataSaver({ ...enabled, compressionSupported: false, batchable: true }).action, "unchanged");
+  assert.equal(evaluateNInternetDataSaver({ ...enabled, compressionSupported: false, batchable: true, operationIsIdempotent: true }).action, "batch_idempotent_updates");
+  assert.equal(evaluateNInternetDataSaver({ ...enabled, compressionSupported: false, deduplicationSupported: true }).action, "unchanged");
+  assert.equal(evaluateNInternetDataSaver({ ...enabled, compressionSupported: false, deduplicationSupported: true, contentDigestVerified: true }).action, "deduplicate_verified_content");
 });
 test("invalid sizes and budgets are rejected", () => {
   assert.throws(() => evaluateNInternetDataSaver({ ...enabled, sizeBytes: -1 }), RangeError);
