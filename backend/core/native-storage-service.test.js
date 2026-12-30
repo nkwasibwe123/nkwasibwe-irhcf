@@ -40,6 +40,17 @@ function memoryMetadata() {
       row.deleted_at = new Date().toISOString();
       return true;
     },
+    async markDeletedWithOperationLease({ userId, objectId, operationId, leaseOwner }) {
+      if (!operationId || !leaseOwner) {
+        const error = new Error("Delete lease is no longer authoritative.");
+        error.code = "N_STORAGE_OPERATION_LEASE_LOST";
+        throw error;
+      }
+      const row = rows.get(objectId);
+      if (!row || row.user_id !== userId) return null;
+      row.deleted_at = row.deleted_at || new Date().toISOString();
+      return row;
+    },
     async usage(userId) {
       const items = [...rows.values()].filter(row => row.user_id === userId);
       return { fileCount: items.length, logicalBytes: items.reduce((n, x) => n + Number(x.logical_bytes), 0),
@@ -190,8 +201,12 @@ test("recovery handlers rebuild metadata from an encrypted upload blob and delet
   assert.equal(recovered.storage_key, objectId);
   assert.equal(recovered.display_name, "recovered.txt");
   assert.deepEqual((await f.service.get(41, objectId)).data, Buffer.from("survives a process restart"));
-  await handlers.delete(uploadOperation);
-  await handlers.delete(uploadOperation);
+  const deleteOperation = {
+    user_id: 41, object_id: objectId,
+    operation_id: crypto.randomUUID(), lease_owner: "recovery-delete:test"
+  };
+  await handlers.delete(deleteOperation);
+  await handlers.delete(deleteOperation);
   assert.equal(await f.service.get(41, objectId), null);
   assert.equal(await f.disk.get("41", objectId), null);
 });
