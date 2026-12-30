@@ -111,7 +111,7 @@ function createFlutterwaveRouter({ pool, authenticateToken, env = process.env, f
          RETURNING *`,
         [
           req.user.id,
-          Number(quote.total_price_minor) / 100,
+          Number(quote.total_price_minor),
           quote.currency,
           idempotencyKey,
           JSON.stringify({
@@ -134,7 +134,7 @@ function createFlutterwaveRouter({ pool, authenticateToken, env = process.env, f
         return res.status(503).json({ success: false, code: "FLW_TEST_REDIRECT_URL_REQUIRED" });
       }
       const checkout = await createTestCheckout({
-        amount: Number(quote.total_price_minor) / 100,
+        amount: Number(quote.total_price_minor),
         currency: quote.currency,
         txRef,
         redirectUrl,
@@ -151,7 +151,7 @@ function createFlutterwaveRouter({ pool, authenticateToken, env = process.env, f
         success: true,
         transactionId: inserted.rows[0].id,
         checkoutUrl: checkout.checkoutUrl,
-        amount: Number(quote.total_price_minor) / 100,
+        amount: Number(quote.total_price_minor),
         currency: quote.currency,
         allocation: {
           developerShare: Number(quote.developer_share_minor) / 100,
