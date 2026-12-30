@@ -87,7 +87,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
           });
         if (!row) throw storageServiceError("Storage metadata could not be committed.", "N_STORAGE_METADATA_COMMIT_FAILED");
         metadataRow = row;
-        const completed = await operations.transition(operation.operation_id, ["pending"], "active", leaseOwner);
+        const completed = await operations.transition(operation.operation_id, ["pending"], "completed", leaseOwner);
         if (!completed) {
           throw storageServiceError("Upload ledger could not be finalized.", "N_STORAGE_OPERATION_STATE_CONFLICT");
         }
