@@ -34,3 +34,18 @@ This adapter is a tested composition primitive only. It is not yet instantiated 
 
 ## Callback isolation prerequisite
 Before any route is mounted, configure `NCC_GOOGLE_RECOVERY_REDIRECT_URI` as a separate HTTPS callback URL in the Google OAuth client. It must not reuse the ordinary `/api/auth/google/callback` sign-in route: that route consumes sign-in transactions and issues normal login sessions. The recovery callback needs its own narrowly scoped handler and browser handoff, bound to the authenticated IRHCF recovery transaction. Until that handler, handoff, UI, server composition and end-to-end tests exist, Google recovery remains unavailable in production.
+
+
+## Isolated callback relay contract
+The route factory now exposes `GET /google/callback` only when the Google recovery proof coordinator and a validated frontend origin are supplied. The callback:
+- accepts only bounded provider code/state strings (or a bounded provider-denial result);
+- returns a minimal no-store HTML page with a strict fixed `postMessage` target origin;
+- sends the one-time code and state only to the opener at the configured frontend origin;
+- uses no external scripts, images, redirects, or caller-selected return URLs;
+- sets `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, and a restrictive CSP.
+
+The callback does not authenticate the identity or consume the transaction. The authenticated recovery completion request passes the callback values as an identity proof to the existing coordinator, which checks user ID, transaction ID, state hash, one-time consumption, PKCE, OIDC nonce/signature/issuer/audience, linked Google subject, and exact pending recovery request. This keeps Google proof consumption and the one-time NCC recovery code in the recovery coordinator's transaction rather than consuming OAuth proof twice.
+
+The frontend must accept messages only when `event.origin` equals the configured IRHCF API origin, `event.source` is the popup it opened, and `event.data.type` is `IRHCF_NCC_GOOGLE_RECOVERY`. It must retain the transaction ID and recovery request ID in the initiating authenticated window and submit the code/state only to the authenticated recovery completion route. Do not put these values in localStorage, URLs, analytics, or application logs. Reverse-proxy/access logs must redact callback query parameters `code` and `state`.
+
+This route-factory work is not yet mounted in `backend/server.js`, and no Google redirect URI or production environment variable has been changed. The UI, server composition, environment configuration, and full end-to-end test remain required before enabling the feature.
