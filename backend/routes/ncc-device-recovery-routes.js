@@ -85,8 +85,8 @@ function createNccDeviceRecoveryRouter({
 
   if (googleProof && typeof googleProof.begin === "function" && typeof googleProof.complete === "function") {
     // Google redirects without the IRHCF bearer token. This page relays only
-    // the one-time code/state to a fixed origin. The recovery coordinator then
-    // verifies the transaction and consumes the proof atomically with the code.
+    // the one-time code/state to a fixed origin. The authenticated /complete
+    // route passes it to the coordinator for one-time verification.
     router.get("/google/callback", limit("ncc-device-recovery-google-callback", 10), (req, res) => {
       const code = typeof req.query?.code === "string" ? req.query.code : "";
       const state = typeof req.query?.state === "string" ? req.query.state : "";
