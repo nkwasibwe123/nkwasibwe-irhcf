@@ -41,7 +41,7 @@ test("middleware fails closed without authenticated user or active device proof"
 });
 
 test("middleware rejects invalid device signatures and never calls next", async () => {
-  const middleware = createNccDeviceProofMiddleware({ pool: { async query() { return { rows: [{ public_key_jwk: {} }] }; } } });
+  const middleware = createNccDeviceProofMiddleware({ pool: { async query() { return { rows: [{ device_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "active", public_key_jwk: {} }] }; } } });
   const headers = {
     "X-NCC-Device-ID": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     "X-NCC-Timestamp": String(Date.now()),
@@ -63,7 +63,7 @@ test("stores nonce after proof validation and rejects replay atomically", async 
   let nonceUsed = false;
   const pool = { async query(sql, params) {
     calls.push(sql);
-    if (/SELECT public_key_jwk/.test(sql)) return { rows: [{ public_key_jwk: publicKeyJwk }] };
+    if (/SELECT device_id,status,public_key_jwk/.test(sql)) return { rows: [{ device_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "active", public_key_jwk: publicKeyJwk }] };
     if (/INSERT INTO ncc_device_request_nonces/.test(sql)) {
       if (nonceUsed) return { rows: [] };
       nonceUsed = true;
@@ -101,4 +101,17 @@ test("database failure is fail-closed", async () => {
   await middleware(req,res,()=>assert.fail("must fail closed"));
   assert.equal(state.statusCode,503);
   assert.equal(state.body.code,"NCC_DEVICE_PROOF_UNAVAILABLE");
+});
+
+test("revoked binding cannot fall through to the unbound bootstrap path", async () => {
+  const middleware = createNccDeviceProofMiddleware({
+    allowUnboundForBootstrap: true,
+    pool: { async query() { return { rows: [{ device_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "revoked", public_key_jwk: {} }] }; } }
+  });
+  const headers = { "X-NCC-Device-ID": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
+  const state = { statusCode: 200 };
+  const res = { status(code) { state.statusCode=code; return this; }, json(value) { state.body=value; return this; }, setHeader() {} };
+  await middleware({ user: { id: 1 }, get: name => headers[name] || "" }, res, () => assert.fail("revoked binding must not pass"));
+  assert.equal(state.statusCode, 401);
+  assert.equal(state.body.code, "NCC_DEVICE_PROOF_INVALID");
 });
