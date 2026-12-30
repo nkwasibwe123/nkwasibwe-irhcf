@@ -334,3 +334,56 @@ test("WireGuard peer plan endpoint is owner-only and never applies configuration
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+
+test("edge cache health diagnostics are owner-only and never perform destructive repairs",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ let healthCalls=0;
+ const edgeCache={
+  async checkHealth(){healthCalls++;return{healthy:false,hashMismatches:1,destructiveRepairsPerformed:0};},
+  async stats(){return{objects:2,bytes:512,storage:"local-filesystem",upstreamRequiredForMisses:true};}
+ };
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:"42"};next();},
+  ownerDbUserId:"42",edgeCache
+ }));
+ const server=app.listen(0);
+ try{
+  const base="http://127.0.0.1:"+server.address().port+"/api/n-internet/cache";
+  const health=await fetch(base+"/health");
+  assert.equal(health.status,200);
+  const report=await health.json();
+  assert.equal(report.report.hashMismatches,1);
+  assert.equal(report.destructiveRepairsPerformed,0);
+  const stats=await fetch(base+"/stats");
+  assert.equal(stats.status,200);
+  assert.equal((await stats.json()).stats.bytes,512);
+  assert.equal(healthCalls,1);
+ }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
+
+test("edge cache diagnostics fail closed when cache is not configured or caller is not owner",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ let role="42";
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:role};next();},
+  ownerDbUserId:"42"
+ }));
+ const server=app.listen(0);
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/cache/health";
+  const unavailable=await fetch(url);
+  assert.equal(unavailable.status,503);
+  role="99";
+  const denied=await fetch(url);
+  assert.equal(denied.status,403);
+ }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
