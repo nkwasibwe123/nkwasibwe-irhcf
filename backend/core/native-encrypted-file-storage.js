@@ -107,7 +107,7 @@ function createEncryptedNativeFileStorage({ storage, encryption } = {}) {
     };
   }
 
-  return Object.freeze({ put, get, list, remove, usage, encrypted: true });
+  return Object.freeze({ put, get, list, remove, usage, encrypted: true, activeKeyId: encryption.activeKeyId });
 }
 
 module.exports = { createEncryptedNativeFileStorage };
