@@ -28,7 +28,7 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Test GitHub App client and routes
         working-directory: backend
-        run: node --test integrations/github-app-client.test.js routes/github-app.test.js routes/n-internet.test.js routes/google-signin-auth.test.js
+        run: node --test integrations/github-app-client.test.js routes/github-app.test.js routes/n-internet.test.js routes/google-signin-auth.test.js routes/ncc-card.test.js
       - name: Test N rendering power routes and security guards
         working-directory: backend
         run: node --test routes/n-rendering-power.test.js
