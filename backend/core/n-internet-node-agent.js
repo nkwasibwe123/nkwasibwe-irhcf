@@ -7,7 +7,7 @@ const NODE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const NODE_TOKEN = /^[A-Za-z0-9_-]{40,60}$/;
 
 function readAgentConfig(env = process.env) {
-  const baseUrl = String(env.N_INTERNET_CONTROL_URL || "").trim().replace(/\\/+$/, "");
+  const baseUrl = String(env.N_INTERNET_CONTROL_URL || "").trim().replace(/\/+$/, "");
   const nodeId = String(env.N_INTERNET_NODE_ID || "").trim();
   const token = String(env.N_INTERNET_NODE_TOKEN || "").trim();
   const rawInterval = env.N_INTERNET_HEARTBEAT_INTERVAL_MS;
