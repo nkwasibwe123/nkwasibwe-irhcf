@@ -6,5 +6,5 @@ After=docker.service nkwasibwe-irhcf-compose.service
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/nkwasibwe-irhcf
-ExecStart=/opt/nkwasibwe-irhcf/scripts/nkwasibwe-irhcf-watchdog.sh
+ExecStart=/usr/bin/bash /opt/nkwasibwe-irhcf/scripts/nkwasibwe-irhcf-watchdog.sh
 TimeoutStartSec=60
