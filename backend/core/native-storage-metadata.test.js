@@ -176,7 +176,7 @@ test("transactional delete tombstone validates and locks the current lease in it
   const fence = calls.find(call => call.sql.includes("SELECT operation_id FROM native_storage_operations"));
   const update = calls.find(call => call.sql.includes("UPDATE native_storage_objects SET deleted_at"));
   assert.match(fence.sql, /operation_type='delete'/);
-  assert.match(fence.sql, /state IN \('deleting','failed'\)/);
+  assert.match(fence.sql, /state IN \('deleting','active','failed'\)/);
   assert.match(fence.sql, /lease_owner=\$4 AND lease_until > NOW\(\)/);
   assert.ok(calls.findIndex(call => call.sql === "BEGIN") < calls.indexOf(fence));
   assert.ok(calls.indexOf(fence) < calls.indexOf(update));
