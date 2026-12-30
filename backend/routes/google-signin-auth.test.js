@@ -12,6 +12,9 @@ test("Google account linking requires an authenticated server-side identity", ()
   assert.match(source, /router\.post\("\/google\/link\/start", authenticateToken,/);
   assert.match(source, /intent: "link_account", userId: Number\(req\.user\.id\)/);
   assert.match(source, /typeof authenticateToken !== "function"/);
+  assert.match(source, /bcrypt\.compare\(password, passwordHash\)/);
+  assert.match(source, /GOOGLE_LINK_REAUTH_REQUIRED/);
+  assert.match(source, /GOOGLE_LINK_REAUTH_FAILED/);
 });
 
 test("Google account linking binds the verified Google identity to the same email only", () => {
@@ -48,7 +51,7 @@ test("Google link start returns an authorization URL without exposing transactio
   const { createGoogleSignInRouter } = require("./google-signin-auth");
   const inserted = [];
   const pool = {
-    async query(sql, params) { inserted.push({ sql, params }); return { rows: [] }; },
+    async query(sql, params) { inserted.push({ sql, params }); return sql.includes("SELECT password_hash") ? { rows: [{ password_hash: "test-hash" }] } : { rows: [] }; },
     async connect() { throw new Error("not expected"); }
   };
   const env = {
@@ -61,7 +64,7 @@ test("Google link start returns an authorization URL without exposing transactio
   };
   const router = createGoogleSignInRouter({
     pool,
-    bcrypt: { hash: async () => "unused" },
+    bcrypt: { hash: async () => "unused", compare: async (password, hash) => password === "current-password" && hash === "test-hash" },
     issueToken: () => "unused",
     safeUser: user => user,
     checkRateLimit: () => ({ allowed: true }),
@@ -79,14 +82,14 @@ test("Google link start returns an authorization URL without exposing transactio
     status(code) { this.statusCode = code; return this; },
     json(body) { this.body = body; return this; }
   };
-  await handler({ user: { id: 42 }, query: {} }, response);
+  await handler({ user: { id: 42 }, query: {}, body: { password: "current-password" } }, response);
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.success, true);
   assert.match(response.body.authorizationUrl, /^https:\/\/accounts\.google\.com\//);
-  assert.equal(inserted.length, 1);
-  assert.match(inserted[0].sql, /intent,user_id,state_hash/);
-  assert.equal(inserted[0].params[0], "google");
-  assert.equal(inserted[0].params[1], "link_account");
-  assert.equal(inserted[0].params[2], 42);
+  assert.equal(inserted.length, 2);
+  assert.match(inserted[1].sql, /intent,user_id,state_hash/);
+  assert.equal(inserted[1].params[0], "google");
+  assert.equal(inserted[1].params[1], "link_account");
+  assert.equal(inserted[1].params[2], 42);
   assert.doesNotMatch(JSON.stringify(response.body), /codeVerifier/);
 });
