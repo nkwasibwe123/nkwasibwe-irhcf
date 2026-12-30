@@ -18,6 +18,10 @@ The target is continuous service with automatic recovery from process and compon
 6. **Integration plane** — optional search, email, payment, cloud, source control, and hardware/device integrations behind capability adapters. Each integration has independent readiness, permissions, quotas, and cost classification.
 7. **Observability/security plane** — liveness/readiness, structured logs, metrics, audit events, alert hooks, secret rotation, dependency health and incident diagnostics.
 
+## Chat streaming transport validation
+
+The production `/api/chat` route now uses the shared `backend/core/chat-http-transport.js` SSE writer. Its HTTP integration tests verify event framing, response headers, ready/delta/final sequences, structured error events, and safe handling of ended/disconnected responses. These tests validate the transport layer only; they do not yet claim that a real authenticated `/api/chat` request has completed against PostgreSQL and the full agent runtime.
+
 ## Hardware abstraction
 
 The application must not require a particular handset, CPU vendor, GPU model, or cloud vendor.
@@ -90,7 +94,7 @@ These are engineering targets, not currently achieved service-level guarantees:
 Implemented in the current branch: server-side provider adapters, central execution engine, strict zero-cost eligibility checks, durable task infrastructure, worker supervisor, graceful process shutdown, native storage/backup building blocks, and backend tests for provider routing and worker lifecycle.
 
 Still requiring implementation or external validation before claiming production-grade 24/7 availability:
-- authenticated HTTP end-to-end tests of `/api/chat` and streaming;
+- authenticated end-to-end tests against the production `/api/chat` route, including database-backed identity resolution and real agent execution; the shared SSE transport is now exercised over HTTP for ready/delta/final/error framing, headers, and disconnect handling;
 - external process supervision and health-check wiring for the actual deployment target;
 - multi-instance coordination and database failover;
 - backup restore drills and recovery-time measurements;
