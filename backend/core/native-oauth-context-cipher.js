@@ -15,7 +15,8 @@ function createNativeOAuthContextCipher({ keyring } = {}) {
   }
 
   function encryptPayload(value) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
+    if (!value || typeof value !== "object" || Array.isArray(value) ||
+        ![Object.prototype, null].includes(Object.getPrototypeOf(value))) {
       throw new TypeError("OAuth context must be a plain object.");
     }
     const plaintext = Buffer.from(JSON.stringify(value), "utf8");

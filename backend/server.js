@@ -74,6 +74,7 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { ensureFlutterwaveSchema, createFlutterwaveRouter } = require("./routes/flutterwave-routes");
 const { ensureNkwasibwePaySchema, createNkwasibwePayRouter } = require("./routes/nkwasibwe-pay-routes");
 const { ensureNccCardSchema, createNccCardRouter } = require("./routes/ncc-card-routes");
+const { createNccRecoveryRuntime } = require("./core/ncc-recovery-runtime");
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createGitHubAppClient } = require("./integrations/github-app-client");
@@ -481,6 +482,17 @@ app.use("/api/payments/nkwasibwe-pay", createNccCardRouter({
   authenticateToken,
   checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
 }));
+// NCC recovery is mounted only when all dedicated security configuration is present.
+// Missing configuration keeps the feature disabled without breaking ordinary NCC cards.
+const nccRecoveryRuntime = createNccRecoveryRuntime({
+  pool,
+  bcrypt,
+  authenticateToken,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
+});
+if (nccRecoveryRuntime.enabled) {
+  app.use("/api/payments/nkwasibwe-pay/ncc/device-recovery", nccRecoveryRuntime.router);
+}
 
 app.use("/api/owner", createPlatformOwnerSecurityRouter({
   pool,
@@ -33707,6 +33719,7 @@ async function startServer() {
       await ensureFlutterwaveSchema(pool);
       await ensureNkwasibwePaySchema(pool);
       await ensureNccCardSchema(pool);
+      if (nccRecoveryRuntime.enabled) await nccRecoveryRuntime.ensureSchema();
       await ensureMarketplaceChatSchema(pool);
       await ensureSocialSchema(pool);
       const handOfGodStatus = await handOfGodIntegration.initialize();

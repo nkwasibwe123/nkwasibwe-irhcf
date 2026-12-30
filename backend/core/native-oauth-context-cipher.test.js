@@ -44,6 +44,7 @@ test("rejects unsupported versions, malformed input, and non-object payloads", (
   assert.throws(() => cipher.decryptPayload("not-an-envelope"));
   assert.throws(() => cipher.encryptPayload("string"));
   assert.throws(() => cipher.encryptPayload([]));
+  assert.throws(() => cipher.encryptPayload(new Date()));
 });
 
 test("requires a native keyring and a 32-byte derived key", () => {
