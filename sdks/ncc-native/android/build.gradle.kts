@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "rw.nkwasibwe.ncc"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         minSdk = 23
