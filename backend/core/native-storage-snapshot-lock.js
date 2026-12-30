@@ -7,7 +7,7 @@ function createNativeStorageSnapshotLock({ pool, lockKey = SNAPSHOT_LOCK_KEY } =
     throw new Error("Native storage snapshot lock requires a PostgreSQL pool.");
   }
   const key = String(lockKey);
-  if (!/^-?\\d+$/.test(key)) throw new Error("Native storage snapshot lock key must be a bigint.");
+  if (!/^-?\d+$/.test(key)) throw new Error("Native storage snapshot lock key must be a bigint.");
 
   async function withLock(mode, task) {
     if (typeof task !== "function") throw new Error("Snapshot lock requires a task.");
