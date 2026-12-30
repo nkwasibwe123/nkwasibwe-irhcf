@@ -18,6 +18,20 @@ jobs:
   backend-node-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: irhcf_test
+          POSTGRES_PASSWORD: irhcf_test
+          POSTGRES_DB: irhcf_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U irhcf_test -d irhcf_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +41,8 @@ jobs:
         working-directory: backend
         run: npm ci --ignore-scripts
       - name: Test GitHub App client and routes
+        env:
+          N_STORAGE_TEST_DATABASE_URL: postgres://irhcf_test:irhcf_test@localhost:5432/irhcf_test
         working-directory: backend
         run: node --test integrations/github-app-client.test.js routes/github-app.test.js routes/n-internet.test.js routes/ncc-card-routes.test.js core/native-service-registry.test.js core/native-service-catalog.test.js core/native-file-storage.test.js core/native-storage-encryption.test.js core/native-encrypted-file-storage.test.js core/native-storage-service.test.js core/native-storage-operations.test.js routes/native-storage-routes.test.js core/native-storage-metadata.test.js core/native-storage-backup.test.js core/native-storage-runtime.test.js
       - name: Test N rendering power routes and security guards
