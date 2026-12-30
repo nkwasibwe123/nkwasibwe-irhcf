@@ -211,7 +211,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
   }
 
   async function reconcile(userId, { limit = 100 } = {}) {
-    return withUserLock(userId, async owner => {
+    return withMutationLock(() => withUserLock(userId, async owner => {
       const batchLimit = Math.max(1, Math.min(500, Number(limit) || 100));
       const [rows, blobs] = await Promise.all([
         metadata.list(Number(owner), { limit: 200 }),
