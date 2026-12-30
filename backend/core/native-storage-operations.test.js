@@ -16,6 +16,8 @@ test("schema establishes durable state, lease and recovery index", async () => {
   await ensureNativeStorageOperationsSchema({ query: async sql => { calls.push(sql); return {}; } });
   assert.match(calls[0], /native_storage_operations/);
   assert.match(calls[0], /lease_until/);
+  assert.match(calls[0], /max_attempts/);
+  assert.match(calls[0], /dead/);
   assert.match(calls[0], /FOR UPDATE SKIP LOCKED|CREATE INDEX/);
   assert.match(calls[0], /'pending','active','deleting','failed','completed'/);
 });
@@ -43,6 +45,8 @@ test("claim uses bounded leases and SKIP LOCKED for concurrent workers", async (
   const rows = await repository.claim({ workerId: "worker-a", limit: 1000, leaseMs: 1 });
   assert.equal(rows.length, 1);
   assert.match(captured.sql, /FOR UPDATE SKIP LOCKED/);
+  assert.match(captured.sql, /attempts < max_attempts/);
+  assert.match(captured.sql, /state=.dead./);
   assert.deepEqual(captured.params, [100, "worker-a", 5000]);
 });
 
@@ -56,7 +60,7 @@ test("recovery worker processes upload and delete operations and records termina
         { operation_id: OBJECT, operation_type: "delete" }
       ];
     },
-    async transition(id, from, to) { transitions.push({ id, from, to }); return {}; },
+    async transition(id, from, to, workerId) { transitions.push({ id, from, to, workerId }); return {}; },
     async release() { throw new Error("unexpected release"); }
   };
   const worker = createNativeStorageRecoveryWorker({
@@ -70,6 +74,7 @@ test("recovery worker processes upload and delete operations and records termina
   assert.deepEqual(await worker.runOnce(), { claimed: 2, completed: 2, failed: 0 });
   assert.deepEqual(calls, ["upload:" + OP, "delete:" + OBJECT]);
   assert.deepEqual(transitions.map(item => item.to), ["active", "completed"]);
+  assert.ok(transitions.every(item => item.workerId === "test-worker"));
 });
 
 test("failed recovery releases its lease for a later retry", async () => {
