@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("node:crypto");
 const { validateUserId } = require("./native-storage-metadata");
 
 function storageServiceError(message, code) {
@@ -8,12 +9,16 @@ function storageServiceError(message, code) {
   return error;
 }
 
-function createNativeStorageService({ encryptedStorage, metadata } = {}) {
+function createNativeStorageService({ encryptedStorage, metadata, operations } = {}) {
   if (!encryptedStorage || !["put", "get", "list", "remove"].every(name => typeof encryptedStorage[name] === "function")) {
     throw new Error("Native storage service requires encrypted file storage.");
   }
   if (!metadata || !["create", "get", "list", "markDeleted", "usage"].every(name => typeof metadata[name] === "function")) {
     throw new Error("Native storage service requires PostgreSQL metadata.");
+  }
+
+  if (!operations || !["create", "completeInline", "failInline"].every(name => typeof operations[name] === "function")) {
+    throw new Error("Native storage service requires durable operation ledger transitions.");
   }
 
   const userLocks = new Map();
@@ -49,8 +54,18 @@ function createNativeStorageService({ encryptedStorage, metadata } = {}) {
 
   async function put(userId, input = {}) {
     return withUserLock(userId, async owner => {
-      const saved = await encryptedStorage.put(owner, input);
+      const objectId = crypto.randomUUID();
+      const operationId = crypto.randomUUID();
+      const operation = await operations.create({
+        operationId, userId: Number(owner), objectId, operationType: "upload"
+      });
+      if (!operation || operation.state !== "pending") {
+        throw storageServiceError("Upload operation could not be reserved safely.", "N_STORAGE_OPERATION_RESERVATION_FAILED");
+      }
+      let saved = null;
       try {
+        // The stable object ID is recorded durably before ciphertext is written.
+        saved = await encryptedStorage.put(owner, { ...input, id: objectId });
         const row = await metadata.create({
           userId: Number(owner),
           id: saved.id,
@@ -62,11 +77,14 @@ function createNativeStorageService({ encryptedStorage, metadata } = {}) {
           keyId: saved.keyId
         });
         if (!row) throw storageServiceError("Storage metadata could not be committed.", "N_STORAGE_METADATA_COMMIT_FAILED");
+        const completed = await operations.completeInline(operation.operation_id, ["pending", "failed"], "active");
+        if (!completed) {
+          throw storageServiceError("Upload ledger could not be finalized.", "N_STORAGE_OPERATION_STATE_CONFLICT");
+        }
         return publicObject(row);
       } catch (error) {
-        // Compensate for a failed metadata commit. If cleanup itself fails,
-        // the per-account reconciler removes the unindexed ciphertext later.
-        await encryptedStorage.remove(owner, saved.id).catch(() => {});
+        if (saved) await encryptedStorage.remove(owner, saved.id).catch(() => {});
+        await operations.failInline(operation.operation_id, ["pending"], error && error.code).catch(() => {});
         throw error;
       }
     });
@@ -99,12 +117,26 @@ function createNativeStorageService({ encryptedStorage, metadata } = {}) {
     return withUserLock(userId, async owner => {
       const row = await metadata.get(Number(owner), objectId);
       if (!row) return false;
-      // PostgreSQL is authoritative: hide the object before deleting its blob.
-      // A crash after this point leaves only an orphan, which reconcile() removes.
-      const marked = await metadata.markDeleted(Number(owner), objectId);
-      if (!marked) return false;
-      await encryptedStorage.remove(owner, objectId);
-      return true;
+      const operation = await operations.create({
+        operationId: crypto.randomUUID(), userId: Number(owner),
+        objectId: String(objectId), operationType: "delete"
+      });
+      if (!operation || operation.state !== "deleting") {
+        if (operation && operation.state === "completed") return true;
+        throw storageServiceError("Delete operation could not be reserved safely.", "N_STORAGE_OPERATION_RESERVATION_FAILED");
+      }
+      try {
+        // Durable delete intent is recorded before metadata is hidden or blob removed.
+        const marked = await metadata.markDeleted(Number(owner), objectId);
+        if (!marked) return false;
+        await encryptedStorage.remove(owner, objectId);
+        const completed = await operations.completeInline(operation.operation_id, ["deleting", "failed"], "completed");
+        if (!completed) throw storageServiceError("Delete ledger could not be finalized.", "N_STORAGE_OPERATION_STATE_CONFLICT");
+        return true;
+      } catch (error) {
+        await operations.failInline(operation.operation_id, ["deleting"], error && error.code).catch(() => {});
+        throw error;
+      }
     });
   }
 
