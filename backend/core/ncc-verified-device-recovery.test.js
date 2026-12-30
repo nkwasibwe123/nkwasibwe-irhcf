@@ -41,3 +41,40 @@ test("replacement proof verifies only for the matching challenge and key", () =>
 test("uses a conservative default recovery cooldown", () => {
   assert.equal(DEFAULT_COOLDOWN_SECONDS, 86400);
 });
+
+
+test("begin serializes replacement requests and commits cancellation plus insert atomically", async () => {
+  const pair = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const jwk = pair.publicKey.export({ format: "jwk" });
+  const calls = [];
+  const client = {
+    async query(sql, params) {
+      calls.push({ sql: String(sql), params });
+      if (/SELECT device_id,status FROM ncc_device_bindings/.test(sql)) {
+        return { rows: [{ device_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "active" }] };
+      }
+      return { rows: [] };
+    },
+    release() { calls.push({ sql: "RELEASE" }); }
+  };
+  const pool = { async query() { throw new Error("begin must use transaction client"); }, async connect() { return client; } };
+  const recovery = createNccVerifiedDeviceRecovery({
+    pool,
+    recoveryCodeVault: { async consumeWithClient() { return true; } },
+    verifyIdentityProof: async () => true,
+    cooldownSeconds: 3600
+  });
+  const result = await recovery.begin({
+    userId: 7,
+    replacementDeviceId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    publicKeyJwk: jwk
+  });
+  assert.ok(result.requestId);
+  assert.equal(calls[0].sql, "BEGIN");
+  assert.match(calls[1].sql, /pg_advisory_xact_lock/);
+  assert.match(calls[2].sql, /SELECT device_id,status FROM ncc_device_bindings/);
+  assert.match(calls[3].sql, /UPDATE ncc_device_recovery_requests/);
+  assert.match(calls[4].sql, /INSERT INTO ncc_device_recovery_requests/);
+  assert.equal(calls[5].sql, "COMMIT");
+  assert.equal(calls[6].sql, "RELEASE");
+});
