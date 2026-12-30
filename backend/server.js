@@ -120,6 +120,7 @@ const { ProviderQuotaPool } = require("./core/provider-quota-pool");
 const { createPostgresProviderQuotaStore } = require("./core/provider-quota-postgres-store");
 const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = require("./core/chat-provider-fallback");
 const { registerTextProviders } = require("./core/provider-adapters");
+const { createExecutionEngineUniversalAIProvider } = require("./core/nkwasibwe-universal-ai-provider");
 const { readOpenAIAsyncIterable, readOpenAICompatibleSSE, readGeminiSSE } = require("./core/provider-streaming");
 const adapterRegistry = new AdapterRegistry();
 
@@ -143,6 +144,8 @@ const executionEngine = new ExecutionEngine({
       : "Provider returned no response."
   })
 });
+// One universal facade delegates to the existing registry/engine; it owns no provider clients or credentials.
+const universalAIProvider = createExecutionEngineUniversalAIProvider({ executionEngine });
 const { CapabilityRegistry } = require("./capabilities/registry");
 const capabilityRegistry = new CapabilityRegistry(pool);
 
@@ -13717,22 +13720,19 @@ async function executeAIProvider(
 
   let result;
   try {
-    result = await executionEngine.execute({
-      action: "generate_text",
-      capabilities: ["response_generation"],
-      authorized: false,
-      userId: options.userId || null,
-      taskId: options.taskId || null,
-      taskRunId: options.taskRunId || null,
-      input: {
-        messages: normalizedMessages,
-        options
-      },
-      metadata: {
-        providerOptions: options,
-        ...(options.zeroCostOnly === true ? { zeroCostOnly: true } : {})
-      }
+    const universalResult = await universalAIProvider.generate({
+      messages: normalizedMessages,
+      task: "general",
+      options
     });
+    result = {
+      provider: universalResult.selectedProvider,
+      result: universalResult.response,
+      adapter: universalResult.adapter,
+      executionId: universalResult.executionId,
+      attempts: universalResult.attempts,
+      attemptedAdapters: universalResult.attemptedAdapters
+    };
   } catch (providerError) {
     // Use a configured local OpenAI-compatible model only after all cloud
     // adapters fail. It must be explicitly configured by the administrator.
