@@ -140,3 +140,43 @@ test("universal provider delegates to the existing ExecutionEngine without a sec
     task: "vision"
   }), { code: "IRHCF_AI_CAPABILITY_UNAVAILABLE" });
 });
+
+
+test("universal facade uses the real IRHCF registry, budget gate and failover engine", async () => {
+  const { AdapterRegistry } = require("./adapter-registry");
+  const { ExecutionEngine } = require("./execution-engine");
+  const { registerTextProviders } = require("./provider-adapters");
+  const registry = new AdapterRegistry();
+  const env = {
+    IRHCF_ZERO_COST_MODE: "true",
+    IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:8080/v1",
+    IRHCF_LOCAL_LLM_MODEL: "test-local"
+  };
+  registerTextProviders(registry, {
+    local: {
+      execute: async () => { throw Object.assign(new Error("local endpoint unavailable"), { code: "LOCAL_DOWN" }); }
+    },
+    groq: {
+      costClass: "free_quota",
+      freeQuotaAvailable: true,
+      termsVerified: true,
+      execute: async () => ({ choices: [{ message: { content: "verified fallback" } }] })
+    },
+    openai: {
+      costClass: "paid",
+      execute: async () => ({ choices: [{ message: { content: "must never run" } }] })
+    }
+  }, { env });
+  const engine = new ExecutionEngine({ adapterRegistry: registry, costPolicyEnv: env });
+  const { createExecutionEngineUniversalAIProvider } = require("./nkwasibwe-universal-ai-provider");
+  const universal = createExecutionEngineUniversalAIProvider({ executionEngine: engine, env });
+  const result = await universal.generate({
+    messages: [{ role: "user", content: "test central routing" }],
+    options: { zeroCostOnly: true }
+  });
+  assert.equal(result.text, "verified fallback");
+  assert.equal(result.selectedProvider, "groq");
+  assert.equal(result.attempts, 2);
+  assert.deepEqual(result.attemptedAdapters, ["local-text", "groq-text"]);
+  assert.equal(registry.get("openai-text"), null, "paid provider must not be registered in zero-cost mode");
+});
