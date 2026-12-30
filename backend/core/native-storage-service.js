@@ -63,6 +63,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
         throw storageServiceError("Upload operation could not be reserved safely.", "N_STORAGE_OPERATION_RESERVATION_FAILED");
       }
       let saved = null;
+      let metadataRow = null;
       try {
         // The stable object ID is recorded durably before ciphertext is written.
         saved = await encryptedStorage.put(owner, { ...input, id: objectId });
@@ -77,12 +78,14 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
           keyId: saved.keyId
         });
         if (!row) throw storageServiceError("Storage metadata could not be committed.", "N_STORAGE_METADATA_COMMIT_FAILED");
+        metadataRow = row;
         const completed = await operations.completeInline(operation.operation_id, ["pending", "failed"], "active");
         if (!completed) {
           throw storageServiceError("Upload ledger could not be finalized.", "N_STORAGE_OPERATION_STATE_CONFLICT");
         }
         return publicObject(row);
       } catch (error) {
+        if (metadataRow) await metadata.markDeleted(Number(owner), objectId).catch(() => {});
         if (saved) await encryptedStorage.remove(owner, saved.id).catch(() => {});
         await operations.failInline(operation.operation_id, ["pending"], error && error.code).catch(() => {});
         throw error;
@@ -145,6 +148,41 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
     });
   }
 
+  function createRecoveryHandlers() {
+    return Object.freeze({
+      async upload(operation) {
+        const owner = String(validateUserId(operation.user_id));
+        const objectId = String(operation.object_id);
+        const stored = await encryptedStorage.get(owner, objectId);
+        if (!stored) {
+          throw storageServiceError("Pending upload has no encrypted blob to recover.", "N_STORAGE_RECOVERY_BLOB_MISSING");
+        }
+        const existing = await metadata.get(Number(owner), objectId);
+        if (existing) return existing;
+        const item = stored.metadata || {};
+        const row = await metadata.create({
+          userId: Number(owner),
+          id: objectId,
+          name: item.name,
+          contentType: item.contentType,
+          logicalBytes: Number(item.originalBytes),
+          storedBytes: Number(item.bytes),
+          sha256: item.sha256,
+          keyId: item.keyId
+        });
+        if (!row) throw storageServiceError("Recovered upload metadata could not be committed.", "N_STORAGE_METADATA_COMMIT_FAILED");
+        return row;
+      },
+      async delete(operation) {
+        const owner = String(validateUserId(operation.user_id));
+        const objectId = String(operation.object_id);
+        await metadata.markDeleted(Number(owner), objectId);
+        await encryptedStorage.remove(owner, objectId);
+        return true;
+      }
+    });
+  }
+
   async function usage(userId) {
     const owner = String(validateUserId(userId));
     return metadata.usage(Number(owner));
@@ -176,7 +214,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
     });
   }
 
-  return Object.freeze({ put, get, list, remove, usage, reconcile });
+  return Object.freeze({ put, get, list, remove, usage, reconcile, createRecoveryHandlers });
 }
 
 module.exports = { createNativeStorageService };
