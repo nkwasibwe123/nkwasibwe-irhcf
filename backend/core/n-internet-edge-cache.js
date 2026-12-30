@@ -217,8 +217,6 @@ function createNInternetEdgeCache(options = {}) {
       });
       const removed = [];
       for (const candidate of plan.evict) {
-        const current = await get(candidate.sha256);
-        if (!current) continue;
         const latest = (await listEntries()).find((entry) => entry.sha256 === candidate.sha256);
         if (!latest || latest.pinned || latest.inUse) continue;
         await remove(candidate.sha256);
