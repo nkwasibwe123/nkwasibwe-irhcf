@@ -37,6 +37,7 @@ async function ensureNccCardSchema(pool) {
     CREATE INDEX IF NOT EXISTS idx_ncc_device_challenges_user_created
       ON ncc_device_challenges(user_id, created_at DESC);
   `);
+  await ensureNccDeviceProofSchema(pool);
 }
 
 function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
