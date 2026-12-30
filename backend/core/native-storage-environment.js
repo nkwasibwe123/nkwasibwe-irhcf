@@ -60,6 +60,10 @@ function createNativeStorageRuntimeFromEnvironment({ pool, env = process.env } =
   const encodedKeyring = String(env.IRHCF_NATIVE_STORAGE_ENCRYPTION_KEYS || "").trim();
   const backupRoot = String(env.IRHCF_NATIVE_STORAGE_BACKUP_DIR || "").trim();
   const keyId = String(env.IRHCF_NATIVE_STORAGE_KEY_ID || "local-v1").trim();
+  const backupIntervalMs = Number(env.IRHCF_NATIVE_STORAGE_BACKUP_INTERVAL_MS || 0);
+  const backupKeepLast = Number(env.IRHCF_NATIVE_STORAGE_BACKUP_KEEP_LAST || 3);
+  const backupMaxBackups = Number(env.IRHCF_NATIVE_STORAGE_BACKUP_MAX_BACKUPS || 10);
+  const backupMaxAgeMs = Number(env.IRHCF_NATIVE_STORAGE_BACKUP_MAX_AGE_MS || 30 * 24 * 60 * 60 * 1000);
 
   if (!path.isAbsolute(rootDir)) {
     const error = new Error("Enabled native storage requires an absolute IRHCF_NATIVE_STORAGE_DIR.");
@@ -79,7 +83,11 @@ function createNativeStorageRuntimeFromEnvironment({ pool, env = process.env } =
     rootDir,
     backupRoot: backupRoot || null,
     keyProvider,
-    keyId
+    keyId,
+    backupIntervalMs,
+    backupKeepLast,
+    backupMaxBackups,
+    backupMaxAgeMs
   });
 }
 
