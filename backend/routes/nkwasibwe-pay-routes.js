@@ -25,11 +25,22 @@ async function ensureNkwasibwePaySchema(pool) {
   `);
 }
 
-function createNkwasibwePayRouter({ pool, authenticateToken, env = process.env } = {}) {
+function createNkwasibwePayRouter({ pool, authenticateToken, checkRateLimit, env = process.env } = {}) {
   if (!pool || typeof authenticateToken !== "function") {
     throw new Error("Nkwasibwe Pay router requires a database pool and authentication middleware.");
   }
   const router = express.Router();
+
+  function enforceRateLimit(req, res, namespace, limit) {
+    if (typeof checkRateLimit !== "function") return true;
+    const result = checkRateLimit(req, namespace, limit);
+    if (result?.allowed === true) return true;
+    const retryAfter = Math.max(1, Math.min(3600, Number(result?.retryAfter) || 60));
+    res.setHeader("Retry-After", String(retryAfter));
+    res.setHeader("Cache-Control", "no-store");
+    res.status(429).json({ success: false, code: "PAY_RATE_LIMITED", retryAfter });
+    return false;
+  }
 
   router.get("/status", authenticateToken, (req, res) => {
     const enabled = isSimulatorEnabled(env);
@@ -47,6 +58,7 @@ function createNkwasibwePayRouter({ pool, authenticateToken, env = process.env }
   });
 
   router.post("/simulate", authenticateToken, async (req, res) => {
+    if (!enforceRateLimit(req, res, "nkwasibwe-pay-simulate", 20)) return;
     if (!isSimulatorEnabled(env)) {
       return res.status(403).json({ success: false, code: "PAY_SANDBOX_DISABLED" });
     }
@@ -106,7 +118,37 @@ function createNkwasibwePayRouter({ pool, authenticateToken, env = process.env }
     }
   });
 
+  router.get("/simulations", authenticateToken, async (req, res) => {
+    if (!enforceRateLimit(req, res, "nkwasibwe-pay-history", 60)) return;
+    if (!isSimulatorEnabled(env)) return res.status(403).json({ success: false, code: "PAY_SANDBOX_DISABLED" });
+    const rawLimit = Number(req.query.limit ?? 20);
+    const rawOffset = Number(req.query.offset ?? 0);
+    if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100 ||
+        !Number.isInteger(rawOffset) || rawOffset < 0 || rawOffset > 1_000_000) {
+      return res.status(400).json({ success: false, code: "INVALID_PAGINATION" });
+    }
+    try {
+      const result = await pool.query(
+        `SELECT id,amount_minor,currency,outcome,developer_share_minor,
+                service_fund_share_minor,created_at
+         FROM nkwasibwe_pay_simulations
+         WHERE user_id=$1
+         ORDER BY created_at DESC, id DESC
+         LIMIT $2 OFFSET $3`,
+        [req.user.id, rawLimit, rawOffset]
+      );
+      return res.json({
+        success: true, mode: "sandbox", simulatedOnly: true, realMoneyMoved: false,
+        simulations: result.rows, pagination: { limit: rawLimit, offset: rawOffset, returned: result.rows.length }
+      });
+    } catch (error) {
+      console.error("[NKWASIBWE_PAY] Sandbox history failed:", String(error?.message || error).slice(0, 250));
+      return res.status(503).json({ success: false, code: "PAY_SANDBOX_UNAVAILABLE" });
+    }
+  });
+
   router.get("/simulations/:id", authenticateToken, async (req, res) => {
+    if (!enforceRateLimit(req, res, "nkwasibwe-pay-history", 60)) return;
     if (!isSimulatorEnabled(env)) return res.status(403).json({ success: false, code: "PAY_SANDBOX_DISABLED" });
     const id = String(req.params.id || "");
     if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ success: false, code: "INVALID_SIMULATION_ID" });
