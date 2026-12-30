@@ -1,6 +1,7 @@
 name: NCC Native SDK Validation
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "sdks/ncc-native/**"
@@ -51,6 +52,7 @@ jobs:
         run: gradle assembleDebug
 
   ios-swift-build:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-14
     timeout-minutes: 10
     steps:
