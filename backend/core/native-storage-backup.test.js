@@ -62,7 +62,9 @@ test("creates an encrypted backup and restores encrypted objects into an empty r
 test("refuses plaintext objects and refuses restore into a non-empty target", async t => {
   const f = await fixture(t);
   await f.disk.put("7", { data: Buffer.from("legacy plaintext") });
+  const legacy = await f.disk.list("7");
   await assert.rejects(f.backup.createBackup(), { code: "N_STORAGE_BACKUP_PLAINTEXT_BLOCKED" });
+  await f.disk.remove("7", legacy[0].id);
   const saved = await f.storage.put("7", { data: Buffer.from("safe") });
   const backup = await f.backup.createBackup();
   await assert.rejects(f.backup.restoreBackup(backup.backupId), { code: "N_STORAGE_RESTORE_TARGET_NOT_EMPTY" });
