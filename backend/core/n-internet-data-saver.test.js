@@ -51,14 +51,14 @@ test("application-boundary gzip compression is measured and requires both opt-in
   const { compressNInternetTextPayload } = require("./n-internet-data-saver");
   const body = "Nkwasibwe IRHCF offline-first content ".repeat(300);
   const result = compressNInternetTextPayload({
-    body, contentType: "text/plain; charset=utf-8", userOptIn: true, ownerEnabled: true
+    body, contentType: "text/plain; charset=utf-8", userOptIn: true, ownerEnabled: true, acceptEncoding: "br, gzip"
   });
   assert.equal(result.applied, true);
   assert.equal(result.contentEncoding, "gzip");
   assert.ok(result.outputBytes < result.inputBytes);
   assert.equal(result.savingsBytes, result.inputBytes - result.outputBytes);
   assert.equal(zlib.gunzipSync(result.body).toString("utf8"), body);
-  const disabled = compressNInternetTextPayload({ body, contentType: "text/plain", userOptIn: true, ownerEnabled: false });
+  const disabled = compressNInternetTextPayload({ body, contentType: "text/plain", userOptIn: true, ownerEnabled: false, acceptEncoding: "gzip" });
   assert.equal(disabled.applied, false);
   assert.equal(disabled.reason, "data_saver_not_explicitly_enabled");
 });
@@ -73,9 +73,23 @@ test("application-boundary compression leaves encrypted, already encoded and ove
     { maxPayloadBytes: 100 }
   ]) {
     const result = compressNInternetTextPayload({
-      body, contentType: "text/plain", userOptIn: true, ownerEnabled: true, ...options
+      body, contentType: "text/plain", userOptIn: true, ownerEnabled: true, acceptEncoding: "gzip", ...options
     });
     assert.equal(result.applied, false);
     assert.equal(result.body.toString("utf8"), body);
   }
+});
+
+test("gzip negotiation honors q-values and rejects clients without gzip support", () => {
+  const { acceptsGzip, compressNInternetTextPayload } = require("./n-internet-data-saver");
+  assert.equal(acceptsGzip("br, gzip"), true);
+  assert.equal(acceptsGzip("gzip;q=0"), false);
+  assert.equal(acceptsGzip("gzip;q=0.5"), true);
+  assert.equal(acceptsGzip("br, deflate"), false);
+  const result = compressNInternetTextPayload({
+    body: "x".repeat(4096), contentType: "text/plain",
+    userOptIn: true, ownerEnabled: true, acceptEncoding: "gzip;q=0"
+  });
+  assert.equal(result.applied, false);
+  assert.equal(result.reason, "client_does_not_accept_gzip");
 });
