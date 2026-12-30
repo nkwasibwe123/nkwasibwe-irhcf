@@ -179,7 +179,7 @@ function createNativeStorageKeyRotationRepository(pool) {
 function createNativeStorageKeyRotationWorker({
   jobs,
   service,
-  workerId = "n-storage-key-rotation",
+  workerId = "n-storage-key-rotation-" + crypto.randomUUID(),
   intervalMs = 0,
   batchSize = 25,
   leaseMs = 300000,
