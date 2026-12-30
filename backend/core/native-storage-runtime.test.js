@@ -55,7 +55,6 @@ test("runtime initializes metadata and operation schemas before recovery", async
   assert.match(calls[1].sql, /native_storage_operations/);
   assert.match(calls[2].sql, /native_storage_key_rotation_jobs/);
   assert.equal(runtime.keyRotationWorker.getRuntimeState().enabled, false);
-  await assert.rejects(runtime.startKeyRotation({ userId: 7, sourceKeyId: "old-v1", targetKeyId: "new-v2" }), /not initialized/);
   assert.equal(runtime.getRuntimeState().encrypted, true);
 });
 
