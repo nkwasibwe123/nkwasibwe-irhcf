@@ -149,6 +149,42 @@ test("PostgreSQL integration: recovery completes upload after blob write but bef
     });
   });
 
+test("PostgreSQL integration: stale delete lease cannot tombstone an object after another worker can reclaim it",
+  { skip: !connectionString }, async t => {
+    await withDatabase(t, async ({ pool, userId }) => {
+      const operations = createNativeStorageOperationsRepository(pool);
+      const metadata = createNativeStorageMetadataRepository(pool);
+      const objectId = crypto.randomUUID();
+      const operationId = crypto.randomUUID();
+      await metadata.create({
+        userId, id: objectId, name: "lease-fence.bin",
+        logicalBytes: 9, storedBytes: 41,
+        sha256: crypto.createHash("sha256").update("lease-fence").digest("hex"),
+        keyId: "test-v1"
+      });
+      await operations.create({ operationId, userId, objectId, operationType: "delete" });
+      const [stale] = await operations.claim({ workerId: "stale-delete-worker", limit: 1, leaseMs: 60000 });
+      assert.ok(stale);
+      await pool.query(
+        "UPDATE native_storage_operations SET lease_until=NOW()-INTERVAL '1 second' WHERE operation_id=$1",
+        [operationId]
+      );
+      await assert.rejects(metadata.markDeletedWithOperationLease({
+        userId, objectId, operationId, leaseOwner: stale.lease_owner
+      }), { code: "N_STORAGE_OPERATION_LEASE_LOST" });
+      assert.ok(await metadata.get(userId, objectId), "stale worker must not hide the object");
+
+      const [current] = await operations.claim({ workerId: "current-delete-worker", limit: 1, leaseMs: 60000 });
+      assert.ok(current);
+      assert.equal(current.lease_owner, "current-delete-worker");
+      const tombstone = await metadata.markDeletedWithOperationLease({
+        userId, objectId, operationId, leaseOwner: current.lease_owner
+      });
+      assert.ok(tombstone.deleted_at);
+      assert.equal(await metadata.get(userId, objectId), null);
+    });
+  });
+
 test("PostgreSQL integration: recovery finishes delete after metadata is hidden but blob removal was interrupted",
   { skip: !connectionString }, async t => {
     await withDatabase(t, async ({ pool, userId }) => {
@@ -162,14 +198,13 @@ test("PostgreSQL integration: recovery finishes delete after metadata is hidden 
         sha256: crypto.createHash("sha256").update("delete-content").digest("hex"),
         keyId: "test-v1"
       });
-      await metadata.markDeleted(userId, objectId);
       let blobPresent = true;
       const encryptedStorage = {
         async put() { throw new Error("not used"); },
         async get() { return null; },
         async list() { return []; },
-        async remove(owner, id) {
-          if (Number(owner) === userId && id === objectId) blobPresent = false;
+        async remove(owner, id, storageKey) {
+          if (Number(owner) === userId && id === objectId && storageKey === objectId) blobPresent = false;
           return true;
         }
       };
@@ -185,6 +220,10 @@ test("PostgreSQL integration: recovery finishes delete after metadata is hidden 
       const result = await worker.runOnce();
       assert.deepEqual(result, { claimed: 1, completed: 1, failed: 0 });
       assert.equal(blobPresent, false);
+      assert.equal(await metadata.get(userId, objectId), null);
+      const tombstone = await metadata.getIncludingDeleted(userId, objectId);
+      assert.ok(tombstone.deleted_at);
+      assert.equal(tombstone.storage_key, objectId);
       const ledger = await pool.query(
         "SELECT state FROM native_storage_operations WHERE operation_id=$1", [operationId]
       );
