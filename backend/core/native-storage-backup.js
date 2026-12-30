@@ -191,6 +191,7 @@ function createNativeStorageBackup({
     const stagingRoot = roots.source + ".restore-" + crypto.randomUUID();
     const stagingDisk = createNativeFileStorage({ rootDir: stagingRoot, maxFileBytes: maxBytes,
       userQuotaBytes: maxBytes, maxFilesPerUser: 10000 });
+    await fs.mkdir(stagingRoot, { recursive: true, mode: 0o700 });
     const restored = [];
     try {
       for (const item of validated) {
