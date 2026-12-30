@@ -267,7 +267,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
       });
       const verified = await encryptedStorage.get(owner, row.id, nextStorageKey);
       if (!verified || !verified.data.equals(stored.data) ||
-          verified.metadata.keyId !== encryptedStorage.encryptedStorageKeyId) {
+          verified.metadata.keyId !== encryptedStorage.activeKeyId) {
         // Never delete the previous generation if verification of the new one fails.
         throw storageServiceError("New encryption generation failed verification; previous generation was preserved.", "N_STORAGE_ROTATION_VERIFY_FAILED");
       }
