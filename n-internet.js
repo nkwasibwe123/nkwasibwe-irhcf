@@ -157,6 +157,42 @@
     }
   }
 
+  async function loadCacheDiagnostics(){
+    const button=$("refreshCacheDiagnosticsButton");
+    if(button)button.disabled=true;
+    $("cacheDiagnosticsMessage").textContent="Checking local edge cache integrity and capacity…";
+    try{
+      const [healthResult,statsResult]=await Promise.all([
+        api("/cache/health"),api("/cache/stats")
+      ]);
+      const report=healthResult.report||{};
+      const stats=statsResult.stats||{};
+      const issueCount=["corruptMetadata","missingBlobs","sizeMismatches","hashMismatches","orphanBlobs"].reduce(
+        (sum,key)=>sum+(Number(report[key])||0),0
+      );
+      $("cacheState").textContent=issueCount===0?"HEALTHY":"ISSUES";
+      $("cacheObjects").textContent=String(Number(stats.objects)||0);
+      $("cacheBytes").textContent=String(Number(stats.bytes)||0);
+      $("cacheIssues").textContent=String(issueCount);
+      $("cacheDiagnosticsOutput").textContent=JSON.stringify({
+        health:report,stats,
+        note:"Read-only diagnostics. No files were deleted or repaired."
+      },null,2);
+      $("cacheDiagnosticsMessage").textContent=issueCount===0
+        ?"Integrity check completed. No reported corruption or missing objects."
+        :"Integrity check found issues. Automatic destructive repair was not attempted.";
+    }catch(error){
+      $("cacheState").textContent="UNAVAILABLE";
+      $("cacheObjects").textContent="—";
+      $("cacheBytes").textContent="—";
+      $("cacheIssues").textContent="—";
+      $("cacheDiagnosticsOutput").textContent="Cache diagnostics unavailable: "+String(error.message||error).slice(0,220);
+      $("cacheDiagnosticsMessage").textContent="The cache may be unconfigured or unavailable. Network access is not affected by this read-only check.";
+    }finally{
+      if(button)button.disabled=false;
+    }
+  }
+
   async function refresh(){
     if(refreshInProgress)return;
     refreshInProgress=true;
@@ -171,6 +207,8 @@
       $("diagnosticsOutput").textContent=JSON.stringify(status,null,2);
       const data=await api("/nodes");
       if(data.success!==true)throw new Error("Node registry did not return a valid response.");
+      $("cacheDiagnosticsPanel").hidden=false;
+      await loadCacheDiagnostics();
       $("ownerControls").hidden=false;
       $("enrollNodePanel").hidden=false;
       $("nodesPanel").hidden=false;
@@ -190,6 +228,7 @@
       $("statusMessage").textContent="Authenticated owner access verified. Node registration is available; network forwarding remains disabled.";
       setBadge("connected","Owner verified");
     }catch(error){
+      $("cacheDiagnosticsPanel").hidden=true;
       $("ownerControls").hidden=true;
       $("enrollNodePanel").hidden=true;
       $("nodesPanel").hidden=true;
@@ -203,6 +242,7 @@
   }
 
   $("refreshButton").addEventListener("click",()=>void refresh());
+  $("refreshCacheDiagnosticsButton").addEventListener("click",()=>void loadCacheDiagnostics());
   $("loadWireGuardPlanButton").addEventListener("click",()=>void loadWireGuardPlan());
 
   $("tokenForm").addEventListener("submit",async event=>{

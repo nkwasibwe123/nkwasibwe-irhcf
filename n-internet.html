@@ -32,6 +32,18 @@
       <pre id="diagnosticsOutput" class="nr-output" aria-live="polite">Diagnostics have not loaded.</pre>
     </section>
 
+    <section id="cacheDiagnosticsPanel" class="nr-panel" hidden>
+      <div class="nr-section-heading"><div><h2>Edge cache diagnostics</h2><p>Owner-only, read-only integrity and capacity checks. Health checks never delete or repair cache objects.</p></div><button id="refreshCacheDiagnosticsButton" class="nr-button nr-secondary" type="button">Refresh cache</button></div>
+      <div class="nr-stat-grid">
+        <div class="nr-stat"><span>Cache state</span><strong id="cacheState">—</strong><small>Configured is not verified</small></div>
+        <div class="nr-stat"><span>Stored objects</span><strong id="cacheObjects">—</strong><small>Valid, unexpired entries</small></div>
+        <div class="nr-stat"><span>Stored bytes</span><strong id="cacheBytes">—</strong><small>Local cache footprint</small></div>
+        <div class="nr-stat"><span>Integrity issues</span><strong id="cacheIssues">—</strong><small>Corrupt, missing or mismatched data</small></div>
+      </div>
+      <p id="cacheDiagnosticsMessage" class="nr-muted" role="status" aria-live="polite">Cache diagnostics have not loaded.</p>
+      <pre id="cacheDiagnosticsOutput" class="nr-output" aria-live="polite">No cache report available.</pre>
+    </section>
+
     <section id="ownerControls" class="nr-panel" hidden>
       <h2>Issue a one-time enrollment token</h2>
       <p class="nr-muted">Tokens are shown once. Share them only with a device you control. They expire automatically and can enroll one node only.</p>

@@ -78,6 +78,7 @@ const { createGitHubAppClient } = require("./integrations/github-app-client");
 const { createSoftwareFactoryCandidatePublisher } = require("./core/software-factory-candidate-publisher");
 const { createGitHubAppRouter } = require("./routes/github-app");
 const { createNInternetRouter } = require("./routes/n-internet");
+const { createNInternetEdgeCache } = require("./core/n-internet-edge-cache");
 const { createNRenderingPowerRouter } = require("./routes/n-rendering-power");
 const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
@@ -33412,6 +33413,14 @@ app.use(
   createHandOfGodRouter({ express, integration: handOfGodIntegration, authenticateToken })
 );
 
+// The edge cache is instantiated only when an operator supplies a safe absolute
+// directory. No directory is created and no disk is touched during startup.
+const nInternetCacheDir = String(process.env.N_INTERNET_CACHE_DIR || "").trim();
+const nInternetCacheSegments = nInternetCacheDir.split(/[\\/]+/);
+const nInternetEdgeCache = path.isAbsolute(nInternetCacheDir) &&
+  !nInternetCacheSegments.includes("..") && !nInternetCacheDir.includes("\\0")
+  ? createNInternetEdgeCache({ directory:nInternetCacheDir }) : null;
+
 // N-Internet read-only diagnostics. Configuration is reported as unverified until
 // a real transport probe and durable worker checks are implemented.
 app.use(
@@ -33423,6 +33432,7 @@ app.use(
     wireGuardCidr: process.env.N_INTERNET_WIREGUARD_CIDR || "",
     wireGuardServerPublicKey: process.env.N_INTERNET_WIREGUARD_SERVER_PUBLIC_KEY || "",
     wireGuardEndpoint: process.env.N_INTERNET_WIREGUARD_ENDPOINT || "",
+    edgeCache: nInternetEdgeCache,
     getWorkerSupervisorState: () => workerSupervisor.getRuntimeState()
   })
 );

@@ -141,7 +141,8 @@ function createNInternetRouter({
   ownerDbUserId = "",
   wireGuardCidr = process.env.N_INTERNET_WIREGUARD_CIDR || "",
   wireGuardServerPublicKey = process.env.N_INTERNET_WIREGUARD_SERVER_PUBLIC_KEY || "",
-  wireGuardEndpoint = process.env.N_INTERNET_WIREGUARD_ENDPOINT || ""
+  wireGuardEndpoint = process.env.N_INTERNET_WIREGUARD_ENDPOINT || "",
+  edgeCache = null
 } = {}) {
   if (typeof authenticateToken !== "function") {
     throw new TypeError("N-Internet routes require authentication.");
@@ -216,6 +217,30 @@ function createNInternetRouter({
         code: "N_INTERNET_STATUS_UNAVAILABLE",
         error: String(error?.message || error).slice(0, 200)
       });
+    }
+  });
+
+
+  router.get("/cache/health", ownerOnly, async (req, res) => {
+    if (!edgeCache || typeof edgeCache.checkHealth !== "function") {
+      return res.status(503).json({ success:false, code:"N_INTERNET_CACHE_UNAVAILABLE", error:"The local edge cache is not configured." });
+    }
+    try {
+      const report = await edgeCache.checkHealth();
+      return res.json({ success:true, report, destructiveRepairsPerformed:0 });
+    } catch (error) {
+      return res.status(503).json({ success:false, code:"N_INTERNET_CACHE_HEALTH_FAILED", error:String(error?.message || error).slice(0,200) });
+    }
+  });
+
+  router.get("/cache/stats", ownerOnly, async (req, res) => {
+    if (!edgeCache || typeof edgeCache.stats !== "function") {
+      return res.status(503).json({ success:false, code:"N_INTERNET_CACHE_UNAVAILABLE", error:"The local edge cache is not configured." });
+    }
+    try {
+      return res.json({ success:true, stats:await edgeCache.stats() });
+    } catch (error) {
+      return res.status(503).json({ success:false, code:"N_INTERNET_CACHE_STATS_FAILED", error:String(error?.message || error).slice(0,200) });
     }
   });
 

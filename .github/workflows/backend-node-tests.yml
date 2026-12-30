@@ -18,6 +18,20 @@ jobs:
   backend-node-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ninternet_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ninternet_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,7 +42,9 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Test GitHub App client and routes
         working-directory: backend
-        run: node --test integrations/github-app-client.test.js routes/github-app.test.js routes/n-internet.test.js routes/google-signin-auth.test.js routes/ncc-card.test.js
+        env:
+          N_INTERNET_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ninternet_test
+        run: node --test integrations/github-app-client.test.js routes/github-app.test.js routes/n-internet.test.js routes/google-signin-auth.test.js routes/ncc-card.test.js core/n-internet-edge-cache.test.js core/n-internet-data-saver.test.js core/n-internet-cache-quota.test.js core/n-internet-gateway-policy.test.js core/n-internet-node-agent.test.js core/n-internet-node-registry.test.js core/n-internet-offline-queue.test.js core/n-internet-postgres-queue.test.js core/n-internet-postgres-queue.integration.test.js core/n-internet-sync-protocol.test.js core/n-internet-sync-worker.test.js core/n-internet-performance-policy.test.js
       - name: Test N rendering power routes and security guards
         working-directory: backend
         run: node --test routes/n-rendering-power.test.js

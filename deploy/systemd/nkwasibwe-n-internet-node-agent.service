@@ -1,0 +1,29 @@
+[Unit]
+Description=Nkwasibwe IRHCF N-Internet Node Health Agent
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=n-internet
+Group=n-internet
+EnvironmentFile=/etc/nkwasibwe/n-internet-node-agent.env
+ExecStart=/usr/bin/node /opt/nkwasibwe-irhcf/backend/scripts/n-internet-node-agent.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
