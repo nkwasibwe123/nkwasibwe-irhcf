@@ -12,11 +12,12 @@ function signed(pair, options = {}) {
   const nonce = options.nonce ?? crypto.randomBytes(24).toString("base64url");
   const method = options.method ?? "POST";
   const path = options.path ?? "/api/payments/nkwasibwe-pay/ncc/card";
-  const message = canonicalRequest({ method, path, timestamp, nonce });
+  const bodyHash = options.bodyHash ?? crypto.createHash("sha256").update(options.body ?? "", "utf8").digest("hex");
+  const message = canonicalRequest({ method, path, timestamp, nonce, bodyHash });
   const signature = crypto.sign("sha256", Buffer.from(message), {
     key: pair.privateKey, dsaEncoding: "ieee-p1363"
   }).toString("base64url");
-  return { timestamp, nonce, method, path, signature };
+  return { timestamp, nonce, method, path, bodyHash, signature };
 }
 
 test("accepts only a valid, fresh P-256 signature", () => {
@@ -41,7 +42,7 @@ test("middleware fails closed without authenticated user or active device proof"
 });
 
 test("middleware rejects invalid device signatures and never calls next", async () => {
-  const middleware = createNccDeviceProofMiddleware({ pool: { async query() { return { rows: [{ public_key_jwk: {} }] }; } } });
+  const middleware = createNccDeviceProofMiddleware({ pool: { async query() { return { rows: [{ device_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "active", public_key_jwk: {} }] }; } } });
   const headers = {
     "X-NCC-Device-ID": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     "X-NCC-Timestamp": String(Date.now()),
@@ -63,7 +64,7 @@ test("stores nonce after proof validation and rejects replay atomically", async 
   let nonceUsed = false;
   const pool = { async query(sql, params) {
     calls.push(sql);
-    if (/SELECT public_key_jwk/.test(sql)) return { rows: [{ public_key_jwk: publicKeyJwk }] };
+    if (/SELECT device_id,status,public_key_jwk/.test(sql)) { assert.equal(params.length, 1); return { rows: [{ device_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "active", public_key_jwk: publicKeyJwk }] }; }
     if (/INSERT INTO ncc_device_request_nonces/.test(sql)) {
       if (nonceUsed) return { rows: [] };
       nonceUsed = true;
@@ -101,4 +102,39 @@ test("database failure is fail-closed", async () => {
   await middleware(req,res,()=>assert.fail("must fail closed"));
   assert.equal(state.statusCode,503);
   assert.equal(state.body.code,"NCC_DEVICE_PROOF_UNAVAILABLE");
+});
+
+test("revoked binding cannot fall through to the unbound bootstrap path", async () => {
+  const middleware = createNccDeviceProofMiddleware({
+    allowUnboundForBootstrap: true,
+    pool: { async query() { return { rows: [{ device_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "revoked", public_key_jwk: {} }] }; } }
+  });
+  const headers = { "X-NCC-Device-ID": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
+  const state = { statusCode: 200 };
+  const res = { status(code) { state.statusCode=code; return this; }, json(value) { state.body=value; return this; }, setHeader() {} };
+  await middleware({ user: { id: 1 }, get: name => headers[name] || "" }, res, () => assert.fail("revoked binding must not pass"));
+  assert.equal(state.statusCode, 401);
+  assert.equal(state.body.code, "NCC_DEVICE_PROOF_INVALID");
+});
+
+test("bootstrap passes only when no device binding exists and no device id is supplied", async () => {
+  const middleware = createNccDeviceProofMiddleware({
+    allowUnboundForBootstrap: true,
+    pool: { async query(sql, params) { assert.equal(params.length, 1); return { rows: [] }; } }
+  });
+  const state = { statusCode: 200, headers: {} };
+  const res = { status(code) { state.statusCode=code; return this; }, json(value) { state.body=value; return this; }, setHeader(k,v) { state.headers[k]=v; } };
+  let called = false;
+  await middleware({ user: { id: 1 }, get: () => "" }, res, () => { called=true; });
+  assert.equal(called, true);
+  assert.equal(state.headers["Cache-Control"], "no-store");
+});
+
+test("signed request body is covered by the device signature", () => {
+  const pair = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const publicKeyJwk = pair.publicKey.export({ format: "jwk" });
+  const proof = signed(pair, { body: JSON.stringify({ amount: 10 }) });
+  assert.equal(verifyDeviceRequestSignature({ publicKeyJwk, ...proof }), true);
+  const changedBodyHash = crypto.createHash("sha256").update(JSON.stringify({ amount: 11 })).digest("hex");
+  assert.equal(verifyDeviceRequestSignature({ publicKeyJwk, ...proof, bodyHash: changedBodyHash }), false);
 });
