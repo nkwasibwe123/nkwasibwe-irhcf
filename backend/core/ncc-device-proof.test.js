@@ -66,3 +66,22 @@ test("bootstrap is allowed only for an account with no binding and no device id"
   await mw({user:{id:1},get:()=>""},res,()=>called=true);
   assert.equal(called,true);assert.equal(res.state.headers["Cache-Control"],"no-store");
 });
+
+test("expired nonce cleanup deletes at most the requested batch with SKIP LOCKED",async()=>{
+  const { cleanupExpiredNccDeviceNonces } = require("./ncc-device-proof");
+  let captured;
+  const pool={async query(sql,params){captured={sql,params};return{rowCount:3,rows:[{nonce_hash:"a"},{nonce_hash:"b"},{nonce_hash:"c"}]};}};
+  assert.equal(await cleanupExpiredNccDeviceNonces(pool,{limit:25}),3);
+  assert.match(captured.sql,/expires_at <= CURRENT_TIMESTAMP/);
+  assert.match(captured.sql,/LIMIT \$1/);
+  assert.match(captured.sql,/FOR UPDATE SKIP LOCKED/);
+  assert.deepEqual(captured.params,[25]);
+});
+test("expired nonce cleanup rejects unsafe batch sizes before database access",async()=>{
+  const { cleanupExpiredNccDeviceNonces } = require("./ncc-device-proof");
+  let queried=false;
+  const pool={async query(){queried=true;return{rowCount:0,rows:[]};}};
+  for(const limit of [0,-1,1.5,5001,"500"]) await assert.rejects(cleanupExpiredNccDeviceNonces(pool,{limit}),/between 1 and 5000/);
+  await assert.rejects(cleanupExpiredNccDeviceNonces(null),/PostgreSQL query interface/);
+  assert.equal(queried,false);
+});
