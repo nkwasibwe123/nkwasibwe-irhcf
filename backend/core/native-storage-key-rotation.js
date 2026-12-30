@@ -111,14 +111,14 @@ function createNativeStorageKeyRotationRepository(pool) {
     const cursor = batch.nextCursor || null;
     const result = await pool.query(`
       UPDATE native_storage_key_rotation_jobs
-      SET cursor_created_at=$4,cursor_object_id=$5,
-        scanned=scanned+$6,rotated=rotated+$7,failed=failed+$8,
-        state=CASE WHEN $9::boolean THEN 'completed' ELSE 'queued' END,
-        completed_at=CASE WHEN $9::boolean THEN NOW() ELSE NULL END,
+      SET cursor_created_at=$3,cursor_object_id=$4,
+        scanned=scanned+$5,rotated=rotated+$6,failed=failed+$7,
+        state=CASE WHEN $8::boolean THEN 'completed' ELSE 'queued' END,
+        completed_at=CASE WHEN $8::boolean THEN NOW() ELSE NULL END,
         lease_owner=NULL,lease_until=NULL,last_error_code=NULL,updated_at=NOW()
       WHERE job_id=$1 AND state='running' AND lease_owner=$2 AND lease_until>NOW()
       RETURNING *
-    `, [job.job_id, workerId, null,
+    `, [job.job_id, workerId,
       cursor?.afterCreatedAt || null, cursor?.afterId || null,
       Number(batch.scanned || 0), Number(batch.rotated || 0), Number(batch.failed || 0),
       !batch.hasMore]);
