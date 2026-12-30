@@ -13,7 +13,7 @@ const SCRIPT_START = HTML.indexOf("<script>", PANEL);
 const SCRIPT_END = HTML.indexOf("</script>", SCRIPT_START);
 assert.ok(PANEL >= 0 && SCRIPT_START > PANEL && SCRIPT_END > SCRIPT_START);
 const CLIENT_SCRIPT = HTML.slice(SCRIPT_START + "<script>".length, SCRIPT_END);
-const SIGNING_SCRIPT = CLIENT_SCRIPT.replace(/async function readDeviceRecord\\(\\)\\{[\\s\\S]*?\\n function base64url/, "async function readDeviceRecord(){return window.__deviceRecord;}\\n function base64url");
+const SIGNING_SCRIPT = CLIENT_SCRIPT.replace(/async function readDeviceRecord\(\)\{[\s\S]*?\n function base64url/, "async function readDeviceRecord(){return window.__deviceRecord;}\n function base64url");
 
 function waitFor(predicate, timeoutMs = 1000) {
   const started = Date.now();
