@@ -42,3 +42,14 @@ A separate route factory is provided in `backend/routes/ncc-device-recovery-rout
 - Both endpoints apply rate limits before recovery work.
 
 **Not mounted in the live server.** The repository does not yet provide a verified, provider-neutral identity-proof adapter for all account types. The route must not be mounted until a server-side verifier is implemented and tested (for example, password reauthentication for password accounts and a verified OAuth reauthentication flow for OAuth-only accounts). Do not treat an ordinary bearer token or client-provided claim as independent identity proof. The browser recovery UI, device-key persistence and signing flow, server composition, and end-to-end tests remain outstanding.
+
+
+## One-time recovery code issuance API
+
+The route factory can optionally receive a recoveryCodeVault dependency and expose:
+
+- POST /codes/issue: requires an authenticated account, a dedicated rate limit, and explicit confirmReplace: true.
+- Successful issuance returns the new plaintext codes once with Cache-Control: no-store. The route does not log or persist plaintext.
+- Issuing a new set revokes all previous unused codes. The UI must explain this before asking for confirmation and tell the user to save the codes offline before leaving the screen.
+- The vault stores keyed HMAC digests only. The route is not mounted in the live server and is not usable until server composition and schema initialization are completed.
+- Never put recovery codes in analytics, browser local storage, URLs, support logs, or ordinary application logs. If the response is lost, the user must explicitly issue a new set; old unused codes will be revoked.
