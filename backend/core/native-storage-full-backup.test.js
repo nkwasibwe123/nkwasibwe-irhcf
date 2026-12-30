@@ -334,6 +334,49 @@ async function validRekeyFixture(t, keyProvider) {
   return { id, full, backupRoot };
 }
 
+
+test("a migrated backup pair restores using only the target encryption key", async t => {
+  const keys = new Map([["old-v1", Buffer.alloc(32, 5)], ["target-v2", Buffer.alloc(32, 6)]]);
+  const f = await validRekeyFixture(t, keyId => {
+    const key = keys.get(keyId);
+    if (!key) {
+      const error = new Error("Native storage encryption key was not found.");
+      error.code = "N_STORAGE_KEY_NOT_FOUND";
+      throw error;
+    }
+    return key;
+  });
+  await f.full.migrateBackupEncryptionKey(f.id, { targetKeyId: "target-v2" });
+
+  const targetOnlyEncryption = createNativeStorageEncryption({
+    keyId: "target-v2",
+    keyProvider: keyId => keyId === "target-v2" ? Buffer.alloc(32, 6) : undefined
+  });
+  let restoredSnapshot;
+  const restoreOnly = createNativeStorageFullBackup({
+    fileBackup: {
+      createBackup: async () => ({}),
+      restoreBackup: async backupId => {
+        const envelope = await fs.readFile(path.join(f.backupRoot, backupId + ".nbackup"));
+        const manifest = JSON.parse(targetOnlyEncryption.decrypt(envelope, { userId: "backup", objectId: backupId }).toString("utf8"));
+        assert.equal(manifest.backupId, f.id);
+        return { restoredManifest: true };
+      }
+    },
+    databaseBackup: {
+      snapshot: async () => ({ format: "NKWASIBWE_IRHCF_STORAGE_METADATA", version: 2, rowCount: 0, operationCount: 0, operations: [], rows: [] }),
+      restore: async snapshotValue => { restoredSnapshot = snapshotValue; return { restoredRows: snapshotValue.rowCount }; }
+    },
+    encryption: targetOnlyEncryption,
+    backupRoot: f.backupRoot,
+    storageRoot: path.join(path.dirname(f.backupRoot), "target-only-restore")
+  });
+  const result = await restoreOnly.restoreBackup(f.id);
+  assert.equal(result.fileResult.restoredManifest, true);
+  assert.equal(result.databaseResult.restoredRows, 0);
+  assert.equal(restoredSnapshot.format, "NKWASIBWE_IRHCF_STORAGE_METADATA");
+});
+
 test("backup key migration rejects symlink members without reading through them", async t => {
   const keys = new Map([["old-v1", Buffer.alloc(32, 5)], ["target-v2", Buffer.alloc(32, 6)]]);
   const f = await validRekeyFixture(t, keyId => keys.get(keyId));
