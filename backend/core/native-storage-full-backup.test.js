@@ -252,6 +252,12 @@ test("migrates both encrypted backup files to a target key and verifies them bef
     encryption.encrypt(Buffer.from(JSON.stringify(manifest)), { userId: "backup", objectId: id }));
   await fs.writeFile(path.join(backupRoot, id + ".nmeta"),
     encryption.encrypt(Buffer.from(JSON.stringify(metadata)), { userId: "backup", objectId: id }));
+  // Simulate a crash after the first member was atomically replaced.
+  const firstPath = path.join(backupRoot, id + ".nbackup");
+  const firstPlaintext = encryption.decrypt(await fs.readFile(firstPath), { userId: "backup", objectId: id });
+  await fs.writeFile(firstPath, encryption.encrypt(firstPlaintext, {
+    userId: "backup", objectId: id, keyId: "new-v2"
+  }));
   const fileBackup = { createBackup: async () => ({}), restoreBackup: async () => ({}) };
   const databaseBackup = { snapshot: async () => metadata, restore: async () => ({}) };
   const full = createNativeStorageFullBackup({
