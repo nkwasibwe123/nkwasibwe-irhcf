@@ -65,10 +65,11 @@ test("initializes dependent schemas in order and only once", async () => {
   const pool = fakePool();
   const runtime = createNccRecoveryRuntime(deps({ pool }));
   assert.equal(await runtime.ensureSchema(), true);
+  const nonce = pool.calls.findIndex(call => call.sql.includes("CREATE TABLE IF NOT EXISTS ncc_device_request_nonces"));
   const first = pool.calls.findIndex(call => call.sql.includes("CREATE TABLE IF NOT EXISTS irhcf_recovery_codes"));
   const second = pool.calls.findIndex(call => call.sql.includes("CREATE TABLE IF NOT EXISTS ncc_device_recovery_requests"));
   const third = pool.calls.findIndex(call => call.sql.includes("CREATE TABLE IF NOT EXISTS ncc_google_reauth_transactions"));
-  assert.ok(first >= 0 && second > first && third > second);
+  assert.ok(nonce >= 0 && first > nonce && second > first && third > second);
   const count = pool.calls.length;
   assert.equal(await runtime.ensureSchema(), true);
   assert.equal(pool.calls.length, count);
