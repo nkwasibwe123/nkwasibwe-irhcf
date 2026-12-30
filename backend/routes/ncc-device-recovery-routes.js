@@ -110,43 +110,7 @@ function createNccDeviceRecoveryRouter({ recovery, googleProof, googleRecoveryFr
       return res.status(page.status).type("html").send(page.html);
     });
 
-    router.post("/google/complete", authenticateToken, limit("ncc-device-recovery-google-complete", 5), async (req, res) => {
-      const id = userId(req);
-      if (!id) return res.status(401).set("Cache-Control", "no-store").json({ success: false, code: "AUTH_REQUIRED" });
-      const body = req.body || {};
-      if (typeof body.requestId !== "string" || body.requestId.length > 64 ||
-          typeof body.transactionId !== "string" || body.transactionId.length > 64 ||
-          typeof body.state !== "string" || body.state.length < 32 || body.state.length > 4096 ||
-          typeof body.code !== "string" || !body.code || body.code.length > 4096) {
-        return res.status(400).set("Cache-Control", "no-store").json({ success: false, code: "NCC_GOOGLE_CALLBACK_INVALID" });
-      }
-      try {
-        const result = await googleProof.complete({
-          userId: id,
-          transactionId: body.transactionId,
-          state: body.state,
-          code: body.code
-        });
-        if (result?.verified !== true || result.recoveryRequestId !== body.requestId) {
-          return res.status(401).set("Cache-Control", "no-store").json({ success: false, code: "NCC_GOOGLE_IDENTITY_INVALID" });
-        }
-        return res.set("Cache-Control", "no-store").json({
-          success: true,
-          identityProof: {
-            method: "google",
-            transactionId: body.transactionId,
-            state: body.state,
-            code: body.code
-          }
-        });
-      } catch (error) {
-        const known = new Set(["NCC_OAUTH_CALLBACK_INVALID", "NCC_OAUTH_TRANSACTION_UNAVAILABLE", "NCC_OAUTH_CONTEXT_INVALID", "NCC_OAUTH_IDENTITY_INVALID", "NCC_OAUTH_IDENTITY_NOT_LINKED", "NCC_OAUTH_REQUEST_INVALID"]);
-        const code = known.has(error?.code) ? error.code : "NCC_GOOGLE_REAUTH_UNAVAILABLE";
-        const status = code === "NCC_OAUTH_IDENTITY_NOT_LINKED" || code === "NCC_OAUTH_IDENTITY_INVALID" ? 401 :
-          code === "NCC_OAUTH_REQUEST_INVALID" ? 404 : code === "NCC_OAUTH_TRANSACTION_UNAVAILABLE" ? 409 : 503;
-        return res.status(status).set("Cache-Control", "no-store").json({ success: false, code });
-      }
-    });
+;
   }
 
     router.post("/google/begin", authenticateToken, limit("ncc-device-recovery-google-begin", 3), async (req, res) => {
