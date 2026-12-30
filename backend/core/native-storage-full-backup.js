@@ -72,18 +72,14 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
       throw fullBackupError("Encrypted metadata backup is missing, damaged, or unauthentic.", "N_STORAGE_FULL_BACKUP_METADATA_INVALID");
     }
 
-    let filesRestored = false;
-    try {
-      const fileResult = await fileBackup.restoreBackup(id);
-      filesRestored = true;
-      const databaseResult = await databaseBackup.restore(snapshot);
-      return { backupId: id, fileResult, databaseResult };
-    } catch (error) {
-      // The file restore target was required to be absent/empty by the file adapter.
-      // Remove the newly created tree if the metadata transaction cannot be restored.
-      if (filesRestored) await fs.rm(dataRoot, { recursive: true, force: true }).catch(() => {});
-      throw error;
-    }
+    // Restore files before metadata so every committed metadata row has content.
+    // Do not automatically delete the restored file tree if database restore throws:
+    // a network failure during COMMIT can leave the transaction outcome ambiguous.
+    // Preserving ciphertext is safer than creating committed metadata with missing blobs;
+    // an operator can inspect the empty-target database and reconcile a partial restore.
+    const fileResult = await fileBackup.restoreBackup(id);
+    const databaseResult = await databaseBackup.restore(snapshot);
+    return { backupId: id, fileResult, databaseResult };
     });
   }
 
