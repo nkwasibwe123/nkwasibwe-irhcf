@@ -32053,6 +32053,20 @@ async function gracefulShutdown(
 
 
       //
+      // Stop every supervised background worker before shared resources.
+      // This includes task, schedule, self-improvement, discovery, research,
+      // storage recovery, backup and key-rotation workers.
+      //
+
+      if (typeof workerSupervisor !== "undefined" && workerSupervisor) {
+        const stopResults = await workerSupervisor.stop({ stopWorkers: true });
+        const failures = stopResults.filter(result => result.status === "rejected");
+        if (failures.length) {
+          console.error("[WORKER SUPERVISOR] Some workers reported shutdown failures:", failures.length);
+        }
+      }
+
+      //
       // Stop agent cleanup timer.
       //
 
@@ -32064,47 +32078,6 @@ async function gracefulShutdown(
         clearInterval(
           AGENT_CLEANUP_INTERVAL
         );
-
-      }
-
-
-      //
-      // Stop persistent long-running task worker.
-      //
-      // The worker is stopped before the database pool closes.
-      //
-
-      if (
-        typeof scheduleWorker !== "undefined" &&
-        scheduleWorker
-      ) {
-        try {
-          scheduleWorker.stop();
-        } catch (scheduleWorkerError) {
-          console.error(
-            "Schedule worker shutdown error:",
-            scheduleWorkerError
-          );
-        }
-      }
-
-      if (
-        typeof persistentTaskEngine !== "undefined" &&
-        persistentTaskEngine
-      ) {
-
-        try {
-
-          await persistentTaskEngine.stop();
-
-        } catch (taskEngineError) {
-
-          console.error(
-            "Task engine shutdown error:",
-            taskEngineError
-          );
-
-        }
 
       }
 
