@@ -13175,6 +13175,7 @@ async function initializeNccMemberCardControls() {
   const holderNode=document.querySelector(".ncc-card-bottom > div:first-child strong");
   const validNode=document.querySelector(".ncc-card-bottom > div:nth-child(2) strong");
   const validNode=document.querySelector(".ncc-card-bottom > div:nth-child(2) strong");
+  const validNode=document.querySelector(".ncc-card-bottom > div:nth-child(2) strong");
   if(!button||button.dataset.bound==="true") return;
   button.dataset.bound="true";
   const showCard=card=>{
@@ -13182,10 +13183,12 @@ async function initializeNccMemberCardControls() {
     if(holderNode&&card.cardholderName) holderNode.textContent=card.cardholderName;
     if(validNode&&card.validThru) validNode.textContent=card.validThru;
     if(validNode&&card.validThru) validNode.textContent=card.validThru;
+    if(validNode&&card.validThru) validNode.textContent=card.validThru;
     const badge=document.querySelector(".ncc-preview-badge");if(badge)badge.textContent=card.status==="active"?"FREE CARD · ACTIVE":String(card.status||"").toUpperCase();
     const disclaimer=document.querySelector(".ncc-card-disclaimer");if(disclaimer)disclaimer.textContent="NCC membership identifier issued to this signed-in account. Iyi si Visa/Mastercard yo kwishyura; ubwishyu nyabwo na serivisi z’abafatanyabikorwa ntibirakora.";
   };
   const load=async()=>{if(!authToken)return;try{const result=await apiRequest("/api/payments/nkwasibwe-pay/ncc/card",{method:"GET",timeoutMs:15000});if(result?.success&&result.card)showCard(result.card);}catch(_){}};
+  document.addEventListener("ncc-auth-ready",load);
   document.addEventListener("ncc-auth-ready",load);
   window.loadNccMemberCard=load;
   button.addEventListener("click",async()=>{
