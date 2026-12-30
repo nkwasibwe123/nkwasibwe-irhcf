@@ -8,7 +8,7 @@ function calculateAllocation(amountMinor) {
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     throw new TypeError("Amount must be a positive safe integer in minor units.");
   }
-  const developerShareMinor = Math.floor((amount * 80) / 100);
+  const developerShareMinor = Number((BigInt(amount) * 80n) / 100n);
   const serviceFundShareMinor = amount - developerShareMinor;
   return Object.freeze({
     totalMinor: amount,
