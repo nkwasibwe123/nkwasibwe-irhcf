@@ -42,3 +42,20 @@ test("cooldown and request expiry are checked before completion", () => {
   assert.match(script, /NCC_RECOVERY_COOLDOWN_ACTIVE/);
   assert.match(script, /NCC_RECOVERY_REQUEST_EXPIRED/);
 });
+
+test("successful replacement recovery activates the same non-exportable key for NCC card requests", () => {
+  assert.match(script, /stageReplacementKey\(\)/);
+  assert.match(script, /activateReplacementKey\(\)/);
+  assert.match(script, /reconcileCompletedReplacement\(\)/);
+  assert.match(script, /irhcf-ncc-device-key-v1/);
+  assert.match(script, /store\.put\(\{\.\.\.staged,enrolled:true\},"current"\)/);
+  const completeAt = script.indexOf('call("/complete"');
+  const activateAt = script.indexOf("activateReplacementKey()", completeAt);
+  const clearAt = script.indexOf("clearRecord()", activateAt);
+  assert.ok(completeAt >= 0 && activateAt > completeAt && clearAt > activateAt,
+    "activate the replacement key after server completion and before clearing recovery state");
+});
+
+test("NCC card API signs only with a server-confirmed enrolled device key", () => {
+  assert.match(html, /device\?\.enrolled===true&&device\?\.privateKey&&device\?\.deviceId/);
+});
