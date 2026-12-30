@@ -22,7 +22,7 @@ function verifyDeviceRequestSignature({ publicKeyJwk, method, path, timestamp, n
   } catch { return false; }
 }
 
-function createNccDeviceProofMiddleware({ pool, clock = () => Date.now() } = {}) {
+function createNccDeviceProofMiddleware({ pool, clock = () => Date.now(), allowUnboundForBootstrap = false } = {}) {
   if (!pool || typeof pool.query !== "function") throw new TypeError("A PostgreSQL query interface is required.");
   return async function nccDeviceProof(req, res, next) {
     const userId = Number(req.user?.id);
@@ -42,6 +42,7 @@ function createNccDeviceProofMiddleware({ pool, clock = () => Date.now() } = {})
         [userId, deviceId]
       );
       const binding = result.rows?.[0];
+      if (!binding && allowUnboundForBootstrap) return next();
       if (!binding || !verifyDeviceRequestSignature({
         publicKeyJwk: binding.public_key_jwk, method: req.method,
         path: req.originalUrl || req.path, timestamp, nonce, signature, now: clock()
