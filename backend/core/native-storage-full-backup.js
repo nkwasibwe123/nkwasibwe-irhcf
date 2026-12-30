@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { validateSnapshot } = require("./native-storage-database-backup");
@@ -83,6 +84,79 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
     });
   }
 
+  async function migrateBackupEncryptionKey(backupId, { targetKeyId } = {}) {
+    return withBackupLock(async () => {
+      const id = String(backupId || "");
+      const target = String(targetKeyId || "");
+      if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) {
+        throw fullBackupError("Invalid full backup identifier.", "N_STORAGE_FULL_BACKUP_ID_INVALID");
+      }
+      if (!/^[a-zA-Z0-9_-]{1,40}$/.test(target)) {
+        throw fullBackupError("A valid target backup key ID is required.", "N_STORAGE_KEY_ID_INVALID");
+      }
+      await fs.mkdir(root, { recursive: true, mode: 0o700 });
+      const realRoot = await fs.realpath(root);
+      if (realRoot !== root) {
+        throw fullBackupError("Backup root must not resolve through a symlink.", "N_STORAGE_FULL_BACKUP_PATH_UNSAFE");
+      }
+
+      const entries = [
+        { name: id + ".nbackup", kind: "file" },
+        { name: id + ".nmeta", kind: "metadata" }
+      ];
+      const prepared = [];
+      // Validate the complete pair before changing either member. The configured key
+      // provider must retain both source and target keys throughout this operation.
+      for (const entry of entries) {
+        const sourcePath = path.join(root, entry.name);
+        const original = await fs.readFile(sourcePath);
+        const plaintext = encryption.decrypt(original, { userId: "backup", objectId: id });
+        let parsed;
+        try { parsed = JSON.parse(plaintext.toString("utf8")); }
+        catch {
+          throw fullBackupError("Backup pair contains an invalid authenticated payload.", "N_STORAGE_BACKUP_INVALID");
+        }
+        if (entry.kind === "file" &&
+            (parsed?.format !== "NKWASIBWE_IRHCF_NATIVE_STORAGE_BACKUP" || parsed.backupId !== id)) {
+          throw fullBackupError("Encrypted file backup manifest does not match its identifier.", "N_STORAGE_BACKUP_INVALID");
+        }
+        if (entry.kind === "metadata") validateSnapshot(parsed);
+        const replacement = encryption.encrypt(plaintext, {
+          userId: "backup", objectId: id, keyId: target
+        });
+        const verified = encryption.decrypt(replacement, { userId: "backup", objectId: id });
+        if (!verified.equals(plaintext)) {
+          throw fullBackupError("Re-encrypted backup verification failed.", "N_STORAGE_BACKUP_REENCRYPT_VERIFY_FAILED");
+        }
+        prepared.push({ ...entry, sourcePath, replacement });
+      }
+
+      const migrated = [];
+      for (const entry of prepared) {
+        const temporaryPath = path.join(root, "." + id + "." + entry.kind + "." + crypto.randomUUID() + ".rekey.tmp");
+        let handle;
+        try {
+          handle = await fs.open(temporaryPath, "wx", 0o600);
+          await handle.writeFile(entry.replacement);
+          await handle.sync();
+          await handle.close();
+          handle = null;
+          // Atomic per-file replacement: a crash can leave a mixed-key pair, but both
+          // remain readable while both keys are retained; rerunning safely completes it.
+          await fs.rename(temporaryPath, entry.sourcePath);
+          const directory = await fs.open(root, "r");
+          try { await directory.sync(); } finally { await directory.close(); }
+          migrated.push(entry.name);
+        } catch (error) {
+          if (handle) await handle.close().catch(() => {});
+          await fs.rm(temporaryPath, { force: true }).catch(() => {});
+          throw error;
+        }
+      }
+      return { backupId: id, targetKeyId: target, migratedFiles: migrated };
+    });
+  }
+
   async function pruneBackups({ keepLast = 3, maxBackups = 10, maxAgeMs = 30 * 24 * 60 * 60 * 1000, now = Date.now() } = {}) {
     const keep = Number(keepLast);
     const maximum = Number(maxBackups);
@@ -134,7 +208,7 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
     });
   }
 
-  return Object.freeze({ createBackup, restoreBackup, pruneBackups });
+  return Object.freeze({ createBackup, restoreBackup, migrateBackupEncryptionKey, pruneBackups });
 }
 
 module.exports = { createNativeStorageFullBackup };
