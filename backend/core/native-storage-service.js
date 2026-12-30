@@ -283,7 +283,8 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         expectedStorageKey: oldStorageKey,
         storageKey: nextStorageKey,
         keyId: next.keyId,
-        storedBytes: next.storedBytes
+        storedBytes: next.storedBytes,
+        sha256: next.sha256
       });
       if (!updated) {
         await encryptedStorage.remove(owner, row.id, nextStorageKey).catch(() => {});
