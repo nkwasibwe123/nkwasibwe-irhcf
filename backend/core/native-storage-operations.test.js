@@ -103,6 +103,7 @@ test("failed recovery releases its lease for a later retry", async () => {
   const operations = {
     async claim() { return [{ operation_id: OP, operation_type: "upload" }]; },
     async transition() { throw new Error("should not transition"); },
+    async renewLease() { return true; },
     async release(id, worker, code) { released = { id, worker, code }; return true; }
   };
   const worker = createNativeStorageRecoveryWorker({
@@ -142,6 +143,7 @@ test("recovery worker releases lease when a fenced transition loses ownership", 
   const operations = {
     async claim() { return [{ operation_id: OP, operation_type: "upload" }]; },
     async transition() { return null; },
+    async renewLease() { return true; },
     async release(id, worker) { released = id === OP && worker.startsWith("fenced-worker:"); return released; }
   };
   const worker = createNativeStorageRecoveryWorker({
