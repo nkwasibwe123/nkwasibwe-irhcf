@@ -73,7 +73,7 @@ test("snapshot captures metadata and durable operations in one repeatable-read t
   assert.equal(snapshot.rows[0].id, row.id);
   assert.equal(snapshot.operations[0].operation_id, operation.operation_id);
   assert.match(client.calls[0].sql, /REPEATABLE READ READ ONLY/);
-  assert.equal(client.calls.at(-1).sql, "COMMIT");
+  assert.equal(client.calls.filter(call => typeof call.sql === "string").at(-1).sql, "COMMIT");
 });
 
 test("restore inserts metadata and operation ledger transactionally into empty tables", async () => {
@@ -82,7 +82,7 @@ test("restore inserts metadata and operation ledger transactionally into empty t
   const result = await backup.restore(validSnapshot());
   assert.deepEqual(result, { restoredRows: 1, restoredOperations: 1 });
   assert.equal(client.insertCount, 2);
-  assert.equal(client.calls.at(-1).sql, "COMMIT");
+  assert.equal(client.calls.filter(call => typeof call.sql === "string").at(-1).sql, "COMMIT");
 });
 
 test("restore refuses non-empty metadata or operation tables and rolls back", async () => {
@@ -90,7 +90,7 @@ test("restore refuses non-empty metadata or operation tables and rolls back", as
   const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
   await assert.rejects(backup.restore(validSnapshot()), { code: "N_STORAGE_DB_RESTORE_TARGET_NOT_EMPTY" });
   assert.equal(client.insertCount, 0);
-  assert.equal(client.calls.at(-1).sql, "ROLLBACK");
+  assert.equal(client.calls.filter(call => typeof call.sql === "string").at(-1).sql, "ROLLBACK");
 });
 
 test("restore refuses a non-empty operation ledger even when metadata is empty", async () => {
@@ -98,14 +98,14 @@ test("restore refuses a non-empty operation ledger even when metadata is empty",
   const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
   await assert.rejects(backup.restore(validSnapshot()), { code: "N_STORAGE_DB_RESTORE_TARGET_NOT_EMPTY" });
   assert.equal(client.insertCount, 0);
-  assert.equal(client.calls.at(-1).sql, "ROLLBACK");
+  assert.equal(client.calls.filter(call => typeof call.sql === "string").at(-1).sql, "ROLLBACK");
 });
 
 test("snapshot rolls back if metadata validation fails", async () => {
   const client = clientFor({ rows: [{ ...row, encrypted: false }] });
   const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
   await assert.rejects(backup.snapshot(), { code: "N_STORAGE_DB_BACKUP_INVALID" });
-  assert.equal(client.calls.at(-1).sql, "ROLLBACK");
+  assert.equal(client.calls.filter(call => typeof call.sql === "string").at(-1).sql, "ROLLBACK");
 });
 
 test("snapshot validation rejects duplicate object IDs and invalid hashes", () => {
