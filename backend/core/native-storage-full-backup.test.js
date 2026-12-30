@@ -58,6 +58,44 @@ async function fixture(t) {
   return { full, calls, backupRoot, storageRoot, filePath, id };
 }
 
+test("full backup and restore both execute under the exclusive snapshot lock", async t => {
+  const f = await fixture(t);
+  const lockCalls = [];
+  const full = createNativeStorageFullBackup({
+    fileBackup: {
+      createBackup: f.full.createBackup ? async () => {
+        await fs.writeFile(f.filePath, "encrypted-file-backup");
+        return { backupId: f.id, path: f.filePath, objectCount: 1 };
+      } : undefined,
+      restoreBackup: async () => {
+        await fs.mkdir(f.storageRoot);
+        return { restoredObjects: 0 };
+      }
+    },
+    databaseBackup: {
+      async snapshot() { lockCalls.push("snapshot"); return snapshot; },
+      async restore() { lockCalls.push("restore"); return { restoredRows: 1, restoredOperations: 0 }; }
+    },
+    encryption: createNativeStorageEncryption({ keyProvider: () => Buffer.alloc(32, 9) }),
+    backupRoot: f.backupRoot,
+    storageRoot: f.storageRoot,
+    snapshotLock: {
+      async withBackupLock(task) {
+        lockCalls.push("exclusive-enter");
+        try { return await task(); }
+        finally { lockCalls.push("exclusive-exit"); }
+      },
+      async withMutationLock(task) { return task(); }
+    }
+  });
+  await full.createBackup();
+  await full.restoreBackup(f.id);
+  assert.deepEqual(lockCalls, [
+    "exclusive-enter", "snapshot", "exclusive-exit",
+    "exclusive-enter", "restore", "exclusive-exit"
+  ]);
+});
+
 test("creates a paired file and encrypted metadata backup", async t => {
   const f = await fixture(t);
   const result = await f.full.createBackup();
