@@ -70,6 +70,16 @@ function createNativeStorageRuntimeFromEnvironment({ pool, env = process.env } =
     error.code = "N_STORAGE_ROOT_REQUIRED";
     throw error;
   }
+  if (backupIntervalMs > 0 && !backupRoot) {
+    const error = new Error("Scheduled native storage backups require IRHCF_NATIVE_STORAGE_BACKUP_DIR.");
+    error.code = "N_STORAGE_BACKUP_ROOT_REQUIRED";
+    throw error;
+  }
+  if (backupIntervalMs !== 0 && (!Number.isSafeInteger(backupIntervalMs) || backupIntervalMs < 60000)) {
+    const error = new Error("Native storage backup interval must be zero or at least 60000 milliseconds.");
+    error.code = "N_STORAGE_BACKUP_INTERVAL_INVALID";
+    throw error;
+  }
   if (backupRoot && !path.isAbsolute(backupRoot)) {
     const error = new Error("Native storage backup directory must be an absolute path.");
     error.code = "N_STORAGE_BACKUP_ROOT_INVALID";
