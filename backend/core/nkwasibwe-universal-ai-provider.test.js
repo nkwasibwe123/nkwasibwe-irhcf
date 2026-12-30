@@ -99,3 +99,44 @@ test("backend router starts without a phone runtime or any mandatory provider SD
     task: "reasoning"
   }), { code: "IRHCF_AI_NO_ELIGIBLE_PROVIDER" });
 });
+
+
+test("universal provider delegates to the existing ExecutionEngine without a second registry", async () => {
+  const calls = [];
+  const executionEngine = {
+    listAdapters: () => [
+      { name: "local-text", provider: "local", enabled: true, actions: ["generate_text"], metadata: { costClass: "free_local" } },
+      { name: "groq-text", provider: "groq", enabled: true, actions: ["generate_text"], metadata: { costClass: "free_quota" } },
+      { name: "vision", provider: "local", enabled: true, actions: ["analyze_image"] }
+    ],
+    execute: async request => {
+      calls.push(request);
+      return {
+        executionId: "exec-test",
+        adapter: "local-text",
+        provider: "local",
+        result: { choices: [{ message: { content: "central engine answer" } }] },
+        attempts: 1,
+        attemptedAdapters: ["local-text"]
+      };
+    }
+  };
+  const { createExecutionEngineUniversalAIProvider } = require("./nkwasibwe-universal-ai-provider");
+  const universal = createExecutionEngineUniversalAIProvider({ executionEngine, env });
+  assert.deepEqual(universal.listProviders().map(item => item.name), ["local", "groq"]);
+  const result = await universal.generate({
+    messages: [{ role: "user", content: "hello" }],
+    options: { zeroCostOnly: true, temperature: 0.2 }
+  });
+  assert.equal(result.text, "central engine answer");
+  assert.equal(result.selectedProvider, "local");
+  assert.equal(result.executionId, "exec-test");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].action, "generate_text");
+  assert.equal(calls[0].metadata.zeroCostOnly, true);
+  assert.equal(calls[0].input.options.temperature, 0.2);
+  await assert.rejects(universal.generate({
+    messages: [{ role: "user", content: "see this picture" }],
+    task: "vision"
+  }), { code: "IRHCF_AI_CAPABILITY_UNAVAILABLE" });
+});
