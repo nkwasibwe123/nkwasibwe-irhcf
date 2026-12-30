@@ -1,6 +1,6 @@
 "use strict";
 
-const { isProviderAllowedByBudget } = require("./cost-policy");
+const { isProviderAllowedByBudget, isProviderStrictlyZeroCost } = require("./cost-policy");
 
 const PROVIDER_ID = "nkwasibwe-universal-ai";
 const PROVIDER_VERSION = "0.1.0";
@@ -234,7 +234,7 @@ function createExecutionEngineUniversalAIProvider({ executionEngine, env = proce
         adapter: adapter.name,
         enabled: true,
         costClass: adapter.metadata?.costClass || (adapter.provider === "local" ? "free_local" : "unknown"),
-        allowedByBudget: isProviderAllowedByBudget(adapter.provider, env),
+        allowedByBudget: isProviderStrictlyZeroCost(adapter.provider, env),
         capabilities: ["text"]
       }))
       .filter((provider) => provider.allowedByBudget);
