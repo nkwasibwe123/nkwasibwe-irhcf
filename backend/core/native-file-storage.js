@@ -160,6 +160,7 @@ function createNativeFileStorage({
       const id = input.id ? validateId(input.id) : crypto.randomUUID();
       const metadata = {
         id,
+        objectId: input.objectId ? validateId(input.objectId) : id,
         userId: user,
         name: safeDisplayName(input.name),
         contentType: String(input.contentType || "application/octet-stream").slice(0, 120),
