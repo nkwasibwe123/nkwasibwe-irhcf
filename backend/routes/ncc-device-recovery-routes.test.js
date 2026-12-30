@@ -142,7 +142,7 @@ test("Google callback relays only to the configured origin and disables caching"
   assert.equal(res.headers["Cache-Control"], "no-store, max-age=0");
   assert.equal(res.headers["Referrer-Policy"], "no-referrer");
   assert.match(res.headers["Content-Security-Policy"], /default-src 'none'/);
-  assert.match(res.body, /https:\\/\\/app\\.example\\.test/);
+  assert.ok(res.body.includes("https://app.example.test"));
   assert.match(res.body, /IRHCF_NCC_GOOGLE_RECOVERY/);
   assert.match(res.body, /one-time-code/);
 });
