@@ -64,6 +64,8 @@ function createNativeStorageRuntimeFromEnvironment({ pool, env = process.env } =
   const backupKeepLast = Number(env.IRHCF_NATIVE_STORAGE_BACKUP_KEEP_LAST || 3);
   const backupMaxBackups = Number(env.IRHCF_NATIVE_STORAGE_BACKUP_MAX_BACKUPS || 10);
   const backupMaxAgeMs = Number(env.IRHCF_NATIVE_STORAGE_BACKUP_MAX_AGE_MS || 30 * 24 * 60 * 60 * 1000);
+  const keyRotationIntervalMs = Number(env.IRHCF_NATIVE_STORAGE_KEY_ROTATION_INTERVAL_MS || 0);
+  const keyRotationBatchSize = Number(env.IRHCF_NATIVE_STORAGE_KEY_ROTATION_BATCH_SIZE || 10);
 
   if (!path.isAbsolute(rootDir)) {
     const error = new Error("Enabled native storage requires an absolute IRHCF_NATIVE_STORAGE_DIR.");
@@ -78,6 +80,16 @@ function createNativeStorageRuntimeFromEnvironment({ pool, env = process.env } =
   if (backupIntervalMs !== 0 && (!Number.isSafeInteger(backupIntervalMs) || backupIntervalMs < 60000)) {
     const error = new Error("Native storage backup interval must be zero or at least 60000 milliseconds.");
     error.code = "N_STORAGE_BACKUP_INTERVAL_INVALID";
+    throw error;
+  }
+  if (keyRotationIntervalMs !== 0 && (!Number.isSafeInteger(keyRotationIntervalMs) || keyRotationIntervalMs < 60000)) {
+    const error = new Error("Native storage key rotation interval must be zero or at least 60000 milliseconds.");
+    error.code = "N_STORAGE_ROTATION_INTERVAL_INVALID";
+    throw error;
+  }
+  if (!Number.isSafeInteger(keyRotationBatchSize) || keyRotationBatchSize < 1 || keyRotationBatchSize > 25) {
+    const error = new Error("Native storage key rotation batch size must be between 1 and 25.");
+    error.code = "N_STORAGE_ROTATION_BATCH_INVALID";
     throw error;
   }
   if (backupRoot && !path.isAbsolute(backupRoot)) {
@@ -97,7 +109,9 @@ function createNativeStorageRuntimeFromEnvironment({ pool, env = process.env } =
     backupIntervalMs,
     backupKeepLast,
     backupMaxBackups,
-    backupMaxAgeMs
+    backupMaxAgeMs,
+    keyRotationIntervalMs,
+    keyRotationBatchSize
   });
 }
 
