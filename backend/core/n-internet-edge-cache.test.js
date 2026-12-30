@@ -127,3 +127,22 @@ test("quota integration rejects invalid protected hashes without deleting object
     await fs.rm(fixture.directory, { recursive: true, force: true });
   }
 });
+
+test("concurrent cache writes, reads, and quota enforcement are serialized", async () => {
+  const fixture = await temporaryCache();
+  try {
+    const values = ["parallel A", "parallel B", "parallel C"];
+    const stored = await Promise.all(values.map((value) => fixture.cache.put(value)));
+    const keepBytes = Buffer.byteLength(values[0]);
+    const [read, quota] = await Promise.all([
+      fixture.cache.get(stored[0].sha256),
+      fixture.cache.enforceQuota({ maxBytes: keepBytes })
+    ]);
+    assert.ok(read);
+    assert.equal(quota.withinQuota, true);
+    assert.ok(quota.remainingBytes <= keepBytes);
+    assert.ok(await fixture.cache.get(stored[0].sha256));
+  } finally {
+    await fs.rm(fixture.directory, { recursive: true, force: true });
+  }
+});
