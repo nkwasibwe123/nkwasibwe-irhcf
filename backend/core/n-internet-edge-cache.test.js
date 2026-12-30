@@ -146,3 +146,44 @@ test("concurrent cache writes, reads, and quota enforcement are serialized", asy
     await fs.rm(fixture.directory, { recursive: true, force: true });
   }
 });
+
+test("cache health inspection reports corruption and orphan files without modifying storage", async () => {
+  const fixture = await temporaryCache();
+  try {
+    const stored = await fixture.cache.put("health integrity target");
+    const blob = path.join(fixture.directory, stored.sha256.slice(0, 2), stored.sha256 + ".blob");
+    await fs.writeFile(blob, "tampered health target");
+    const orphanHash = "a".repeat(64);
+    const orphanDir = path.join(fixture.directory, orphanHash.slice(0, 2));
+    await fs.mkdir(orphanDir, { recursive: true });
+    const orphan = path.join(orphanDir, orphanHash + ".blob");
+    const temporary = path.join(orphanDir, "unfinished.tmp");
+    await fs.writeFile(orphan, "orphan");
+    await fs.writeFile(temporary, "partial");
+    const report = await fixture.cache.checkHealth();
+    assert.equal(report.healthy, false);
+    assert.equal(report.hashMismatches, 1);
+    assert.equal(report.orphanBlobs, 1);
+    assert.equal(report.temporaryFiles, 1);
+    assert.equal(report.destructiveRepairsPerformed, 0);
+    assert.equal(await fs.readFile(blob, "utf8"), "tampered health target");
+    assert.equal(await fs.readFile(orphan, "utf8"), "orphan");
+    assert.equal(await fs.readFile(temporary, "utf8"), "partial");
+  } finally {
+    await fs.rm(fixture.directory, { recursive: true, force: true });
+  }
+});
+
+test("healthy cache inventory reports verified objects and bytes", async () => {
+  const fixture = await temporaryCache();
+  try {
+    await fixture.cache.put("verified health data");
+    const report = await fixture.cache.checkHealth();
+    assert.equal(report.healthy, true);
+    assert.equal(report.verifiedObjects, 1);
+    assert.equal(report.verifiedBytes, Buffer.byteLength("verified health data"));
+    assert.equal(report.corruptMetadata, 0);
+  } finally {
+    await fs.rm(fixture.directory, { recursive: true, force: true });
+  }
+});
