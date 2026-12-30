@@ -18,6 +18,7 @@ test("Google account linking binds the verified Google identity to the same emai
   assert.match(source, /identity\.emailVerified !== true/);
   assert.match(source, /String\(user\.email \|\| ""\)\.trim\(\)\.toLowerCase\(\) !== String\(identity\.email \|\| ""\)\.trim\(\)\.toLowerCase\(\)/);
   assert.match(source, /OAUTH_LINK_EMAIL_MISMATCH/);
+  assert.match(source, /Settings → Account & session/);
   assert.match(source, /No accounts were merged/);
 });
 
@@ -34,6 +35,13 @@ test("Google account linking never issues a new session or silently merges accou
   assert.match(source, /transaction\.intent === "sign_in" \? issueToken\(user\) : undefined/);
   assert.match(source, /transaction\.intent === "link_account" \? "IRHCF_GOOGLE_LINK" : "IRHCF_GOOGLE_SIGNIN"/);
   assert.match(source, /transaction\.intent === "sign_in" \? safeUser\(user\) : undefined/);
+});
+
+test("Google link status is authenticated and reveals no provider subject", () => {
+  assert.match(source, /router\\.get\\("\\/google\\/link\\/status", authenticateToken,/);
+  assert.match(source, /SELECT created_at FROM oauth_provider_identities/);
+  assert.match(source, /linked: Boolean\\(result\\.rows\\?\\.length\\)/);
+  assert.doesNotMatch(source, /SELECT provider_subject FROM oauth_provider_identities/);
 });
 
 test("Google link start returns an authorization URL without exposing transaction secrets", async () => {
