@@ -33,28 +33,38 @@ function createNativeStorageKeyEscrow() {
       if (!/^[a-zA-Z0-9_-]{1,40}$/.test(idValue)) {
         throw escrowError("Key escrow contains an invalid key ID.", "N_STORAGE_ESCROW_INPUT_INVALID");
       }
-      keyring[idValue] = parseKey(keyProvider(idValue)).toString("base64url");
+      const keyBytes = parseKey(keyProvider(idValue));
+      try {
+        keyring[idValue] = keyBytes.toString("base64url");
+      } finally {
+        keyBytes.fill(0);
+      }
     }
     const salt = crypto.randomBytes(16);
     const nonce = crypto.randomBytes(12);
     const derived = crypto.scryptSync(secret, salt, SCRYPT.keyLength, {
       N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, maxmem: SCRYPT.maxmem
     });
-    const cipher = crypto.createCipheriv("aes-256-gcm", derived, nonce);
-    cipher.setAAD(AAD);
     const plaintext = Buffer.from(JSON.stringify({ format: FORMAT, version: VERSION, keyring }), "utf8");
-    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-    return Buffer.from(JSON.stringify({
-      format: FORMAT,
-      version: VERSION,
-      kdf: "scrypt",
-      scrypt: { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p },
-      cipher: "aes-256-gcm",
-      salt: salt.toString("base64"),
-      nonce: nonce.toString("base64"),
-      tag: cipher.getAuthTag().toString("base64"),
-      ciphertext: ciphertext.toString("base64")
-    }), "utf8");
+    try {
+      const cipher = crypto.createCipheriv("aes-256-gcm", derived, nonce);
+      cipher.setAAD(AAD);
+      const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+      return Buffer.from(JSON.stringify({
+        format: FORMAT,
+        version: VERSION,
+        kdf: "scrypt",
+        scrypt: { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p },
+        cipher: "aes-256-gcm",
+        salt: salt.toString("base64"),
+        nonce: nonce.toString("base64"),
+        tag: cipher.getAuthTag().toString("base64"),
+        ciphertext: ciphertext.toString("base64")
+      }), "utf8");
+    } finally {
+      derived.fill(0);
+      plaintext.fill(0);
+    }
   }
 
   function importKeyring({ envelope, passphrase } = {}) {
@@ -88,16 +98,23 @@ function createNativeStorageKeyEscrow() {
     });
     let plaintext;
     try {
-      const decipher = crypto.createDecipheriv("aes-256-gcm", derived, nonce);
-      decipher.setAAD(AAD);
-      decipher.setAuthTag(tag);
-      plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-    } catch {
-      throw escrowError("Key escrow authentication failed; passphrase or envelope is incorrect.", "N_STORAGE_ESCROW_AUTH_FAILED");
+      try {
+        const decipher = crypto.createDecipheriv("aes-256-gcm", derived, nonce);
+        decipher.setAAD(AAD);
+        decipher.setAuthTag(tag);
+        plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+      } catch {
+        throw escrowError("Key escrow authentication failed; passphrase or envelope is incorrect.", "N_STORAGE_ESCROW_AUTH_FAILED");
+      }
+    } finally {
+      derived.fill(0);
     }
     let payload;
     try { payload = JSON.parse(plaintext.toString("utf8")); }
-    catch { throw escrowError("Key escrow payload is invalid.", "N_STORAGE_ESCROW_INVALID"); }
+    catch {
+      plaintext.fill(0);
+      throw escrowError("Key escrow payload is invalid.", "N_STORAGE_ESCROW_INVALID");
+    }
     if (!payload || payload.format !== FORMAT || payload.version !== VERSION ||
         !payload.keyring || typeof payload.keyring !== "object" || Array.isArray(payload.keyring)) {
       throw escrowError("Key escrow payload is invalid.", "N_STORAGE_ESCROW_INVALID");
@@ -111,8 +128,14 @@ function createNativeStorageKeyEscrow() {
       if (!/^[a-zA-Z0-9_-]{1,40}$/.test(id)) {
         throw escrowError("Key escrow contains an invalid key ID.", "N_STORAGE_ESCROW_INVALID");
       }
-      keyring[id] = parseKey(encoded).toString("base64url");
+      const keyBytes = parseKey(encoded);
+      try {
+        keyring[id] = keyBytes.toString("base64url");
+      } finally {
+        keyBytes.fill(0);
+      }
     }
+    plaintext.fill(0);
     return Object.freeze({ keyIds: Object.freeze(Object.keys(keyring).sort()), keyring: Object.freeze(keyring) });
   }
 
