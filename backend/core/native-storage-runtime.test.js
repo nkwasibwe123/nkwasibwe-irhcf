@@ -6,6 +6,7 @@ const os = require("node:os");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { createNativeStorageRuntime } = require("./native-storage-runtime");
+const { WorkerSupervisor } = require("./worker-supervisor");
 
 async function fixture(t) {
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-native-runtime-"));
@@ -55,6 +56,22 @@ test("composed recovery worker runs against durable operations and stops cleanly
   });
   await runtime.recoveryWorker.start();
   assert.equal(runtime.recoveryWorker.getRuntimeState().running, true);
+  await runtime.recoveryWorker.stop();
+  assert.equal(runtime.recoveryWorker.getRuntimeState().running, false);
+});
+
+test("recovery worker can be registered with WorkerSupervisor", async t => {
+  const { runtime } = await fixture(t);
+  await runtime.initialize();
+  const supervisor = new WorkerSupervisor({
+    workers: [{ name: "native-storage-recovery", instance: runtime.recoveryWorker }],
+    logger: { error() {} },
+    pollIntervalMs: 1000
+  });
+  supervisor.start({ startImmediately: false });
+  await supervisor.tick();
+  assert.equal(supervisor.getRuntimeState().workers[0].workerState.running, true);
+  supervisor.stop({ stopWorkers: true });
   await runtime.recoveryWorker.stop();
   assert.equal(runtime.recoveryWorker.getRuntimeState().running, false);
 });
