@@ -113,7 +113,12 @@ function createNInternetOfflineQueue(options = {}) {
     const count = integer(limit, 10, 1, 100, "limit");
     const timestamp = Number(now());
     const candidates = (await all())
-      .filter(item => item.state === "pending" && item.nextAttemptAt <= timestamp && item.leaseUntil <= timestamp)
+      // An expired lease is reclaimable after a worker crash. This is at-least-once
+      // delivery: operation handlers MUST enforce server-side idempotency.
+      .filter(item =>
+        (item.state === "pending" && item.nextAttemptAt <= timestamp && item.leaseUntil <= timestamp) ||
+        (item.state === "leased" && item.leaseUntil <= timestamp)
+      )
       .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
       .slice(0, count);
     const claimed = [];
