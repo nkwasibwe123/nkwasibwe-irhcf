@@ -142,6 +142,12 @@ jobs:
           node --check backend/core/n-internet-provider-meter-verifier.js
           node --check backend/core/n-internet-provider-meter-verifier.test.js
           node --test backend/core/n-internet-provider-meter-verifier.test.js
+          node --check backend/core/n-internet-provider-meter-replay-store.js
+          node --check backend/core/n-internet-provider-meter-replay-store.test.js
+          node --test backend/core/n-internet-provider-meter-replay-store.test.js
+          node --check backend/core/n-internet-provider-meter-quota-bridge.js
+          node --check backend/core/n-internet-provider-meter-quota-bridge.test.js
+          node --test backend/core/n-internet-provider-meter-quota-bridge.test.js
 
       - name: Run HAND OF GOD department runtime tests
         run: |
