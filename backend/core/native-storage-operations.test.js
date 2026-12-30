@@ -76,7 +76,8 @@ test("recovery worker processes upload and delete operations and records termina
   assert.deepEqual(await worker.runOnce(), { claimed: 2, completed: 2, failed: 0 });
   assert.deepEqual(calls, ["upload:" + OP, "delete:" + OBJECT]);
   assert.deepEqual(transitions.map(item => item.to), ["active", "completed"]);
-  assert.ok(transitions.every(item => item.workerId === "test-worker"));
+  assert.ok(transitions.every(item => item.workerId.startsWith("test-worker:")));
+  assert.equal(new Set(transitions.map(item => item.workerId)).size, 1);
 });
 
 test("failed recovery releases its lease for a later retry", async () => {
@@ -95,7 +96,9 @@ test("failed recovery releases its lease for a later retry", async () => {
     workerId: "retry-worker"
   });
   assert.deepEqual(await worker.runOnce(), { claimed: 1, completed: 0, failed: 1 });
-  assert.deepEqual(released, { id: OP, worker: "retry-worker", code: "BLOB_UNAVAILABLE" });
+  assert.equal(released.id, OP);
+  assert.ok(released.worker.startsWith("retry-worker:"));
+  assert.equal(released.code, "BLOB_UNAVAILABLE");
 });
 
 
@@ -112,6 +115,7 @@ test("state transitions are fenced by the current lease owner", async () => {
   const changed = await repository.transition(OP, ["pending"], "active", "worker-a");
   assert.equal(changed, null);
   assert.match(captured.sql, /lease_owner=\$5/);
+  assert.match(captured.sql, /lease_until > NOW\(\)/);
   assert.equal(captured.params[4], "worker-a");
 });
 
@@ -120,7 +124,7 @@ test("recovery worker releases lease when a fenced transition loses ownership", 
   const operations = {
     async claim() { return [{ operation_id: OP, operation_type: "upload" }]; },
     async transition() { return null; },
-    async release(id, worker) { released = id === OP && worker === "fenced-worker"; return released; }
+    async release(id, worker) { released = id === OP && worker.startsWith("fenced-worker:"); return released; }
   };
   const worker = createNativeStorageRecoveryWorker({
     operations,
