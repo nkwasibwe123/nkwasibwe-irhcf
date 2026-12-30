@@ -87,9 +87,10 @@ function createNInternetOfflineQueue(options = {}) {
     if (payload === undefined || Buffer.byteLength(payload) > maxPayloadBytes) {
       throw new RangeError("Queue payload is missing or exceeds the size limit.");
     }
+    const payloadSha256 = crypto.createHash("sha256").update(payload).digest("hex");
     const existing = (await all()).find(item => item.idempotencyKey === key);
     if (existing) {
-      if (existing.type !== input.type || existing.payloadJson !== payload) {
+      if (existing.type !== input.type || existing.payloadSha256 !== payloadSha256) {
         const error = new Error("Idempotency key was already used with different content.");
         error.code = "N_INTERNET_IDEMPOTENCY_CONFLICT";
         throw error;
@@ -100,7 +101,7 @@ function createNInternetOfflineQueue(options = {}) {
     const timestamp = Number(now());
     const item = {
       version: 1, id, ownerId, idempotencyKey: key, type: input.type,
-      payloadJson: payload, state: "pending", attempts: 0,
+      payloadJson: payload, payloadSha256, state: "pending", attempts: 0,
       createdAt: timestamp, updatedAt: timestamp, nextAttemptAt: timestamp,
       leaseUntil: 0, lastErrorCode: null, conflict: null
     };
