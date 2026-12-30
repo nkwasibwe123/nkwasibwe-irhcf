@@ -444,3 +444,15 @@ Important remaining limitations:
 - The integration tests use a deterministic in-memory metadata test double alongside the real local encrypted filesystem adapter; PostgreSQL behaviour is separately covered by metadata repository unit tests. A live PostgreSQL integration test and multi-process failure tests remain outstanding.
 
 Status: integrated prototype with focused automated tests; not production-ready.
+
+### 20.11 Durable storage operation ledger and recovery worker foundation
+
+A PostgreSQL-backed operation ledger and bounded recovery worker foundation are now provided in `backend/core/native-storage-operations.js`.
+
+- Durable operation records distinguish upload and delete work, with explicit `pending`, `active`, `deleting`, `failed` and `completed` states.
+- Claims use bounded batches, expiring leases and PostgreSQL `FOR UPDATE SKIP LOCKED` so multiple workers do not claim the same live lease concurrently.
+- Failed handlers release their lease with a bounded error code so a later worker pass can retry.
+- The worker delegates upload/delete recovery to injected handlers; this keeps storage-specific decisions explicit and testable.
+- Focused tests cover schema shape, input validation, bounded claims, terminal state transitions and retry release.
+
+**Integration boundary:** this is a durable ledger/worker foundation, not yet wired into `native-storage-service.js`, the server startup supervisor or a production migration. The current service still uses compensating writes and its in-process lock. Before enabling it, integrate reservation creation and state transitions atomically with metadata, implement idempotent blob handlers, add stale lease/retry limits and dead-letter review, test against a real PostgreSQL instance, and prove crash recovery across process restarts. No production schema, key, environment variable, paid resource or deployment was changed.
