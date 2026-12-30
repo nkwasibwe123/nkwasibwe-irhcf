@@ -24,7 +24,7 @@ The production `/api/chat` route now uses the shared `backend/core/chat-http-tra
 
 ## Production chat route integration test
 
-The CI integration test boots the actual backend server against its PostgreSQL service, creates a temporary test account through `/api/register`, and sends requests to the real `/api/chat` route. It verifies that unauthenticated requests are rejected, valid database-backed JWT identities reach the chat handler, and both JSON and SSE requests return the explicit `ZERO_COST_PROVIDER_UNAVAILABLE` state when no eligible model is configured. No real model API, provider credential, or paid service is used. A successful agent response using a controlled local test model remains a separate validation step.
+The CI integration tests boot the actual backend server against PostgreSQL, create temporary test accounts through `/api/register`, and send requests to the real `/api/chat` route. They verify missing-token rejection, database-backed JWT identity resolution, JSON and SSE fail-closed behavior when no eligible model exists, and successful JSON plus streamed responses through a controlled local OpenAI-compatible mock endpoint. No external model API, provider credential, or paid service is used. The mock validates the adapter and route contract, not actual model quality, throughput, GPU acceleration, or production hardware.
 
 ## Hardware abstraction
 
@@ -127,7 +127,7 @@ These are engineering targets, not currently achieved service-level guarantees:
 Implemented in the current branch: server-side provider adapters, central execution engine, strict zero-cost eligibility checks, durable task infrastructure, worker supervisor, graceful process shutdown, native storage/backup building blocks, and backend tests for provider routing and worker lifecycle.
 
 Still requiring implementation or external validation before claiming production-grade 24/7 availability:
-- a successful `/api/chat` agent execution using a controlled local test model, plus broader authenticated streaming soak/load tests; current PostgreSQL-backed HTTP integration tests now boot the production server, register a test account, verify missing-token rejection, and confirm non-streaming plus streaming requests fail closed when no verified zero-cost provider exists;
+- authenticated `/api/chat` soak/load testing and inference benchmarks on actual supported hardware; current PostgreSQL-backed HTTP integration tests boot the production server, register test accounts, verify missing-token rejection and fail-closed no-provider behavior, and complete both JSON and SSE chat turns through a controlled local OpenAI-compatible mock endpoint;
 - external process supervision and health-check wiring for the actual deployment target;
 - multi-instance coordination and database failover;
 - backup restore drills and recovery-time measurements;
