@@ -11,7 +11,7 @@ assert.notEqual(offset,-1,"social client script must exist");
 const start=html.lastIndexOf("<script>",offset),end=html.indexOf("</script>",offset);
 assert.ok(start>=0&&end>offset,"social client script bounds must exist");
 const source=html.slice(start+"<script>".length,end);
-test("NCC social browser client script parses",()=>assert.doesNotThrow(()=>new vm.Script(source)));
+test("NCC social browser client script parses",()=>{try{new vm.Script(source,{filename:"friends-social-script.js"});}catch(error){throw new Error(error.stack);}});
 test("shared social fetch requires an enrolled non-exportable NCC device key",()=>{
   assert.match(html,/window\.IRHCFNCCDeviceSignedFetch=signedSocialFetch/);
   assert.match(html,/device\?\.enrolled!==true/);
@@ -46,7 +46,7 @@ test("social client creates a verifiable signature over exact API path, query an
   const pair=await webcrypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
   let captured;
   const device={enrolled:true,deviceId:"f8b7d2f0-14f1-4a8e-9e3b-0f9b7d1a8c55",privateKey:pair.privateKey};
-  const context={window:{},API:"https://api.example",token:()=>"test-token",readDeviceRecord:async()=>device,crypto:webcrypto,TextEncoder,Headers,base64url(bytes){return Buffer.from(bytes).toString("base64url");},fetch:async(url,options)=>{captured={url,options};return {ok:true};}};
+  const context={window:{},API:"https://api.example",token:()=>"test-token",readDeviceRecord:async()=>device,crypto:webcrypto,TextEncoder,Headers,URL,base64url(bytes){return Buffer.from(bytes).toString("base64url");},fetch:async(url,options)=>{captured={url,options};return {ok:true};}};
   vm.runInNewContext(snippet,context);
   await context.window.IRHCFNCCDeviceSignedFetch("https://api.example/api/social/conversations?limit=3",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"hello":"world"}'});
   const headers=captured.options.headers;
