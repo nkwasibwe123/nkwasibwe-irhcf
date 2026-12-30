@@ -57,6 +57,12 @@ function memoryOperations() {
       rows.set(key, row);
       return row;
     },
+    async renewLease(id, owner, leaseMs) {
+      const row = [...rows.values()].find(item => item.operation_id === id);
+      if (!row || row.lease_owner !== owner) return false;
+      row.leaseMs = leaseMs;
+      return true;
+    },
     async reserveInline(id, owner) {
       const row = [...rows.values()].find(item => item.operation_id === id);
       if (!row || !["pending", "deleting", "failed"].includes(row.state)) return null;
