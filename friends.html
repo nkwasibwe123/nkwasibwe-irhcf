@@ -426,7 +426,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   const t=token();if(!t)throw new Error("Sign in to your Nkwasibwe IRHCF account first.");
   const headers={"Content-Type":"application/json","Authorization":"Bearer "+t,...(options.headers||{})};
   if(/\/ncc\/card(?:\/issue)?$/.test(path)){
-   const device=await readDeviceRecord();
+   let device=null;try{device=await readDeviceRecord();}catch(_){device=null;}
    if(device?.enrolled===true&&device?.privateKey&&device?.deviceId){
     const timestamp=String(Date.now()),nonce=base64url(crypto.getRandomValues(new Uint8Array(24)));
     const method=String(options.method||"GET").toUpperCase(),bodyText=options.body===undefined?"":String(options.body);
