@@ -13681,16 +13681,6 @@ async function executeAIProvider(
   messages,
   options = {}
 ) {
-  const configured = {
-    openai: Boolean(openai),
-    gemini: Boolean(GEMINI_API_KEY),
-    groq: Boolean(GROQ_API_KEY),
-    // OpenRouter is an eligible primary chat provider too. Without this
-    // entry, the preflight rejected requests before the registered adapter
-    // could run whenever Groq/Gemini/OpenAI were unavailable.
-    openrouter: Boolean(OPENROUTER_API_KEY)
-  };
-
   const normalizedMessages = Array.isArray(messages) ? messages : [];
 
   // Basic conversational turns must remain conversational even when no
@@ -13701,19 +13691,12 @@ async function executeAIProvider(
 
   // Substantive questions still require a real model. Never pretend that a
   // greeting template is a substitute for full reasoning or factual answers.
-  const zeroCostProviderAvailable = getAvailableProviders().length > 0 ||
-    (localModelGenerator?.configured === true && isProviderAllowedByBudget("local"));
-  if (options.zeroCostOnly === true && !zeroCostProviderAvailable) {
+  // API keys alone do not establish a free entitlement. Preflight against
+  // the same strict eligibility view used by the universal execution facade.
+  const zeroCostProviderAvailable = universalAIProvider.listProviders().length > 0;
+  if (!zeroCostProviderAvailable) {
     const error = new Error("No explicitly verified zero-cost AI provider is currently available.");
     error.code = "ZERO_COST_PROVIDER_UNAVAILABLE";
-    error.status = 503;
-    throw error;
-  }
-  if (options.zeroCostOnly !== true &&
-      !Object.values(configured).some(Boolean) &&
-      !(localModelGenerator?.configured === true && isProviderAllowedByBudget("local"))) {
-    const error = new Error("No AI provider is configured");
-    error.code = "AI_PROVIDER_NOT_CONFIGURED";
     error.status = 503;
     throw error;
   }
