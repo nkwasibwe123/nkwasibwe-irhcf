@@ -1,0 +1,21 @@
+name: Native Device Recovery Core Validation
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/native-device-recovery.js"
+      - "backend/core/native-device-recovery.test.js"
+      - "docs/NKWASIBWE_NATIVE_DEVICE_RECOVERY_CORE.md"
+      - ".github/workflows/native-device-recovery-core.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check backend/core/native-device-recovery.js
+      - run: node --test backend/core/native-device-recovery.test.js
