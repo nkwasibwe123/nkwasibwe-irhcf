@@ -273,12 +273,12 @@ function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n
         try {
           if (operation.operation_type === "upload") {
             await withLeaseHeartbeat(operations, operation.operation_id, owner,
-              { leaseMs: 300000, intervalMs: 60000 }, () => handlers.upload(operation));
+              { leaseMs: 300000, intervalMs: 60000 }, signal => handlers.upload(operation, signal));
             const transitioned = await operations.transition(operation.operation_id, ["pending", "failed"], "completed", owner);
             if (!transitioned) throw operationError("Upload operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           } else if (operation.operation_type === "delete") {
             await withLeaseHeartbeat(operations, operation.operation_id, owner,
-              { leaseMs: 300000, intervalMs: 60000 }, () => handlers.delete(operation));
+              { leaseMs: 300000, intervalMs: 60000 }, signal => handlers.delete(operation, signal));
             const transitioned = await operations.transition(operation.operation_id, ["deleting", "failed"], "completed", owner);
             if (!transitioned) throw operationError("Delete operation state or lease changed.", "N_STORAGE_OPERATION_STATE_CONFLICT");
           } else {
