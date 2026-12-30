@@ -90,3 +90,20 @@ Development uses existing repository tools, local test fixtures, open-source sof
 ## Definition of done
 
 N-Internet is not complete when code merely exists. Each module needs automated tests, threat-model review, documented configuration, telemetry, rollback, and an acceptance test on the intended operating system/device. Public Internet connectivity is complete only after real traffic traverses an authorized gateway and independent probes confirm it.
+
+
+## Linux node-agent service deployment (health-only)
+
+The repository now includes a minimal service entrypoint at `backend/scripts/n-internet-node-agent.js` and a hardened systemd unit template at `deploy/systemd/nkwasibwe-n-internet-node-agent.service`. This is a health-reporting client only. It has no Linux network-administration capabilities and does not change routes, firewall rules, NAT, DNS, or tunnels.
+
+Before an operator installs it on a lab gateway:
+
+1. Install a supported Node.js 20 runtime and deploy a reviewed copy of this repository under `/opt/nkwasibwe-irhcf`.
+2. Create a dedicated unprivileged `n-internet` system user/group. Do not add it to privileged network groups.
+3. Create `/etc/nkwasibwe/n-internet-node-agent.env` owned by root and readable only by root and the service group (for example mode `0640`). Set `N_INTERNET_CONTROL_URL`, `N_INTERNET_NODE_ID`, and `N_INTERNET_NODE_TOKEN`; never commit this file or paste its token into logs/issues.
+4. Review the unit paths and Node executable for the target host, then install the unit and enable it through the host's normal systemd administration process.
+5. Verify service state and control-plane heartbeat. A heartbeat proves only control-plane reachability, not an Internet gateway or user traffic path.
+
+The agent sends an immediate heartbeat, then repeats at the configured interval (10 seconds to 5 minutes; default 30 seconds). It stops scheduling on SIGTERM/SIGINT and aborts an in-flight request where supported. The systemd unit restarts the process after an unexpected exit. No service installation or host mutation is performed by CI or by this repository change.
+
+This template has not been validated on physical gateway hardware. A production installation still requires host-specific review, package integrity checks, secret provisioning, and acceptance tests. Do not grant `CAP_NET_ADMIN`, root, or forwarding permissions to this health-only agent.
