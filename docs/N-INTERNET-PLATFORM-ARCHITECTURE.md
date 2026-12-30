@@ -249,3 +249,6 @@ Performance engineering acceptance gates:
 - Do not promise a 6G-equivalent speed or fixed Mbps target. Report observed performance from real measurements and expose confidence, sample age and test conditions.
 
 The practical near-term target is to maximize the real capacity of the fastest lawful available uplink, reduce latency and loss, and avoid wasting data. It is not to label a network “6G” without real 6G access hardware and service.
+
+
+The dedicated backend Node CI workflow includes the offline filesystem queue, PostgreSQL queue adapter, authenticated sync protocol, sync worker, and measured-link performance policy tests. The suite verifies stale/expired lease rejection and malformed/duplicate link sample rejection; CI must pass on the exact final branch head before merge.
