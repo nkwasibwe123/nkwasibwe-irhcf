@@ -166,7 +166,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
           name: item.name,
           contentType: item.contentType,
           logicalBytes: Number(item.originalBytes),
-          storedBytes: Number(item.bytes),
+          storedBytes: Number(item.storedBytes),
           sha256: item.sha256,
           keyId: item.keyId
         });
