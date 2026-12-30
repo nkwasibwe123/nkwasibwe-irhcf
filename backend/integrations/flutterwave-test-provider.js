@@ -108,7 +108,7 @@ async function createTestCheckout({
 }
 
 function verifyWebhookSignature(signature, env = process.env) {
-  const expected = String(env.FLW_TEST_SECRET_HASH || env.FLW_SECRET_HASH || "");
+  const expected = String(env.FLW_TEST_SECRET_HASH || "");
   return Boolean(expected && safeEqual(String(signature || ""), expected));
 }
 
