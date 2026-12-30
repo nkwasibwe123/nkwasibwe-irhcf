@@ -149,15 +149,36 @@ test("stops a worker that finishes startup after supervisor shutdown", async () 
     logger: { error() {} }
   });
   supervisor.start({ startImmediately: false });
-  supervisor.stop({ stopWorkers: true });
+  const shutdown = supervisor.stop({ stopWorkers: true });
   resolveStart();
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  await shutdown;
   assert.equal(starts, 1);
   // Stop is requested immediately and again after the pending start settles;
   // worker stop() must therefore be idempotent.
   assert.equal(stops, 2);
   assert.equal(running, false);
+  assert.equal(supervisor.getRuntimeState().running, false);
+});
+
+
+test("awaits asynchronous worker shutdown before resolving", async () => {
+  let stopped = false;
+  const worker = {
+    start() {},
+    async stop() {
+      await new Promise(resolve => setTimeout(resolve, 5));
+      stopped = true;
+    },
+    getRuntimeState() { return { running: !stopped }; }
+  };
+  const supervisor = new WorkerSupervisor({
+    workers: [{ name: "durable-worker", instance: worker }],
+    setIntervalFn: () => null,
+    logger: { error() {} }
+  });
+  supervisor.start({ startImmediately: false });
+  const results = await supervisor.stop({ stopWorkers: true });
+  assert.equal(stopped, true);
+  assert.deepEqual(results.map(result => result.status), ["fulfilled", "fulfilled"]);
   assert.equal(supervisor.getRuntimeState().running, false);
 });

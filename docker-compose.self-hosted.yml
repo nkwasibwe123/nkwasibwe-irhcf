@@ -1,0 +1,63 @@
+services:
+  database:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: irhcf
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the self-hosted environment file}
+      POSTGRES_DB: irhcf
+    volumes:
+      - irhcf-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U irhcf -d irhcf"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - irhcf-internal
+    security_opt:
+      - no-new-privileges:true
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 120s
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgres://irhcf:${POSTGRES_PASSWORD}@database:5432/irhcf
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the self-hosted environment file}
+      IRHCF_ZERO_COST_MODE: "true"
+      IRHCF_PROVIDER_TIMEOUT_MS: ${IRHCF_PROVIDER_TIMEOUT_MS:-25000}
+      IRHCF_WORKER_SUPERVISOR_INTERVAL_MS: ${IRHCF_WORKER_SUPERVISOR_INTERVAL_MS:-15000}
+      IRHCF_NATIVE_STORAGE_ENABLED: "false"
+    ports:
+      - "${IRHCF_BIND_ADDRESS:-127.0.0.1}:${IRHCF_PORT:-3000}:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    networks:
+      - irhcf-internal
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  irhcf-postgres-data:
+
+networks:
+  irhcf-internal:
+    internal: false

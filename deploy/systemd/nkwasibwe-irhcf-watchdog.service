@@ -1,0 +1,10 @@
+[Unit]
+Description=Nkwasibwe IRHCF Compose health watchdog
+Requires=docker.service nkwasibwe-irhcf-compose.service
+After=docker.service nkwasibwe-irhcf-compose.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/nkwasibwe-irhcf
+ExecStart=/usr/bin/bash /opt/nkwasibwe-irhcf/scripts/nkwasibwe-irhcf-watchdog.sh
+TimeoutStartSec=60

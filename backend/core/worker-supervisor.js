@@ -41,12 +41,20 @@ class WorkerSupervisor {
     if (this.entries.has(key)) throw new Error("Worker is already registered: " + key);
     this.entries.set(key, {
       name: key, instance, failures: 0, nextAttemptAt: 0,
-      lastStartedAt: null, lastError: null, restarts: 0, starting: false, stopWhenStarted: false
+      lastStartedAt: null, lastError: null, restarts: 0, starting: false, stopWhenStarted: false,
+      startPromise: null
     });
     return this;
   }
 
-  async startWorker(entry) {
+  startWorker(entry) {
+    if (entry.startPromise) return entry.startPromise;
+    const pending = this.performStartWorker(entry);
+    entry.startPromise = pending.finally(() => { entry.startPromise = null; });
+    return entry.startPromise;
+  }
+
+  async performStartWorker(entry) {
     try {
       const state = typeof entry.instance.getRuntimeState === "function"
         ? entry.instance.getRuntimeState() : null;
@@ -136,25 +144,34 @@ class WorkerSupervisor {
     return this;
   }
 
-  stop({ stopWorkers = false } = {}) {
+  async stop({ stopWorkers = false } = {}) {
     this.running = false;
     if (this.timer) this.clearIntervalFn(this.timer);
     this.timer = null;
-    if (stopWorkers) {
-      for (const entry of this.entries.values()) {
-        // Stop immediately for synchronous/already-running workers, and also
-        // request a second stop after an in-flight async start settles.
-        if (entry.starting) entry.stopWhenStarted = true;
-        try {
-          const stopping = entry.instance.stop?.();
-          if (stopping && typeof stopping.then === "function") {
-            stopping.catch(error => this.logger.error?.("[WORKER_SUPERVISOR] Stop failed:", entry.name, error));
-          }
-        } catch (error) {
-          this.logger.error?.("[WORKER_SUPERVISOR] Stop failed:", entry.name, error);
+    if (!stopWorkers) return [];
+
+    const stopping = [];
+    const starting = [];
+    for (const entry of this.entries.values()) {
+      // Stop immediately for running workers. If startup is still in flight,
+      // request a second stop after it settles and await that deferred stop too.
+      if (entry.starting) entry.stopWhenStarted = true;
+      if (entry.startPromise) starting.push(entry.startPromise);
+      try {
+        const result = entry.instance.stop?.();
+        if (result && typeof result.then === "function") {
+          stopping.push(result.catch(error => {
+            this.logger.error?.("[WORKER_SUPERVISOR] Stop failed:", entry.name, error);
+            throw error;
+          }));
         }
+      } catch (error) {
+        this.logger.error?.("[WORKER_SUPERVISOR] Stop failed:", entry.name, error);
+        stopping.push(Promise.reject(error));
       }
     }
+    const results = await Promise.allSettled([...stopping, ...starting]);
+    return results;
   }
 
   getRuntimeState() {

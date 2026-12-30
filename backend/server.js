@@ -91,6 +91,7 @@ const { createCapabilityLifecycleAdapters } = require("./capabilities/lifecycle-
 const { runIsolatedCommand, getRunnerConfig, checkSandboxRunner } = require("./capabilities/sandbox-runner");
 const { createLocalModelGenerator } = require("./core/local-llm-provider");
 const { startSseHeartbeat } = require("./core/sse-heartbeat");
+const { beginChatEventStream } = require("./core/chat-http-transport");
 let localModelGenerator = null;
 try {
   localModelGenerator = createLocalModelGenerator();
@@ -99,6 +100,9 @@ try {
 }
 const localModelConfigured = localModelGenerator?.configured === true;
 const { WorkerSupervisor } = require("./core/worker-supervisor");
+const { summarizeWorkerHealth } = require("./core/worker-health");
+const { createNativeStorageRuntimeFromEnvironment } = require("./core/native-storage-environment");
+const { createNativeStorageRouter } = require("./routes/native-storage-routes");
 const { CapabilityDiscoveryWorker } = require("./core/capability-discovery-worker");
 const { createCapabilityDiscoveryRepository } = require("./core/capability-discovery-repository");
 const { createPostgresResearchQueueRepository } = require("./core/research-review-postgres-queue");
@@ -118,6 +122,7 @@ const { ProviderQuotaPool } = require("./core/provider-quota-pool");
 const { createPostgresProviderQuotaStore } = require("./core/provider-quota-postgres-store");
 const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = require("./core/chat-provider-fallback");
 const { registerTextProviders } = require("./core/provider-adapters");
+const { createExecutionEngineUniversalAIProvider } = require("./core/nkwasibwe-universal-ai-provider");
 const { readOpenAIAsyncIterable, readOpenAICompatibleSSE, readGeminiSSE } = require("./core/provider-streaming");
 const adapterRegistry = new AdapterRegistry();
 
@@ -141,6 +146,8 @@ const executionEngine = new ExecutionEngine({
       : "Provider returned no response."
   })
 });
+// One universal facade delegates to the existing registry/engine; it owns no provider clients or credentials.
+const universalAIProvider = createExecutionEngineUniversalAIProvider({ executionEngine });
 const { CapabilityRegistry } = require("./capabilities/registry");
 const capabilityRegistry = new CapabilityRegistry(pool);
 
@@ -319,6 +326,11 @@ const {
 } = require("./core/claim-verification-engine");
 
 const app = express();
+
+// Native Storage remains disabled unless explicitly enabled with a persistent
+// absolute storage path and a separately managed 32-byte encryption key.
+const nativeStorageRuntime = createNativeStorageRuntimeFromEnvironment({ pool });
+
 
 app.disable("x-powered-by");
 
@@ -13671,16 +13683,6 @@ async function executeAIProvider(
   messages,
   options = {}
 ) {
-  const configured = {
-    openai: Boolean(openai),
-    gemini: Boolean(GEMINI_API_KEY),
-    groq: Boolean(GROQ_API_KEY),
-    // OpenRouter is an eligible primary chat provider too. Without this
-    // entry, the preflight rejected requests before the registered adapter
-    // could run whenever Groq/Gemini/OpenAI were unavailable.
-    openrouter: Boolean(OPENROUTER_API_KEY)
-  };
-
   const normalizedMessages = Array.isArray(messages) ? messages : [];
 
   // Basic conversational turns must remain conversational even when no
@@ -13691,70 +13693,35 @@ async function executeAIProvider(
 
   // Substantive questions still require a real model. Never pretend that a
   // greeting template is a substitute for full reasoning or factual answers.
-  const zeroCostProviderAvailable = getAvailableProviders().length > 0 ||
-    (localModelGenerator?.configured === true && isProviderAllowedByBudget("local"));
-  if (options.zeroCostOnly === true && !zeroCostProviderAvailable) {
+  // API keys alone do not establish a free entitlement. Preflight against
+  // the same strict eligibility view used by the universal execution facade.
+  const zeroCostProviderAvailable = universalAIProvider.listProviders().length > 0;
+  if (!zeroCostProviderAvailable) {
     const error = new Error("No explicitly verified zero-cost AI provider is currently available.");
     error.code = "ZERO_COST_PROVIDER_UNAVAILABLE";
-    error.status = 503;
-    throw error;
-  }
-  if (options.zeroCostOnly !== true &&
-      !Object.values(configured).some(Boolean) &&
-      !(localModelGenerator?.configured === true && isProviderAllowedByBudget("local"))) {
-    const error = new Error("No AI provider is configured");
-    error.code = "AI_PROVIDER_NOT_CONFIGURED";
     error.status = 503;
     throw error;
   }
 
   let result;
   try {
-    result = await executionEngine.execute({
-      action: "generate_text",
-      capabilities: ["response_generation"],
-      authorized: false,
-      userId: options.userId || null,
-      taskId: options.taskId || null,
-      taskRunId: options.taskRunId || null,
-      input: {
-        messages: normalizedMessages,
-        options
-      },
-      metadata: {
-        providerOptions: options,
-        ...(options.zeroCostOnly === true ? { zeroCostOnly: true } : {})
-      }
+    const universalResult = await universalAIProvider.generate({
+      messages: normalizedMessages,
+      task: "general",
+      options
     });
+    result = {
+      provider: universalResult.selectedProvider,
+      result: universalResult.response,
+      adapter: universalResult.adapter,
+      executionId: universalResult.executionId,
+      attempts: universalResult.attempts,
+      attemptedAdapters: universalResult.attemptedAdapters
+    };
   } catch (providerError) {
-    // Use a configured local OpenAI-compatible model only after all cloud
-    // adapters fail. It must be explicitly configured by the administrator.
-    if (options.zeroCostOnly !== true &&
-        localModelGenerator?.configured === true &&
-        isProviderAllowedByBudget("local")) {
-      try {
-        const localResponse = await localModelGenerator.generateText(normalizedMessages, options);
-        Object.defineProperty(localResponse, "__agentProvider", {
-          value: "local",
-          enumerable: false,
-          configurable: true
-        });
-        Object.defineProperty(localResponse, "__agentModel", {
-          value: localModelGenerator.model || "configured-local-model",
-          enumerable: false,
-          configurable: true
-        });
-        return localResponse;
-      } catch (localError) {
-        const unavailable = createProviderUnavailableError(providerError);
-        unavailable.providerFailures.push({
-          provider: "local",
-          code: String(localError?.code || "LOCAL_MODEL_FAILED").slice(0, 80),
-          status: Number.isFinite(Number(localError?.status)) ? Number(localError.status) : null
-        });
-        throw unavailable;
-      }
-    }
+    // Every provider, including the local model, is already registered in the
+    // central AdapterRegistry. Never retry around ExecutionEngine here: doing
+    // so would bypass its timeout, quota, cooldown, verification and failover policy.
     throw createProviderUnavailableError(providerError);
   }
 
@@ -14974,11 +14941,9 @@ app.post(
 
     const wantsStream = req.body?.stream === true;
     let streamStarted = false;
+    let streamTransport = null;
     let stopStreamHeartbeat = () => {};
-    const writeStreamEvent = payload => {
-      if (!streamStarted || res.writableEnded || res.destroyed) return;
-      res.write("data: " + JSON.stringify(payload) + "\n\n");
-    };
+    const writeStreamEvent = payload => streamTransport?.write(payload) || false;
 
     try {
 
@@ -15211,14 +15176,7 @@ app.post(
       );
 
       if (wantsStream) {
-        res.status(200);
-        res.set({
-          "Content-Type": "text/event-stream; charset=utf-8",
-          "Cache-Control": "no-cache, no-transform",
-          "Connection": "keep-alive",
-          "X-Accel-Buffering": "no"
-        });
-        res.flushHeaders?.();
+        streamTransport = beginChatEventStream(res);
         streamStarted = true;
         writeStreamEvent({ type: "ready", requestId });
         stopStreamHeartbeat = startSseHeartbeat(res);
@@ -15354,8 +15312,8 @@ app.post(
 
       if (wantsStream) {
         stopStreamHeartbeat();
-        writeStreamEvent({ type: "final", data: response });
-        return res.end();
+        streamTransport?.end({ type: "final", data: response });
+        return;
       }
 
       return res
@@ -15409,7 +15367,7 @@ app.post(
 
       if (streamStarted) {
         stopStreamHeartbeat();
-        writeStreamEvent({
+        streamTransport?.end({
           type: "error",
           error: normalized.message || "Agent execution failed",
           code: normalized.code || "AGENT_EXECUTION_FAILED",
@@ -15417,7 +15375,7 @@ app.post(
           sessionId: error?.sessionId || error?.conversation?.session_id || null,
           conversation: error?.conversation || null
         });
-        return res.end();
+        return;
       }
 
       return res
@@ -31016,6 +30974,9 @@ async function collectSystemHealth() {
   const agent =
     checkAgentHealth();
 
+  const workers =
+    summarizeWorkerHealth(workerSupervisor.getRuntimeState());
+
 
   const components = {
 
@@ -31029,7 +30990,9 @@ async function collectSystemHealth() {
 
     conversations,
 
-    agent
+    agent,
+
+    workers
 
   };
 
@@ -31050,7 +31013,9 @@ async function collectSystemHealth() {
       "healthy" &&
 
     authentication.status ===
-      "healthy";
+      "healthy" &&
+
+    workers.ready === true;
 
 
   const fullyReady =
@@ -31064,6 +31029,9 @@ async function collectSystemHealth() {
       "healthy" &&
 
     agent.status ===
+      "healthy" &&
+
+    workers.status ===
       "healthy";
 
 
@@ -32088,6 +32056,20 @@ async function gracefulShutdown(
 
 
       //
+      // Stop every supervised background worker before shared resources.
+      // This includes task, schedule, self-improvement, discovery, research,
+      // storage recovery, backup and key-rotation workers.
+      //
+
+      if (typeof workerSupervisor !== "undefined" && workerSupervisor) {
+        const stopResults = await workerSupervisor.stop({ stopWorkers: true });
+        const failures = stopResults.filter(result => result.status === "rejected");
+        if (failures.length) {
+          console.error("[WORKER SUPERVISOR] Some workers reported shutdown failures:", failures.length);
+        }
+      }
+
+      //
       // Stop agent cleanup timer.
       //
 
@@ -32099,47 +32081,6 @@ async function gracefulShutdown(
         clearInterval(
           AGENT_CLEANUP_INTERVAL
         );
-
-      }
-
-
-      //
-      // Stop persistent long-running task worker.
-      //
-      // The worker is stopped before the database pool closes.
-      //
-
-      if (
-        typeof scheduleWorker !== "undefined" &&
-        scheduleWorker
-      ) {
-        try {
-          scheduleWorker.stop();
-        } catch (scheduleWorkerError) {
-          console.error(
-            "Schedule worker shutdown error:",
-            scheduleWorkerError
-          );
-        }
-      }
-
-      if (
-        typeof persistentTaskEngine !== "undefined" &&
-        persistentTaskEngine
-      ) {
-
-        try {
-
-          await persistentTaskEngine.stop();
-
-        } catch (taskEngineError) {
-
-          console.error(
-            "Task engine shutdown error:",
-            taskEngineError
-          );
-
-        }
 
       }
 
@@ -33391,7 +33332,10 @@ const workerSupervisor = new WorkerSupervisor({
     { name: "self-improvement", instance: selfImprovementWorker },
     { name: "self-improvement-build", instance: selfImprovementBuildWorker },
     ...(capabilityDiscoveryWorker ? [{ name: "capability-discovery", instance: capabilityDiscoveryWorker }] : []),
-    ...(researchReviewWorker ? [{ name: "research-review-agent", instance: researchReviewWorker }] : [])
+    ...(researchReviewWorker ? [{ name: "research-review-agent", instance: researchReviewWorker }] : []),
+    ...(nativeStorageRuntime ? [{ name: "native-storage-recovery", instance: nativeStorageRuntime.recoveryWorker }] : []),
+    ...(nativeStorageRuntime?.backupWorker?.getRuntimeState().enabled ? [{ name: "native-storage-backup", instance: nativeStorageRuntime.backupWorker }] : []),
+    ...(nativeStorageRuntime?.keyRotationWorker?.getRuntimeState().enabled ? [{ name: "native-storage-key-rotation", instance: nativeStorageRuntime.keyRotationWorker }] : [])
   ],
   pollIntervalMs: Number(process.env.IRHCF_WORKER_SUPERVISOR_INTERVAL_MS) || 15000,
   logger: console
@@ -33401,6 +33345,17 @@ app.use(
   "/api/social",
   createSocialRouter({ pool, authenticateToken })
 );
+
+if (nativeStorageRuntime) {
+  app.use("/api/native-storage", createNativeStorageRouter({
+    storage: nativeStorageRuntime.service,
+    authenticateToken,
+    checkRateLimit
+  }));
+} else {
+  console.log("[N_STORAGE] Disabled: set IRHCF_NATIVE_STORAGE_ENABLED=true with an absolute storage directory and encryption key to opt in.");
+}
+
 
 app.use(
   "/api/self-improvement",
@@ -33747,6 +33702,21 @@ async function startServer() {
       console.log(
         "[SCHEDULE ENGINE] Recurring automation worker is online."
       );
+
+      if (nativeStorageRuntime) {
+        await nativeStorageRuntime.initialize();
+        console.log("[N_STORAGE] Encrypted native storage runtime initialized; recovery worker registered.");
+        if (nativeStorageRuntime.backupWorker?.getRuntimeState().enabled) {
+          console.log("[N_STORAGE_BACKUP] Opt-in scheduled local backup worker registered.");
+        } else {
+          console.log("[N_STORAGE_BACKUP] Automatic backups disabled; configure backup directory and interval to opt in.");
+        }
+        if (nativeStorageRuntime.keyRotationWorker?.getRuntimeState().enabled) {
+          console.log("[N_STORAGE_KEY_ROTATION] Opt-in durable key rotation worker registered.");
+        } else {
+          console.log("[N_STORAGE_KEY_ROTATION] Automatic key rotation disabled; configure interval and enqueue an internal rotation job to opt in.");
+        }
+      }
 
       // Recover stopped in-process workers with bounded exponential backoff.
       workerSupervisor.start({ startImmediately: true });

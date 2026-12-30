@@ -58,6 +58,23 @@ function isPaidUsageAuthorized(env = process.env) {
     isExplicitTrue(env.IRHCF_AI_SPEND_GUARD_READY);
 }
 
+function isProviderStrictlyZeroCost(provider, env = process.env) {
+  const name = getProviderName(provider);
+  if (!name) return false;
+  if (name === "local") return isLocalEndpointAllowed(env);
+
+  const costClass = getCostClass(provider, env);
+  if (costClass !== "free_quota") return false;
+
+  const freeQuotaAvailable = typeof provider === "object"
+    ? provider.freeQuotaAvailable === true
+    : isExplicitTrue(env[`IRHCF_${name.toUpperCase()}_FREE_QUOTA_AVAILABLE`]);
+  const termsVerified = typeof provider === "object"
+    ? provider.termsVerified === true
+    : isExplicitTrue(env[`IRHCF_${name.toUpperCase()}_TERMS_VERIFIED`]);
+  return freeQuotaAvailable && termsVerified;
+}
+
 function isProviderAllowedByBudget(provider, env = process.env) {
   const name = getProviderName(provider);
   if (!name) return false;
@@ -91,5 +108,6 @@ module.exports = {
   isZeroCostMode,
   isPrivateOrLoopbackHost,
   isProviderAllowedByBudget,
+  isProviderStrictlyZeroCost,
   isPaidUsageAuthorized
 };
