@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  const API="/api/n-internet";
+  // This page is hosted on a separate Render Static Site. Use the backend origin,\n  // not the page origin, so API requests do not hit the static-site 404 handler.\n  const API_BASE=String(window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com").replace(/\\/+$/,"");\n  const API=API_BASE+"/api/n-internet";
   const token=(()=>{try{return localStorage.getItem("nkwasibwe_auth_token")||"";}catch(_){return "";}})();
   const $=id=>document.getElementById(id);
   let refreshInProgress=false;
