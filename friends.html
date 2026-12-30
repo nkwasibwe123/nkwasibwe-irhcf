@@ -419,9 +419,24 @@ html[data-irhcf-custom-background="true"] .short-video-card{
  const form=document.getElementById("nccGateForm"),button=document.getElementById("nccGateCreate");
  const message=document.getElementById("nccGateMessage"),existing=document.getElementById("nccGateExisting"),number=document.getElementById("nccGateNumber");
  const token=()=>{try{return localStorage.getItem(TOKEN_KEY)||"";}catch(_){return "";}};
+ const DEVICE_DB="irhcf-ncc-device-key-v1",DEVICE_STORE="device";
+ function readDevice(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DEVICE_DB,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(DEVICE_STORE))req.result.createObjectStore(DEVICE_STORE);};req.onsuccess=()=>{const db=req.result,tx=db.transaction(DEVICE_STORE,"readonly"),get=tx.objectStore(DEVICE_STORE).get("current");get.onsuccess=()=>{db.close();resolve(get.result||null);};get.onerror=()=>{db.close();reject(get.error);};};req.onerror=()=>reject(req.error);});}
+ function b64url(bytes){let binary="";for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);return btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");}
  async function call(path,options={}){
   const t=token();if(!t)throw new Error("Sign in to your Nkwasibwe IRHCF account first.");
-  const response=await fetch(API+path,{...options,headers:{"Content-Type":"application/json","Authorization":"Bearer "+t,...(options.headers||{})}});
+  const headers={"Content-Type":"application/json","Authorization":"Bearer "+t,...(options.headers||{})};
+  if(path==="/api/payments/nkwasibwe-pay/ncc/card"||path==="/api/payments/nkwasibwe-pay/ncc/card/issue"){
+   const device=await readDevice();
+   if(device?.deviceId&&device?.privateKey){
+    const timestamp=String(Date.now()),nonce=b64url(crypto.getRandomValues(new Uint8Array(24)));
+    const bodyText=options.body===undefined?"":String(options.body);
+    const bodyHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bodyText)))).map(v=>v.toString(16).padStart(2,"0")).join("");
+    const method=String(options.method||"GET").toUpperCase();
+    const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},device.privateKey,new TextEncoder().encode([method,path,timestamp,nonce,bodyHash].join("\\n")));
+    Object.assign(headers,{"X-NCC-Device-ID":device.deviceId,"X-NCC-Timestamp":timestamp,"X-NCC-Nonce":nonce,"X-NCC-Signature":b64url(signature)});
+   }
+  }
+  const response=await fetch(API+path,{...options,headers,cache:"no-store",credentials:"omit"});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.message||data.error||data.code||("NCC request failed ("+response.status+")."));
   return data;
