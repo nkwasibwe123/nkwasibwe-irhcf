@@ -389,8 +389,8 @@ Configuration and operational boundaries:
 - `IRHCF_NATIVE_STORAGE_DIR` must be an explicit absolute path; the module does not silently select an ephemeral system temp directory for production.
 - Default limits are 10 MiB per file, 100 MiB per user and 1,000 files per user; deployments should set limits appropriate to available disk capacity.
 - This first slice is a local filesystem engine, not replicated object storage. Quota serialization is process-local; multiple backend instances sharing the same root need a shared transactional quota/index before this can be treated as production-ready.
-- No authenticated HTTP route, database metadata index, encryption-at-rest/key rotation, backup/restore automation, malware scanning, or multi-host replication is included yet.
-- Do not store sensitive or regulated files in this prototype until encryption, retention, backup, access audit and recovery controls are implemented and reviewed.
+- Historical baseline only: this initial filesystem-only slice was superseded by the integrated PostgreSQL-authoritative, encrypted implementation in section 20.10. Its original exclusions are not a description of the current code.
+- The integrated service remains opt-in and is not production-ready merely because the focused tests pass. See section 20.10 for current operational gaps and the controls that still require host-specific validation.
 - A successful unit test does not prove filesystem durability, host capacity, or production readiness.
 
 ### 20.8 Encryption, authenticated API and PostgreSQL metadata foundation
@@ -402,13 +402,13 @@ The next N-Storage implementation slice adds:
 - account-authenticated API route factory for upload, list, download, delete and usage, with per-route rate-limit hooks and account scoping derived only from the authenticated session;
 - a PostgreSQL metadata schema/repository with account-scoped reads, soft deletion, transaction-scoped advisory locks and quota checks against stored ciphertext bytes.
 
-Operational safety:
-- These are composable modules and test fixtures; the server does not automatically mount or enable N-Storage. No production environment variables, keys, database schema or persistent disk were changed.
-- The route factory must be wired only after a durable storage root, key-management process, database migration/backup plan and request-size policy are explicitly configured.
-- The encryption key must be a random 32-byte key encoded as unpadded base64url or supplied as a 32-byte Buffer by a protected key provider. Do not paste keys into source code, issues or chat. Keep old key versions available until all corresponding objects have been re-encrypted and verified.
-- PostgreSQL metadata and filesystem blobs are not yet coordinated through an outbox/reconciliation worker. A crash between blob creation and metadata commit can leave an orphan, and deletion must be reconciled. The next integration step must implement a staged/pending state and crash recovery before claiming transactional consistency.
-- The current local filesystem quota guard is process-local; PostgreSQL metadata quota locking is cross-process for metadata records, but does not alone prevent races against independent filesystem writes. The final integrated storage service must make the database reservation authoritative before writing blobs, then reconcile failures.
-- No automated backup/restore, key escrow/recovery, malware scanning, retention policy, audit log, encryption migration, or multi-host replication is implemented yet. The prototype must not be used for sensitive production files until these controls and a security review are complete.
+Operational safety and status:
+- Historical foundation only: the server integration, PostgreSQL-authoritative metadata, durable operation ledger, recovery worker, backup orchestration, retention, key escrow and key rotation were added in subsequent work described in section 20.10. Do not use the exclusions below as current status.
+- The integrated route remains disabled unless explicitly enabled; no production environment variables, keys, database schema or persistent disk were changed by this feature-branch work.
+- Keys must be random 32-byte values supplied by a protected key provider. Never paste keys into source code, issues or chat. Retain old key versions until all corresponding live objects and retained backup pairs have been re-encrypted, restored and verified, or intentionally retired under an approved policy.
+- The current implementation has durable upload/delete operations and recovery, but it does not make the filesystem and PostgreSQL a single atomic transaction. Recovery, orphan reporting, immutable generations and lease fencing reduce risk; they do not eliminate every host/storage failure mode.
+- The local filesystem engine is not multi-host replicated storage. Cross-process quota and metadata correctness rely on PostgreSQL, while disk capacity, durability, permissions and host-level failure handling still require deployment-specific validation.
+- Remaining gaps and production-readiness requirements are listed in section 20.10.
 
 ### 20.9 Manual encrypted backup and restore prototype
 
@@ -420,7 +420,7 @@ A bounded manual backup/restore module now exists in `backend/core/native-storag
 - restore writes into a fresh staging directory and renames it into place only after the complete restore succeeds;
 - backup archive size is bounded (64 MiB default) to avoid unbounded memory use.
 
-This is a manual local backup/export prototype only. It does not schedule backups, upload them off-site, guarantee disaster recovery, coordinate a point-in-time snapshot with concurrent writers, back up PostgreSQL itself, or escrow encryption keys. Keep backup copies on independently protected storage and test recovery procedures before relying on them. A backup stored on the same host or disk is not a disaster-recovery copy.
+This module is the encrypted file-archive component of the integrated full-backup flow in section 20.10. The full-backup orchestrator pairs it with an authenticated PostgreSQL metadata/operation snapshot under the shared snapshot lock, and an opt-in worker can schedule local backups and retention. Neither component uploads backups off-site or guarantees disaster recovery. A backup stored on the same host or disk is not a disaster-recovery copy. Offline key escrow is implemented separately in `native-storage-key-escrow.js`; it must be operated and tested independently.
 
 
 ### 20.10 PostgreSQL-authoritative native storage integration
