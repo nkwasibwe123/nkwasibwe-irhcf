@@ -130,36 +130,42 @@ function createNInternetOfflineQueue(options = {}) {
     const claimed = [];
     for (const item of candidates) {
       item.state = "leased";
+      item.leaseToken = crypto.randomBytes(24).toString("base64url");
       item.leaseUntil = timestamp + leaseMs;
       item.updatedAt = timestamp;
       await write(item);
       claimed.push(Object.freeze({
         id: item.id, type: item.type, idempotencyKey: item.idempotencyKey,
         payload: JSON.parse(item.payloadJson), attempts: item.attempts,
-        leaseUntil: item.leaseUntil
+        leaseUntil: item.leaseUntil, leaseToken: item.leaseToken
       }));
     }
     return claimed;
   }
-  async function acknowledgeUnsafe(id) {
+  async function acknowledgeUnsafe(id, leaseToken) {
     await ensure();
     const item = await read(id);
-    if (!item || item.state !== "leased" || item.leaseUntil <= Number(now())) return false;
+    if (!item || item.state !== "leased" || item.leaseUntil <= Number(now()) ||
+        typeof leaseToken !== "string" || !item.leaseToken ||
+        !crypto.timingSafeEqual(Buffer.from(item.leaseToken), Buffer.from(leaseToken))) return false;
     item.state = "done";
     item.payloadJson = "{}";
     item.leaseUntil = 0;
+    item.leaseToken = null;
     item.updatedAt = Number(now());
     await write(item);
     return true;
   }
-  async function retryUnsafe(id, errorCode = "UPSTREAM_UNAVAILABLE") {
+  async function retryUnsafe(id, errorCode = "UPSTREAM_UNAVAILABLE", leaseToken) {
     await ensure();
     const item = await read(id);
-    if (!item || item.state !== "leased") return false;
+    if (!item || item.state !== "leased" || typeof leaseToken !== "string" ||
+        !item.leaseToken || !crypto.timingSafeEqual(Buffer.from(item.leaseToken), Buffer.from(leaseToken))) return false;
     const timestamp = Number(now());
     item.attempts += 1;
     item.updatedAt = timestamp;
     item.leaseUntil = 0;
+    item.leaseToken = null;
     item.lastErrorCode = String(errorCode).replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 80);
     if (item.attempts >= maxAttempts) {
       item.state = "dead";
@@ -171,12 +177,14 @@ function createNInternetOfflineQueue(options = {}) {
     await write(item);
     return true;
   }
-  async function markConflictUnsafe(id, details = {}) {
+  async function markConflictUnsafe(id, details = {}, leaseToken) {
     await ensure();
     const item = await read(id);
-    if (!item || item.state !== "leased") return false;
+    if (!item || item.state !== "leased" || typeof leaseToken !== "string" ||
+        !item.leaseToken || !crypto.timingSafeEqual(Buffer.from(item.leaseToken), Buffer.from(leaseToken))) return false;
     item.state = "conflict";
     item.leaseUntil = 0;
+    item.leaseToken = null;
     item.updatedAt = Number(now());
     item.conflict = {
       code: String(details.code || "VERSION_CONFLICT").slice(0, 80),
@@ -219,9 +227,9 @@ function createNInternetOfflineQueue(options = {}) {
     initialize: init,
     enqueue: input => serializeMutation(() => enqueueUnsafe(input)),
     claim: limit => serializeMutation(() => claimUnsafe(limit)),
-    acknowledge: id => serializeMutation(() => acknowledgeUnsafe(id)),
-    retry: (id, code) => serializeMutation(() => retryUnsafe(id, code)),
-    markConflict: (id, details) => serializeMutation(() => markConflictUnsafe(id, details)),
+    acknowledge: (id, leaseToken) => serializeMutation(() => acknowledgeUnsafe(id, leaseToken)),
+    retry: (id, code, leaseToken) => serializeMutation(() => retryUnsafe(id, code, leaseToken)),
+    markConflict: (id, details, leaseToken) => serializeMutation(() => markConflictUnsafe(id, details, leaseToken)),
     resolveConflict: (id, resolution) => serializeMutation(() => resolveConflictUnsafe(id, resolution)),
     status
   });
