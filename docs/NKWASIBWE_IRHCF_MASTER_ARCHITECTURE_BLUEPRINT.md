@@ -458,3 +458,6 @@ Remaining production-readiness work:
 - The global advisory lock serializes storage mutations and backup snapshots for correctness; load-test its throughput and PostgreSQL pool capacity before enabling at scale. The local filesystem is not a replicated object store.
 
 **Status:** integrated, opt-in, test-covered native storage slice; not yet approved or verified for production use. All development changes remain zero-cost and no paid infrastructure is enabled.
+
+
+- Database backup format: version 4 includes encrypted-storage metadata, operation leases, and durable key-rotation job progress. Version-2 and version-3 snapshots remain restorable; restored in-flight rotation jobs are re-queued without their old lease owner.
