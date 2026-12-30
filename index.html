@@ -381,6 +381,11 @@
                 </section>
                 <section class="settings-group" data-settings-group="account" hidden><h4>Account & session</h4>
                   <div class="settings-account-summary" id="settingsAccountSummary">Sign in to manage account-scoped preferences.</div>
+                  <div class="settings-account-link-card">
+                    <div><strong>Google account</strong><p>Link Google to this existing IRHCF account after signing in. The verified Google email must match this account's email; accounts are never merged automatically.</p></div>
+                    <button type="button" class="task-secondary-button" id="settingsGoogleLinkButton">Link Google account</button>
+                    <p id="settingsGoogleLinkStatus" role="status" aria-live="polite">Google linking is available only while signed in.</p>
+                  </div>
                   <p>These preferences are stored separately for the currently signed-in account on this browser. Cross-device sync requires a secure server-side account settings service.</p>
                 </section>
                 <section class="settings-group" data-settings-group="advanced" hidden><h4>Advanced</h4>
