@@ -74,6 +74,7 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { ensureFlutterwaveSchema, createFlutterwaveRouter } = require("./routes/flutterwave-routes");
 const { ensureNkwasibwePaySchema, createNkwasibwePayRouter } = require("./routes/nkwasibwe-pay-routes");
 const { ensureNccMemberCardSchema, createNccMemberCardRouter } = require("./routes/ncc-member-card-routes");
+const { ensureNccMemberCardSchema, createNccMemberCardRouter } = require("./routes/ncc-member-card-routes");
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
 const { createGitHubAppClient } = require("./integrations/github-app-client");
@@ -471,6 +472,13 @@ app.use("/api/payments/flutterwave", createFlutterwaveRouter({
 // Nkwasibwe Pay starts with an isolated sandbox simulator. It is opt-in and
 // forcibly disabled in production; it never moves real funds.
 app.use("/api/payments/nkwasibwe-pay", createNkwasibwePayRouter({
+  pool,
+  authenticateToken,
+  checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
+}));
+
+// NCC issues free member identifiers only; it does not issue payment cards or move funds.
+app.use("/api/payments/nkwasibwe-pay", createNccMemberCardRouter({
   pool,
   authenticateToken,
   checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
@@ -33707,6 +33715,7 @@ async function startServer() {
       await ensureCommerceSchema(pool);
       await ensureFlutterwaveSchema(pool);
       await ensureNkwasibwePaySchema(pool);
+      await ensureNccMemberCardSchema(pool);
       await ensureNccMemberCardSchema(pool);
       await ensureMarketplaceChatSchema(pool);
       await ensureSocialSchema(pool);
