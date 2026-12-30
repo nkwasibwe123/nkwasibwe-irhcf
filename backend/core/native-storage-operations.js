@@ -1,7 +1,7 @@
 "use strict";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const STATES = new Set(["pending", "active", "deleting", "failed"]);
+const STATES = new Set(["pending", "active", "deleting", "failed", "completed"]);
 
 function operationError(message, code) {
   const error = new Error(message);
@@ -17,7 +17,7 @@ async function ensureNativeStorageOperationsSchema(pool) {
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       object_id UUID NOT NULL,
       operation_type VARCHAR(12) NOT NULL CHECK (operation_type IN ('upload','delete')),
-      state VARCHAR(12) NOT NULL CHECK (state IN ('pending','active','deleting','failed')),
+      state VARCHAR(12) NOT NULL CHECK (state IN ('pending','active','deleting','failed','completed')),
       attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
       lease_owner VARCHAR(100),
       lease_until TIMESTAMPTZ,
@@ -128,7 +128,7 @@ function createNativeStorageRecoveryWorker({ operations, handlers, workerId = "n
             await operations.transition(operation.operation_id, ["pending", "failed"], "active");
           } else if (operation.operation_type === "delete") {
             await handlers.delete(operation);
-            await operations.transition(operation.operation_id, ["deleting", "failed"], "active");
+            await operations.transition(operation.operation_id, ["deleting", "failed"], "completed");
           } else {
             throw operationError("Unknown storage recovery operation.", "N_STORAGE_OPERATION_UNKNOWN");
           }
