@@ -31,6 +31,7 @@ function validateSnapshot(snapshot) {
     throw databaseBackupError("Storage metadata snapshot is invalid.", "N_STORAGE_DB_BACKUP_INVALID");
   }
   const seen = new Set();
+  const storageKeys = new Set();
   for (const row of snapshot.rows) {
     const id = String(row?.id || "");
     const userId = Number(row?.user_id);
@@ -45,8 +46,12 @@ function validateSnapshot(snapshot) {
         (row.deleted_at !== null && row.deleted_at !== undefined && !isValidTimestamp(row.deleted_at))) {
       throw databaseBackupError("Storage metadata snapshot contains an invalid row.", "N_STORAGE_DB_BACKUP_INVALID");
     }
-    if (seen.has(id)) throw databaseBackupError("Storage metadata snapshot contains duplicate IDs.", "N_STORAGE_DB_BACKUP_INVALID");
+    const storageKeyIdentity = userId + ":" + storageKey;
+    if (seen.has(id) || storageKeys.has(storageKeyIdentity)) {
+      throw databaseBackupError("Storage metadata snapshot contains duplicate object or physical storage keys.", "N_STORAGE_DB_BACKUP_INVALID");
+    }
     seen.add(id);
+    storageKeys.add(storageKeyIdentity);
   }
 
   const operationIds = new Set();
@@ -219,8 +224,8 @@ function createNativeStorageDatabaseBackup({ pool } = {}) {
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
         `, [operation.operation_id, operation.user_id, operation.object_id, operation.storage_key ?? null,
           operation.operation_type, operation.state, operation.attempts,
-          operation.max_attempts, operation.lease_owner ?? null,
-          operation.lease_until ?? null, operation.last_error_code ?? null,
+          operation.max_attempts, null,
+          null, operation.last_error_code ?? null,
           operation.created_at, operation.updated_at]);
       }
       for (const job of value.rotationJobs || []) {
