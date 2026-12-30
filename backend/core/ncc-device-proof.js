@@ -76,8 +76,8 @@ function createNccDeviceProofMiddleware({ pool, clock = () => Date.now(), allowU
 
 async function cleanupExpiredNccDeviceNonces(pool, { limit = 500 } = {}) {
   if (!pool || typeof pool.query !== "function") throw new TypeError("A PostgreSQL query interface is required.");
-  const batchSize = Number(limit);
-  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 5000) {
+  const batchSize = limit;
+  if (typeof batchSize !== "number" || !Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 5000) {
     throw new RangeError("Nonce cleanup limit must be an integer between 1 and 5000.");
   }
   const result = await pool.query(
