@@ -104,3 +104,49 @@ test("environment keyring rejects invalid JSON and a missing active key", () => 
     encodedKeyring: JSON.stringify({ active: "weak" }), keyId: "active"
   }), { code: "N_STORAGE_KEY_INVALID" });
 });
+
+
+test("scheduled native storage backups require a separate backup directory", () => {
+  assert.throws(() => createNativeStorageRuntimeFromEnvironment({
+    pool: pool(),
+    env: {
+      IRHCF_NATIVE_STORAGE_ENABLED: "true",
+      IRHCF_NATIVE_STORAGE_DIR: "/tmp/irhcf-storage",
+      IRHCF_NATIVE_STORAGE_ENCRYPTION_KEY: KEY,
+      IRHCF_NATIVE_STORAGE_BACKUP_INTERVAL_MS: "3600000"
+    }
+  }), { code: "N_STORAGE_BACKUP_ROOT_REQUIRED" });
+});
+
+test("scheduled backups are opt-in and expose a supervised worker only with a backup directory", () => {
+  const runtime = createNativeStorageRuntimeFromEnvironment({
+    pool: pool(),
+    env: {
+      IRHCF_NATIVE_STORAGE_ENABLED: "true",
+      IRHCF_NATIVE_STORAGE_DIR: "/tmp/irhcf-storage",
+      IRHCF_NATIVE_STORAGE_BACKUP_DIR: "/tmp/irhcf-storage-backups",
+      IRHCF_NATIVE_STORAGE_ENCRYPTION_KEY: KEY,
+      IRHCF_NATIVE_STORAGE_BACKUP_INTERVAL_MS: "3600000",
+      IRHCF_NATIVE_STORAGE_BACKUP_KEEP_LAST: "3",
+      IRHCF_NATIVE_STORAGE_BACKUP_MAX_BACKUPS: "8"
+    }
+  });
+  assert.equal(runtime.backupWorker.getRuntimeState().enabled, true);
+  assert.equal(runtime.backupWorker.getRuntimeState().running, false);
+  assert.equal(runtime.backupWorker.getRuntimeState().intervalMs, 3600000);
+  assert.equal(runtime.backupWorker.getRuntimeState().keepLast, 3);
+  assert.equal(runtime.backupWorker.getRuntimeState().maxBackups, 8);
+});
+
+test("invalid scheduled backup intervals are rejected by environment configuration", () => {
+  assert.throws(() => createNativeStorageRuntimeFromEnvironment({
+    pool: pool(),
+    env: {
+      IRHCF_NATIVE_STORAGE_ENABLED: "true",
+      IRHCF_NATIVE_STORAGE_DIR: "/tmp/irhcf-storage",
+      IRHCF_NATIVE_STORAGE_BACKUP_DIR: "/tmp/irhcf-storage-backups",
+      IRHCF_NATIVE_STORAGE_ENCRYPTION_KEY: KEY,
+      IRHCF_NATIVE_STORAGE_BACKUP_INTERVAL_MS: "30000"
+    }
+  }), { code: "N_STORAGE_BACKUP_INTERVAL_INVALID" });
+});
