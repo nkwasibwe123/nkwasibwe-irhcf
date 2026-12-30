@@ -63,7 +63,7 @@ function createNInternetEdgeCache(options = {}) {
     if (!initialized) await initialize();
   }
 
-  async function put(value, metadata = {}) {
+  async function putUnsafe(value, metadata = {}) {
     await ensureReady();
     const content = toBuffer(value);
     if (content.length > maxObjectBytes) {
@@ -99,7 +99,7 @@ function createNInternetEdgeCache(options = {}) {
     return Object.freeze({ sha256: hash, sizeBytes: content.length, expiresAt, cacheHit: false });
   }
 
-  async function get(hash) {
+  async function getUnsafe(hash) {
     await ensureReady();
     const dataFile = objectPath(hash, ".blob");
     const metaFile = objectPath(hash, ".json");
@@ -141,7 +141,7 @@ function createNInternetEdgeCache(options = {}) {
     }
   }
 
-  async function remove(hash) {
+  async function removeUnsafe(hash) {
     await ensureReady();
     const dataFile = objectPath(hash, ".blob");
     const metaFile = objectPath(hash, ".json");
@@ -150,6 +150,20 @@ function createNInternetEdgeCache(options = {}) {
       fs.rm(metaFile, { force: true })
     ]);
     return results.length === 2;
+  }
+
+  // Serialize all cache mutations and reads that update access metadata so quota
+  // enforcement cannot race with writes, pin changes, or integrity cleanup.
+  async function put(value, metadata = {}) {
+    return serializeMutation(() => putUnsafe(value, metadata));
+  }
+
+  async function get(hash) {
+    return serializeMutation(() => getUnsafe(hash));
+  }
+
+  async function remove(hash) {
+    return serializeMutation(() => removeUnsafe(hash));
   }
 
   async function listEntries() {
@@ -219,7 +233,7 @@ function createNInternetEdgeCache(options = {}) {
       for (const candidate of plan.evict) {
         const latest = (await listEntries()).find((entry) => entry.sha256 === candidate.sha256);
         if (!latest || latest.pinned || latest.inUse) continue;
-        await remove(candidate.sha256);
+        await removeUnsafe(candidate.sha256);
         removed.push(candidate.sha256);
       }
       const after = await listEntries();
