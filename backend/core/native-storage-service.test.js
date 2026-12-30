@@ -40,13 +40,14 @@ function memoryMetadata() {
       row.deleted_at = new Date().toISOString();
       return true;
     },
-    async updateEncryptionGeneration({ userId, objectId, expectedStorageKey, storageKey, keyId, storedBytes }) {
+    async updateEncryptionGeneration({ userId, objectId, expectedStorageKey, storageKey, keyId, storedBytes, sha256 }) {
       const row = rows.get(objectId);
       if (!row || row.user_id !== userId || row.deleted_at ||
           (row.storage_key || row.id) !== expectedStorageKey) return null;
       row.storage_key = storageKey;
       row.key_id = keyId;
       row.stored_bytes = storedBytes;
+      row.sha256 = sha256;
       return row;
     },
     async markDeletedWithOperationLease({ userId, objectId, operationId, leaseOwner }) {
