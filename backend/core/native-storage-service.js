@@ -91,9 +91,14 @@ function createNativeStorageService({ encryptedStorage, metadata, operations } =
         }
         return publicObject(row);
       } catch (error) {
-        if (metadataRow) await metadata.markDeleted(Number(owner), objectId).catch(() => {});
-        if (saved) await encryptedStorage.remove(owner, saved.id).catch(() => {});
-        await operations.transition(operation.operation_id, ["pending"], "failed", leaseOwner, error && error.code).catch(() => {});
+        // Only the current lease owner may compensate. If the lease expired,
+        // leave the durable intent and any blob/metadata for the recovery worker.
+        const stillOwnsLease = await operations.renewLease(operation.operation_id, leaseOwner, 300000).catch(() => false);
+        if (stillOwnsLease) {
+          if (metadataRow) await metadata.markDeleted(Number(owner), objectId).catch(() => {});
+          if (saved) await encryptedStorage.remove(owner, saved.id).catch(() => {});
+          await operations.transition(operation.operation_id, ["pending"], "failed", leaseOwner, error && error.code).catch(() => {});
+        }
         throw error;
       }
     });
