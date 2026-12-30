@@ -2,6 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const express = require("express");
 const { createSocialRouter, ensureSocialSchema } = require("./social-routes");
 
@@ -2511,5 +2512,34 @@ test("notification filters reject unknown types and invalid read states",async()
   await withServer(appFor(pool),async base=>{
     let r=await fetch(base+"/api/social/notifications?type=unknown");assert.equal(r.status,400);
     r=await fetch(base+"/api/social/notifications/read",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({isRead:"false"})});assert.equal(r.status,400);
+  });
+});
+
+test("a valid enrolled-device signature authorizes social requests and nonce replay is rejected",async()=>{
+  const { publicKey, privateKey }=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+  const deviceId="f8b7d2f0-14f1-4a8e-9e3b-0f9b7d1a8c55";
+  const publicKeyJwk=publicKey.export({format:"jwk"});
+  const nonce=crypto.randomBytes(24).toString("base64url");
+  const timestamp=String(Date.now());
+  const path="/api/social/feed?limit=7";
+  const bodyHash=crypto.createHash("sha256").update("").digest("hex");
+  const canonical=["GET",path,timestamp,nonce,bodyHash].join("\\n");
+  const signature=crypto.sign("sha256",Buffer.from(canonical),{key:privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");
+  let nonceInsertions=0;
+  const pool={query:async(sql)=>{
+    if(/SELECT device_id,status,public_key_jwk FROM ncc_device_bindings/.test(sql))return {rows:[{device_id:deviceId,status:"active",public_key_jwk:publicKeyJwk}]};
+    if(/INSERT INTO ncc_device_request_nonces/.test(sql)){nonceInsertions++;return {rows:nonceInsertions===1?[{nonce_hash:"once"}]:[]};}
+    return {rows:[]};
+  }};
+  const app=express();app.use(express.json());
+  app.use("/api/social",createSocialRouter({pool,authenticateToken:(req,res,next)=>{req.user={id:7};next();}}));
+  await withServer(app,async base=>{
+    const headers={"X-NCC-Device-ID":deviceId,"X-NCC-Timestamp":timestamp,"X-NCC-Nonce":nonce,"X-NCC-Signature":signature};
+    const first=await fetch(base+path,{headers});
+    assert.equal(first.status,200);
+    const second=await fetch(base+path,{headers});
+    assert.equal(second.status,409);
+    const data=await second.json();
+    assert.equal(data.code,"NCC_DEVICE_REQUEST_REPLAYED");
   });
 });
