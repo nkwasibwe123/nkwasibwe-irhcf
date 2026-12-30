@@ -118,15 +118,17 @@ test("metadata commit failure compensates by removing the ciphertext blob", asyn
   assert.deepEqual(await f.disk.list("41"), []);
 });
 
-test("reconciliation removes unindexed blobs and reports missing active blobs", async t => {
+test("reconciliation reports unindexed blobs without deleting potentially in-flight generations", async t => {
   const f = await fixture(t);
   const active = await f.service.put(41, { data: Buffer.from("active") });
   const orphan = await f.encryptedStorage.put("41", { data: Buffer.from("orphan") });
   await f.disk.remove("41", active.storageKey);
   const result = await f.service.reconcile(41);
-  assert.equal(result.removedOrphans, 1);
+  assert.equal(result.removedOrphans, 0);
+  assert.equal(result.orphanCandidates, 1);
+  assert.equal(result.skipped, "orphan-cleanup-requires-operation-fencing");
   assert.deepEqual(result.missingObjects, [active.id]);
-  assert.equal(await f.disk.get("41", orphan.storageKey || orphan.id), null);
+  assert.ok(await f.disk.get("41", orphan.storageKey || orphan.id));
 });
 
 test("delete hides metadata before removing the blob and remains account-scoped", async t => {
