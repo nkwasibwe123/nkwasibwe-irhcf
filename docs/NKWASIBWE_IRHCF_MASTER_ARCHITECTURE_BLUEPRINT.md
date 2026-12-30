@@ -392,3 +392,20 @@ Configuration and operational boundaries:
 - No authenticated HTTP route, database metadata index, encryption-at-rest/key rotation, backup/restore automation, malware scanning, or multi-host replication is included yet.
 - Do not store sensitive or regulated files in this prototype until encryption, retention, backup, access audit and recovery controls are implemented and reviewed.
 - A successful unit test does not prove filesystem durability, host capacity, or production readiness.
+
+### 20.8 Encryption, authenticated API and PostgreSQL metadata foundation
+
+The next N-Storage implementation slice adds:
+- AES-256-GCM authenticated encryption with per-object random nonces and account/object-bound additional authenticated data;
+- versioned key identifiers and a key-provider interface so old keys can remain available during controlled key rotation;
+- an encrypted storage facade that refuses to serve legacy plaintext objects through the encrypted API;
+- account-authenticated API route factory for upload, list, download, delete and usage, with per-route rate-limit hooks and account scoping derived only from the authenticated session;
+- a PostgreSQL metadata schema/repository with account-scoped reads, soft deletion, transaction-scoped advisory locks and quota checks against stored ciphertext bytes.
+
+Operational safety:
+- These are composable modules and test fixtures; the server does not automatically mount or enable N-Storage. No production environment variables, keys, database schema or persistent disk were changed.
+- The route factory must be wired only after a durable storage root, key-management process, database migration/backup plan and request-size policy are explicitly configured.
+- The encryption key must be a random 32-byte key encoded as unpadded base64url or supplied as a 32-byte Buffer by a protected key provider. Do not paste keys into source code, issues or chat. Keep old key versions available until all corresponding objects have been re-encrypted and verified.
+- PostgreSQL metadata and filesystem blobs are not yet coordinated through an outbox/reconciliation worker. A crash between blob creation and metadata commit can leave an orphan, and deletion must be reconciled. The next integration step must implement a staged/pending state and crash recovery before claiming transactional consistency.
+- The current local filesystem quota guard is process-local; PostgreSQL metadata quota locking is cross-process for metadata records, but does not alone prevent races against independent filesystem writes. The final integrated storage service must make the database reservation authoritative before writing blobs, then reconcile failures.
+- No automated backup/restore, key escrow/recovery, malware scanning, retention policy, audit log, encryption migration, or multi-host replication is implemented yet. The prototype must not be used for sensitive production files until these controls and a security review are complete.
