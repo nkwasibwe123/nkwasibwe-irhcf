@@ -23,7 +23,7 @@ The factory fails closed when required configuration or security dependencies ar
 - NCC_GOOGLE_RECOVERY_REDIRECT_URI (public HTTPS callback, registered separately in Google OAuth Console)
 - NCC_GOOGLE_RECOVERY_FRONTEND_ORIGIN (fixed HTTPS frontend origin)
 
-No environment values are read, generated, or changed by this change. Configure values only through the secure deployment environment settings. Do not put secrets in source control, chat, browser code, or logs.
+No production environment values were inspected or changed during implementation. At server startup, the runtime reads only these named variables to decide whether recovery can be enabled. Configure values only through secure deployment environment settings. Do not put secrets in source control, chat, browser code, or logs.
 
 ## Schema ordering
 
