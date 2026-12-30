@@ -76,7 +76,7 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
           const p=await pool.query("SELECT name FROM users WHERE id=$1 LIMIT 1",[req.user.id]);
           return res.status(201).set("Cache-Control","no-store").json({success:true,card:present({...q.rows[0],cardholder_name:p.rows[0]?.name})});
         }
-        const existing=await pool.query(`SELECT c.member_number,c.status,c.issued_at,u.name AS cardholder_name
+        const existing=await pool.query(`SELECT c.member_number,c.status,c.issued_at,c.valid_until,u.name AS cardholder_name
           FROM ncc_member_cards c JOIN users u ON u.id=c.user_id WHERE c.user_id=$1 LIMIT 1`,[req.user.id]);
         if(existing.rows.length) return res.set("Cache-Control","no-store").json({success:true,alreadyIssued:true,card:present(existing.rows[0])});
         // A globally colliding member number is retried; user_id conflicts are handled above.
