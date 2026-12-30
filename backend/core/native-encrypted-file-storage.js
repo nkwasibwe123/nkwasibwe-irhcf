@@ -19,7 +19,12 @@ function createEncryptedNativeFileStorage({ storage, encryption } = {}) {
       error.code = "N_STORAGE_DATA_INVALID";
       throw error;
     }
-    const id = crypto.randomUUID();
+    const id = input.id ? String(input.id) : crypto.randomUUID();
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) {
+      const error = new Error("Invalid stable storage object identifier.");
+      error.code = "N_STORAGE_ID_INVALID";
+      throw error;
+    }
     const encrypted = encryption.encrypt(data, { userId, objectId: id });
     const stored = await storage.put(userId, {
       id,
