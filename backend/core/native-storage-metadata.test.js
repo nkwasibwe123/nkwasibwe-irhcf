@@ -191,3 +191,38 @@ test("rejects invalid account IDs, object IDs, digests and encryption key IDs", 
   await assert.rejects(repo.create({ ...object, sha256: "invalid" }), { code: "N_STORAGE_METADATA_INVALID" });
   await assert.rejects(repo.create({ ...object, keyId: "unsafe key id" }), { code: "N_STORAGE_METADATA_INVALID" });
 });
+
+
+test("metadata key rotation atomically switches immutable generations using compare-and-swap", async () => {
+  const calls = [];
+  const rotated = { ...object, storage_key: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", key_id: "new-v2", stored_bytes: 72 };
+  const pool = {
+    async connect() {
+      return {
+        async query(sql, params) {
+          calls.push({ sql: String(sql).trim(), params });
+          if (/UPDATE native_storage_objects/.test(sql)) return { rows: [rotated] };
+          return { rows: [] };
+        },
+        release() { calls.push({ sql: "RELEASE" }); }
+      };
+    },
+    async query() { return { rows: [] }; }
+  };
+  const repo = createNativeStorageMetadataRepository(pool);
+  const result = await repo.updateEncryptionGeneration({
+    userId: object.userId,
+    objectId: object.id,
+    expectedStorageKey: object.storageKey,
+    storageKey: rotated.storage_key,
+    keyId: "new-v2",
+    storedBytes: 72
+  });
+  assert.equal(result.key_id, "new-v2");
+  const update = calls.find(call => call.sql.includes("UPDATE native_storage_objects"));
+  assert.match(update.sql, /storage_key=\$4, key_id=\$5, stored_bytes=\$6/);
+  assert.match(update.sql, /storage_key=\$3 AND deleted_at IS NULL/);
+  assert.deepEqual(update.params, [object.userId, object.id, object.storageKey, rotated.storage_key, "new-v2", 72]);
+  assert.ok(calls.findIndex(call => call.sql === "BEGIN") < calls.indexOf(update));
+  assert.ok(calls.indexOf(update) < calls.findIndex(call => call.sql === "COMMIT"));
+});
