@@ -13,6 +13,9 @@ async function ensureNccCardSchema(pool) {
       status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','revoked')),
       issued_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    ALTER TABLE ncc_member_cards
+      ADD COLUMN IF NOT EXISTS valid_until TIMESTAMPTZ
+      NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '5 years');
   `);
 }
 
@@ -33,7 +36,9 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     cardholderName: row.cardholder_name || "NCC MEMBER",
     status: row.status,
     issuedAt: row.issued_at,
-    validThru: "12/30",
+    validThru: row.valid_until
+      ? new Date(row.valid_until).toLocaleDateString("en-GB", { month: "2-digit", year: "2-digit", timeZone: "UTC" })
+      : null,
     cardType: "NCC_FREE_MEMBER",
     paymentCard: false,
     realPaymentsEnabled: false
@@ -43,7 +48,7 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     if(limited(req,res,"ncc-card-read",60)) return;
     if(!Number.isSafeInteger(Number(req.user?.id))) return res.status(401).json({success:false,code:"AUTH_REQUIRED"});
     try {
-      const q=await pool.query(`SELECT c.member_number,c.status,c.issued_at,u.name AS cardholder_name
+      const q=await pool.query(`SELECT c.member_number,c.status,c.issued_at,c.valid_until,u.name AS cardholder_name
         FROM ncc_member_cards c JOIN users u ON u.id=c.user_id WHERE c.user_id=$1 LIMIT 1`,[req.user.id]);
       res.setHeader("Cache-Control","no-store");
       if(!q.rows.length) return res.status(404).json({success:false,code:"NCC_CARD_NOT_ISSUED"});
@@ -66,7 +71,7 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
       try{
         const q=await pool.query(`INSERT INTO ncc_member_cards(id,user_id,member_number,sex_code,sex_code_public_consent)
           VALUES($1,$2,$3,$4,TRUE) ON CONFLICT(user_id) DO NOTHING
-          RETURNING member_number,status,issued_at`,[crypto.randomUUID(),req.user.id,number,sexCode]);
+          RETURNING member_number,status,issued_at,valid_until`,[crypto.randomUUID(),req.user.id,number,sexCode]);
         if(q.rows.length){
           const p=await pool.query("SELECT name FROM users WHERE id=$1 LIMIT 1",[req.user.id]);
           return res.status(201).set("Cache-Control","no-store").json({success:true,card:present({...q.rows[0],cardholder_name:p.rows[0]?.name})});
