@@ -421,3 +421,26 @@ A bounded manual backup/restore module now exists in `backend/core/native-storag
 - backup archive size is bounded (64 MiB default) to avoid unbounded memory use.
 
 This is a manual local backup/export prototype only. It does not schedule backups, upload them off-site, guarantee disaster recovery, coordinate a point-in-time snapshot with concurrent writers, back up PostgreSQL itself, or escrow encryption keys. Keep backup copies on independently protected storage and test recovery procedures before relying on them. A backup stored on the same host or disk is not a disaster-recovery copy.
+
+
+### 20.10 PostgreSQL-authoritative storage orchestration prototype
+
+The integrated orchestration module is now implemented in `backend/core/native-storage-service.js` and covered by `backend/core/native-storage-service.test.js`.
+
+Implemented behaviours:
+- Uploads first write an encrypted blob, then commit account-scoped PostgreSQL metadata; if metadata creation fails, the service attempts compensating blob deletion.
+- List, usage and object lookup are driven by PostgreSQL metadata rather than treating a filesystem listing as the authoritative index.
+- Downloads require both an active account-scoped metadata row and an encrypted blob; ciphertext digest, logical byte count, stored byte count and key ID are compared against the database record before plaintext is returned.
+- Delete soft-deletes the authoritative metadata record before removing the ciphertext blob. A crash after metadata deletion can leave an orphan blob but cannot leave it visible through the service.
+- A bounded per-account reconciler removes unindexed blobs and reports active metadata rows whose blobs are missing. It conservatively skips cleanup when the metadata page reaches its 200-row cap, avoiding deletion based on a truncated index.
+- The router factory can accept this service because it implements the existing storage interface.
+
+Important remaining limitations:
+- This is compensating orchestration, not a distributed transaction. A process crash between filesystem write and metadata commit can leave an orphan until reconciliation; reconciliation is currently callable manually and is not mounted as a scheduled worker.
+- Per-account serialization is in-process only. Cross-instance upload/reconciliation races still require a durable database reservation/lease protocol and cross-host coordination before multi-instance production use.
+- The reconciler currently uses a bounded first-page scan and intentionally refuses cleanup at the page cap. Cursor-based full scans and stale-operation state transitions remain future work.
+- The metadata schema/repository still has no explicit pending/deleting operation states, retry counters or durable reconciliation queue.
+- The native storage router remains unmounted in the production server. No production database migration, key configuration, persistent disk setup, environment-variable change, merge or deployment was performed.
+- The integration tests use a deterministic in-memory metadata test double alongside the real local encrypted filesystem adapter; PostgreSQL behaviour is separately covered by metadata repository unit tests. A live PostgreSQL integration test and multi-process failure tests remain outstanding.
+
+Status: integrated prototype with focused automated tests; not production-ready.
