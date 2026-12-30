@@ -16,7 +16,9 @@ test("schema establishes durable state, lease and recovery index", async () => {
   await ensureNativeStorageOperationsSchema({ query: async sql => { calls.push(sql); return {}; } });
   assert.match(calls[0], /native_storage_operations/);
   assert.match(calls[0], /lease_until/);
-  assert.match(calls[0], /max_attempts/);\n  assert.match(calls[0], /ADD COLUMN IF NOT EXISTS max_attempts/);\n  assert.match(calls[0], /native_storage_operations_state_check/);
+  assert.match(calls[0], /max_attempts/);
+  assert.match(calls[0], /ADD COLUMN IF NOT EXISTS max_attempts/);
+  assert.match(calls[0], /native_storage_operations_state_check/);
   assert.match(calls[0], /dead/);
   assert.match(calls[0], /FOR UPDATE SKIP LOCKED|CREATE INDEX/);
   assert.match(calls[0], /'pending','active','deleting','failed','completed'/);
