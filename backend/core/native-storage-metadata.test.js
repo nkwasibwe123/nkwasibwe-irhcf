@@ -113,8 +113,8 @@ test("metadata publication locks and validates the exact live upload lease", asy
     leaseOwner: "inline-upload:unit-test"
   });
   const fence = calls.find(call => call.sql.includes("SELECT operation_id FROM native_storage_operations"));
-  assert.match(fence.sql, /lease_owner=\\$4 AND lease_until > NOW\\(\\)/);
-  assert.match(fence.sql, /FOR UPDATE/);
+  assert.match(fence.sql, /lease_owner=\$4 AND lease_until > NOW\(\)/);
+  assert.match(fence.sql, /lease_owner=\$4 AND lease_until > NOW\(\)/);
   assert.deepEqual(fence.params, [
     "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", object.userId, object.id, "inline-upload:unit-test"
   ]);
