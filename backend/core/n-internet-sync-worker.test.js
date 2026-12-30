@@ -70,6 +70,16 @@ test("handler failures are retried without terminating later operations", async 
   assert.equal(calls, 2);
 });
 
+test("worker exposes supervisor-compatible state and can stop cleanly", async () => {
+  const queue = fakeQueue();
+  const worker = createNInternetSyncWorker({ queue, handlers:{}, intervalMs:1000 });
+  assert.equal(worker.getRuntimeState().running, false);
+  await worker.start();
+  assert.equal(worker.getRuntimeState().running, true);
+  await worker.stop();
+  assert.equal(worker.getRuntimeState().running, false);
+});
+
 test("worker rejects missing handlers and unsafe scheduler bounds", () => {
   assert.throws(() => createNInternetSyncWorker({ queue:fakeQueue() }), TypeError);
   assert.throws(() => createNInternetSyncWorker({ queue:fakeQueue(), handlers:{}, intervalMs:10 }), RangeError);
