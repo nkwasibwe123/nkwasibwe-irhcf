@@ -1,0 +1,120 @@
+"use strict";
+
+const { createNativeFileStorage } = require("./native-file-storage");
+const { createNativeStorageEncryption } = require("./native-storage-encryption");
+const { createEncryptedNativeFileStorage } = require("./native-encrypted-file-storage");
+const {
+  ensureNativeStorageMetadataSchema,
+  createNativeStorageMetadataRepository
+} = require("./native-storage-metadata");
+const {
+  ensureNativeStorageOperationsSchema,
+  createNativeStorageOperationsRepository,
+  createNativeStorageRecoveryWorker
+} = require("./native-storage-operations");
+const { createNativeStorageService } = require("./native-storage-service");
+
+function createNativeStorageRuntime({
+  pool,
+  rootDir,
+  keyProvider,
+  keyId = "local-v1",
+  recoveryWorkerId = "n-storage-recovery",
+  recoveryBatchSize = 25,
+  recoveryIntervalMs = 15000,
+  logger = console,
+  metadataOptions
+} = {}) {
+  if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
+    throw new Error("Native storage runtime requires a PostgreSQL pool.");
+  }
+  if (!rootDir) throw new Error("Native storage runtime requires an explicit storage root.");
+  if (typeof keyProvider !== "function") {
+    const error = new Error("Native storage runtime requires an injected encryption key provider.");
+    error.code = "N_STORAGE_KEY_PROVIDER_REQUIRED";
+    throw error;
+  }
+
+  const disk = createNativeFileStorage({ rootDir });
+  const encryption = createNativeStorageEncryption({ keyProvider, keyId });
+  const encryptedStorage = createEncryptedNativeFileStorage({ storage: disk, encryption });
+  const metadata = createNativeStorageMetadataRepository(pool, metadataOptions);
+  const operations = createNativeStorageOperationsRepository(pool);
+  const service = createNativeStorageService({ encryptedStorage, metadata, operations });
+  const recovery = createNativeStorageRecoveryWorker({
+    operations,
+    handlers: service.createRecoveryHandlers(),
+    workerId: recoveryWorkerId,
+    batchSize: recoveryBatchSize
+  });
+
+  let initialized = false;
+  let timer = null;
+  let running = false;
+  let lastRunAt = null;
+  let lastResult = null;
+  let lastError = null;
+  let inFlight = null;
+  const interval = Math.max(1000, Math.min(300000, Number(recoveryIntervalMs) || 15000));
+
+  async function runOnce() {
+    if (!initialized) throw new Error("Native storage runtime must be initialized before recovery starts.");
+    if (inFlight) return inFlight;
+    inFlight = recovery.runOnce()
+      .then(result => {
+        lastRunAt = new Date().toISOString();
+        lastResult = result;
+        lastError = null;
+        return result;
+      })
+      .catch(error => {
+        lastRunAt = new Date().toISOString();
+        lastError = String(error?.message || error).slice(0, 300);
+        throw error;
+      })
+      .finally(() => { inFlight = null; });
+    return inFlight;
+  }
+
+  const recoveryWorker = Object.freeze({
+    async start() {
+      if (running) return;
+      if (!initialized) throw new Error("Initialize native storage before starting recovery.");
+      running = true;
+      void runOnce().catch(error => logger.error?.("[N_STORAGE_RECOVERY] Initial run failed:", error));
+      timer = setInterval(() => {
+        void runOnce().catch(error => logger.error?.("[N_STORAGE_RECOVERY] Run failed:", error));
+      }, interval);
+      if (typeof timer?.unref === "function") timer.unref();
+    },
+    async stop() {
+      running = false;
+      if (timer) clearInterval(timer);
+      timer = null;
+      if (inFlight) await inFlight.catch(() => {});
+    },
+    runOnce,
+    getRuntimeState() {
+      return { running, intervalMs: interval, lastRunAt, lastResult, lastError, inFlight: Boolean(inFlight) };
+    }
+  });
+
+  async function initialize() {
+    if (initialized) return { initialized: true, alreadyInitialized: true };
+    await ensureNativeStorageMetadataSchema(pool);
+    await ensureNativeStorageOperationsSchema(pool);
+    initialized = true;
+    return { initialized: true, alreadyInitialized: false };
+  }
+
+  return Object.freeze({
+    initialize,
+    service,
+    recoveryWorker,
+    getRuntimeState() {
+      return { initialized, encrypted: true, recovery: recoveryWorker.getRuntimeState() };
+    }
+  });
+}
+
+module.exports = { createNativeStorageRuntime };
