@@ -150,3 +150,47 @@ test("invalid scheduled backup intervals are rejected by environment configurati
     }
   }), { code: "N_STORAGE_BACKUP_INTERVAL_INVALID" });
 });
+
+
+test("durable key rotation worker is opt-in and batch size is bounded", () => {
+  const runtime = createNativeStorageRuntimeFromEnvironment({
+    pool: pool(),
+    env: {
+      IRHCF_NATIVE_STORAGE_ENABLED: "true",
+      IRHCF_NATIVE_STORAGE_DIR: "/tmp/irhcf-storage",
+      IRHCF_NATIVE_STORAGE_ENCRYPTION_KEY: KEY
+    }
+  });
+  assert.equal(runtime.keyRotationWorker.getRuntimeState().enabled, false);
+  const scheduled = createNativeStorageRuntimeFromEnvironment({
+    pool: pool(),
+    env: {
+      IRHCF_NATIVE_STORAGE_ENABLED: "true",
+      IRHCF_NATIVE_STORAGE_DIR: "/tmp/irhcf-storage",
+      IRHCF_NATIVE_STORAGE_ENCRYPTION_KEYS: JSON.stringify({
+        "old-v1": KEY,
+        "new-v2": Buffer.alloc(32, 8).toString("base64url")
+      }),
+      IRHCF_NATIVE_STORAGE_KEY_ID: "new-v2",
+      IRHCF_NATIVE_STORAGE_KEY_ROTATION_INTERVAL_MS: "3600000",
+      IRHCF_NATIVE_STORAGE_KEY_ROTATION_BATCH_SIZE: "5"
+    }
+  });
+  assert.equal(scheduled.keyRotationWorker.getRuntimeState().enabled, true);
+  assert.equal(scheduled.keyRotationWorker.getRuntimeState().batchSize, 5);
+  assert.equal(scheduled.keyRotationWorker.getRuntimeState().running, false);
+});
+
+test("invalid key rotation schedules and batch sizes are rejected", () => {
+  const base = {
+    IRHCF_NATIVE_STORAGE_ENABLED: "true",
+    IRHCF_NATIVE_STORAGE_DIR: "/tmp/irhcf-storage",
+    IRHCF_NATIVE_STORAGE_ENCRYPTION_KEY: KEY
+  };
+  assert.throws(() => createNativeStorageRuntimeFromEnvironment({
+    pool: pool(), env: { ...base, IRHCF_NATIVE_STORAGE_KEY_ROTATION_INTERVAL_MS: "30000" }
+  }), { code: "N_STORAGE_ROTATION_INTERVAL_INVALID" });
+  assert.throws(() => createNativeStorageRuntimeFromEnvironment({
+    pool: pool(), env: { ...base, IRHCF_NATIVE_STORAGE_KEY_ROTATION_BATCH_SIZE: "26" }
+  }), { code: "N_STORAGE_ROTATION_BATCH_INVALID" });
+});
