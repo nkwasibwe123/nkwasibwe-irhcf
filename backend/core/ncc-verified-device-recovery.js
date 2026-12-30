@@ -69,7 +69,14 @@ function createNccVerifiedDeviceRecovery({
         id BIGSERIAL PRIMARY KEY,
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         old_device_id UUID NOT NULL,
-        new_device_id UUID N  async function begin({ userId, replacementDeviceId, publicKeyJwk } = {}) {
+        new_device_id UUID NOT NULL,
+        recovery_request_id UUID NOT NULL REFERENCES ncc_device_recovery_requests(id),
+        recovered_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+  }
+
+  async function begin({ userId, replacementDeviceId, publicKeyJwk } = {}) {
     const uid = Number(userId);
     if (!Number.isSafeInteger(uid) || uid < 1 || !validDeviceId(replacementDeviceId)) {
       throw new TypeError("Valid user and replacement device identifiers are required.");
@@ -112,12 +119,6 @@ function createNccVerifiedDeviceRecovery({
     }
     return Object.freeze({
       requestId, challenge, recoverAfter: recoverAfter.toISOString(),
-      expiresAt: expiresAt.toISOString(), cooldownSeconds,
-      message: "Keep the old device binding active until verified recovery completes."
-    });
-  }
-
-ecoverAfter.toISOString(),
       expiresAt: expiresAt.toISOString(), cooldownSeconds,
       message: "Keep the old device binding active until verified recovery completes."
     });
