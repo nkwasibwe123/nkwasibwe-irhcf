@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createNativeStorageKeyEscrow } = require("./native-storage-key-escrow");
+const { createNativeStorageKeyEscrow, MAX_ENVELOPE_BYTES } = require("./native-storage-key-escrow");
 
 const keys = new Map([
   ["old-v1", Buffer.alloc(32, 21)],
@@ -53,4 +53,12 @@ test("escrow requires explicit valid key IDs, available 32-byte keys, and a stro
     { code: "N_STORAGE_KEY_INVALID" });
   assert.throws(() => escrow.importKeyring({ envelope: Buffer.from("{}"), passphrase }),
     { code: "N_STORAGE_ESCROW_INVALID" });
+});
+
+test("escrow rejects oversized envelopes before parsing or deriving keys", () => {
+  const escrow = createNativeStorageKeyEscrow();
+  assert.throws(() => escrow.importKeyring({
+    envelope: Buffer.alloc(MAX_ENVELOPE_BYTES + 1, 0x20),
+    passphrase
+  }), { code: "N_STORAGE_ESCROW_INVALID" });
 });
