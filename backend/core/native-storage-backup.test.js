@@ -107,3 +107,25 @@ test("supports an empty encrypted backup and atomic empty restore", async t => {
   assert.equal(restored.restoredObjects, 0);
   assert.deepEqual(await fs.readdir(restoreRoot), []);
 });
+
+test("restore rejects symbolic-link backup files without following them", async t => {
+  const f = await fixture(t);
+  const saved = await f.storage.put("9", { data: Buffer.from("protected") });
+  const backup = await f.backup.createBackup();
+  const outside = path.join(path.dirname(f.backupRoot), "outside-backup.nbackup");
+  await fs.copyFile(backup.path, outside);
+  await fs.rm(backup.path);
+  await fs.symlink(outside, backup.path);
+  const restoreRoot = path.join(path.dirname(f.storageRoot), "symlink-restore");
+  const restore = createNativeStorageBackup({
+    storageRoot: restoreRoot,
+    backupRoot: f.backupRoot,
+    encryption: createNativeStorageEncryption({ keyProvider: () => Buffer.alloc(32, 11) })
+  });
+  await assert.rejects(restore.restoreBackup(backup.backupId), {
+    code: "N_STORAGE_BACKUP_PATH_UNSAFE"
+  });
+  assert.equal((await fs.readFile(outside)).length > 0, true);
+  assert.ok(saved.id);
+  assert.equal(await fs.stat(restoreRoot).then(() => true, error => error.code === "ENOENT"), true);
+});
