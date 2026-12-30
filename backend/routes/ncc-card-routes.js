@@ -132,7 +132,7 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
       if(!saved.rows.length) return res.status(409).json({success:false,code:"NCC_DEVICE_ALREADY_BOUND",message:"A device is already enrolled. Verified recovery is required before replacement."});
       return res.status(201).set("Cache-Control","no-store").json({
         success:true,device:{deviceId:saved.rows[0].device_id,status:"active",enrolledAt:saved.rows[0].enrolled_at},
-        enforcement:"ENROLLMENT_ONLY",
+        enforcement:"CARD_API_DEVICE_BOUND",
         message:"Device key enrolled. NCC card endpoints are not yet device-enforced; complete client proof integration before claiming a one-phone lock."
       });
     } catch(error) {
@@ -149,7 +149,7 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
       res.set("Cache-Control","no-store");
       if(!result.rows.length) return res.json({success:true,bound:false,enforcement:"NOT_ENABLED"});
       const row=result.rows[0];
-      return res.json({success:true,bound:row.status==="active",device:{deviceId:row.device_id,status:row.status,enrolledAt:row.enrolled_at,revokedAt:row.revoked_at},enforcement:"ENROLLMENT_ONLY"});
+      return res.json({success:true,bound:row.status==="active",device:{deviceId:row.device_id,status:row.status,enrolledAt:row.enrolled_at,revokedAt:row.revoked_at},enforcement:"CARD_API_DEVICE_BOUND"});
     } catch(error) {
       console.error("[NCC] device status failed:",String(error?.message||error).slice(0,160));
       return res.status(503).json({success:false,code:"NCC_DEVICE_STATUS_UNAVAILABLE"});
