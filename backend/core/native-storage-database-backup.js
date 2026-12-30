@@ -9,6 +9,13 @@ function databaseBackupError(message, code) {
   return error;
 }
 
+function isValidTimestamp(value) {
+  if (value instanceof Date) return Number.isFinite(value.getTime());
+  if (typeof value !== "string" && typeof value !== "number") return false;
+  if (value === "") return false;
+  return Number.isFinite(Date.parse(value));
+}
+
 function validateSnapshot(snapshot) {
   if (!snapshot || snapshot.format !== "NKWASIBWE_IRHCF_STORAGE_METADATA" ||
       snapshot.version !== 1 || !Array.isArray(snapshot.rows) ||
@@ -25,7 +32,8 @@ function validateSnapshot(snapshot) {
         !Number.isSafeInteger(Number(row.stored_bytes)) || Number(row.stored_bytes) <= 0 ||
         !SHA256.test(String(row.sha256 || "")) || row.encrypted !== true ||
         !/^[a-zA-Z0-9_-]{1,40}$/.test(String(row.key_id || "")) ||
-        !row.created_at || (row.deleted_at !== null && row.deleted_at !== undefined && !row.deleted_at)) {
+        !isValidTimestamp(row.created_at) ||
+        (row.deleted_at !== null && row.deleted_at !== undefined && !isValidTimestamp(row.deleted_at))) {
       throw databaseBackupError("Storage metadata snapshot contains an invalid row.", "N_STORAGE_DB_BACKUP_INVALID");
     }
     if (seen.has(id)) throw databaseBackupError("Storage metadata snapshot contains duplicate IDs.", "N_STORAGE_DB_BACKUP_INVALID");
@@ -109,4 +117,4 @@ function createNativeStorageDatabaseBackup({ pool } = {}) {
   return Object.freeze({ snapshot, restore });
 }
 
-module.exports = { createNativeStorageDatabaseBackup, validateSnapshot };
+module.exports = { createNativeStorageDatabaseBackup, isValidTimestamp, validateSnapshot };
