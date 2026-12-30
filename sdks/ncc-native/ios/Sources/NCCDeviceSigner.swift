@@ -33,7 +33,7 @@ public final class NCCDeviceSigner {
                 [.privateKeyUsage],
                 nil
             )!
-            key = try SecureEnclave.P256.Signing.PrivateKey(compactRepresentable: false)
+            key = try SecureEnclave.P256.Signing.PrivateKey(compactRepresentable: false, accessControl: access)
             try saveRepresentation(key.dataRepresentation, access: access)
         }
         let point = key.publicKey.x963Representation
