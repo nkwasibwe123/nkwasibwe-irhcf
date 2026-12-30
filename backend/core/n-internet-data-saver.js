@@ -61,7 +61,7 @@ function acceptsGzip(header) {
     if (coding.trim() !== "gzip") return false;
     const q = parameters.find((value) => /^\s*q\s*=/.test(value));
     if (!q) return true;
-    const match = q.match(/^\s*q\s*=\s*(0(?:\\.\\d{0,3})?|1(?:\\.0{0,3})?)\s*$/);
+    const match = q.match(/^\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)\s*$/);
     return Boolean(match && Number(match[1]) > 0);
   });
 }
