@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "backend/core/ncc-verified-device-recovery.js"
+      - "backend/core/native-recovery-code-vault.js"
+      - "backend/core/native-recovery-code-vault.test.js"
       - "backend/core/ncc-device-proof.js"
       - "backend/core/ncc-identity-proof.js"
       - "backend/core/ncc-identity-proof.test.js"
@@ -31,6 +33,7 @@ jobs:
         working-directory: backend
         run: npm ci --ignore-scripts
       - run: node --check backend/core/ncc-verified-device-recovery.js
+      - run: node --check backend/core/native-recovery-code-vault.js && node --test backend/core/native-recovery-code-vault.test.js
       - run: node --check backend/core/ncc-device-proof.js
       - run: node --test backend/core/ncc-device-proof.test.js
       - run: node --check backend/core/ncc-identity-proof.js && node --test backend/core/ncc-identity-proof.test.js
