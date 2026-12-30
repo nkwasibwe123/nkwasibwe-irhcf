@@ -9,7 +9,7 @@ function statusForStorageError(error) {
   if (code === "N_STORAGE_FILE_TOO_LARGE" || code === "N_STORAGE_QUOTA_EXCEEDED" ||
       code === "N_STORAGE_FILE_QUOTA") return 413;
   if (code === "N_STORAGE_ID_INVALID" || code === "N_STORAGE_DATA_INVALID" ||
-      code === "N_STORAGE_USER_INVALID") return 400;
+      code === "N_STORAGE_USER_INVALID" || code === "N_STORAGE_NAME_INVALID") return 400;
   if (code === "N_STORAGE_ROOT_REQUIRED" || code === "N_STORAGE_KEY_INVALID" ||
       code === "N_STORAGE_KEY_PROVIDER_REQUIRED") return 503;
   return 500;
@@ -92,7 +92,9 @@ function createNativeStorageRouter({
     try {
       const object = await storage.put(userId, {
         name: rawName,
-        contentType: String(req.get("x-file-content-type") || "application/octet-stream").slice(0, 120),
+        contentType: SAFE_CONTENT_TYPE.test(String(req.get("x-file-content-type") || ""))
+          ? String(req.get("x-file-content-type")).toLowerCase()
+          : "application/octet-stream",
         data: req.body
       });
       return res.status(201).set("Cache-Control", "no-store").json({ success: true, object });
@@ -111,7 +113,7 @@ function createNativeStorageRouter({
       const name = String(result.metadata.name || "file").replace(/[\r\n"\\]/g, "_").slice(0, 180);
       res.set({
         "Cache-Control": "no-store",
-        "Content-Type": String(result.metadata.contentType || "application/octet-stream"),
+        "Content-Type": contentType,
         "Content-Length": String(result.data.length),
         "Content-Disposition": `attachment; filename="${name}"`,
         "X-Content-Type-Options": "nosniff"
