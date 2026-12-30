@@ -451,6 +451,8 @@ A PostgreSQL-backed operation ledger and bounded recovery worker foundation are 
 
 - Durable operation records distinguish upload and delete work, with explicit `pending`, `active`, `deleting`, `failed` and `completed` states.
 - Claims use bounded batches, expiring leases and PostgreSQL `FOR UPDATE SKIP LOCKED` so multiple workers do not claim the same live lease concurrently.
+- State transitions are fenced by the current lease owner; a worker whose lease was lost cannot finalize another worker's operation.
+- Retry attempts are bounded by `max_attempts`; exhausted operations move to `dead` for manual inspection instead of retrying forever.
 - Failed handlers release their lease with a bounded error code so a later worker pass can retry.
 - The worker delegates upload/delete recovery to injected handlers; this keeps storage-specific decisions explicit and testable.
 - Focused tests cover schema shape, input validation, bounded claims, terminal state transitions and retry release.
