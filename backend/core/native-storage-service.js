@@ -177,8 +177,14 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         return withMutationLock(async () => {
         const owner = String(validateUserId(operation.user_id));
         const objectId = String(operation.object_id);
-        const storageKey = operation.storage_key || operation.operation_id || objectId;
-        const stored = await encryptedStorage.get(owner, objectId, storageKey);
+        let storageKey = operation.storage_key || operation.operation_id || objectId;
+        let stored = await encryptedStorage.get(owner, objectId, storageKey);
+        // Older ledger rows wrote blobs under the logical object ID. Keep a
+        // bounded compatibility read so upgrades can recover those in-flight uploads.
+        if (!stored && storageKey !== objectId) {
+          storageKey = objectId;
+          stored = await encryptedStorage.get(owner, objectId, storageKey);
+        }
         if (!stored) {
           throw storageServiceError("Pending upload has no encrypted blob to recover.", "N_STORAGE_RECOVERY_BLOB_MISSING");
         }
