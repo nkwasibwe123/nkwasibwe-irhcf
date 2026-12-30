@@ -3,6 +3,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
 const { Pool } = require("pg");
 const {
   ensureNativeStorageOperationsSchema,
@@ -14,6 +17,12 @@ const {
 } = require("./native-storage-metadata");
 
 const { createNativeStorageDatabaseBackup } = require("./native-storage-database-backup");
+const { createNativeStorageEncryption } = require("./native-storage-encryption");
+const { createNativeFileStorage } = require("./native-file-storage");
+const { createEncryptedNativeFileStorage } = require("./native-encrypted-file-storage");
+const { createNativeStorageBackup } = require("./native-storage-backup");
+const { createNativeStorageFullBackup } = require("./native-storage-full-backup");
+const { createNativeStorageSnapshotLock } = require("./native-storage-snapshot-lock");
 const {
   ensureNativeStorageKeyRotationSchema,
   createNativeStorageKeyRotationRepository
@@ -494,5 +503,109 @@ test("PostgreSQL integration: encryption key usage excludes deleted objects and 
     assert.deepEqual(await metadata.keyUsage(userId), [
       { keyId: "new-v2", objectCount: 1, storedBytes: 64 }
     ]);
+  });
+});
+
+
+test("PostgreSQL integration: full encrypted restore drill restores blobs, metadata, and key rotation cursor", {
+  skip: !connectionString
+}, async t => {
+  await withDatabase(t, async ({ pool: sourcePool, userId }) => {
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), "irhcf-full-restore-drill-"));
+    const sourceRoot = path.join(base, "source-data");
+    const targetRoot = path.join(base, "target-data");
+    const backupRoot = path.join(base, "backups");
+    await fs.mkdir(backupRoot, { recursive: true });
+    t.after(() => fs.rm(base, { recursive: true, force: true }));
+
+    const keys = {
+      "old-v1": Buffer.alloc(32, 71),
+      "new-v2": Buffer.alloc(32, 72)
+    };
+    const encryption = createNativeStorageEncryption({
+      keyProvider: keyId => keys[keyId] || null,
+      keyId: "new-v2"
+    });
+    const sourceDisk = createNativeFileStorage({ rootDir: sourceRoot });
+    const sourceStorage = createEncryptedNativeFileStorage({ storage: sourceDisk, encryption });
+    const sourceMetadata = createNativeStorageMetadataRepository(sourcePool);
+    const sourceJobs = createNativeStorageKeyRotationRepository(sourcePool);
+    const objectId = crypto.randomUUID();
+    const storageKey = crypto.randomUUID();
+    const original = Buffer.from("full restore drill: encrypted data and durable rotation cursor");
+    const saved = await sourceStorage.put(String(userId), {
+      id: objectId, storageKey, keyId: "old-v1",
+      name: "restore-drill.txt", contentType: "text/plain", data: original
+    });
+    await sourceMetadata.create({
+      userId, id: objectId, storageKey, name: saved.name,
+      contentType: saved.contentType, logicalBytes: saved.bytes,
+      storedBytes: saved.storedBytes, sha256: saved.sha256, keyId: saved.keyId
+    });
+
+    const rotation = await sourceJobs.enqueue({ userId, sourceKeyId: "old-v1", targetKeyId: "new-v2" });
+    const [claimed] = await sourceJobs.claim({ workerId: "restore-drill-source", leaseMs: 60000 });
+    assert.equal(claimed.job_id, rotation.job_id);
+    const cursor = { afterCreatedAt: "2026-12-30T10:00:00.000Z", afterId: crypto.randomUUID() };
+    await sourceJobs.saveProgress(claimed, "restore-drill-source", {
+      scanned: 0, rotated: 0, failed: 0, hasMore: true, nextCursor: cursor
+    });
+
+    const sourceFileBackup = createNativeStorageBackup({
+      storageRoot: sourceRoot, backupRoot, encryption
+    });
+    const sourceDatabaseBackup = createNativeStorageDatabaseBackup({ pool: sourcePool });
+    const sourceFullBackup = createNativeStorageFullBackup({
+      fileBackup: sourceFileBackup,
+      databaseBackup: sourceDatabaseBackup,
+      encryption, backupRoot, storageRoot: sourceRoot,
+      snapshotLock: createNativeStorageSnapshotLock({ pool: sourcePool })
+    });
+    const backup = await sourceFullBackup.createBackup();
+    assert.equal(backup.fileBackup.objectCount, 1);
+
+    const admin = new Pool({ connectionString, max: 2 });
+    const schema = "n_storage_restore_" + crypto.randomBytes(8).toString("hex");
+    await admin.query(`CREATE SCHEMA "${schema}"`);
+    const targetPool = new Pool({ connectionString, max: 6, options: `-c search_path=${schema}` });
+    t.after(async () => {
+      await targetPool.end();
+      await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await admin.end();
+    });
+    await targetPool.query("CREATE TABLE users (id INTEGER PRIMARY KEY)");
+    await targetPool.query("INSERT INTO users(id) VALUES($1)", [userId]);
+    await ensureNativeStorageOperationsSchema(targetPool);
+    await ensureNativeStorageMetadataSchema(targetPool);
+    await ensureNativeStorageKeyRotationSchema(targetPool);
+
+    const targetFileBackup = createNativeStorageBackup({
+      storageRoot: targetRoot, backupRoot, encryption
+    });
+    const targetDatabaseBackup = createNativeStorageDatabaseBackup({ pool: targetPool });
+    const targetFullBackup = createNativeStorageFullBackup({
+      fileBackup: targetFileBackup,
+      databaseBackup: targetDatabaseBackup,
+      encryption, backupRoot, storageRoot: targetRoot,
+      snapshotLock: createNativeStorageSnapshotLock({ pool: targetPool })
+    });
+    const restored = await targetFullBackup.restoreBackup(backup.backupId);
+    assert.equal(restored.fileResult.restoredObjects, 1);
+    assert.equal(restored.databaseResult.restoredRows, 1);
+    assert.equal(restored.databaseResult.restoredRotationJobs, 1);
+
+    const targetDisk = createNativeFileStorage({ rootDir: targetRoot });
+    const targetStorage = createEncryptedNativeFileStorage({ storage: targetDisk, encryption });
+    const targetMetadata = createNativeStorageMetadataRepository(targetPool);
+    const targetJobs = createNativeStorageKeyRotationRepository(targetPool);
+    const restoredObject = await targetMetadata.get(userId, objectId);
+    assert.equal(restoredObject.storage_key, storageKey);
+    assert.equal(restoredObject.key_id, "old-v1");
+    assert.deepEqual((await targetStorage.get(String(userId), objectId, storageKey)).data, original);
+    const restoredJob = await targetJobs.get(rotation.job_id);
+    assert.equal(restoredJob.state, "queued");
+    assert.equal(restoredJob.cursor_object_id, cursor.afterId);
+    assert.equal(restoredJob.lease_owner, null);
+    assert.equal(restoredJob.lease_until, null);
   });
 });
