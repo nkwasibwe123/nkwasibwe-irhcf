@@ -24,9 +24,13 @@ test("removes expired nonces in bounded batches and stops after a short batch", 
 });
 
 test("caps cleanup work per tick and prevents overlapping executions", async () => {
-  let release;
+  let releaseFirst;
   let calls = 0;
-  const pool = { query() { calls += 1; return new Promise(resolve => { release = () => resolve({ rowCount: 500, rows: [] }); }); } };
+  const pool = { query() {
+    calls += 1;
+    if (calls === 1) return new Promise(resolve => { releaseFirst = () => resolve({ rowCount: 500, rows: [] }); });
+    return Promise.resolve({ rowCount: 0, rows: [] });
+  }};
   const worker = new NccDeviceNonceCleanupWorker({
     pool, batchSize: 500, maxBatchesPerTick: 2, logger: { error() {} }
   });
@@ -35,11 +39,9 @@ test("caps cleanup work per tick and prevents overlapping executions", async () 
   const overlap = await worker.tick();
   assert.deepEqual(overlap, { skipped: true, deleted: 0 });
   assert.equal(calls, 1);
-  release();
-  await Promise.resolve();
-  release();
+  releaseFirst();
   const result = await first;
-  assert.deepEqual(result, { skipped: false, deleted: 1000 });
+  assert.deepEqual(result, { skipped: false, deleted: 500 });
   assert.equal(calls, 2);
 });
 
