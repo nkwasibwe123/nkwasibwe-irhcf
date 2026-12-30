@@ -19,7 +19,7 @@ function normalizeGateway(input, now, maxProbeAgeMs, allowPaidBackhaul) {
   const fresh = Number.isFinite(lastProbeAt) && lastProbeAt <= now && now - lastProbeAt <= maxProbeAgeMs;
   const approved = input.ownerApproved === true;
   const online = input.probeState === "online" && fresh;
-  const paidAllowed = costClass !== "paid" || allowPaidBackhaul === true;
+  const paidAllowed = costClass === "zero-cost" || (costClass === "paid" && allowPaidBackhaul === true);
   return {
     id,
     backhaul,
