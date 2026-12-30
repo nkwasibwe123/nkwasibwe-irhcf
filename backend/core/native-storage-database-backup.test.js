@@ -195,3 +195,30 @@ test("snapshot validation rejects invalid or duplicate key rotation jobs", () =>
   assert.throws(() => validateSnapshot(validSnapshot([row], [operation], [rotationJob, rotationJob])),
     { code: "N_STORAGE_DB_BACKUP_INVALID" });
 });
+
+test("restore clears stale operation leases so recovery can safely reclaim in-flight work", async () => {
+  const leasedOperation = {
+    ...operation,
+    state: "active",
+    lease_owner: "source-worker:old-token",
+    lease_until: "2026-12-31T10:00:00.000Z"
+  };
+  const client = clientFor({ rows: [], operations: [], rotationJobs: [], objectCount: 0, operationCount: 0, rotationJobCount: 0 });
+  const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
+  await backup.restore(validSnapshot([row], [leasedOperation], []));
+  const insert = client.calls.find(call => call.sql.startsWith("INSERT INTO native_storage_operations"));
+  assert.equal(insert.params[5], "active");
+  assert.equal(insert.params[8], null);
+  assert.equal(insert.params[9], null);
+});
+
+test("snapshot validation rejects duplicate physical storage keys for the same user", () => {
+  const second = {
+    ...row,
+    id: "fc2a35c7-3a7a-4c42-8a44-59b2edc8330f",
+    display_name: "another.txt"
+  };
+  assert.throws(() => validateSnapshot(validSnapshot([row, second], [], [])), {
+    code: "N_STORAGE_DB_BACKUP_INVALID"
+  });
+});
