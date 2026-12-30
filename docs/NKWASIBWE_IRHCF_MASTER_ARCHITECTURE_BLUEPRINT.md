@@ -455,6 +455,9 @@ A PostgreSQL-backed operation ledger and bounded recovery worker foundation are 
 - Retry attempts are bounded by `max_attempts`; exhausted operations move to `dead` for manual inspection instead of retrying forever.
 - Replayed operation creation is idempotent: an existing ledger row is returned unchanged, so a retry cannot silently replace its operation ID or reopen a completed/dead record.
 - The schema initializer includes a compatibility upgrade for installations that created the earlier ledger table before `max_attempts` and `dead` were introduced; it remains a schema initializer, not an approved production migration.
+- The encrypted storage facade accepts a validated stable object ID so an upload intent can be written to the durable ledger before the encrypted blob is created.
+- The storage service now records upload/delete intents before blob and metadata mutations, and finalizes successful inline operations in the ledger. Failed uploads are compensated where possible and leave a failed ledger record; failed deletes remain retryable.
+- This is not yet an atomic transaction spanning the PostgreSQL ledger, metadata and filesystem. Recovery handlers are not yet composed with the service, so a crash-recovery worker cannot safely finish every interrupted upload/delete. Production integration remains blocked.
 - Failed handlers release their lease with a bounded error code so a later worker pass can retry.
 - The worker delegates upload/delete recovery to injected handlers; this keeps storage-specific decisions explicit and testable.
 - Focused tests cover schema shape, input validation, bounded claims, terminal state transitions and retry release.
