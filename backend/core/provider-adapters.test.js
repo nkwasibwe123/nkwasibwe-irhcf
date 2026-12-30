@@ -149,3 +149,40 @@ test("execution deadline signal reaches the registered provider options", async 
   });
   assert.equal(receivedSignal, controller.signal);
 });
+
+
+test("server-side OpenAI, Gemini and Groq adapters work through one device-neutral registry", async () => {
+  const registry = new AdapterRegistry();
+  const seen = [];
+  const makeProvider = name => ({
+    enabled: true,
+    costClass: "free_quota",
+    freeQuotaAvailable: true,
+    termsVerified: true,
+    execute: async ({ messages, options }) => {
+      seen.push({ name, messages, signal: options.signal });
+      return { choices: [{ message: { role: "assistant", content: name + " response" } }] };
+    }
+  });
+  const registered = registerTextProviders(registry, {
+    openai: makeProvider("openai"),
+    gemini: makeProvider("gemini"),
+    groq: makeProvider("groq")
+  }, { env: { IRHCF_ZERO_COST_MODE: "true" } });
+
+  assert.deepEqual(registered, ["openai-text", "gemini-text", "groq-text"]);
+  const controller = new AbortController();
+  for (const name of ["openai", "gemini", "groq"]) {
+    const result = await registry.execute({
+      adapter: name + "-text",
+      action: "generate_text",
+      capabilities: ["response_generation"],
+      authorized: false,
+      input: { messages: [{ role: "user", content: "Device-independent test" }], options: { maxTokens: 100 } },
+      metadata: { signal: controller.signal }
+    });
+    assert.equal(result.result.choices[0].message.content, name + " response");
+  }
+  assert.deepEqual(seen.map(item => item.name), ["openai", "gemini", "groq"]);
+  assert.ok(seen.every(item => item.signal === controller.signal));
+});
