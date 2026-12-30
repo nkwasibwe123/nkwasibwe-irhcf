@@ -65,10 +65,10 @@ function createOpenAICompatibleGenerator({
           redirect: "error",
           signal: controller.signal,
           headers: {
+            ...headers,
             "content-type": "application/json",
             accept: "application/json",
-            authorization: "Bearer " + key,
-            ...headers
+            authorization: "Bearer " + key
           },
           body: JSON.stringify({
             model: selectedModel,
