@@ -175,3 +175,55 @@ test("Google callback configuration rejects untrusted origins", () => {
     authenticateToken() {}, checkRateLimit() {}
   }), /frontend origin/);
 });
+
+
+test("recovery code issuance requires explicit replacement confirmation", async () => {
+  let issued = false;
+  const router = createNccDeviceRecoveryRouter({
+    recovery: { async begin() {}, async complete() {} },
+    recoveryCodeVault: { async issue() { issued = true; return { codes: ["A".repeat(20)] }; } },
+    authenticateToken() {}, checkRateLimit: () => ({ allowed: true })
+  });
+  const res = makeResponse();
+  await routeHandler(router, "/codes/issue")({ user: { id: 44 }, body: {} }, res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.code, "NCC_RECOVERY_CODE_REPLACEMENT_CONFIRMATION_REQUIRED");
+  assert.equal(res.headers["Cache-Control"], "no-store");
+  assert.equal(issued, false);
+});
+
+test("recovery code issuance is authenticated, rate-limited, and returns codes once", async () => {
+  let input;
+  const router = createNccDeviceRecoveryRouter({
+    recovery: { async begin() {}, async complete() {} },
+    recoveryCodeVault: { async issue(value) {
+      input = value;
+      return { codes: ["0123456789ABCDEF0123", "ABCDEF0123456789ABCD"], count: 2 };
+    } },
+    authenticateToken() {}, checkRateLimit: () => ({ allowed: true })
+  });
+  const res = makeResponse();
+  await routeHandler(router, "/codes/issue")({
+    user: { id: 44 }, body: { confirmReplace: true }
+  }, res);
+  assert.deepEqual(input, { userId: 44 });
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.headers["Cache-Control"], "no-store");
+  assert.deepEqual(res.body.recoveryCodes, ["0123456789ABCDEF0123", "ABCDEF0123456789ABCD"]);
+  assert.equal(res.body.displayOnce, true);
+});
+
+test("recovery code issuance hides vault failures", async () => {
+  const router = createNccDeviceRecoveryRouter({
+    recovery: { async begin() {}, async complete() {} },
+    recoveryCodeVault: { async issue() { throw new Error("database credentials detail"); } },
+    authenticateToken() {}, checkRateLimit: () => ({ allowed: true })
+  });
+  const res = makeResponse();
+  await routeHandler(router, "/codes/issue")({
+    user: { id: 44 }, body: { confirmReplace: true }
+  }, res);
+  assert.equal(res.statusCode, 503);
+  assert.deepEqual(res.body, { success: false, code: "NCC_RECOVERY_CODE_ISSUANCE_UNAVAILABLE" });
+  assert.doesNotMatch(JSON.stringify(res.body), /database credentials/);
+});
