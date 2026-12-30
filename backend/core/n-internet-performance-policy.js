@@ -66,7 +66,7 @@ function createNInternetPerformancePolicy(options = {}) {
       selectedGatewayId:selected?.id || null,
       rankedGatewayIds:eligible.map(link=>link.id),
       measuredEligibleLinks:eligible.length,
-      measuredAggregateCapacity:{downMbps:Number(aggregateDownMbps.toFixed(3)),upMbps:Number(aggregateUpMbps.toFixed(3))},
+      measuredSumOfEligibleLinkCapacity:{downMbps:Number(aggregateDownMbps.toFixed(3)),upMbps:Number(aggregateUpMbps.toFixed(3))},
       forwardingMayBeEnabled:false,
       multipathMayBeEnabled:false,
       requiresDataPlaneAndEndToEndVerification:true,
