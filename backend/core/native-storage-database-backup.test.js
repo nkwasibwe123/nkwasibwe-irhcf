@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createNativeStorageDatabaseBackup, validateSnapshot } = require("./native-storage-database-backup");
 
-const row = {
+const operation = {\n  operation_id: "9c2a35c7-3a7a-4c42-8a44-59b2edc8330f",\n  user_id: 42,\n  object_id: "8c2a35c7-3a7a-4c42-8a44-59b2edc8330f",\n  operation_type: "upload",\n  state: "completed",\n  attempts: 1,\n  max_attempts: 8,\n  lease_owner: null,\n  lease_until: null,\n  last_error_code: null,\n  created_at: "2026-12-30T10:00:00.000Z",\n  updated_at: "2026-12-30T10:01:00.000Z"\n};\n\nconst row = {
   id: "8c2a35c7-3a7a-4c42-8a44-59b2edc8330f",
   user_id: 42,
   display_name: "note.txt",
@@ -18,7 +18,7 @@ const row = {
   deleted_at: null
 };
 
-function clientFor({ rows = [row], existing = 0, failAt = null } = {}) {
+function clientFor({ rows = [row], operations = [operation], existing = 0, failAt = null } = {}) {
   const calls = [];
   let insertCount = 0;
   return {
@@ -41,14 +41,14 @@ test("snapshot uses a repeatable-read read-only transaction", async () => {
   const client = clientFor();
   const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
   const snapshot = await backup.snapshot();
-  assert.equal(snapshot.rowCount, 1);
+  assert.equal(snapshot.rowCount, 1);\n  assert.equal(snapshot.operationCount, 1);\n  assert.equal(snapshot.operations[0].operation_id, operation.operation_id);
   assert.equal(snapshot.rows[0].id, row.id);
   assert.match(client.calls[0].sql, /REPEATABLE READ READ ONLY/);
   assert.equal(client.calls.at(-1).sql, "COMMIT");
 });
 
 test("restore inserts validated metadata transactionally into an empty table", async () => {
-  const client = clientFor({ rows: [], existing: 0 });
+  const client = clientFor({ rows: [], operations: [], existing: 0 });
   const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
   const result = await backup.restore({
     format: "NKWASIBWE_IRHCF_STORAGE_METADATA",
@@ -96,7 +96,7 @@ test("snapshot validation rejects duplicate IDs and invalid hashes", () => {
 
 
 test("snapshot validation rejects malformed creation and deletion timestamps", () => {
-  const base = { format: "NKWASIBWE_IRHCF_STORAGE_METADATA", version: 1, rowCount: 1, rows: [row] };
+  const base = { format: "NKWASIBWE_IRHCF_STORAGE_METADATA", version: 2, rowCount: 1, operationCount: 1, rows: [row], operations: [operation] };
   assert.throws(() => validateSnapshot({ ...base, rows: [{ ...row, created_at: "not-a-date" }] }),
     { code: "N_STORAGE_DB_BACKUP_INVALID" });
   assert.throws(() => validateSnapshot({ ...base, rows: [{ ...row, deleted_at: "not-a-date" }] }),
