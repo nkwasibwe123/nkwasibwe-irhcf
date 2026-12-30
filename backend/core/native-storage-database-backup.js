@@ -20,7 +20,7 @@ function isValidTimestamp(value) {
 
 function validateSnapshot(snapshot) {
   if (!snapshot || snapshot.format !== "NKWASIBWE_IRHCF_STORAGE_METADATA" ||
-      snapshot.version !== 2 || !Array.isArray(snapshot.rows) ||
+      ![2, 3].includes(snapshot.version) || !Array.isArray(snapshot.rows) ||
       !Array.isArray(snapshot.operations) ||
       snapshot.rowCount !== snapshot.rows.length ||
       snapshot.operationCount !== snapshot.operations.length ||
@@ -31,7 +31,8 @@ function validateSnapshot(snapshot) {
   for (const row of snapshot.rows) {
     const id = String(row?.id || "");
     const userId = Number(row?.user_id);
-    if (!UUID.test(id) || !Number.isSafeInteger(userId) || userId <= 0 ||
+    const storageKey = String(row?.storage_key || (snapshot.version === 2 ? id : ""));
+    if (!UUID.test(id) || !UUID.test(storageKey) || !Number.isSafeInteger(userId) || userId <= 0 ||
         typeof row.display_name !== "string" || typeof row.content_type !== "string" ||
         !Number.isSafeInteger(Number(row.logical_bytes)) || Number(row.logical_bytes) <= 0 ||
         !Number.isSafeInteger(Number(row.stored_bytes)) || Number(row.stored_bytes) <= 0 ||
@@ -90,7 +91,7 @@ function createNativeStorageDatabaseBackup({ pool } = {}) {
       began = true;
       const result = await client.query(`
         SELECT id,user_id,display_name,content_type,logical_bytes,stored_bytes,
-          sha256,encrypted,key_id,created_at,deleted_at
+          sha256,encrypted,key_id,storage_key,created_at,deleted_at
         FROM native_storage_objects
         ORDER BY user_id,id
       `);
@@ -104,7 +105,7 @@ function createNativeStorageDatabaseBackup({ pool } = {}) {
       const operations = operationsResult.rows || [];
       const value = {
         format: "NKWASIBWE_IRHCF_STORAGE_METADATA",
-        version: 2,
+        version: 3,
         createdAt: new Date().toISOString(),
         rowCount: rows.length,
         operationCount: operations.length,
@@ -144,11 +145,11 @@ function createNativeStorageDatabaseBackup({ pool } = {}) {
         await client.query(`
           INSERT INTO native_storage_objects
             (id,user_id,display_name,content_type,logical_bytes,stored_bytes,
-             sha256,encrypted,key_id,created_at,deleted_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE,$8,$9,$10)
+             sha256,encrypted,key_id,storage_key,created_at,deleted_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE,$8,$9,$10,$11)
         `, [row.id, row.user_id, row.display_name, row.content_type,
           row.logical_bytes, row.stored_bytes, row.sha256, row.key_id,
-          row.created_at, row.deleted_at ?? null]);
+          row.storage_key || row.id, row.created_at, row.deleted_at ?? null]);
       }
       for (const operation of value.operations) {
         await client.query(`
