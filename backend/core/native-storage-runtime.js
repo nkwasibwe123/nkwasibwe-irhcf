@@ -13,6 +13,7 @@ const {
   createNativeStorageRecoveryWorker
 } = require("./native-storage-operations");
 const { createNativeStorageService } = require("./native-storage-service");
+const { createNativeStorageSnapshotLock } = require("./native-storage-snapshot-lock");
 
 function createNativeStorageRuntime({
   pool,
@@ -40,7 +41,8 @@ function createNativeStorageRuntime({
   const encryptedStorage = createEncryptedNativeFileStorage({ storage: disk, encryption });
   const metadata = createNativeStorageMetadataRepository(pool, metadataOptions);
   const operations = createNativeStorageOperationsRepository(pool);
-  const service = createNativeStorageService({ encryptedStorage, metadata, operations });
+  const snapshotLock = createNativeStorageSnapshotLock({ pool });
+  const service = createNativeStorageService({ encryptedStorage, metadata, operations, snapshotLock });
   const recovery = createNativeStorageRecoveryWorker({
     operations,
     handlers: service.createRecoveryHandlers(),
@@ -122,6 +124,7 @@ function createNativeStorageRuntime({
   return Object.freeze({
     initialize,
     service,
+    snapshotLock,
     recoveryWorker,
     getRuntimeState() {
       return { initialized, encrypted: true, recovery: recoveryWorker.getRuntimeState() };
