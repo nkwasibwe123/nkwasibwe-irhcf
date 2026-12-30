@@ -33,7 +33,7 @@ function createNInternetSyncWorker(options = {}) {
       for (const item of items) {
         const handler = handlers[item.type];
         if (typeof handler !== "function") {
-          await queue.retry(item.id, "NO_APPROVED_HANDLER");
+          await queue.retry(item.id, "NO_APPROVED_HANDLER", item.leaseToken);
           summary.unsupported += 1;
           summary.retried += 1;
           emit("operation_held", { id:item.id, code:"NO_APPROVED_HANDLER" });
@@ -50,15 +50,15 @@ function createNInternetSyncWorker(options = {}) {
             await queue.markConflict(item.id, {
               code:result.code || "VERSION_CONFLICT",
               serverVersion:result.serverVersion
-            });
+            }, item.leaseToken);
             summary.conflicts += 1;
             emit("conflict_held", { id:item.id, code:result.code || "VERSION_CONFLICT" });
           } else if (result && result.status === "retry") {
-            await queue.retry(item.id, result.code || "HANDLER_RETRY");
+            await queue.retry(item.id, result.code || "HANDLER_RETRY", item.leaseToken);
             summary.retried += 1;
             emit("operation_retry_scheduled", { id:item.id, code:result.code || "HANDLER_RETRY" });
           } else {
-            const acknowledged = await queue.acknowledge(item.id);
+            const acknowledged = await queue.acknowledge(item.id, item.leaseToken);
             if (acknowledged) {
               summary.succeeded += 1;
               emit("operation_completed", { id:item.id });
@@ -69,7 +69,7 @@ function createNInternetSyncWorker(options = {}) {
           }
         } catch (error) {
           const code = String(error && error.code || "HANDLER_FAILED").replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 80);
-          await queue.retry(item.id, code).catch(() => false);
+          await queue.retry(item.id, code, item.leaseToken).catch(() => false);
           summary.retried += 1;
           emit("operation_retry_scheduled", { id:item.id, code });
         }
