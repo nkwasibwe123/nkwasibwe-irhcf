@@ -129,3 +129,56 @@ test("zero-cost execution fails closed when no verified free-quota adapter exist
   }), error => error.code === "ADAPTER_UNAVAILABLE");
   assert.equal(calls, 0);
 });
+
+
+test("quota-exhausted provider is skipped on subsequent requests while other providers continue", async () => {
+  let groqCalls = 0;
+  let geminiCalls = 0;
+  const adapters = [
+    { name: "groq-text", provider: "groq" },
+    { name: "gemini-text", provider: "gemini" }
+  ];
+  const engine = new ExecutionEngine({
+    adapterRegistry: registry(adapters, async ({ adapter }) => {
+      if (adapter === "groq-text") {
+        groqCalls += 1;
+        const error = new Error("Groq quota exceeded");
+        error.status = 429;
+        error.retryAfterSeconds = 120;
+        throw error;
+      }
+      geminiCalls += 1;
+      return { provider: "gemini", result: { choices: [{ message: { content: "fallback answer" } }] } };
+    }),
+    providerTimeoutMs: 1000
+  });
+
+  const first = await engine.execute(request);
+  assert.equal(first.provider, "gemini");
+  assert.equal(groqCalls, 1);
+  assert.equal(geminiCalls, 1);
+
+  const second = await engine.execute(request);
+  assert.equal(second.provider, "gemini");
+  assert.equal(groqCalls, 1, "cooling provider must not be called again");
+  assert.equal(geminiCalls, 2);
+});
+
+test("engine reports retry timing instead of hammering providers when all are cooling down", async () => {
+  const adapters = [{ name: "groq-text", provider: "groq" }];
+  const engine = new ExecutionEngine({
+    adapterRegistry: registry(adapters, async () => {
+      const error = new Error("rate limit exceeded");
+      error.status = 429;
+      throw error;
+    }),
+    providerTimeoutMs: 1000
+  });
+  await assert.rejects(engine.execute(request), error => error.code === "ALL_ADAPTERS_FAILED");
+  await assert.rejects(engine.execute(request), error => {
+    assert.equal(error.code, "ALL_PROVIDERS_COOLDOWN");
+    assert.ok(error.retryAfterMs > 0);
+    assert.equal(error.providerStatuses[0].provider, "groq");
+    return true;
+  });
+});

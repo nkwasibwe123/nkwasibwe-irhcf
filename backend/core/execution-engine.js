@@ -16,6 +16,7 @@
 
 const { validateExecutionRequest } = require("./execution-gate");
 const { isProviderAllowedByBudget } = require("./cost-policy");
+const { ProviderQuotaPool } = require("./provider-quota-pool");
 
 const DEFAULT_PROVIDER_TIMEOUT_MS = 25000;
 const MIN_PROVIDER_TIMEOUT_MS = 1000;
@@ -66,7 +67,8 @@ class ExecutionEngine {
     verifier = null,
     allowFailover = true,
     providerTimeoutMs = process.env.IRHCF_PROVIDER_TIMEOUT_MS,
-    costPolicyEnv = process.env
+    costPolicyEnv = process.env,
+    quotaPool = new ProviderQuotaPool()
   } = {}) {
     if (!adapterRegistry) {
       throw new Error(
@@ -80,10 +82,15 @@ class ExecutionEngine {
     this.costPolicyEnv = costPolicyEnv || process.env;
     this.allowFailover = allowFailover !== false;
     this.providerTimeoutMs = boundedProviderTimeout(providerTimeoutMs);
+    this.quotaPool = quotaPool;
   }
 
   listAdapters() {
     return this.adapterRegistry.list();
+  }
+
+  getProviderQuotaStatus() {
+    return this.quotaPool.getStatuses(this.adapterRegistry.list());
   }
 
   async selectCandidates({
@@ -207,20 +214,26 @@ class ExecutionEngine {
       throw error;
     }
 
+    const cooling = candidates.filter(item => this.quotaPool.isCoolingDown(item.provider));
+    const readyCandidates = candidates.filter(item => !this.quotaPool.isCoolingDown(item.provider));
+    if (!readyCandidates.length) {
+      const error = new Error("All eligible providers are temporarily cooling down after rate-limit or availability failures.");
+      error.code = cooling.length ? "ALL_PROVIDERS_COOLDOWN" : "ADAPTER_UNAVAILABLE";
+      error.providerStatuses = this.quotaPool.getStatuses(candidates);
+      error.retryAfterMs = Math.min(...error.providerStatuses.map(item => item.retryAfterMs).filter(value => value > 0));
+      throw error;
+    }
+
     const failures = [];
     const attempted = [];
-
-    const maxAttempts =
-      this.allowFailover
-        ? candidates.length
-        : 1;
+    const maxAttempts = this.allowFailover ? readyCandidates.length : 1;
 
     for (
       let index = 0;
       index < maxAttempts;
       index++
     ) {
-      const selected = candidates[index];
+      const selected = readyCandidates[index];
 
       attempted.push(selected.name);
 
@@ -239,7 +252,7 @@ class ExecutionEngine {
               ...metadata,
               failoverAttempt: index + 1,
               failoverAvailable:
-                Math.max(0, candidates.length - index - 1),
+                Math.max(0, readyCandidates.length - index - 1),
               signal
             }
           }), this.providerTimeoutMs, selected.name);
@@ -274,6 +287,7 @@ class ExecutionEngine {
           throw error;
         }
 
+        this.quotaPool.recordSuccess(selected.provider);
         return {
           ...execution,
           verification,
@@ -281,6 +295,7 @@ class ExecutionEngine {
           attemptedAdapters: attempted
         };
       } catch (error) {
+        this.quotaPool.recordFailure(selected.provider, error);
         failures.push({
           adapter: selected.name,
           provider: selected.provider,
