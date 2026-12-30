@@ -81,6 +81,18 @@ test("expired leases can be reclaimed but stale acknowledgements cannot", async 
   }
 });
 
+test("concurrent local claims are serialized so one item is leased only once", async () => {
+  const f = await fixture();
+  try {
+    const item = await f.queue.enqueue({ idempotencyKey: "race:00000001", type: "sync.push", payload: { value: 1 } });
+    const [first, second] = await Promise.all([f.queue.claim(1), f.queue.claim(1)]);
+    assert.equal(first.length + second.length, 1);
+    assert.equal((first[0] || second[0]).id, item.id);
+  } finally {
+    await fs.rm(f.directory, { recursive: true, force: true });
+  }
+});
+
 test("conflicts are held for explicit resolution and never overwritten automatically", async () => {
   const f = await fixture();
   try {
