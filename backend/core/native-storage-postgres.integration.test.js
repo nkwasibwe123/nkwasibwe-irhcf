@@ -13,6 +13,8 @@ const {
   createNativeStorageMetadataRepository
 } = require("./native-storage-metadata");
 
+const { createNativeStorageDatabaseBackup } = require("./native-storage-database-backup");
+
 const connectionString = process.env.N_STORAGE_TEST_DATABASE_URL || "";
 
 async function withDatabase(t, run) {
@@ -115,6 +117,56 @@ test("PostgreSQL integration: per-account advisory lock prevents concurrent quot
       const usage = await metadata.usage(userId);
       assert.equal(usage.fileCount, 1);
       assert.equal(usage.storedBytes, 60);
+    });
+  });
+
+test("PostgreSQL integration: database backup restores tombstones and in-flight operation leases", 
+  { skip: !connectionString }, async t => {
+    await withDatabase(t, async ({ pool, userId }) => {
+      const operations = createNativeStorageOperationsRepository(pool);
+      const metadata = createNativeStorageMetadataRepository(pool);
+      const backup = createNativeStorageDatabaseBackup({ pool });
+      const objectId = crypto.randomUUID();
+      const storageKey = crypto.randomUUID();
+      const operationId = crypto.randomUUID();
+      await metadata.create({
+        userId, id: objectId, storageKey, name: "backup-recovery.bin",
+        logicalBytes: 16, storedBytes: 48,
+        sha256: crypto.createHash("sha256").update("backup-recovery").digest("hex"),
+        keyId: "test-v1"
+      });
+      await operations.create({ operationId, userId, objectId, operationType: "delete" });
+      const [lease] = await operations.claim({
+        workerId: "backup-inflight-worker", limit: 1, leaseMs: 60000
+      });
+      assert.ok(lease);
+      const tombstone = await metadata.markDeletedWithOperationLease({
+        userId, objectId, operationId, leaseOwner: lease.lease_owner
+      });
+      assert.ok(tombstone.deleted_at);
+
+      const snapshot = await backup.snapshot();
+      assert.equal(snapshot.version, 3);
+      assert.equal(snapshot.rows[0].storage_key, storageKey);
+      assert.equal(snapshot.rows[0].deleted_at != null, true);
+      assert.equal(snapshot.operations[0].state, "deleting");
+      assert.equal(snapshot.operations[0].lease_owner, lease.lease_owner);
+
+      await pool.query("DELETE FROM native_storage_operations WHERE user_id=$1", [userId]);
+      await pool.query("DELETE FROM native_storage_objects WHERE user_id=$1", [userId]);
+      const restored = await backup.restore(snapshot);
+      assert.deepEqual(restored, { restoredRows: 1, restoredOperations: 1 });
+
+      const restoredTombstone = await metadata.getIncludingDeleted(userId, objectId);
+      assert.equal(restoredTombstone.storage_key, storageKey);
+      assert.ok(restoredTombstone.deleted_at);
+      const ledger = await pool.query(
+        "SELECT state,lease_owner,lease_until FROM native_storage_operations WHERE operation_id=$1",
+        [operationId]
+      );
+      assert.equal(ledger.rows[0].state, "deleting");
+      assert.equal(ledger.rows[0].lease_owner, lease.lease_owner);
+      assert.ok(new Date(ledger.rows[0].lease_until).getTime() > Date.now());
     });
   });
 
