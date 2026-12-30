@@ -81,3 +81,17 @@ test("normalizes grouped codes and validates count bounds", async () => {
   const vault = createNativeRecoveryCodeVault({ pool: fakePool(), keyring });
   await assert.rejects(() => vault.issue({ userId: 3, count: 0 }), RangeError);
 });
+
+
+test("serializes concurrent code-set replacement with a per-user transaction lock", async () => {
+  const pool = fakePool();
+  const vault = createNativeRecoveryCodeVault({ pool, keyring });
+  await vault.issue({ userId: 77, count: 1 });
+  const lockIndex = pool.clientCalls.findIndex(call => /pg_advisory_xact_lock/.test(call.sql));
+  const revokeIndex = pool.clientCalls.findIndex(call => /UPDATE irhcf_recovery_codes/.test(call.sql));
+  const insertIndex = pool.clientCalls.findIndex(call => /INSERT INTO irhcf_recovery_codes/.test(call.sql));
+  assert.ok(lockIndex > pool.clientCalls.findIndex(call => call.sql === "BEGIN"));
+  assert.ok(lockIndex < revokeIndex);
+  assert.ok(revokeIndex < insertIndex);
+  assert.deepEqual(pool.clientCalls[lockIndex].params, [741924, 77]);
+});
