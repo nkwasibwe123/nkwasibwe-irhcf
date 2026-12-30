@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const MAX_BACKUP_MIGRATION_BYTES = 256 * 1024 * 1024;
 const { validateSnapshot } = require("./native-storage-database-backup");
 
 function fullBackupError(message, code) {
@@ -11,7 +12,7 @@ function fullBackupError(message, code) {
   return error;
 }
 
-function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption, backupRoot, storageRoot, snapshotLock = null } = {}) {
+function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption, backupRoot, storageRoot, snapshotLock = null, maxMigrationBytes = MAX_BACKUP_MIGRATION_BYTES } = {}) {
   if (!fileBackup || typeof fileBackup.createBackup !== "function" || typeof fileBackup.restoreBackup !== "function") {
     throw new Error("Full backup requires a native file backup adapter.");
   }
@@ -26,6 +27,10 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
   }
   const root = path.resolve(backupRoot);
   const dataRoot = path.resolve(storageRoot);
+  const migrationLimit = Number(maxMigrationBytes);
+  if (!Number.isSafeInteger(migrationLimit) || migrationLimit < 1024) {
+    throw fullBackupError("Backup migration byte limit must be at least 1024 bytes.", "N_STORAGE_BACKUP_MIGRATION_LIMIT_INVALID");
+  }
 
   const withBackupLock = task => snapshotLock && typeof snapshotLock.withBackupLock === "function"
     ? snapshotLock.withBackupLock(task) : task();
@@ -109,7 +114,24 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
       // provider must retain both source and target keys throughout this operation.
       for (const entry of entries) {
         const sourcePath = path.join(root, entry.name);
-        const original = await fs.readFile(sourcePath);
+        // Open without following symlinks and bound memory use before reading.
+        let sourceHandle;
+        let original;
+        try {
+          sourceHandle = await fs.open(sourcePath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+          const sourceStat = await sourceHandle.stat();
+          if (!sourceStat.isFile() || sourceStat.size < 1 || sourceStat.size > migrationLimit) {
+            throw fullBackupError("Backup pair member is not a bounded regular file.", "N_STORAGE_BACKUP_MIGRATION_FILE_INVALID");
+          }
+          original = await sourceHandle.readFile();
+        } catch (error) {
+          if (error.code === "ELOOP") {
+            throw fullBackupError("Backup pair must not contain symbolic links.", "N_STORAGE_FULL_BACKUP_PATH_UNSAFE");
+          }
+          throw error;
+        } finally {
+          if (sourceHandle) await sourceHandle.close().catch(() => {});
+        }
         const plaintext = encryption.decrypt(original, { userId: "backup", objectId: id });
         let parsed;
         try { parsed = JSON.parse(plaintext.toString("utf8")); }
@@ -124,6 +146,9 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
         const replacement = encryption.encrypt(plaintext, {
           userId: "backup", objectId: id, keyId: target
         });
+        if (replacement.length > migrationLimit) {
+          throw fullBackupError("Re-encrypted backup exceeds the migration byte limit.", "N_STORAGE_BACKUP_TOO_LARGE");
+        }
         const verified = encryption.decrypt(replacement, { userId: "backup", objectId: id });
         if (!verified.equals(plaintext)) {
           throw fullBackupError("Re-encrypted backup verification failed.", "N_STORAGE_BACKUP_REENCRYPT_VERIFY_FAILED");
@@ -211,4 +236,4 @@ function createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption,
   return Object.freeze({ createBackup, restoreBackup, migrateBackupEncryptionKey, pruneBackups });
 }
 
-module.exports = { createNativeStorageFullBackup };
+module.exports = { createNativeStorageFullBackup, MAX_BACKUP_MIGRATION_BYTES };
