@@ -173,8 +173,9 @@ function createNativeFileStorage({
       };
       const dataPath = path.join(directory, `${id}.blob`);
       const metadataPath = path.join(directory, `${id}.json`);
-      const dataTemp = path.join(directory, `.${id}.blob.tmp`);
-      const metadataTemp = path.join(directory, `.${id}.json.tmp`);
+      const tempToken = crypto.randomUUID();
+      const dataTemp = path.join(directory, `.${id}.${tempToken}.blob.tmp`);
+      const metadataTemp = path.join(directory, `.${id}.${tempToken}.json.tmp`);
       let dataPublished = false;
       let metadataPublished = false;
       try {
