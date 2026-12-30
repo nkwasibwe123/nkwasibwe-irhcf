@@ -473,3 +473,26 @@ test("PostgreSQL integration: expired rotation leases are fenced and exhausted j
     assert.equal(exhausted.last_error_code, "N_STORAGE_ROTATION_ATTEMPTS_EXHAUSTED");
   });
 });
+
+
+test("PostgreSQL integration: encryption key usage excludes deleted objects and reports live bytes", {
+  skip: !connectionString
+}, async t => {
+  await withDatabase(t, async ({ pool, userId }) => {
+    const metadata = createNativeStorageMetadataRepository(pool);
+    const oldId = crypto.randomUUID();
+    const newId = crypto.randomUUID();
+    const make = (id, keyId, bytes) => ({
+      userId, id, storageKey: crypto.randomUUID(), name: "key-usage.bin",
+      logicalBytes: bytes, storedBytes: bytes + 32,
+      sha256: crypto.createHash("sha256").update(id).digest("hex"),
+      keyId
+    });
+    await metadata.create(make(oldId, "old-v1", 16));
+    await metadata.create(make(newId, "new-v2", 32));
+    await metadata.markDeleted(userId, oldId);
+    assert.deepEqual(await metadata.keyUsage(userId), [
+      { keyId: "new-v2", objectCount: 1, storedBytes: 64 }
+    ]);
+  });
+});
