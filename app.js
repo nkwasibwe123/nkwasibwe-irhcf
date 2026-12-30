@@ -13199,6 +13199,7 @@ async function initializeNccMemberCardControls() {
     const sexCode=document.getElementById("nccSexCode")?.value||"";
     const consent=document.getElementById("nccPublicSexConsent")?.checked===true;
     if(!authToken){if(status)status.textContent="Banza winjire muri konti yawe.";if(typeof showAuthenticationDialog==="function")showAuthenticationDialog();return;}
+    if(!["7","8"].includes(sexCode)){if(status)status.textContent="Banza uhitemo icyiciro cyawe.";return;}
     if(!consent){if(status)status.textContent="Emeza ko wumva ko imibare 7/8 igaragaza category wahisemo iyo usangije nimero.";return;}
     button.disabled=true;if(status)status.textContent="Turimo gusaba NCC member card...";
     try{
