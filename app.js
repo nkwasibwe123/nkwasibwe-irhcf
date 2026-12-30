@@ -316,6 +316,7 @@ const DASHBOARD_WORKSPACES = Object.freeze({
     agentMandate: "Display authenticated owner status only."
   },
   pay: { title: "Nkwasibwe Pay — Sandbox", description: "Inspect the payment-system sandbox and simulate outcomes without moving real money.", agentName: "Nkwasibwe Pay", agentMandate: "Explain payment sandbox status and transaction simulations. Never claim that a simulated transaction is real, never request real payment credentials, and never enable real-money movement." },
+  ncc: { title: "NCC — Nkwasibwe Communication Card", description: "Get and view your free NCC membership card and unique Rwanda member number.", agentName: "NCC Card Services", agentMandate: "Help the signed-in user view and request their free NCC membership card. The ten-digit membership identifier is not a phone number, payment card, wallet or evidence of live telecom/payment services. Never claim MTN, Airtel, Visa, Mastercard, banking or money movement integrations are active unless verified." },
   mainControl: {
     title: "Main Auto N Control",
     description: "Central command for coordinating departments, supervising work, discovering capability gaps and governing safe system improvement.",
@@ -9079,14 +9080,14 @@ function showDashboardWorkspace(category) {
   if (!workspace) return;
   activeDashboardCategory = category;
   if (dashboardActivityCenter) dashboardActivityCenter.hidden = true;
-  if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay";
+  if (workspaceActivityCenter) workspaceActivityCenter.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay" || category === "ncc";
   const ownerPanel = document.getElementById("handOfGodOwnerPanel");
   if (ownerPanel) ownerPanel.hidden = category !== "handOfGodOwner";
   const payPanel = document.getElementById("nkwasibwePayPanel");
   if (payPanel) payPanel.hidden = category !== "pay";
   const nccCardPreviewPanel = document.getElementById("nccCardPreviewPanel");
-  if (nccCardPreviewPanel) nccCardPreviewPanel.hidden = category !== "pay";
-  if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay";
+  if (nccCardPreviewPanel) nccCardPreviewPanel.hidden = category !== "ncc";
+  if (workspaceChatPanel) workspaceChatPanel.hidden = category === "settings" || category === "handOfGodOwner" || category === "pay" || category === "ncc";
   const workspaceChatTitle = document.getElementById("workspaceChatTitle");
   const workspaceChatDescription = document.getElementById("workspaceChatDescription");
   if (workspaceChatTitle) workspaceChatTitle.textContent = workspace.agentName || ("Ganira na " + workspace.title);
@@ -9102,7 +9103,7 @@ function showDashboardWorkspace(category) {
   if (generalSettingsPanel) generalSettingsPanel.hidden = category !== "settings";
   if (category === "settings") renderAccountSettings();
   if (dashboardGrid) {
-    dashboardGrid.hidden = category === "settings" || category === "pay";
+    dashboardGrid.hidden = category === "settings" || category === "pay" || category === "ncc";
     dashboardGrid.querySelectorAll("[data-dashboard-action]").forEach((card) => {
       card.hidden = card.dataset.dashboardCategory !== category;
     });
@@ -9110,10 +9111,8 @@ function showDashboardWorkspace(category) {
   if (taskManager) taskManager.hidden = true;
   setDashboardStatus("Workspace: " + workspace.title);
   if (category === "handOfGodOwner") void refreshHandOfGodOwnerStatus();
-  if (category === "pay") {
-    void refreshNkwasibwePayStatus();
-    if (typeof window.loadNccMemberCard === "function") void window.loadNccMemberCard();
-  }
+  if (category === "pay") void refreshNkwasibwePayStatus();
+  if (category === "ncc" && typeof window.loadNccMemberCard === "function") void window.loadNccMemberCard();
   if (category !== "handOfGodOwner" && category !== "pay") void refreshWorkspaceActivities();
 }
 
