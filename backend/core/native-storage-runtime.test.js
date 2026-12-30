@@ -18,7 +18,12 @@ async function fixture(t) {
       return { rows: [], rowCount: 0 };
     },
     async connect() {
-      return { query: async () => ({ rows: [], rowCount: 0 }), release() {} };
+      return {
+        query: async sql => /pg_try_advisory_lock/.test(String(sql))
+          ? ({ rows: [{ locked: true }], rowCount: 1 })
+          : ({ rows: [], rowCount: 0 }),
+        release() {}
+      };
     }
   };
   const runtime = createNativeStorageRuntime({
@@ -103,6 +108,7 @@ test("runtime exposes paired encrypted backup when a separate backup root is con
     async connect() {
       return {
         async query(sql) {
+          if (/pg_try_advisory_lock/.test(String(sql))) return { rows: [{ locked: true }], rowCount: 1 };
           if (/SELECT id,user_id,display_name/.test(String(sql))) return { rows: [] };
           if (/SELECT operation_id/.test(String(sql))) return { rows: [] };
           if (/SELECT \(SELECT COUNT/.test(String(sql))) return { rows: [{ object_count: "0", operation_count: "0" }], rowCount: 1 };
