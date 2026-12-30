@@ -89,7 +89,7 @@ function createNativeStorageMetadataRepository(pool, {
         const lease = await client.query(`
           SELECT operation_id FROM native_storage_operations
           WHERE operation_id=$1 AND user_id=$2 AND object_id=$3
-            AND operation_type='upload' AND state IN ('pending','failed')
+            AND operation_type='upload' AND state IN ('pending','active','failed')
             AND lease_owner=$4 AND lease_until > NOW()
           FOR UPDATE
         `, [operationId, userId, id, leaseOwner]);
