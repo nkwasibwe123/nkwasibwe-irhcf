@@ -7,6 +7,8 @@ on:
       - "backend/core/ncc-device-proof.test.js"
       - "backend/core/ncc-device-client-script.test.js"
       - "backend/routes/ncc-card-routes.js"
+      - "backend/routes/ncc-card-routes.test.js"
+      - "backend/routes/ncc-device-enrollment.test.js"
       - "friends.html"
       - "docs/NKWASIBWE_NCC_DEVICE_BOUND_CARD_API.md"
       - ".github/workflows/ncc-device-bound-card-api.yml"
@@ -20,6 +22,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci --ignore-scripts
       - run: node --check backend/core/ncc-device-proof.js
-      - run: node --test backend/core/ncc-device-proof.test.js backend/core/ncc-device-client-script.test.js
+      - run: node --test backend/core/ncc-device-proof.test.js backend/core/ncc-device-client-script.test.js backend/routes/ncc-card-routes.test.js backend/routes/ncc-device-enrollment.test.js
       - run: node --check backend/routes/ncc-card-routes.js
