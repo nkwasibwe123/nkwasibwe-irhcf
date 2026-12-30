@@ -67,6 +67,31 @@ test("PostgreSQL integration: concurrent workers claim each operation exactly on
     });
   });
 
+test("PostgreSQL integration: expired legacy active operations are reclaimable by a new worker", 
+  { skip: !connectionString }, async t => {
+    await withDatabase(t, async ({ pool, userId }) => {
+      const operations = createNativeStorageOperationsRepository(pool);
+      const operationId = crypto.randomUUID();
+      const objectId = crypto.randomUUID();
+      await operations.create({ operationId, objectId, userId, operationType: "upload" });
+      await pool.query(
+        "UPDATE native_storage_operations SET state='active', lease_owner='legacy-worker', lease_until=NOW()-INTERVAL '1 second' WHERE operation_id=$1",
+        [operationId]
+      );
+      const [claimed] = await operations.claim({
+        workerId: "recovery-after-upgrade", limit: 1, leaseMs: 30000
+      });
+      assert.ok(claimed);
+      assert.equal(claimed.operation_id, operationId);
+      assert.equal(claimed.state, "active");
+      assert.equal(await operations.renewLease(operationId, claimed.lease_owner, 30000), true);
+      const completed = await operations.transition(
+        operationId, ["pending", "active", "failed"], "completed", claimed.lease_owner
+      );
+      assert.equal(completed.state, "completed");
+    });
+  });
+
 test("PostgreSQL integration: per-account advisory lock prevents concurrent quota oversubscription",
   { skip: !connectionString }, async t => {
     await withDatabase(t, async ({ pool, userId }) => {
