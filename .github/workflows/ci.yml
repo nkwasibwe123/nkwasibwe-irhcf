@@ -137,6 +137,12 @@ jobs:
           node --test backend/core/n-internet-daily-quota-ledger.test.js
           node --check backend/routes/n-internet.js
 
+      - name: Run N-Internet signed provider meter verifier tests
+        run: |
+          node --check backend/core/n-internet-provider-meter-verifier.js
+          node --check backend/core/n-internet-provider-meter-verifier.test.js
+          node --test backend/core/n-internet-provider-meter-verifier.test.js
+
       - name: Run HAND OF GOD department runtime tests
         run: |
           node --check backend/core/hand-of-god-department-runtime.js
