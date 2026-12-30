@@ -1,5 +1,7 @@
 "use strict";
 
+const zlib = require("node:zlib");
+
 const TEXT_TYPES = new Set([
   "text/plain", "text/html", "text/css", "text/javascript", "application/javascript",
   "application/json", "application/xml", "text/xml", "image/svg+xml"
@@ -51,4 +53,46 @@ function evaluateNInternetDataSaver(input = {}) {
   return Object.freeze({ ...result, allowed: true, reason: "no_safe_optimization_available" });
 }
 
-module.exports = { evaluateNInternetDataSaver };
+
+function compressNInternetTextPayload(input = {}) {
+  const raw = Buffer.isBuffer(input.body) ? Buffer.from(input.body)
+    : typeof input.body === "string" ? Buffer.from(input.body, "utf8")
+      : input.body instanceof Uint8Array ? Buffer.from(input.body)
+        : null;
+  if (!raw) throw new TypeError("body must be a string, Buffer, or Uint8Array.");
+  const maxPayloadBytes = input.maxPayloadBytes === undefined ? 8 * 1024 * 1024
+    : finiteNonNegative(input.maxPayloadBytes, "maxPayloadBytes");
+  const minSavingsBytes = input.minSavingsBytes === undefined ? 64
+    : finiteNonNegative(input.minSavingsBytes, "minSavingsBytes");
+  const contentType = typeof input.contentType === "string"
+    ? input.contentType.split(";")[0].trim().toLowerCase() : "";
+  const unchanged = (reason) => Object.freeze({
+    applied: false, reason, body: raw, contentEncoding: input.contentEncoding || "identity",
+    inputBytes: raw.length, outputBytes: raw.length, savingsBytes: 0
+  });
+  if (input.userOptIn !== true || input.ownerEnabled !== true) return unchanged("data_saver_not_explicitly_enabled");
+  if (input.encrypted === true || input.tlsOpaque === true ||
+      input.contentEncoding === "encrypted" || input.contentEncoding === "unknown") {
+    return unchanged("opaque_or_encrypted_content_must_not_be_modified");
+  }
+  if (input.contentEncoding && input.contentEncoding !== "identity") {
+    return unchanged("existing_content_encoding_must_remain_unchanged");
+  }
+  if (!TEXT_TYPES.has(contentType)) return unchanged("content_type_not_eligible_for_text_compression");
+  if (raw.length > maxPayloadBytes) return unchanged("payload_exceeds_compression_limit");
+  if (raw.length < 1024) return unchanged("payload_below_compression_threshold");
+  if (input.budgetRemainingBytes !== undefined &&
+      raw.length > finiteNonNegative(input.budgetRemainingBytes, "budgetRemainingBytes")) {
+    return unchanged("user_or_device_budget_exhausted");
+  }
+  const compressed = zlib.gzipSync(raw, { level: zlib.constants.Z_BEST_SPEED, mtime: 0 });
+  const savingsBytes = raw.length - compressed.length;
+  if (savingsBytes < minSavingsBytes) return unchanged("compression_did_not_meet_minimum_savings");
+  return Object.freeze({
+    applied: true, reason: "gzip_compression_measured_at_application_boundary",
+    body: compressed, contentEncoding: "gzip", inputBytes: raw.length,
+    outputBytes: compressed.length, savingsBytes
+  });
+}
+
+module.exports = { evaluateNInternetDataSaver, compressNInternetTextPayload };
