@@ -49,7 +49,7 @@ jobs:
           gradle-version: "8.7"
       - name: Compile Android NCC signer
         working-directory: sdks/ncc-native/android
-        run: gradle assembleDebug
+        run: gradle testDebugUnitTest assembleDebug
 
   ios-swift-build:
     if: github.event_name == 'workflow_dispatch'
