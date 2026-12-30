@@ -23,3 +23,11 @@ An account with no device-binding row may read or issue its initial card before 
 
 ## Cost and deployment
 No external API, paid service, or new package is used. No production deployment or database migration is performed by this PR. The existing schema initializer creates the nonce table when the NCC schema initialization runs; review that startup path before production use.
+
+
+## Replay nonce retention
+
+- Each accepted signed request stores a one-time nonce with a 10-minute expiry.
+- `cleanupExpiredNccDeviceNonces(pool, { limit })` removes expired rows in bounded batches (default 500, maximum 5,000) using `FOR UPDATE SKIP LOCKED` so concurrent maintenance workers do not contend on the same rows.
+- The helper does not start its own timer, cron, or paid service. It must be called by an existing maintenance worker after deployment; until scheduled, expired rows remain stored but cannot be replayed successfully.
+- The helper returns the number of rows deleted and rejects unsafe batch sizes.

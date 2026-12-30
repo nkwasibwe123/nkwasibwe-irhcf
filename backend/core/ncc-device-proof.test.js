@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const {
-  createNccDeviceProofMiddleware, canonicalRequest, verifyDeviceRequestSignature
+  createNccDeviceProofMiddleware, canonicalRequest, verifyDeviceRequestSignature, cleanupExpiredNccDeviceNonces
 } = require("./ncc-device-proof");
 
 function signed(pair, options = {}) {
@@ -137,4 +137,23 @@ test("signed request body is covered by the device signature", () => {
   assert.equal(verifyDeviceRequestSignature({ publicKeyJwk, ...proof }), true);
   const changedBodyHash = crypto.createHash("sha256").update(JSON.stringify({ amount: 11 })).digest("hex");
   assert.equal(verifyDeviceRequestSignature({ publicKeyJwk, ...proof, bodyHash: changedBodyHash }), false);
+});
+
+
+test("expired nonce cleanup is bounded and returns deleted row count", async () => {
+  let captured;
+  const pool = { async query(sql, params) {
+    captured = { sql, params };
+    return { rows: [{ nonce_hash: "a" }, { nonce_hash: "b" }] };
+  } };
+  assert.equal(await cleanupExpiredNccDeviceNonces(pool, { limit: 2 }), 2);
+  assert.deepEqual(captured.params, [2]);
+  assert.match(captured.sql, /expires_at <= CURRENT_TIMESTAMP/);
+  assert.match(captured.sql, /FOR UPDATE SKIP LOCKED/);
+  assert.match(captured.sql, /LIMIT \$1/);
+});
+
+test("expired nonce cleanup rejects unsafe batch sizes", async () => {
+  await assert.rejects(() => cleanupExpiredNccDeviceNonces({ query() {} }, { limit: 0 }), /between 1 and 5000/);
+  await assert.rejects(() => cleanupExpiredNccDeviceNonces({ query() {} }, { limit: 5001 }), /between 1 and 5000/);
 });
