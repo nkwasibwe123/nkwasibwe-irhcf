@@ -91,6 +91,24 @@ test("unknown-cost external adapters remain blocked even after approval", () => 
   }), { code: "NATIVE_SERVICE_ADAPTER_UNAVAILABLE" });
 });
 
+test("metered native adapters also require explicit owner approval", () => {
+  const registry = new NativeServiceRegistry();
+  registry.register(manifest({ costClass: "metered_external" }));
+  registry.attachAdapter("n-search", {
+    name: "native-hosted-search",
+    kind: "native",
+    costClass: "metered_external",
+    execute: async () => ({})
+  });
+  assert.throws(() => registry.selectAdapter("n-search"), {
+    code: "NATIVE_SERVICE_EXTERNAL_APPROVAL_REQUIRED"
+  });
+  assert.equal(
+    registry.selectAdapter("n-search", { allowExternal: true, ownerApproved: true }).name,
+    "native-hosted-search"
+  );
+});
+
 test("planned and prototype services cannot be selected without experimental opt-in", () => {
   const registry = new NativeServiceRegistry();
   registry.register(manifest({ status: "planned" }));
