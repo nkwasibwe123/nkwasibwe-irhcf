@@ -10,8 +10,10 @@ const { createNativeStorageFullBackup } = require("./native-storage-full-backup"
 
 const snapshot = {
   format: "NKWASIBWE_IRHCF_STORAGE_METADATA",
-  version: 1,
+  version: 2,
   rowCount: 1,
+  operationCount: 0,
+  operations: [],
   rows: [{
     id: "8c2a35c7-3a7a-4c42-8a44-59b2edc8330f",
     user_id: 42,
