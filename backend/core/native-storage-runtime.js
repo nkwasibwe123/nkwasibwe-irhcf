@@ -14,10 +14,15 @@ const {
 } = require("./native-storage-operations");
 const { createNativeStorageService } = require("./native-storage-service");
 const { createNativeStorageSnapshotLock } = require("./native-storage-snapshot-lock");
+const { createNativeStorageBackup } = require("./native-storage-backup");
+const { createNativeStorageDatabaseBackup } = require("./native-storage-database-backup");
+const { createNativeStorageFullBackup } = require("./native-storage-full-backup");
 
 function createNativeStorageRuntime({
   pool,
   rootDir,
+  backupRoot = null,
+  maxBackupBytes,
   keyProvider,
   keyId = "local-v1",
   recoveryWorkerId = "n-storage-recovery",
@@ -43,6 +48,14 @@ function createNativeStorageRuntime({
   const operations = createNativeStorageOperationsRepository(pool);
   const snapshotLock = createNativeStorageSnapshotLock({ pool });
   const service = createNativeStorageService({ encryptedStorage, metadata, operations, snapshotLock });
+  const backup = backupRoot ? createNativeStorageFullBackup({
+    fileBackup: createNativeStorageBackup({ storageRoot: rootDir, backupRoot, encryption, maxBackupBytes }),
+    databaseBackup: createNativeStorageDatabaseBackup({ pool }),
+    encryption,
+    backupRoot,
+    storageRoot: rootDir,
+    snapshotLock
+  }) : null;
   const recovery = createNativeStorageRecoveryWorker({
     operations,
     handlers: service.createRecoveryHandlers(),
@@ -124,6 +137,7 @@ function createNativeStorageRuntime({
   return Object.freeze({
     initialize,
     service,
+    backup,
     snapshotLock,
     recoveryWorker,
     getRuntimeState() {
