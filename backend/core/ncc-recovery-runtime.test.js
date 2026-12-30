@@ -43,12 +43,12 @@ function deps(overrides = {}) {
   };
 }
 
-test("disables runtime without required configuration and exposes only missing names", () => {
+test("disables runtime without required configuration and exposes only missing names", async () => {
   const runtime = createNccRecoveryRuntime({ env: {} });
   assert.equal(runtime.enabled, false);
   assert.deepEqual(runtime.missingConfiguration, REQUIRED_ENV);
   assert.equal(runtime.router, null);
-  assert.equal(runtime.ensureSchema(), false);
+  assert.equal(await runtime.ensureSchema(), false);
 });
 
 test("composes native keyring, recovery vault, OAuth proof, recovery service and router", () => {
