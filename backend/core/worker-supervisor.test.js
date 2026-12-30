@@ -181,6 +181,6 @@ test("awaits asynchronous worker shutdown before resolving", async () => {
   supervisor.start({ startImmediately: false });
   const results = await supervisor.stop({ stopWorkers: true });
   assert.equal(stopped, true);
-  assert.deepEqual(results, []);
+  assert.deepEqual(results.map(result => result.status), ["fulfilled"]);
   assert.equal(supervisor.getRuntimeState().running, false);
 });
