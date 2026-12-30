@@ -15,7 +15,7 @@
  */
 
 const { validateExecutionRequest } = require("./execution-gate");
-const { isProviderAllowedByBudget } = require("./cost-policy");
+const { isProviderAllowedByBudget, isProviderStrictlyZeroCost } = require("./cost-policy");
 const { ProviderQuotaPool } = require("./provider-quota-pool");
 
 const DEFAULT_PROVIDER_TIMEOUT_MS = 25000;
@@ -116,8 +116,13 @@ class ExecutionEngine {
     }
 
     if (metadata?.zeroCostOnly === true) {
+      // zeroCostOnly is stricter than the optional paid-budget policy:
+      // even an owner-authorized paid provider must not be used in this mode.
       candidates = candidates.filter(item =>
-        isProviderAllowedByBudget(item.provider, this.costPolicyEnv)
+        isProviderStrictlyZeroCost({
+          name: item.provider,
+          costClass: item.metadata?.costClass
+        }, this.costPolicyEnv)
       );
     }
 
