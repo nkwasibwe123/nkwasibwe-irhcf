@@ -225,8 +225,9 @@ function createNativeStorageMetadataRepository(pool, {
     const next = String(storageKey || "");
     const nextKeyId = String(keyId || "");
     const bytes = Number(storedBytes);
+    const digest = String(arguments[0]?.sha256 || "").toLowerCase();
     if (!UUID.test(id) || !UUID.test(expected) || !UUID.test(next) || expected === next ||
-        !/^[a-zA-Z0-9_-]{1,40}$/.test(nextKeyId) || !Number.isSafeInteger(bytes) || bytes < 1) {
+        !/^[a-zA-Z0-9_-]{1,40}$/.test(nextKeyId) || !Number.isSafeInteger(bytes) || bytes < 1 || !SHA256.test(digest)) {
       throw metadataError("Invalid encryption generation update.", "N_STORAGE_METADATA_INVALID");
     }
     const client = await pool.connect();
@@ -237,11 +238,11 @@ function createNativeStorageMetadataRepository(pool, {
       await client.query("SELECT pg_advisory_xact_lock($1::bigint)", [owner]);
       const updated = await client.query(`
         UPDATE native_storage_objects
-        SET storage_key=$4, key_id=$5, stored_bytes=$6
+        SET storage_key=$4, key_id=$5, stored_bytes=$6, sha256=$7
         WHERE user_id=$1 AND id=$2 AND storage_key=$3 AND deleted_at IS NULL
         RETURNING id,user_id,display_name,content_type,logical_bytes,stored_bytes,
           sha256,encrypted,key_id,storage_key,created_at
-      `, [owner, id, expected, next, nextKeyId, bytes]);
+      `, [owner, id, expected, next, nextKeyId, bytes, digest]);
       await client.query("COMMIT");
       began = false;
       return updated.rows[0] || null;
