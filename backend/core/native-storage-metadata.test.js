@@ -216,13 +216,14 @@ test("metadata key rotation atomically switches immutable generations using comp
     expectedStorageKey: object.storageKey,
     storageKey: rotated.storage_key,
     keyId: "new-v2",
-    storedBytes: 72
+    storedBytes: 72,
+    sha256: "b".repeat(64)
   });
   assert.equal(result.key_id, "new-v2");
   const update = calls.find(call => call.sql.includes("UPDATE native_storage_objects"));
   assert.match(update.sql, /storage_key=\$4, key_id=\$5, stored_bytes=\$6/);
   assert.match(update.sql, /storage_key=\$3 AND deleted_at IS NULL/);
-  assert.deepEqual(update.params, [object.userId, object.id, object.storageKey, rotated.storage_key, "new-v2", 72]);
+  assert.deepEqual(update.params, [object.userId, object.id, object.storageKey, rotated.storage_key, "new-v2", 72, "b".repeat(64)]);
   assert.ok(calls.findIndex(call => call.sql === "BEGIN") < calls.indexOf(update));
   assert.ok(calls.indexOf(update) < calls.findIndex(call => call.sql === "COMMIT"));
 });
