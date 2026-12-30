@@ -617,13 +617,14 @@ function ensureSocialSchema(pool) {
   `);
 }
 
-function createSocialRouter({ pool, authenticateToken, requireBoundDeviceProof = createNccDeviceProofMiddleware({ pool }) } = {}) {
+function createSocialRouter({ pool, authenticateToken, requireBoundDeviceProof } = {}) {
   if (!pool || typeof pool.query !== "function") throw new Error("Social router requires a database pool.");
   if (typeof authenticateToken !== "function") throw new Error("Social router requires authentication middleware.");
-  if (typeof requireBoundDeviceProof !== "function") throw new Error("Social router requires NCC device proof middleware.");
+  const deviceProof = requireBoundDeviceProof || createNccDeviceProofMiddleware({ pool });
+  if (typeof deviceProof !== "function") throw new Error("Social router requires NCC device proof middleware.");
   const router = express.Router();
   router.use(authenticateToken);
-  router.use(requireBoundDeviceProof);
+  router.use(deviceProof);
 
   const userId = req => Number(req.user?.id);
   const validId = value => /^\d+$/.test(String(value || "")) && Number(value) > 0;
