@@ -1,0 +1,41 @@
+# NCC Recovery Runtime Composition
+
+## Composition
+
+`backend/core/ncc-recovery-runtime.js` composes the existing native components:
+- native keyring (root from IRHCF_CREDENTIALS_KEY);
+- recovery-code vault (key purpose service-auth);
+- AES-256-GCM OAuth context cipher (key purpose oauth-context);
+- password identity verifier using the existing bcrypt adapter;
+- dedicated Google OIDC recovery callback adapter;
+- one-time Google re-auth transaction store;
+- verified NCC device recovery coordinator;
+- authenticated and rate-limited recovery router.
+
+The factory fails closed when required configuration or security dependencies are missing. It returns only missing environment-variable names, never their values.
+
+## Required environment configuration
+
+- IRHCF_CREDENTIALS_KEY (at least 32 UTF-8 bytes)
+- GOOGLE_SIGNIN_CLIENT_ID
+- GOOGLE_SIGNIN_CLIENT_SECRET
+- GOOGLE_OAUTH_STATE_SECRET (at least 32 characters)
+- NCC_GOOGLE_RECOVERY_REDIRECT_URI (public HTTPS callback, registered separately in Google OAuth Console)
+- NCC_GOOGLE_RECOVERY_FRONTEND_ORIGIN (fixed HTTPS frontend origin)
+
+No environment values are read, generated, or changed by this change. Configure values only through the secure deployment environment settings. Do not put secrets in source control, chat, browser code, or logs.
+
+## Schema ordering
+
+The server must initialize the existing NCC card schema first, then call runtime.ensureSchema(). The runtime creates recovery-code storage, recovery request/audit storage, and Google re-auth transaction storage in foreign-key dependency order. Schema initialization is idempotent at runtime level.
+
+## Activation boundary
+
+This PR creates a composition factory and tests only. It does not mount the router in backend/server.js, alter production environment variables, register Google callback URLs, change reverse-proxy query logging, run migrations, merge, or deploy. Production activation requires:
+- securely provisioned and backed-up root/state secrets;
+- dedicated callback URL registration and reverse-proxy redaction of code/state query parameters;
+- exact frontend origin verification and browser popup source/origin/message checks;
+- end-to-end tests for password and Google recovery, cooldown, one-time code consumption, old-device revocation, and replacement-device activation;
+- operational approval for schema creation and deployment.
+
+The recovery code issuance UI and endpoint remain unavailable until the runtime is explicitly enabled and mounted.
