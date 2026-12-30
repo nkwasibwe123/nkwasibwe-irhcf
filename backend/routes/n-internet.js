@@ -142,7 +142,9 @@ function createNInternetRouter({
   wireGuardCidr = process.env.N_INTERNET_WIREGUARD_CIDR || "",
   wireGuardServerPublicKey = process.env.N_INTERNET_WIREGUARD_SERVER_PUBLIC_KEY || "",
   wireGuardEndpoint = process.env.N_INTERNET_WIREGUARD_ENDPOINT || "",
-  edgeCache = null
+  edgeCache = null,
+  syncQueue = null,
+  syncWorker = null
 } = {}) {
   if (typeof authenticateToken !== "function") {
     throw new TypeError("N-Internet routes require authentication.");
@@ -220,6 +222,27 @@ function createNInternetRouter({
     }
   });
 
+
+  router.get("/sync/status", ownerOnly, async (req,res) => {
+    if (!syncQueue || typeof syncQueue.status !== "function") {
+      return res.status(503).json({ success:false, code:"N_INTERNET_SYNC_QUEUE_UNAVAILABLE", error:"PostgreSQL sync queue requires a valid owner identity and database connection." });
+    }
+    try {
+      const [queueStatus, workerStatus] = await Promise.all([
+        syncQueue.status(),
+        Promise.resolve(syncWorker?.status?.() || { running:false, allowedOperationTypes:[] })
+      ]);
+      return res.json({
+        success:true,
+        queue:queueStatus,
+        worker:workerStatus,
+        executionEnabled:Array.isArray(workerStatus.allowedOperationTypes) && workerStatus.allowedOperationTypes.length > 0,
+        note:"Durable queue polling is supervised. No sync business operation is enabled until an explicitly reviewed idempotent handler is registered."
+      });
+    } catch (error) {
+      return res.status(503).json({ success:false, code:"N_INTERNET_SYNC_STATUS_FAILED", error:String(error?.message || error).slice(0,200) });
+    }
+  });
 
   router.get("/cache/health", ownerOnly, async (req, res) => {
     if (!edgeCache || typeof edgeCache.checkHealth !== "function") {

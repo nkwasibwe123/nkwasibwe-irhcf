@@ -387,3 +387,41 @@ test("edge cache diagnostics fail closed when cache is not configured or caller 
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+
+test("N-Internet sync status is owner-only and reports durable queue without enabling unapproved handlers",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ const queue={async status(){return{persistent:"postgresql",multiProcessSafe:true,total:0,counts:{pending:0,leased:0,conflict:0,dead:0,done:0,discarded:0}};}};
+ const worker={status(){return{running:true,allowedOperationTypes:[]};}};
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:"42"};next();},
+  ownerDbUserId:"42",syncQueue:queue,syncWorker:worker
+ }));
+ const server=app.listen(0);
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/sync/status";
+  const response=await fetch(url);
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(body.queue.persistent,"postgresql");
+  assert.equal(body.queue.multiProcessSafe,true);
+  assert.equal(body.worker.running,true);
+  assert.equal(body.executionEnabled,false);
+  const deniedApp=express();
+  deniedApp.use("/api/n-internet",createNInternetRouter({
+   authenticateToken:(req,res,next)=>{req.user={id:"99"};next();},
+   ownerDbUserId:"42",syncQueue:queue,syncWorker:worker
+  }));
+  const deniedServer=deniedApp.listen(0);
+  try{
+   const denied=await fetch("http://127.0.0.1:"+deniedServer.address().port+"/api/n-internet/sync/status");
+   assert.equal(denied.status,403);
+  }finally{
+   await new Promise(resolve=>deniedServer.close(resolve));
+  }
+ }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});

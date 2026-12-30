@@ -79,6 +79,8 @@ const { createSoftwareFactoryCandidatePublisher } = require("./core/software-fac
 const { createGitHubAppRouter } = require("./routes/github-app");
 const { createNInternetRouter } = require("./routes/n-internet");
 const { createNInternetEdgeCache } = require("./core/n-internet-edge-cache");
+const { createNInternetPostgresQueue } = require("./core/n-internet-postgres-queue");
+const { createNInternetSyncWorker } = require("./core/n-internet-sync-worker");
 const { createNRenderingPowerRouter } = require("./routes/n-rendering-power");
 const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
@@ -33364,12 +33366,25 @@ const scheduleWorker =
     taskEngine: persistentTaskEngine
   });
 
+const nInternetSyncOwnerDbUserId = String(process.env.HAND_OF_GOD_OWNER_DB_USER_ID || "").trim();
+const nInternetSyncQueue = pool && /^[1-9][0-9]{0,9}$/.test(nInternetSyncOwnerDbUserId)
+  ? createNInternetPostgresQueue(pool, { ownerId:nInternetSyncOwnerDbUserId })
+  : null;
+// No business handlers are registered by default. The durable queue and worker
+// are supervised, but they cannot execute or mutate user data until an explicitly
+// reviewed, idempotent operation handler is added.
+const nInternetSyncWorker = nInternetSyncQueue
+  ? createNInternetSyncWorker({ queue:nInternetSyncQueue, handlers:{}, intervalMs:5000, batchSize:10,
+      onEvent:event => console.log("[N-INTERNET SYNC]", event.type, event.code || "") })
+  : null;
+
 const workerSupervisor = new WorkerSupervisor({
   workers: [
     { name: "task-engine", instance: persistentTaskEngine },
     { name: "schedule", instance: scheduleWorker },
     { name: "self-improvement", instance: selfImprovementWorker },
     { name: "self-improvement-build", instance: selfImprovementBuildWorker },
+    ...(nInternetSyncWorker ? [{ name:"n-internet-postgres-sync", instance:nInternetSyncWorker }] : []),
     ...(capabilityDiscoveryWorker ? [{ name: "capability-discovery", instance: capabilityDiscoveryWorker }] : []),
     ...(researchReviewWorker ? [{ name: "research-review-agent", instance: researchReviewWorker }] : [])
   ],
@@ -33433,6 +33448,8 @@ app.use(
     wireGuardServerPublicKey: process.env.N_INTERNET_WIREGUARD_SERVER_PUBLIC_KEY || "",
     wireGuardEndpoint: process.env.N_INTERNET_WIREGUARD_ENDPOINT || "",
     edgeCache: nInternetEdgeCache,
+    syncQueue: nInternetSyncQueue,
+    syncWorker: nInternetSyncWorker,
     getWorkerSupervisorState: () => workerSupervisor.getRuntimeState()
   })
 );
