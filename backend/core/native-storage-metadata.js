@@ -218,14 +218,14 @@ function createNativeStorageMetadataRepository(pool, {
     }
   }
 
-  async function updateEncryptionGeneration({ userId, objectId, expectedStorageKey, storageKey, keyId, storedBytes } = {}) {
+  async function updateEncryptionGeneration({ userId, objectId, expectedStorageKey, storageKey, keyId, storedBytes, sha256 } = {}) {
     const owner = validateUserId(userId);
     const id = String(objectId || "");
     const expected = String(expectedStorageKey || "");
     const next = String(storageKey || "");
     const nextKeyId = String(keyId || "");
     const bytes = Number(storedBytes);
-    const digest = String(arguments[0]?.sha256 || "").toLowerCase();
+    const digest = String(sha256 || "").toLowerCase();
     if (!UUID.test(id) || !UUID.test(expected) || !UUID.test(next) || expected === next ||
         !/^[a-zA-Z0-9_-]{1,40}$/.test(nextKeyId) || !Number.isSafeInteger(bytes) || bytes < 1 || !SHA256.test(digest)) {
       throw metadataError("Invalid encryption generation update.", "N_STORAGE_METADATA_INVALID");
