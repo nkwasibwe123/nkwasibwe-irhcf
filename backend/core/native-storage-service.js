@@ -73,9 +73,10 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
       try {
         // The stable object ID is recorded durably before ciphertext is written.
         const row = await withLeaseHeartbeat(operations, operation.operation_id, leaseOwner,
-          { leaseMs: 300000, intervalMs: 60000 }, async () => {
+          { leaseMs: 300000, intervalMs: 60000 }, async signal => {
             const storageKey = reservation.storage_key || operationId;
             saved = await encryptedStorage.put(owner, { ...input, id: objectId, storageKey });
+            if (signal.aborted) throw signal.reason;
             return metadata.create({
               userId: Number(owner),
               id: saved.id,
@@ -151,7 +152,8 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
       try {
         // Durable delete intent is recorded before metadata is hidden or blob removed.
         const marked = await withLeaseHeartbeat(operations, operation.operation_id, leaseOwner,
-          { leaseMs: 300000, intervalMs: 60000 }, async () => {
+          { leaseMs: 300000, intervalMs: 60000 }, async signal => {
+            if (signal.aborted) throw signal.reason;
             const tombstone = await metadata.markDeletedWithOperationLease({
               userId: Number(owner),
               objectId: String(objectId),
@@ -181,8 +183,9 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
 
   function createRecoveryHandlers() {
     return Object.freeze({
-      async upload(operation) {
+      async upload(operation, signal = new AbortController().signal) {
         return withMutationLock(async () => {
+        if (signal.aborted) throw signal.reason;
         const owner = String(validateUserId(operation.user_id));
         const objectId = String(operation.object_id);
         let storageKey = operation.storage_key || operation.operation_id || objectId;
@@ -198,6 +201,7 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         }
         const existing = await metadata.get(Number(owner), objectId);
         if (existing) return existing;
+        if (signal.aborted) throw signal.reason;
         const item = stored.metadata || {};
         const row = await metadata.create({
           userId: Number(owner),
@@ -216,8 +220,9 @@ function createNativeStorageService({ encryptedStorage, metadata, operations, sn
         return row;
         });
       },
-      async delete(operation) {
+      async delete(operation, signal = new AbortController().signal) {
         return withMutationLock(async () => {
+        if (signal.aborted) throw signal.reason;
         const owner = String(validateUserId(operation.user_id));
         const objectId = String(operation.object_id);
         const row = typeof metadata.getIncludingDeleted === "function"
