@@ -1,6 +1,6 @@
 # NCC Signed Request Protocol
 
-Status: implemented for the NCC member-card API and the `/api/social` router on the NCC device-recovery feature branch. This document describes the wire contract; it does not claim that separate Android, iOS, or third-party clients have already been implemented.
+Status: implemented for the NCC member-card API and the `/api/social` router on the NCC device-recovery feature branch. Android Kotlin and iOS Swift SDK source starters are present. Android Gradle compilation has passed on a prior head; current protocol unit tests are being added to CI. iOS compilation and physical-device interoperability remain unverified.
 
 ## Security model
 
@@ -72,4 +72,4 @@ Before enabling another client implementation:
 
 ## Current implementation limits
 
-The current browser implementation is in `friends.html` and `app.js`. This branch has automated Node and browser-script/cryptographic tests, but full real-browser end-to-end testing remains outstanding. Android/iOS native client SDKs are not claimed as implemented. Google recovery callback registration and production proxy log-redaction verification are also still required before production activation.
+The current browser implementation is in `friends.html` and `app.js`. This branch has automated Node and browser-script/cryptographic tests, but full real-browser end-to-end testing remains outstanding. Android and iOS native signer source starters are present; Android compile has passed, while the expanded Android protocol unit tests, iOS platform build, and physical-device interoperability remain to be verified. Google recovery callback registration and production proxy log-redaction verification are also still required before production activation.
