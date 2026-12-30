@@ -118,3 +118,18 @@ This template has not been validated on physical gateway hardware. A production 
 - The Node Agent treats HTTP 401/403 from the heartbeat endpoint as terminal `revoked_or_unauthorized`: it stops scheduling heartbeats and cannot restart in that process. A network timeout or server error is instead `offline_or_unverified`; it never means the node was revoked or online.
 - Owner-only node inventory and lifecycle events are scoped to the configured verified owner. One-time secrets must be provisioned directly into the node's root-controlled environment file and must never be added to source control or audit details.
 - This revocation flow disables control-plane heartbeat authentication. It is not yet proof of immediate cryptographic peer removal from a running WireGuard interface, because this project does not apply WireGuard configuration or manage packet forwarding. Any future overlay data-plane implementation must separately verify peer revocation, key rotation, route removal, and firewall state before claiming enforcement.
+
+
+## Offline queue engine (local durable foundation)
+
+The new `backend/core/n-internet-offline-queue.js` module provides a local filesystem-backed queue for application operations that are explicitly safe to defer. It is not yet wired into chat, payments, identity, or other application routes.
+
+- Queue records are stored under an absolute operator-selected directory with private directory/file modes, bounded payload sizes, validated operation types, and opaque random IDs.
+- Every operation requires a caller-supplied idempotency key. Reusing a key with different content is rejected. Completed records retain a small tombstone so a later replay cannot silently create the same operation again.
+- Workers claim due items with a time-limited lease, acknowledge successful work, and retry transient failures with bounded exponential backoff. Expired leases can be reclaimed after a worker crash.
+- Exhausted items move to a dead-letter state. Version conflicts move to a separate conflict state and require an explicit retry or discard decision; the engine never automatically overwrites newer server data.
+- The queue is a local single-process/single-worker foundation. Atomic file replacement protects individual record writes, but this first version does not provide a cross-process claim lock or multi-host coordination. Deployments must run one queue worker per directory until a transactional shared-store adapter is implemented and concurrency-tested.
+- Completed and dead-letter records require a future retention/compaction policy; do not assume unlimited disk capacity. Queue payloads must not contain passwords, raw access tokens, payment secrets, or other credentials.
+- A queued record is not proof of delivery. The application must surface pending, conflict, dead-letter, and completed states, and the server must independently enforce idempotency when operations are applied.
+
+Acceptance still requires CI on the current branch head, concurrency/chaos tests, filesystem permission checks on target Linux hosts, integration with specific offline-safe routes, and end-to-end reconnect tests. Financial transfers, payment capture, authentication changes, and other high-risk operations must not be replayed from this generic queue without domain-specific authorization, server-side idempotency, and reconciliation.
