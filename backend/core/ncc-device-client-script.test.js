@@ -7,7 +7,7 @@ const path = require("node:path");
 
 test("NCC device enrollment and signed request browser script parses", () => {
   const html = fs.readFileSync(path.join(__dirname, "../../friends.html"), "utf8");
-  const anchor = 'const PREFIX="/api/payments/nkwasibwe-pay"';
+  const anchor = 'PREFIX="/api/payments/nkwasibwe-pay"';
   const index = html.indexOf(anchor);
   assert.notEqual(index, -1, "NCC client script anchor must exist");
   const start = html.lastIndexOf("<script>", index);
