@@ -7,7 +7,7 @@ async function ensureNccCardSchema(pool) {
     CREATE TABLE IF NOT EXISTS ncc_member_cards (
       id UUID PRIMARY KEY,
       user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-      member_number CHAR(10) NOT NULL UNIQUE CHECK (member_number ~ '^25087[0-9]{5}$' OR member_number ~ '^25088[0-9]{5}$'),
+      member_number VARCHAR(10) NOT NULL UNIQUE CHECK (member_number ~ '^25087[0-9]{5}$' OR member_number ~ '^25088[0-9]{5}$'),
       sex_code CHAR(1) NOT NULL CHECK (sex_code IN ('7','8')),
       sex_code_public_consent BOOLEAN NOT NULL DEFAULT FALSE CHECK (sex_code_public_consent = TRUE),
       status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','revoked')),
