@@ -52,20 +52,23 @@ function memoryOperations() {
       const key = input.userId + ":" + input.objectId + ":" + input.operationType;
       if (rows.has(key)) return rows.get(key);
       const row = { ...input, operation_id: input.operationId,
-        state: input.operationType === "upload" ? "pending" : "deleting" };
+        state: input.operationType === "upload" ? "pending" : "deleting",
+        lease_owner: input.leaseOwner || null };
       rows.set(key, row);
       return row;
     },
-    async completeInline(id, expected, next) {
+    async reserveInline(id, owner) {
       const row = [...rows.values()].find(item => item.operation_id === id);
-      if (!row || !expected.includes(row.state)) return null;
-      row.state = next;
+      if (!row || !["pending", "deleting", "failed"].includes(row.state)) return null;
+      if (row.lease_owner && row.lease_owner !== owner) return null;
+      row.lease_owner = owner;
       return row;
     },
-    async failInline(id, expected, code) {
+    async transition(id, expected, next, owner, code = null) {
       const row = [...rows.values()].find(item => item.operation_id === id);
-      if (!row || !expected.includes(row.state)) return null;
-      row.state = "failed";
+      if (!row || !expected.includes(row.state) || row.lease_owner !== owner) return null;
+      row.state = next;
+      row.lease_owner = null;
       row.last_error_code = code;
       return row;
     }
