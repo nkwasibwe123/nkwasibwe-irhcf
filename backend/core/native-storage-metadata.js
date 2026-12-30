@@ -69,7 +69,12 @@ function createNativeStorageMetadataRepository(pool, {
     const digest = String(input.sha256 || "").toLowerCase();
     const keyId = String(input.keyId || "");
     const storageKey = String(input.storageKey || id);
-    if (!UUID.test(id) || !UUID.test(storageKey) || !Number.isSafeInteger(logicalBytes) || logicalBytes < 1 ||
+    const operationId = input.operationId == null ? null : String(input.operationId);
+    const leaseOwner = input.leaseOwner == null ? null : String(input.leaseOwner);
+    if (!UUID.test(id) || !UUID.test(storageKey) ||
+        ((operationId === null) !== (leaseOwner === null)) ||
+        (operationId !== null && (!UUID.test(operationId) || !/^[a-zA-Z0-9_.:-]{1,100}$/.test(leaseOwner))) ||
+        !Number.isSafeInteger(logicalBytes) || logicalBytes < 1 ||
         !Number.isSafeInteger(storedBytes) || storedBytes < 1 || !SHA256.test(digest) ||
         !/^[a-zA-Z0-9_-]{1,40}$/.test(keyId)) {
       throw metadataError("Invalid native storage object metadata.", "N_STORAGE_METADATA_INVALID");
@@ -80,6 +85,18 @@ function createNativeStorageMetadataRepository(pool, {
     try {
       await client.query("BEGIN");
       began = true;
+      if (operationId !== null) {
+        const lease = await client.query(`
+          SELECT operation_id FROM native_storage_operations
+          WHERE operation_id=$1 AND user_id=$2 AND object_id=$3
+            AND operation_type='upload' AND state IN ('pending','failed')
+            AND lease_owner=$4 AND lease_until > NOW()
+          FOR UPDATE
+        `, [operationId, userId, id, leaseOwner]);
+        if (!lease.rows?.[0]) {
+          throw metadataError("Upload lease is no longer authoritative.", "N_STORAGE_OPERATION_LEASE_LOST");
+        }
+      }
       await client.query("SELECT pg_advisory_xact_lock($1::bigint)", [userId]);
       const usage = await client.query(`
         SELECT COUNT(*)::bigint AS file_count,
