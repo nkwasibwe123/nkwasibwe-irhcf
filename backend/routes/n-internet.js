@@ -145,7 +145,8 @@ function createNInternetRouter({
   wireGuardEndpoint = process.env.N_INTERNET_WIREGUARD_ENDPOINT || "",
   edgeCache = null,
   syncQueue = null,
-  syncWorker = null
+  syncWorker = null,
+  gatewayAgentStore = null
 } = {}) {
   if (typeof authenticateToken !== "function") {
     throw new TypeError("N-Internet routes require authentication.");
@@ -189,6 +190,33 @@ function createNInternetRouter({
       error:String(error?.message || "N-Internet node operation failed.").slice(0,200)
     });
   }
+
+  // Authenticated gateway agents may submit raw counters only; provider reconciliation
+  // and quota activation remain separate, disabled operations.
+  router.post("/gateway-agents/:nodeId/meters", async (req,res) => {
+    const registry = registryOrUnavailable(res);
+    if (!registry) return;
+    const authorization = String(req.get("authorization") || "");
+    const match = authorization.match(/^Bearer ([A-Za-z0-9_-]{40,60})$/);
+    if (!match || !gatewayAgentStore) return res.status(401).json({ success:false, code:"N_INTERNET_GATEWAY_AGENT_AUTH_REQUIRED", error:"An approved gateway agent credential is required." });
+    try {
+      const node = await registry.authenticateNodeCredential(req.params.nodeId,match[1]);
+      if (!node) return res.status(401).json({ success:false, code:"N_INTERNET_GATEWAY_AGENT_AUTH_INVALID", error:"Gateway agent is not approved or its credential was revoked." });
+      const result = await gatewayAgentStore.record({
+        gatewayId:node.node_id,
+        sessionId:req.body?.sessionId,
+        sequence:req.body?.sequence,
+        capturedAt:req.body?.capturedAt,
+        rxBytes:req.body?.rxBytes,
+        txBytes:req.body?.txBytes
+      });
+      return res.status(202).json({ success:true, gatewayId:node.node_id, meter:result, providerReconciled:false, quotaGrantActivated:false, networkForwardingActive:false });
+    } catch (error) {
+      const status = error?.code === "N_INTERNET_GATEWAY_METER_REPLAY" ? 409 :
+        error instanceof TypeError || error instanceof RangeError ? 400 : 503;
+      return res.status(status).json({ success:false, code:error?.code || "N_INTERNET_GATEWAY_METER_REJECTED", error:String(error?.message || error).slice(0,200) });
+    }
+  });
 
   // Node heartbeats use the one-time credential issued when the owner approves a node.
   // This route intentionally precedes the user-session middleware.

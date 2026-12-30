@@ -253,6 +253,19 @@ function createNInternetNodeRegistry(pool, options = {}) {
     }
   }
 
+  async function authenticateNodeCredential(nodeIdValue, tokenValue) {
+    const nodeId = typeof nodeIdValue === "string" ? nodeIdValue.trim() : "";
+    const token = typeof tokenValue === "string" ? tokenValue.trim() : "";
+    if (!NODE_ID.test(nodeId) || !/^[A-Za-z0-9_-]{40,60}$/.test(token)) return null;
+    await ensureSchema();
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const result = await pool.query(
+      "SELECT node_id,node_name,state FROM n_internet_nodes WHERE node_id=$1 AND owner_user_id=$2 AND state='active' AND node_auth_token_hash=$3",
+      [nodeId, Number(configuredOwnerId), tokenHash]
+    );
+    return result.rows?.[0] || null;
+  }
+
   async function heartbeatNode(nodeIdValue, tokenValue) {
     const nodeId = typeof nodeIdValue === "string" ? nodeIdValue.trim() : "";
     const token = typeof tokenValue === "string" ? tokenValue.trim() : "";
@@ -336,6 +349,7 @@ function createNInternetNodeRegistry(pool, options = {}) {
     enrollNode,
     listNodes,
     heartbeatNode,
+    authenticateNodeCredential,
     assignOverlayAddress,
     getWireGuardPlan,
     listEvents,
