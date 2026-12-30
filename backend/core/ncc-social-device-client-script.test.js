@@ -54,7 +54,7 @@ test("social client creates a verifiable signature over exact API path, query an
   assert.equal(headers.get("X-NCC-Device-ID"),device.deviceId);
   const timestamp=headers.get("X-NCC-Timestamp"),nonce=headers.get("X-NCC-Nonce");
   const bodyHash=Buffer.from(await webcrypto.subtle.digest("SHA-256",new TextEncoder().encode('{"hello":"world"}'))).toString("hex");
-  const canonical=["POST","/api/social/conversations?limit=3",timestamp,nonce,bodyHash].join("\\n");
+  const canonical=["POST","/api/social/conversations?limit=3",timestamp,nonce,bodyHash].join("\n");
   const signature=Buffer.from(headers.get("X-NCC-Signature"),"base64url");
   assert.equal(await webcrypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},pair.publicKey,signature,new TextEncoder().encode(canonical)),true);
   assert.equal(captured.url,"https://api.example/api/social/conversations?limit=3");
@@ -65,7 +65,7 @@ test("social client refuses requests to another origin and un-enrolled browsers"
   const start=html.indexOf("async function signedSocialFetch"),assignment="window.IRHCFNCCDeviceSignedFetch=signedSocialFetch;",end=html.indexOf(assignment,start)+assignment.length;
   const pair=await webcrypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
   let calls=0;
-  const context={window:{},API:"https://api.example",token:()=>"token",readDeviceRecord:async()=>({enrolled:true,deviceId:"f8b7d2f0-14f1-4a8e-9e3b-0f9b7d1a8c55",privateKey:pair.privateKey}),crypto:webcrypto,TextEncoder,Headers,base64url:b=>Buffer.from(b).toString("base64url"),fetch:async()=>{calls++;}};
+  const context={window:{},API:"https://api.example",token:()=>"token",readDeviceRecord:async()=>({enrolled:true,deviceId:"f8b7d2f0-14f1-4a8e-9e3b-0f9b7d1a8c55",privateKey:pair.privateKey}),crypto:webcrypto,TextEncoder,Headers,URL,base64url:b=>Buffer.from(b).toString("base64url"),fetch:async()=>{calls++;}};
   vm.runInNewContext(html.slice(start,end),context);
   await assert.rejects(context.window.IRHCFNCCDeviceSignedFetch("https://evil.example/api/social/feed"),/restricted/);
   context.readDeviceRecord=async()=>({enrolled:false});
