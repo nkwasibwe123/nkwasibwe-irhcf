@@ -182,9 +182,10 @@ test("recovery handlers rebuild metadata from an encrypted upload blob and delet
     data: Buffer.from("survives a process restart")
   });
   const handlers = f.service.createRecoveryHandlers();
-  const uploadOperation = { user_id: 41, object_id: objectId, operation_id: objectId };
+  const uploadOperation = { user_id: 41, object_id: objectId, operation_id: crypto.randomUUID(), storage_key: crypto.randomUUID() };
   const recovered = await handlers.upload(uploadOperation);
   assert.equal(recovered.id, objectId);
+  assert.equal(recovered.storage_key, objectId);
   assert.equal(recovered.display_name, "recovered.txt");
   assert.deepEqual((await f.service.get(41, objectId)).data, Buffer.from("survives a process restart"));
   await handlers.delete(uploadOperation);
