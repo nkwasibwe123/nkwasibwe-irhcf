@@ -1,11 +1,8 @@
 "use strict";
 
-function createNInternetProviderMeterQuotaBridge({ verifier, replayStore, quotaLedger } = {}) {
+function createNInternetProviderMeterQuotaBridge({ verifier, quotaLedger } = {}) {
   if (!verifier || typeof verifier.verify !== "function") {
     throw new TypeError("A signed provider meter verifier is required.");
-  }
-  if (!replayStore || typeof replayStore.claimSnapshot !== "function") {
-    throw new TypeError("A durable provider meter replay store is required.");
   }
   if (!quotaLedger || typeof quotaLedger.recordVerifiedDailyPlan !== "function") {
     throw new TypeError("The durable daily quota ledger is required.");
