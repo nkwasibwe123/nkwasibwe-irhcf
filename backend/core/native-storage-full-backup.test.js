@@ -49,7 +49,7 @@ async function fixture(t) {
   const calls = [];
   const databaseBackup = {
     async snapshot() { calls.push("snapshot"); return snapshot; },
-    async restore(value) { calls.push("restore"); assert.equal(value.rowCount, 1); return { restoredRows: 1 }; }
+    async restore(value) { calls.push("restore"); assert.equal(value.rowCount, 1); return { restoredRows: 1, restoredOperations: 0 }; }
   };
   const encryption = createNativeStorageEncryption({ keyProvider: () => Buffer.alloc(32, 9) });
   const full = createNativeStorageFullBackup({ fileBackup, databaseBackup, encryption, backupRoot, storageRoot });
@@ -69,7 +69,7 @@ test("restores files and metadata from a paired backup", async t => {
   const f = await fixture(t);
   await f.full.createBackup();
   const result = await f.full.restoreBackup(f.id);
-  assert.equal(result.databaseResult.restoredRows, 1);
+  assert.equal(result.databaseResult.restoredRows, 1);\n  assert.equal(result.databaseResult.restoredOperations, 0);
   assert.deepEqual(f.calls, ["snapshot", "restore"]);
   assert.equal(await fs.readFile(path.join(f.storageRoot, "restored.blob"), "utf8"), "ciphertext");
 });
