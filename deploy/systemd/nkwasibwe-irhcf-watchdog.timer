@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodically verify Nkwasibwe IRHCF Compose health
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+RandomizedDelaySec=15s
+Persistent=true
+Unit=nkwasibwe-irhcf-watchdog.service
+
+[Install]
+WantedBy=timers.target
