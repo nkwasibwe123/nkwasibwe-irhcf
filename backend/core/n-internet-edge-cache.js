@@ -30,6 +30,24 @@ function createNInternetEdgeCache(options = {}) {
   const defaultTtlMs = safeInteger(options.defaultTtlMs, 60 * 60 * 1000, 1000, 30 * 24 * 60 * 60 * 1000, "defaultTtlMs");
   const now = options.now || Date.now;
   let initialized = false;
+  let mutationTail = Promise.resolve();
+
+  function serializeMutation(operation) {
+    const next = mutationTail.then(operation, operation);
+    mutationTail = next.catch(() => {});
+    return next;
+  }
+
+  async function writeMetadataAtomic(metaFile, metadata) {
+    const nonce = crypto.randomBytes(8).toString("hex");
+    const temporary = metaFile + "." + nonce + ".tmp";
+    try {
+      await fs.writeFile(temporary, JSON.stringify(metadata), { flag: "wx", mode: 0o600 });
+      await fs.rename(temporary, metaFile);
+    } finally {
+      await fs.rm(temporary, { force: true }).catch(() => {});
+    }
+  }
 
   function objectPath(hash, suffix) {
     if (!HASH_RE.test(hash)) throw new TypeError("A valid SHA-256 content hash is required.");
@@ -67,6 +85,8 @@ function createNInternetEdgeCache(options = {}) {
         sha256: hash,
         sizeBytes: content.length,
         createdAt: Number(now()),
+        lastAccessedAt: Number(now()),
+        pinned: metadata.pinned === true,
         expiresAt,
         contentType: typeof metadata.contentType === "string" ? metadata.contentType.slice(0, 120) : "application/octet-stream"
       }), { flag: "wx", mode: 0o600 });
@@ -101,6 +121,8 @@ function createNInternetEdgeCache(options = {}) {
         await Promise.all([fs.rm(dataFile, { force: true }), fs.rm(metaFile, { force: true })]);
         return null;
       }
+      metadata.lastAccessedAt = Number(now());
+      await writeMetadataAtomic(metaFile, metadata);
       return Object.freeze({
         content,
         sha256: hash,
@@ -130,29 +152,104 @@ function createNInternetEdgeCache(options = {}) {
     return results.length === 2;
   }
 
-  async function stats() {
+  async function listEntries() {
     await ensureReady();
-    let objects = 0;
-    let bytes = 0;
+    const found = [];
     const prefixes = await fs.readdir(root, { withFileTypes: true });
     for (const prefix of prefixes) {
       if (!prefix.isDirectory() || !/^[a-f0-9]{2}$/.test(prefix.name)) continue;
-      const entries = await fs.readdir(path.join(root, prefix.name));
-      for (const entry of entries) {
-        if (!entry.endsWith(".json")) continue;
+      const directory = path.join(root, prefix.name);
+      const files = await fs.readdir(directory);
+      for (const name of files) {
+        if (!name.endsWith(".json")) continue;
+        const hash = name.slice(0, -5);
+        if (!HASH_RE.test(hash) || hash.slice(0, 2) !== prefix.name) continue;
         try {
-          const metadata = JSON.parse(await fs.readFile(path.join(root, prefix.name, entry), "utf8"));
-          if (metadata.version === 1 && Number.isSafeInteger(metadata.sizeBytes) && metadata.expiresAt > Number(now())) {
-            objects += 1;
-            bytes += metadata.sizeBytes;
-          }
-        } catch { /* Ignore incomplete or corrupt metadata in diagnostics. */ }
+          const metadata = JSON.parse(await fs.readFile(path.join(directory, name), "utf8"));
+          if (metadata.version !== 1 || metadata.sha256 !== hash ||
+              !Number.isSafeInteger(metadata.sizeBytes) || metadata.sizeBytes < 0 ||
+              !Number.isSafeInteger(metadata.expiresAt) ||
+              !Number.isSafeInteger(metadata.lastAccessedAt === undefined ? metadata.createdAt : metadata.lastAccessedAt)) continue;
+          const stat = await fs.stat(objectPath(hash, ".blob"));
+          if (!stat.isFile() || stat.size !== metadata.sizeBytes) continue;
+          found.push(Object.freeze({
+            sha256: hash,
+            sizeBytes: metadata.sizeBytes,
+            lastAccessedAt: metadata.lastAccessedAt === undefined ? metadata.createdAt : metadata.lastAccessedAt,
+            expiresAt: metadata.expiresAt,
+            pinned: metadata.pinned === true,
+            inUse: false
+          }));
+        } catch { /* Ignore incomplete, corrupt, or missing entries. */ }
       }
     }
-    return Object.freeze({ objects, bytes, maxObjectBytes, storage: "local-filesystem", upstreamRequiredForMisses: true });
+    return found;
   }
 
-  return Object.freeze({ initialize, put, get, remove, stats });
+  async function setPinned(hash, pinned) {
+    await ensureReady();
+    if (typeof pinned !== "boolean") throw new TypeError("pinned must be a boolean.");
+    return serializeMutation(async () => {
+      const metaFile = objectPath(hash, ".json");
+      let metadata;
+      try { metadata = JSON.parse(await fs.readFile(metaFile, "utf8")); }
+      catch (error) { if (error && error.code === "ENOENT") return false; throw error; }
+      if (metadata.version !== 1 || metadata.sha256 !== hash) return false;
+      metadata.pinned = pinned;
+      await writeMetadataAtomic(metaFile, metadata);
+      return true;
+    });
+  }
+
+  async function enforceQuota(options = {}) {
+    await ensureReady();
+    const { planNInternetCacheEviction } = require("./n-internet-cache-quota");
+    return serializeMutation(async () => {
+      const entries = await listEntries();
+      const currentBytes = entries.reduce((sum, entry) => sum + entry.sizeBytes, 0);
+      const maxBytes = safeInteger(options.maxBytes, options.maxBytes === undefined ? currentBytes : options.maxBytes, 0, Number.MAX_SAFE_INTEGER, "maxBytes");
+      const plan = planNInternetCacheEviction({
+        maxBytes,
+        currentBytes,
+        entries,
+        now: Number(now()),
+        protectedHashes: options.protectedHashes || []
+      });
+      const removed = [];
+      for (const candidate of plan.evict) {
+        const current = await get(candidate.sha256);
+        if (!current) continue;
+        const latest = (await listEntries()).find((entry) => entry.sha256 === candidate.sha256);
+        if (!latest || latest.pinned || latest.inUse) continue;
+        await remove(candidate.sha256);
+        removed.push(candidate.sha256);
+      }
+      const after = await listEntries();
+      const remainingBytes = after.reduce((sum, entry) => sum + entry.sizeBytes, 0);
+      return Object.freeze({
+        maxBytes,
+        beforeBytes: currentBytes,
+        remainingBytes,
+        removed: Object.freeze(removed),
+        withinQuota: remainingBytes <= maxBytes,
+        unreclaimableBytes: Math.max(0, remainingBytes - maxBytes)
+      });
+    });
+  }
+
+  async function stats() {
+    const entries = await listEntries();
+    const bytes = entries.reduce((sum, entry) => sum + entry.sizeBytes, 0);
+    return Object.freeze({
+      objects: entries.length,
+      bytes,
+      maxObjectBytes,
+      storage: "local-filesystem",
+      upstreamRequiredForMisses: true
+    });
+  }
+
+  return Object.freeze({ initialize, put, get, remove, listEntries, setPinned, enforceQuota, stats });
 }
 
 module.exports = { createNInternetEdgeCache };
