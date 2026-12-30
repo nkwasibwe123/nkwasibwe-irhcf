@@ -19,7 +19,7 @@ function memoryMetadata() {
       const row = { id: input.id, user_id: input.userId, display_name: input.name,
         content_type: input.contentType, logical_bytes: input.logicalBytes,
         stored_bytes: input.storedBytes, sha256: input.sha256, encrypted: true,
-        key_id: input.keyId, created_at: new Date().toISOString() };
+        key_id: input.keyId, storage_key: input.storageKey || input.id, created_at: new Date().toISOString() };
       rows.set(row.id, row);
       return row;
     },
@@ -30,10 +30,14 @@ function memoryMetadata() {
     async list(userId, { limit = 100 } = {}) {
       return [...rows.values()].filter(row => row.user_id === userId).slice(0, limit);
     },
+    async getIncludingDeleted(userId, id) {
+      const row = rows.get(id);
+      return row && row.user_id === userId ? row : null;
+    },
     async markDeleted(userId, id) {
       const row = rows.get(id);
       if (!row || row.user_id !== userId) return false;
-      rows.delete(id);
+      row.deleted_at = new Date().toISOString();
       return true;
     },
     async usage(userId) {
@@ -118,11 +122,11 @@ test("reconciliation removes unindexed blobs and reports missing active blobs", 
   const f = await fixture(t);
   const active = await f.service.put(41, { data: Buffer.from("active") });
   const orphan = await f.encryptedStorage.put("41", { data: Buffer.from("orphan") });
-  await f.disk.remove("41", active.id);
+  await f.disk.remove("41", active.storageKey);
   const result = await f.service.reconcile(41);
   assert.equal(result.removedOrphans, 1);
   assert.deepEqual(result.missingObjects, [active.id]);
-  assert.equal(await f.disk.get("41", orphan.id), null);
+  assert.equal(await f.disk.get("41", orphan.storageKey || orphan.id), null);
 });
 
 test("delete hides metadata before removing the blob and remains account-scoped", async t => {
@@ -131,7 +135,7 @@ test("delete hides metadata before removing the blob and remains account-scoped"
   assert.equal(await f.service.remove(42, saved.id), false);
   assert.equal(await f.service.remove(41, saved.id), true);
   assert.equal(await f.service.get(41, saved.id), null);
-  assert.equal(await f.disk.get("41", saved.id), null);
+  assert.equal(await f.disk.get("41", saved.storageKey), null);
 });
 
 test("reconciliation refuses cleanup when metadata scan reaches its safety cap", async t => {
@@ -147,7 +151,7 @@ test("reconciliation refuses cleanup when metadata scan reaches its safety cap",
   const result = await f.service.reconcile(41);
   assert.equal(result.skipped, "metadata-scan-limit");
   assert.equal(result.removedOrphans, 0);
-  assert.ok(await f.disk.get("41", saved.id));
+  assert.ok(await f.disk.get("41", saved.storageKey));
 });
 
 
@@ -178,7 +182,7 @@ test("recovery handlers rebuild metadata from an encrypted upload blob and delet
     data: Buffer.from("survives a process restart")
   });
   const handlers = f.service.createRecoveryHandlers();
-  const uploadOperation = { user_id: 41, object_id: objectId };
+  const uploadOperation = { user_id: 41, object_id: objectId, operation_id: objectId };
   const recovered = await handlers.upload(uploadOperation);
   assert.equal(recovered.id, objectId);
   assert.equal(recovered.display_name, "recovered.txt");
