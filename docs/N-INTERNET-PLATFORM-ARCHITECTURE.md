@@ -81,7 +81,11 @@ Development uses existing repository tools, local test fixtures, open-source sof
 
 ## Current implementation status
 
-The existing node registry and status route provide an owner-controlled control-plane foundation. The edge-cache module in this change is local filesystem storage only. It is not yet connected to an HTTP data path, replicated across peers, or wired into OS packet forwarding. WireGuard, mesh transport, gateway routing, satellite backhaul, and continuous independent operation remain unverified/not implemented. The API must continue to report those states honestly.
+- Existing node registry and status route provide an owner-controlled control-plane foundation.
+- The edge-cache module stores local content-addressed objects only; it is not yet connected to an HTTP data path or replicated across peers.
+- The new gateway policy module selects a candidate only from owner-approved, enabled gateways with fresh successful probes. Paid backhaul is excluded unless both the policy flag and explicit owner confirmation are present.
+- Gateway selection is policy evaluation only: `forwardingMayBeEnabled` remains false. It does not configure OS routes, NAT, firewall rules, WireGuard, or satellite access.
+- WireGuard, mesh transport, gateway routing, satellite backhaul, and continuous independent operation remain unverified/not implemented. The API must continue to report those states honestly.
 
 ## Definition of done
 
