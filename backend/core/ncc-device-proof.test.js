@@ -116,3 +116,25 @@ test("revoked binding cannot fall through to the unbound bootstrap path", async 
   assert.equal(state.statusCode, 401);
   assert.equal(state.body.code, "NCC_DEVICE_PROOF_INVALID");
 });
+
+test("bootstrap passes only when no device binding exists and no device id is supplied", async () => {
+  const middleware = createNccDeviceProofMiddleware({
+    allowUnboundForBootstrap: true,
+    pool: { async query(sql, params) { assert.equal(params.length, 1); return { rows: [] }; } }
+  });
+  const state = { statusCode: 200, headers: {} };
+  const res = { status(code) { state.statusCode=code; return this; }, json(value) { state.body=value; return this; }, setHeader(k,v) { state.headers[k]=v; } };
+  let called = false;
+  await middleware({ user: { id: 1 }, get: () => "" }, res, () => { called=true; });
+  assert.equal(called, true);
+  assert.equal(state.headers["Cache-Control"], "no-store");
+});
+
+test("signed request body is covered by the device signature", () => {
+  const pair = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const publicKeyJwk = pair.publicKey.export({ format: "jwk" });
+  const proof = signed(pair, { body: JSON.stringify({ amount: 10 }) });
+  assert.equal(verifyDeviceRequestSignature({ publicKeyJwk, ...proof }), true);
+  const changedBodyHash = crypto.createHash("sha256").update(JSON.stringify({ amount: 11 })).digest("hex");
+  assert.equal(verifyDeviceRequestSignature({ publicKeyJwk, ...proof, bodyHash: changedBodyHash }), false);
+});
