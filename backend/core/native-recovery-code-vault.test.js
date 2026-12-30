@@ -57,6 +57,18 @@ test("consumes a code using a conditional atomic update", async () => {
   assert.notEqual(pool.updates[0].params[1], "AABBCCDDEEFF00112233");
 });
 
+
+test("consumes a recovery code through a caller-owned transaction client", async () => {
+  const pool = fakePool();
+  const vault = createNativeRecoveryCodeVault({ pool, keyring });
+  const calls = [];
+  const tx = { async query(sql, params) { calls.push({ sql, params }); return { rows: [{ id: "used-once" }] }; } };
+  assert.equal(await vault.consumeWithClient(tx, { userId: 8, code: "AABBCCDDEEFF00112233" }), true);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /consumed_at IS NULL AND revoked_at IS NULL/);
+  assert.equal(pool.updates.length, 0);
+});
+
 test("rejects malformed codes without querying the database", async () => {
   const pool = fakePool();
   const vault = createNativeRecoveryCodeVault({ pool, keyring });
