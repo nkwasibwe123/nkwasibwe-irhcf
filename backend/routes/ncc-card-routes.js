@@ -1,6 +1,7 @@
 "use strict";
 const crypto = require("node:crypto");
 const express = require("express");
+const { createNccDeviceProofMiddleware, ensureNccDeviceProofSchema } = require("../core/ncc-device-proof");
 
 async function ensureNccCardSchema(pool) {
   await pool.query(`
@@ -36,11 +37,13 @@ async function ensureNccCardSchema(pool) {
     CREATE INDEX IF NOT EXISTS idx_ncc_device_challenges_user_created
       ON ncc_device_challenges(user_id, created_at DESC);
   `);
+  await ensureNccDeviceProofSchema(pool);
 }
 
 function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
   if (!pool || typeof authenticateToken !== "function") throw new Error("NCC card router requires pool and authentication.");
   const router = express.Router();
+  const requireBoundDeviceProof = createNccDeviceProofMiddleware({ pool });
   const limited = (req,res,key,limit) => {
     if (typeof checkRateLimit !== "function") return false;
     const result = checkRateLimit(req,key,limit);
@@ -148,7 +151,7 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     }
   });
 
-  router.get("/ncc/card",authenticateToken,async(req,res)=>{
+  router.get("/ncc/card",authenticateToken,requireBoundDeviceProof,async(req,res)=>{
     if(limited(req,res,"ncc-card-read",60)) return;
     if(!Number.isSafeInteger(Number(req.user?.id))) return res.status(401).json({success:false,code:"AUTH_REQUIRED"});
     try {
@@ -163,7 +166,7 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     }
   });
 
-  router.post("/ncc/card/issue",authenticateToken,async(req,res)=>{
+  router.post("/ncc/card/issue",authenticateToken,requireBoundDeviceProof,async(req,res)=>{
     if(limited(req,res,"ncc-card-issue",5)) return;
     if(!Number.isSafeInteger(Number(req.user?.id))) return res.status(401).json({success:false,code:"AUTH_REQUIRED"});
     if(req.body?.confirmFreeCard!==true) return res.status(400).json({success:false,code:"CONFIRM_FREE_CARD_REQUIRED"});
