@@ -1,0 +1,80 @@
+# Nkwasibwe IRHCF — 24/7 Device-Independent Runtime and Hardware Blueprint
+
+Status: architecture target and implementation checklist. This document is not a claim that redundant physical hardware, an always-on hosting contract, or disaster-recovery site has already been provisioned.
+
+## Product objective
+
+Nkwasibwe IRHCF should be reachable from phones, tablets, desktops, browsers, and future native clients without depending on any one client device. The backend owns identity, policy, orchestration, provider access, durable tasks, storage metadata, and worker scheduling. Clients are replaceable interfaces.
+
+The target is continuous service with automatic recovery from process and component failures. No software can guarantee uninterrupted operation when every available host, network path, power source, or data copy is unavailable. The platform must expose degraded/unavailable states honestly rather than fabricate success.
+
+## Device-independent software layers
+
+1. **Client layer** — responsive web and native clients communicate over authenticated HTTPS/SSE or a documented API. No model keys, provider SDK credentials, or durable business logic belong on the phone.
+2. **API/control plane** — Node.js application, authentication, rate limits, authorization, capability catalog, policy and audit.
+3. **Execution plane** — the existing AdapterRegistry, ExecutionEngine, provider quota pool, cost policy, and Universal AI facade. Keep one provider registry and one execution policy path. All text model calls, including local inference, must pass through this path.
+4. **Durable work plane** — PostgreSQL-backed task records and queues, idempotent task handlers, retries, leases/locks, checkpoints, and worker supervision. A restart must not silently lose accepted work.
+5. **Data plane** — encrypted native file storage where enabled, PostgreSQL metadata, backup/restore, key rotation, integrity checks, and documented retention.
+6. **Integration plane** — optional search, email, payment, cloud, source control, and hardware/device integrations behind capability adapters. Each integration has independent readiness, permissions, quotas, and cost classification.
+7. **Observability/security plane** — liveness/readiness, structured logs, metrics, audit events, alert hooks, secret rotation, dependency health and incident diagnostics.
+
+## Hardware abstraction
+
+The application must not require a particular handset, CPU vendor, GPU model, or cloud vendor.
+
+- **Minimum server profile (development/small pilot):** Linux x86-64 or ARM64 host, supported Node.js LTS runtime, PostgreSQL, persistent encrypted storage, network connectivity, and enough memory/CPU for API and worker workloads. Local model inference is optional and sized separately.
+- **AI inference profile:** CPU inference can work with small/quantized models but may be slow; GPU acceleration is optional and model/runtime-specific. Hardware acceleration must be detected, not assumed. If unavailable, use an eligible verified free provider or return a clear unavailable response.
+- **Storage profile:** persistent disk with capacity monitoring, integrity checks, backup destination and restore tests. Ephemeral container filesystems are not durable storage.
+- **Power/network profile:** for self-hosted continuous operation, provide stable power, UPS where appropriate, cooling, router/network redundancy and physical security. These are physical requirements, not software features.
+- **Multi-node target:** separate API, worker, database, and inference roles as load requires. Use health-checked routing and durable shared state; do not rely on in-process memory as the source of truth.
+- **Hardware connectors:** USB, Bluetooth, camera, microphone, sensors, printers, and device controls require a specific supported OS/driver, explicit user permission, and a local bridge when accessed from a remote server. Never claim universal hardware control.
+
+## 24/7 recovery and failure domains
+
+- The current WorkerSupervisor restarts stopped in-process workers with bounded exponential backoff. This covers worker lifecycle inside one running Node process only.
+- Graceful shutdown must stop accepting new HTTP work, stop all supervised workers, wait for worker shutdown, then close shared database connections.
+- A process supervisor/container orchestrator is still needed to restart a crashed Node process.
+- A health checker/load balancer is needed to remove unhealthy instances.
+- High availability requires at least two independent application failure domains and a database topology with tested failover; a single free-tier host or single database is not high availability.
+- Durable jobs must be safe to replay. Use idempotency keys, transactional enqueue/claim, leases, bounded retries, dead-letter/review states, and checkpointed progress.
+- Backups must be encrypted, isolated from the primary host, monitored, and periodically restored in tests. A backup that has never been restored is unverified.
+- If a dependency is unavailable, keep unrelated capabilities available where safe; clearly mark degraded functions and retry only within bounded policies.
+
+## Zero-cost and safety constraints
+
+- Development and operation default to no-charge local/self-hosted/open-source resources wherever feasible.
+- Never enable a paid API, model, server, domain, storage plan, GPU, network service, or CI runner without explicit prior owner approval.
+- A cloud API key is not proof of a free entitlement. Cloud inference is eligible only when its free quota and terms have been explicitly verified and the budget gate permits it.
+- The Universal AI facade's `zeroCostOnly` path must exclude paid providers even if a separate paid budget is configured.
+- No credentials in client bundles, source control, logs, or chat messages.
+- No untrusted code execution on the production host as a fallback for an unavailable sandbox.
+
+## Operational targets to implement and verify
+
+These are engineering targets, not currently achieved service-level guarantees:
+
+| Area | Target |
+| --- | --- |
+| Process recovery | External supervisor restarts a crashed API/worker process |
+| Worker recovery | Bounded exponential restart and visible worker health |
+| Job durability | Accepted task survives API process restart |
+| Idempotency | Replayed jobs do not duplicate irreversible actions |
+| Data protection | Encrypted backups with scheduled restore drills |
+| Dependency failure | Capability-specific degraded state, not whole-platform false success |
+| Deployment | Health-checked rollout and rollback, with explicit owner approval |
+| Security | Least privilege, secret rotation, audit trail, tested recovery |
+
+## Implementation status and honest boundary
+
+Implemented in the current branch: server-side provider adapters, central execution engine, strict zero-cost eligibility checks, durable task infrastructure, worker supervisor, graceful process shutdown, native storage/backup building blocks, and backend tests for provider routing and worker lifecycle.
+
+Still requiring implementation or external validation before claiming production-grade 24/7 availability:
+- authenticated HTTP end-to-end tests of `/api/chat` and streaming;
+- external process supervision and health-check wiring for the actual deployment target;
+- multi-instance coordination and database failover;
+- backup restore drills and recovery-time measurements;
+- load, soak, chaos, and security testing;
+- a real self-hosted hardware inventory and measured inference performance;
+- a separately approved hosting/network/power plan if continuous availability is required beyond existing free resources.
+
+Do not merge, deploy, provision paid infrastructure, or purchase hardware as part of this blueprint without explicit approval.
