@@ -450,6 +450,46 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 })();
 </script>
 
+<section class="feed-panel" id="nccDeviceEnrollmentPanel" aria-labelledby="nccDeviceEnrollmentTitle">
+  <h2 id="nccDeviceEnrollmentTitle">🔒 Secure this phone for NCC recovery</h2>
+  <p class="feed-subtitle">Register one cryptographic device key on your current phone. Keep this browser data safe and create offline recovery codes before you lose access.</p>
+  <button id="nccDeviceEnrollButton" class="feed-action" type="button">Secure this phone</button>
+  <p id="nccDeviceEnrollStatus" class="feed-status" role="status" aria-live="polite">Checking this phone’s NCC device status…</p>
+</section>
+<script>
+(function(){
+  "use strict";
+  const API=window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com";
+  const TOKEN_KEY="nkwasibwe_auth_token",DB_NAME="irhcf-ncc-device-key-v1",STORE="device";
+  const button=document.getElementById("nccDeviceEnrollButton"),status=document.getElementById("nccDeviceEnrollStatus");
+  if(!button||!status)return;
+  const token=()=>{try{return localStorage.getItem(TOKEN_KEY)||"";}catch(_){return "";}};
+  function openDb(){return new Promise((resolve,reject)=>{const request=indexedDB.open(DB_NAME,1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains(STORE))request.result.createObjectStore(STORE);};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});}
+  async function save(value){const db=await openDb();return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,"readwrite");tx.objectStore(STORE).put(value,"current");tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};});}
+  async function read(){const db=await openDb();return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,"readonly"),request=tx.objectStore(STORE).get("current");request.onsuccess=()=>{db.close();resolve(request.result||null);};request.onerror=()=>{db.close();reject(request.error);};});}
+  async function call(path,options={}){const t=token();if(!t)throw new Error("Sign in first.");const response=await fetch(API+path,{...options,headers:{"Authorization":"Bearer "+t,"Content-Type":"application/json",...(options.headers||{})},cache:"no-store",credentials:"omit"});const data=await response.json().catch(()=>({}));if(!response.ok||data.success!==true)throw new Error(data.code||"NCC_DEVICE_ENROLLMENT_UNAVAILABLE");return data;}
+  function base64url(bytes){let binary="";for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
+  async function refresh(){if(!token()){status.textContent="Sign in to secure this phone.";button.disabled=true;return;}try{const data=await call("/api/payments/nkwasibwe-pay/ncc/device/status");if(data.bound){button.disabled=true;const local=await read();status.textContent=local?.privateKey?"This phone has an active NCC device key. Keep browser data safe; create and store recovery codes offline.":"An NCC device is already bound, but this browser has no local private key. Do not try to enroll another device; use verified recovery on the replacement phone.";return;}button.disabled=false;status.textContent=data.device?.status==="revoked"?"The prior device is revoked. Use verified device recovery; ordinary enrollment cannot replace it.":"No active NCC device is bound. You can securely enroll this phone."; }catch(error){button.disabled=true;status.textContent="Could not check NCC device status: "+String(error.message||"request failed");}}
+  button.addEventListener("click",async()=>{
+    button.disabled=true;status.textContent="Generating and saving a non-exportable P-256 private key…";
+    let local;
+    try{
+      if(!window.crypto?.subtle||!window.indexedDB)throw new Error("Secure browser cryptography and IndexedDB are required.");
+      local=await read();
+      if(!local?.privateKey){const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);local={privateKey:pair.privateKey,publicKey:await crypto.subtle.exportKey("jwk",pair.publicKey),deviceId:crypto.randomUUID()};await save(local);}
+      const challenge=await call("/api/payments/nkwasibwe-pay/ncc/device/challenge",{method:"POST",body:"{}"});
+      const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},local.privateKey,new TextEncoder().encode(challenge.challenge));
+      const enrolled=await call("/api/payments/nkwasibwe-pay/ncc/device/enroll",{method:"POST",body:JSON.stringify({challengeId:challenge.challengeId,challenge:challenge.challenge,signature:base64url(signature),publicKey:local.publicKey})});
+      local.deviceId=enrolled.device?.deviceId||local.deviceId;local.enrolled=true;await save(local);
+      status.textContent="This phone’s NCC device key is enrolled. Keep browser data safe and generate offline recovery codes. Note: enrollment alone does not mean every NCC endpoint enforces device signatures yet.";
+    }catch(error){status.textContent="Device enrollment could not be confirmed: "+String(error.message||"request failed")+". Keep this browser data intact and refresh device status before retrying.";}
+    finally{await refresh();}
+  });
+  refresh();
+  window.addEventListener("storage",event=>{if(event.key===TOKEN_KEY)refresh();});
+})();
+</script>
+
 <section class="feed-panel" id="nccRecoveryCodesPanel" aria-labelledby="nccRecoveryCodesTitle">
   <h2 id="nccRecoveryCodesTitle">🔐 NCC device recovery codes</h2>
   <p class="feed-subtitle">Create one-time backup codes while you still have access to this account and your registered NCC device. Keep them offline and private.</p>
