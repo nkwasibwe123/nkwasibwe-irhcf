@@ -64,11 +64,12 @@ function createNativeRecoveryCodeVault({ pool, keyring, clock = () => new Date()
     }
   }
 
-  async function consume({ userId, code } = {}) {
+  async function consumeWithClient(client, { userId, code } = {}) {
+    if (!client || typeof client.query !== "function") throw new TypeError("A transaction client is required.");
     if (!Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) throw new TypeError("A valid userId is required.");
     const normalized = normalizeCode(code);
     if (!/^[A-F0-9]{20}$/.test(normalized)) return false;
-    const result = await pool.query(
+    const result = await client.query(
       `UPDATE irhcf_recovery_codes
        SET consumed_at=$3
        WHERE user_id=$1 AND code_digest=$2 AND consumed_at IS NULL AND revoked_at IS NULL
@@ -76,6 +77,10 @@ function createNativeRecoveryCodeVault({ pool, keyring, clock = () => new Date()
       [Number(userId), digestCode(normalized, digestKey), clock()]
     );
     return Boolean(result.rows?.length);
+  }
+
+  async function consume({ userId, code } = {}) {
+    return consumeWithClient(pool, { userId, code });
   }
 
   async function revokeAll(userId) {
@@ -87,7 +92,7 @@ function createNativeRecoveryCodeVault({ pool, keyring, clock = () => new Date()
     return result.rows?.length || 0;
   }
 
-  return Object.freeze({ ensureSchema, issue, consume, revokeAll });
+  return Object.freeze({ ensureSchema, issue, consume, consumeWithClient, revokeAll });
 }
 
 module.exports = { createNativeRecoveryCodeVault, normalizeCode, DEFAULT_CODE_COUNT, MAX_CODE_COUNT };
