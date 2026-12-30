@@ -218,3 +218,16 @@ The protocol and worker tests are added to the backend Node test suite. The curr
 - A stale acknowledgement after lease expiry is rejected. Expired-lease reclaim does not prove that the previous attempt did not execute.
 - The local serialization guard does not coordinate multiple Node.js processes, containers, or hosts. A shared transactional queue adapter and concurrency tests are required before horizontal scaling.
 - The sync worker now exposes the runtime-state interface expected by the existing in-process WorkerSupervisor. It remains a reusable module and is not automatically registered in production because no approved application sync handlers or durable production queue storage have yet been configured.
+
+
+### Durable PostgreSQL queue and lease fencing
+
+The new `backend/core/n-internet-postgres-queue.js` adapter provides a PostgreSQL-backed alternative to the local filesystem queue, using the existing application database pool (no additional hosted service is required).
+
+- Queue claims run inside a database transaction and use `FOR UPDATE SKIP LOCKED`, so multiple processes can safely claim different items.
+- A unique `(owner_id,idempotency_key)` constraint prevents duplicate enqueue records. Reuse with different type or payload digest is rejected.
+- Every claim receives a fresh random lease token. Acknowledge, retry, and conflict transitions require the current token and an unexpired lease. A stale worker cannot mutate a lease reclaimed by another worker.
+- Expired leases are reclaimed with a new token and count toward bounded retry attempts; repeated worker crashes eventually dead-letter the item.
+- Completed and discarded records remain as tombstones so the idempotency key cannot be silently reused.
+- The adapter is implemented and unit-tested with a deterministic PostgreSQL pool mock. A real PostgreSQL migration/concurrency integration test is still required against the configured production database before enabling it.
+- The adapter is not yet selected by the production server and no N-Internet sync worker is registered in the production supervisor. This is deliberate until operation handlers, node authorization, durable storage validation, and end-to-end idempotency are in place.
