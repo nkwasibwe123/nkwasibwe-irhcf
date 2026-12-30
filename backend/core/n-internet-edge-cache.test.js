@@ -77,7 +77,7 @@ test("quota integration evicts expired then least-recently-used objects", async 
     fixture.setNow(101001);
     const fresh = await fixture.cache.put("fresh object", { ttlMs: 10000 });
     const before = await fixture.cache.stats();
-    assert.equal(before.objects, 3);
+    assert.equal(before.objects, 2); // stats excludes expired entries; quota inventory still includes them for eviction.
     const result = await fixture.cache.enforceQuota({ maxBytes: Buffer.byteLength("recent object") + Buffer.byteLength("fresh object") });
     assert.deepEqual(result.removed, [old.sha256]);
     assert.equal(result.withinQuota, true);
