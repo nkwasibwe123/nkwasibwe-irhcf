@@ -7,6 +7,13 @@ const {createNInternetNodeRegistry,validatePublicKey,validateCapabilities,nodeLi
 function fakePool(){
  const tokens=new Map(),nodes=new Map(),events=[];
  function event(row){events.push(row);}
+ function recordEvent(sql,params){
+  const literal=sql.match(/VALUES\\s*\\([^)]*'([a-z_]+)'\\s*,\\s*\\$(\\d+)::jsonb/i);
+  const eventType=literal?literal[1]:params[3];
+  const details=literal?params[Number(literal[2])-1]:params[4];
+  const nodeId=/VALUES\\s*\\(\\$1,\\s*NULL,/.test(sql)?null:params[1];
+  event({owner_user_id:params[0],node_id:nodeId,actor_user_id:literal&&nodeId===null?params[1]:params[2],event_type:eventType,details});
+ }
  const pool={
   tokens,nodes,events,
   async query(sql,params=[]){
@@ -15,7 +22,7 @@ function fakePool(){
     tokens.set(params[0],{token_hash:params[0],owner_user_id:params[1],expires_at:params[2],used_at:null});return{rows:[]};
    }
    if(/INSERT INTO n_internet_node_events/.test(sql)){
-    event({owner_user_id:params[0],node_id:params[1],actor_user_id:params[2],event_type:params[3],details:params[4]});return{rows:[]};
+    recordEvent(sql,params);return{rows:[]};
    }
    if(/SELECT node_id,node_name/.test(sql)){
     const selected=[...nodes.values()].filter(n=>n.owner_user_id===params[0]&&(!/state='active'/.test(sql)||n.state==="active"));
@@ -61,7 +68,7 @@ function fakePool(){
       const token=tokens.get(params[0]);if(token)token.used_at=new Date().toISOString();return{rows:[]};
      }
      if(/INSERT INTO n_internet_node_events/.test(sql)){
-    event({owner_user_id:params[0],node_id:params[1],actor_user_id:params[2],event_type:params[3],details:params[4]});return{rows:[]};
+      recordEvent(sql,params);return{rows:[]};
      }
      if(/UPDATE n_internet_nodes SET state='active'/.test(sql)){
       const node=nodes.get(params[0]);if(!node||node.owner_user_id!==params[1]||node.state!=="pending")return{rows:[]};
