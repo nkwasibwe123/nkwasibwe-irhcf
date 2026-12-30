@@ -9130,12 +9130,55 @@ async function refreshNkwasibwePayStatus() {
     badge.textContent = enabled ? "Sandbox enabled" : "Sandbox disabled";
     message.textContent = data?.message || "Sandbox status ntibonetse.";
     form.hidden = !enabled;
+    if (enabled) void refreshNkwasibwePayHistory();
   } catch (error) {
     badge.textContent = "Unavailable";
     message.textContent = "Ntibyashobotse kugenzura sandbox: " + String(error?.message || error);
     form.hidden = true;
   }
 }
+
+async function refreshNkwasibwePayHistory() {
+  const message = document.getElementById("nkwasibwePayHistoryMessage");
+  const list = document.getElementById("nkwasibwePayHistoryList");
+  if (!message || !list) return;
+  list.replaceChildren();
+  if (!authToken) {
+    message.textContent = "Banza winjire kugira ngo urebe simulations zawe.";
+    return;
+  }
+  message.textContent = "Amateka ya sandbox arimo kuzana…";
+  try {
+    const data = await apiRequest("/api/payments/nkwasibwe-pay/simulations?limit=20&offset=0", { method: "GET" });
+    if (!data?.success || data.realMoneyMoved !== false || !Array.isArray(data.simulations)) {
+      throw new Error(data?.code || "History response ntiyemejwe.");
+    }
+    if (data.simulations.length === 0) {
+      message.textContent = "Nta sandbox simulations urakora.";
+      return;
+    }
+    message.textContent = "Showing " + data.simulations.length + " recent sandbox simulations. These are not payments.";
+    for (const item of data.simulations) {
+      const row = document.createElement("article");
+      row.className = "task-list-item";
+      const title = document.createElement("strong");
+      title.textContent = String(item.outcome || "unknown").toUpperCase() + " — " +
+        String(item.amount_minor ?? "—") + " " + String(item.currency || "");
+      const detail = document.createElement("p");
+      detail.textContent = "80% developer: " + String(item.developer_share_minor ?? "—") +
+        " · 20% service fund: " + String(item.service_fund_share_minor ?? "—");
+      const ref = document.createElement("small");
+      ref.textContent = "SANDBOX ONLY · " + String(item.id || "");
+      row.append(title, detail, ref);
+      list.append(row);
+    }
+  } catch (error) {
+    message.textContent = "Ntibyashobotse kuzana amateka: " + String(error?.message || error);
+  }
+}
+
+const nkwasibwePayHistoryRefresh = document.getElementById("nkwasibwePayHistoryRefresh");
+if (nkwasibwePayHistoryRefresh) nkwasibwePayHistoryRefresh.addEventListener("click", () => void refreshNkwasibwePayHistory());
 
 const nkwasibwePaySimulationForm = document.getElementById("nkwasibwePaySimulationForm");
 if (nkwasibwePaySimulationForm) nkwasibwePaySimulationForm.addEventListener("submit", async event => {
@@ -9173,6 +9216,7 @@ if (nkwasibwePaySimulationForm) nkwasibwePaySimulationForm.addEventListener("sub
       "Service fund allocation (remainder): " + simulation.service_fund_share_minor,
       "Real money moved: No"
     ].join("\n");
+    void refreshNkwasibwePayHistory();
   } catch (error) {
     result.textContent = "Simulation failed: " + String(error?.message || error);
   } finally {
