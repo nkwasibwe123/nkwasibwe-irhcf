@@ -27,6 +27,10 @@ The endpoint is a route-factory capability only; it is not mounted in the produc
 
 
 ## Google OIDC adapter boundary
-`backend/core/ncc-google-oidc-adapter.js` now adapts the repository's existing Google OIDC implementation for NCC recovery. It requires the recovery callback URL to exactly equal `GOOGLE_SIGNIN_REDIRECT_URI`, rejects non-HTTPS public callback URLs, and refuses token exchange if the callback differs. The existing OIDC implementation performs PKCE authorization and ID-token signature/issuer/audience/nonce checks.
+`backend/core/ncc-google-oidc-adapter.js` now adapts the repository's existing Google OIDC implementation for NCC recovery. It requires the recovery callback URL to exactly equal the dedicated `NCC_GOOGLE_RECOVERY_REDIRECT_URI`, rejects non-HTTPS public callback URLs, and refuses token exchange if the callback differs. The shared OIDC implementation now accepts an explicit callback override for this isolated flow while preserving `GOOGLE_SIGNIN_REDIRECT_URI` as the default for ordinary sign-in. Both authorization and token exchange use the same dedicated recovery callback, and PKCE plus ID-token signature/issuer/audience/nonce checks remain enforced.
 
 This adapter is a tested composition primitive only. It is not yet instantiated or mounted by `backend/server.js`; the exact callback endpoint and browser handoff still need implementation and end-to-end verification.
+
+
+## Callback isolation prerequisite
+Before any route is mounted, configure `NCC_GOOGLE_RECOVERY_REDIRECT_URI` as a separate HTTPS callback URL in the Google OAuth client. It must not reuse the ordinary `/api/auth/google/callback` sign-in route: that route consumes sign-in transactions and issues normal login sessions. The recovery callback needs its own narrowly scoped handler and browser handoff, bound to the authenticated IRHCF recovery transaction. Until that handler, handoff, UI, server composition and end-to-end tests exist, Google recovery remains unavailable in production.
