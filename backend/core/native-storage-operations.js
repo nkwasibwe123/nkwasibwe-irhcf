@@ -40,7 +40,7 @@ async function ensureNativeStorageOperationsSchema(pool) {
       CHECK (state IN ('pending','active','deleting','failed','completed','dead'));
     CREATE INDEX IF NOT EXISTS idx_native_storage_operations_recovery
       ON native_storage_operations(state, updated_at)
-      WHERE state IN ('pending','deleting','failed');
+      WHERE state IN ('pending','active','deleting','failed');
   `);
 }
 
