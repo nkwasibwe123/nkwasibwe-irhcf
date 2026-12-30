@@ -85,13 +85,14 @@ function createNativeFileStorage({
     const previous = locks.get(user) || Promise.resolve();
     let release;
     const current = new Promise(resolve => { release = resolve; });
-    locks.set(user, previous.then(() => current));
+    const queued = previous.then(() => current);
+    locks.set(user, queued);
     await previous;
     try {
       return await operation(user);
     } finally {
       release();
-      if (locks.get(user) === current) locks.delete(user);
+      if (locks.get(user) === queued) locks.delete(user);
     }
   }
 
