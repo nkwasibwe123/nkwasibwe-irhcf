@@ -34,7 +34,7 @@ const operation = {
   updated_at: "2026-12-30T10:01:00.000Z"
 };
 
-function clientFor({ rows = [row], operations = [operation], objectCount = 0, operationCount = objectCount } = {}) {
+function clientFor({ rows = [row], operations = [operation], rotationJobs = [rotationJob], objectCount = 0, operationCount = objectCount, rotationJobCount = 0 } = {}) {
   const calls = [];
   let insertCount = 0;
   return {
@@ -44,8 +44,9 @@ function clientFor({ rows = [row], operations = [operation], objectCount = 0, op
       calls.push({ sql: normalized, params });
       if (normalized.startsWith("SELECT id,user_id")) return { rows };
       if (normalized.startsWith("SELECT operation_id")) return { rows: operations };
+      if (normalized.startsWith("SELECT job_id,user_id,source_key_id")) return { rows: rotationJobs };
       if (normalized.startsWith("SELECT (SELECT COUNT")) {
-        return { rows: [{ object_count: String(objectCount), operation_count: String(operationCount) }] };
+        return { rows: [{ object_count: String(objectCount), operation_count: String(operationCount), rotation_job_count: String(rotationJobCount) }] };
       }
       if (normalized.startsWith("INSERT INTO")) insertCount += 1;
       return { rows: [], rowCount: 1 };
@@ -55,14 +56,16 @@ function clientFor({ rows = [row], operations = [operation], objectCount = 0, op
   };
 }
 
-function validSnapshot(rows = [row], operations = [operation]) {
+function validSnapshot(rows = [row], operations = [operation], rotationJobs = [rotationJob]) {
   return {
     format: "NKWASIBWE_IRHCF_STORAGE_METADATA",
-    version: 3,
+    version: 4,
     rowCount: rows.length,
     operationCount: operations.length,
+    rotationJobCount: rotationJobs.length,
     rows,
-    operations
+    operations,
+    rotationJobs
   };
 }
 
@@ -72,11 +75,14 @@ test("snapshot captures metadata and durable operations in one repeatable-read t
   const snapshot = await backup.snapshot();
   assert.equal(snapshot.rowCount, 1);
   assert.equal(snapshot.operationCount, 1);
-  assert.equal(snapshot.version, 3);
+  assert.equal(snapshot.rotationJobCount, 1);
+  assert.equal(snapshot.version, 4);
   assert.equal(snapshot.rows[0].id, row.id);
   assert.equal(snapshot.rows[0].storage_key, row.storage_key);
   assert.equal(snapshot.operations[0].operation_id, operation.operation_id);
   assert.equal(snapshot.operations[0].storage_key, operation.storage_key);
+  assert.equal(snapshot.rotationJobs[0].job_id, rotationJob.job_id);
+  assert.equal(snapshot.rotationJobs[0].cursor_object_id, rotationJob.cursor_object_id);
   assert.match(client.calls[0].sql, /REPEATABLE READ READ ONLY/);
   assert.equal(client.calls.filter(call => typeof call.sql === "string").at(-1).sql, "COMMIT");
 });
@@ -85,8 +91,8 @@ test("restore inserts metadata and operation ledger transactionally into empty t
   const client = clientFor({ rows: [], operations: [], objectCount: 0, operationCount: 0 });
   const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
   const result = await backup.restore(validSnapshot());
-  assert.deepEqual(result, { restoredRows: 1, restoredOperations: 1 });
-  assert.equal(client.insertCount, 2);
+  assert.deepEqual(result, { restoredRows: 1, restoredOperations: 1, restoredRotationJobs: 1 });
+  assert.equal(client.insertCount, 3);
   assert.equal(client.calls.filter(call => typeof call.sql === "string").at(-1).sql, "COMMIT");
 });
 
@@ -117,7 +123,9 @@ test("snapshot rolls back if metadata validation fails", async () => {
 test("legacy version 2 snapshots restore with the logical ID as their physical key", async () => {
   const legacyRow = { ...row };
   delete legacyRow.storage_key;
-  const legacy = { ...validSnapshot([legacyRow], []), version: 2 };
+  const legacy = { ...validSnapshot([legacyRow], [], []), version: 2 };
+  delete legacy.rotationJobs;
+  delete legacy.rotationJobCount;
   assert.equal(validateSnapshot(legacy), legacy);
   const client = clientFor({ rows: [], operations: [], objectCount: 0, operationCount: 0 });
   const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
@@ -143,5 +151,26 @@ test("snapshot validation rejects malformed creation and deletion timestamps", (
   assert.throws(() => validateSnapshot(validSnapshot([{ ...row, created_at: "not-a-date" }])),
     { code: "N_STORAGE_DB_BACKUP_INVALID" });
   assert.throws(() => validateSnapshot(validSnapshot([{ ...row, deleted_at: "not-a-date" }])),
+    { code: "N_STORAGE_DB_BACKUP_INVALID" });
+});
+
+
+test("restore resumes running key rotation jobs from their durable cursor without stale leases", async () => {
+  const runningJob = { ...rotationJob, state: "running", lease_owner: "old-worker", lease_until: "2026-12-31T10:00:00.000Z" };
+  const client = clientFor({ rows: [], operations: [], rotationJobs: [], objectCount: 0, operationCount: 0, rotationJobCount: 0 });
+  const backup = createNativeStorageDatabaseBackup({ pool: { connect: async () => client } });
+  await backup.restore(validSnapshot([row], [operation], [runningJob]));
+  const insert = client.calls.find(call => call.sql.startsWith("INSERT INTO native_storage_key_rotation_jobs"));
+  assert.equal(insert.params[4], "queued");
+  assert.equal(insert.params[5], runningJob.cursor_created_at);
+  assert.equal(insert.params[6], runningJob.cursor_object_id);
+  assert.equal(insert.params[12], null);
+  assert.equal(insert.params[13], runningJob.created_at);
+});
+
+test("snapshot validation rejects invalid or duplicate key rotation jobs", () => {
+  assert.throws(() => validateSnapshot(validSnapshot([row], [operation], [{ ...rotationJob, target_key_id: "old-v1" }])),
+    { code: "N_STORAGE_DB_BACKUP_INVALID" });
+  assert.throws(() => validateSnapshot(validSnapshot([row], [operation], [rotationJob, rotationJob])),
     { code: "N_STORAGE_DB_BACKUP_INVALID" });
 });
