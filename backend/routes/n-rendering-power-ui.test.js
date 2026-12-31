@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 
 const root = path.resolve(__dirname, "..", "..");
 const html = fs.readFileSync(path.join(root, "n-rendering-power.html"), "utf8");
@@ -43,4 +44,20 @@ test("quality gate syntax-checks the dashboard client and blocks remote database
   assert.match(gate, /production and remote database URLs are blocked/);
   assert.match(gate, /env: testEnv/);
   assert.doesNotMatch(gate, /env: process\.env/);
+});
+
+test("quality gate refuses remote PostgreSQL URLs without exposing credentials", () => {
+  const gatePath = path.join(root, "backend", "scripts", "ncc-quality-gate.js");
+  const result = spawnSync(process.execPath, [gatePath], {
+    cwd: path.join(root, "backend"),
+    env: {
+      PATH: process.env.PATH || "",
+      NCC_POSTGRES_URL: "postgres://private-user:private-password@db.example.com/production"
+    },
+    encoding: "utf8",
+    timeout: 5000
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /production and remote database URLs are blocked/);
+  assert.doesNotMatch(result.stderr + result.stdout, /private-user|private-password|db\.example\.com/);
 });
