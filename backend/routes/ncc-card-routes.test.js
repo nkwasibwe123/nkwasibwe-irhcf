@@ -8,7 +8,7 @@ const express=require("express");
 const {createNccCardRouter,ensureNccCardSchema}=require("./ncc-card-routes");
 
 async function serve(router,fn){
-  const app=express();app.use(express.json({verify(req,res,buf){req.rawBody=Buffer.from(buf);}}));app.use(router);
+  const app=express();app.use((req,res,next)=>{req.rawBody=Buffer.alloc(0);next();});app.use(express.json({verify(req,res,buf){req.rawBody=Buffer.from(buf);}}));app.use(router);
   const server=http.createServer(app);await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   try{await fn("http://127.0.0.1:"+server.address().port);}finally{await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
 }
