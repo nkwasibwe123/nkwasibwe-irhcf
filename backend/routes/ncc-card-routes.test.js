@@ -172,7 +172,7 @@ test("device enrollment verifies the signature and atomically consumes its chall
   assert.ok(verify>=0&&begin>verify&&select>begin&&consume>select&&insert>consume&&commit>insert,
     "signature verification, locked challenge, consume, binding insert and commit must remain ordered");
   assert.match(source,/FOR UPDATE/);
-  assert.match(source,/await client\.query\\("ROLLBACK"\\)/);
+  assert.match(source,/await client\.query\("ROLLBACK"\)/);
   assert.match(source,/consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP\s+RETURNING id/);
 });
 
