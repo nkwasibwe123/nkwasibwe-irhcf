@@ -19,6 +19,20 @@ jobs:
   backend-node-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NCC_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,6 +44,9 @@ jobs:
       - name: Test GitHub App client and routes
         working-directory: backend
         run: node --test integrations/github-app-client.test.js routes/github-app.test.js routes/n-internet.test.js routes/ncc-card-routes.test.js
+      - name: Test NCC card issuance against real PostgreSQL
+        working-directory: backend
+        run: node --test routes/ncc-card-postgres.integration.test.js
       - name: Test NCC identity proof modules
         working-directory: backend
         run: node --check core/ncc-identity-proof.js && node --test core/ncc-identity-proof.test.js && node --check core/ncc-google-identity-proof.js && node --test core/ncc-google-identity-proof.test.js
