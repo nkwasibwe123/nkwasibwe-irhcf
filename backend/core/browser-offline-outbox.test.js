@@ -75,7 +75,7 @@ test("outbox rejects invalid content, identifiers, and unresolved accounts", () 
 
 test("outbox is capped at 50 and refuses to overwrite pending messages", () => {
   const h = createHarness(41);
-  const entries = Array.from({ length: 50 }, (_, i) => item("123e4567-e89b-42d3-a456-" + String(i).padStart(4, "0") + "-426614174000"));
+  const entries = Array.from({ length: 50 }, (_, i) => item("123e4567-e89b-42d3-a456-" + String(i).padStart(12, "0")));
   assert.equal(h.api.writePendingMessages(entries), true);
   assert.equal(h.api.enqueuePendingTextMessage(item("123e4567-e89b-42d3-a456-426614174000")), false);
   assert.equal(h.api.readPendingMessages().length, 50);
