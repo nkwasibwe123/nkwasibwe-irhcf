@@ -149,3 +149,63 @@ test("complete atomically consumes recovery code and replaces the revoked bindin
   assert.equal(calls[calls.length - 2].sql, "COMMIT");
   assert.equal(calls[calls.length - 1].sql, "RELEASE");
 });
+
+test("rolls back recovery-code consumption when replacement binding write fails", async () => {
+  const oldDeviceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const newDeviceId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const requestId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const pair = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const jwk = pair.publicKey.export({ format: "jwk" });
+  const challenge = crypto.randomBytes(32).toString("base64url");
+  const signature = crypto.sign("sha256", Buffer.from(challenge), {
+    key: pair.privateKey, dsaEncoding: "ieee-p1363"
+  }).toString("base64url");
+  const now = new Date("2026-12-31T12:00:00.000Z");
+  const calls = [];
+  const client = {
+    async query(sql) {
+      const statement = String(sql).replace(/\s+/g, " ").trim();
+      calls.push(statement);
+      if (statement.includes("SELECT * FROM ncc_device_recovery_requests")) {
+        return { rows: [{
+          id: requestId, replacement_device_id: newDeviceId, replacement_public_key_jwk: jwk,
+          challenge_hash: crypto.createHash("sha256").update(challenge).digest("hex"),
+          recover_after: new Date(now.getTime() - 1000),
+          expires_at: new Date(now.getTime() + 86400000)
+        }] };
+      }
+      if (statement.includes("SELECT device_id,status FROM ncc_device_bindings")) {
+        return { rows: [{ device_id: oldDeviceId, status: "revoked" }] };
+      }
+      if (statement.includes("INSERT INTO ncc_device_bindings")) {
+        throw new Error("simulated binding write failure");
+      }
+      return { rows: [] };
+    },
+    release() { calls.push("RELEASE"); }
+  };
+  let recoveryCodeConsumed = false;
+  const recovery = createNccVerifiedDeviceRecovery({
+    pool: { async query() { throw new Error("must use transaction client"); }, async connect() { return client; } },
+    recoveryCodeVault: {
+      async consumeWithClient(tx) {
+        assert.equal(tx, client);
+        recoveryCodeConsumed = true;
+        calls.push("CONSUME_RECOVERY_CODE");
+        return true;
+      }
+    },
+    verifyIdentityProof: async () => true,
+    clock: () => now
+  });
+  await assert.rejects(recovery.complete({
+    userId: 9, requestId, challenge, signature,
+    recoveryCode: "one-time-recovery-code", identityProof: { method: "password" }
+  }), /simulated binding write failure/);
+  assert.equal(recoveryCodeConsumed, true);
+  assert.equal(calls[0], "BEGIN");
+  assert.ok(calls.includes("CONSUME_RECOVERY_CODE"));
+  assert.ok(calls.includes("ROLLBACK"));
+  assert.equal(calls.includes("COMMIT"), false);
+  assert.equal(calls[calls.length - 1], "RELEASE");
+});
