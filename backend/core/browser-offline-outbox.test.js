@@ -81,12 +81,12 @@ test("outbox is capped at 50 and refuses to overwrite pending messages", () => {
   assert.equal(h.api.readPendingMessages().length, 50);
 });
 
-test("outbox deduplicates a queued client message ID", () => {
+test("outbox deduplicates a queued client message ID even when full", () => {
   const h = createHarness(41);
-  const entry = item("123e4567-e89b-42d3-a456-426614174000");
-  assert.equal(h.api.enqueuePendingTextMessage(entry), true);
-  assert.equal(h.api.enqueuePendingTextMessage(entry), true);
-  assert.equal(h.api.readPendingMessages().length, 1);
+  const entries = Array.from({ length: 50 }, (_, i) => item("123e4567-e89b-42d3-a456-" + String(i).padStart(12, "0")));
+  assert.equal(h.api.writePendingMessages(entries), true);
+  assert.equal(h.api.enqueuePendingTextMessage(entries[0]), true);
+  assert.equal(h.api.readPendingMessages().length, 50);
 });
 
 test("outbox removes successfully sent messages and retains failed messages", async () => {
