@@ -44,6 +44,9 @@
       </div>
       <p id="satelliteMessage" class="nr-muted" role="status" aria-live="polite">Satellite status has not loaded.</p>
       <pre id="satelliteOutput" class="nr-output" aria-live="polite">No satellite status report.</pre>
+      <div class="nr-section-heading"><div><h3>Orbital pass prediction</h3><p>Owner-only geometry estimate from fresh TLE data; not RF detection or internet status.</p></div><button id="predictSatellitePassesButton" class="nr-button nr-secondary" type="button">Predict satellite passes</button></div>
+      <p id="satellitePredictionMessage" class="nr-muted" role="status" aria-live="polite">No orbital prediction has been requested.</p>
+      <pre id="satellitePredictionOutput" class="nr-output" aria-live="polite">Prediction not run.</pre>
       <p class="nr-muted">Detector status does not scan radio frequencies. A compatible physical receiver and fresh orbital data are required. Connector status does not activate a paid provider service or grant data.</p>
     </section>
 
