@@ -43,6 +43,9 @@ test("quality gate syntax-checks the dashboard client and blocks remote database
   assert.match(gate, /allowedDatabaseHosts/);
   assert.match(gate, /production and remote database URLs are blocked/);
   assert.match(gate, /env: testEnv/);
+  assert.match(gate, /for \\(const file of syntaxFiles\\)/);
+  assert.match(gate, /run\\("JavaScript syntax: " \\+ file, \\["--check", file\\]\\)/);
+  assert.doesNotMatch(gate, /--check", \.\.\.syntaxFiles/);
   assert.doesNotMatch(gate, /env: process\.env/);
 });
 
