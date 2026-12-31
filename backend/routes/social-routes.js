@@ -2009,6 +2009,7 @@ router.delete("/notifications/read",async(req,res,next)=>{
 
   router.post("/conversations/:conversationId/messages", async (req,res,next) => {
     if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
+    res.setHeader("Cache-Control","private, no-store");
     const body=String(req.body?.body||"").trim();
     const replyToMessageId=req.body?.replyToMessageId==null?null:req.body.replyToMessageId;
     const rawMediaIds=req.body?.mediaAssetIds==null?[]:req.body.mediaAssetIds;
@@ -2018,6 +2019,19 @@ router.delete("/notifications/read",async(req,res,next)=>{
     if(!body||body.length>5000) return fail(res,400,"Message must contain 1–5000 characters.");
     if(replyToMessageId!==null&&!validId(replyToMessageId)) return fail(res,400,"Invalid reply target.");
     try {
+      // Atomic per-account limit: at most 30 messages per rolling minute.
+      // This is a server-side abuse guard, not a replacement for edge rate limiting.
+      const quota=await pool.query(
+        `INSERT INTO social_action_limits(user_id,action,window_started_at,action_count)
+         VALUES($1,'chat_message',NOW(),1)
+         ON CONFLICT(user_id,action) DO UPDATE SET
+           window_started_at=CASE WHEN social_action_limits.window_started_at<=NOW()-INTERVAL '1 minute' THEN NOW() ELSE social_action_limits.window_started_at END,
+           action_count=CASE WHEN social_action_limits.window_started_at<=NOW()-INTERVAL '1 minute' THEN 1 ELSE social_action_limits.action_count+1 END
+         WHERE social_action_limits.window_started_at<=NOW()-INTERVAL '1 minute' OR social_action_limits.action_count<30
+         RETURNING action_count`,
+        [userId(req)]
+      );
+      if(!quota.rows.length) return res.set("Retry-After","60").status(429).json({success:false,code:"CHAT_RATE_LIMITED",error:"Too many messages. Please wait before sending another."});
       const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
       if(!member.rows.length) return fail(res,404,"Conversation not found.");
       const blocked=await pool.query(
