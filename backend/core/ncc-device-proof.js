@@ -5,9 +5,10 @@ const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const NONCE_PATTERN = /^[A-Za-z0-9_-]{22,128}$/;
 
 function requestBodyHash(req) {
-  const raw = Buffer.isBuffer(req.rawBody) ? req.rawBody
-    : Buffer.from(req.body === undefined ? "" : JSON.stringify(req.body), "utf8");
-  return crypto.createHash("sha256").update(raw).digest("hex");
+  if (!req || !Buffer.isBuffer(req.rawBody)) {
+    throw new TypeError("Exact raw request bytes are required for NCC device proof.");
+  }
+  return crypto.createHash("sha256").update(req.rawBody).digest("hex");
 }
 function canonicalRequest({ method, path, timestamp, nonce, bodyHash = "" }) {
   return [String(method || "").toUpperCase(), String(path || ""), String(timestamp || ""),
@@ -52,7 +53,12 @@ function createNccDeviceProofMiddleware({ pool, clock = () => Date.now(), allowU
         !/^[0-9a-f-]{36}$/i.test(deviceId) || String(binding.device_id) !== deviceId) {
       return res.status(401).json({ success: false, code: "NCC_DEVICE_PROOF_INVALID" });
     }
-    const bodyHash = requestBodyHash(req);
+    let bodyHash;
+    try {
+      bodyHash = requestBodyHash(req);
+    } catch {
+      return res.status(400).json({ success: false, code: "NCC_RAW_BODY_REQUIRED" });
+    }
     if (!verifyDeviceRequestSignature({
       publicKeyJwk: binding.public_key_jwk, method: req.method,
       path: req.originalUrl || req.path, timestamp, nonce, signature, bodyHash, now: clock()

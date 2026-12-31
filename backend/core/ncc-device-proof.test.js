@@ -23,10 +23,19 @@ test("valid fresh P-256 proof binds method, path, timestamp, nonce and body hash
   assert.equal(verifyDeviceRequestSignature({publicKeyJwk,...proof,bodyHash:crypto.createHash("sha256").update('{"amount":11}').digest("hex")}),false);
   assert.equal(verifyDeviceRequestSignature({publicKeyJwk,...proof,timestamp:String(Date.now()-600000)}),false);
 });
-test("body hash uses captured raw bytes or stable JSON serialization",()=>{
+test("body hash requires exact captured raw bytes and never reconstructs JSON",()=>{
   const rawBody=Buffer.from('{ "x": 1 }');
   assert.equal(requestBodyHash({rawBody,body:{x:1}}),crypto.createHash("sha256").update(rawBody).digest("hex"));
-  assert.equal(requestBodyHash({body:{x:1}}),crypto.createHash("sha256").update('{"x":1}').digest("hex"));
+  assert.throws(()=>requestBodyHash({body:{x:1}}),/Exact raw request bytes/);
+  assert.throws(()=>requestBodyHash({rawBody:"not bytes"}),/Exact raw request bytes/);
+});
+test("middleware rejects requests when exact raw bytes were not captured",async()=>{
+  const pair=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"}),jwk=pair.publicKey.export({format:"jwk"});
+  const mw=createNccDeviceProofMiddleware({pool:{async query(){return{rows:[{device_id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",status:"active",public_key_jwk:jwk}]};}}});
+  const res=response();
+  await mw({user:{id:1},method:"POST",originalUrl:"/api/ncc/card",body:{x:1},get:name=>name==="X-NCC-Device-ID"?"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa":""},res,()=>assert.fail("must fail closed"));
+  assert.equal(res.state.statusCode,400);
+  assert.equal(res.state.body.code,"NCC_RAW_BODY_REQUIRED");
 });
 test("requires authenticated user",async()=>{
   const mw=createNccDeviceProofMiddleware({pool:{async query(){throw Error("must not query");}}}),res=response();
@@ -47,7 +56,7 @@ test("consumes nonce once after valid proof",async()=>{
     throw Error("unexpected query");
   }};
   const mw=createNccDeviceProofMiddleware({pool}),headers={"X-NCC-Device-ID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","X-NCC-Timestamp":proof.timestamp,"X-NCC-Nonce":proof.nonce,"X-NCC-Signature":proof.signature};
-  const req={user:{id:7},method:proof.method,originalUrl:proof.path,body:{x:1},get:n=>headers[n]||""};
+  const req={user:{id:7},method:proof.method,originalUrl:proof.path,body:{x:1},rawBody:Buffer.from('{"x":1}'),get:n=>headers[n]||""};
   const first=response();let next=0;await mw(req,first,()=>next++);assert.equal(next,1);
   const second=response();await mw(req,second,()=>next++);assert.equal(second.state.statusCode,409);assert.equal(second.state.body.code,"NCC_DEVICE_REQUEST_REPLAYED");assert.equal(next,1);
 });
