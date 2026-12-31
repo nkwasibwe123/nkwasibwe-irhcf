@@ -35,3 +35,12 @@ test("QA dashboard stylesheet includes responsive layouts", () => {
   assert.match(stylesheet, /\.nr-quality-grid/);
   assert.match(stylesheet, /@media\(max-width:520px\)/);
 });
+
+test("quality gate syntax-checks the dashboard client and blocks remote database targets", () => {
+  const gate = fs.readFileSync(path.join(root, "backend", "scripts", "ncc-quality-gate.js"), "utf8");
+  assert.match(gate, /\.\.\/n-rendering-power\.js/);
+  assert.match(gate, /allowedDatabaseHosts/);
+  assert.match(gate, /production and remote database URLs are blocked/);
+  assert.match(gate, /env: testEnv/);
+  assert.doesNotMatch(gate, /env: process\.env/);
+});
