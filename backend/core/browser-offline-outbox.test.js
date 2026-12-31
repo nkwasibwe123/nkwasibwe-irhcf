@@ -12,7 +12,7 @@ assert.notEqual(end, -1, "browser outbox source boundary must exist in friends.h
 const outboxSource = html.slice(start, end);
 
 function createHarness(userId = 41, options = {}) {
-  const store = new Map();
+  const store = options.store || new Map();
   const calls = [];
   const listeners = new Map();
   const context = {
@@ -61,7 +61,7 @@ test("outbox persists valid text and isolates data by account", () => {
   const first = createHarness(41);
   assert.equal(first.api.enqueuePendingTextMessage(item("123e4567-e89b-42d3-a456-426614174000")), true);
   assert.equal(first.api.readPendingMessages().length, 1);
-  const second = createHarness(42);
+  const second = createHarness(42, { store: first.store });
   assert.deepEqual(Array.from(second.api.readPendingMessages()), []);
 });
 
