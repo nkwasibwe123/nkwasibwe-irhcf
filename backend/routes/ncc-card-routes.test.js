@@ -105,6 +105,21 @@ test("bound NCC card read rejects bearer-only requests without a device signatur
   assert.equal(cardRead,false);
 });
 
+test("bound NCC card issuance rejects bearer-only requests without a device signature",async()=>{
+  let issueCalled=false;
+  const pool={async query(sql){
+    if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[{device_id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",status:"active",public_key_jwk:{}}]};
+    if(sql.includes("SELECT ncc_issue_member_card"))issueCalled=true;
+    throw new Error("unexpected SQL");
+  }};
+  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
+    const r=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+    assert.equal(r.status,401);
+    assert.equal((await r.json()).code,"NCC_DEVICE_PROOF_INVALID");
+  });
+  assert.equal(issueCalled,false,"card issuance must not run before device proof succeeds");
+});
+
 test("server mounts NCC card endpoints under the documented /api/ncc path",()=>{
   const serverSource=fs.readFileSync(path.join(__dirname,"..","server.js"),"utf8");
   assert.match(serverSource,/app\.use\("\/api",\s*createNccCardRouter\(/);
