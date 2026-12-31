@@ -285,3 +285,19 @@ test("device enrollment rolls back challenge consumption when a binding already 
   assert.ok(!statements.includes("COMMIT"));
   assert.ok(statements.includes("RELEASE"));
 });
+
+
+test("revoked NCC device binding must use verified recovery instead of ordinary enrollment",async()=>{
+  let challengeInsert=false;
+  const pool={async query(sql){
+    if(sql.includes("SELECT status FROM ncc_device_bindings"))return{rows:[{status:"revoked"}]};
+    if(sql.includes("INSERT INTO ncc_device_challenges"))challengeInsert=true;
+    throw new Error("unexpected query");
+  }};
+  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
+    const response=await fetch(base+"/ncc/device/challenge",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+    assert.equal(response.status,409);
+    assert.equal((await response.json()).code,"NCC_DEVICE_RECOVERY_REQUIRED");
+  });
+  assert.equal(challengeInsert,false,"revoked binding must not create a challenge that cannot complete");
+});
