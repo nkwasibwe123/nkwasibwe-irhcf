@@ -39,14 +39,17 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
           status TEXT NOT NULL DEFAULT 'active',
           issued_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
           valid_until TIMESTAMPTZ NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '5 years'),
-          sex_code TEXT,
+          sex_code CHAR(1) NOT NULL,
+          sex_code_public_consent BOOLEAN NOT NULL DEFAULT FALSE,
           CONSTRAINT ncc_member_cards_member_number_format
-            CHECK (member_number ~ '^OLD')
+            CHECK (member_number ~ '^OLD'),
+          CONSTRAINT ncc_member_cards_sex_code_public_consent_check
+            CHECK (sex_code_public_consent = TRUE)
         );
         INSERT INTO users(name,email,password_hash)
           VALUES ('Legacy Account','legacy@example.test','test-hash');
-        INSERT INTO ncc_member_cards(id,user_id,member_number,sex_code)
-          VALUES(gen_random_uuid(),1,'OLD0000001','legacy-private-value');
+        INSERT INTO ncc_member_cards(id,user_id,member_number,sex_code,sex_code_public_consent)
+          VALUES(gen_random_uuid(),1,'OLD0000001','X',TRUE);
         INSERT INTO users(name,email,password_hash)
           VALUES ('Preexisting Account Without Card','backfill@example.test','test-hash');
       `);
@@ -54,10 +57,11 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
       await ensureNccCardSchema({ query: client.query.bind(client) });
 
       const legacy = await client.query(
-        "SELECT member_number,status,sex_code FROM ncc_member_cards WHERE user_id=1"
+        "SELECT member_number,status,sex_code,sex_code_public_consent FROM ncc_member_cards WHERE user_id=1"
       );
       assert.equal(legacy.rows[0].member_number, "OLD0000001");
-      assert.equal(legacy.rows[0].sex_code, "legacy-private-value");
+      assert.equal(legacy.rows[0].sex_code, "X");
+      assert.equal(legacy.rows[0].sex_code_public_consent, true);
       await client.query("UPDATE ncc_member_cards SET status='suspended' WHERE user_id=1");
 
       const backfilled = await client.query(
@@ -65,6 +69,11 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
       );
       assert.equal(backfilled.rows.length, 1, "existing account without a card is backfilled");
       assert.match(backfilled.rows[0].member_number, /^250[0-9]{7}$/);
+      const backfilledPrivacy = await client.query(
+        "SELECT sex_code,sex_code_public_consent FROM ncc_member_cards WHERE user_id=2"
+      );
+      assert.equal(backfilledPrivacy.rows[0].sex_code, null);
+      assert.equal(backfilledPrivacy.rows[0].sex_code_public_consent, null);
 
       const newUser = await client.query(
         "INSERT INTO users(name,email,password_hash) VALUES ('New Account','new@example.test','test-hash') RETURNING id"
@@ -75,6 +84,11 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
       );
       assert.equal(issued.rows.length, 1);
       assert.match(issued.rows[0].member_number, /^250[0-9]{7}$/);
+      const newPrivacy = await client.query(
+        "SELECT sex_code,sex_code_public_consent FROM ncc_member_cards WHERE user_id=$1", [newUserId]
+      );
+      assert.equal(newPrivacy.rows[0].sex_code, null);
+      assert.equal(newPrivacy.rows[0].sex_code_public_consent, null);
 
       await client.query("SELECT ncc_issue_member_card($1)", [newUserId]);
       const count = await client.query("SELECT COUNT(*)::int AS count FROM ncc_member_cards");
