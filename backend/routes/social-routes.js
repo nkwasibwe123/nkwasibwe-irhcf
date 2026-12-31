@@ -1922,6 +1922,42 @@ router.delete("/notifications/read",async(req,res,next)=>{
     }catch(error){return next(error);}
   });
 
+  // Incremental catch-up endpoint for clients reconnecting after being offline.
+  // Unlike opening the latest history page, sync does not advance read receipts.
+  router.get("/conversations/:conversationId/messages/sync", async (req,res,next) => {
+    if(!validId(req.params.conversationId))return fail(res,400,"Invalid conversation ID.");
+    const afterId=req.query.afterId==null?0:Number(req.query.afterId);
+    if(!Number.isSafeInteger(afterId)||afterId<0)return fail(res,400,"afterId must be a non-negative message ID.");
+    const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||50));
+    res.setHeader("Cache-Control","private, no-store");
+    try{
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length)return fail(res,404,"Conversation not found.");
+      const result=await pool.query(
+        `SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,forwarded_from_message_id,media,pinned_at,pinned_by,expires_at
+         FROM social_messages
+         WHERE conversation_id=$1 AND id>$2 AND (expires_at IS NULL OR expires_at>NOW())
+           AND NOT EXISTS(SELECT 1 FROM social_message_hidden_for h WHERE h.message_id=social_messages.id AND h.user_id=$3)
+         ORDER BY id ASC LIMIT $4`,
+        [req.params.conversationId,afterId,userId(req),limit+1]
+      );
+      const hasMore=result.rows.length>limit;
+      const messages=hasMore?result.rows.slice(0,limit):result.rows;
+      if(messages.length){
+        const deliveries=await pool.query(
+          `INSERT INTO social_message_deliveries(message_id,user_id)
+           SELECT id,$2 FROM unnest($1::bigint[]) AS ids(id)
+           WHERE EXISTS(SELECT 1 FROM social_messages m WHERE m.id=ids.id AND m.sender_id<>$2)
+           ON CONFLICT(message_id,user_id) DO NOTHING RETURNING message_id`,
+          [messages.map(row=>row.id),userId(req)]
+        );
+        if(deliveries.rows.length)publishConversationEvent(req.params.conversationId,"message.delivered",{userId:userId(req),messageIds:deliveries.rows.map(row=>String(row.message_id))});
+      }
+      const nextAfterId=messages.length?String(messages[messages.length-1].id):String(afterId);
+      return res.json({success:true,messages,hasMore,nextAfterId});
+    }catch(error){return next(error);}
+  });
+
   router.get("/conversations/:conversationId/messages", async (req,res,next) => {
     if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
     const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||50));
