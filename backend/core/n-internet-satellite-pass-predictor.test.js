@@ -72,3 +72,35 @@ test("rejects unsafe prediction limits", () => {
   const result = predict({ records: [sampleTle()], observer: { latitudeDeg: 0, longitudeDeg: 0 } });
   assert.equal(result.state, "PREDICTION_LIMITS_INVALID");
 });
+
+test("rejects non-array TLE input without throwing", () => {
+  const predict = createSatellitePassPredictor({ satellite: fakeEngine(), now: Date.UTC(2026, 11, 31, 13) });
+  const result = predict({ records: { line1: "bad" }, observer: { latitudeDeg: 0, longitudeDeg: 0 } });
+  assert.equal(result.state, "TLE_RECORDS_INVALID");
+  assert.equal(result.visibilityCalculated, false);
+  assert.deepEqual(result.passes, []);
+});
+test("fails closed when coordinate conversion fails", () => {
+  const engine = fakeEngine();
+  engine.ecfToLookAngles = () => { throw new Error("conversion failed"); };
+  const predict = createSatellitePassPredictor({ satellite: engine, now: Date.UTC(2026, 11, 31, 13), horizonSeconds: 120, sampleStepSeconds: 30 });
+  const result = predict({ records: [sampleTle()], observer: { latitudeDeg: 0, longitudeDeg: 0 } });
+  assert.equal(result.state, "PROPAGATION_FAILED");
+  assert.equal(result.propagationPerformed, true);
+  assert.equal(result.visibilityCalculated, false);
+  assert.equal(result.signalLock, false);
+  assert.equal(result.internetLive, false);
+  assert.deepEqual(result.passes, []);
+});
+test("does not bridge a pass across a failed orbital sample", () => {
+  const engine = fakeEngine();
+  engine.propagate = (_satrec, date) => {
+    const seconds = Math.floor(date.getTime() / 1000);
+    if (seconds % 120 === 30) return null;
+    return { position: { x: seconds, y: 1, z: 2 } };
+  };
+  const predict = createSatellitePassPredictor({ satellite: engine, now: Date.UTC(2026, 11, 31, 13), horizonSeconds: 180, sampleStepSeconds: 30 });
+  const result = predict({ records: [sampleTle()], observer: { latitudeDeg: 0, longitudeDeg: 0 } });
+  assert.equal(result.state, "PREDICTION_READY");
+  assert.ok(result.passes.every((pass) => pass.startAt && pass.peakAt));
+});
