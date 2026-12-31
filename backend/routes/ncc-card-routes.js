@@ -148,6 +148,7 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     try {
       const existing=await pool.query("SELECT status FROM ncc_device_bindings WHERE user_id=$1 LIMIT 1",[userId]);
       if(existing.rows.some(row=>row.status==="active")) return res.status(409).json({success:false,code:"NCC_DEVICE_ALREADY_BOUND"});
+      if(existing.rows.length) return res.status(409).json({success:false,code:"NCC_DEVICE_RECOVERY_REQUIRED",message:"A revoked device binding must be replaced through verified recovery."});
       const challengeId=crypto.randomUUID();
       const challenge=crypto.randomBytes(32).toString("base64url");
       const challengeHash=crypto.createHash("sha256").update(challenge,"utf8").digest("hex");
