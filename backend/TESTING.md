@@ -35,6 +35,7 @@ Without NCC_POSTGRES_URL, Node reports the integration test as skipped; a skippe
 5. Browser card client: non-exportable device key, signed request format, and enrollment-before-card-access ordering.
 6. Exact raw-body signing, replay/nonce handling, and fail-closed behavior.
 7. N-rendering power routes and security guards.
+8. N-Rendering Power Testing & QA dashboard tab, result-state labels, safe command-copy action and responsive layout.
 
 ## Acceptance rules
 
