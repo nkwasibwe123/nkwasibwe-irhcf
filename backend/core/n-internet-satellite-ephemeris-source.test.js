@@ -116,9 +116,8 @@ test("limits streamed ephemeris bodies before buffering the full response", asyn
   const chunks = [new Uint8Array(700), new Uint8Array(700), new Uint8Array(700)];
   const streamed = {
     body: new ReadableStream({
-      start(controller) {
-        for (const chunk of chunks) controller.enqueue(chunk);
-        controller.close();
+      pull(controller) {
+        if (chunks.length) controller.enqueue(chunks.shift());
       },
       cancel() { cancelled = true; }
     })
