@@ -1625,6 +1625,37 @@ router.delete("/notifications/read",async(req,res,next)=>{
   });
 
 
+  // Contact discovery is opt-in and ephemeral: submitted addresses are never stored.
+  // Only accounts that explicitly remain searchable and public are returned.
+  router.post("/contacts/match", async (req,res,next) => {
+    if (req.body?.consent !== true) return fail(res,400,"Explicit contact-discovery consent is required.");
+    const raw = Array.isArray(req.body?.emails) ? req.body.emails : [];
+    if (raw.length > 200) return fail(res,400,"At most 200 email addresses can be matched per request.");
+    const emails = [...new Set(raw.map(value => typeof value === "string" ? value.trim().toLowerCase() : "")
+      .filter(value => value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)))];
+    if (!emails.length) return res.json({success:true,matches:[],submittedCount:raw.length,matchedCount:0,retention:"not-stored"});
+    try {
+      const result = await pool.query(
+        `SELECT u.id,COALESCE(p.display_name,u.name) AS display_name
+         FROM users u
+         LEFT JOIN social_profiles p ON p.user_id=u.id
+         LEFT JOIN social_privacy_settings ps ON ps.user_id=u.id
+         WHERE u.id<>$1
+           AND lower(u.email)=ANY($2::text[])
+           AND COALESCE(ps.searchable,TRUE)=TRUE
+           AND COALESCE(ps.profile_visibility,'public')='public'
+           AND COALESCE(p.visibility,'public')='public'
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE
+             (b.blocker_id=$1 AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=$1))
+         ORDER BY COALESCE(p.display_name,u.name)
+         LIMIT 200`,
+        [userId(req),emails]
+      );
+      res.setHeader("Cache-Control","no-store");
+      return res.json({success:true,matches:result.rows,submittedCount:raw.length,matchedCount:result.rows.length,retention:"not-stored"});
+    } catch(error) { return next(error); }
+  });
+
   router.get("/events", async (req,res,next) => {
     const conversationId=req.query.conversationId;
     if(!validId(conversationId))return fail(res,400,"A valid conversationId is required.");
