@@ -26,7 +26,7 @@ function createNccCardRouter({ pool, authenticateToken } = {}) {
       let card = null;
       for (let attempt = 0; attempt < 3 && !card; attempt += 1) {
         const cardId = crypto.randomUUID();
-        const cardNumber = "NCC-" + crypto.randomBytes(5).toString("hex").toUpperCase();
+        const cardNumber = "250" + String(crypto.randomInt(0, 10000000)).padStart(7, "0");
         try {
           await pool.query("INSERT INTO ncc_cards (id,user_id,card_number,expires_at) VALUES ($1,$2,$3,NOW() + INTERVAL '5 years') ON CONFLICT (user_id) DO NOTHING", [cardId, Number(req.user.id), cardNumber]);
         } catch (error) {
