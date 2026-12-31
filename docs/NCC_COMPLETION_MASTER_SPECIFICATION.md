@@ -260,3 +260,25 @@ These are **proposed branch changes**, not verified functionality in the complet
 6. Do not claim production readiness until independent security review, operational monitoring and rollback/recovery checks pass.
 
 No paid infrastructure or external service is required for the local implementation/test work described above. Production activation remains subject to the zero-cost and explicit-approval policy in this specification.
+
+## NCC device-security dependency graph and current CI evidence (reviewed 2026-12-31)
+
+The device-security work is a stacked pull-request series, not a single standalone change. The currently observed open Draft PR dependency chain is:
+
+- #613 NCC card preview -> #614 privacy-safe member-number issuance and #616 device enrollment foundation share the feature/nkwasibwe-ncc-card-preview base.
+- #616 -> #617 -> #618 -> #619 -> #620 -> #621 -> #622 -> #623.
+- #623 -> #626 -> #627.
+- From #627, #628 (password re-authentication proof) and #629 (password/Google identity proof) are related recovery-proof work; #630 isolates Google recovery callback; #631 adds recovery-code issuance API; #632 adds recovery-code UI; #633 serializes recovery-code replacement; #634 encrypts native OAuth recovery context; #635 composes the recovery runtime.
+- #635 -> #636 adds the browser enrollment/replacement-recovery flow, signed NCC card/social requests, nonce replay protection and native SDK signer starters.
+- #636 -> #643 adds executable browser enrollment and replacement-recovery tests.
+- #662 is a separate branch based on main; it does not contain this stacked device-security chain.
+
+PRs #616 through #636 and #643 were observed open and Draft during this review. Do not merge a child PR before its base dependency is integrated, or the branch may depend on code that is not present in main. Review each PR's diff and CI in dependency order; resolve sibling/parallel proof branches (#628/#629) deliberately rather than assuming both are automatically included.
+
+Latest CI evidence observed:
+- PR #636 current head c74b913fd22403cff6470a18c3c7af1b5094b264: NCC Verified Device Recovery Validation, Backend Node Tests and NCC Native SDK Validation all completed successfully (run IDs 52741856464, 52741856681 and 52741856521).
+- PR #643 head b56b8d8b0e12204cc001bb2c1c2c11b4dbb67b11: NCC Verified Device Recovery Validation and Backend Node Tests completed successfully (run IDs 52723796461 and 52723796365).
+- These results validate those respective stacked branch heads; they do not mean the code is in main, deployed, or tested on a physical Infinix Smart 10.
+- PR #662 head 317f08c4c690e47ef46437a0b9c918eb4e4aeada has no workflow runs returned at this review. Its own changes therefore remain unverified by CI.
+
+Recommended integration sequence: review the root card-preview/member-number prerequisites, then integrate the device-enrollment and recovery stack in base-to-head order, rerun full backend and native validation on the resulting integrated head, and only then rebase/reconcile PR #662 and test the combined result. Keep all PRs Draft until integration, security review, and required device testing are complete. Do not merge, deploy, add secrets, or enable paid services as part of this documentation step.
