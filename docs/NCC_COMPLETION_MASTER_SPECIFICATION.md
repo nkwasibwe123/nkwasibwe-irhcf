@@ -13,7 +13,7 @@ Development and default operation remain zero-cost. Do not enable paid APIs, hos
 ## 2. Repository baseline observed
 - `ncc-card.html` renders a free membership-card view and calls `/api/ncc/card`.
 - `backend/routes/ncc-card.js` creates `ncc_cards`, enforces one card per user and a unique card number, and returns a non-payment membership card.
-- The card endpoint currently generates `NCC-` plus random hexadecimal characters; it does not implement the previously discussed 250-prefixed 10-digit member-number standard.
+- New card issuance now generates a ten-digit numeric member number beginning with Rwanda country code `250`, followed by seven cryptographically generated digits. A database uniqueness constraint and bounded collision retry protect uniqueness during concurrent issuance. Existing legacy card numbers are not silently rewritten by this change; a separately reviewed migration is still required before claiming every historical card follows the new format.
 - Card response exposes status and expiry but does not yet enforce a complete lifecycle, verified-device binding, recovery flow or full audit event model.
 - The UI lists communication, airtime, data, transfers, bills and merchant services, while explicitly warning that these are not activated by the membership card alone.
 - The repository also contains social and N-Internet entry points, but their presence does not prove feature completeness.
