@@ -41,9 +41,12 @@ class MainActivity : Activity() {
         root.addView(note, matchWrap())
         setContentView(root)
 
-        monitor = AndroidNetworkMonitor(applicationContext) { snapshot ->
-            runOnUiThread { render(snapshot) }
-        }
+        monitor = AndroidNetworkMonitor(
+            context = applicationContext,
+            onSnapshot = { snapshot ->
+                runOnUiThread { render(snapshot) }
+            }
+        )
     }
 
     override fun onStart() {
