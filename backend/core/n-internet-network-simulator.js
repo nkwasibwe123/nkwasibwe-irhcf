@@ -37,7 +37,7 @@ function simulateNetwork(input = {}) {
   if (!isTrue(ran.spectrumAuthorized)) blockers.push("spectrum_not_authorized");
 
   let state = STATES.LAB_SIMULATION;
-  if (!isTrue(safety.securityApproved)) state = STATES.SECURITY_BLOCKED;
+  if (!isTrue(safety.securityApproved) && (isTrue(safety.securityCheckRequested) || isTrue(uplink.activationRequested) || isTrue(ran.transmissionRequested))) state = STATES.SECURITY_BLOCKED;
   else if (!isTrue(safety.regulatoryApproved) && isTrue(ran.transmissionRequested)) state = STATES.REGULATORY_BLOCKED;
   else if (!isTrue(safety.costApproved) && isTrue(uplink.activationRequested)) state = STATES.COST_BLOCKED;
   else if (!isTrue(uplink.present) || !isTrue(uplink.authenticated) || !isTrue(uplink.healthy)) state = STATES.NO_UPLINK;
