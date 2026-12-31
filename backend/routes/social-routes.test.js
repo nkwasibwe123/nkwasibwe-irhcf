@@ -2536,3 +2536,23 @@ test("contact discovery returns no matches without querying when no valid addres
     assert.equal(called,false);
   });
 });
+
+
+test("chat message send enforces atomic per-account rate limit before message writes",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/INSERT INTO social_action_limits/.test(sql))return {rows:[]};
+    throw new Error("Conversation/message query must not run after quota rejection.");
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/42/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"hello"})});
+    assert.equal(r.status,429);
+    assert.equal(r.headers.get("retry-after"),"60");
+    const data=await r.json();
+    assert.equal(data.code,"CHAT_RATE_LIMITED");
+    assert.equal(calls.length,1);
+    assert.match(calls[0].sql,/action_count<30/);
+    assert.deepEqual(calls[0].params,[7]);
+  });
+});
