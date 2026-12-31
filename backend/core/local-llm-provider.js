@@ -6,6 +6,9 @@ const MAX_TIMEOUT_MS = 120000;
 function isPrivateOrLoopbackHost(hostname) {
   const host = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
   if (host === "localhost" || host === "::1" || host === "127.0.0.1") return true;
+  // Local/self-hosted service names are permitted; public DNS names are not.
+  if (host.endsWith(".internal") || host.endsWith(".local")) return true;
+  if (/^(fc|fd)[0-9a-f:]+$/i.test(host) || /^fe[89ab][0-9a-f:]+$/i.test(host)) return true;
   const parts = host.split(".").map(Number);
   if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return false;
   return parts[0] === 10 ||
@@ -25,8 +28,8 @@ function getLocalModelConfig(env = process.env) {
   if (parsed.username || parsed.password || parsed.hash || parsed.search) {
     throw Object.assign(new Error("Local LLM URL must not contain credentials, query parameters or a fragment."), { code: "LOCAL_LLM_URL_INVALID" });
   }
-  if (parsed.protocol !== "https:" && !isPrivateOrLoopbackHost(parsed.hostname)) {
-    throw Object.assign(new Error("Remote local-model endpoints must use HTTPS; HTTP is allowed only on private or loopback networks."), { code: "LOCAL_LLM_HTTPS_REQUIRED" });
+  if (!isPrivateOrLoopbackHost(parsed.hostname)) {
+    throw Object.assign(new Error("Local AI endpoints must resolve to a private, loopback, or explicitly local service hostname; public provider endpoints are blocked in zero-cost mode."), { code: "LOCAL_LLM_PUBLIC_ENDPOINT_BLOCKED" });
   }
   return {
     configured: true,
