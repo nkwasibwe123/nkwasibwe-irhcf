@@ -176,6 +176,8 @@ test("N-Internet node audit route returns a bounded owner-only event page",async
   const base="http://127.0.0.1:"+server.address().port+"/api/n-internet/node-events";
   const response=await fetch(base+"?limit=5");
   assert.equal(response.status,200);
+   assert.equal(response.headers.get("cache-control"),"private, no-store");
+   assert.equal(response.headers.get("cache-control"),"private, no-store");
   const body=await response.json();
   assert.equal(receivedLimit,5);
   assert.equal(body.events[0].event_type,"node_approved");
