@@ -38,6 +38,17 @@ test("invalid endpoints and out-of-range observer coordinates are rejected",()=>
  }});
  assert.equal(result.state,"NOT_CONFIGURED");
 });
+test("satellite detector rejects an HTTPS source unless its hostname is explicitly allowlisted",()=>{
+ const base={
+  N_INTERNET_SATELLITE_EPHEMERIS_SOURCE_URL:"https://orbit.example/tle",
+  N_INTERNET_SATELLITE_OBSERVER_LAT:"-1.95",
+  N_INTERNET_SATELLITE_OBSERVER_LON:"30.06",
+  N_INTERNET_SATELLITE_RECEIVER_ID:"dish-rw-001"
+ };
+ assert.equal(getSatelliteDetectorStatus({env:base}).state,"NOT_CONFIGURED");
+ assert.equal(getSatelliteDetectorStatus({env:{...base,N_INTERNET_SATELLITE_EPHEMERIS_ALLOWED_HOSTS:"other.example"}}).state,"NOT_CONFIGURED");
+ assert.equal(getSatelliteDetectorStatus({env:{...base,N_INTERNET_SATELLITE_EPHEMERIS_ALLOWED_HOSTS:"orbit.example"}}).state,"CONFIGURED_UNVERIFIED");
+});
 test("satellite connector never claims live internet from configuration alone",()=>{
  const result=getSatelliteConnectorStatus({env:{
   N_INTERNET_SATELLITE_PROVIDER:"provider-a",
