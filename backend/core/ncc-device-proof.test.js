@@ -141,7 +141,7 @@ test("expired and consumed enrollment challenges are deleted in bounded SKIP LOC
   }};
   assert.equal(await cleanupExpiredNccDeviceChallenges(pool,{limit:40}),2);
   assert.match(captured.sql,/expires_at <= CURRENT_TIMESTAMP OR consumed_at IS NOT NULL/);
-  assert.match(captured.sql,/LIMIT \\$1/);
+  assert.ok(captured.sql.includes("LIMIT $1"));
   assert.match(captured.sql,/FOR UPDATE SKIP LOCKED/);
   assert.deepEqual(captured.params,[40]);
 });
