@@ -107,6 +107,6 @@ test("bound NCC card read rejects bearer-only requests without a device signatur
 
 test("server mounts NCC card endpoints under the documented /api/ncc path",()=>{
   const serverSource=fs.readFileSync(path.join(__dirname,"..","server.js"),"utf8");
-  assert.match(serverSource,/app\\.use\\("\/api",\\s*createNccCardRouter\\(/);
-  assert.doesNotMatch(serverSource,/app\\.use\\("\/api\/payments\/nkwasibwe-pay",\\s*createNccCardRouter\\(/);
+  assert.match(serverSource,/app\.use\("\/api",\s*createNccCardRouter\(/);
+  assert.doesNotMatch(serverSource,/app\.use\("\/api\/payments\/nkwasibwe-pay",\s*createNccCardRouter\(/);
 });
