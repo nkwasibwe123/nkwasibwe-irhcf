@@ -38,6 +38,7 @@
       <button data-tab="data" type="button">Data & storage</button>
       <button data-tab="automation" type="button">Automation</button>
       <button data-tab="operations" type="button">Operations</button>
+      <button data-tab="testing" type="button">Testing & QA</button>
       <button data-tab="security" type="button">Security</button>
       <button data-tab="migration" type="button">Migration to IRHCF</button>
     </nav>
@@ -178,6 +179,35 @@
       </div>
       <div class="nr-panel"><h2>Build, network & integration resources</h2><p>Read-only metadata for shared build sources, dedicated IP sets, webhooks, registry credentials and notification settings. Secret values are removed.</p><div id="platformIntegrationsInventory" class="nr-resource-list"><p class="nr-empty">Connect Render to load integration resources.</p></div><div class="nr-observe-controls"><label for="webhookSelect">Webhook</label><select id="webhookSelect" disabled><option value="">Connect Render first</option></select><button id="loadWebhookEventsButton" class="nr-button nr-secondary" type="button" disabled>Inspect delivery history (payloads hidden)</button><pre id="webhookEventsOutput" class="nr-output" aria-live="polite">Webhook delivery history has not been loaded.</pre></div></div>
       <div class="nr-panel"><h2>Security rules in N rendering power</h2><ul class="nr-security-list"><li>Owner-authenticated access; no client-supplied owner identity.</li><li>Render API key encrypted on the backend using IRHCF credential encryption key.</li><li>API key is never returned to the browser, logs, inventory or migration package.</li><li>Provider requests use a fixed Render API origin and a fixed resource allowlist.</li><li>All resource mutations require owner authentication and exact typed confirmation; destructive database/disk restores and billing changes are not exposed.</li><li>Authenticated control-plane responses are marked no-store and provider redirects are rejected.</li><li>Unavailable APIs are reported as unavailable, not marked as successful.</li></ul></div>
+    </section>
+
+    <section class="nr-tab-panel" data-panel="testing" hidden>
+      <p class="nr-live-scope"><strong>QUALITY GATE:</strong> NCC, device proof, browser client, N-Internet, GitHub integration and N-Rendering Power checks. The gate stops at the first failing test. A skipped test is never reported as passed.</p>
+      <div class="nr-panel nr-quality-panel">
+        <div class="nr-section-heading"><div><p class="nr-kicker">IRHCF QUALITY ASSURANCE</p><h2>Testing & Quality Center</h2><p>Ikigo cyo kugenzura ko impinduka za Nkwasibwe IRHCF zipimye mbere yo kwemerwa.</p></div><span class="nr-quality-state" data-state="ready">Gate configured</span></div>
+        <div class="nr-quality-grid">
+          <article class="nr-quality-card"><strong>01 · Syntax & static checks</strong><span>Node.js syntax validation for NCC, device-proof and N-Rendering Power files.</span></article>
+          <article class="nr-quality-card"><strong>02 · API & security tests</strong><span>Authentication, owner restrictions, signed requests, replay protection and secret redaction.</span></article>
+          <article class="nr-quality-card"><strong>03 · PostgreSQL integration</strong><span>Transactional card issuance, idempotency, backfill and rollback against temporary test database.</span></article>
+          <article class="nr-quality-card"><strong>04 · Browser & platform tests</strong><span>Device enrollment order, non-exportable key use, N-Internet and N-Rendering Power route tests.</span></article>
+        </div>
+        <h3 class="nr-subheading">Run the quality gate</h3>
+        <p class="nr-note">From the repository root, run the command below in a Node.js 20–22 environment with backend dependencies installed. This dashboard cannot execute commands on your phone or on the server browser; GitHub Actions runs the same gate automatically on relevant pull requests.</p>
+        <div class="nr-quality-command"><code>node backend/scripts/ncc-quality-gate.js</code><button id="copyQualityGateCommandButton" class="nr-button nr-secondary" type="button">Copy command</button></div>
+        <p id="qualityGateCopyStatus" class="nr-note" aria-live="polite">Command ready. No production service is contacted by the local test runner.</p>
+        <div class="nr-quality-actions">
+          <a class="nr-button nr-primary" href="https://github.com/nkwasibwe123/nkwasibwe-irhcf/actions" target="_blank" rel="noopener noreferrer">Open automated test results</a>
+          <a class="nr-button nr-secondary" href="https://github.com/nkwasibwe123/nkwasibwe-irhcf/pull/666" target="_blank" rel="noopener noreferrer">Review NCC implementation PR</a>
+        </div>
+        <h3 class="nr-subheading">Result rules</h3>
+        <div class="nr-quality-results">
+          <div><b data-state="pass">PASS</b><span>Test ran and succeeded.</span></div>
+          <div><b data-state="fail">FAIL</b><span>Test ran and failed; block acceptance.</span></div>
+          <div><b data-state="skip">SKIPPED</b><span>Prerequisite was absent; not a pass.</span></div>
+          <div><b data-state="pending">NOT RUN</b><span>No result exists yet; do not claim verification.</span></div>
+        </div>
+        <p class="nr-note">Safety: tests must use disposable local/CI databases, never production credentials or production data. The quality gate does not deploy, merge, create Render resources, or authorize paid operations. Android and real-device verification remain separate release checks.</p>
+      </div>
     </section>
 
     <section class="nr-tab-panel" data-panel="migration" hidden>
