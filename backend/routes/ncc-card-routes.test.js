@@ -161,13 +161,19 @@ test("Google sign-in account creation is covered by the NCC users trigger before
   assert.match(serverSource,/app\.use\("\/api\/auth",\s*createGoogleSignInRouter\(/);
 });
 
-test("device enrollment verifies the signature before atomically consuming its challenge",()=>{
+test("device enrollment verifies the signature and atomically consumes its challenge with the binding",()=>{
   const source=fs.readFileSync(path.join(__dirname,"ncc-card-routes.js"),"utf8");
-  const select=source.indexOf("SELECT id FROM ncc_device_challenges");
   const verify=source.indexOf('crypto.verify("sha256",Buffer.from(challenge');
+  const begin=source.indexOf('await client.query("BEGIN")');
+  const select=source.indexOf("SELECT id FROM ncc_device_challenges");
   const consume=source.indexOf("UPDATE ncc_device_challenges SET consumed_at=CURRENT_TIMESTAMP");
-  assert.ok(select>=0&&verify>select&&consume>verify,"challenge lookup, signature verification, then atomic consume must remain ordered");
-  assert.match(source,/consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP\s+RETURNING id/);
+  const insert=source.indexOf("INSERT INTO ncc_device_bindings");
+  const commit=source.indexOf('await client.query("COMMIT")');
+  assert.ok(verify>=0&&begin>verify&&select>begin&&consume>select&&insert>consume&&commit>insert,
+    "signature verification, locked challenge, consume, binding insert and commit must remain ordered");
+  assert.match(source,/FOR UPDATE/);
+  assert.match(source,/await client\\.query\\("ROLLBACK"\\)/);
+  assert.match(source,/consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP\\s+RETURNING id/);
 });
 
 test("bound device with a valid signature can retrieve its own NCC card",async()=>{
