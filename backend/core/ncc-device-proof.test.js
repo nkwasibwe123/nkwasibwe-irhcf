@@ -159,13 +159,13 @@ test("enrollment challenge cleanup rejects unsafe batch sizes before database ac
 
 test("server supervises bounded NCC proof cleanup after NCC schemas are ready",()=>{
   const source=fs.readFileSync(path.join(__dirname,"..","server.js"),"utf8");
-  const schema=source.indexOf("await ensureNccCardSchema(pool)");
   const worker=source.indexOf("new NccDeviceNonceCleanupWorker({");
   const supervisor=source.indexOf("new WorkerSupervisor({");
   const registration=source.indexOf('name: "ncc-device-nonce-cleanup"');
+  const schema=source.indexOf("await ensureNccCardSchema(pool)");
   const start=source.indexOf("workerSupervisor.start({ startImmediately: true })");
-  assert.ok(schema>=0&&worker>schema&&supervisor>worker&&registration>supervisor&&start>registration,
-    "the supervised cleanup worker must start only after NCC schema setup");
+  assert.ok(worker>=0&&supervisor>worker&&registration>supervisor&&schema>registration&&start>schema,
+    "the cleanup worker must be registered before startup, and startup must follow NCC schema setup");
   assert.match(source,/nccDeviceNonceCleanupWorker/);
   assert.doesNotMatch(source,/setInterval\\(cleanupNccDeviceProofData/);
 });
