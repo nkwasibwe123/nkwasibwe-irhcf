@@ -221,3 +221,13 @@ Security and product limits:
 - Catch-up responses are `private, no-store`. The sync endpoint deliberately does not advance `last_read_at`; reconnecting to catch up is not treated as the user opening/reading the latest conversation.
 - Added route tests for invalid cursor rejection, ascending cursor paging, delivery tracking, no-store behavior and ensuring catch-up does not advance read receipts.
 - This endpoint is a server-side synchronization primitive. It does not provide a durable client outbox, encrypted local storage, push wakeups, robust ordering across deleted/expired messages or a complete multi-device conflict protocol.
+
+
+## NCC-04 browser-client offline outbox (limited first slice)
+
+- The Friends messaging composer now assigns a cryptographically generated UUID `clientMessageId` to each send and includes it in the server request.
+- If a text-only send fails because the browser is offline or the fetch fails at the network layer, the client stores a pending item in a per-account localStorage queue and retries when connectivity returns or the conversation is reopened.
+- Successful retry removes the queued item. The server idempotency key prevents a timeout-after-commit retry from creating a second message.
+- Attachments and voice notes are intentionally not queued: their upload lifecycle needs a separate resumable, integrity-checked design.
+- Security limitation: localStorage is not encrypted at rest and is accessible to same-origin JavaScript. This queue is a best-effort convenience, not an encrypted secure outbox. Do not store sensitive message content in it; encrypted IndexedDB storage and an audited client-side key protocol are required before presenting secure offline messaging.
+- This is the existing browser client, not a native Android application. The repository tree currently contains no Android Gradle project or native Android client source, so Android-specific implementation cannot yet be built or tested from this repository.
