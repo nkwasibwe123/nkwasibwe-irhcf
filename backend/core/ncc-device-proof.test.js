@@ -157,12 +157,15 @@ test("enrollment challenge cleanup rejects unsafe batch sizes before database ac
   assert.equal(queried,false);
 });
 
-test("server starts bounded NCC proof cleanup only after card and proof schemas are ready",()=>{
+test("server supervises bounded NCC proof cleanup after NCC schemas are ready",()=>{
   const source=fs.readFileSync(path.join(__dirname,"..","server.js"),"utf8");
   const schema=source.indexOf("await ensureNccCardSchema(pool)");
-  const cleanup=source.indexOf("cleanupExpiredNccDeviceNonces(pool, { limit: 500 })");
-  const timer=source.indexOf("setInterval(cleanupNccDeviceProofData, 15 * 60 * 1000)");
-  assert.ok(schema>=0&&cleanup>schema&&timer>cleanup,
-    "cleanup must start after NCC schema setup and use a bounded periodic timer");
-  assert.match(source,/nccDeviceProofCleanupTimer\.unref\(\)/);
+  const worker=source.indexOf("new NccDeviceNonceCleanupWorker({");
+  const supervisor=source.indexOf("new WorkerSupervisor({");
+  const registration=source.indexOf('name: "ncc-device-nonce-cleanup"');
+  const start=source.indexOf("workerSupervisor.start({ startImmediately: true })");
+  assert.ok(schema>=0&&worker>schema&&supervisor>worker&&registration>supervisor&&start>registration,
+    "the supervised cleanup worker must start only after NCC schema setup");
+  assert.match(source,/nccDeviceNonceCleanupWorker/);
+  assert.doesNotMatch(source,/setInterval\\(cleanupNccDeviceProofData/);
 });
