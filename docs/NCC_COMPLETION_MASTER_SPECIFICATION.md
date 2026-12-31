@@ -181,3 +181,24 @@ Remaining NCC-03 work:
 - Add a user-facing consent explanation, one-time contact selection, permission revocation and a clear "do not upload/store my address book" UX in Android/web clients.
 - Expand integration tests against disposable PostgreSQL, verify block and privacy behavior end-to-end, and run the backend CI suite. The tests authored in this branch have not yet been executed in this environment.
 - Device-bound signature enforcement must be integrated from the existing NCC device-security PR chain before this route is treated as protected by device identity; bearer authentication alone is not the final device-security gate.
+
+
+## NCC-04 implementation slice: durable chat abuse guard
+
+Existing repository capabilities inspected:
+- Durable one-to-one and group conversations with membership checks.
+- Message history pagination, replies/threads, reactions, forwarding, pinning, disappearing-message preferences and per-user hiding.
+- Delivery records, read-receipt privacy, typing/presence, server-sent conversation events, media upload metadata and in-app notifications.
+- Blocking checks prevent message creation when a conversation contains a blocked participant.
+
+Newly implemented on this branch:
+- Message creation now applies an atomic PostgreSQL-backed per-account quota: at most 30 message submissions per one-minute window. Concurrent requests serialize through the unique `(user_id, action)` row and conditional upsert.
+- Quota rejection returns HTTP 429, a `Retry-After: 60` header and stable `CHAT_RATE_LIMITED` code.
+- Message creation responses use `Cache-Control: private, no-store`.
+- A route test verifies quota rejection occurs before conversation/message writes.
+
+Security and product limits:
+- This quota is an application-level per-account abuse guard; production also needs edge/IP/device rate limits, adaptive abuse detection, moderation telemetry and load tests.
+- Existing message storage is plaintext server-side. **End-to-end encryption is not implemented** and must not be claimed. Do not bolt on an ad-hoc cipher. A production E2EE design needs a reviewed protocol (e.g. Signal Protocol), audited client cryptography, identity-key verification, multi-device key management, safety-number/key-change UX, encrypted attachment key handling, backup/recovery decisions and interoperability tests.
+- OS push delivery, robust offline synchronization and mobile client behavior require separate implementation and device testing.
+- Automated tests were authored but have not yet been run in this environment; CI must pass before merge.
