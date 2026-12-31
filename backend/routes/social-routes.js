@@ -2080,8 +2080,13 @@ router.delete("/notifications/read",async(req,res,next)=>{
               [userId(req),clientMessageId]
             );
             if(!existing.rows.length)throw new Error("Idempotent message conflict could not be resolved.");
+            const prior=existing.rows[0];
+            if(String(prior.conversation_id)!==String(req.params.conversationId)||prior.body!==body){
+              if(client)await db.query("ROLLBACK");
+              return res.status(409).json({success:false,code:"IDEMPOTENCY_KEY_REUSED",error:"This clientMessageId was already used for a different message."});
+            }
             if(client)await db.query("COMMIT");
-            return res.status(200).json({success:true,duplicate:true,message:existing.rows[0]});
+            return res.status(200).json({success:true,duplicate:true,message:prior});
           }
         }else{
           inserted=await db.query("INSERT INTO social_messages(conversation_id,sender_id,body,reply_to_message_id,media,expires_at) VALUES($1,$2,$3,$4,$5::jsonb,CASE WHEN $6::int>0 THEN NOW()+($6::int*INTERVAL '1 second') ELSE NULL END) RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,expires_at",[req.params.conversationId,userId(req),body,replyToMessageId,JSON.stringify(media),disappearingSeconds]);
