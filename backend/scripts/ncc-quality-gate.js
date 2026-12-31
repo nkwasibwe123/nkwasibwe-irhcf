@@ -7,7 +7,7 @@ const backendRoot = path.resolve(__dirname, "..");
 const majorNode = Number(process.versions.node.split(".")[0]);
 
 if (!Number.isInteger(majorNode) || majorNode < 20 || majorNode >= 23) {
-  process.stderr.write("NCC quality gate requires Node.js 20, 21, or 22. Found " + process.versions.node + ".\\n");
+  process.stderr.write("NCC quality gate requires Node.js 20, 21, or 22. Found " + process.versions.node + ".\n");
   process.exit(2);
 }
 
@@ -45,7 +45,7 @@ const testGroups = [
 ];
 
 function run(label, args) {
-  process.stdout.write("\\n=== " + label + " ===\\n");
+  process.stdout.write("\n=== " + label + " ===\n");
   const result = spawnSync(process.execPath, args, {
     cwd: backendRoot,
     env: process.env,
@@ -53,11 +53,11 @@ function run(label, args) {
   });
 
   if (result.error) {
-    process.stderr.write(label + " could not start: " + result.error.message + "\\n");
+    process.stderr.write(label + " could not start: " + result.error.message + "\n");
     process.exit(1);
   }
   if (result.status !== 0) {
-    process.stderr.write(label + " failed (exit " + result.status + ").\\n");
+    process.stderr.write(label + " failed (exit " + result.status + ").\n");
     process.exit(result.status || 1);
   }
 }
@@ -68,7 +68,7 @@ for (const dependency of ["express", "pg"]) {
   } catch {
     process.stderr.write(
       "Missing backend dependency: " + dependency +
-      ". Install the existing lockfile dependencies with 'cd backend && npm ci --ignore-scripts'.\\n"
+      ". Install the existing lockfile dependencies with 'cd backend && npm ci --ignore-scripts'.\n"
     );
     process.exit(2);
   }
@@ -84,6 +84,6 @@ for (let i = 0; i < testGroups.length; i += 1) {
 }
 
 process.stdout.write(
-  "\\nNCC QUALITY GATE PASSED. Review any skipped PostgreSQL integration test: " +
-  "it requires NCC_POSTGRES_URL and a disposable test database.\\n"
+  "\nNCC QUALITY GATE PASSED. Review any skipped PostgreSQL integration test: " +
+  "it requires NCC_POSTGRES_URL and a disposable test database.\n"
 );
