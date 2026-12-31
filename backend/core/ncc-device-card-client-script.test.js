@@ -44,3 +44,13 @@ test("NCC social device signature uses the exact newline canonical format",()=>{
   const source=html.slice(start,end);
   assert.ok(source.includes('const canonical=[method,signedPath,timestamp,nonce,bodyHash].join("\\n");'));
 });
+
+test("card UI checks device enrollment before attempting card read or issue",()=>{
+  const status=source.indexOf('call("/api/ncc/device/status")');
+  const gate=source.indexOf("if(deviceStatus.bound!==true)");
+  const read=source.indexOf('call("/api/ncc/card")');
+  const issue=source.indexOf('call("/api/ncc/card/issue"');
+  assert.ok(status>=0&&gate>status&&read>gate&&issue>read,
+    "device status must be confirmed before any card read or issue request");
+  assert.match(source,/Secure this phone/);
+});
