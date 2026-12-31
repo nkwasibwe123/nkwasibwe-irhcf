@@ -276,7 +276,10 @@ function createNInternetRouter({
     const latitudeDeg = Number(process.env.N_INTERNET_SATELLITE_OBSERVER_LAT);
     const longitudeDeg = Number(process.env.N_INTERNET_SATELLITE_OBSERVER_LON);
     if (!Number.isFinite(latitudeDeg) || !Number.isFinite(longitudeDeg)) {
-      return res.status(503).json({success:false,code:"N_INTERNET_SATELLITE_OBSERVER_NOT_CONFIGURED"});
+      return res.status(503).json({success:false,code:"N_INTERNET_SATELLITE_OBSERVER_NOT_CONFIGURED",signalLock:false,internetLive:false});
+    }
+    if (latitudeDeg < -90 || latitudeDeg > 90 || longitudeDeg < -180 || longitudeDeg > 180) {
+      return res.status(503).json({success:false,code:"N_INTERNET_SATELLITE_OBSERVER_INVALID",signalLock:false,internetLive:false});
     }
     try {
       const now = Date.now();
