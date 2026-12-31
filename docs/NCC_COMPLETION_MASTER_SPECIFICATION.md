@@ -300,3 +300,19 @@ Current CI snapshot:
 - PR #643 head `b56b8d8b0e12204cc001bb2c1c2c11b4dbb67b11`: NCC Verified Device Recovery Validation and Backend Node Tests completed successfully (run IDs 52723796461, 52723796365).
 
 These CI results apply only to the listed branch heads. They do not prove that the combined #636 + #662 code passes, that the stack is merged into `main`, or that the app works on physical Android hardware. Keep all PRs Draft; no merge, deployment, paid service activation or production-secret change is authorized by this review.
+
+## Integration gate update: prerequisite branch divergence (2026-12-31)
+
+A GitHub compare of `main` against `feature/ncc-device-recovery-browser-ui` returned `diverged`: the device-recovery branch is 323 commits ahead and 11 commits behind `main`. It changes a broad set of authentication, recovery, payment-simulator, device-binding, server-wiring, frontend and test files. Therefore it is not safe to merge PR #636 directly into `main`, nor to transplant only its social-router middleware into PR #662.
+
+The #636 branch also has a non-main base (`feature/ncc-recovery-runtime-composition`). The dependency stack must be reconciled with current `main` first, in small reviewable stages, with conflicts and behavior changes inspected. The branch divergence is a hard integration blocker, not a routine one-file conflict.
+
+**Next safe sequence**
+1. Freeze the current Draft PRs; do not merge, rebase, force-push or deploy the 323-commit branch as a shortcut.
+2. Review the full prerequisite chain and establish which commits are already represented in current `main`; compare each stack segment against `main` and retain only necessary, reviewed changes.
+3. Port/rebuild the minimum device identity, enrollment, nonce, signed-request verification and recovery dependencies on a branch based on current `main`.
+4. Validate the exact request-byte capture and canonical method + path/query + timestamp + nonce + body digest end-to-end; verify replay rejection, expiry, revoked devices and database-failure fail-closed behavior.
+5. Integrate #662 social features only after the device-proof foundation is tested. Keep contact discovery consent-bound, ephemeral and abuse-limited; preserve message idempotency and cursor sync.
+6. Run the full backend suite, architecture validation, native SDK interoperability tests and browser tests on the combined branch. Only then request human security review and consider marking a PR ready.
+
+No code merge or branch rewrite was performed in this review. PR #662 remains Draft. Its current head `8633f918cee77e295d2de565c3c0dbaed86cb3ab` had all four workflows queued at the latest status read; none of those queued results count as a pass. The previously successful #636/#643 checks apply only to their own historical heads and do not validate the combined result.
