@@ -108,7 +108,7 @@ async function ensureNccCardSchema(pool) {
 function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
   if (!pool || typeof authenticateToken !== "function") throw new Error("NCC card router requires pool and authentication.");
   const router = express.Router();
-  const requireBoundDeviceProof = createNccDeviceProofMiddleware({ pool, allowUnboundForBootstrap: true });
+  const requireBoundDeviceProof = createNccDeviceProofMiddleware({ pool });
   const limited = (req,res,key,limit) => {
     if (typeof checkRateLimit !== "function") return false;
     const result = checkRateLimit(req,key,limit);
