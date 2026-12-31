@@ -223,6 +223,30 @@
     }
   }
 
+  async function loadGatewayReadiness(){
+    const button=$("refreshGatewayReadinessButton");
+    if(button)button.disabled=true;
+    $("gatewayReadinessMessage").textContent="Checking owner-only gateway evidence…";
+    try{
+      const result=await api("/gateway/readiness");
+      const report=result.gatewayReadiness||{};
+      const blockers=Array.isArray(report.blockers)?report.blockers:[];
+      $("gatewayReadinessState").textContent=String(report.state||"UNKNOWN");
+      $("gatewayReadinessBlockers").textContent=String(blockers.length);
+      $("gatewayReadinessOutput").textContent=JSON.stringify(result,null,2);
+      $("gatewayReadinessMessage").textContent=report.readinessEvidenceComplete===true
+        ?"Evidence gate complete. This is not a live-service or forwarding activation."
+        :"Gateway remains blocked. Missing, stale or unverified evidence must be resolved before any separately authorized field acceptance.";
+    }catch(error){
+      $("gatewayReadinessState").textContent="UNAVAILABLE";
+      $("gatewayReadinessBlockers").textContent="—";
+      $("gatewayReadinessOutput").textContent="Gateway readiness unavailable: "+String(error.message||error).slice(0,220);
+      $("gatewayReadinessMessage").textContent="Owner access or trusted server-side gateway evidence is unavailable.";
+    }finally{
+      if(button)button.disabled=false;
+    }
+  }
+
   async function predictSatellitePasses(){
     const button=$("predictSatellitePassesButton");
     if(button)button.disabled=true;
@@ -247,7 +271,9 @@
     $("statusMessage").textContent="Loading network status and registered nodes…";
     try{
       if(!token)throw new Error("Sign in to Nkwasibwe IRHCF before managing N-Internet.");
-      $("satellitePanel").hidden=false;\n      await loadSatelliteStatus();\n      const status=await api("/status");
+      $("satellitePanel").hidden=false;\n      await loadSatelliteStatus();
+      $("gatewayReadinessPanel").hidden=false;
+      await loadGatewayReadiness();\n      const status=await api("/status");
       $("overallState").textContent=String(status.overallState||"unknown");
       $("forwardingState").textContent=status.networkForwardingActive===true?"ACTIVE":"DISABLED";
       $("wireguardState").textContent=String(status.transports?.wireguard?.state||"unknown");
@@ -320,6 +346,7 @@
   });
 
   $("refreshButton").addEventListener("click",()=>void refresh());\n  $("refreshSatelliteButton").addEventListener("click",()=>void loadSatelliteStatus());
+  $("refreshGatewayReadinessButton").addEventListener("click",()=>void loadGatewayReadiness());
   $("predictSatellitePassesButton").addEventListener("click",()=>void predictSatellitePasses());
   $("refreshCacheDiagnosticsButton").addEventListener("click",()=>void loadCacheDiagnostics());
   $("loadWireGuardPlanButton").addEventListener("click",()=>void loadWireGuardPlan());
