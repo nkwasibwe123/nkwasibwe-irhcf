@@ -44,17 +44,26 @@ class NccDeviceNonceCleanupWorker {
   async tick() {
     if (!this.running || this.inFlight) return { skipped: true, deleted: 0 };
     this.inFlight = true;
-    let deleted = 0;
+    let deletedNonces = 0;
+    let deletedChallenges = 0;
     try {
       for (let batch = 0; batch < this.maxBatchesPerTick; batch += 1) {
         const count = await cleanupExpiredNccDeviceNonces(this.pool, { limit: this.batchSize });
-        deleted += count;
+        deletedNonces += count;
         if (count < this.batchSize) break;
       }
+      for (let batch = 0; batch < this.maxBatchesPerTick; batch += 1) {
+        const count = await cleanupExpiredNccDeviceChallenges(this.pool, { limit: this.batchSize });
+        deletedChallenges += count;
+        if (count < this.batchSize) break;
+      }
+      const deleted = deletedNonces + deletedChallenges;
       this.lastRunAt = new Date().toISOString();
       this.lastDeleted = deleted;
+      this.lastDeletedNonces = deletedNonces;
+      this.lastDeletedChallenges = deletedChallenges;
       this.lastError = null;
-      return { skipped: false, deleted };
+      return { skipped: false, deleted, deletedNonces, deletedChallenges };
     } catch (error) {
       this.recordError(error);
       throw error;
