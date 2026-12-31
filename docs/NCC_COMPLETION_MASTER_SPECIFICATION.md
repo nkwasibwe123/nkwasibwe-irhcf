@@ -239,3 +239,24 @@ Security and product limits:
 - Validate queued message shape, conversation ID, UUID idempotency key and 5,000-character body limit when reading persisted entries.
 - Require a resolved positive account ID before queueing, avoiding storage under a shared "unknown" account key.
 - Queue remains best-effort, browser-local and unencrypted; it is not suitable for sensitive content and is not the native Android outbox.
+
+## NCC device-security dependency and release gate (verified 2026-12-31)
+
+The completion branch does **not** currently contain the server-side NCC signed-device proof implementation. The proposed implementation is tracked separately in draft PR #636, with browser enrollment/recovery end-to-end tests in draft PR #643. Both PRs were observed open and unmerged during this review. Their code must not be treated as part of this branch or as deployed functionality.
+
+The proposed PR #636 design includes:
+- P-256 device key enrollment, with a non-exportable browser private key and server-side public JWK.
+- Authenticated requests signed over uppercase method, exact path plus query, timestamp, fresh nonce and SHA-256 digest of the exact request-body bytes.
+- Server verification of active device binding, matching device UUID, five-minute clock-skew limit, signature encoding and PostgreSQL-backed nonce replay rejection.
+- Fail-closed behavior for proof/database failures, no-store responses after successful proof, and bounded expired-nonce cleanup.
+- Account authentication plus device proof for routes mounted under /api/social and device-bound NCC card operations; initial unbound bootstrap is intended to be narrowly scoped to card enrollment only.
+
+These are **proposed branch changes**, not verified functionality in the completion branch. Before depending on them:
+1. Review and merge the device-security PR chain in dependency order, after resolving conflicts and obtaining passing CI.
+2. Confirm that the exact server middleware is mounted on every protected route and that raw request bytes are captured before JSON parsing.
+3. Run integration tests for active, missing, mismatched and revoked bindings; timestamp boundaries; malformed signatures; duplicate and concurrent nonces; query-string/body tampering; and database outage fail-closed behavior.
+4. Verify enrollment, recovery, key rotation/revocation and logout/recovery semantics with real supported browsers and Android hardware. Native Android Keystore SDK source is not proof of a complete Android application or production integration.
+5. Keep any route without enforced device proof explicitly marked as bearer-authenticated only; do not describe it as device-bound.
+6. Do not claim production readiness until independent security review, operational monitoring and rollback/recovery checks pass.
+
+No paid infrastructure or external service is required for the local implementation/test work described above. Production activation remains subject to the zero-cost and explicit-approval policy in this specification.
