@@ -1,14 +1,4 @@
 
-test("GitHub Actions QA workflow uses a disposable PostgreSQL service and read-only permissions", () => {
-  const workflow = fs.readFileSync(path.join(root, ".github", "workflows", "backend-node-tests.yml"), "utf8");
-  assert.match(workflow, /permissions:\\s*contents: read/);
-  assert.match(workflow, /timeout-minutes: 10/);
-  assert.match(workflow, /image: postgres:16/);
-  assert.match(workflow, /NCC_POSTGRES_URL: postgres:\\/\\/postgres:postgres@localhost:5432\\/postgres/);
-  assert.match(workflow, /npm ci --ignore-scripts/);
-  assert.match(workflow, /node scripts\\/ncc-quality-gate\\.js/);
-  assert.doesNotMatch(workflow, /secrets\\./);
-});
 "use strict";
 
 const test = require("node:test");
@@ -74,4 +64,15 @@ test("quality gate refuses remote PostgreSQL URLs without exposing credentials",
   assert.equal(result.status, 2);
   assert.match(result.stderr, /production and remote database URLs are blocked/);
   assert.doesNotMatch(result.stderr + result.stdout, /private-user|private-password|db\.example\.com/);
+});
+
+test("GitHub Actions QA workflow uses a disposable PostgreSQL service and read-only permissions", () => {
+  const workflow = fs.readFileSync(path.join(root, ".github", "workflows", "backend-node-tests.yml"), "utf8");
+  assert.match(workflow, /permissions:\s*contents: read/);
+  assert.match(workflow, /timeout-minutes: 10/);
+  assert.match(workflow, /image: postgres:16/);
+  assert.match(workflow, /NCC_POSTGRES_URL: postgres:\/\/postgres:postgres@localhost:5432\/postgres/);
+  assert.match(workflow, /npm ci --ignore-scripts/);
+  assert.match(workflow, /node scripts\/ncc-quality-gate\.js/);
+  assert.doesNotMatch(workflow, /secrets\./);
 });
