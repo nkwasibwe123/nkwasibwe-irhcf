@@ -17,6 +17,10 @@ on:
       - "backend/core/ncc-native-sdk-interoperability.test.js"
       - ".github/workflows/ncc-native-sdk-validation.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
