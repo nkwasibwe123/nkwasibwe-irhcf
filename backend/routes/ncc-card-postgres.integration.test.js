@@ -20,7 +20,11 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
       await client.query(`
         CREATE TABLE users (
           id SERIAL PRIMARY KEY,
-          name TEXT NOT NULL
+          name TEXT NOT NULL,
+          email TEXT UNIQUE NOT NULL,
+          password_hash TEXT NOT NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
         CREATE TABLE ncc_device_bindings (
           device_id UUID PRIMARY KEY,
@@ -39,7 +43,8 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
           CONSTRAINT ncc_member_cards_member_number_format
             CHECK (member_number ~ '^OLD')
         );
-        INSERT INTO users(name) VALUES ('Legacy Account');
+        INSERT INTO users(name,email,password_hash)
+          VALUES ('Legacy Account','legacy@example.test','test-hash');
         INSERT INTO ncc_member_cards(id,user_id,member_number,sex_code)
           VALUES(gen_random_uuid(),1,'OLD0000001','legacy-private-value');
       `);
@@ -53,7 +58,9 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
       assert.equal(legacy.rows[0].sex_code, "legacy-private-value");
       await client.query("UPDATE ncc_member_cards SET status='suspended' WHERE user_id=1");
 
-      await client.query("INSERT INTO users(name) VALUES ('New Account') RETURNING id");
+      await client.query(
+        "INSERT INTO users(name,email,password_hash) VALUES ('New Account','new@example.test','test-hash') RETURNING id"
+      );
       const issued = await client.query(
         "SELECT member_number FROM ncc_member_cards WHERE user_id=2"
       );
@@ -74,7 +81,9 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
       assert.equal(unique.rows[0].count, 2);
 
       await client.query("BEGIN");
-      await client.query("INSERT INTO users(name) VALUES ('Rolled Back Account')");
+      await client.query(
+        "INSERT INTO users(name,email,password_hash) VALUES ('Rolled Back Account','rollback@example.test','test-hash')"
+      );
       const transactional = await client.query(
         "SELECT COUNT(*)::int AS count FROM ncc_member_cards WHERE user_id=3"
       );
