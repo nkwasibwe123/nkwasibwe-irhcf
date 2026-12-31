@@ -1,0 +1,85 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const { Pool } = require("pg");
+const { ensureNccCardSchema } = require("./ncc-card-routes");
+
+const connectionString = process.env.NCC_POSTGRES_URL;
+
+test("PostgreSQL issues NCC cards transactionally, backfills accounts, and preserves legacy cards",
+  { skip: !connectionString && "NCC_POSTGRES_URL is not configured" },
+  async () => {
+    const pool = new Pool({ connectionString, max: 1 });
+    const client = await pool.connect();
+    const schema = "ncc_it_" + crypto.randomUUID().replace(/-/g, "");
+    try {
+      await client.query('CREATE SCHEMA "' + schema + '"');
+      await client.query('SET search_path TO "' + schema + '"');
+      await client.query(`
+        CREATE TABLE users (
+          id SERIAL PRIMARY KEY,
+          name TEXT NOT NULL
+        );
+        CREATE TABLE ncc_device_bindings (
+          device_id UUID PRIMARY KEY,
+          user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+          status TEXT NOT NULL,
+          public_key_jwk JSONB NOT NULL
+        );
+        CREATE TABLE ncc_member_cards (
+          id UUID PRIMARY KEY,
+          user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+          member_number VARCHAR(10) NOT NULL UNIQUE,
+          status TEXT NOT NULL DEFAULT 'active',
+          issued_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          valid_until TIMESTAMPTZ NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '5 years'),
+          sex_code TEXT,
+          CONSTRAINT ncc_member_cards_member_number_format
+            CHECK (member_number ~ '^OLD')
+        );
+        INSERT INTO users(name) VALUES ('Legacy Account');
+        INSERT INTO ncc_member_cards(id,user_id,member_number,sex_code)
+          VALUES(gen_random_uuid(),1,'OLD0000001','legacy-private-value');
+      `);
+
+      await ensureNccCardSchema({ query: client.query.bind(client) });
+
+      const legacy = await client.query(
+        "SELECT member_number,status,sex_code FROM ncc_member_cards WHERE user_id=1"
+      );
+      assert.equal(legacy.rows[0].member_number, "OLD0000001");
+      assert.equal(legacy.rows[0].sex_code, "legacy-private-value");
+      await client.query("UPDATE ncc_member_cards SET status='suspended' WHERE user_id=1");
+
+      await client.query("INSERT INTO users(name) VALUES ('New Account') RETURNING id");
+      const issued = await client.query(
+        "SELECT member_number FROM ncc_member_cards WHERE user_id=2"
+      );
+      assert.equal(issued.rows.length, 1);
+      assert.match(issued.rows[0].member_number, /^250[0-9]{7}$/);
+
+      await client.query("SELECT ncc_issue_member_card($1)", [2]);
+      const count = await client.query("SELECT COUNT(*)::int AS count FROM ncc_member_cards");
+      assert.equal(count.rows[0].count, 2);
+
+      await assert.rejects(
+        client.query("UPDATE ncc_member_cards SET member_number='BAD0000001' WHERE user_id=2"),
+        /NCC member number must use/
+      );
+      const unique = await client.query(
+        "SELECT COUNT(DISTINCT member_number)::int AS count FROM ncc_member_cards"
+      );
+      assert.equal(unique.rows[0].count, 2);
+    } finally {
+      try {
+        await client.query("RESET search_path");
+        await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE');
+      } finally {
+        client.release();
+        await pool.end();
+      }
+    }
+  }
+);
