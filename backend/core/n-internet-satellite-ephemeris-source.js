@@ -1,5 +1,6 @@
 "use strict";
 
+const net = require("node:net");
 const { inspectTleRecords } = require("./n-internet-satellite-ephemeris");
 
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
@@ -16,7 +17,7 @@ function validateEphemerisSourceUrl(value, allowedHosts) {
       url.port === "" &&
       !url.username && !url.password &&
       !url.search && !url.hash &&
-      !/^\d+(?:\.\d+){3}$/.test(host) &&
+      net.isIP(host) === 0 &&
       host !== "localhost" &&
       allow.includes(host);
   } catch {
