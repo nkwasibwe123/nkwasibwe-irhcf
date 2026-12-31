@@ -33,7 +33,7 @@ test("middleware rejects requests when exact raw bytes were not captured",async(
   const pair=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"}),jwk=pair.publicKey.export({format:"jwk"});
   const mw=createNccDeviceProofMiddleware({pool:{async query(){return{rows:[{device_id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",status:"active",public_key_jwk:jwk}]};}}});
   const res=response();
-  await mw({user:{id:1},method:"POST",originalUrl:"/api/ncc/card",body:{x:1},get:()=>""},res,()=>assert.fail("must fail closed"));
+  await mw({user:{id:1},method:"POST",originalUrl:"/api/ncc/card",body:{x:1},get:name=>name==="X-NCC-Device-ID"?"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa":""},res,()=>assert.fail("must fail closed"));
   assert.equal(res.state.statusCode,400);
   assert.equal(res.state.body.code,"NCC_RAW_BODY_REQUIRED");
 });
