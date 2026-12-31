@@ -50,6 +50,17 @@
       <p class="nr-muted">Detector status does not scan radio frequencies. A compatible physical receiver and fresh orbital data are required. Connector status does not activate a paid provider service or grant data.</p>
     </section>
 
+    <section id="gatewayReadinessPanel" class="nr-panel" hidden>
+      <div class="nr-section-heading"><div><h2>Gateway readiness gate</h2><p>Owner-only, read-only review of trusted upstream, core, RAN, regulatory, cost and security evidence.</p></div><button id="refreshGatewayReadinessButton" class="nr-button nr-secondary" type="button">Check readiness</button></div>
+      <div class="nr-stat-grid">
+        <div class="nr-stat"><span>Readiness</span><strong id="gatewayReadinessState">—</strong><small>Evidence gate only</small></div>
+        <div class="nr-stat"><span>Blockers</span><strong id="gatewayReadinessBlockers">—</strong><small>Missing or stale evidence</small></div>
+      </div>
+      <p id="gatewayReadinessMessage" class="nr-muted" role="status" aria-live="polite">Gateway readiness has not been checked.</p>
+      <pre id="gatewayReadinessOutput" class="nr-output" aria-live="polite">No gateway readiness report.</pre>
+      <p class="nr-muted">Even a complete report does not activate internet, radio transmission, packet forwarding or subscriber quota.</p>
+    </section>
+
     <section id="labSimulationPanel" class="nr-panel" hidden>
       <div class="nr-section-heading"><div><h2>Satellite + Tower Network Lab</h2><p>Gerageza topology ukoresheje synthetic inputs. Iyi simulator ntigerageza internet nyayo cyangwa radio signal.</p></div><span class="nr-badge" data-state="unknown">LAB ONLY</span></div>
       <form id="labSimulationForm" class="ni-form">
