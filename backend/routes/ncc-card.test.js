@@ -12,7 +12,7 @@ test("NCC issues one free member card per account and does not represent a payme
   const calls = [];
   const pool = { async query(sql, params) {
     calls.push({ sql, params });
-    if (sql.includes("SELECT c.card_number")) return { rows: [{ card_number:"NCC-0123456789",holder_name:"Test Member",issued_at:"2026-12-30T00:00:00Z",expires_at:"2031-12-30T00:00:00Z",status:"active" }] };
+    if (sql.includes("SELECT c.card_number")) return { rows: [{ card_number:"2501234567",holder_name:"Test Member",issued_at:"2026-12-30T00:00:00Z",expires_at:"2031-12-30T00:00:00Z",status:"active" }] };
     return { rows: [] };
   }};
   const router = createNccCardRouter({ pool, authenticateToken: function auth(_req,_res,next){next();} });
@@ -21,7 +21,10 @@ test("NCC issues one free member card per account and does not represent a payme
   await handler({ user:{id:7} },response);
   assert.equal(response.statusCode,200);
   assert.equal(response.body.success,true);
-  assert.equal(response.body.card.cardNumber,"NCC-0123456789");
+  assert.equal(response.body.card.cardNumber,"2501234567");
+  assert.match(response.body.card.cardNumber,/^250[0-9]{7}$/);
+  const insert = calls.find(x=>x.sql.includes("INSERT INTO ncc_cards"));
+  assert.match(insert.params[2],/^250[0-9]{7}$/);
   assert.equal(response.body.card.cardType,"FREE MEMBER CARD");
   assert.equal(response.body.card.isPaymentCard,false);
   assert.equal(response.body.card.status,"active");
@@ -30,7 +33,7 @@ test("NCC issues one free member card per account and does not represent a payme
   assert.match(response.body.serviceNotice,/not activated by this card alone/);
 });
 test("NCC card response is private and no-store", async () => {
-  const pool = { async query(sql) { return sql.includes("SELECT c.card_number") ? { rows:[{card_number:"NCC-0123456789",holder_name:"Member",issued_at:new Date(),expires_at:new Date(),status:"active"}] } : { rows:[] }; } };
+  const pool = { async query(sql) { return sql.includes("SELECT c.card_number") ? { rows:[{card_number:"2501234567",holder_name:"Member",issued_at:new Date(),expires_at:new Date(),status:"active"}] } : { rows:[] }; } };
   const router = createNccCardRouter({ pool, authenticateToken: function auth(_req,_res,next){next();} });
   const handler = router.stack.find(item=>item.route?.path==="/card").route.stack[1].handle;
   const response = {headers:{},setHeader(k,v){this.headers[k]=v;},status(n){this.statusCode=n;return this;},json(body){this.body=body;return this;}};

@@ -2499,3 +2499,153 @@ test("notification filters reject unknown types and invalid read states",async()
     r=await fetch(base+"/api/social/notifications/read",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({isRead:"false"})});assert.equal(r.status,400);
   });
 });
+
+
+test("contact discovery requires consent, bounds input, and does not persist contacts",async()=>{
+  let calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});return {rows:[{id:9,display_name:"NCC Friend"}]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/contacts/match",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({emails:["friend@example.com"]})});
+    assert.equal(r.status,400);
+    assert.equal(calls.length,0);
+    r=await fetch(base+"/api/social/contacts/match",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({consent:true,emails:Array.from({length:201},(_,i)=>"u"+i+"@example.com")})});
+    assert.equal(r.status,400);
+    assert.equal(calls.length,0);
+    r=await fetch(base+"/api/social/contacts/match",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({consent:true,emails:[" FRIEND@EXAMPLE.COM ","invalid","friend@example.com","self@example.com"]})});
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.retention,"not-stored");
+    assert.equal(data.matchedCount,1);
+    assert.match(calls[0].sql,/searchable/);
+    assert.match(calls[0].sql,/profile_visibility/);
+    assert.match(calls[0].sql,/social_blocks/);
+    assert.deepEqual(calls[0].params,[7,["friend@example.com","self@example.com"]]);
+    assert.equal(calls.length,1);
+  });
+});
+
+test("contact discovery returns no matches without querying when no valid addresses are supplied",async()=>{
+  let called=false;
+  const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/contacts/match",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({consent:true,emails:["bad"," "]})});
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.deepEqual(data.matches,[]);
+    assert.equal(data.retention,"not-stored");
+    assert.equal(called,false);
+  });
+});
+
+
+test("chat message send enforces atomic per-account rate limit before message writes",async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/INSERT INTO social_action_limits/.test(sql))return {rows:[]};
+    throw new Error("Conversation/message query must not run after quota rejection.");
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/42/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"hello"})});
+    assert.equal(r.status,429);
+    assert.equal(r.headers.get("retry-after"),"60");
+    const data=await r.json();
+    assert.equal(data.code,"CHAT_RATE_LIMITED");
+    assert.equal(calls.length,1);
+    assert.match(calls[0].sql,/action_count<30/);
+    assert.deepEqual(calls[0].params,[7]);
+  });
+});
+
+
+test("chat message idempotency key must be a UUID before database access",async()=>{
+  let called=false;
+  const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/42/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"hello",clientMessageId:"not-a-uuid"})});
+    assert.equal(r.status,400);
+    assert.equal(called,false);
+  });
+});
+
+test("chat message retry with the same client ID returns the original message without creating a duplicate",async()=>{
+  const calls=[];
+  const original={id:"91",conversation_id:"42",sender_id:7,body:"hello",client_message_id:"550e8400-e29b-41d4-a716-446655440000"};
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/INSERT INTO social_action_limits/.test(sql))return {rows:[{action_count:2}]};
+    if(/SELECT 1 FROM social_conversation_members WHERE conversation_id=\$1 AND user_id=\$2/.test(sql))return {rows:[{ok:1}]};
+    if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
+    if(/SELECT disappearing_seconds FROM social_conversation_preferences/.test(sql))return {rows:[]};
+    if(/INSERT INTO social_messages\(conversation_id,sender_id,body,reply_to_message_id,media,expires_at,client_message_id\)/.test(sql))return {rows:[]};
+    if(/SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,expires_at,client_message_id FROM social_messages WHERE sender_id=\$1 AND client_message_id=\$2/.test(sql))return {rows:[original]};
+    throw new Error("Unexpected query: "+sql);
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/42/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"hello",clientMessageId:original.client_message_id})});
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.duplicate,true);
+    assert.equal(data.message.id,"91");
+    assert.equal(calls.filter(c=>/INSERT INTO social_messages/.test(c.sql)).length,1);
+    assert.equal(calls.filter(c=>/UPDATE social_conversations/.test(c.sql)).length,0);
+  });
+});
+
+
+test("chat idempotency key cannot be reused for a different conversation or body",async()=>{
+  const original={id:"91",conversation_id:"12",sender_id:7,body:"original",client_message_id:"550e8400-e29b-41d4-a716-446655440000"};
+  const pool={query:async(sql)=>{
+    if(/INSERT INTO social_action_limits/.test(sql))return {rows:[{action_count:2}]};
+    if(/SELECT 1 FROM social_conversation_members WHERE conversation_id=\$1 AND user_id=\$2/.test(sql))return {rows:[{ok:1}]};
+    if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
+    if(/SELECT disappearing_seconds FROM social_conversation_preferences/.test(sql))return {rows:[]};
+    if(/INSERT INTO social_messages\(conversation_id,sender_id,body,reply_to_message_id,media,expires_at,client_message_id\)/.test(sql))return {rows:[]};
+    if(/SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,expires_at,client_message_id FROM social_messages WHERE sender_id=\$1 AND client_message_id=\$2/.test(sql))return {rows:[original]};
+    throw new Error("Unexpected query: "+sql);
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/42/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"different body",clientMessageId:original.client_message_id})});
+    assert.equal(r.status,409);
+    const data=await r.json();
+    assert.equal(data.code,"IDEMPOTENCY_KEY_REUSED");
+  });
+});
+
+
+test("offline message sync rejects invalid cursor without database access",async()=>{
+  let called=false;
+  const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/42/messages/sync?afterId=-1");
+    assert.equal(r.status,400);
+    assert.equal(called,false);
+  });
+});
+
+test("offline message sync returns ascending cursor page without advancing read receipts",async()=>{
+  const calls=[];
+  const rows=[
+    {id:"11",conversation_id:"42",sender_id:9,body:"one"},
+    {id:"12",conversation_id:"42",sender_id:9,body:"two"},
+    {id:"13",conversation_id:"42",sender_id:9,body:"three"}
+  ];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/SELECT 1 FROM social_conversation_members WHERE conversation_id=\$1 AND user_id=\$2/.test(sql))return {rows:[{ok:1}]};
+    if(/FROM social_messages/.test(sql)&&/id>\$2/.test(sql))return {rows};
+    if(/INSERT INTO social_message_deliveries/.test(sql))return {rows:[{message_id:"11"},{message_id:"12"}]};
+    throw new Error("Unexpected query: "+sql);
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/42/messages/sync?afterId=10&limit=2");
+    assert.equal(r.status,200);
+    assert.equal(r.headers.get("cache-control"),"private, no-store");
+    const data=await r.json();
+    assert.deepEqual(data.messages.map(m=>m.id),["11","12"]);
+    assert.equal(data.hasMore,true);
+    assert.equal(data.nextAfterId,"12");
+    assert.equal(calls.some(c=>/UPDATE social_conversation_members SET last_read_at/.test(c.sql)),false);
+    assert.equal(calls.some(c=>/INSERT INTO social_message_deliveries/.test(c.sql)),true);
+  });
+});

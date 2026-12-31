@@ -417,6 +417,9 @@ function ensureSocialSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_social_messages_conversation ON social_messages(conversation_id,id DESC);
+    ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS client_message_id UUID;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_social_messages_sender_client_id
+      ON social_messages(sender_id,client_message_id) WHERE client_message_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS social_reports (
       id BIGSERIAL PRIMARY KEY,
       reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1625,6 +1628,38 @@ router.delete("/notifications/read",async(req,res,next)=>{
   });
 
 
+  // Contact discovery is opt-in and ephemeral: submitted addresses are never stored.
+  // Only accounts that explicitly remain searchable and public are returned.
+  router.post("/contacts/match", async (req,res,next) => {
+    res.setHeader("Cache-Control","no-store");
+    if (req.body?.consent !== true) return fail(res,400,"Explicit contact-discovery consent is required.");
+    const raw = Array.isArray(req.body?.emails) ? req.body.emails : [];
+    if (raw.length > 200) return fail(res,400,"At most 200 email addresses can be matched per request.");
+    const emails = [...new Set(raw.map(value => typeof value === "string" ? value.trim().toLowerCase() : "")
+      .filter(value => value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)))];
+    if (!emails.length) return res.json({success:true,matches:[],submittedCount:raw.length,matchedCount:0,retention:"not-stored"});
+    try {
+      const result = await pool.query(
+        `SELECT u.id,COALESCE(p.display_name,u.name) AS display_name
+         FROM users u
+         LEFT JOIN social_profiles p ON p.user_id=u.id
+         LEFT JOIN social_privacy_settings ps ON ps.user_id=u.id
+         WHERE u.id<>$1
+           AND lower(u.email)=ANY($2::text[])
+           AND COALESCE(ps.searchable,TRUE)=TRUE
+           AND COALESCE(ps.profile_visibility,'public')='public'
+           AND COALESCE(p.visibility,'public')='public'
+           AND NOT EXISTS(SELECT 1 FROM social_blocks b WHERE
+             (b.blocker_id=$1 AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=$1))
+         ORDER BY COALESCE(p.display_name,u.name)
+         LIMIT 200`,
+        [userId(req),emails]
+      );
+      res.setHeader("Cache-Control","no-store");
+      return res.json({success:true,matches:result.rows,submittedCount:raw.length,matchedCount:result.rows.length,retention:"not-stored"});
+    } catch(error) { return next(error); }
+  });
+
   router.get("/events", async (req,res,next) => {
     const conversationId=req.query.conversationId;
     if(!validId(conversationId))return fail(res,400,"A valid conversationId is required.");
@@ -1887,6 +1922,42 @@ router.delete("/notifications/read",async(req,res,next)=>{
     }catch(error){return next(error);}
   });
 
+  // Incremental catch-up endpoint for clients reconnecting after being offline.
+  // Unlike opening the latest history page, sync does not advance read receipts.
+  router.get("/conversations/:conversationId/messages/sync", async (req,res,next) => {
+    if(!validId(req.params.conversationId))return fail(res,400,"Invalid conversation ID.");
+    const afterId=req.query.afterId==null?0:Number(req.query.afterId);
+    if(!Number.isSafeInteger(afterId)||afterId<0)return fail(res,400,"afterId must be a non-negative message ID.");
+    const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||50));
+    res.setHeader("Cache-Control","private, no-store");
+    try{
+      const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
+      if(!member.rows.length)return fail(res,404,"Conversation not found.");
+      const result=await pool.query(
+        `SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,forwarded_from_message_id,media,pinned_at,pinned_by,expires_at
+         FROM social_messages
+         WHERE conversation_id=$1 AND id>$2 AND (expires_at IS NULL OR expires_at>NOW())
+           AND NOT EXISTS(SELECT 1 FROM social_message_hidden_for h WHERE h.message_id=social_messages.id AND h.user_id=$3)
+         ORDER BY id ASC LIMIT $4`,
+        [req.params.conversationId,afterId,userId(req),limit+1]
+      );
+      const hasMore=result.rows.length>limit;
+      const messages=hasMore?result.rows.slice(0,limit):result.rows;
+      if(messages.length){
+        const deliveries=await pool.query(
+          `INSERT INTO social_message_deliveries(message_id,user_id)
+           SELECT id,$2 FROM unnest($1::bigint[]) AS ids(id)
+           WHERE EXISTS(SELECT 1 FROM social_messages m WHERE m.id=ids.id AND m.sender_id<>$2)
+           ON CONFLICT(message_id,user_id) DO NOTHING RETURNING message_id`,
+          [messages.map(row=>row.id),userId(req)]
+        );
+        if(deliveries.rows.length)publishConversationEvent(req.params.conversationId,"message.delivered",{userId:userId(req),messageIds:deliveries.rows.map(row=>String(row.message_id))});
+      }
+      const nextAfterId=messages.length?String(messages[messages.length-1].id):String(afterId);
+      return res.json({success:true,messages,hasMore,nextAfterId});
+    }catch(error){return next(error);}
+  });
+
   router.get("/conversations/:conversationId/messages", async (req,res,next) => {
     if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
     const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||50));
@@ -1977,8 +2048,11 @@ router.delete("/notifications/read",async(req,res,next)=>{
 
   router.post("/conversations/:conversationId/messages", async (req,res,next) => {
     if(!validId(req.params.conversationId)) return fail(res,400,"Invalid conversation ID.");
+    res.setHeader("Cache-Control","private, no-store");
     const body=String(req.body?.body||"").trim();
     const replyToMessageId=req.body?.replyToMessageId==null?null:req.body.replyToMessageId;
+    const clientMessageId=req.body?.clientMessageId==null?null:String(req.body.clientMessageId).trim();
+    if(clientMessageId!==null&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientMessageId)) return fail(res,400,"clientMessageId must be a valid UUID.");
     const rawMediaIds=req.body?.mediaAssetIds==null?[]:req.body.mediaAssetIds;
     if(!Array.isArray(rawMediaIds)||rawMediaIds.length>5||rawMediaIds.some(id=>!validId(id))) return fail(res,400,"Attach up to five valid uploaded media assets.");
     const mediaIds=[...new Set(rawMediaIds.map(Number))];
@@ -1986,6 +2060,19 @@ router.delete("/notifications/read",async(req,res,next)=>{
     if(!body||body.length>5000) return fail(res,400,"Message must contain 1–5000 characters.");
     if(replyToMessageId!==null&&!validId(replyToMessageId)) return fail(res,400,"Invalid reply target.");
     try {
+      // Atomic per-account limit: at most 30 messages per rolling minute.
+      // This is a server-side abuse guard, not a replacement for edge rate limiting.
+      const quota=await pool.query(
+        `INSERT INTO social_action_limits(user_id,action,window_started_at,action_count)
+         VALUES($1,'chat_message',NOW(),1)
+         ON CONFLICT(user_id,action) DO UPDATE SET
+           window_started_at=CASE WHEN social_action_limits.window_started_at<=NOW()-INTERVAL '1 minute' THEN NOW() ELSE social_action_limits.window_started_at END,
+           action_count=CASE WHEN social_action_limits.window_started_at<=NOW()-INTERVAL '1 minute' THEN 1 ELSE social_action_limits.action_count+1 END
+         WHERE social_action_limits.window_started_at<=NOW()-INTERVAL '1 minute' OR social_action_limits.action_count<30
+         RETURNING action_count`,
+        [userId(req)]
+      );
+      if(!quota.rows.length) return res.set("Retry-After","60").status(429).json({success:false,code:"CHAT_RATE_LIMITED",error:"Too many messages. Please wait before sending another."});
       const member=await pool.query("SELECT 1 FROM social_conversation_members WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
       if(!member.rows.length) return fail(res,404,"Conversation not found.");
       const blocked=await pool.query(
@@ -2014,7 +2101,32 @@ router.delete("/notifications/read",async(req,res,next)=>{
           if(assets.rows.length!==mediaIds.length){if(client)await db.query("ROLLBACK");return fail(res,404,"One or more attachments were not found in your uploads.");}
           media=assets.rows.map(asset=>({mediaId:String(asset.id),fileName:asset.file_name,mimeType:asset.mime_type,size:asset.byte_size,url:"/api/social/messages/media/"+asset.id+"/content"}));
         }
-        const inserted=await db.query("INSERT INTO social_messages(conversation_id,sender_id,body,reply_to_message_id,media,expires_at) VALUES($1,$2,$3,$4,$5::jsonb,CASE WHEN $6::int>0 THEN NOW()+($6::int*INTERVAL '1 second') ELSE NULL END) RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,expires_at",[req.params.conversationId,userId(req),body,replyToMessageId,JSON.stringify(media),disappearingSeconds]);
+        let inserted;
+        if(clientMessageId){
+          inserted=await db.query(
+            `INSERT INTO social_messages(conversation_id,sender_id,body,reply_to_message_id,media,expires_at,client_message_id)
+             VALUES($1,$2,$3,$4,$5::jsonb,CASE WHEN $6::int>0 THEN NOW()+($6::int*INTERVAL '1 second') ELSE NULL END,$7)
+             ON CONFLICT(sender_id,client_message_id) WHERE client_message_id IS NOT NULL DO NOTHING
+             RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,expires_at,client_message_id`,
+            [req.params.conversationId,userId(req),body,replyToMessageId,JSON.stringify(media),disappearingSeconds,clientMessageId]
+          );
+          if(!inserted.rows.length){
+            const existing=await db.query(
+              "SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,expires_at,client_message_id FROM social_messages WHERE sender_id=$1 AND client_message_id=$2",
+              [userId(req),clientMessageId]
+            );
+            if(!existing.rows.length)throw new Error("Idempotent message conflict could not be resolved.");
+            const prior=existing.rows[0];
+            if(String(prior.conversation_id)!==String(req.params.conversationId)||prior.body!==body){
+              if(client)await db.query("ROLLBACK");
+              return res.status(409).json({success:false,code:"IDEMPOTENCY_KEY_REUSED",error:"This clientMessageId was already used for a different message."});
+            }
+            if(client)await db.query("COMMIT");
+            return res.status(200).json({success:true,duplicate:true,message:prior});
+          }
+        }else{
+          inserted=await db.query("INSERT INTO social_messages(conversation_id,sender_id,body,reply_to_message_id,media,expires_at) VALUES($1,$2,$3,$4,$5::jsonb,CASE WHEN $6::int>0 THEN NOW()+($6::int*INTERVAL '1 second') ELSE NULL END) RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,expires_at",[req.params.conversationId,userId(req),body,replyToMessageId,JSON.stringify(media),disappearingSeconds]);
+        }
         await db.query("UPDATE social_conversations SET updated_at=NOW() WHERE id=$1",[req.params.conversationId]);
         await db.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
         if(client) await db.query("COMMIT");
