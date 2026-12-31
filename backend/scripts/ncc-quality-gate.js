@@ -73,6 +73,38 @@ if (!process.env.NCC_POSTGRES_URL) {
   process.exit(2);
 }
 
+let testDatabaseUrl;
+try {
+  testDatabaseUrl = new URL(process.env.NCC_POSTGRES_URL);
+} catch {
+  process.stderr.write("NCC_POSTGRES_URL must be a valid PostgreSQL connection URL.\\n");
+  process.exit(2);
+}
+
+const allowedDatabaseHosts = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "postgres"]);
+if (!["postgres:", "postgresql:"].includes(testDatabaseUrl.protocol) ||
+    !allowedDatabaseHosts.has(testDatabaseUrl.hostname.toLowerCase())) {
+  process.stderr.write(
+    "Refusing to run database tests against a non-local host. Use a disposable local/CI PostgreSQL instance; " +
+    "production and remote database URLs are blocked.\\n"
+  );
+  process.exit(2);
+}
+
+// Do not pass unrelated CI or developer secrets into test child processes.
+const testEnv = {
+  PATH: process.env.PATH || "",
+  HOME: process.env.HOME || "",
+  USERPROFILE: process.env.USERPROFILE || "",
+  TMP: process.env.TMP || "",
+  TEMP: process.env.TEMP || "",
+  SystemRoot: process.env.SystemRoot || "",
+  WINDIR: process.env.WINDIR || "",
+  CI: process.env.CI || "",
+  NODE_ENV: "test",
+  NCC_POSTGRES_URL: process.env.NCC_POSTGRES_URL
+};
+
 for (const dependency of ["express", "pg"]) {
   try {
     require.resolve(dependency, { paths: [backendRoot] });
