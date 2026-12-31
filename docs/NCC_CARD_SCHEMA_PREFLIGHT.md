@@ -51,7 +51,7 @@ WHERE conrelid = 'ncc_member_cards'::regclass
   AND contype = 'f';
 ```
 
-Confirm that `user_id` is unique and references `users(id)), and that `member_number` is globally unique. Review any existing triggers for side effects before rollout.
+Confirm that `user_id` is unique and references `users(id)`, and that `member_number` is globally unique. Review any existing triggers for side effects before rollout.
 
 ## 4. Check data quality without changing data
 
