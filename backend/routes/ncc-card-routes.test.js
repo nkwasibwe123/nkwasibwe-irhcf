@@ -215,3 +215,67 @@ test("bound device with a valid exact-body signature can idempotently issue its 
   assert.equal(issueCalled,true);
   assert.equal(readCalled,true);
 });
+
+
+function enrollmentRequest(pair, challengeId="eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee") {
+  const challenge="one-time-ncc-enrollment-challenge";
+  const signature=crypto.sign("sha256",Buffer.from(challenge,"utf8"),
+    {key:pair.privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");
+  return {challengeId,challenge,signature,publicKey:pair.publicKey.export({format:"jwk"})};
+}
+
+test("device enrollment commits challenge consumption and binding creation atomically",async()=>{
+  const pair=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+  const statements=[];
+  const client={
+    async query(sql){
+      statements.push(sql.trim().split(/\\s+/).slice(0,4).join(" "));
+      if(sql.includes("SELECT id FROM ncc_device_challenges"))return{rows:[{id:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}]};
+      if(sql.includes("UPDATE ncc_device_challenges"))return{rows:[{id:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}]};
+      if(sql.includes("INSERT INTO ncc_device_bindings"))return{rows:[{device_id:"ffffffff-ffff-4fff-8fff-ffffffffffff",enrolled_at:"2026-12-31T00:00:00Z"}]};
+      return{rows:[]};
+    },
+    release(){statements.push("RELEASE");}
+  };
+  const pool={async query(){return{rows:[]};},async connect(){return client;}};
+  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
+    const response=await fetch(base+"/ncc/device/enroll",{method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify(enrollmentRequest(pair))});
+    assert.equal(response.status,201);
+    const result=await response.json();
+    assert.equal(result.success,true);
+  });
+  const begin=statements.indexOf("BEGIN");
+  const select=statements.findIndex(s=>s.startsWith("SELECT id FROM ncc_device_challenges"));
+  const consume=statements.findIndex(s=>s.startsWith("UPDATE ncc_device_challenges"));
+  const insert=statements.findIndex(s=>s.startsWith("INSERT INTO ncc_device_bindings"));
+  const commit=statements.indexOf("COMMIT");
+  assert.ok(begin>=0&&select>begin&&consume>select&&insert>consume&&commit>insert,
+    "challenge consumption and device binding must be inside one transaction");
+  assert.ok(statements.includes("RELEASE"));
+});
+
+test("device enrollment rolls back challenge consumption when a binding already exists",async()=>{
+  const pair=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+  const statements=[];
+  const client={
+    async query(sql){
+      statements.push(sql.trim().split(/\\s+/).slice(0,4).join(" "));
+      if(sql.includes("SELECT id FROM ncc_device_challenges"))return{rows:[{id:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}]};
+      if(sql.includes("UPDATE ncc_device_challenges"))return{rows:[{id:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}]};
+      if(sql.includes("INSERT INTO ncc_device_bindings"))return{rows:[]};
+      return{rows:[]};
+    },
+    release(){statements.push("RELEASE");}
+  };
+  const pool={async query(){return{rows:[]};},async connect(){return client;}};
+  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
+    const response=await fetch(base+"/ncc/device/enroll",{method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify(enrollmentRequest(pair))});
+    assert.equal(response.status,409);
+    assert.equal((await response.json()).code,"NCC_DEVICE_ALREADY_BOUND");
+  });
+  assert.ok(statements.includes("ROLLBACK"));
+  assert.ok(!statements.includes("COMMIT"));
+  assert.ok(statements.includes("RELEASE"));
+});
