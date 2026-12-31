@@ -8,11 +8,10 @@ async function ensureNccCardSchema(pool) {
     CREATE TABLE IF NOT EXISTS ncc_member_cards (
       id UUID PRIMARY KEY,
       user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-      member_number VARCHAR(10) NOT NULL UNIQUE CHECK (member_number ~ '^25087[0-9]{5}$' OR member_number ~ '^25088[0-9]{5}$'),
-      sex_code CHAR(1) NOT NULL CHECK (sex_code IN ('7','8')),
-      sex_code_public_consent BOOLEAN NOT NULL DEFAULT FALSE CHECK (sex_code_public_consent = TRUE),
+      member_number VARCHAR(10) NOT NULL UNIQUE,
       status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','revoked')),
-      issued_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      issued_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      valid_until TIMESTAMPTZ NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '5 years')
     );
     ALTER TABLE ncc_member_cards
       ADD COLUMN IF NOT EXISTS valid_until TIMESTAMPTZ
@@ -22,35 +21,69 @@ async function ensureNccCardSchema(pool) {
       DROP COLUMN IF EXISTS sex_code;
     ALTER TABLE ncc_member_cards
       DROP CONSTRAINT IF EXISTS ncc_member_cards_member_number_check;
-    DO $ncc$
+    ALTER TABLE ncc_member_cards
+      DROP CONSTRAINT IF EXISTS ncc_member_cards_member_number_format;
+    ALTER TABLE ncc_member_cards
+      ADD CONSTRAINT ncc_member_cards_member_number_format
+      CHECK (member_number ~ '^250[0-9]{7}$');
+
+    CREATE OR REPLACE FUNCTION ncc_issue_member_card(p_user_id INTEGER)
+    RETURNS VOID LANGUAGE plpgsql AS $ncc_issue$
+    DECLARE
+      candidate TEXT;
+      attempt INTEGER;
     BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conrelid='ncc_member_cards'::regclass
-          AND conname='ncc_member_cards_member_number_format'
-      ) THEN
-        ALTER TABLE ncc_member_cards
-          ADD CONSTRAINT ncc_member_cards_member_number_format
-          CHECK (member_number ~ '^250[0-9]{7}
-    CREATE TABLE IF NOT EXISTS ncc_device_bindings (
-      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-      device_id UUID NOT NULL UNIQUE,
-      public_key_jwk JSONB NOT NULL,
-      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')),
-      enrolled_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      revoked_at TIMESTAMPTZ
-    );
-    CREATE TABLE IF NOT EXISTS ncc_device_challenges (
-      id UUID PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      challenge_hash CHAR(64) NOT NULL,
-      purpose TEXT NOT NULL CHECK (purpose IN ('enroll')),
-      expires_at TIMESTAMPTZ NOT NULL,
-      consumed_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-    CREATE INDEX IF NOT EXISTS idx_ncc_device_challenges_user_created
-      ON ncc_device_challenges(user_id, created_at DESC);
+      IF EXISTS (SELECT 1 FROM ncc_member_cards WHERE user_id = p_user_id) THEN
+        RETURN;
+      END IF;
+      FOR attempt IN 1..50 LOOP
+        candidate := '250' || LPAD(
+          (('x' || SUBSTR(MD5(gen_random_uuid()::text), 1, 8))::bit(32)::bigint % 10000000)::text,
+          7, '0'
+        );
+        BEGIN
+          INSERT INTO ncc_member_cards(id, user_id, member_number)
+          VALUES(gen_random_uuid(), p_user_id, candidate)
+          ON CONFLICT (user_id) DO NOTHING;
+          IF EXISTS (SELECT 1 FROM ncc_member_cards WHERE user_id = p_user_id) THEN
+            RETURN;
+          END IF;
+        EXCEPTION WHEN unique_violation THEN
+          -- Retry only when the globally unique member number collides.
+          NULL;
+        END;
+      END LOOP;
+      RAISE EXCEPTION 'NCC member number allocation exhausted for user %', p_user_id;
+    END
+    $ncc_issue$;
+
+    CREATE OR REPLACE FUNCTION ncc_auto_issue_member_card_trigger()
+    RETURNS TRIGGER LANGUAGE plpgsql AS $ncc_trigger$
+    BEGIN
+      PERFORM ncc_issue_member_card(NEW.id);
+      RETURN NEW;
+    END
+    $ncc_trigger$;
+
+    DROP TRIGGER IF EXISTS users_auto_issue_ncc_card ON users;
+    CREATE TRIGGER users_auto_issue_ncc_card
+      AFTER INSERT ON users
+      FOR EACH ROW EXECUTE FUNCTION ncc_auto_issue_member_card_trigger();
+
+    DO $ncc_backfill$
+    DECLARE account_row RECORD;
+    BEGIN
+      FOR account_row IN
+        SELECT u.id FROM users u
+        WHERE NOT EXISTS (
+          SELECT 1 FROM ncc_member_cards c WHERE c.user_id = u.id
+        )
+        ORDER BY u.id
+      LOOP
+        PERFORM ncc_issue_member_card(account_row.id);
+      END LOOP;
+    END
+    $ncc_backfill$;
   `);
   await ensureNccDeviceProofSchema(pool);
 }
