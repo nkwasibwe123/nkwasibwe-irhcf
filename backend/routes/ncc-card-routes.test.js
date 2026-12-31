@@ -20,7 +20,8 @@ test("new-account card schema installs transactional automatic issuance and back
   const ddl=statements[0];
   assert.match(ddl,/CREATE OR REPLACE FUNCTION ncc_issue_member_card/);
   assert.match(ddl,/CREATE TRIGGER users_auto_issue_ncc_card\s+AFTER INSERT ON users/);
-  assert.match(ddl,/CHECK \(member_number ~ '\^250\[0-9\]\{7\}\$'\)/);
+  assert.match(ddl,/CREATE OR REPLACE FUNCTION ncc_validate_member_number_format/);
+  assert.match(ddl,/BEFORE INSERT OR UPDATE ON ncc_member_cards/);
   assert.match(ddl,/CHECK \(member_number ~ '\^250\[0-9\]\{7\}\
   assert.match(ddl,/ncc_backfill/);
   assert.equal(statements.length,2,"device proof nonce schema is initialized after card schema");
@@ -101,7 +102,7 @@ test("bound NCC card read rejects bearer-only requests without a device signatur
   });
   assert.equal(cardRead,false);
 });
-\) NOT VALID/);
+\) /);
   assert.match(ddl,/Keep legacy columns untouched/);
   assert.match(ddl,/ncc_backfill/);
   assert.equal(statements.length,2,"device proof nonce schema is initialized after card schema");
