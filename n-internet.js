@@ -1,6 +1,9 @@
 "use strict";
 (() => {
-  // This page is hosted on a separate Render Static Site. Use the backend origin,\n  // not the page origin, so API requests do not hit the static-site 404 handler.\n  const API_BASE=String(window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com").replace(/\\/+$/,"");\n  const API=API_BASE+"/api/n-internet";
+  // This page is hosted on a separate Render Static Site. Use the backend origin,
+  // not the page origin, so API requests do not hit the static-site 404 handler.
+  const API_BASE=String(window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com").replace(/\\/+$/,"");
+  const API=API_BASE+"/api/n-internet";
   const token=(()=>{try{return localStorage.getItem("nkwasibwe_auth_token")||"";}catch(_){return "";}})();
   const $=id=>document.getElementById(id);
   let refreshInProgress=false;
@@ -271,9 +274,11 @@
     $("statusMessage").textContent="Loading network status and registered nodes…";
     try{
       if(!token)throw new Error("Sign in to Nkwasibwe IRHCF before managing N-Internet.");
-      $("satellitePanel").hidden=false;\n      await loadSatelliteStatus();
+      $("satellitePanel").hidden=false;
+      await loadSatelliteStatus();
       $("gatewayReadinessPanel").hidden=false;
-      await loadGatewayReadiness();\n      const status=await api("/status");
+      await loadGatewayReadiness();
+      const status=await api("/status");
       $("overallState").textContent=String(status.overallState||"unknown");
       $("forwardingState").textContent=status.networkForwardingActive===true?"ACTIVE":"DISABLED";
       $("wireguardState").textContent=String(status.transports?.wireguard?.state||"unknown");
@@ -345,7 +350,8 @@
     }
   });
 
-  $("refreshButton").addEventListener("click",()=>void refresh());\n  $("refreshSatelliteButton").addEventListener("click",()=>void loadSatelliteStatus());
+  $("refreshButton").addEventListener("click",()=>void refresh());
+  $("refreshSatelliteButton").addEventListener("click",()=>void loadSatelliteStatus());
   $("refreshGatewayReadinessButton").addEventListener("click",()=>void loadGatewayReadiness());
   $("predictSatellitePassesButton").addEventListener("click",()=>void predictSatellitePasses());
   $("refreshCacheDiagnosticsButton").addEventListener("click",()=>void loadCacheDiagnostics());
