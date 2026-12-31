@@ -24,7 +24,8 @@ const syntaxFiles = [
   "core/ncc-device-proof.test.js",
   "core/ncc-device-card-client-script.test.js",
   "routes/n-rendering-power.test.js",
-  "routes/n-rendering-power-ui.test.js"
+  "routes/n-rendering-power-ui.test.js",
+  "scripts/ncc-quality-gate.js"
 ];
 
 const testGroups = [
@@ -61,6 +62,14 @@ function run(label, args) {
     process.stderr.write(label + " failed (exit " + result.status + ").\n");
     process.exit(result.status || 1);
   }
+}
+
+if (!process.env.NCC_POSTGRES_URL) {
+  process.stderr.write(
+    "NCC_POSTGRES_URL is required. Configure a disposable local/test PostgreSQL database; " +
+    "the quality gate will not count a skipped database integration test as a pass.\\n"
+  );
+  process.exit(2);
 }
 
 for (const dependency of ["express", "pg"]) {
