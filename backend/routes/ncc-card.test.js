@@ -22,7 +22,9 @@ test("NCC issues one free member card per account and does not represent a payme
   assert.equal(response.statusCode,200);
   assert.equal(response.body.success,true);
   assert.equal(response.body.card.cardNumber,"2501234567");
-  assert.match(response.body.card.cardNumber,/^250\\d{7}$/);
+  assert.match(response.body.card.cardNumber,/^250[0-9]{7}$/);
+  const insert = calls.find(x=>x.sql.includes("INSERT INTO ncc_cards"));
+  assert.match(insert.params[2],/^250[0-9]{7}$/);
   assert.equal(response.body.card.cardType,"FREE MEMBER CARD");
   assert.equal(response.body.card.isPaymentCard,false);
   assert.equal(response.body.card.status,"active");
