@@ -317,6 +317,7 @@ function createNInternetRouter({
   // Owner-only gateway readiness report. Evidence must come from trusted server-side telemetry.
   // This route never changes routes, starts forwarding, or activates a quota.
   router.get("/gateway/readiness", ownerOnly, (req,res) => {
+    res.set("Cache-Control","private, no-store");
     try {
       const evidence = typeof getGatewayReadinessEvidence === "function" ? getGatewayReadinessEvidence() : null;
       const report = evaluateGatewayReadiness(evidence);
@@ -329,6 +330,7 @@ function createNInternetRouter({
   // Read-only satellite integration status. No RF scan, provider login,
   // terminal control, packet forwarding or quota activation occurs here.
   router.get("/satellite/status", (req,res) => {
+    res.set("Cache-Control","private, no-store");
     try {
       return res.json({
         success:true,
