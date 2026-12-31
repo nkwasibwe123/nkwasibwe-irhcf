@@ -109,3 +109,22 @@ test("device proof schema creates binding and one-time challenge roots before de
   assert.match(captured, /consumed_at TIMESTAMPTZ/);
   assert.match(captured, /device_id UUID NOT NULL REFERENCES ncc_device_bindings\(device_id\) ON DELETE CASCADE/);
 });
+
+test("expired and consumed enrollment challenges are deleted in bounded batches",async()=>{
+  const { cleanupExpiredNccDeviceChallenges }=require("./ncc-device-proof");
+  let captured;
+  const pool={async query(sql,params){captured={sql,params};return{rowCount:2,rows:[{id:"a"},{id:"b"}]};}};
+  assert.equal(await cleanupExpiredNccDeviceChallenges(pool,{limit:20}),2);
+  assert.match(captured.sql,/expires_at <= CURRENT_TIMESTAMP OR consumed_at IS NOT NULL/);
+  assert.match(captured.sql,/LIMIT \\$1/);
+  assert.match(captured.sql,/FOR UPDATE SKIP LOCKED/);
+  assert.deepEqual(captured.params,[20]);
+});
+test("challenge cleanup rejects unsafe batch sizes before database access",async()=>{
+  const { cleanupExpiredNccDeviceChallenges }=require("./ncc-device-proof");
+  let queried=false;
+  const pool={async query(){queried=true;return{rowCount:0,rows:[]};}};
+  for(const limit of [0,-1,1.5,5001,"500"]) await assert.rejects(cleanupExpiredNccDeviceChallenges(pool,{limit}),/between 1 and 5000/);
+  await assert.rejects(cleanupExpiredNccDeviceChallenges(null),/PostgreSQL query interface/);
+  assert.equal(queried,false);
+});
