@@ -41,21 +41,6 @@ jobs:
       - name: Install backend dependencies
         working-directory: backend
         run: npm ci --ignore-scripts
-      - name: Test GitHub App client and routes
+      - name: Run reusable NCC quality gate
         working-directory: backend
-        run: node --test integrations/github-app-client.test.js routes/github-app.test.js routes/n-internet.test.js routes/ncc-card-routes.test.js routes/ncc-device-enrollment.test.js
-      - name: Test NCC card issuance against real PostgreSQL
-        working-directory: backend
-        run: node --test routes/ncc-card-postgres.integration.test.js
-      - name: Test NCC identity proof modules
-        working-directory: backend
-        run: node --check core/ncc-identity-proof.js && node --test core/ncc-identity-proof.test.js && node --check core/ncc-google-identity-proof.js && node --test core/ncc-google-identity-proof.test.js
-      - name: Test NCC browser card and social signing client
-        working-directory: backend
-        run: node --check core/ncc-device-card-client-script.test.js && node --test core/ncc-device-card-client-script.test.js
-      - name: Test NCC exact raw-body device proof enforcement
-        working-directory: backend
-        run: node --check core/ncc-device-proof.js && node --check core/ncc-device-proof.test.js && node --test core/ncc-device-proof.test.js
-      - name: Test N rendering power routes and security guards
-        working-directory: backend
-        run: node --test routes/n-rendering-power.test.js
+        run: node scripts/ncc-quality-gate.js
