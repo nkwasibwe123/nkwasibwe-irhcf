@@ -43,7 +43,7 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Test GitHub App client and routes
         working-directory: backend
-        run: node --test integrations/github-app-client.test.js routes/github-app.test.js routes/n-internet.test.js routes/ncc-card-routes.test.js
+        run: node --test integrations/github-app-client.test.js routes/github-app.test.js routes/n-internet.test.js routes/ncc-card-routes.test.js routes/ncc-device-enrollment.test.js
       - name: Test NCC card issuance against real PostgreSQL
         working-directory: backend
         run: node --test routes/ncc-card-postgres.integration.test.js
