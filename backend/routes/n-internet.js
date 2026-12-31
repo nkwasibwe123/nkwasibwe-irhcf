@@ -9,6 +9,7 @@ const { simulateNetwork } = require("../core/n-internet-network-simulator");
 const { getSatelliteDetectorStatus, getSatelliteConnectorStatus } = require("../core/n-internet-satellite-adapters");
 const { fetchSatelliteEphemeris } = require("../core/n-internet-satellite-ephemeris-source");
 const { createSatellitePassPredictor } = require("../core/n-internet-satellite-pass-predictor");
+const { evaluateGatewayReadiness } = require("../core/n-internet-gateway-readiness");
 
 const TRANSPORT_ENV = [
   ["wireguard", "N_INTERNET_WIREGUARD_ENABLED"],
@@ -150,7 +151,8 @@ function createNInternetRouter({
   edgeCache = null,
   syncQueue = null,
   syncWorker = null,
-  gatewayAgentStore = null
+  gatewayAgentStore = null,
+  getGatewayReadinessEvidence = () => null
 } = {}) {
   if (typeof authenticateToken !== "function") {
     throw new TypeError("N-Internet routes require authentication.");
@@ -305,6 +307,18 @@ function createNInternetRouter({
         error:String(error?.message||error).slice(0,160),
         signalLock:false,internetLive:false
       });
+    }
+  });
+
+  // Owner-only gateway readiness report. Evidence must come from trusted server-side telemetry.
+  // This route never changes routes, starts forwarding, or activates a quota.
+  router.get("/gateway/readiness", ownerOnly, (req,res) => {
+    try {
+      const evidence = typeof getGatewayReadinessEvidence === "function" ? getGatewayReadinessEvidence() : null;
+      const report = evaluateGatewayReadiness(evidence);
+      return res.json({ success:true, gatewayReadiness:report });
+    } catch (error) {
+      return res.status(503).json({ success:false, code:"N_INTERNET_GATEWAY_READINESS_UNAVAILABLE", error:String(error?.message || error).slice(0,160), networkForwardingActive:false });
     }
   });
 
