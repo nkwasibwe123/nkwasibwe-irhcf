@@ -117,7 +117,9 @@ for (const dependency of ["express", "pg"]) {
   }
 }
 
-run("JavaScript syntax validation", ["--check", ...syntaxFiles]);
+for (const file of syntaxFiles) {
+  run("JavaScript syntax: " + file, ["--check", file]);
+}
 
 for (let i = 0; i < testGroups.length; i += 1) {
   run("NCC test group " + (i + 1) + "/" + testGroups.length, [
