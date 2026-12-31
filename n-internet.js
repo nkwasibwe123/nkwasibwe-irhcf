@@ -223,6 +223,23 @@
     }
   }
 
+  async function predictSatellitePasses(){
+    const button=$("predictSatellitePassesButton");
+    if(button)button.disabled=true;
+    $("satellitePredictionMessage").textContent="Requesting owner-only orbital prediction from fresh ephemeris data…";
+    $("satellitePredictionOutput").textContent="Loading prediction…";
+    try{
+      const result=await api("/satellite/ephemeris/predict",{method:"POST",body:JSON.stringify({})});
+      $("satellitePredictionOutput").textContent=JSON.stringify(result,null,2);
+      $("satellitePredictionMessage").textContent="Orbital geometry prediction returned. This is not RF lock, terminal connectivity or live internet.";
+    }catch(error){
+      $("satellitePredictionOutput").textContent="Prediction unavailable: "+String(error.message||error).slice(0,220);
+      $("satellitePredictionMessage").textContent="No orbital prediction is available. Check owner access and the configured ephemeris source/observer settings.";
+    }finally{
+      if(button)button.disabled=false;
+    }
+  }
+
   async function refresh(){
     if(refreshInProgress)return;
     refreshInProgress=true;
@@ -303,6 +320,7 @@
   });
 
   $("refreshButton").addEventListener("click",()=>void refresh());\n  $("refreshSatelliteButton").addEventListener("click",()=>void loadSatelliteStatus());
+  $("predictSatellitePassesButton").addEventListener("click",()=>void predictSatellitePasses());
   $("refreshCacheDiagnosticsButton").addEventListener("click",()=>void loadCacheDiagnostics());
   $("loadWireGuardPlanButton").addEventListener("click",()=>void loadWireGuardPlan());
 
