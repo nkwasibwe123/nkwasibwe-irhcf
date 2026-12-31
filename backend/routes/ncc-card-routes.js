@@ -178,10 +178,6 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     }
     try {
       const challengeHash=crypto.createHash("sha256").update(challenge,"utf8").digest("hex");
-      const pending=await pool.query(`SELECT id FROM ncc_device_challenges
-        WHERE id=$1 AND user_id=$2 AND purpose='enroll' AND challenge_hash=$3
-          AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP LIMIT 1`,[challengeId,userId,challengeHash]);
-      if(!pending.rows.length) return res.status(401).json({success:false,code:"NCC_DEVICE_CHALLENGE_INVALID_OR_EXPIRED"});
       let publicKey;
       try { publicKey=crypto.createPublicKey({key:jwk,format:"jwk"}); }
       catch { return res.status(400).json({success:false,code:"NCC_DEVICE_PUBLIC_KEY_INVALID"}); }
@@ -191,18 +187,53 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
           {key:publicKey,dsaEncoding:"ieee-p1363"},Buffer.from(signature,"base64url"));
       } catch { valid=false; }
       if(!valid) return res.status(401).json({success:false,code:"NCC_DEVICE_SIGNATURE_INVALID"});
-      // Consume only after the signature is valid. The conditional UPDATE is atomic:
-      // concurrent enrollment attempts can verify, but only one can consume the challenge.
-      const consumed=await pool.query(`UPDATE ncc_device_challenges SET consumed_at=CURRENT_TIMESTAMP
-        WHERE id=$1 AND user_id=$2 AND purpose='enroll' AND challenge_hash=$3
-          AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP
-        RETURNING id`,[challengeId,userId,challengeHash]);
-      if(!consumed.rows.length) return res.status(401).json({success:false,code:"NCC_DEVICE_CHALLENGE_INVALID_OR_EXPIRED"});
-      const deviceId=crypto.randomUUID();
-      const saved=await pool.query(`INSERT INTO ncc_device_bindings(user_id,device_id,public_key_jwk,status)
-        VALUES($1,$2,$3::jsonb,'active') ON CONFLICT(user_id) DO NOTHING RETURNING device_id,enrolled_at`,
-        [userId,deviceId,JSON.stringify({kty:"EC",crv:"P-256",x:jwk.x,y:jwk.y,ext:true,key_ops:["verify"]})]);
-      if(!saved.rows.length) return res.status(409).json({success:false,code:"NCC_DEVICE_ALREADY_BOUND",message:"A device is already enrolled. Verified recovery is required before replacement."});
+
+      // Challenge consumption and binding creation must commit or roll back together.
+      // Locking the challenge row also serializes concurrent attempts using the same challenge.
+      const client=await pool.connect();
+      let transactionOpen=false;
+      let saved;
+      try {
+        await client.query("BEGIN");
+        transactionOpen=true;
+        const pending=await client.query(`SELECT id FROM ncc_device_challenges
+          WHERE id=$1 AND user_id=$2 AND purpose='enroll' AND challenge_hash=$3
+            AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP
+          FOR UPDATE`,[challengeId,userId,challengeHash]);
+        if(!pending.rows.length) {
+          await client.query("ROLLBACK");
+          transactionOpen=false;
+          return res.status(401).json({success:false,code:"NCC_DEVICE_CHALLENGE_INVALID_OR_EXPIRED"});
+        }
+        const consumed=await client.query(`UPDATE ncc_device_challenges SET consumed_at=CURRENT_TIMESTAMP
+          WHERE id=$1 AND user_id=$2 AND purpose='enroll' AND challenge_hash=$3
+            AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP
+          RETURNING id`,[challengeId,userId,challengeHash]);
+        if(!consumed.rows.length) {
+          await client.query("ROLLBACK");
+          transactionOpen=false;
+          return res.status(401).json({success:false,code:"NCC_DEVICE_CHALLENGE_INVALID_OR_EXPIRED"});
+        }
+        const deviceId=crypto.randomUUID();
+        saved=await client.query(`INSERT INTO ncc_device_bindings(user_id,device_id,public_key_jwk,status)
+          VALUES($1,$2,$3::jsonb,'active') ON CONFLICT(user_id) DO NOTHING RETURNING device_id,enrolled_at`,
+          [userId,deviceId,JSON.stringify({kty:"EC",crv:"P-256",x:jwk.x,y:jwk.y,ext:true,key_ops:["verify"]})]);
+        if(!saved.rows.length) {
+          await client.query("ROLLBACK");
+          transactionOpen=false;
+          return res.status(409).json({success:false,code:"NCC_DEVICE_ALREADY_BOUND",message:"A device is already enrolled. Verified recovery is required before replacement."});
+        }
+        await client.query("COMMIT");
+        transactionOpen=false;
+      } catch(error) {
+        if(transactionOpen) {
+          try { await client.query("ROLLBACK"); } catch {}
+          transactionOpen=false;
+        }
+        throw error;
+      } finally {
+        client.release();
+      }
       return res.status(201).set("Cache-Control","no-store").json({
         success:true,device:{deviceId:saved.rows[0].device_id,status:"active",enrolledAt:saved.rows[0].enrolled_at},
         enforcement:"CARD_API_DEVICE_BOUND",
