@@ -14,6 +14,7 @@ test("satellite detector defaults to no detection without orbital source, observ
 test("satellite detector reports configured but never claims a satellite was detected",()=>{
  const result=getSatelliteDetectorStatus({env:{
   N_INTERNET_SATELLITE_EPHEMERIS_SOURCE_URL:"https://orbit.example/tle",
+  N_INTERNET_SATELLITE_EPHEMERIS_ALLOWED_HOSTS:"orbit.example",
   N_INTERNET_SATELLITE_OBSERVER_LAT:"-1.95",
   N_INTERNET_SATELLITE_OBSERVER_LON:"30.06",
   N_INTERNET_SATELLITE_RECEIVER_ID:"dish-rw-001"
