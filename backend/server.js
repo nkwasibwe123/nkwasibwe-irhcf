@@ -374,7 +374,11 @@ app.use(
       "Authorization",
       "Idempotency-Key",
       "X-Request-ID",
-      "X-Session-ID"
+      "X-Session-ID",
+      "X-NCC-Device-ID",
+      "X-NCC-Timestamp",
+      "X-NCC-Nonce",
+      "X-NCC-Signature"
     ]
   })
 );
@@ -382,6 +386,11 @@ app.use(
 // ============================================================
 // JSON BODY PARSER
 // ============================================================
+
+app.use((req, res, next) => {
+  req.rawBody = Buffer.alloc(0);
+  next();
+});
 
 app.use(
   express.json({
