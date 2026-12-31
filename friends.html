@@ -434,7 +434,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
    const timestamp=String(Date.now()),nonce=base64url(crypto.getRandomValues(new Uint8Array(24)));
    const method=String(options.method||"GET").toUpperCase(),bodyText=options.body===undefined?"":String(options.body);
    const bodyHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bodyText)))).map(v=>v.toString(16).padStart(2,"0")).join("");
-   const canonical=[method,path,timestamp,nonce,bodyHash].join("\\n");
+   const canonical=[method,path,timestamp,nonce,bodyHash].join("\n");
    const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},device.privateKey,new TextEncoder().encode(canonical));
    Object.assign(headers,{"X-NCC-Device-ID":device.deviceId,"X-NCC-Timestamp":timestamp,"X-NCC-Nonce":nonce,"X-NCC-Signature":base64url(signature)});
   }
