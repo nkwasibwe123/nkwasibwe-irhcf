@@ -4,7 +4,7 @@
 
 Autonomous operations are split into guarded layers. Monitoring and evidence collection may run automatically; production-changing actions remain gated.
 
-1. **Health monitoring** — the GitHub Actions watchdog checks the public health endpoint on a 30-minute schedule and can also be started manually.
+1. **Health monitoring** — the GitHub Actions watchdog checks the public health endpoint every six hours and can also be started manually.
 2. **Failure analysis** — the backend self-improvement worker groups recent failed tasks and records evidence-backed proposals. It does not edit production code.
 3. **Candidate construction** — the candidate build worker can run a bounded capability lifecycle only when the local model and isolated sandbox are configured and the explicit zero-cost sandbox confirmation is present.
 4. **Validation and review** — candidate output must pass the required checks and remain unpublished for human review.
