@@ -22,3 +22,7 @@ Android apps cannot silently select or aggregate both SIMs into one cellular dat
 
 ## Validation still required
 The Kotlin sources must be built with a compatible Android SDK/Gradle toolchain and tested on the physical X6725. Verify Wi-Fi, MTN cellular, Airtel cellular, SIM switching, loss of coverage, airplane mode, and app process restart. Do not label this foundation production-ready until those tests pass.
+
+
+## Backend reachability diagnostic
+The Android screen includes a user-triggered HTTPS request to the production API health endpoint. It reports only whether the endpoint answered and the approximate round-trip time. A successful result proves that the phone's current default network can reach the backend; it does **not** prove that N-Internet is forwarding traffic, that Airtel data has been provisioned by N-Internet, or that a gateway is connected. The check is bounded by connection/read timeouts and does not send credentials or inspect traffic contents.
