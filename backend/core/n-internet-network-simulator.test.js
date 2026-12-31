@@ -50,7 +50,7 @@ test("unapproved spectrum/site remains blocked from radio readiness", () => {
 });
 
 test("security, regulatory, and cost gates fail closed", () => {
-  const secure = simulateNetwork({ safety: { securityApproved: false } });
+  const secure = simulateNetwork({ safety: { securityApproved: false, securityCheckRequested: true } });
   assert.equal(secure.state, STATES.SECURITY_BLOCKED);
 
   const regulatory = simulateNetwork({
