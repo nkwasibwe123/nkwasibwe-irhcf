@@ -1628,6 +1628,7 @@ router.delete("/notifications/read",async(req,res,next)=>{
   // Contact discovery is opt-in and ephemeral: submitted addresses are never stored.
   // Only accounts that explicitly remain searchable and public are returned.
   router.post("/contacts/match", async (req,res,next) => {
+    res.setHeader("Cache-Control","no-store");
     if (req.body?.consent !== true) return fail(res,400,"Explicit contact-discovery consent is required.");
     const raw = Array.isArray(req.body?.emails) ? req.body.emails : [];
     if (raw.length > 200) return fail(res,400,"At most 200 email addresses can be matched per request.");
