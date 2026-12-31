@@ -176,10 +176,9 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     }
     try {
       const challengeHash=crypto.createHash("sha256").update(challenge,"utf8").digest("hex");
-      const pending=await pool.query(`UPDATE ncc_device_challenges SET consumed_at=CURRENT_TIMESTAMP
+      const pending=await pool.query(`SELECT id FROM ncc_device_challenges
         WHERE id=$1 AND user_id=$2 AND purpose='enroll' AND challenge_hash=$3
-          AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP
-        RETURNING id`,[challengeId,userId,challengeHash]);
+          AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP LIMIT 1`,[challengeId,userId,challengeHash]);
       if(!pending.rows.length) return res.status(401).json({success:false,code:"NCC_DEVICE_CHALLENGE_INVALID_OR_EXPIRED"});
       let publicKey;
       try { publicKey=crypto.createPublicKey({key:jwk,format:"jwk"}); }
@@ -190,6 +189,13 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
           {key:publicKey,dsaEncoding:"ieee-p1363"},Buffer.from(signature,"base64url"));
       } catch { valid=false; }
       if(!valid) return res.status(401).json({success:false,code:"NCC_DEVICE_SIGNATURE_INVALID"});
+      // Consume only after the signature is valid. The conditional UPDATE is atomic:
+      // concurrent enrollment attempts can verify, but only one can consume the challenge.
+      const consumed=await pool.query(`UPDATE ncc_device_challenges SET consumed_at=CURRENT_TIMESTAMP
+        WHERE id=$1 AND user_id=$2 AND purpose='enroll' AND challenge_hash=$3
+          AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP
+        RETURNING id`,[challengeId,userId,challengeHash]);
+      if(!consumed.rows.length) return res.status(401).json({success:false,code:"NCC_DEVICE_CHALLENGE_INVALID_OR_EXPIRED"});
       const deviceId=crypto.randomUUID();
       const saved=await pool.query(`INSERT INTO ncc_device_bindings(user_id,device_id,public_key_jwk,status)
         VALUES($1,$2,$3::jsonb,'active') ON CONFLICT(user_id) DO NOTHING RETURNING device_id,enrolled_at`,
