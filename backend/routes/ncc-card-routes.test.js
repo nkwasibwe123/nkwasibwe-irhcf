@@ -2,6 +2,8 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const http=require("node:http");
+const fs=require("node:fs");
+const path=require("node:path");
 const express=require("express");
 const {createNccCardRouter,ensureNccCardSchema}=require("./ncc-card-routes");
 
@@ -102,8 +104,9 @@ test("bound NCC card read rejects bearer-only requests without a device signatur
   });
   assert.equal(cardRead,false);
 });
-\) /);
-  assert.match(ddl,/Keep legacy columns untouched/);
-  assert.match(ddl,/ncc_backfill/);
-  assert.equal(statements.length,2,"device proof nonce schema is initialized after card schema");
+
+test("server mounts NCC card endpoints under the documented /api/ncc path",()=>{
+  const serverSource=fs.readFileSync(path.join(__dirname,"..","server.js"),"utf8");
+  assert.match(serverSource,/app\\.use\\("\/api",\\s*createNccCardRouter\\(/);
+  assert.doesNotMatch(serverSource,/app\\.use\\("\/api\/payments\/nkwasibwe-pay",\\s*createNccCardRouter\\(/);
 });
