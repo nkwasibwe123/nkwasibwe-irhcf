@@ -18,7 +18,7 @@ function signedDeviceHeaders({privateKey,deviceId,path,method="GET",body=""}){
   const timestamp=String(Date.now());
   const nonce=crypto.randomBytes(24).toString("base64url");
   const bodyHash=crypto.createHash("sha256").update(Buffer.from(body,"utf8")).digest("hex");
-  const canonical=[method,path,timestamp,nonce,bodyHash].join("\\n");
+  const canonical=[method,path,timestamp,nonce,bodyHash].join("\n");
   const signature=crypto.sign("sha256",Buffer.from(canonical,"utf8"),
     {key:privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");
   return {"X-NCC-Device-ID":deviceId,"X-NCC-Timestamp":timestamp,
