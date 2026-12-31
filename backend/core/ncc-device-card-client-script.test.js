@@ -23,3 +23,10 @@ test("card client retrieves non-exportable key from the enrollment IndexedDB rec
   assert.match(source,/device\?\.privateKey&&device\?\.deviceId/);
   assert.doesNotMatch(source,/localStorage\.setItem\([^,]*DEVICE/);
 });
+
+test("card page uses the NCC API mount and does not ask for sex-category data",()=>{
+  assert.match(source,/call\("\/api\/ncc\/card"\)/);
+  assert.match(source,/call\("\/api\/ncc\/card\/issue"/);
+  assert.doesNotMatch(source,/nccGateCategory|nccGateConsent|sexCode|publicSexCodeConsent/);
+  assert.match(source,/created automatically when your Nkwasibwe IRHCF account is created/);
+});
