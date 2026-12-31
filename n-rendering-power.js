@@ -1031,5 +1031,20 @@
     $("migrationMessage").textContent = "Manifest prepared. It contains sanitized resource metadata only; no credentials, database exports or live workload data.";
   });
 
+  const copyQualityGateCommandButton = $("copyQualityGateCommandButton");
+  if (copyQualityGateCommandButton) {
+    copyQualityGateCommandButton.addEventListener("click", async () => {
+      const command = "node backend/scripts/ncc-quality-gate.js";
+      const status = $("qualityGateCopyStatus");
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+        await navigator.clipboard.writeText(command);
+        status.textContent = "Command copied. Run it from the repository root in a terminal.";
+      } catch (_) {
+        status.textContent = "Copy manually from the command shown above: " + command;
+      }
+    });
+  }
+
   refreshStatus().catch(showError);
 })();
