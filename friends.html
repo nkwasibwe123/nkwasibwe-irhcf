@@ -401,89 +401,71 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 </script>
 <div class="hero" data-dashboard="overview"><div><div class="eyebrow">Nkwasibwe IRHCF</div><h1>NCC 📞 — Nkwasibwe Communication Card</h1></div></div>
 <section class="feed-panel" id="nccMemberGate" aria-labelledby="nccMemberGateTitle">
-  <h2 id="nccMemberGateTitle">📞 Create your free NCC card</h2>
-  <p class="feed-subtitle">Create one unique NCC card for this account to discover other active NCC cardholders, message them and start calls.</p>
+  <h2 id="nccMemberGateTitle">📞 Your free NCC member card</h2>
+  <p class="feed-subtitle">Your unique NCC card is created automatically when your Nkwasibwe IRHCF account is created. It is a membership and communication identity, not a bank or payment card.</p>
   <div id="nccGateExisting" hidden><strong>Your NCC number</strong><p id="nccGateNumber" class="ncc-card-number"></p><p id="nccGateStatus" class="feed-subtitle"></p></div>
-  <div id="nccGateForm">
-    <label for="nccGateCategory">Choose the public category digit in your number</label>
-    <select id="nccGateCategory"><option value="">Choose…</option><option value="8">8 — Male category</option><option value="7">7 — Female category</option></select>
-    <label class="feed-subtitle"><input id="nccGateConsent" type="checkbox"> I understand that 7/8 reveals this category when I share my NCC number.</label>
-    <button id="nccGateCreate" class="feed-action" type="button">Create my free NCC card</button>
-    <p id="nccGateMessage" class="feed-subtitle" role="status" aria-live="polite">Sign in first. One card is allowed per account.</p>
-  </div>
+  <button id="nccGateRefresh" class="feed-action" type="button">Load / recover my NCC card</button>
+  <p id="nccGateMessage" class="feed-subtitle" role="status" aria-live="polite">Sign in to view your automatically issued NCC card.</p>
 </section>
 <script>
 (function(){
+ "use strict";
  const API=window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com";
- const TOKEN_KEY="nkwasibwe_auth_token";
- const form=document.getElementById("nccGateForm"),button=document.getElementById("nccGateCreate");
- const message=document.getElementById("nccGateMessage"),existing=document.getElementById("nccGateExisting"),number=document.getElementById("nccGateNumber");
+ const TOKEN_KEY="nkwasibwe_auth_token",DB_NAME="irhcf-ncc-device-key-v1";
+ const button=document.getElementById("nccGateRefresh"),message=document.getElementById("nccGateMessage");
+ const existing=document.getElementById("nccGateExisting"),number=document.getElementById("nccGateNumber");
+ if(!button||!message||!existing||!number)return;
  const token=()=>{try{return localStorage.getItem(TOKEN_KEY)||"";}catch(_){return "";}};
- function openDeviceDb(){return new Promise((resolve,reject)=>{const request=indexedDB.open("irhcf-ncc-device-key-v1",1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains("device"))request.result.createObjectStore("device");};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});}
- async function readDeviceRecord(){const db=await openDeviceDb();return new Promise((resolve,reject)=>{const tx=db.transaction("device","readonly"),request=tx.objectStore("device").get("current");request.onsuccess=()=>{db.close();resolve(request.result||null);};request.onerror=()=>{db.close();reject(request.error);};});}
+ function readDevice(){return new Promise((resolve,reject)=>{
+  const request=indexedDB.open(DB_NAME,1);
+  request.onsuccess=()=>{const db=request.result;if(!db.objectStoreNames.contains("device")){db.close();resolve(null);return;}
+   const tx=db.transaction("device","readonly"),get=tx.objectStore("device").get("current");
+   get.onsuccess=()=>{const value=get.result||null;db.close();resolve(value);};
+   get.onerror=()=>{db.close();reject(get.error);};
+  };
+  request.onerror=()=>reject(request.error);
+ });}
  function base64url(bytes){let binary="";for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
  async function call(path,options={}){
   const t=token();if(!t)throw new Error("Sign in to your Nkwasibwe IRHCF account first.");
   const headers={"Content-Type":"application/json","Authorization":"Bearer "+t,...(options.headers||{})};
-  if(/\/ncc\/card(?:\/issue)?$/.test(path)){
-   let device=null;try{device=await readDeviceRecord();}catch(_){device=null;}
-   if(device?.enrolled===true&&device?.privateKey&&device?.deviceId){
-    const timestamp=String(Date.now()),nonce=base64url(crypto.getRandomValues(new Uint8Array(24)));
-    const method=String(options.method||"GET").toUpperCase(),bodyText=options.body===undefined?"":String(options.body);
-    const bodyHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bodyText)))).map(value=>value.toString(16).padStart(2,"0")).join("");
-    const canonical=[method,path,timestamp,nonce,bodyHash].join("\n");
-    const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},device.privateKey,new TextEncoder().encode(canonical));
-    Object.assign(headers,{"X-NCC-Device-ID":device.deviceId,"X-NCC-Timestamp":timestamp,"X-NCC-Nonce":nonce,"X-NCC-Signature":base64url(signature)});
-   }
+  const device=await readDevice().catch(()=>null);
+  if(device?.enrolled===true&&device?.privateKey&&device?.deviceId){
+   const timestamp=String(Date.now()),nonce=base64url(crypto.getRandomValues(new Uint8Array(24)));
+   const method=String(options.method||"GET").toUpperCase(),bodyText=options.body===undefined?"":String(options.body);
+   const bodyHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bodyText)))).map(v=>v.toString(16).padStart(2,"0")).join("");
+   const canonical=[method,path,timestamp,nonce,bodyHash].join("\\n");
+   const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},device.privateKey,new TextEncoder().encode(canonical));
+   Object.assign(headers,{"X-NCC-Device-ID":device.deviceId,"X-NCC-Timestamp":timestamp,"X-NCC-Nonce":nonce,"X-NCC-Signature":base64url(signature)});
   }
   const response=await fetch(API+path,{...options,headers,cache:"no-store",credentials:"omit"});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.message||data.error||data.code||("NCC request failed ("+response.status+")."));
   return data;
  }
- async function signedSocialFetch(url,options={}){
-  const t=token();if(!t)throw new Error("Sign in to Nkwasibwe IRHCF to use NCC social services.");
-  const target=new URL(url,API),apiOrigin=new URL(API).origin;
-  if(target.origin!==apiOrigin||!target.pathname.startsWith("/api/social/"))throw new Error("NCC device signing is restricted to this account's social API.");
-  const device=await readDeviceRecord();
-  if(device?.enrolled!==true||!device?.privateKey||!device?.deviceId)throw new Error("NCC_DEVICE_ENROLLMENT_REQUIRED: Secure this phone in the NCC Device Security panel before using messages, calls and community services.");
-  const method=String(options.method||"GET").toUpperCase();
-  const bodyText=options.body===undefined?"":typeof options.body==="string"?options.body:null;
-  if(bodyText===null)throw new Error("NCC signed requests require a serialized request body.");
-  const timestamp=String(Date.now()),nonce=base64url(crypto.getRandomValues(new Uint8Array(24)));
-  const bodyHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bodyText)))).map(value=>value.toString(16).padStart(2,"0")).join("");
-  const signedPath=target.pathname+target.search;
-  const canonical=[method,signedPath,timestamp,nonce,bodyHash].join("\n");
-  const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},device.privateKey,new TextEncoder().encode(canonical));
-  const headers=new Headers(options.headers||{});
-  headers.set("Authorization","Bearer "+t);
-  headers.set("X-NCC-Device-ID",device.deviceId);
-  headers.set("X-NCC-Timestamp",timestamp);
-  headers.set("X-NCC-Nonce",nonce);
-  headers.set("X-NCC-Signature",base64url(signature));
-  return fetch(target.href,{...options,headers,cache:"no-store",credentials:"omit"});
- }
- window.IRHCFNCCDeviceSignedFetch=signedSocialFetch;
  function show(card){
-  number.textContent=String(card.memberNumber||"").replace(/^(\d{3})(\d)(\d)(\d{5})$/,"$1 $2 $3 $4");
-  existing.hidden=false;form.hidden=true;
-  message.textContent="Your free NCC card is active. Search by name or this NCC number to find other active cardholders.";
+  number.textContent=String(card.memberNumber||"").replace(/^(\\d{3})(\\d)(\\d)(\\d{5})$/,"$1 $2 $3 $4");
+  existing.hidden=false;button.hidden=true;
+  document.getElementById("nccGateStatus").textContent="Status: "+String(card.status||"unknown")+" · Free NCC membership card";
+  message.textContent="Your NCC card is ready.";
  }
  async function load(){
-  if(!token()){message.textContent="Sign in to create or view your NCC card.";return;}
-  try{const data=await call("/api/payments/nkwasibwe-pay/ncc/card");if(data.card)show(data.card);}
-  catch(e){if(e.message.includes("404")||e.message.toLowerCase().includes("not found")){message.textContent="No NCC card yet. Choose your category and create one free card.";}else message.textContent=e.message;}
- }
- button.addEventListener("click",async()=>{
-  const sexCode=document.getElementById("nccGateCategory").value;
-  if(!["7","8"].includes(sexCode)){message.textContent="Choose a category first.";return;}
-  if(!document.getElementById("nccGateConsent").checked){message.textContent="Confirm the privacy notice before continuing.";return;}
-  button.disabled=true;message.textContent="Creating your NCC card…";
-  try{const data=await call("/api/payments/nkwasibwe-pay/ncc/card/issue",{method:"POST",body:JSON.stringify({confirmFreeCard:true,sexCode,publicSexCodeConsent:true})});show(data.card);}
-  catch(e){message.textContent=e.message;}
+  if(!token()){message.textContent="Sign in to view your automatically issued NCC card.";return;}
+  button.disabled=true;message.textContent="Loading your NCC card…";
+  try{
+   let data;
+   try{data=await call("/api/ncc/card");}
+   catch(error){
+    if(!/404|NCC_CARD_NOT_ISSUED/.test(error.message))throw error;
+    data=await call("/api/ncc/card/issue",{method:"POST",body:"{}"});
+   }
+   if(!data.card)throw new Error("NCC_CARD_UNAVAILABLE");
+   show(data.card);
+  }catch(error){message.textContent=error.message+" If this phone has been enrolled, use its registered device key or verified recovery.";}
   finally{button.disabled=false;}
- });
- window.addEventListener("storage",e=>{if(e.key===TOKEN_KEY)load();});
+ }
+ button.addEventListener("click",load);
+ window.addEventListener("storage",event=>{if(event.key===TOKEN_KEY)load();});
  load();
 })();
 </script>
