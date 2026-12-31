@@ -6,6 +6,7 @@ const path = require("node:path");
 const { createNInternetNodeRegistry } = require("../core/n-internet-node-registry");
 const { createNInternetDailyQuotaLedger } = require("../core/n-internet-daily-quota-ledger");
 const { simulateNetwork } = require("../core/n-internet-network-simulator");
+const { getSatelliteDetectorStatus, getSatelliteConnectorStatus } = require("../core/n-internet-satellite-adapters");
 
 const TRANSPORT_ENV = [
   ["wireguard", "N_INTERNET_WIREGUARD_ENABLED"],
@@ -258,6 +259,23 @@ function createNInternetRouter({
       });
     } catch (error) {
       return res.status(400).json({ success:false, code:"N_INTERNET_SIMULATION_FAILED", error:String(error?.message || error).slice(0,200) });
+    }
+  });
+
+  // Read-only satellite integration status. No RF scan, orbital prediction,
+  // provider login, terminal control, packet forwarding or quota activation occurs here.
+  router.get("/satellite/status", (req,res) => {
+    try {
+      return res.json({
+        success:true,
+        detector:getSatelliteDetectorStatus(),
+        connector:getSatelliteConnectorStatus(),
+        internetLive:false,
+        networkForwardingActive:false,
+        quotaGrantActivated:false
+      });
+    } catch (error) {
+      return res.status(503).json({success:false,code:"N_INTERNET_SATELLITE_STATUS_UNAVAILABLE",error:String(error?.message||error).slice(0,200)});
     }
   });
 
