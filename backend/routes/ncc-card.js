@@ -109,7 +109,7 @@ function createNccCardRouter({ pool, authenticateToken } = {}) {
           dailyQuotaBytes:Number(network.daily_quota_bytes || 0),
           provisioning:"identity_linked_gateway_required"
         },
-        serviceNotice:"NCC is a free membership and communication card, not a payment card. Its N-Internet identity is prepared automatically, but internet access and data are not activated until an authorized, verified gateway and lawful upstream capacity are connected."
+        serviceNotice:"NCC is a free membership and communication card, not a payment card. Its N-Internet identity is prepared automatically, but internet access and data are not activated by this card alone; activation requires an authorized, verified gateway and lawful upstream capacity."
       });
     } catch {
       return res.status(503).json({ success:false, code:"NCC_CARD_UNAVAILABLE", error:"NCC card service is temporarily unavailable." });
