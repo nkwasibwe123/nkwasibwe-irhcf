@@ -26,9 +26,14 @@ async function ensureNccCardSchema(pool) {
     CREATE OR REPLACE FUNCTION ncc_validate_member_number_format()
     RETURNS TRIGGER LANGUAGE plpgsql AS $ncc_format$
     BEGIN
-      IF (TG_OP = 'INSERT' OR NEW.member_number IS DISTINCT FROM OLD.member_number)
-         AND NEW.member_number !~ '^250[0-9]{7}$' THEN
-        RAISE EXCEPTION 'NCC member number must use the 250 plus seven digits format';
+      IF TG_OP = 'INSERT' THEN
+        IF NEW.member_number !~ '^250[0-9]{7}$' THEN
+          RAISE EXCEPTION 'NCC member number must use the 250 plus seven digits format';
+        END IF;
+      ELSIF NEW.member_number IS DISTINCT FROM OLD.member_number THEN
+        IF NEW.member_number !~ '^250[0-9]{7}$' THEN
+          RAISE EXCEPTION 'NCC member number must use the 250 plus seven digits format';
+        END IF;
       END IF;
       RETURN NEW;
     END
