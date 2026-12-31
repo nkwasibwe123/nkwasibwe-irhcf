@@ -16,9 +16,42 @@ async function ensureNccCardSchema(pool) {
     ALTER TABLE ncc_member_cards
       ADD COLUMN IF NOT EXISTS valid_until TIMESTAMPTZ
       NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '5 years');
-    -- Keep legacy columns untouched during this compatibility migration.
-    -- The API no longer reads or returns sex-code fields; physical deletion
-    -- belongs in a separately reviewed data migration with a backup.
+
+    -- Legacy installations may still require sex_code and a consent flag on
+    -- INSERT. New NCC cards must not collect or invent either value. Preserve
+    -- historical values, but make both columns nullable and remove any
+    -- consent check that would reject a NULL value for newly issued cards.
+    DO $ncc_legacy_privacy$
+    DECLARE constraint_row RECORD;
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema=current_schema()
+          AND table_name='ncc_member_cards' AND column_name='sex_code'
+      ) THEN
+        ALTER TABLE ncc_member_cards ALTER COLUMN sex_code DROP NOT NULL;
+      END IF;
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema=current_schema()
+          AND table_name='ncc_member_cards' AND column_name='sex_code_public_consent'
+      ) THEN
+        ALTER TABLE ncc_member_cards
+          ALTER COLUMN sex_code_public_consent DROP NOT NULL,
+          ALTER COLUMN sex_code_public_consent DROP DEFAULT;
+        FOR constraint_row IN
+          SELECT conname FROM pg_constraint
+          WHERE conrelid='ncc_member_cards'::regclass AND contype='c'
+            AND pg_get_constraintdef(oid) ILIKE '%sex_code_public_consent%'
+        LOOP
+          EXECUTE format('ALTER TABLE ncc_member_cards DROP CONSTRAINT %I',constraint_row.conname);
+        END LOOP;
+      END IF;
+    END
+    $ncc_legacy_privacy$;
+
+    -- Historical sex-code values are retained for compatibility only; the
+    -- NCC API never reads, returns, or asks users to provide them.
     ALTER TABLE ncc_member_cards
       DROP CONSTRAINT IF EXISTS ncc_member_cards_member_number_check;
     ALTER TABLE ncc_member_cards
