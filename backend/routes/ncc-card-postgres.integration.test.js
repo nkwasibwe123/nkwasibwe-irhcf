@@ -47,6 +47,8 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
           VALUES ('Legacy Account','legacy@example.test','test-hash');
         INSERT INTO ncc_member_cards(id,user_id,member_number,sex_code)
           VALUES(gen_random_uuid(),1,'OLD0000001','legacy-private-value');
+        INSERT INTO users(name,email,password_hash)
+          VALUES ('Preexisting Account Without Card','backfill@example.test','test-hash');
       `);
 
       await ensureNccCardSchema({ query: client.query.bind(client) });
@@ -58,21 +60,28 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
       assert.equal(legacy.rows[0].sex_code, "legacy-private-value");
       await client.query("UPDATE ncc_member_cards SET status='suspended' WHERE user_id=1");
 
-      await client.query(
+      const backfilled = await client.query(
+        "SELECT member_number FROM ncc_member_cards WHERE user_id=2"
+      );
+      assert.equal(backfilled.rows.length, 1, "existing account without a card is backfilled");
+      assert.match(backfilled.rows[0].member_number, /^250[0-9]{7}$/);
+
+      const newUser = await client.query(
         "INSERT INTO users(name,email,password_hash) VALUES ('New Account','new@example.test','test-hash') RETURNING id"
       );
+      const newUserId = newUser.rows[0].id;
       const issued = await client.query(
-        "SELECT member_number FROM ncc_member_cards WHERE user_id=2"
+        "SELECT member_number FROM ncc_member_cards WHERE user_id=$1", [newUserId]
       );
       assert.equal(issued.rows.length, 1);
       assert.match(issued.rows[0].member_number, /^250[0-9]{7}$/);
 
-      await client.query("SELECT ncc_issue_member_card($1)", [2]);
+      await client.query("SELECT ncc_issue_member_card($1)", [newUserId]);
       const count = await client.query("SELECT COUNT(*)::int AS count FROM ncc_member_cards");
       assert.equal(count.rows[0].count, 2);
 
       await assert.rejects(
-        client.query("UPDATE ncc_member_cards SET member_number='BAD0000001' WHERE user_id=2"),
+        client.query("UPDATE ncc_member_cards SET member_number='BAD0000001' WHERE user_id=$1", [newUserId]),
         /NCC member number must use/
       );
       const unique = await client.query(
@@ -85,12 +94,12 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
         "INSERT INTO users(name,email,password_hash) VALUES ('Rolled Back Account','rollback@example.test','test-hash')"
       );
       const transactional = await client.query(
-        "SELECT COUNT(*)::int AS count FROM ncc_member_cards WHERE user_id=3"
+        "SELECT COUNT(*)::int AS count FROM ncc_member_cards WHERE user_id=4"
       );
       assert.equal(transactional.rows[0].count, 1);
       await client.query("ROLLBACK");
       const rolledBack = await client.query(
-        "SELECT COUNT(*)::int AS count FROM users WHERE id=3"
+        "SELECT COUNT(*)::int AS count FROM users WHERE id=4"
       );
       assert.equal(rolledBack.rows[0].count, 0);
     } finally {
