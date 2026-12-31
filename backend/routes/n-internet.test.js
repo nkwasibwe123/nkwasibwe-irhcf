@@ -479,6 +479,7 @@ test("authenticated satellite status exposes detector and connector without clai
  try{
   const response=await fetch("http://127.0.0.1:"+server.address().port+"/api/n-internet/satellite/status");
   assert.equal(response.status,200);
+   assert.equal(response.headers.get("cache-control"),"private, no-store");
   const body=await response.json();
   assert.equal(body.detector.state,"NOT_CONFIGURED");
   assert.equal(body.detector.signalLock,false);
@@ -511,6 +512,7 @@ test("gateway readiness endpoint is owner-only and never enables forwarding",asy
   const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/gateway/readiness";
   const response=await fetch(url);
   assert.equal(response.status,200);
+   assert.equal(response.headers.get("cache-control"),"private, no-store");
   const body=await response.json();
   assert.equal(body.gatewayReadiness.readinessEvidenceComplete,true);
   assert.equal(body.gatewayReadiness.networkForwardingActive,false);
