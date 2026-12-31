@@ -50,6 +50,9 @@ jobs:
       - name: Test NCC identity proof modules
         working-directory: backend
         run: node --check core/ncc-identity-proof.js && node --test core/ncc-identity-proof.test.js && node --check core/ncc-google-identity-proof.js && node --test core/ncc-google-identity-proof.test.js
+      - name: Test NCC browser card and social signing client
+        working-directory: backend
+        run: node --check core/ncc-device-card-client-script.test.js && node --test core/ncc-device-card-client-script.test.js
       - name: Test NCC exact raw-body device proof enforcement
         working-directory: backend
         run: node --check core/ncc-device-proof.js && node --check core/ncc-device-proof.test.js && node --test core/ncc-device-proof.test.js
