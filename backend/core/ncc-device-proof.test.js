@@ -128,3 +128,39 @@ test("challenge cleanup rejects unsafe batch sizes before database access",async
   await assert.rejects(cleanupExpiredNccDeviceChallenges(null),/PostgreSQL query interface/);
   assert.equal(queried,false);
 });
+
+
+test("expired and consumed enrollment challenges are deleted in bounded SKIP LOCKED batches",async()=>{
+  const { cleanupExpiredNccDeviceChallenges } = require("./ncc-device-proof");
+  let captured;
+  const pool={async query(sql,params){
+    captured={sql,params};
+    return{rowCount:2,rows:[{id:"challenge-a"},{id:"challenge-b"}]};
+  }};
+  assert.equal(await cleanupExpiredNccDeviceChallenges(pool,{limit:40}),2);
+  assert.match(captured.sql,/expires_at <= CURRENT_TIMESTAMP OR consumed_at IS NOT NULL/);
+  assert.match(captured.sql,/LIMIT \\$1/);
+  assert.match(captured.sql,/FOR UPDATE SKIP LOCKED/);
+  assert.deepEqual(captured.params,[40]);
+});
+
+test("enrollment challenge cleanup rejects unsafe batch sizes before database access",async()=>{
+  const { cleanupExpiredNccDeviceChallenges } = require("./ncc-device-proof");
+  let queried=false;
+  const pool={async query(){queried=true;return{rowCount:0,rows:[]};}};
+  for(const limit of [0,-1,1.5,5001,"500"]) {
+    await assert.rejects(cleanupExpiredNccDeviceChallenges(pool,{limit}),/between 1 and 5000/);
+  }
+  await assert.rejects(cleanupExpiredNccDeviceChallenges(null),/PostgreSQL query interface/);
+  assert.equal(queried,false);
+});
+
+test("server starts bounded NCC proof cleanup only after card and proof schemas are ready",()=>{
+  const source=fs.readFileSync(path.join(__dirname,"..","server.js"),"utf8");
+  const schema=source.indexOf("await ensureNccCardSchema(pool)");
+  const cleanup=source.indexOf("cleanupExpiredNccDeviceNonces(pool, { limit: 500 })");
+  const timer=source.indexOf("setInterval(cleanupNccDeviceProofData, 15 * 60 * 1000)");
+  assert.ok(schema>=0&&cleanup>schema&&timer>cleanup,
+    "cleanup must start after NCC schema setup and use a bounded periodic timer");
+  assert.match(source,/nccDeviceProofCleanupTimer\\.unref\\(\\)/);
+});
