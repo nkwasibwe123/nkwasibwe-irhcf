@@ -22,6 +22,8 @@ const syntaxFiles = [
   "core/ncc-google-identity-proof.test.js",
   "core/ncc-device-proof.js",
   "core/ncc-device-proof.test.js",
+  "core/ncc-device-nonce-cleanup-worker.js",
+  "core/ncc-device-nonce-cleanup-worker.test.js",
   "core/ncc-device-card-client-script.test.js",
   "routes/n-rendering-power.test.js",
   "routes/n-rendering-power-ui.test.js",
@@ -43,7 +45,7 @@ const testGroups = [
     "core/ncc-google-identity-proof.test.js"
   ],
   ["core/ncc-device-card-client-script.test.js"],
-  ["core/ncc-device-proof.test.js"],
+  ["core/ncc-device-proof.test.js", "core/ncc-device-nonce-cleanup-worker.test.js"],
   ["routes/n-rendering-power.test.js", "routes/n-rendering-power-ui.test.js"]
 ];
 
