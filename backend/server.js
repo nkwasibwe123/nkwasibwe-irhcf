@@ -74,7 +74,6 @@ const { ensureCommerceSchema, createCommerceRouter } = require("./routes/commerc
 const { ensureFlutterwaveSchema, createFlutterwaveRouter } = require("./routes/flutterwave-routes");
 const { ensureNkwasibwePaySchema, createNkwasibwePayRouter } = require("./routes/nkwasibwe-pay-routes");
 const { ensureNccCardSchema, createNccCardRouter } = require("./routes/ncc-card-routes");
-const { cleanupExpiredNccDeviceNonces, cleanupExpiredNccDeviceChallenges } = require("./core/ncc-device-proof");
 const { createNccRecoveryRuntime } = require("./core/ncc-recovery-runtime");
 const { ensureMarketplaceChatSchema, createMarketplaceChatRouter } = require("./routes/marketplace-chat");
 const { createSelfImprovementRouter } = require("./routes/self-improvement-routes");
