@@ -11,6 +11,8 @@ class MainActivity : Activity() {
     private lateinit var stateText: TextView
     private lateinit var transportText: TextView
     private lateinit var meteredText: TextView
+    private lateinit var backendText: TextView
+    private lateinit var backendButton: android.widget.Button
     private lateinit var monitor: AndroidNetworkMonitor
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,6 +31,11 @@ class MainActivity : Activity() {
         stateText = makeLine("Network status: checking…")
         transportText = makeLine("Transport: unknown")
         meteredText = makeLine("Metered: unknown")
+        backendText = makeLine("N-Internet API: not tested")
+        backendButton = android.widget.Button(this).apply {
+            text = "Test N-Internet connection"
+            setOnClickListener { runBackendProbe() }
+        }
         val note = TextView(this).apply {
             text = "This screen observes Android's active network only. It does not combine SIM cards, provide mobile data, or bypass carrier restrictions."
             textSize = 14f
@@ -38,6 +45,8 @@ class MainActivity : Activity() {
         root.addView(stateText, matchWrap())
         root.addView(transportText, matchWrap())
         root.addView(meteredText, matchWrap())
+        root.addView(backendButton, matchWrap())
+        root.addView(backendText, matchWrap())
         root.addView(note, matchWrap())
         setContentView(root)
 
@@ -57,6 +66,23 @@ class MainActivity : Activity() {
     override fun onStop() {
         if (::monitor.isInitialized) monitor.stop()
         super.onStop()
+    }
+
+    private fun runBackendProbe() {
+        if (!::backendButton.isInitialized) return
+        backendButton.isEnabled = false
+        backendText.text = "N-Internet API: testing…"
+        Thread {
+            val result = BackendReachabilityProbe.check()
+            runOnUiThread {
+                backendButton.isEnabled = true
+                backendText.text = if (result.reachable) {
+                    "N-Internet API: reachable (HTTP ${result.httpStatus}, ${result.latencyMillis} ms)"
+                } else {
+                    "N-Internet API: not reachable (${result.reason ?: "unknown error"})"
+                }
+            }
+        }.start()
     }
 
     private fun render(snapshot: NetworkSnapshot) {
