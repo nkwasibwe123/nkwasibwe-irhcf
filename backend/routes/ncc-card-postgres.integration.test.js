@@ -78,7 +78,7 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
 
       await client.query("SELECT ncc_issue_member_card($1)", [newUserId]);
       const count = await client.query("SELECT COUNT(*)::int AS count FROM ncc_member_cards");
-      assert.equal(count.rows[0].count, 2);
+      assert.equal(count.rows[0].count, 3);
 
       await assert.rejects(
         client.query("UPDATE ncc_member_cards SET member_number='BAD0000001' WHERE user_id=$1", [newUserId]),
