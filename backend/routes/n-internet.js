@@ -5,6 +5,7 @@ const net = require("node:net");
 const path = require("node:path");
 const { createNInternetNodeRegistry } = require("../core/n-internet-node-registry");
 const { createNInternetDailyQuotaLedger } = require("../core/n-internet-daily-quota-ledger");
+const { simulateNetwork } = require("../core/n-internet-network-simulator");
 
 const TRANSPORT_ENV = [
   ["wireguard", "N_INTERNET_WIREGUARD_ENABLED"],
@@ -239,6 +240,26 @@ function createNInternetRouter({
   });
 
   router.use(authenticateToken);
+
+  // Owner-only software simulation. Synthetic inputs can never activate a real network.
+  router.post("/lab/simulation", ownerOnly, (req,res) => {
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+    const allowed = new Set(["uplink","core","ran","safety","requestedQuotaBytes"]);
+    if (Object.keys(body).some(key => !allowed.has(key))) {
+      return res.status(400).json({ success:false, code:"N_INTERNET_SIMULATION_INVALID_INPUT", error:"Only documented simulation fields are accepted." });
+    }
+    try {
+      const result = simulateNetwork(body);
+      return res.json({
+        success:true,
+        mode:"LAB_SIMULATION",
+        notice:"Synthetic simulation only. This endpoint does not test live internet, transmit radio, forward packets, or grant quota.",
+        result
+      });
+    } catch (error) {
+      return res.status(400).json({ success:false, code:"N_INTERNET_SIMULATION_FAILED", error:String(error?.message || error).slice(0,200) });
+    }
+  });
 
   router.get("/status", (req, res) => {
     try {
