@@ -1,6 +1,7 @@
 "use strict";
 
 const { inspectTleRecords } = require("./n-internet-satellite-ephemeris");
+const satelliteJs = require("satellite.js");
 
 const REQUIRED_ENGINE_METHODS = [
   "twoline2satrec", "propagate", "gstime", "eciToEcf",
@@ -12,7 +13,7 @@ function validateEngine(engine) {
 }
 
 function createSatellitePassPredictor({
-  satellite,
+  satellite = satelliteJs,
   now = Date.now(),
   maxTleAgeMs = 24 * 60 * 60 * 1000,
   minimumElevationDeg = 10,
