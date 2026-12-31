@@ -1,0 +1,54 @@
+# NKWASIBWE IRHCF — Testing & Quality Assurance
+
+Repeatable zero-cost test gate for NCC account/card issuance, device enrollment, signed requests, browser integration, N-Internet routing, and N-rendering power routes.
+
+## Run the NCC gate locally
+
+From the repository root, run:
+
+    node backend/scripts/ncc-quality-gate.js
+
+Or from the backend directory, run:
+
+    node scripts/ncc-quality-gate.js
+
+Requirements: Node.js 20, 21, or 22; existing backend dependencies installed from backend/package-lock.json. No paid service, API key, external AI model, or production account is required.
+
+If dependencies are not installed:
+
+    cd backend
+    npm ci --ignore-scripts
+    node scripts/ncc-quality-gate.js
+
+## PostgreSQL integration test
+
+The PostgreSQL integration test is isolated from production data. Set NCC_POSTGRES_URL to a disposable local/test PostgreSQL database. The test creates a uniquely named temporary schema and drops it after the run.
+
+Without NCC_POSTGRES_URL, Node reports the integration test as skipped; a skipped test is not a passing database verification. GitHub Actions supplies a temporary PostgreSQL 16 service and runs this gate on pull requests changing backend files. It does not connect to production.
+
+## What the gate checks
+
+1. JavaScript syntax for NCC routes, proof modules, and tests.
+2. NCC card issuance, device enrollment, GitHub App, and N-Internet routes.
+3. Real PostgreSQL behavior: transactional issuance, backfill, legacy-card preservation, idempotency, format enforcement, and rollback.
+4. NCC identity proof and Google identity proof.
+5. Browser card client: non-exportable device key, signed request format, and enrollment-before-card-access ordering.
+6. Exact raw-body signing, replay/nonce handling, and fail-closed behavior.
+7. N-rendering power routes and security guards.
+
+## Acceptance rules
+
+- Any syntax or test failure fails the gate immediately.
+- A skipped PostgreSQL test must be reported as skipped, never as a verified database pass.
+- Never use production credentials or production data in tests.
+- Do not merge or deploy solely because the test process started. Review the completed GitHub Actions run and logs first.
+- Physical Android/browser verification remains a separate release check; automated tests cannot prove compatibility with every device.
+
+## Status vocabulary
+
+- PASS — the test actually ran and succeeded.
+- FAIL — the test ran and failed.
+- SKIPPED — required test infrastructure was not configured; this is not PASS.
+- NOT RUN — no test result exists yet.
+
+This gate uses Node's built-in test runner and existing dependencies. It adds no paid testing service or third-party testing package.
