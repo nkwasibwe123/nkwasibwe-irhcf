@@ -57,7 +57,7 @@ test("local generator calls OpenAI-compatible endpoint and extracts assistant co
 
 test("local generator handles authorization, bad responses and unreachable endpoints", async () => {
   const env = {
-    IRHCF_LOCAL_LLM_BASE_URL: "https://model.example.com/v1",
+    IRHCF_LOCAL_LLM_BASE_URL: "https://ollama.internal/v1",
     IRHCF_LOCAL_LLM_MODEL: "model",
     IRHCF_LOCAL_LLM_API_KEY: "local-secret"
   };
