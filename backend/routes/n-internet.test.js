@@ -537,6 +537,7 @@ test("satellite ephemeris prediction is owner-only and fails closed without obse
   const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/satellite/ephemeris/predict";
   const response=await fetch(url,{method:"POST"});
   assert.equal(response.status,503);
+   assert.equal(response.headers.get("cache-control"),"private, no-store");
   const body=await response.json();
   assert.equal(body.code,"N_INTERNET_SATELLITE_OBSERVER_NOT_CONFIGURED");
   assert.equal(body.signalLock,false);
