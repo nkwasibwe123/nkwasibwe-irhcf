@@ -23,7 +23,8 @@ const syntaxFiles = [
   "core/ncc-device-proof.js",
   "core/ncc-device-proof.test.js",
   "core/ncc-device-card-client-script.test.js",
-  "routes/n-rendering-power.test.js"
+  "routes/n-rendering-power.test.js",
+  "routes/n-rendering-power-ui.test.js"
 ];
 
 const testGroups = [
@@ -41,7 +42,7 @@ const testGroups = [
   ],
   ["core/ncc-device-card-client-script.test.js"],
   ["core/ncc-device-proof.test.js"],
-  ["routes/n-rendering-power.test.js"]
+  ["routes/n-rendering-power.test.js", "routes/n-rendering-power-ui.test.js"]
 ];
 
 function run(label, args) {
