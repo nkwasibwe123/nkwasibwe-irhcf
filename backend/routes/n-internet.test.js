@@ -539,7 +539,7 @@ test("satellite ephemeris prediction is owner-only and fails closed without obse
   assert.equal(response.status,503);
   const body=await response.json();
   assert.equal(body.code,"N_INTERNET_SATELLITE_OBSERVER_NOT_CONFIGURED");
-  assert.equal(body.signalLock,undefined);
+  assert.equal(body.signalLock,false);
   userId="99";
   const denied=await fetch(url,{method:"POST"});
   assert.equal(denied.status,403);
