@@ -417,6 +417,9 @@ function ensureSocialSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_social_messages_conversation ON social_messages(conversation_id,id DESC);
+    ALTER TABLE social_messages ADD COLUMN IF NOT EXISTS client_message_id UUID;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_social_messages_sender_client_id
+      ON social_messages(sender_id,client_message_id) WHERE client_message_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS social_reports (
       id BIGSERIAL PRIMARY KEY,
       reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2012,6 +2015,8 @@ router.delete("/notifications/read",async(req,res,next)=>{
     res.setHeader("Cache-Control","private, no-store");
     const body=String(req.body?.body||"").trim();
     const replyToMessageId=req.body?.replyToMessageId==null?null:req.body.replyToMessageId;
+    const clientMessageId=req.body?.clientMessageId==null?null:String(req.body.clientMessageId).trim();
+    if(clientMessageId!==null&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientMessageId)) return fail(res,400,"clientMessageId must be a valid UUID.");
     const rawMediaIds=req.body?.mediaAssetIds==null?[]:req.body.mediaAssetIds;
     if(!Array.isArray(rawMediaIds)||rawMediaIds.length>5||rawMediaIds.some(id=>!validId(id))) return fail(res,400,"Attach up to five valid uploaded media assets.");
     const mediaIds=[...new Set(rawMediaIds.map(Number))];
@@ -2060,7 +2065,27 @@ router.delete("/notifications/read",async(req,res,next)=>{
           if(assets.rows.length!==mediaIds.length){if(client)await db.query("ROLLBACK");return fail(res,404,"One or more attachments were not found in your uploads.");}
           media=assets.rows.map(asset=>({mediaId:String(asset.id),fileName:asset.file_name,mimeType:asset.mime_type,size:asset.byte_size,url:"/api/social/messages/media/"+asset.id+"/content"}));
         }
-        const inserted=await db.query("INSERT INTO social_messages(conversation_id,sender_id,body,reply_to_message_id,media,expires_at) VALUES($1,$2,$3,$4,$5::jsonb,CASE WHEN $6::int>0 THEN NOW()+($6::int*INTERVAL '1 second') ELSE NULL END) RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,expires_at",[req.params.conversationId,userId(req),body,replyToMessageId,JSON.stringify(media),disappearingSeconds]);
+        let inserted;
+        if(clientMessageId){
+          inserted=await db.query(
+            `INSERT INTO social_messages(conversation_id,sender_id,body,reply_to_message_id,media,expires_at,client_message_id)
+             VALUES($1,$2,$3,$4,$5::jsonb,CASE WHEN $6::int>0 THEN NOW()+($6::int*INTERVAL '1 second') ELSE NULL END,$7)
+             ON CONFLICT(sender_id,client_message_id) WHERE client_message_id IS NOT NULL DO NOTHING
+             RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,expires_at,client_message_id`,
+            [req.params.conversationId,userId(req),body,replyToMessageId,JSON.stringify(media),disappearingSeconds,clientMessageId]
+          );
+          if(!inserted.rows.length){
+            const existing=await db.query(
+              "SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,expires_at,client_message_id FROM social_messages WHERE sender_id=$1 AND client_message_id=$2",
+              [userId(req),clientMessageId]
+            );
+            if(!existing.rows.length)throw new Error("Idempotent message conflict could not be resolved.");
+            if(client)await db.query("COMMIT");
+            return res.status(200).json({success:true,duplicate:true,message:existing.rows[0]});
+          }
+        }else{
+          inserted=await db.query("INSERT INTO social_messages(conversation_id,sender_id,body,reply_to_message_id,media,expires_at) VALUES($1,$2,$3,$4,$5::jsonb,CASE WHEN $6::int>0 THEN NOW()+($6::int*INTERVAL '1 second') ELSE NULL END) RETURNING id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,expires_at",[req.params.conversationId,userId(req),body,replyToMessageId,JSON.stringify(media),disappearingSeconds]);
+        }
         await db.query("UPDATE social_conversations SET updated_at=NOW() WHERE id=$1",[req.params.conversationId]);
         await db.query("UPDATE social_conversation_members SET last_read_at=NOW() WHERE conversation_id=$1 AND user_id=$2",[req.params.conversationId,userId(req)]);
         if(client) await db.query("COMMIT");
