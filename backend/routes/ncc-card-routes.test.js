@@ -110,3 +110,16 @@ test("server mounts NCC card endpoints under the documented /api/ncc path",()=>{
   assert.match(serverSource,/app\.use\("\/api",\s*createNccCardRouter\(/);
   assert.doesNotMatch(serverSource,/app\.use\("\/api\/payments\/nkwasibwe-pay",\s*createNccCardRouter\(/);
 });
+
+test("Google sign-in account creation is covered by the NCC users trigger before the server accepts traffic",()=>{
+  const serverSource=fs.readFileSync(path.join(__dirname,"..","server.js"),"utf8");
+  const googleSource=fs.readFileSync(path.join(__dirname,"google-signin-auth.js"),"utf8");
+  assert.match(googleSource,/INSERT INTO users \(name,email,password_hash\) VALUES/);
+  assert.match(serverSource,/createGoogleSignInRouter\(/);
+  const schemaReady=serverSource.indexOf("await ensureNccCardSchema(pool)");
+  const serverListen=serverSource.indexOf("app.listen(");
+  assert.notEqual(schemaReady,-1,"NCC card trigger schema must be initialized at startup");
+  assert.notEqual(serverListen,-1,"server listen call must exist");
+  assert.ok(schemaReady < serverListen,"NCC issuance trigger must exist before HTTP traffic is accepted");
+  assert.match(serverSource,/app\.use\("\/api\/auth",\s*createGoogleSignInRouter\(/);
+});
