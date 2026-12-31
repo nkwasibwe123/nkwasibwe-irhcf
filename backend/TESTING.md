@@ -12,7 +12,7 @@ Or from the backend directory, run:
 
     node scripts/ncc-quality-gate.js
 
-Requirements: Node.js 20, 21, or 22; existing backend dependencies installed from backend/package-lock.json. No paid service, API key, external AI model, or production account is required.
+Requirements: Node.js 20, 21, or 22; existing backend dependencies installed from backend/package-lock.json; and NCC_POSTGRES_URL pointing to a disposable local/test PostgreSQL database. The gate exits before testing if the database URL is missing, so a skipped database integration test cannot be misreported as a pass. No paid service, external AI model, or production account is required.
 
 If dependencies are not installed:
 
@@ -24,7 +24,7 @@ If dependencies are not installed:
 
 The PostgreSQL integration test is isolated from production data. Set NCC_POSTGRES_URL to a disposable local/test PostgreSQL database. The test creates a uniquely named temporary schema and drops it after the run.
 
-Without NCC_POSTGRES_URL, Node reports the integration test as skipped; a skipped test is not a passing database verification. GitHub Actions supplies a temporary PostgreSQL 16 service and runs this gate on pull requests changing backend files. It does not connect to production.
+Without NCC_POSTGRES_URL, the gate stops before running and reports NOT RUN. GitHub Actions supplies a temporary PostgreSQL 16 service and runs this gate on pull requests changing backend or N-Rendering Power UI files. It does not connect to production.
 
 ## What the gate checks
 
@@ -36,6 +36,8 @@ Without NCC_POSTGRES_URL, Node reports the integration test as skipped; a skippe
 6. Exact raw-body signing, replay/nonce handling, and fail-closed behavior.
 7. N-rendering power routes and security guards.
 8. N-Rendering Power Testing & QA dashboard tab, result-state labels, safe command-copy action and responsive layout.
+
+The N-Rendering Power dashboard exposes the Testing & QA tab, the local command, the GitHub Actions results link, and explicit PASS / FAIL / SKIPPED / NOT RUN meanings. It does not execute arbitrary shell commands from the browser.
 
 ## Acceptance rules
 
