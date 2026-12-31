@@ -2518,7 +2518,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     activeConversation=String(c.id);messageTitle.textContent=c.title||("Conversation #"+c.id);connectConversationEvents(activeConversation);
     activeConversationIsGroup=Boolean(c.is_group);activeConversationRole=c.my_role||"member";audioCallButton.disabled=Boolean(c.is_group);videoCallButton.disabled=Boolean(c.is_group);callStatus.textContent=c.is_group?"One-to-one calls are available in direct conversations.":"";
     groupPanel.hidden=!activeConversationIsGroup;syncPollPanel();groupRoleLabel.textContent=activeConversationIsGroup?"Your role: "+activeConversationRole:"";document.getElementById("renameGroup").hidden=!["owner","admin"].includes(activeConversationRole);document.getElementById("addGroupMembers").hidden=!["owner","admin"].includes(activeConversationRole);
-    messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;voiceNoteButton.disabled=false;sendMessage.disabled=false;await loadMessages();await loadConversations();await loadConversationPresence();await loadTypingStatus();await loadPinnedMessages();await refreshMuteButton();if(activeConversationIsGroup)await loadGroupMembers();
+    messageBody.disabled=false;document.getElementById("messageAttachment").disabled=false;voiceNoteButton.disabled=false;sendMessage.disabled=false;await flushPendingMessages(activeConversation);await loadMessages();await loadConversations();await loadConversationPresence();await loadTypingStatus();await loadPinnedMessages();await refreshMuteButton();if(activeConversationIsGroup)await loadGroupMembers();
   }
 
   const chatPollPanel=document.getElementById("chatPollPanel");
@@ -2582,6 +2582,39 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     }catch(error){chatPollStatus.textContent=error.message;}finally{submit.disabled=false;}
   });
 
+  // Best-effort text-only offline outbox. localStorage is not encrypted; do not queue secrets.
+  const pendingMessageKey=()=> "irhcf.social.pending-messages.v1."+String(currentUserId||"unknown");
+  let pendingMessageFlushRunning=false;
+  function readPendingMessages(){
+    try{const value=JSON.parse(localStorage.getItem(pendingMessageKey())||"[]");return Array.isArray(value)?value:[];}catch(_){return[];}
+  }
+  function writePendingMessages(items){
+    try{localStorage.setItem(pendingMessageKey(),JSON.stringify(items));return true;}catch(_){return false;}
+  }
+  function newClientMessageId(){
+    if(window.crypto&&typeof window.crypto.randomUUID==="function")return window.crypto.randomUUID();
+    const bytes=new Uint8Array(16);if(!window.crypto?.getRandomValues)throw new Error("Secure random generator unavailable.");
+    window.crypto.getRandomValues(bytes);bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+    const hex=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+    return hex.slice(0,8)+"-"+hex.slice(8,12)+"-"+hex.slice(12,16)+"-"+hex.slice(16,20)+"-"+hex.slice(20);
+  }
+  async function flushPendingMessages(conversationId=activeConversation){
+    if(pendingMessageFlushRunning||!navigator.onLine||!token()||!conversationId)return;
+    pendingMessageFlushRunning=true;
+    try{
+      let queue=readPendingMessages();
+      for(const item of queue.slice()){
+        if(String(item.conversationId)!==String(conversationId))continue;
+        try{
+          await request("/api/social/conversations/"+encodeURIComponent(item.conversationId)+"/messages",{method:"POST",body:JSON.stringify({body:item.body,replyToMessageId:item.replyToMessageId,mediaAssetIds:[],clientMessageId:item.clientMessageId})});
+          queue=queue.filter(entry=>entry.clientMessageId!==item.clientMessageId);
+          writePendingMessages(queue);
+        }catch(error){break;}
+      }
+      if(String(activeConversation||"")===String(conversationId))await loadMessages();
+    }finally{pendingMessageFlushRunning=false;}
+  }
+  window.addEventListener("online",()=>{if(activeConversation)flushPendingMessages(activeConversation);});
   let messageMediaObjectUrls=[];
   async function loadMessages({older=false}={}){
     const conversationId=String(activeConversation||"");
@@ -2982,7 +3015,17 @@ html[data-irhcf-custom-background="true"] .short-video-card{
         mediaAssetIds.push(Number(uploaded.media.id));
       }
       if(voiceMedia)mediaAssetIds.push(Number(voiceMedia.id));
-      await request("/api/social/conversations/"+encodeURIComponent(conversationId)+"/messages",{method:"POST",body:JSON.stringify({body:text||"Attachment",replyToMessageId:replyTarget,mediaAssetIds})});
+      const clientMessageId=newClientMessageId();
+      try{
+        await request("/api/social/conversations/"+encodeURIComponent(conversationId)+"/messages",{method:"POST",body:JSON.stringify({body:text||"Attachment",replyToMessageId:replyTarget,mediaAssetIds,clientMessageId})});
+      }catch(sendError){
+        if(file||voiceMedia||!(sendError instanceof TypeError||!navigator.onLine))throw sendError;
+        const queue=readPendingMessages();
+        if(!writePendingMessages([...queue,{conversationId,body:text,replyToMessageId:replyTarget,clientMessageId,queuedAt:new Date().toISOString()}]))throw new Error("Offline storage is unavailable; message was not queued.");
+        attachmentStatus.textContent="Offline: text message saved on this device and will retry when connected.";
+        messageBody.value="";if(replyToMessageId===replyTarget)replyToMessageId=null;messageBody.placeholder="Write a message…";
+        return;
+      }
       await setTyping(false,conversationId);
       if(String(activeConversation||"")===conversationId){
         messageBody.value="";messageAttachmentInput.value="";removeMessageAttachmentButton.hidden=true;if(pendingVoiceMedia===voiceMedia){pendingVoiceMedia=null;removeVoiceNoteButton.hidden=true;clearVoiceNotePreview();}voiceNoteStatus.textContent="";if(replyToMessageId===replyTarget)replyToMessageId=null;messageBody.placeholder="Write a message…";attachmentStatus.textContent="";await loadMessages();
