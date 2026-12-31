@@ -464,3 +464,26 @@ test("owner-only lab simulator never reports live internet or activates quota",a
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test("authenticated satellite status exposes detector and connector without claiming live service",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:"42"};next();},
+  getStatus:()=>({success:true,overallState:"foundation_only",networkForwardingActive:false})
+ }));
+ const server=app.listen(0);
+ try{
+  const response=await fetch("http://127.0.0.1:"+server.address().port+"/api/n-internet/satellite/status");
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(body.detector.state,"NOT_CONFIGURED");
+  assert.equal(body.detector.signalLock,false);
+  assert.equal(body.connector.state,"NOT_CONFIGURED");
+  assert.equal(body.connector.internetLive,false);
+  assert.equal(body.internetLive,false);
+  assert.equal(body.networkForwardingActive,false);
+  assert.equal(body.quotaGrantActivated,false);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
