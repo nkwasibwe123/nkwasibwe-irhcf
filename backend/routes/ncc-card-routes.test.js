@@ -145,5 +145,5 @@ test("device enrollment verifies the signature before atomically consuming its c
   const verify=source.indexOf('crypto.verify("sha256",Buffer.from(challenge');
   const consume=source.indexOf("UPDATE ncc_device_challenges SET consumed_at=CURRENT_TIMESTAMP");
   assert.ok(select>=0&&verify>select&&consume>verify,"challenge lookup, signature verification, then atomic consume must remain ordered");
-  assert.match(source,/consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP\\s+RETURNING id/);
+  assert.match(source,/consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP\s+RETURNING id/);
 });
