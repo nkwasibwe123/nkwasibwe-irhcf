@@ -208,6 +208,7 @@
       const data=await api("/nodes");
       if(data.success!==true)throw new Error("Node registry did not return a valid response.");
       $("cacheDiagnosticsPanel").hidden=false;
+      $("labSimulationPanel").hidden=false;
       await loadCacheDiagnostics();
       $("ownerControls").hidden=false;
       $("enrollNodePanel").hidden=false;
@@ -229,6 +230,7 @@
       setBadge("connected","Owner verified");
     }catch(error){
       $("cacheDiagnosticsPanel").hidden=true;
+      $("labSimulationPanel").hidden=true;
       $("ownerControls").hidden=true;
       $("enrollNodePanel").hidden=true;
       $("nodesPanel").hidden=true;
@@ -240,6 +242,35 @@
       $("refreshButton").disabled=false;
     }
   }
+
+
+  function checked(id){return $(id).checked===true;}
+  $("labSimulationForm").addEventListener("submit",async event=>{
+    event.preventDefault();
+    const button=$("labSimulationForm").querySelector('button[type="submit"]');
+    const message=$("labSimulationMessage");
+    if(button)button.disabled=true;
+    message.textContent="Running software-only topology simulation…";
+    $("labSimulationOutput").textContent="Waiting for simulation result…";
+    try{
+      const requestedQuotaBytes=Number($("simQuota").value);
+      const payload={
+        uplink:{present:checked("simUplinkPresent"),authenticated:checked("simUplinkAuth"),healthy:checked("simUplinkHealthy")},
+        core:{healthy:checked("simCoreHealthy")},
+        ran:{healthy:checked("simRanHealthy"),siteAuthorized:checked("simSiteAuthorized"),spectrumAuthorized:checked("simSpectrumAuthorized")},
+        safety:{costApproved:checked("simCostApproved"),regulatoryApproved:checked("simRegulatoryApproved"),securityApproved:checked("simSecurityApproved")},
+        requestedQuotaBytes:Number.isSafeInteger(requestedQuotaBytes)&&requestedQuotaBytes>=0?requestedQuotaBytes:0
+      };
+      const result=await api("/lab/simulation",{method:"POST",body:JSON.stringify(payload)});
+      $("labSimulationOutput").textContent=JSON.stringify(result,null,2);
+      message.textContent="Simulation complete. Synthetic only: internet live = false; forwarding = false; granted quota = 0 bytes.";
+    }catch(error){
+      $("labSimulationOutput").textContent="Simulation unavailable: "+String(error.message||error).slice(0,220);
+      message.textContent="The lab simulation could not be completed.";
+    }finally{
+      if(button)button.disabled=false;
+    }
+  });
 
   $("refreshButton").addEventListener("click",()=>void refresh());
   $("refreshCacheDiagnosticsButton").addEventListener("click",()=>void loadCacheDiagnostics());
