@@ -12,7 +12,7 @@ test("NCC issues one free member card per account and does not represent a payme
   const calls = [];
   const pool = { async query(sql, params) {
     calls.push({ sql, params });
-    if (sql.includes("SELECT c.card_number")) return { rows: [{ card_number:"NCC-0123456789",holder_name:"Test Member",issued_at:"2026-12-30T00:00:00Z",expires_at:"2031-12-30T00:00:00Z",status:"active" }] };
+    if (sql.includes("SELECT c.id,c.card_number")) return { rows: [{ card_number:"NCC-0123456789",holder_name:"Test Member",issued_at:"2026-12-30T00:00:00Z",expires_at:"2031-12-30T00:00:00Z",status:"active" }] };
     return { rows: [] };
   }};
   const router = createNccCardRouter({ pool, authenticateToken: function auth(_req,_res,next){next();} });
