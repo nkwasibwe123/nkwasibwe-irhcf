@@ -44,7 +44,7 @@ function createSatellitePassPredictor({
 
     const observerGd = {
       latitude: satellite.degreesToRadians(observer.latitudeDeg),
-      longitude: satellite.degreesToRadians(observer.longitude),
+      longitude: satellite.degreesToRadians(observer.longitudeDeg),
       height: observer.altitudeKm ?? 0
     };
     const passes = [];
