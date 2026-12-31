@@ -161,3 +161,23 @@ Research rule for detailed implementation: for every feature/subfeature, create 
 ## 9. Definition of done
 NCC is complete only when every applicable capability above is implemented, tested and documented; carrier/payment-dependent capabilities are either fully authorized and certified or explicitly marked unavailable behind disabled feature flags. A product page, placeholder, mock balance, demo call or unconnected button is not a completed feature.
 
+
+
+## NCC-03 implementation slice: consent-based contact discovery
+
+Implemented on this branch:
+- Adds authenticated `POST /api/social/contacts/match` for opt-in email-address matching.
+- Requires explicit `consent: true`; accepts at most 200 candidate addresses per request; normalizes and de-duplicates valid email addresses.
+- Matches only accounts whose searchable flag and profile visibility both allow public discovery; excludes the signed-in account and both directions of blocked relationships.
+- Returns only matched account IDs and display names, never the submitted email addresses.
+- Does not create a contacts table or persist submitted addresses. The response declares `retention: "not-stored"` and is marked `Cache-Control: no-store`.
+- Adds tests for missing consent, input bounds, normalization/deduplication, privacy filters, blocked-account exclusion and the no-valid-address path.
+
+Existing social foundations already include friend requests, accept/decline/cancel, friend lists, blocking/unblocking, public people search, profile visibility, online-status visibility, read-receipt settings and friend-request audience controls. These are existing repository capabilities, not newly implemented by this slice.
+
+Remaining NCC-03 work:
+- This first matching endpoint supports email only. Phone-number matching must not be added until the account phone-number schema, verification status, normalization rules and anti-enumeration policy are reviewed.
+- Add explicit rate limiting and abuse telemetry for contact matching; enforce a server-side rolling quota before production exposure.
+- Add a user-facing consent explanation, one-time contact selection, permission revocation and a clear "do not upload/store my address book" UX in Android/web clients.
+- Expand integration tests against disposable PostgreSQL, verify block and privacy behavior end-to-end, and run the backend CI suite. The tests authored in this branch have not yet been executed in this environment.
+- Device-bound signature enforcement must be integrated from the existing NCC device-security PR chain before this route is treated as protected by device identity; bearer authentication alone is not the final device-security gate.
