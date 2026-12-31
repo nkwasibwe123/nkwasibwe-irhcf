@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "n-rendering-power.html"
+      - "n-rendering-power.js"
+      - "n-rendering-power.css"
       - ".github/workflows/backend-node-tests.yml"
       - ".github/workflows/ncc-verified-device-recovery.yml"
   push:
