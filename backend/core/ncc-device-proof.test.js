@@ -1,6 +1,8 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const crypto = require("node:crypto");
 const { createNccDeviceProofMiddleware, ensureNccDeviceProofSchema, canonicalRequest, verifyDeviceRequestSignature, requestBodyHash } = require("./ncc-device-proof");
 function signed(pair, options = {}) {
