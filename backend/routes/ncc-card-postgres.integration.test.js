@@ -87,7 +87,7 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
       const unique = await client.query(
         "SELECT COUNT(DISTINCT member_number)::int AS count FROM ncc_member_cards"
       );
-      assert.equal(unique.rows[0].count, 2);
+      assert.equal(unique.rows[0].count, 3);
 
       await client.query("BEGIN");
       await client.query(
