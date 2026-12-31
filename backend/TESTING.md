@@ -12,7 +12,7 @@ Or from the backend directory, run:
 
     node scripts/ncc-quality-gate.js
 
-Requirements: Node.js 20, 21, or 22; existing backend dependencies installed from backend/package-lock.json; and NCC_POSTGRES_URL pointing to a disposable local/test PostgreSQL database. The gate exits before testing if the database URL is missing, so a skipped database integration test cannot be misreported as a pass. No paid service, external AI model, or production account is required.
+Requirements: Node.js 20, 21, or 22; existing backend dependencies installed from backend/package-lock.json; and NCC_POSTGRES_URL pointing to a disposable local/test PostgreSQL database. The gate exits before testing if the database URL is missing, so a skipped database integration test cannot be misreported as a pass. No paid service, external AI model, or production account is required. It also rejects non-local database hosts and runs test child processes with a minimal environment that excludes unrelated credentials.
 
 If dependencies are not installed:
 
@@ -22,13 +22,13 @@ If dependencies are not installed:
 
 ## PostgreSQL integration test
 
-The PostgreSQL integration test is isolated from production data. Set NCC_POSTGRES_URL to a disposable local/test PostgreSQL database. The test creates a uniquely named temporary schema and drops it after the run.
+The PostgreSQL integration test is isolated from production data. Set NCC_POSTGRES_URL to a disposable local/test PostgreSQL database. The test creates a uniquely named temporary schema and drops it after the run. The gate accepts loopback database hosts only; remote and production database URLs are blocked.
 
 Without NCC_POSTGRES_URL, the gate stops before running and reports NOT RUN. GitHub Actions supplies a temporary PostgreSQL 16 service and runs this gate on pull requests changing backend or N-Rendering Power UI files. It does not connect to production.
 
 ## What the gate checks
 
-1. JavaScript syntax for NCC routes, proof modules, and tests.
+1. A separate Node.js syntax check for every listed NCC route, proof module, test, and N-Rendering Power browser script.
 2. NCC card issuance, device enrollment, GitHub App, and N-Internet routes.
 3. Real PostgreSQL behavior: transactional issuance, backfill, legacy-card preservation, idempotency, format enforcement, and rollback.
 4. NCC identity proof and Google identity proof.
