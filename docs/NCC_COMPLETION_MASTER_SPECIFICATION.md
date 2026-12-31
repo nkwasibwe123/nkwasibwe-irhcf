@@ -231,3 +231,11 @@ Security and product limits:
 - Attachments and voice notes are intentionally not queued: their upload lifecycle needs a separate resumable, integrity-checked design.
 - Security limitation: localStorage is not encrypted at rest and is accessible to same-origin JavaScript. This queue is a best-effort convenience, not an encrypted secure outbox. Do not store sensitive message content in it; encrypted IndexedDB storage and an audited client-side key protocol are required before presenting secure offline messaging.
 - This is the existing browser client, not a native Android application. The repository tree currently contains no Android Gradle project or native Android client source, so Android-specific implementation cannot yet be built or tested from this repository.
+
+
+### Browser outbox safeguards added
+
+- Bound the per-account browser queue to 50 text messages and reject additional queueing when full instead of silently overwriting pending messages.
+- Validate queued message shape, conversation ID, UUID idempotency key and 5,000-character body limit when reading persisted entries.
+- Require a resolved positive account ID before queueing, avoiding storage under a shared "unknown" account key.
+- Queue remains best-effort, browser-local and unencrypted; it is not suitable for sensitive content and is not the native Android outbox.
