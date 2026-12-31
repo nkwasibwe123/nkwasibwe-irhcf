@@ -160,3 +160,21 @@ Research rule for detailed implementation: for every feature/subfeature, create 
 
 ## 9. Definition of done
 NCC is complete only when every applicable capability above is implemented, tested and documented; carrier/payment-dependent capabilities are either fully authorized and certified or explicitly marked unavailable behind disabled feature flags. A product page, placeholder, mock balance, demo call or unconnected button is not a completed feature.
+
+
+## NCC-02 implementation slice: trusted device registry
+
+Implemented in this branch:
+- `backend/routes/ncc-devices.js` exposes authenticated registration, listing and revocation under `/api/ncc/devices`.
+- Registration accepts a user-facing device label and platform category; it does not collect IMEI, serial number, advertising ID, location or a hardware fingerprint.
+- Each registration gets a random UUID and a cryptographically random 256-bit device secret. Only its SHA-256 hash is stored; the plaintext secret is returned once so a client can store it in Android Keystore / the platform secure credential store.
+- Active registrations are limited to 10 per account by default. The account owner can list up to 50 registrations and revoke an active device. Revocation invalidates the stored secret hash.
+- All responses are marked `Cache-Control: no-store`; device records are scoped to the authenticated account and deleted with the user account.
+- The route is mounted by `backend/server.js`; test coverage is in `backend/routes/ncc-devices.test.js`.
+
+Security boundaries and remaining work:
+- This is a device registry and revocation control plane, **not yet a full device-bound authentication protocol**. Existing bearer-token authentication remains the authorization boundary; device secrets are not yet checked on every request and do not independently revoke already-issued JWTs.
+- The client must persist the one-time secret using Android Keystore-backed encryption and must never log, export or sync it in plaintext. The current repository does not yet implement that Android client flow.
+- Public-key proof-of-possession, challenge/response, per-device token issuance, refresh-token rotation, session inventory, remote logout propagation, suspicious-login detection, rate limiting and concurrent registration-limit enforcement remain required before claiming production-grade device binding.
+- A database transaction/advisory lock should be added before relying on the ten-device cap under concurrent requests.
+- Tests have been authored but have not been executed in this environment. No production deployment or live-device verification has occurred.
