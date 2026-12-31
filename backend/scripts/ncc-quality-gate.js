@@ -67,7 +67,7 @@ function run(label, args) {
 if (!process.env.NCC_POSTGRES_URL) {
   process.stderr.write(
     "NCC_POSTGRES_URL is required. Configure a disposable local/test PostgreSQL database; " +
-    "the quality gate will not count a skipped database integration test as a pass.\\n"
+    "the quality gate will not count a skipped database integration test as a pass.\n"
   );
   process.exit(2);
 }
