@@ -270,6 +270,7 @@ function createNInternetRouter({
   // The configured hostname must be explicitly allowlisted; redirects are rejected.
   // This predicts geometry only and never claims RF lock or internet service.
   router.post("/satellite/ephemeris/predict", ownerOnly, async (req,res) => {
+    res.set("Cache-Control","private, no-store");
     const sourceUrl = String(process.env.N_INTERNET_SATELLITE_EPHEMERIS_SOURCE_URL || "");
     const allowedHosts = String(process.env.N_INTERNET_SATELLITE_EPHEMERIS_ALLOWED_HOSTS || "")
       .split(",").map(value => value.trim()).filter(Boolean);
