@@ -54,8 +54,10 @@ async function ensureNccCardSchema(pool) {
         RETURN;
       END IF;
       FOR attempt IN 1..50 LOOP
+        -- random() is bounded and non-negative; the unique constraint plus
+        -- retry loop handles the rare collision without signed-bit conversion.
         candidate := '250' || LPAD(
-          (('x' || SUBSTR(MD5(gen_random_uuid()::text), 1, 8))::bit(32)::bigint % 10000000)::text,
+          FLOOR(random() * 10000000)::bigint::text,
           7, '0'
         );
         BEGIN
