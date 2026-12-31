@@ -2591,3 +2591,23 @@ test("chat message retry with the same client ID returns the original message wi
     assert.equal(calls.filter(c=>/UPDATE social_conversations/.test(c.sql)).length,0);
   });
 });
+
+
+test("chat idempotency key cannot be reused for a different conversation or body",async()=>{
+  const original={id:"91",conversation_id:"12",sender_id:7,body:"original",client_message_id:"550e8400-e29b-41d4-a716-446655440000"};
+  const pool={query:async(sql)=>{
+    if(/INSERT INTO social_action_limits/.test(sql))return {rows:[{action_count:2}]};
+    if(/SELECT 1 FROM social_conversation_members WHERE conversation_id=\$1 AND user_id=\$2/.test(sql))return {rows:[{ok:1}]};
+    if(/SELECT 1 FROM social_blocks/.test(sql))return {rows:[]};
+    if(/SELECT disappearing_seconds FROM social_conversation_preferences/.test(sql))return {rows:[]};
+    if(/INSERT INTO social_messages\(conversation_id,sender_id,body,reply_to_message_id,media,expires_at,client_message_id\)/.test(sql))return {rows:[]};
+    if(/SELECT id,conversation_id,sender_id,body,created_at,edited_at,reply_to_message_id,media,expires_at,client_message_id FROM social_messages WHERE sender_id=\$1 AND client_message_id=\$2/.test(sql))return {rows:[original]};
+    throw new Error("Unexpected query: "+sql);
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/42/messages",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({body:"different body",clientMessageId:original.client_message_id})});
+    assert.equal(r.status,409);
+    const data=await r.json();
+    assert.equal(data.code,"IDEMPOTENCY_KEY_REUSED");
+  });
+});
