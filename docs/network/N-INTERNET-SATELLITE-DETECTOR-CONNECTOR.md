@@ -1,0 +1,36 @@
+# N-Internet satellite detector and connector adapter
+
+## Purpose
+The satellite adapter is a provider-neutral integration boundary. It does not claim that every satellite can provide internet to a handset. It separates three distinct things:
+
+1. **Orbital visibility:** computed from current, timestamped orbital elements (for example TLE/OMM) and the user's observer coordinates using a validated SGP4 implementation.
+2. **RF acquisition:** measured by a compatible, physically connected satellite receiver/terminal. A prediction that a satellite is above the horizon is not proof of RF lock.
+3. **Internet service:** provided by an authorized satellite operator and compatible terminal, then independently verified at the N-Internet gateway.
+
+## Detector configuration
+The status adapter recognizes these server-side environment variable names:
+- `N_INTERNET_SATELLITE_EPHEMERIS_SOURCE_URL`: HTTPS endpoint for a future approved orbital-data provider.
+- `N_INTERNET_SATELLITE_OBSERVER_LAT` and `N_INTERNET_SATELLITE_OBSERVER_LON`: observer coordinates. They are not returned by the status API.
+- `N_INTERNET_SATELLITE_RECEIVER_ID`: identifier for a compatible receiver.
+
+Presence and syntax validation only produce `CONFIGURED_UNVERIFIED`. The current implementation deliberately returns no detected satellites and no visibility prediction until a trusted ephemeris ingestion, SGP4 pass predictor, freshness checks and physical receiver telemetry adapter are implemented and tested.
+
+## Connector configuration
+- `N_INTERNET_SATELLITE_PROVIDER`: provider adapter identifier.
+- `N_INTERNET_SATELLITE_TERMINAL_ID`: provisioned terminal identifier.
+- `N_INTERNET_SATELLITE_CONNECTOR_URL`: HTTPS provider/gateway integration endpoint.
+- `N_INTERNET_SATELLITE_CONNECTOR_TOKEN`: server-side credential; never returned to clients.
+
+Presence of these values is not authentication or proof of service. A real provider adapter must implement the operator's documented API, terminal activation and service entitlement checks. Gateway reachability, upstream health and metered provider counters must then be reconciled before forwarding or subscriber quota can be enabled.
+
+## Safety invariants
+- No RF scanning, transmission, terminal control, provider API calls or socket activity is performed by the current status adapter.
+- No satellite is marked detected based only on a configured TLE URL or observer coordinate.
+- No generic satellite is treated as an internet provider.
+- No connector state can enable forwarding or quota.
+- Never expose provider credentials or observer coordinates in API responses.
+- Do not configure or operate radio equipment without the required RURA approvals, spectrum assignment and provider permissions.
+- The status route is authenticated and read-only.
+
+## Hardware and handset reality
+Most satellite broadband systems use a dedicated antenna/terminal as the satellite link. The N-Internet gateway can then distribute that backhaul through licensed LTE/5G radio access equipment or an authorized wholesale mobile partner. A normal LTE handset does not become a universal satellite terminal through software alone. Direct-to-device satellite service requires compatible handset radio hardware and an operator/satellite-provider arrangement.
