@@ -18,6 +18,10 @@ on:
       - "n-rendering-power.css"
       - ".github/workflows/backend-node-tests.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
