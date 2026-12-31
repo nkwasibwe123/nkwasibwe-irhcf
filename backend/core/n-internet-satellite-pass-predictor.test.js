@@ -120,3 +120,26 @@ test("loads the pinned satellite.js SGP4 implementation and propagates a valid T
   assert.ok(Number.isFinite(state.position.z));
   assert.equal(validateEngine(satelliteJs), true);
 });
+
+test("interpolates pass threshold crossings between orbital samples", () => {
+  const now = Date.UTC(2026, 11, 31, 13);
+  const engine = fakeEngine();
+  engine.ecfToLookAngles = (_observer, position) => {
+    const offset = position.x - now / 1000;
+    return {
+      elevation: (offset >= 15 && offset < 75 ? 45 : -45) * Math.PI / 180,
+      azimuth: Math.PI / 2,
+      rangeSat: 800
+    };
+  };
+  const predict = createSatellitePassPredictor({ satellite: engine, now, horizonSeconds: 120, sampleStepSeconds: 30, minimumElevationDeg: 10 });
+  const result = predict({ records: [sampleTle()], observer: { latitudeDeg: 0, longitudeDeg: 0 } });
+  assert.equal(result.state, "PREDICTION_READY");
+  assert.equal(result.passes.length, 1);
+  const startOffset = (Date.parse(result.passes[0].startAt) - now) / 1000;
+  const endOffset = (Date.parse(result.passes[0].endAt) - now) / 1000;
+  assert.ok(startOffset > 0 && startOffset < 30, "start crossing should be interpolated inside first sample interval");
+  assert.ok(endOffset > 60 && endOffset < 90, "end crossing should be interpolated inside the exit sample interval");
+  assert.notEqual(startOffset % 30, 0);
+  assert.notEqual(endOffset % 30, 0);
+});
