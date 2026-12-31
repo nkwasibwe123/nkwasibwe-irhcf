@@ -2611,3 +2611,41 @@ test("chat idempotency key cannot be reused for a different conversation or body
     assert.equal(data.code,"IDEMPOTENCY_KEY_REUSED");
   });
 });
+
+
+test("offline message sync rejects invalid cursor without database access",async()=>{
+  let called=false;
+  const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/42/messages/sync?afterId=-1");
+    assert.equal(r.status,400);
+    assert.equal(called,false);
+  });
+});
+
+test("offline message sync returns ascending cursor page without advancing read receipts",async()=>{
+  const calls=[];
+  const rows=[
+    {id:"11",conversation_id:"42",sender_id:9,body:"one"},
+    {id:"12",conversation_id:"42",sender_id:9,body:"two"},
+    {id:"13",conversation_id:"42",sender_id:9,body:"three"}
+  ];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    if(/SELECT 1 FROM social_conversation_members WHERE conversation_id=\$1 AND user_id=\$2/.test(sql))return {rows:[{ok:1}]};
+    if(/FROM social_messages/.test(sql)&&/id>\$2/.test(sql))return {rows};
+    if(/INSERT INTO social_message_deliveries/.test(sql))return {rows:[{message_id:"11"},{message_id:"12"}]};
+    throw new Error("Unexpected query: "+sql);
+  }};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/conversations/42/messages/sync?afterId=10&limit=2");
+    assert.equal(r.status,200);
+    assert.equal(r.headers.get("cache-control"),"private, no-store");
+    const data=await r.json();
+    assert.deepEqual(data.messages.map(m=>m.id),["11","12"]);
+    assert.equal(data.hasMore,true);
+    assert.equal(data.nextAfterId,"12");
+    assert.equal(calls.some(c=>/UPDATE social_conversation_members SET last_read_at/.test(c.sql)),false);
+    assert.equal(calls.some(c=>/INSERT INTO social_message_deliveries/.test(c.sql)),true);
+  });
+});
