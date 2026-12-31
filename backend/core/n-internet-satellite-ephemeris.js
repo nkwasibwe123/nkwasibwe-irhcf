@@ -41,8 +41,8 @@ function inspectTleRecords(records, { now = Date.now(), maxAgeMs = 24 * 60 * 60 
     const name = String(record?.name || "").replace(/[\r\n\u0000-\u001f]/g, "").trim().slice(0, 80);
     const line1 = String(record?.line1 || "");
     const line2 = String(record?.line2 || "");
-    const line1Valid = checksumValid(line1) && line1[2] === " " && /^1 /.test(line1);
-    const line2Valid = checksumValid(line2) && line2[2] === " " && /^2 /.test(line2);
+    const line1Valid = checksumValid(line1) && /^1 /.test(line1);
+    const line2Valid = checksumValid(line2) && /^2 /.test(line2);
     const catalog1 = line1.slice(2, 7).trim();
     const catalog2 = line2.slice(2, 7).trim();
     const catalogValid = /^\d{1,5}$/.test(catalog1) && catalog1 === catalog2;
