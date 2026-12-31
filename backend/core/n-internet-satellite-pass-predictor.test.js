@@ -3,6 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createSatellitePassPredictor, validateEngine } = require("./n-internet-satellite-pass-predictor");
 const { checksumValid } = require("./n-internet-satellite-ephemeris");
+const satelliteJs = require("satellite.js");
 
 function withChecksum(prefix) {
   assert.equal(prefix.length, 68);
@@ -41,7 +42,7 @@ test("requires a complete SGP4 engine interface", () => {
   assert.equal(validateEngine(fakeEngine()), true);
 });
 test("fails closed when SGP4 engine is unavailable", () => {
-  const predict = createSatellitePassPredictor({ now: Date.UTC(2026, 11, 31, 13) });
+  const predict = createSatellitePassPredictor({ satellite: null, now: Date.UTC(2026, 11, 31, 13) });
   const result = predict({ records: [sampleTle()], observer: { latitudeDeg: -1.9, longitudeDeg: 30.1 } });
   assert.equal(result.state, "SGP4_ENGINE_UNAVAILABLE");
   assert.equal(result.visibilityCalculated, false);
@@ -103,4 +104,19 @@ test("does not bridge a pass across a failed orbital sample", () => {
   const result = predict({ records: [sampleTle()], observer: { latitudeDeg: 0, longitudeDeg: 0 } });
   assert.equal(result.state, "PREDICTION_READY");
   assert.ok(result.passes.every((pass) => pass.startAt && pass.peakAt));
+});
+
+test("loads the pinned satellite.js SGP4 implementation and propagates a valid TLE", () => {
+  for (const method of ["twoline2satrec", "propagate", "gstime", "eciToEcf", "ecfToLookAngles", "degreesToRadians", "radiansToDegrees"]) {
+    assert.equal(typeof satelliteJs[method], "function", method + " must be exported");
+  }
+  const tle = sampleTle();
+  const satrec = satelliteJs.twoline2satrec(tle.line1, tle.line2);
+  assert.equal(satrec.error, 0);
+  const state = satelliteJs.propagate(satrec, new Date(Date.UTC(2026, 11, 31, 13)));
+  assert.ok(state && state.position);
+  assert.ok(Number.isFinite(state.position.x));
+  assert.ok(Number.isFinite(state.position.y));
+  assert.ok(Number.isFinite(state.position.z));
+  assert.equal(validateEngine(satelliteJs), true);
 });
