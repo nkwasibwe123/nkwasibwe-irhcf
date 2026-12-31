@@ -443,8 +443,28 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   if(!response.ok)throw new Error(data.message||data.error||data.code||("NCC request failed ("+response.status+")."));
   return data;
  }
+ async function signedSocialFetch(url,options={}){
+  const t=token();if(!t)throw new Error("Sign in to Nkwasibwe IRHCF to use NCC social services.");
+  const target=new URL(url,API),apiOrigin=new URL(API).origin;
+  if(target.origin!==apiOrigin||!target.pathname.startsWith("/api/social/"))throw new Error("NCC device signing is restricted to this account's social API.");
+  const device=await readDevice();
+  if(device?.enrolled!==true||!device?.privateKey||!device?.deviceId)throw new Error("NCC_DEVICE_ENROLLMENT_REQUIRED: Secure this phone in the NCC Device Security panel before using messages, calls and community services.");
+  const method=String(options.method||"GET").toUpperCase();
+  const bodyText=options.body===undefined?"":typeof options.body==="string"?options.body:null;
+  if(bodyText===null)throw new Error("NCC signed requests require a serialized request body.");
+  const timestamp=String(Date.now()),nonce=base64url(crypto.getRandomValues(new Uint8Array(24)));
+  const bodyHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bodyText)))).map(value=>value.toString(16).padStart(2,"0")).join("");
+  const signedPath=target.pathname+target.search;
+  const canonical=[method,signedPath,timestamp,nonce,bodyHash].join("\\n");
+  const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},device.privateKey,new TextEncoder().encode(canonical));
+  const headers=new Headers(options.headers||{});
+  headers.set("Authorization","Bearer "+t);headers.set("X-NCC-Device-ID",device.deviceId);
+  headers.set("X-NCC-Timestamp",timestamp);headers.set("X-NCC-Nonce",nonce);headers.set("X-NCC-Signature",base64url(signature));
+  return fetch(target.href,{...options,headers,cache:"no-store",credentials:"omit"});
+ }
+ window.IRHCFNCCDeviceSignedFetch=signedSocialFetch;
  function show(card){
-  number.textContent=String(card.memberNumber||"").replace(/^(\\d{3})(\\d)(\\d)(\\d{5})$/,"$1 $2 $3 $4");
+  number.textContent=String(card.memberNumber||"").replace(/^(\d{3})(\d)(\d)(\d{5})$/,"$1 $2 $3 $4");
   existing.hidden=false;button.hidden=true;
   document.getElementById("nccGateStatus").textContent="Status: "+String(card.status||"unknown")+" · Free NCC membership card";
   message.textContent="Your NCC card is ready.";
