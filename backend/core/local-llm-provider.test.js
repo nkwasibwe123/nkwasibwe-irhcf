@@ -8,11 +8,15 @@ test("local model config requires endpoint and model", () => {
   assert.equal(getLocalModelConfig({ IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:11434/v1", IRHCF_LOCAL_LLM_MODEL: "qwen2.5-coder" }).configured, true);
 });
 
-test("remote model endpoint requires HTTPS and URL must not contain credentials", () => {
+test("public model endpoints are blocked even when HTTPS; private endpoints may use HTTP", () => {
   assert.throws(() => getLocalModelConfig({
-    IRHCF_LOCAL_LLM_BASE_URL: "http://model.example.com/v1",
+    IRHCF_LOCAL_LLM_BASE_URL: "https://api.example.com/v1",
     IRHCF_LOCAL_LLM_MODEL: "model"
-  }), error => error.code === "LOCAL_LLM_HTTPS_REQUIRED");
+  }), error => error.code === "LOCAL_LLM_PUBLIC_ENDPOINT_BLOCKED");
+  assert.equal(getLocalModelConfig({
+    IRHCF_LOCAL_LLM_BASE_URL: "http://ollama.internal:11434/v1",
+    IRHCF_LOCAL_LLM_MODEL: "model"
+  }).configured, true);
   assert.throws(() => getLocalModelConfig({
     IRHCF_LOCAL_LLM_BASE_URL: "https://user:pass@model.example.com/v1",
     IRHCF_LOCAL_LLM_MODEL: "model"
@@ -24,6 +28,9 @@ test("private network detection is limited to loopback and RFC1918/link-local IP
   assert.equal(isPrivateOrLoopbackHost("10.0.0.5"), true);
   assert.equal(isPrivateOrLoopbackHost("172.31.2.4"), true);
   assert.equal(isPrivateOrLoopbackHost("8.8.8.8"), false);
+  assert.equal(isPrivateOrLoopbackHost("api.example.com"), false);
+  assert.equal(isPrivateOrLoopbackHost("ollama.internal"), true);
+  assert.equal(isPrivateOrLoopbackHost("fd00::1"), true);
 });
 
 test("local generator calls OpenAI-compatible endpoint and extracts assistant content", async () => {
