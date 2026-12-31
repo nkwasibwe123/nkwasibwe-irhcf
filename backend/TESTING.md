@@ -45,7 +45,7 @@ The N-Rendering Power dashboard exposes the Testing & QA tab, the local command,
 - A skipped PostgreSQL test must be reported as skipped, never as a verified database pass.
 - Never use production credentials or production data in tests.
 - Do not merge or deploy solely because the test process started. Review the completed GitHub Actions run and logs first.
-- Physical Android/browser verification remains a separate release check; automated tests cannot prove compatibility with every device.
+- Physical Android/browser verification remains a separate release check; automated tests cannot prove compatibility with every device. The iOS Swift build is manual-only (`workflow_dispatch`) because GitHub-hosted macOS runners may consume billable minutes; it is intentionally not started by pull requests under the zero-cost policy.
 
 ## Status vocabulary
 
