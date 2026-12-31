@@ -34,3 +34,9 @@ Presence of these values is not authentication or proof of service. A real provi
 
 ## Hardware and handset reality
 Most satellite broadband systems use a dedicated antenna/terminal as the satellite link. The N-Internet gateway can then distribute that backhaul through licensed LTE/5G radio access equipment or an authorized wholesale mobile partner. A normal LTE handset does not become a universal satellite terminal through software alone. Direct-to-device satellite service requires compatible handset radio hardware and an operator/satellite-provider arrangement.
+
+## TLE input validation foundation
+
+The backend now includes `core/n-internet-satellite-ephemeris.js`, a bounded parser/validator for externally supplied two-line element (TLE) records. It checks line length and checksum, matching catalog identifiers, epoch syntax, calendar validity, and configurable freshness limits. Input is capped at 500 records and names are sanitized.
+
+This component only classifies data as `FRESH_UNPROPAGATED`, `STALE`, or `INVALID`. It does not download orbital data, run SGP4, calculate azimuth/elevation or pass windows, detect RF signals, or claim internet connectivity. A reviewed SGP4 propagation implementation and real receiver telemetry remain required before visibility or signal-lock claims are permitted.
