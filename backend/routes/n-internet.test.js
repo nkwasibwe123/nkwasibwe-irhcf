@@ -518,3 +518,34 @@ test("gateway readiness endpoint is owner-only and never enables forwarding",asy
   assert.equal(denied.status,403);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+test("satellite ephemeris prediction is owner-only and fails closed without observer configuration",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ const previousLat=process.env.N_INTERNET_SATELLITE_OBSERVER_LAT;
+ const previousLon=process.env.N_INTERNET_SATELLITE_OBSERVER_LON;
+ delete process.env.N_INTERNET_SATELLITE_OBSERVER_LAT;
+ delete process.env.N_INTERNET_SATELLITE_OBSERVER_LON;
+ let userId="42";
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:userId};next();},
+  ownerDbUserId:"42"
+ }));
+ const server=app.listen(0);
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/satellite/ephemeris/predict";
+  const response=await fetch(url,{method:"POST"});
+  assert.equal(response.status,503);
+  const body=await response.json();
+  assert.equal(body.code,"N_INTERNET_SATELLITE_OBSERVER_NOT_CONFIGURED");
+  assert.equal(body.signalLock,undefined);
+  userId="99";
+  const denied=await fetch(url,{method:"POST"});
+  assert.equal(denied.status,403);
+ }finally{
+  if(previousLat===undefined)delete process.env.N_INTERNET_SATELLITE_OBSERVER_LAT;else process.env.N_INTERNET_SATELLITE_OBSERVER_LAT=previousLat;
+  if(previousLon===undefined)delete process.env.N_INTERNET_SATELLITE_OBSERVER_LON;else process.env.N_INTERNET_SATELLITE_OBSERVER_LON=previousLon;
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
