@@ -138,3 +138,12 @@ test("Google sign-in account creation is covered by the NCC users trigger before
   assert.ok(schemaReady < serverListen,"NCC issuance trigger must exist before HTTP traffic is accepted");
   assert.match(serverSource,/app\.use\("\/api\/auth",\s*createGoogleSignInRouter\(/);
 });
+
+test("device enrollment verifies the signature before atomically consuming its challenge",()=>{
+  const source=fs.readFileSync(path.join(__dirname,"ncc-card-routes.js"),"utf8");
+  const select=source.indexOf("SELECT id FROM ncc_device_challenges");
+  const verify=source.indexOf('crypto.verify("sha256",Buffer.from(challenge');
+  const consume=source.indexOf("UPDATE ncc_device_challenges SET consumed_at=CURRENT_TIMESTAMP");
+  assert.ok(select>=0&&verify>select&&consume>verify,"challenge lookup, signature verification, then atomic consume must remain ordered");
+  assert.match(source,/consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP\\s+RETURNING id/);
+});
