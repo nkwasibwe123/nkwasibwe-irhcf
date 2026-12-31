@@ -202,3 +202,12 @@ Security and product limits:
 - Existing message storage is plaintext server-side. **End-to-end encryption is not implemented** and must not be claimed. Do not bolt on an ad-hoc cipher. A production E2EE design needs a reviewed protocol (e.g. Signal Protocol), audited client cryptography, identity-key verification, multi-device key management, safety-number/key-change UX, encrypted attachment key handling, backup/recovery decisions and interoperability tests.
 - OS push delivery, robust offline synchronization and mobile client behavior require separate implementation and device testing.
 - Automated tests were authored but have not yet been run in this environment; CI must pass before merge.
+
+
+## NCC-04 implementation slice: idempotent message retries
+
+- Added nullable `social_messages.client_message_id` (UUID) and a partial unique index on `(sender_id, client_message_id)`.
+- Message clients may send a UUID `clientMessageId` with a message. If a request is retried after a timeout or reconnect, the server returns the original message with `duplicate: true` instead of inserting a second copy.
+- The uniqueness constraint is enforced by PostgreSQL, so concurrent retries cannot create two rows for the same sender/key. Requests that omit the optional field retain the existing behavior.
+- Added tests for malformed UUID rejection and duplicate retry replay.
+- This is a server-side idempotency primitive only. A durable Android/web outbox, encrypted local queue, retry scheduler, ordering strategy, cursor-based reconnect catch-up and multi-device conflict behavior still need client implementation and integration testing.
