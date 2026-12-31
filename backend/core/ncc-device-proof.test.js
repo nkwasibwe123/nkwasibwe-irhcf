@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { createNccDeviceProofMiddleware, canonicalRequest, verifyDeviceRequestSignature, requestBodyHash } = require("./ncc-device-proof");
+const { createNccDeviceProofMiddleware, ensureNccDeviceProofSchema, canonicalRequest, verifyDeviceRequestSignature, requestBodyHash } = require("./ncc-device-proof");
 function signed(pair, options = {}) {
   const timestamp = String(options.timestamp ?? Date.now()), nonce = options.nonce ?? crypto.randomBytes(24).toString("base64url");
   const method = options.method ?? "POST", path = options.path ?? "/api/payments/nkwasibwe-pay/ncc/card";
@@ -93,4 +93,19 @@ test("expired nonce cleanup rejects unsafe batch sizes before database access",a
   for(const limit of [0,-1,1.5,5001,"500"]) await assert.rejects(cleanupExpiredNccDeviceNonces(pool,{limit}),/between 1 and 5000/);
   await assert.rejects(cleanupExpiredNccDeviceNonces(null),/PostgreSQL query interface/);
   assert.equal(queried,false);
+});
+
+
+test("device proof schema creates binding and one-time challenge roots before dependent nonce storage", async () => {
+  let captured = "";
+  const pool = { async query(sql) { captured = sql; return { rows: [] }; } };
+  await ensureNccDeviceProofSchema(pool);
+  const binding = captured.indexOf("CREATE TABLE IF NOT EXISTS ncc_device_bindings");
+  const challenge = captured.indexOf("CREATE TABLE IF NOT EXISTS ncc_device_challenges");
+  const nonce = captured.indexOf("CREATE TABLE IF NOT EXISTS ncc_device_request_nonces");
+  assert.ok(binding >= 0 && challenge > binding && nonce > challenge);
+  assert.match(captured, /user_id INTEGER NOT NULL UNIQUE REFERENCES users\(id\) ON DELETE CASCADE/);
+  assert.match(captured, /purpose TEXT NOT NULL CHECK \(purpose IN \('enroll'\)\)/);
+  assert.match(captured, /consumed_at TIMESTAMPTZ/);
+  assert.match(captured, /device_id UUID NOT NULL REFERENCES ncc_device_bindings\(device_id\) ON DELETE CASCADE/);
 });
