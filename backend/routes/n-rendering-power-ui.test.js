@@ -74,4 +74,6 @@ test("GitHub Actions QA workflow uses a disposable PostgreSQL service and read-o
   assert.match(workflow, /npm ci --ignore-scripts/);
   assert.match(workflow, /node scripts\/ncc-quality-gate\.js/);
   assert.doesNotMatch(workflow, /secrets\./);
+  assert.match(workflow, /if: github\.event_name == 'workflow_dispatch'/);
+  assert.match(workflow, /runs-on: macos-14/);
 });
