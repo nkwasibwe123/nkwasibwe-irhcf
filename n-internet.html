@@ -32,6 +32,35 @@
       <pre id="diagnosticsOutput" class="nr-output" aria-live="polite">Diagnostics have not loaded.</pre>
     </section>
 
+
+    <section id="labSimulationPanel" class="nr-panel" hidden>
+      <div class="nr-section-heading"><div><h2>Satellite + Tower Network Lab</h2><p>Gerageza topology ukoresheje synthetic inputs. Iyi simulator ntigerageza internet nyayo cyangwa radio signal.</p></div><span class="nr-badge" data-state="unknown">LAB ONLY</span></div>
+      <form id="labSimulationForm" class="ni-form">
+        <fieldset><legend>Satellite backhaul (simulation)</legend>
+          <label class="ni-check"><input id="simUplinkPresent" type="checkbox"> Uplink exists</label>
+          <label class="ni-check"><input id="simUplinkAuth" type="checkbox"> Provider authenticated</label>
+          <label class="ni-check"><input id="simUplinkHealthy" type="checkbox"> Uplink healthy</label>
+        </fieldset>
+        <fieldset><legend>Network Core</legend>
+          <label class="ni-check"><input id="simCoreHealthy" type="checkbox"> Core healthy</label>
+        </fieldset>
+        <fieldset><legend>Radio sites / Towers</legend>
+          <label class="ni-check"><input id="simRanHealthy" type="checkbox"> RAN healthy</label>
+          <label class="ni-check"><input id="simSiteAuthorized" type="checkbox"> Site authorization verified</label>
+          <label class="ni-check"><input id="simSpectrumAuthorized" type="checkbox"> Spectrum authorization verified</label>
+        </fieldset>
+        <fieldset><legend>Safety approvals (simulation only)</legend>
+          <label class="ni-check"><input id="simCostApproved" type="checkbox"> Cost approved</label>
+          <label class="ni-check"><input id="simRegulatoryApproved" type="checkbox"> Regulatory approval verified</label>
+          <label class="ni-check"><input id="simSecurityApproved" type="checkbox"> Security approved</label>
+        </fieldset>
+        <label for="simQuota">Requested quota (bytes; simulation only)</label>
+        <input id="simQuota" type="number" min="0" max="9007199254740991" step="1" value="3000000000">
+        <button class="nr-button nr-primary" type="submit">Run lab simulation</button>
+        <p id="labSimulationMessage" class="nr-muted" role="status" aria-live="polite">No simulation has been run.</p>
+      </form>
+      <pre id="labSimulationOutput" class="nr-output" aria-live="polite">Synthetic simulation output will appear here.</pre>
+    </section>
     <section id="cacheDiagnosticsPanel" class="nr-panel" hidden>
       <div class="nr-section-heading"><div><h2>Edge cache diagnostics</h2><p>Owner-only, read-only integrity and capacity checks. Health checks never delete or repair cache objects.</p></div><button id="refreshCacheDiagnosticsButton" class="nr-button nr-secondary" type="button">Refresh cache</button></div>
       <div class="nr-stat-grid">
