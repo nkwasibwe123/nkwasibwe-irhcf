@@ -5,14 +5,23 @@ const assert = require("node:assert/strict");
 const express = require("express");
 const { captureNccRawBody } = require("./ncc-raw-body");
 
-test("captures exact JSON request bytes without reserializing parsed data", async () => {
+function buildApp() {
   const app = express();
+  app.use((req, res, next) => {
+    req.rawBody = Buffer.alloc(0);
+    next();
+  });
   app.use(express.json({ verify: captureNccRawBody }));
   app.post("/", (req, res) => res.json({
-    parsed: req.body,
-    raw: req.rawBody.toString("utf8")
+    parsed: req.body ?? null,
+    raw: req.rawBody.toString("utf8"),
+    rawLength: req.rawBody.length
   }));
-  const server = app.listen(0, "127.0.0.1");
+  return app;
+}
+
+test("captures exact JSON request bytes without reserializing parsed data", async () => {
+  const server = buildApp().listen(0, "127.0.0.1");
   try {
     const response = await fetch("http://127.0.0.1:" + server.address().port + "/", {
       method: "POST",
@@ -28,9 +37,21 @@ test("captures exact JSON request bytes without reserializing parsed data", asyn
   }
 });
 
-test("captures empty request bodies as an empty buffer", () => {
-  const req = {};
-  captureNccRawBody(req, {}, Buffer.alloc(0));
-  assert.equal(Buffer.isBuffer(req.rawBody), true);
-  assert.equal(req.rawBody.length, 0);
+test("preserves an empty raw body when Express skips its verify hook", async () => {
+  const server = buildApp().listen(0, "127.0.0.1");
+  try {
+    const response = await fetch("http://127.0.0.1:" + server.address().port + "/", {
+      method: "POST",
+      headers: { "content-length": "0" }
+    });
+    const result = await response.json();
+    assert.equal(result.raw, "");
+    assert.equal(result.rawLength, 0);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test("capture helper rejects non-byte input", () => {
+  assert.throws(() => captureNccRawBody({}, {}, { body: "not a buffer" }), /raw request bytes/);
 });
