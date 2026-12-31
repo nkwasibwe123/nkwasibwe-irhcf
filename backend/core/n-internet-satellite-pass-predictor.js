@@ -62,6 +62,13 @@ function createSatellitePassPredictor({
     let propagationPerformed = false;
     let visibilityCalculated = false;
 
+    const interpolateCrossing = (before, after) => {
+      if (!before || !after || before.elevationDeg === after.elevationDeg) return after?.at || null;
+      const fraction = (minimumElevationDeg - before.elevationDeg) / (after.elevationDeg - before.elevationDeg);
+      if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) return after.at;
+      return new Date(before.timeMs + fraction * (after.timeMs - before.timeMs)).toISOString();
+    };
+
     for (const record of freshRecords) {
       let satrec;
       try {
@@ -73,6 +80,7 @@ function createSatellitePassPredictor({
 
       let openPass = null;
       let peak = null;
+      let previousSample = null;
       for (let offset = 0; offset <= horizonSeconds; offset += sampleStepSeconds) {
         const at = new Date(now + offset * 1000);
         let look;
@@ -81,6 +89,7 @@ function createSatellitePassPredictor({
           if (!state?.position || !Number.isFinite(state.position.x) ||
               !Number.isFinite(state.position.y) || !Number.isFinite(state.position.z)) {
             if (openPass) { openPass = null; peak = null; }
+            previousSample = null;
             continue;
           }
           propagationPerformed = true;
@@ -89,6 +98,7 @@ function createSatellitePassPredictor({
           look = satellite.ecfToLookAngles(observerGd, positionEcf);
         } catch {
           if (openPass) { openPass = null; peak = null; }
+          previousSample = null;
           continue;
         }
 
@@ -97,21 +107,29 @@ function createSatellitePassPredictor({
         if (!Number.isFinite(elevationDeg) || elevationDeg < -90 || elevationDeg > 90 ||
             !Number.isFinite(azimuthDeg) || !Number.isFinite(look?.rangeSat) || look.rangeSat <= 0) {
           if (openPass) { openPass = null; peak = null; }
+          previousSample = null;
           continue;
         }
         visibilityCalculated = true;
 
+        const currentSample = { timeMs: at.getTime(), at: at.toISOString(), elevationDeg };
         if (elevationDeg >= minimumElevationDeg) {
-          if (!openPass) openPass = { startAt: at.toISOString() };
+          if (!openPass) {
+            const crossedFromBelow = previousSample && previousSample.elevationDeg < minimumElevationDeg;
+            openPass = { startAt: crossedFromBelow ? interpolateCrossing(previousSample, currentSample) : at.toISOString() };
+          }
           if (!peak || elevationDeg > peak.elevationDeg) {
             peak = { elevationDeg, at: at.toISOString(), azimuthDeg, rangeKm: look.rangeSat };
           }
         } else if (openPass && peak) {
+          const endAt = previousSample && previousSample.elevationDeg >= minimumElevationDeg
+            ? interpolateCrossing(previousSample, currentSample)
+            : at.toISOString();
           passes.push(Object.freeze({
             name: String(record.name || "").slice(0, 80) || null,
             catalogId: String(record.line1).slice(2, 7).trim(),
             startAt: openPass.startAt,
-            endAt: at.toISOString(),
+            endAt,
             peakElevationDeg: Number(peak.elevationDeg.toFixed(3)),
             peakAt: peak.at,
             azimuthAtPeakDeg: Number(peak.azimuthDeg.toFixed(3)),
@@ -120,6 +138,7 @@ function createSatellitePassPredictor({
           openPass = null;
           peak = null;
         }
+        previousSample = currentSample;
       }
       if (openPass && peak) {
         passes.push(Object.freeze({
