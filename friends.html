@@ -451,8 +451,13 @@ html[data-irhcf-custom-background="true"] .short-video-card{
  }
  async function load(){
   if(!token()){message.textContent="Sign in to view your automatically issued NCC card.";return;}
-  button.disabled=true;message.textContent="Loading your NCC card…";
+  button.disabled=true;message.textContent="Checking this phone’s NCC security enrollment…";
   try{
+   const deviceStatus=await call("/api/ncc/device/status");
+   if(deviceStatus.bound!==true){
+    message.textContent="Your NCC card is created automatically, but this phone must be secured first. Select “Secure this phone” below, complete enrollment, then the card will load.";
+    return;
+   }
    let data;
    try{data=await call("/api/ncc/card");}
    catch(error){
@@ -461,10 +466,11 @@ html[data-irhcf-custom-background="true"] .short-video-card{
    }
    if(!data.card)throw new Error("NCC_CARD_UNAVAILABLE");
    show(data.card);
-  }catch(error){message.textContent=error.message+" If this phone has been enrolled, use its registered device key or verified recovery.";}
+  }catch(error){message.textContent=error.message+" Use the enrolled phone’s registered device key or verified recovery; bearer-token-only access is not permitted.";}
   finally{button.disabled=false;}
  }
  button.addEventListener("click",load);
+ window.addEventListener("ncc-device-enrolled",load);
  window.addEventListener("storage",event=>{if(event.key===TOKEN_KEY)load();});
  load();
 })();
@@ -501,7 +507,8 @@ html[data-irhcf-custom-background="true"] .short-video-card{
       const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},local.privateKey,new TextEncoder().encode(challenge.challenge));
       const enrolled=await call("/api/ncc/device/enroll",{method:"POST",body:JSON.stringify({challengeId:challenge.challengeId,challenge:challenge.challenge,signature:base64url(signature),publicKey:local.publicKey})});
       local.deviceId=enrolled.device?.deviceId||local.deviceId;local.enrolled=true;await save(local);
-      status.textContent="This phone’s NCC device key is enrolled. Card read and issue requests are device-bound; social messaging, calls and other NCC endpoints are not yet device-bound. Keep browser data safe and store recovery codes offline.";
+      status.textContent="This phone’s NCC device key is enrolled. Card read and issue requests require this device signature. Keep browser data safe and store recovery codes offline.";
+      window.dispatchEvent(new CustomEvent("ncc-device-enrolled"));
     }catch(error){status.textContent="Device enrollment could not be confirmed: "+String(error.message||"request failed")+". Keep this browser data intact and refresh device status before retrying.";}
     finally{await refresh();}
   });
