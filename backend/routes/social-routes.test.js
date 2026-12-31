@@ -2499,3 +2499,40 @@ test("notification filters reject unknown types and invalid read states",async()
     r=await fetch(base+"/api/social/notifications/read",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({isRead:"false"})});assert.equal(r.status,400);
   });
 });
+
+
+test("contact discovery requires consent, bounds input, and does not persist contacts",async()=>{
+  let calls=[];
+  const pool={query:async(sql,params)=>{calls.push({sql,params});return {rows:[{id:9,display_name:"NCC Friend"}]};}};
+  await withServer(appFor(pool),async base=>{
+    let r=await fetch(base+"/api/social/contacts/match",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({emails:["friend@example.com"]})});
+    assert.equal(r.status,400);
+    assert.equal(calls.length,0);
+    r=await fetch(base+"/api/social/contacts/match",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({consent:true,emails:Array.from({length:201},(_,i)=>"u"+i+"@example.com")})});
+    assert.equal(r.status,400);
+    assert.equal(calls.length,0);
+    r=await fetch(base+"/api/social/contacts/match",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({consent:true,emails:[" FRIEND@EXAMPLE.COM ","invalid","friend@example.com","self@example.com"]})});
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.equal(data.retention,"not-stored");
+    assert.equal(data.matchedCount,1);
+    assert.match(calls[0].sql,/searchable/);
+    assert.match(calls[0].sql,/profile_visibility/);
+    assert.match(calls[0].sql,/social_blocks/);
+    assert.deepEqual(calls[0].params,[7,["friend@example.com","self@example.com"]]);
+    assert.equal(calls.length,1);
+  });
+});
+
+test("contact discovery returns no matches without querying when no valid addresses are supplied",async()=>{
+  let called=false;
+  const pool={query:async()=>{called=true;return {rows:[]};}};
+  await withServer(appFor(pool),async base=>{
+    const r=await fetch(base+"/api/social/contacts/match",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({consent:true,emails:["bad"," "]})});
+    assert.equal(r.status,200);
+    const data=await r.json();
+    assert.deepEqual(data.matches,[]);
+    assert.equal(data.retention,"not-stored");
+    assert.equal(called,false);
+  });
+});
