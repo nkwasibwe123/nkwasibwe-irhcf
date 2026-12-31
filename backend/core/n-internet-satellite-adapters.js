@@ -1,5 +1,7 @@
 "use strict";
 
+const { validateEphemerisSourceUrl } = require("./n-internet-satellite-ephemeris-source");
+
 // Provider-neutral, fail-closed satellite integration status.
 // This module performs no orbital calculations, RF scanning, network calls,
 // terminal control, packet forwarding, or provider authentication.
@@ -15,7 +17,8 @@ function finiteCoordinate(value,min,max) {
   return Number.isFinite(number)&&number>=min&&number<=max;
 }
 function getSatelliteDetectorStatus({env=process.env}={}) {
-  const sourceConfigured=secureHttpsEndpoint(env.N_INTERNET_SATELLITE_EPHEMERIS_SOURCE_URL);
+  const allowedHosts=String(env.N_INTERNET_SATELLITE_EPHEMERIS_ALLOWED_HOSTS||"").split(",").map(value=>value.trim()).filter(Boolean);
+  const sourceConfigured=validateEphemerisSourceUrl(env.N_INTERNET_SATELLITE_EPHEMERIS_SOURCE_URL,allowedHosts);
   const observerConfigured=finiteCoordinate(env.N_INTERNET_SATELLITE_OBSERVER_LAT,-90,90)&&finiteCoordinate(env.N_INTERNET_SATELLITE_OBSERVER_LON,-180,180);
   const receiverConfigured=/^[A-Za-z0-9._:-]{3,100}$/.test(String(env.N_INTERNET_SATELLITE_RECEIVER_ID||""));
   return Object.freeze({
