@@ -73,14 +73,19 @@ function createNccCardRouter({ pool, authenticateToken } = {}) {
       const provisioning = await pool.query(
         `INSERT INTO n_internet_accounts
           (id,user_id,ncc_card_id,state,gateway_state,access_enabled,daily_quota_bytes)
-         VALUES ($1,$2,$3,'awaiting_gateway','not_configured',FALSE,0)
+         VALUES ($1,$2,$3,CASE WHEN $4='suspended' THEN 'suspended' WHEN $4='revoked' THEN 'revoked' ELSE 'awaiting_gateway' END,'not_configured',FALSE,0)
          ON CONFLICT (user_id) DO UPDATE SET
            ncc_card_id=EXCLUDED.ncc_card_id,
-           state=CASE WHEN n_internet_accounts.state IN ('suspended','revoked')
-             THEN n_internet_accounts.state ELSE 'awaiting_gateway' END,
+           state=CASE
+             WHEN EXCLUDED.state='suspended' THEN 'suspended'
+             WHEN EXCLUDED.state='revoked' THEN 'revoked'
+             WHEN n_internet_accounts.state IN ('suspended','revoked') THEN n_internet_accounts.state
+             ELSE 'awaiting_gateway' END,
+           access_enabled=CASE WHEN EXCLUDED.state IN ('suspended','revoked')
+             THEN FALSE ELSE n_internet_accounts.access_enabled END,
            updated_at=NOW()
          RETURNING id,state,gateway_state,access_enabled,daily_quota_bytes`,
-        [networkAccountId, userId, card.id]
+        [networkAccountId, userId, card.id, card.status]
       );
       const network = provisioning.rows?.[0] || {
         id: networkAccountId,
@@ -89,7 +94,7 @@ function createNccCardRouter({ pool, authenticateToken } = {}) {
         access_enabled: false,
         daily_quota_bytes: "0"
       };
-      const accessEnabled = network.access_enabled === true && network.gateway_state === "verified";
+      const accessEnabled = network.access_enabled === true && network.gateway_state === "verified" && network.state === "ready";
       return res.json({
         success:true,
         card:{
