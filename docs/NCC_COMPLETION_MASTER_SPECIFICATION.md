@@ -211,3 +211,13 @@ Security and product limits:
 - The uniqueness constraint is enforced by PostgreSQL, so concurrent retries cannot create two rows for the same sender/key. Reusing a key for a different conversation or message body returns HTTP 409 rather than silently replaying unrelated content. Requests that omit the optional field retain the existing behavior.
 - Added tests for malformed UUID rejection and duplicate retry replay.
 - This is a server-side idempotency primitive only. A durable Android/web outbox, encrypted local queue, retry scheduler, ordering strategy, cursor-based reconnect catch-up and multi-device conflict behavior still need client implementation and integration testing.
+
+
+## NCC-04 implementation slice: incremental reconnect catch-up
+
+- Added `GET /api/social/conversations/:conversationId/messages/sync?afterId=<message-id>&limit=<1..100>`.
+- The endpoint checks conversation membership, returns visible/non-expired messages in ascending ID order, and provides `hasMore` plus `nextAfterId` for bounded pagination.
+- Incoming messages in the catch-up page receive delivery records idempotently; delivery events are published when new records are created.
+- Catch-up responses are `private, no-store`. The sync endpoint deliberately does not advance `last_read_at`; reconnecting to catch up is not treated as the user opening/reading the latest conversation.
+- Added route tests for invalid cursor rejection, ascending cursor paging, delivery tracking, no-store behavior and ensuring catch-up does not advance read receipts.
+- This endpoint is a server-side synchronization primitive. It does not provide a durable client outbox, encrypted local storage, push wakeups, robust ordering across deleted/expired messages or a complete multi-device conflict protocol.
