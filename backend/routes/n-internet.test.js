@@ -487,3 +487,34 @@ test("authenticated satellite status exposes detector and connector without clai
   assert.equal(body.quotaGrantActivated,false);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+ 
+test("gateway readiness endpoint is owner-only and never enables forwarding",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ let userId="42";
+ const evidence={
+  providerAuthenticated:true,terminalOnline:true,uplinkHealthy:true,gatewayReachable:true,
+  coreHealthy:true,ranHealthy:true,siteAuthorized:true,spectrumAuthorized:true,
+  meterReconciled:true,costApproved:true,regulatoryApproved:true,securityApproved:true,
+  emergencyStopActive:false,observedAt:new Date().toISOString()
+ };
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:userId};next();},
+  ownerDbUserId:"42",getGatewayReadinessEvidence:()=>evidence
+ }));
+ const server=app.listen(0);
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/gateway/readiness";
+  const response=await fetch(url);
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(body.gatewayReadiness.readinessEvidenceComplete,true);
+  assert.equal(body.gatewayReadiness.networkForwardingActive,false);
+  assert.equal(body.gatewayReadiness.internetLive,false);
+  userId="99";
+  const denied=await fetch(url);
+  assert.equal(denied.status,403);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
