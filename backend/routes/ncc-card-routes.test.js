@@ -8,12 +8,23 @@ const express=require("express");
 const {createNccCardRouter,ensureNccCardSchema}=require("./ncc-card-routes");
 
 async function serve(router,fn){
-  const app=express();app.use(express.json());app.use(router);
+  const app=express();app.use(express.json({verify(req,res,buf){req.rawBody=Buffer.from(buf);}}));app.use(router);
   const server=http.createServer(app);await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   try{await fn("http://127.0.0.1:"+server.address().port);}finally{await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
 }
 const auth=(req,res,next)=>{req.user={id:42};next();};
-const issuedRow={member_number:"2501234567",status:"active",issued_at:"2026-12-30T00:00:00Z",valid_until:"2031-12-30T00:00:00Z",cardholder_name:"Test Member"};
+
+function signedDeviceHeaders({privateKey,deviceId,path,method="GET",body=""}){
+  const timestamp=String(Date.now());
+  const nonce=crypto.randomBytes(24).toString("base64url");
+  const bodyHash=crypto.createHash("sha256").update(Buffer.from(body,"utf8")).digest("hex");
+  const canonical=[method,path,timestamp,nonce,bodyHash].join("\\n");
+  const signature=crypto.sign("sha256",Buffer.from(canonical,"utf8"),
+    {key:privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");
+  return {"X-NCC-Device-ID":deviceId,"X-NCC-Timestamp":timestamp,
+    "X-NCC-Nonce":nonce,"X-NCC-Signature":signature};
+}
+\nconst issuedRow={member_number:"2501234567",status:"active",issued_at:"2026-12-30T00:00:00Z",valid_until:"2031-12-30T00:00:00Z",cardholder_name:"Test Member"};
 
 test("new-account card schema installs transactional automatic issuance and backfills legacy accounts",async()=>{
   const statements=[];
@@ -156,4 +167,50 @@ test("device enrollment verifies the signature before atomically consuming its c
   const consume=source.indexOf("UPDATE ncc_device_challenges SET consumed_at=CURRENT_TIMESTAMP");
   assert.ok(select>=0&&verify>select&&consume>verify,"challenge lookup, signature verification, then atomic consume must remain ordered");
   assert.match(source,/consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP\s+RETURNING id/);
+});
+
+test("bound device with a valid signature can retrieve its own NCC card",async()=>{
+  const pair=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+  const jwk=pair.publicKey.export({format:"jwk"});
+  const deviceId="cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  let cardRead=false;
+  const pool={async query(sql){
+    if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[{device_id:deviceId,status:"active",public_key_jwk:jwk}]};
+    if(sql.includes("INSERT INTO ncc_device_request_nonces"))return{rows:[{nonce_hash:"accepted"}]};
+    if(sql.includes("FROM ncc_member_cards")){cardRead=true;return{rows:[issuedRow]};}
+    throw new Error("unexpected SQL: "+sql);
+  }};
+  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
+    const path="/ncc/card";
+    const response=await fetch(base+path,{headers:signedDeviceHeaders({privateKey:pair.privateKey,deviceId,path})});
+    assert.equal(response.status,200);
+    const body=await response.json();
+    assert.equal(body.card.memberNumber,issuedRow.member_number);
+    assert.equal(body.card.paymentCard,false);
+  });
+  assert.equal(cardRead,true);
+});
+
+test("bound device with a valid exact-body signature can idempotently issue its NCC card",async()=>{
+  const pair=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+  const jwk=pair.publicKey.export({format:"jwk"});
+  const deviceId="dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  let issueCalled=false,readCalled=false;
+  const pool={async query(sql){
+    if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[{device_id:deviceId,status:"active",public_key_jwk:jwk}]};
+    if(sql.includes("INSERT INTO ncc_device_request_nonces"))return{rows:[{nonce_hash:"accepted"}]};
+    if(sql.includes("SELECT ncc_issue_member_card")){issueCalled=true;return{rows:[]};}
+    if(sql.includes("FROM ncc_member_cards")){readCalled=true;return{rows:[issuedRow]};}
+    throw new Error("unexpected SQL: "+sql);
+  }};
+  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
+    const path="/ncc/card/issue",body="{}";
+    const response=await fetch(base+path,{method:"POST",headers:{"content-type":"application/json",
+      ...signedDeviceHeaders({privateKey:pair.privateKey,deviceId,path,method:"POST",body})},body});
+    assert.equal(response.status,200);
+    const result=await response.json();
+    assert.equal(result.card.memberNumber,issuedRow.member_number);
+  });
+  assert.equal(issueCalled,true);
+  assert.equal(readCalled,true);
 });
