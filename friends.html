@@ -2600,9 +2600,11 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   function enqueuePendingTextMessage(item){
     if(!Number.isSafeInteger(Number(currentUserId))||Number(currentUserId)<1)return false;
     if(!item||typeof item.body!=="string"||item.body.length>5000||!item.body.trim())return false;
+    if(typeof item.conversationId!=="string"||!item.conversationId.trim())return false;
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(item.clientMessageId||"")))return false;
     const queue=readPendingMessages();
-    if(queue.length>=MAX_PENDING_TEXT_MESSAGES)return false;
     if(queue.some(entry=>entry.clientMessageId===item.clientMessageId))return true;
+    if(queue.length>=MAX_PENDING_TEXT_MESSAGES)return false;
     return writePendingMessages([...queue,item]);
   }
   function newClientMessageId(){
