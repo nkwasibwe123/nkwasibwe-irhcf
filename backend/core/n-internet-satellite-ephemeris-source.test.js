@@ -41,6 +41,8 @@ test("ephemeris source requires an exact allowlisted HTTPS host", () => {
   assert.equal(validateEphemerisSourceUrl("https://evil.example/feeds/stations.txt", allow), false);
   assert.equal(validateEphemerisSourceUrl("https://user:pass@celestrak.org/data", allow), false);
   assert.equal(validateEphemerisSourceUrl("https://127.0.0.1/data", ["127.0.0.1"]), false);
+  assert.equal(validateEphemerisSourceUrl("https://[::1]/data", ["::1"]), false);
+  assert.equal(validateEphemerisSourceUrl("https://[2001:db8::1]/data", ["2001:db8::1"]), false);
 });
 
 test("parses named and unnamed two-line element records", () => {
