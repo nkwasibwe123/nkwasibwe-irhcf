@@ -93,7 +93,7 @@ test("complete atomically consumes recovery code and replaces the revoked bindin
   const calls = [];
   const client = {
     async query(sql, params) {
-      const statement = String(sql).replace(/\\s+/g, " ").trim();
+      const statement = String(sql).replace(/\s+/g, " ").trim();
       calls.push({ sql: statement, params });
       if (statement.includes("SELECT * FROM ncc_device_recovery_requests")) {
         return { rows: [{
@@ -143,7 +143,7 @@ test("complete atomically consumes recovery code and replaces the revoked bindin
   assert.ok(calls.some(x => x.sql.includes("UPDATE ncc_device_bindings SET status='revoked'")));
   const replace = calls.find(x => x.sql.includes("INSERT INTO ncc_device_bindings"));
   assert.ok(replace);
-  assert.match(replace.sql, /ON CONFLICT\\(user_id\\) DO UPDATE SET device_id=EXCLUDED.device_id/);
+  assert.match(replace.sql, /ON CONFLICT\(user_id\) DO UPDATE SET device_id=EXCLUDED.device_id/);
   assert.ok(calls.some(x => x.sql.includes("UPDATE ncc_device_recovery_requests SET completed_at")));
   assert.ok(calls.some(x => x.sql.includes("INSERT INTO ncc_device_recovery_audit")));
   assert.equal(calls[calls.length - 2].sql, "COMMIT");
