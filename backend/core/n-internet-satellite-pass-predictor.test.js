@@ -8,7 +8,7 @@ function withChecksum(prefix) {
   assert.equal(prefix.length, 68);
   let sum = 0;
   for (const char of prefix) {
-    if (/\\d/.test(char)) sum += Number(char);
+    if (/\d/.test(char)) sum += Number(char);
     else if (char === "-") sum += 1;
   }
   return prefix + String(sum % 10);
