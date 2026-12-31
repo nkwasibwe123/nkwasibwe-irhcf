@@ -282,3 +282,21 @@ Latest CI evidence observed:
 - PR #662 head 317f08c4c690e47ef46437a0b9c918eb4e4aeada has no workflow runs returned at this review. Its own changes therefore remain unverified by CI.
 
 Recommended integration sequence: review the root card-preview/member-number prerequisites, then integrate the device-enrollment and recovery stack in base-to-head order, rerun full backend and native validation on the resulting integrated head, and only then rebase/reconcile PR #662 and test the combined result. Keep all PRs Draft until integration, security review, and required device testing are complete. Do not merge, deploy, add secrets, or enable paid services as part of this documentation step.
+
+## NCC integration review follow-up (verified 2026-12-31)
+
+A direct comparison of the current pull-request metadata and changed-file patches identified a concrete integration dependency:
+
+- PR #662 is based directly on `main` and its head is `215a2591a18aa6e1531149d3a3b86c3527014fc0`.
+- PR #636 is based on `feature/ncc-recovery-runtime-composition`, not on `main`; its current head is `c74b913fd22403cff6470a18c3c7af1b5094b264`.
+- PR #643 is based on `feature/ncc-device-recovery-browser-ui`; its current head is `b56b8d8b0e12204cc001bb2c1c2c11b4dbb67b11`.
+- Both PR #662 and PR #636 modify `backend/routes/social-routes.js`. The #636 patch adds mandatory NCC device-proof middleware to the router factory and mounts it with `router.use(deviceProof)`; the #662 patch adds contact matching, cursor catch-up, rate limiting and message idempotency to that same router. The #662 branch does not contain the #636 device-proof middleware.
+
+**Required integration rule:** do not simply merge or cherry-pick the #662 version of `social-routes.js` over #636. First integrate the prerequisite device-security stack in its declared base-to-head order. Then reapply/reconcile the #662 route changes while preserving the mandatory authenticated device-proof middleware, its fail-closed behavior, raw-body signature verification and all existing router wiring. Recheck `backend/server.js` route composition and test every newly added endpoint with missing, revoked and valid device bindings. Verify that public/unauthenticated routes are not accidentally moved behind the device-proof gate and that the intended bootstrap exceptions remain narrow.
+
+Current CI snapshot:
+- PR #662 head `215a2591a18aa6e1531149d3a3b86c3527014fc0`: four workflows were returned as queued (IRHCF CI, IRHCF Architecture Validation, General Chat focused validation, Backend Node Tests; run IDs 52929220853, 52929220874, 52929220857, 52929220869). Queued is not passed.
+- PR #636 head `c74b913fd22403cff6470a18c3c7af1b5094b264`: NCC Verified Device Recovery Validation, Backend Node Tests and NCC Native SDK Validation completed successfully (run IDs 52741856464, 52741856681, 52741856521).
+- PR #643 head `b56b8d8b0e12204cc001bb2c1c2c11b4dbb67b11`: NCC Verified Device Recovery Validation and Backend Node Tests completed successfully (run IDs 52723796461, 52723796365).
+
+These CI results apply only to the listed branch heads. They do not prove that the combined #636 + #662 code passes, that the stack is merged into `main`, or that the app works on physical Android hardware. Keep all PRs Draft; no merge, deployment, paid service activation or production-secret change is authorized by this review.
