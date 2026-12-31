@@ -172,8 +172,8 @@ test("device enrollment verifies the signature and atomically consumes its chall
   assert.ok(verify>=0&&begin>verify&&select>begin&&consume>select&&insert>consume&&commit>insert,
     "signature verification, locked challenge, consume, binding insert and commit must remain ordered");
   assert.match(source,/FOR UPDATE/);
-  assert.match(source,/await client\\.query\\("ROLLBACK"\\)/);
-  assert.match(source,/consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP\\s+RETURNING id/);
+  assert.match(source,/await client\.query\\("ROLLBACK"\\)/);
+  assert.match(source,/consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP\s+RETURNING id/);
 });
 
 test("bound device with a valid signature can retrieve its own NCC card",async()=>{
@@ -235,7 +235,7 @@ test("device enrollment commits challenge consumption and binding creation atomi
   const statements=[];
   const client={
     async query(sql){
-      statements.push(sql.trim().split(/\\s+/).slice(0,4).join(" "));
+      statements.push(sql.trim().split(/\s+/).slice(0,4).join(" "));
       if(sql.includes("SELECT id FROM ncc_device_challenges"))return{rows:[{id:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}]};
       if(sql.includes("UPDATE ncc_device_challenges"))return{rows:[{id:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}]};
       if(sql.includes("INSERT INTO ncc_device_bindings"))return{rows:[{device_id:"ffffffff-ffff-4fff-8fff-ffffffffffff",enrolled_at:"2026-12-31T00:00:00Z"}]};
@@ -266,7 +266,7 @@ test("device enrollment rolls back challenge consumption when a binding already 
   const statements=[];
   const client={
     async query(sql){
-      statements.push(sql.trim().split(/\\s+/).slice(0,4).join(" "));
+      statements.push(sql.trim().split(/\s+/).slice(0,4).join(" "));
       if(sql.includes("SELECT id FROM ncc_device_challenges"))return{rows:[{id:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}]};
       if(sql.includes("UPDATE ncc_device_challenges"))return{rows:[{id:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}]};
       if(sql.includes("INSERT INTO ncc_device_bindings"))return{rows:[]};
