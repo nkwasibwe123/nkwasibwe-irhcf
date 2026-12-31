@@ -37,3 +37,10 @@ test("NCC social pages retain the signed-fetch bridge required by existing featu
   assert.ok((html.match(/IRHCFNCCDeviceSignedFetch/g)||[]).length>=5,
     "all social fetch call sites must resolve to the restored signed-fetch bridge");
 });
+
+test("NCC social device signature uses the exact newline canonical format",()=>{
+  const start=html.indexOf("async function signedSocialFetch");
+  const end=html.indexOf("window.IRHCFNCCDeviceSignedFetch",start);
+  const source=html.slice(start,end);
+  assert.match(source,/canonical=\\[method,signedPath,timestamp,nonce,bodyHash\\]\\.join\\("\\n"\\)/);
+});
