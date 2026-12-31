@@ -425,3 +425,42 @@ test("N-Internet sync status is owner-only and reports durable queue without ena
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test("owner-only lab simulator never reports live internet or activates quota",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ let userId="42";
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:userId};next();},
+  ownerDbUserId:"42"
+ }));
+ const server=app.listen(0);
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/lab/simulation";
+  const response=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+   uplink:{present:true,authenticated:true,healthy:true},
+   core:{healthy:true},
+   ran:{healthy:true,siteAuthorized:true,spectrumAuthorized:true},
+   safety:{costApproved:true,regulatoryApproved:true,securityApproved:true},
+   requestedQuotaBytes:3000000000
+  })});
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(body.mode,"LAB_SIMULATION");
+  assert.equal(body.result.synthetic,true);
+  assert.equal(body.result.state,"CORE_READY");
+  assert.equal(body.result.internetLive,false);
+  assert.equal(body.result.radioTransmissionEnabled,false);
+  assert.equal(body.result.forwardingEnabled,false);
+  assert.equal(body.result.quotaGrantActivated,false);
+  assert.equal(body.result.grantedQuotaBytes,0);
+  const invalid=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({shellCommand:"ip route add default"})});
+  assert.equal(invalid.status,400);
+  userId="99";
+  const denied=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+  assert.equal(denied.status,403);
+ }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
