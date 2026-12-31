@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const {
   validateEphemerisSourceUrl,
   parseTleText,
+  readResponseTextLimited,
   fetchSatelliteEphemeris
 } = require("./n-internet-satellite-ephemeris-source");
 
@@ -108,4 +109,34 @@ test("does not fetch a source whose host is not allowlisted", async () => {
   });
   assert.equal(result.state, "SOURCE_NOT_ALLOWED");
   assert.equal(called, false);
+});
+
+test("limits streamed ephemeris bodies before buffering the full response", async () => {
+  let cancelled = false;
+  const chunks = [new Uint8Array(700), new Uint8Array(700), new Uint8Array(700)];
+  const streamed = {
+    body: new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+      cancel() { cancelled = true; }
+    })
+  };
+  assert.equal(await readResponseTextLimited(streamed, 1024), null);
+  assert.equal(cancelled, true);
+});
+
+test("decodes bounded streamed ephemeris text correctly", async () => {
+  const bytes = new TextEncoder().encode("satellite feed ✓");
+  const streamed = {
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, 10));
+        controller.enqueue(bytes.slice(10));
+        controller.close();
+      }
+    })
+  };
+  assert.equal(await readResponseTextLimited(streamed, 1024), "satellite feed ✓");
 });
