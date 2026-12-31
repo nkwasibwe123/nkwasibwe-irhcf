@@ -81,6 +81,23 @@ test("outbox is capped at 50 and refuses to overwrite pending messages", () => {
   assert.equal(h.api.readPendingMessages().length, 50);
 });
 
+test("outbox rejects missing conversation IDs and invalid UUIDs before persistence", () => {
+  const h = createHarness(41);
+  assert.equal(h.api.enqueuePendingTextMessage(item("123e4567-e89b-42d3-a456-426614174000", { conversationId: "" })), false);
+  assert.equal(h.api.enqueuePendingTextMessage(item("not-a-uuid")), false);
+  assert.equal(h.api.readPendingMessages().length, 0);
+});
+
+test("outbox filters malformed persisted entries and caps oversized stored queues", () => {
+  const h = createHarness(41);
+  const valid = item("123e4567-e89b-42d3-a456-426614174000");
+  const entries = Array.from({ length: 55 }, (_, i) => item("123e4567-e89b-42d3-a456-" + String(i).padStart(12, "0")));
+  entries[3] = { body: "invalid", conversationId: "conversation-a", clientMessageId: "bad" };
+  h.store.set("irhcf.social.pending-messages.v1.41", JSON.stringify([valid, ...entries]));
+  assert.equal(h.api.readPendingMessages().length, 50);
+  assert.equal(h.api.readPendingMessages().every(entry => entry.clientMessageId !== "bad"), true);
+});
+
 test("outbox deduplicates a queued client message ID even when full", () => {
   const h = createHarness(41);
   const entries = Array.from({ length: 50 }, (_, i) => item("123e4567-e89b-42d3-a456-" + String(i).padStart(12, "0")));
