@@ -549,3 +549,31 @@ test("satellite ephemeris prediction is owner-only and fails closed without obse
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test("satellite ephemeris prediction rejects out-of-range observer coordinates",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ const previousLat=process.env.N_INTERNET_SATELLITE_OBSERVER_LAT;
+ const previousLon=process.env.N_INTERNET_SATELLITE_OBSERVER_LON;
+ process.env.N_INTERNET_SATELLITE_OBSERVER_LAT="91";
+ process.env.N_INTERNET_SATELLITE_OBSERVER_LON="30";
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:"42"};next();},
+  ownerDbUserId:"42"
+ }));
+ const server=app.listen(0);
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/satellite/ephemeris/predict";
+  const response=await fetch(url,{method:"POST"});
+  assert.equal(response.status,503);
+  const body=await response.json();
+  assert.equal(body.code,"N_INTERNET_SATELLITE_OBSERVER_INVALID");
+  assert.equal(body.signalLock,false);
+  assert.equal(body.internetLive,false);
+ }finally{
+  if(previousLat===undefined)delete process.env.N_INTERNET_SATELLITE_OBSERVER_LAT;else process.env.N_INTERNET_SATELLITE_OBSERVER_LAT=previousLat;
+  if(previousLon===undefined)delete process.env.N_INTERNET_SATELLITE_OBSERVER_LON;else process.env.N_INTERNET_SATELLITE_OBSERVER_LON=previousLon;
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
