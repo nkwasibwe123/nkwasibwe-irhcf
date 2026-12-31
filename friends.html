@@ -455,7 +455,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   const timestamp=String(Date.now()),nonce=base64url(crypto.getRandomValues(new Uint8Array(24)));
   const bodyHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bodyText)))).map(value=>value.toString(16).padStart(2,"0")).join("");
   const signedPath=target.pathname+target.search;
-  const canonical=[method,signedPath,timestamp,nonce,bodyHash].join("\\n");
+  const canonical=[method,signedPath,timestamp,nonce,bodyHash].join("\n");
   const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},device.privateKey,new TextEncoder().encode(canonical));
   const headers=new Headers(options.headers||{});
   headers.set("Authorization","Bearer "+t);headers.set("X-NCC-Device-ID",device.deviceId);
