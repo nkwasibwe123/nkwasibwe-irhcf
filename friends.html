@@ -2585,11 +2585,25 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   // Best-effort text-only offline outbox. localStorage is not encrypted; do not queue secrets.
   const pendingMessageKey=()=> "irhcf.social.pending-messages.v1."+String(currentUserId||"unknown");
   let pendingMessageFlushRunning=false;
+  const MAX_PENDING_TEXT_MESSAGES=50;
   function readPendingMessages(){
-    try{const value=JSON.parse(localStorage.getItem(pendingMessageKey())||"[]");return Array.isArray(value)?value:[];}catch(_){return[];}
+    try{
+      const value=JSON.parse(localStorage.getItem(pendingMessageKey())||"[]");
+      if(!Array.isArray(value))return[];
+      return value.filter(item=>item&&typeof item.body==="string"&&item.body.length<=5000&&String(item.conversationId||"").length>0&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(item.clientMessageId||""))).slice(-MAX_PENDING_TEXT_MESSAGES);
+    }catch(_){return[];}
   }
   function writePendingMessages(items){
+    if(!Array.isArray(items)||items.length>MAX_PENDING_TEXT_MESSAGES)return false;
     try{localStorage.setItem(pendingMessageKey(),JSON.stringify(items));return true;}catch(_){return false;}
+  }
+  function enqueuePendingTextMessage(item){
+    if(!Number.isSafeInteger(Number(currentUserId))||Number(currentUserId)<1)return false;
+    if(!item||typeof item.body!=="string"||item.body.length>5000||!item.body.trim())return false;
+    const queue=readPendingMessages();
+    if(queue.length>=MAX_PENDING_TEXT_MESSAGES)return false;
+    if(queue.some(entry=>entry.clientMessageId===item.clientMessageId))return true;
+    return writePendingMessages([...queue,item]);
   }
   function newClientMessageId(){
     if(window.crypto&&typeof window.crypto.randomUUID==="function")return window.crypto.randomUUID();
@@ -3020,8 +3034,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
         await request("/api/social/conversations/"+encodeURIComponent(conversationId)+"/messages",{method:"POST",body:JSON.stringify({body:text||"Attachment",replyToMessageId:replyTarget,mediaAssetIds,clientMessageId})});
       }catch(sendError){
         if(file||voiceMedia||!(sendError instanceof TypeError||!navigator.onLine))throw sendError;
-        const queue=readPendingMessages();
-        if(!writePendingMessages([...queue,{conversationId,body:text,replyToMessageId:replyTarget,clientMessageId,queuedAt:new Date().toISOString()}]))throw new Error("Offline storage is unavailable; message was not queued.");
+        if(!enqueuePendingTextMessage({conversationId,body:text,replyToMessageId:replyTarget,clientMessageId,queuedAt:new Date().toISOString()}))throw new Error("Offline queue is full or unavailable; message was not queued. Reconnect and try again.");
         attachmentStatus.textContent="Offline: text message saved on this device and will retry when connected.";
         messageBody.value="";if(replyToMessageId===replyTarget)replyToMessageId=null;messageBody.placeholder="Write a message…";
         return;
