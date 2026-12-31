@@ -193,6 +193,36 @@
     }
   }
 
+
+  async function loadSatelliteStatus(){
+    const button=$("refreshSatelliteButton");
+    if(button)button.disabled=true;
+    $("satelliteMessage").textContent="Loading authenticated satellite detector and connector status…";
+    try{
+      const result=await api("/satellite/status");
+      const detector=result.detector||{};
+      const connector=result.connector||{};
+      const detected=Array.isArray(detector.detectedSatellites)?detector.detectedSatellites:[];
+      $("satDetectorState").textContent=String(detector.state||"unknown");
+      $("satDetectedCount").textContent=String(detected.length);
+      $("satConnectorState").textContent=String(connector.state||"unknown");
+      $("satUplinkState").textContent=connector.uplinkHealthy===true?"VERIFIED HEALTHY":"NOT VERIFIED";
+      $("satelliteOutput").textContent=JSON.stringify(result,null,2);
+      $("satelliteMessage").textContent=detector.signalLock===true&&connector.uplinkHealthy===true
+        ?"Receiver lock and connector health reported. Gateway traffic still requires independent reconciliation."
+        :"No verified satellite internet is active. Configuration and orbital visibility alone do not prove receiver lock or internet service.";
+    }catch(error){
+      $("satDetectorState").textContent="UNAVAILABLE";
+      $("satDetectedCount").textContent="0";
+      $("satConnectorState").textContent="UNAVAILABLE";
+      $("satUplinkState").textContent="NOT VERIFIED";
+      $("satelliteOutput").textContent="Satellite status unavailable: "+String(error.message||error).slice(0,220);
+      $("satelliteMessage").textContent="Sign in and ensure the backend satellite status route is available.";
+    }finally{
+      if(button)button.disabled=false;
+    }
+  }
+
   async function refresh(){
     if(refreshInProgress)return;
     refreshInProgress=true;
@@ -200,7 +230,7 @@
     $("statusMessage").textContent="Loading network status and registered nodes…";
     try{
       if(!token)throw new Error("Sign in to Nkwasibwe IRHCF before managing N-Internet.");
-      const status=await api("/status");
+      $("satellitePanel").hidden=false;\n      await loadSatelliteStatus();\n      const status=await api("/status");
       $("overallState").textContent=String(status.overallState||"unknown");
       $("forwardingState").textContent=status.networkForwardingActive===true?"ACTIVE":"DISABLED";
       $("wireguardState").textContent=String(status.transports?.wireguard?.state||"unknown");
@@ -272,7 +302,7 @@
     }
   });
 
-  $("refreshButton").addEventListener("click",()=>void refresh());
+  $("refreshButton").addEventListener("click",()=>void refresh());\n  $("refreshSatelliteButton").addEventListener("click",()=>void loadSatelliteStatus());
   $("refreshCacheDiagnosticsButton").addEventListener("click",()=>void loadCacheDiagnostics());
   $("loadWireGuardPlanButton").addEventListener("click",()=>void loadWireGuardPlan());
 
