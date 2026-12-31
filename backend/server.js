@@ -13,6 +13,7 @@ const { applyProviderCooldown, clearProviderCooldown, parseRetryAfterMs } = requ
 // ============================================================
 
 const express = require("express");
+const { captureNccRawBody } = require("./core/ncc-raw-body");
 const cors = require("cors");
 const { createCorsOriginPolicy } = require("./core/cors-policy");
 const OpenAI = require("openai");
@@ -384,8 +385,8 @@ app.use(
 
 app.use(
   express.json({
-    limit:
-      LIMITS.requestBodyBytes
+    limit: LIMITS.requestBodyBytes,
+    verify: captureNccRawBody
   })
 );
 
