@@ -1,0 +1,162 @@
+# NCC Completion Master Specification
+Version: 1.0
+Date: 2026-12-31
+Status: implementation specification; not a claim of production readiness
+
+## 1. Purpose and truthfulness rules
+NCC (Nkwasibwe Communication Card) is the identity, communication, social and service-access layer of Nkwasibwe IRHCF. It is not itself a mobile network operator, bank, card scheme, spectrum licensee, satellite operator or payment institution. Features that require carrier, payment, identity, numbering, emergency-service or regulatory authorization remain integration-gated until written authorization, credentials, compliance review and end-to-end tests exist.
+
+A feature is only labelled COMPLETE when its code, migrations, authorization, abuse controls, observability, automated tests, manual device tests, failure/recovery tests and documentation are present. A mock, preview, UI label, queued integration or successful unit test alone is not production proof.
+
+Development and default operation remain zero-cost. Do not enable paid APIs, hosting, TURN relays, SMS, phone numbers, payment processing, model inference or external infrastructure without the owner's explicit prior approval. Prefer self-hosted/open-source implementations and local tests. Never promise permanent zero-cost global voice/video or carrier connectivity: bandwidth, relays, numbering and operator access may have unavoidable costs.
+
+## 2. Repository baseline observed
+- `ncc-card.html` renders a free membership-card view and calls `/api/ncc/card`.
+- `backend/routes/ncc-card.js` creates `ncc_cards`, enforces one card per user and a unique card number, and returns a non-payment membership card.
+- The card endpoint currently generates `NCC-` plus random hexadecimal characters; it does not implement the previously discussed 250-prefixed 10-digit member-number standard.
+- Card response exposes status and expiry but does not yet enforce a complete lifecycle, verified-device binding, recovery flow or full audit event model.
+- The UI lists communication, airtime, data, transfers, bills and merchant services, while explicitly warning that these are not activated by the membership card alone.
+- The repository also contains social and N-Internet entry points, but their presence does not prove feature completeness.
+
+## 3. Product domains and required capabilities
+
+### 3.1 Identity, membership card and account security
+- Unique immutable NCC member identifier; collision-safe allocation; database uniqueness; no predictable sequential IDs.
+- Membership card issue, view, renew, suspend, revoke, replace and recover.
+- Card/account relationship and lifecycle audit.
+- Device enrollment with cryptographic key pair generated on-device; private key never uploaded.
+- Device verification, trusted-device list, session/device revocation and suspicious-login alerts.
+- Password/passkey support as available, MFA, recovery codes, secure session rotation, logout-all-devices and refresh-token revocation.
+- Step-up authentication for financial, card, device and account-security changes.
+- PINs and recovery secrets stored only as strong salted hashes or protected platform credentials; never return PIN/CVV/secret material to clients.
+- Privacy consent, data export, account deletion workflow and retention rules.
+
+### 3.2 Contacts and discovery
+- Address-book access only after explicit Android permission and clear purpose; provide manual contact entry and username search.
+- NCC ID, username, verified phone/email where verification is actually completed, profile visibility and contact requests.
+- Contact sync with deduplication, user-controlled upload, revocation and deletion.
+- Block, mute, report and restrict; never reveal private phone numbers by default.
+- Business and organization directories with verification evidence and expiry.
+
+### 3.3 Private messaging
+- One-to-one and group conversations; text, reply, edit, delete-for-me/delete-for-everyone with clear time/policy semantics, reactions, forwarding, pins, archive, search and unread state.
+- Attachments: images, video, audio, documents, contacts and location with MIME allowlist, size limits, malware scanning where feasible, signed short-lived access URLs and private object authorization.
+- Message states: queued, sent, delivered, read, failed; idempotency keys and durable retry.
+- Offline outbox, reconnect sync, multi-device session management and conflict handling.
+- Typing and presence are optional, privacy-controlled, rate-limited ephemeral signals.
+- End-to-end encryption design must be reviewed against a published protocol; do not invent cryptography. Establish device identity keys, prekeys, session establishment, forward secrecy, key rotation, safety-number/key-change warnings, group membership changes, attachment encryption and encrypted backup design. Server-side search/moderation cannot read E2EE content; abuse reporting must allow user-submitted selected plaintext/evidence.
+- Do not claim E2EE until independent cryptographic review and cross-device interoperability tests pass.
+
+### 3.4 Voice and video
+- One-to-one audio/video and group calls, incoming/outgoing call states, accept/decline/busy/cancel, mute, speaker, camera toggle/switch, device selection, call history and missed calls.
+- WebRTC media, authenticated signaling, ICE candidate exchange, STUN/TURN configuration, reconnection, adaptive bitrate, network quality and call telemetry.
+- DTLS-SRTP media security and signaling security; E2EE claims require separate design and verification.
+- Android Telecom integration only with appropriate OS permissions and supported implementation.
+- Group calling needs SFU/media infrastructure or carefully bounded peer mesh. TURN/SFU bandwidth may incur cost; keep disabled unless approved and capacity-tested.
+- Browser/device permission denial, backgrounding, battery, weak network, NAT/firewall and app lifecycle tests.
+
+### 3.5 Social network
+- Profiles, avatars, cover images, privacy audiences, posts, media, stories with expiry, feed ranking, reactions, comments, shares, follows/friends, pages, groups, events, creator profiles and notifications.
+- User controls for visibility, mentions, tags, message requests and feed preferences.
+- Report, block, mute, admin roles, moderation queue, appeals, spam/rate limits and transparent enforcement records.
+- Content upload safety, copyright report workflow, age-appropriate protections and location privacy.
+- Live video is a separate gated capability requiring streaming infrastructure, moderation and bandwidth budget.
+
+### 3.6 Carrier and telecom services
+- Operator-neutral integration adapter and per-country capability registry.
+- Operator discovery, subscriber eligibility, consent, service catalog and explicit provider branding.
+- Airtime/data balance, purchase, bundle activation, usage history, top-up and service status only when a carrier API/contract grants access.
+- SMS/voice termination, caller ID, forwarding, voicemail, roaming, number portability and emergency services only through authorized telecom partners and national regulatory arrangements.
+- eSIM/SIM lifecycle only through supported device hardware, GSMA-compliant provisioning ecosystem and mobile network operator authorization.
+- Do not spoof caller ID, create unauthorized mobile numbers, bypass carrier billing or imply NCC card creates cellular coverage.
+
+### 3.7 Wallet, mobile money and merchant payments
+- Separate NCC membership identity from stored-value wallet and payment instruments.
+- Double-entry ledger, immutable transaction journal, idempotent payment requests, transaction state machine, reconciliation, refunds, disputes, limits, receipts and audit trail.
+- MTN MoMo and Airtel Money adapters behind feature flags, with sandbox tests and provider-specific country products.
+- Explicit user confirmation for amount, currency, recipient, fees and final execution; show pending/success/failed distinctly.
+- Webhook signature validation, replay protection, duplicate event handling, reconciliation jobs and fraud controls.
+- No live money movement until licensing/partner approval, credentials, legal review and test certification are complete.
+
+### 3.8 Business, support and administration
+- Verified business profiles, catalogs, orders, customer support inbox, invoices, payment requests, staff roles, analytics and APIs.
+- Admin RBAC, least privilege, MFA, dual control for sensitive actions, audit history, incident response and break-glass access.
+- Report queues, moderation tools, fraud alerts, user appeals and support case tracking.
+- Admins must not have routine access to E2EE message plaintext.
+
+### 3.9 Notifications and reliability
+- In-app notification inbox, push integration, user preferences, quiet hours, deduplication and delivery status.
+- Push payloads must not expose message content or secrets by default.
+- Durable queues, idempotent workers, bounded retries, dead-letter queue, rate limits, backpressure and graceful degradation.
+- Backups, restore drills, disaster recovery, observability, alerting and status page.
+
+## 4. Required service architecture
+- API gateway: authentication, schema validation, rate limiting, request IDs and versioning.
+- Identity service: accounts, devices, sessions, recovery and consent.
+- NCC card service: card lifecycle and member-number allocation.
+- Contacts service: discovery, requests and blocks.
+- Messaging service: conversations, encrypted envelopes and delivery state.
+- Media service: metadata, encrypted object storage abstraction and expiring access.
+- Calling signaling service: authenticated call state and WebRTC signaling.
+- Social service: feed, posts, reactions, groups and moderation.
+- Telecom adapter service: provider capability registry and signed callbacks.
+- Wallet/ledger service: separate financial boundary and reconciliation.
+- Notification service: in-app and optional push.
+- Admin/audit service: immutable security-relevant events.
+- Durable task/event queue; independent workers; sandboxed media/file processing.
+- PostgreSQL constraints/transactions; migrations; backup/restore.
+- Feature flags default OFF for external integrations and cost-bearing services.
+
+## 5. Security and privacy acceptance criteria
+- OWASP MASVS-aligned mobile review: storage, crypto, auth, network, platform, code, resilience and privacy.
+- TLS in transit; encryption at rest; secret manager or protected environment; rotation; no secrets in repository/logs.
+- Object-level authorization for every conversation, attachment, contact, card, wallet and business resource.
+- CSRF protection where cookie sessions are used; strict CORS; CSP; input/output validation.
+- Rate limits for login, OTP, contact discovery, messages, uploads, calls, payments and reports.
+- Abuse/spam controls and safe upload handling.
+- Audit security changes, financial state transitions, admin actions and device enrollment/revocation.
+- Threat model: account takeover, SIM swap, malicious insiders, stolen devices, replay, enumeration, spam, malware, payment fraud, metadata leakage and denial of service.
+
+## 6. Test and release gates
+Each domain needs unit tests, integration tests against a disposable local database, API authorization tests, migration tests, negative tests, concurrency/idempotency tests, load tests appropriate to target, Android tests on supported hardware, accessibility checks and recovery drills.
+Release gates:
+1. Requirements mapped to tests.
+2. Code review and static analysis.
+3. Database migration tested forward and recovery strategy documented.
+4. Security and privacy checks passed.
+5. Integration contract verified in provider sandbox where applicable.
+6. No unexpected paid dependency or external egress.
+7. Owner approval before production deployment or enabling any paid/provider integration.
+8. Rollback and backup restore verified.
+
+## 7. Implementation order (NCC first)
+1. Inventory and test current NCC routes, schema, UI and authentication.
+2. Correct member-number standard and card lifecycle; add device binding and security audit.
+3. Contacts/directory, blocks and privacy.
+4. Private messaging foundation and attachments.
+5. Notifications and offline synchronization.
+6. Voice/video calling foundation with local test peers; no paid TURN/SFU by default.
+7. Social feed, groups, pages, stories and moderation.
+8. Wallet ledger simulation/local tests, then provider sandbox adapters; no real money movement.
+9. Carrier capability registry and authorized MTN/Airtel integration only after approvals.
+10. Business/admin, analytics, resilience, security review and end-to-end release certification.
+
+## 8. Research evidence register (initial sources; not exhaustive)
+- MTN MoMo Rwanda developer resources: https://momodeveloper.mtn.co.rw/content/html_widgets/2f6tt.html
+- Airtel Rwanda developer portal: https://developers.airtel.co.rw/home
+- Airtel Africa developer portal: https://developers.airtel.africa/
+- Airtel Africa API launch and collection/disbursement overview: https://www.airtel.africa/assets/pdf/press-release/Airtel-Africa-Developer-Portal_ENGLISH.pdf
+- WhatsApp end-to-end encryption: https://faq.whatsapp.com/820124435853543/
+- WhatsApp Communities: https://faq.whatsapp.com/495856382464992/
+- WhatsApp Calling: https://www.whatsapp.com/calling
+- Meta Facebook product overview: https://www.meta.com/facebook-app/
+- GSMA consumer and IoT eSIM: https://www.gsma.com/solutions-and-impact/technologies/esim/about/
+- Android Telecom ConnectionService: https://developer.android.com/reference/android/telecom/ConnectionService
+- WebRTC peer connections: https://webrtc.org/getting-started/peer-connections
+- OWASP MASVS: https://mas.owasp.org/MASVS/
+- ITU emergency telecommunications: https://www.itu.int/en/mediacentre/backgrounders/Pages/emergency-telecommunications.aspx
+
+Research rule for detailed implementation: for every feature/subfeature, create a source matrix of at least 10 relevant authoritative product, standards, security or engineering sources where available; distinguish official specifications from secondary commentary, record the date checked, extract requirements, and map each requirement to implementation and tests. Do not pad the matrix with irrelevant websites or claim ten sources were checked when they were not.
+
+## 9. Definition of done
+NCC is complete only when every applicable capability above is implemented, tested and documented; carrier/payment-dependent capabilities are either fully authorized and certified or explicitly marked unavailable behind disabled feature flags. A product page, placeholder, mock balance, demo call or unconnected button is not a completed feature.
