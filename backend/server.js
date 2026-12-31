@@ -33736,25 +33736,6 @@ async function startServer() {
       await ensureNkwasibwePaySchema(pool);
       await ensureNccCardSchema(pool);
 
-      // Bound NCC proof-table growth without adding a paid scheduler or service.
-      // Each cleanup is batched and uses SKIP LOCKED so concurrent app instances
-      // can safely perform maintenance without blocking active requests.
-      const cleanupNccDeviceProofData = async () => {
-        try {
-          const [nonces, challenges] = await Promise.all([
-            cleanupExpiredNccDeviceNonces(pool, { limit: 500 }),
-            cleanupExpiredNccDeviceChallenges(pool, { limit: 500 })
-          ]);
-          if (nonces || challenges) {
-            console.log("[NCC] Expired device proof records cleaned:", JSON.stringify({ nonces, challenges }));
-          }
-        } catch (error) {
-          console.error("[NCC] Device proof cleanup failed:", String(error?.message || error).slice(0, 160));
-        }
-      };
-      await cleanupNccDeviceProofData();
-      const nccDeviceProofCleanupTimer = setInterval(cleanupNccDeviceProofData, 15 * 60 * 1000);
-      if (typeof nccDeviceProofCleanupTimer?.unref === "function") nccDeviceProofCleanupTimer.unref();
       if (nccRecoveryRuntime.enabled) await nccRecoveryRuntime.ensureSchema();
       await ensureMarketplaceChatSchema(pool);
       await ensureSocialSchema(pool);
