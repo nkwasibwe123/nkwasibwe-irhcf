@@ -42,5 +42,5 @@ test("NCC social device signature uses the exact newline canonical format",()=>{
   const start=html.indexOf("async function signedSocialFetch");
   const end=html.indexOf("window.IRHCFNCCDeviceSignedFetch",start);
   const source=html.slice(start,end);
-  assert.match(source,/canonical=\\[method,signedPath,timestamp,nonce,bodyHash\\]\\.join\\("\\n"\\)/);
+  assert.ok(source.includes('const canonical=[method,signedPath,timestamp,nonce,bodyHash].join("\\n");'));
 });
