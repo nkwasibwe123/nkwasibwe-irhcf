@@ -72,6 +72,18 @@ test("PostgreSQL issues NCC cards transactionally, backfills accounts, and prese
         "SELECT COUNT(DISTINCT member_number)::int AS count FROM ncc_member_cards"
       );
       assert.equal(unique.rows[0].count, 2);
+
+      await client.query("BEGIN");
+      await client.query("INSERT INTO users(name) VALUES ('Rolled Back Account')");
+      const transactional = await client.query(
+        "SELECT COUNT(*)::int AS count FROM ncc_member_cards WHERE user_id=3"
+      );
+      assert.equal(transactional.rows[0].count, 1);
+      await client.query("ROLLBACK");
+      const rolledBack = await client.query(
+        "SELECT COUNT(*)::int AS count FROM users WHERE id=3"
+      );
+      assert.equal(rolledBack.rows[0].count, 0);
     } finally {
       try {
         await client.query("RESET search_path");
