@@ -1,5 +1,6 @@
 "use strict";
 const test=require("node:test");
+const crypto=require("node:crypto");
 const assert=require("node:assert/strict");
 const http=require("node:http");
 const fs=require("node:fs");
@@ -24,7 +25,7 @@ function signedDeviceHeaders({privateKey,deviceId,path,method="GET",body=""}){
   return {"X-NCC-Device-ID":deviceId,"X-NCC-Timestamp":timestamp,
     "X-NCC-Nonce":nonce,"X-NCC-Signature":signature};
 }
-\nconst issuedRow={member_number:"2501234567",status:"active",issued_at:"2026-12-30T00:00:00Z",valid_until:"2031-12-30T00:00:00Z",cardholder_name:"Test Member"};
+const issuedRow={member_number:"2501234567",status:"active",issued_at:"2026-12-30T00:00:00Z",valid_until:"2031-12-30T00:00:00Z",cardholder_name:"Test Member"};
 
 test("new-account card schema installs transactional automatic issuance and backfills legacy accounts",async()=>{
   const statements=[];
