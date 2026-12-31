@@ -7,6 +7,8 @@ const { createNInternetNodeRegistry } = require("../core/n-internet-node-registr
 const { createNInternetDailyQuotaLedger } = require("../core/n-internet-daily-quota-ledger");
 const { simulateNetwork } = require("../core/n-internet-network-simulator");
 const { getSatelliteDetectorStatus, getSatelliteConnectorStatus } = require("../core/n-internet-satellite-adapters");
+const { fetchSatelliteEphemeris } = require("../core/n-internet-satellite-ephemeris-source");
+const { createSatellitePassPredictor } = require("../core/n-internet-satellite-pass-predictor");
 
 const TRANSPORT_ENV = [
   ["wireguard", "N_INTERNET_WIREGUARD_ENABLED"],
@@ -262,8 +264,52 @@ function createNInternetRouter({
     }
   });
 
-  // Read-only satellite integration status. No RF scan, orbital prediction,
-  // provider login, terminal control, packet forwarding or quota activation occurs here.
+  // Owner-only ephemeris retrieval and orbital visibility prediction.
+  // The configured hostname must be explicitly allowlisted; redirects are rejected.
+  // This predicts geometry only and never claims RF lock or internet service.
+  router.post("/satellite/ephemeris/predict", ownerOnly, async (req,res) => {
+    const sourceUrl = String(process.env.N_INTERNET_SATELLITE_EPHEMERIS_SOURCE_URL || "");
+    const allowedHosts = String(process.env.N_INTERNET_SATELLITE_EPHEMERIS_ALLOWED_HOSTS || "")
+      .split(",").map(value => value.trim()).filter(Boolean);
+    const latitudeDeg = Number(process.env.N_INTERNET_SATELLITE_OBSERVER_LAT);
+    const longitudeDeg = Number(process.env.N_INTERNET_SATELLITE_OBSERVER_LON);
+    if (!Number.isFinite(latitudeDeg) || !Number.isFinite(longitudeDeg)) {
+      return res.status(503).json({success:false,code:"N_INTERNET_SATELLITE_OBSERVER_NOT_CONFIGURED"});
+    }
+    try {
+      const now = Date.now();
+      const ephemeris = await fetchSatelliteEphemeris({
+        url:sourceUrl, allowedHosts, now
+      });
+      if (!ephemeris.fetched || ephemeris.freshCount < 1) {
+        return res.status(503).json({
+          success:false,code:"N_INTERNET_SATELLITE_EPHEMERIS_UNAVAILABLE",
+          ephemerisState:ephemeris.state,signalLock:false,internetLive:false
+        });
+      }
+      const predictor = createSatellitePassPredictor({now});
+      const prediction = predictor({
+        records:ephemeris.records,
+        observer:{latitudeDeg,longitudeDeg}
+      });
+      return res.json({
+        success:true,
+        ephemeris:{state:ephemeris.state,freshCount:ephemeris.freshCount,fetchedAt:ephemeris.fetchedAt},
+        prediction,
+        signalLock:false,internetLive:false,networkForwardingActive:false,
+        note:"Predicted orbital visibility is not receiver detection, RF lock, satellite terminal connectivity, or live internet."
+      });
+    } catch (error) {
+      return res.status(503).json({
+        success:false,code:"N_INTERNET_SATELLITE_PREDICTION_FAILED",
+        error:String(error?.message||error).slice(0,160),
+        signalLock:false,internetLive:false
+      });
+    }
+  });
+
+  // Read-only satellite integration status. No RF scan, provider login,
+  // terminal control, packet forwarding or quota activation occurs here.
   router.get("/satellite/status", (req,res) => {
     try {
       return res.json({
