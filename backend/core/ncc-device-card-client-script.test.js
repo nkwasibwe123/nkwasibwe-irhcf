@@ -30,3 +30,10 @@ test("card page uses the NCC API mount and does not ask for sex-category data",(
   assert.doesNotMatch(source,/nccGateCategory|nccGateConsent|sexCode|publicSexCodeConsent/);
   assert.match(source,/created automatically when your Nkwasibwe IRHCF account is created/);
 });
+
+test("NCC social pages retain the signed-fetch bridge required by existing features",()=>{
+  assert.match(html,/window\\.IRHCFNCCDeviceSignedFetch=signedSocialFetch/);
+  assert.match(html,/async function signedSocialFetch\\(url,options=\\{\\}\\)/);
+  assert.ok((html.match(/IRHCFNCCDeviceSignedFetch/g)||[]).length>=5,
+    "all social fetch call sites must resolve to the restored signed-fetch bridge");
+});
