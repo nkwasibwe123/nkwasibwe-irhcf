@@ -227,3 +227,19 @@ test("recovery code issuance hides vault failures", async () => {
   assert.deepEqual(res.body, { success: false, code: "NCC_RECOVERY_CODE_ISSUANCE_UNAVAILABLE" });
   assert.doesNotMatch(JSON.stringify(res.body), /database credentials/);
 });
+
+test("Google recovery browser accepts popup messages only from its popup and configured API origin", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "../../friends.html"), "utf8");
+  const start = html.indexOf("async function googleProof()");
+  const end = html.indexOf("\n  start.addEventListener", start);
+  assert.ok(start >= 0 && end > start, "Google recovery popup handler must exist");
+  const source = html.slice(start, end);
+  assert.match(source, /event\.source!==popup/);
+  assert.match(source, /event\.origin!==API_ORIGIN/);
+  assert.match(source, /event\.data\?\.type!==["']IRHCF_NCC_GOOGLE_RECOVERY["']/);
+  assert.match(source, /typeof event\.data\.code===["']string["']/);
+  assert.match(source, /typeof event\.data\.state===["']string["']/);
+  assert.match(source, /window\.removeEventListener\(["']message["'],onMessage\)/);
+});
