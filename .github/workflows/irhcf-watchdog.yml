@@ -2,7 +2,7 @@ name: IRHCF Safe Autonomous Watchdog
 
 on:
   schedule:
-    - cron: "17,47 * * * *"
+    - cron: "23 */6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   health-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     env:
       HEALTH_URL: ${{ vars.IRHCF_HEALTH_URL || 'https://nkwasibwe-irhcf.onrender.com/api/health' }}
     steps:
