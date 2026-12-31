@@ -25,6 +25,34 @@ function validateEphemerisSourceUrl(value, allowedHosts) {
   }
 }
 
+async function readResponseTextLimited(response, maxBytes) {
+  if (!response.body || typeof response.body.getReader !== "function") {
+    const text = await response.text();
+    return Buffer.byteLength(text, "utf8") > maxBytes ? null : text;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const parts = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+      total += chunk.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      parts.push(decoder.decode(chunk, { stream: true }));
+    }
+    parts.push(decoder.decode());
+    return parts.join("");
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 function parseTleText(text) {
   if (typeof text !== "string") throw new TypeError("Ephemeris response must be text.");
   const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
@@ -79,8 +107,8 @@ async function fetchSatelliteEphemeris({
     if (!response || response.ok !== true) return unavailable("SOURCE_HTTP_ERROR");
     const declaredLength = Number(response.headers?.get?.("content-length"));
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) return unavailable("SOURCE_TOO_LARGE");
-    const body = await response.text();
-    if (Buffer.byteLength(body, "utf8") > maxBytes) return unavailable("SOURCE_TOO_LARGE");
+    const body = await readResponseTextLimited(response, maxBytes);
+    if (body === null) return unavailable("SOURCE_TOO_LARGE");
     const records = parseTleText(body);
     if (!records.length) return unavailable("NO_TLE_RECORDS");
     const inspected = inspectTleRecords(records, { now, maxAgeMs });
@@ -111,5 +139,6 @@ async function fetchSatelliteEphemeris({
 module.exports = {
   validateEphemerisSourceUrl,
   parseTleText,
+  readResponseTextLimited,
   fetchSatelliteEphemeris
 };
