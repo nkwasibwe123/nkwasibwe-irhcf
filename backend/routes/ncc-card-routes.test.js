@@ -29,55 +29,65 @@ test("new-account card schema installs transactional automatic issuance and back
   assert.equal(statements.length,2,"device proof nonce schema is initialized after card schema");
 });
 
-test("authenticated new account can retrieve its automatically issued free NCC card without extra consent fields",async()=>{
-  let issuedFor=null;
-  const pool={async query(sql,values){
-    if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[]};
-    if(sql.includes("SELECT ncc_issue_member_card")){issuedFor=values[0];return{rows:[]};}
-    if(sql.includes("FROM ncc_member_cards"))return{rows:[issuedRow]};
-    throw new Error("unexpected database query: "+sql.slice(0,80));
-  }};
-  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
-    const r=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
-    const body=await r.json();
-    assert.equal(r.status,200);assert.equal(issuedFor,42);
-    assert.equal(body.success,true);assert.equal(body.alreadyIssued,true);
-    assert.match(body.card.memberNumber,/^250\d{7}$/);
-    assert.equal(body.card.cardholderName,"Test Member");
-    assert.equal(body.card.cardType,"NCC_FREE_MEMBER");
-    assert.equal(body.card.paymentCard,false);
-    assert.equal(body.card.realPaymentsEnabled,false);
-  });
-});
-
-test("NCC card lookup is scoped to the authenticated account",async()=>{
-  let params;
-  const pool={async query(sql,p){if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[]};params=p;return{rows:[]};}};
-  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
-    const r=await fetch(base+"/ncc/card");assert.equal(r.status,404);assert.deepEqual(params,[42]);
-  });
-});
-
-test("existing member card is returned unchanged by idempotent automatic issuance",async()=>{
-  let ensureCalls=0;
+test("unbound authenticated account cannot issue or retrieve an NCC card with bearer token alone",async()=>{
+  let cardQuery=false,issueQuery=false;
   const pool={async query(sql){
     if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[]};
-    if(sql.includes("SELECT ncc_issue_member_card")){ensureCalls++;return{rows:[]};}
-    if(sql.includes("FROM ncc_member_cards"))return{rows:[{...issuedRow,member_number:"2508812345",cardholder_name:"Existing Member"}]};
+    if(sql.includes("FROM ncc_member_cards"))cardQuery=true;
+    if(sql.includes("SELECT ncc_issue_member_card"))issueQuery=true;
     throw new Error("unexpected database query");
   }};
   await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
-    const r=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
-    const body=await r.json();assert.equal(r.status,200);assert.equal(ensureCalls,1);
-    assert.equal(body.alreadyIssued,true);assert.equal(body.card.memberNumber,"2508812345");
+    const read=await fetch(base+"/ncc/card");
+    assert.equal(read.status,401);
+    assert.equal((await read.json()).code,"NCC_DEVICE_PROOF_INVALID");
+    const issue=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+    assert.equal(issue.status,401);
+    assert.equal((await issue.json()).code,"NCC_DEVICE_PROOF_INVALID");
   });
+  assert.equal(cardQuery,false,"unbound user must not read card data");
+  assert.equal(issueQuery,false,"unbound user must not trigger card issuance");
 });
 
-test("NCC issuance fails closed when database card issuance is unavailable",async()=>{
-  const pool={async query(sql){if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[]};throw new Error("database unavailable");}};
+test("unbound card lookup is rejected before querying any account card",async()=>{
+  let cardRead=false;
+  const pool={async query(sql){
+    if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[]};
+    if(sql.includes("FROM ncc_member_cards"))cardRead=true;
+    return{rows:[]};
+  }};
+  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
+    const r=await fetch(base+"/ncc/card");
+    assert.equal(r.status,401);
+    assert.equal((await r.json()).code,"NCC_DEVICE_PROOF_INVALID");
+  });
+  assert.equal(cardRead,false);
+});
+
+test("unbound account cannot invoke idempotent issuance even when a card may already exist",async()=>{
+  let issueCalled=false;
+  const pool={async query(sql){
+    if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[]};
+    if(sql.includes("SELECT ncc_issue_member_card"))issueCalled=true;
+    return{rows:[]};
+  }};
   await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
     const r=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
-    assert.equal(r.status,503);assert.equal((await r.json()).code,"NCC_CARD_ISSUE_UNAVAILABLE");
+    assert.equal(r.status,401);
+    assert.equal((await r.json()).code,"NCC_DEVICE_PROOF_INVALID");
+  });
+  assert.equal(issueCalled,false);
+});
+
+test("unbound account receives device-proof denial before database outage handling",async()=>{
+  const pool={async query(sql){
+    if(sql.includes("SELECT device_id,status,public_key_jwk"))return{rows:[]};
+    throw new Error("database unavailable");
+  }};
+  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
+    const r=await fetch(base+"/ncc/card/issue",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+    assert.equal(r.status,401);
+    assert.equal((await r.json()).code,"NCC_DEVICE_PROOF_INVALID");
   });
 });
 
