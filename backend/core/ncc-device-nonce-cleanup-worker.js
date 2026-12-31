@@ -1,6 +1,6 @@
 "use strict";
 
-const { cleanupExpiredNccDeviceNonces } = require("./ncc-device-proof");
+const { cleanupExpiredNccDeviceNonces, cleanupExpiredNccDeviceChallenges } = require("./ncc-device-proof");
 
 class NccDeviceNonceCleanupWorker {
   constructor({
@@ -25,6 +25,8 @@ class NccDeviceNonceCleanupWorker {
     this.inFlight = false;
     this.lastRunAt = null;
     this.lastDeleted = 0;
+    this.lastDeletedNonces = 0;
+    this.lastDeletedChallenges = 0;
     this.lastError = null;
   }
 
@@ -79,6 +81,8 @@ class NccDeviceNonceCleanupWorker {
       inFlight: this.inFlight,
       lastRunAt: this.lastRunAt,
       lastDeleted: this.lastDeleted,
+      lastDeletedNonces: this.lastDeletedNonces,
+      lastDeletedChallenges: this.lastDeletedChallenges,
       lastError: this.lastError
     };
   }
