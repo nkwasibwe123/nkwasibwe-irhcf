@@ -77,16 +77,16 @@ let testDatabaseUrl;
 try {
   testDatabaseUrl = new URL(process.env.NCC_POSTGRES_URL);
 } catch {
-  process.stderr.write("NCC_POSTGRES_URL must be a valid PostgreSQL connection URL.\\n");
+  process.stderr.write("NCC_POSTGRES_URL must be a valid PostgreSQL connection URL.\n");
   process.exit(2);
 }
 
-const allowedDatabaseHosts = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "postgres"]);
+const allowedDatabaseHosts = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 if (!["postgres:", "postgresql:"].includes(testDatabaseUrl.protocol) ||
     !allowedDatabaseHosts.has(testDatabaseUrl.hostname.toLowerCase())) {
   process.stderr.write(
     "Refusing to run database tests against a non-local host. Use a disposable local/CI PostgreSQL instance; " +
-    "production and remote database URLs are blocked.\\n"
+    "production and remote database URLs are blocked.\n"
   );
   process.exit(2);
 }
