@@ -25,7 +25,8 @@ const syntaxFiles = [
   "core/ncc-device-card-client-script.test.js",
   "routes/n-rendering-power.test.js",
   "routes/n-rendering-power-ui.test.js",
-  "scripts/ncc-quality-gate.js"
+  "scripts/ncc-quality-gate.js",
+  "../n-rendering-power.js"
 ];
 
 const testGroups = [
@@ -50,7 +51,7 @@ function run(label, args) {
   process.stdout.write("\n=== " + label + " ===\n");
   const result = spawnSync(process.execPath, args, {
     cwd: backendRoot,
-    env: process.env,
+    env: testEnv,
     stdio: "inherit"
   });
 
