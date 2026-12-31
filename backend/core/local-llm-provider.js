@@ -31,9 +31,6 @@ function getLocalModelConfig(env = process.env) {
   if (!isPrivateOrLoopbackHost(parsed.hostname)) {
     throw Object.assign(new Error("Local AI endpoints must resolve to a private, loopback, or explicitly local service hostname; public provider endpoints are blocked in zero-cost mode."), { code: "LOCAL_LLM_PUBLIC_ENDPOINT_BLOCKED" });
   }
-  if (parsed.protocol !== "https:" && !isPrivateOrLoopbackHost(parsed.hostname)) {
-    throw Object.assign(new Error("Remote local-model endpoints must use HTTPS."), { code: "LOCAL_LLM_HTTPS_REQUIRED" });
-  }
   return {
     configured: true,
     endpoint: parsed.toString().replace(/\/$/, ""),
