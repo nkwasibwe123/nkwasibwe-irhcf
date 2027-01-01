@@ -7,7 +7,7 @@ function ipv4Bytes(address) {
   const parts = address.split(".");
   if (parts.length !== 4) return null;
   const bytes = parts.map(Number);
-  if (bytes.some((value, index) => !/^\\d{1,3}$/.test(parts[index]) || value < 0 || value > 255)) return null;
+  if (bytes.some((value, index) => !/^\d{1,3}$/.test(parts[index]) || value < 0 || value > 255)) return null;
   return bytes;
 }
 
@@ -69,7 +69,7 @@ function isPublicRoutableAddress(address) {
 async function resolvePinnedHttpsTarget(input, { lookup = dns.lookup } = {}) {
   let url;
   try { url = new URL(input); } catch { throw Object.assign(new Error("Repository source URL is invalid."), { code: "N_RP_SOURCE_URL_INVALID" }); }
-  const hostname = url.hostname.toLowerCase().replace(/\\.$/, "");
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
   if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search ||
       !hostname || isIP(hostname) !== 0 || (url.port && url.port !== "443") ||
       !hostname.includes(".") || !hostname.split(".").every(label => label.length > 0 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) ||
