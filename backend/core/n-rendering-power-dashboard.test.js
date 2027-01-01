@@ -22,7 +22,7 @@ test("native dashboard exposes the independent native panel and safe metadata-on
   assert.match(html, /data-panel="native"/);
   for (const id of [
     "nativeProjectForm", "nativeEnvironmentForm", "nativeServiceForm",
-    "nativeCapabilitiesList", "nativeReadinessList", "nativeWorkerDetails", "nativeReleaseQueueCount",
+    "nativeCapabilitiesList", "nativeReadinessList", "nativeWorkerDetails", "nativeReleaseQueueCount", "nativeQuotaList",
     "nativeServicesList", "nativeStatusMessage"
   ]) assert.match(html, new RegExp('id="' + id + '"'));
   assert.match(html, /SAFETY GATE/);
