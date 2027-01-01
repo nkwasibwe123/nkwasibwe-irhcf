@@ -15,7 +15,7 @@ test("N-RP autonomous build worker and queue monitors are always enabled in serv
   assert.ok(releaseMonitor, "release queue monitor must be instantiated");
   assert.ok(buildWorker, "autonomous build worker must be instantiated");
   for (const [name, block] of [["build monitor", buildMonitor[1]], ["release monitor", releaseMonitor[1]], ["build worker", buildWorker[1]]]) {
-    assert.match(block, /enabled:\\s*true/, name + " must be always enabled");
+    assert.match(block, /enabled:\s*true/, name + " must be always enabled");
   }
   assert.doesNotMatch(serverSource, /N_RP_BUILD_WORKER_ENABLED|N_RP_RELEASE_MONITOR_ENABLED/,
     "environment flags must not be able to disable always-on N-RP workers");
