@@ -816,7 +816,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   function requireBuildLeaseShape(lease) {
     if (!lease || typeof lease.workerId !== "string" || typeof lease.leaseToken !== "string" || lease.leaseToken.length < 32) {
-      throw Object.assign(new Error("An active build worker lease is required."), { status: 409, code: "N_RP_BUILD_LEASE_LOST" });
+      throw Object.assign(new Error("A valid build worker identity and lease token are required."), { status: 401, code: "N_RP_BUILD_LEASE_INVALID" });
     }
   }
 
