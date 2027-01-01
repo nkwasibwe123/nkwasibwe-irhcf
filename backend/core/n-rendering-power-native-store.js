@@ -2,7 +2,7 @@
 
 const { randomUUID } = require("node:crypto");
 const { createNativeSecretVault } = require("./n-rendering-power-secret-vault");
-const { isNativeRuntimeHealthAttestation } = require("./n-rendering-power-native-providers");
+const { isNativeRuntimeHealthAttestation, consumeNativeRuntimeHealthAttestation } = require("./n-rendering-power-native-providers");
 
 function createNativeNRenderingPowerStore(pool, options = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
@@ -721,6 +721,9 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
             attestation.endpoint !== current.rows[0].endpoint || attestation.artifactDigest !== current.rows[0].artifact_digest ||
             !Number.isFinite(issuedAt) || Date.now() - issuedAt > 60000 || issuedAt > Date.now() + 5000) {
           throw Object.assign(new Error("Runtime health attestation is stale or does not match this exact release, provider, endpoint and artifact."), { status: 409, code: "N_RP_RUNTIME_HEALTH_ATTESTATION_MISMATCH" });
+        }
+        if (!consumeNativeRuntimeHealthAttestation(attestation)) {
+          throw Object.assign(new Error("Runtime health attestation has already been consumed."), { status: 409, code: "N_RP_HEALTH_ATTESTATION_REPLAYED" });
         }
       }
       const updated = await client.query(
