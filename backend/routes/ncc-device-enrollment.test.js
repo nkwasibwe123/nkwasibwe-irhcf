@@ -19,9 +19,8 @@ test("NCC device enrollment requires a fresh challenge and valid P-256 proof",as
   const exported=pair.publicKey.export({format:"jwk"});
   const publicKey={kty:exported.kty,crv:exported.crv,x:exported.x,y:exported.y,ext:true,key_ops:["verify"]};
   let challengeHash="",consumed=false,stored=null;
-  const pool={async query(sql,values){
-    if(sql.includes("SELECT status FROM ncc_device_bindings"))return{rows:[]};
-    if(sql.includes("INSERT INTO ncc_device_challenges")){challengeHash=values[2];return{rows:[]};}
+  const handleQuery=async(sql,values)=>{
+    if(sql.includes("SELECT id FROM ncc_device_challenges")){if(values[1]!==42||values[2]!==challengeHash)return{rows:[]};return{rows:[{id:values[0]}]};}
     if(sql.includes("UPDATE ncc_device_challenges SET consumed_at")){
       if(consumed||values[1]!==42||values[2]!==challengeHash)return{rows:[]};
       consumed=true;return{rows:[{id:values[0]}]};
@@ -31,8 +30,16 @@ test("NCC device enrollment requires a fresh challenge and valid P-256 proof",as
       stored={userId:values[0],deviceId:values[1],jwk:JSON.parse(values[2])};
       return{rows:[{device_id:values[1],enrolled_at:"2026-12-30T00:00:00Z"}]};
     }
-    throw new Error("unexpected SQL: "+sql);
-  }};
+    return{rows:[]};
+  };
+  const pool={
+    async query(sql,values){
+      if(sql.includes("SELECT status FROM ncc_device_bindings"))return{rows:[]};
+      if(sql.includes("INSERT INTO ncc_device_challenges")){challengeHash=values[2];return{rows:[]};}
+      throw new Error("unexpected pool SQL: "+sql);
+    },
+    async connect(){return{query:handleQuery,release(){}};}
+  };
   await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
     const challengeResponse=await fetch(base+"/ncc/device/challenge",{method:"POST"});
     const challengeBody=await challengeResponse.json();
@@ -68,4 +75,30 @@ test("NCC device enrollment rejects malformed public keys before database writes
     assert.equal((await response.json()).code,"NCC_DEVICE_PROOF_INVALID");
   });
   assert.equal(writes,0);
+});
+
+test("invalid enrollment signature does not consume the one-time challenge",async()=>{
+  const pair=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+  const other=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+  const exported=pair.publicKey.export({format:"jwk"});
+  const publicKey={kty:exported.kty,crv:exported.crv,x:exported.x,y:exported.y,ext:true,key_ops:["verify"]};
+  let challengeHash="",consumeCalls=0;
+  const pool={async query(sql,values){
+    if(sql.includes("SELECT status FROM ncc_device_bindings"))return{rows:[]};
+    if(sql.includes("INSERT INTO ncc_device_challenges")){challengeHash=values[2];return{rows:[]};}
+    if(sql.includes("SELECT id FROM ncc_device_challenges"))return{rows:values[1]===42&&values[2]===challengeHash?[{id:values[0]}]:[]};
+    if(sql.includes("UPDATE ncc_device_challenges SET consumed_at")){consumeCalls++;return{rows:[{id:values[0]}]};}
+    throw new Error("unexpected SQL: "+sql);
+  }};
+  await serve(createNccCardRouter({pool,authenticateToken:auth}),async base=>{
+    const issued=await fetch(base+"/ncc/device/challenge",{method:"POST"});
+    const challenge=await issued.json();
+    const invalid=crypto.sign("sha256",Buffer.from(challenge.challenge,"utf8"),
+      {key:other.privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");
+    const response=await fetch(base+"/ncc/device/enroll",{method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({challengeId:challenge.challengeId,challenge:challenge.challenge,signature:invalid,publicKey})});
+    assert.equal(response.status,401);
+    assert.equal((await response.json()).code,"NCC_DEVICE_SIGNATURE_INVALID");
+    assert.equal(consumeCalls,0,"invalid signatures must not consume the challenge");
+  });
 });

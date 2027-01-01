@@ -1,3 +1,4 @@
+#if canImport(Security) && canImport(CryptoKit)
 import Foundation
 import CryptoKit
 import Security
@@ -11,6 +12,22 @@ public final class NCCDeviceSigner {
         public let timestamp: String
         public let nonce: String
         public let signature: String
+
+        /// Apply these exact field names to the same request bytes that were signed.
+        public var httpHeaderFields: [String: String] {
+            [
+                "X-NCC-Device-ID": deviceID,
+                "X-NCC-Timestamp": timestamp,
+                "X-NCC-Nonce": nonce,
+                "X-NCC-Signature": signature
+            ]
+        }
+
+        public func apply(to request: inout URLRequest) {
+            for (name, value) in httpHeaderFields {
+                request.setValue(value, forHTTPHeaderField: name)
+            }
+        }
     }
 
     private let service: String
@@ -27,7 +44,7 @@ public final class NCCDeviceSigner {
             throw NSError(domain: "NCCDeviceSigner", code: 4,
                           userInfo: [NSLocalizedDescriptionKey: "This device does not support Secure Enclave; NCC signing is unavailable"])
         }
-        let key: SecureEnclave.P256.Signing.PrivateKey
+        var key: SecureEnclave.P256.Signing.PrivateKey
         if let representation = try loadRepresentation() {
             key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: representation)
         } else {
@@ -41,7 +58,13 @@ public final class NCCDeviceSigner {
                               userInfo: [NSLocalizedDescriptionKey: "Unable to create Secure Enclave key access policy"])
             }
             key = try SecureEnclave.P256.Signing.PrivateKey(compactRepresentable: false, accessControl: access)
-            try saveRepresentation(key.dataRepresentation, access: access)
+            do {
+                try saveRepresentation(key.dataRepresentation)
+            } catch {
+                // Another concurrent caller may have completed first enrollment.
+                guard let existing = try loadRepresentation() else { throw error }
+                key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: existing)
+            }
         }
         let point = key.publicKey.x963Representation
         guard point.count == 65, point[0] == 0x04 else {
@@ -53,6 +76,26 @@ public final class NCCDeviceSigner {
             "x": point.subdata(in: 1..<33).base64URLEncodedString(),
             "y": point.subdata(in: 33..<65).base64URLEncodedString()
         ]
+    }
+
+    /// Signs the one-time enrollment challenge exactly as the backend expects:
+    /// ECDSA P-256 with SHA-256 over the UTF-8 challenge bytes, IEEE-P1363 output.
+    public func signChallenge(_ challenge: String) throws -> String {
+        guard !challenge.isEmpty, challenge.utf8.count <= 128 else {
+            throw NSError(domain: "NCCDeviceSigner", code: 6,
+                          userInfo: [NSLocalizedDescriptionKey: "Invalid NCC enrollment challenge"])
+        }
+        guard SecureEnclave.isAvailable else {
+            throw NSError(domain: "NCCDeviceSigner", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "This device does not support Secure Enclave; NCC signing is unavailable"])
+        }
+        guard let representation = try loadRepresentation() else {
+            throw NSError(domain: "NCCDeviceSigner", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "NCC device key is missing; verified recovery is required"])
+        }
+        let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: representation)
+        let signature = try key.signature(for: Data(challenge.utf8))
+        return signature.rawRepresentation.base64URLEncodedString()
     }
 
     public func sign(
@@ -121,13 +164,13 @@ public final class NCCDeviceSigner {
         return data
     }
 
-    private func saveRepresentation(_ data: Data, access: SecAccessControl) throws {
+    private func saveRepresentation(_ data: Data) throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             kSecValueData as String: data,
-            kSecAttrAccessControl as String: access
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         ]
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else {
@@ -144,3 +187,4 @@ private extension Data {
             .replacingOccurrences(of: "=", with: "")
     }
 }
+#endif

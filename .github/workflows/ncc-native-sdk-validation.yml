@@ -1,7 +1,6 @@
 name: NCC Native SDK Validation
 
 on:
-  workflow_dispatch:
   pull_request:
     paths:
       - "sdks/ncc-native/**"
@@ -16,6 +15,10 @@ on:
       - "backend/core/ncc-device-proof.js"
       - "backend/core/ncc-native-sdk-interoperability.test.js"
       - ".github/workflows/ncc-native-sdk-validation.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -51,14 +54,13 @@ jobs:
         working-directory: sdks/ncc-native/android
         run: gradle testDebugUnitTest assembleDebug
 
-  ios-swift-build:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-14
-    timeout-minutes: 10
+  ios-swift-protocol-tests:
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:5.9
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Select Swift toolchain
-        run: swift --version
-      - name: Build iOS-compatible NCC signing library
+      - name: Run portable Swift NCC protocol and signature tests
         working-directory: sdks/ncc-native/ios
         run: swift test

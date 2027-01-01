@@ -2,9 +2,10 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
+const path=require("node:path");
 const vm=require("node:vm");
 const { webcrypto }=require("node:crypto");
-const html=fs.readFileSync("friends.html","utf8");
+const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
 const marker='const API_BASE = window.IRHCF_API_BASE_URL';
 const offset=html.indexOf(marker);
 assert.notEqual(offset,-1,"social client script must exist");
@@ -46,7 +47,7 @@ test("social client creates a verifiable signature over exact API path, query an
   const pair=await webcrypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
   let captured;
   const device={enrolled:true,deviceId:"f8b7d2f0-14f1-4a8e-9e3b-0f9b7d1a8c55",privateKey:pair.privateKey};
-  const context={window:{},API:"https://api.example",token:()=>"test-token",readDeviceRecord:async()=>device,crypto:webcrypto,TextEncoder,Headers,URL,base64url(bytes){return Buffer.from(bytes).toString("base64url");},fetch:async(url,options)=>{captured={url,options};return {ok:true};}};
+  const context={window:{},API:"https://api.example",token:()=>"test-token",readDevice:async()=>device,crypto:webcrypto,TextEncoder,Headers,URL,base64url(bytes){return Buffer.from(bytes).toString("base64url");},fetch:async(url,options)=>{captured={url,options};return {ok:true};}};
   vm.runInNewContext(snippet,context);
   await context.window.IRHCFNCCDeviceSignedFetch("https://api.example/api/social/conversations?limit=3",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"hello":"world"}'});
   const headers=captured.options.headers;
@@ -65,10 +66,10 @@ test("social client refuses requests to another origin and un-enrolled browsers"
   const start=html.indexOf("async function signedSocialFetch"),assignment="window.IRHCFNCCDeviceSignedFetch=signedSocialFetch;",end=html.indexOf(assignment,start)+assignment.length;
   const pair=await webcrypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
   let calls=0;
-  const context={window:{},API:"https://api.example",token:()=>"token",readDeviceRecord:async()=>({enrolled:true,deviceId:"f8b7d2f0-14f1-4a8e-9e3b-0f9b7d1a8c55",privateKey:pair.privateKey}),crypto:webcrypto,TextEncoder,Headers,URL,base64url:b=>Buffer.from(b).toString("base64url"),fetch:async()=>{calls++;}};
+  const context={window:{},API:"https://api.example",token:()=>"token",readDevice:async()=>({enrolled:true,deviceId:"f8b7d2f0-14f1-4a8e-9e3b-0f9b7d1a8c55",privateKey:pair.privateKey}),crypto:webcrypto,TextEncoder,Headers,URL,base64url:b=>Buffer.from(b).toString("base64url"),fetch:async()=>{calls++;}};
   vm.runInNewContext(html.slice(start,end),context);
   await assert.rejects(context.window.IRHCFNCCDeviceSignedFetch("https://evil.example/api/social/feed"),/restricted/);
-  context.readDeviceRecord=async()=>({enrolled:false});
+  context.readDevice=async()=>({enrolled:false});
   await assert.rejects(context.window.IRHCFNCCDeviceSignedFetch("https://api.example/api/social/feed"),/NCC_DEVICE_ENROLLMENT_REQUIRED/);
   assert.equal(calls,0);
 });

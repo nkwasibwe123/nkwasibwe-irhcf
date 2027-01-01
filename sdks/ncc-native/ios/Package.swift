@@ -7,8 +7,21 @@ let package = Package(
     products: [
         .library(name: "NCCDeviceSigner", targets: ["NCCDeviceSigner"])
     ],
+    dependencies: [
+        // Open-source, audited cryptographic primitives for Linux protocol tests.
+        // Apple platforms use the system CryptoKit implementation.
+        .package(url: "https://github.com/apple/swift-crypto.git", from: "3.0.0")
+    ],
     targets: [
-        .target(name: "NCCDeviceSigner", path: "Sources"),
-        .testTarget(name: "NCCDeviceSignerTests", dependencies: ["NCCDeviceSigner"], path: "Tests")
+        .target(
+            name: "NCCDeviceSigner",
+            dependencies: [.product(name: "Crypto", package: "swift-crypto")],
+            path: "Sources"
+        ),
+        .testTarget(
+            name: "NCCDeviceSignerTests",
+            dependencies: ["NCCDeviceSigner", .product(name: "Crypto", package: "swift-crypto")],
+            path: "Tests"
+        )
     ]
 )

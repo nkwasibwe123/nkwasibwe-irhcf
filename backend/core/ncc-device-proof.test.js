@@ -1,8 +1,10 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const crypto = require("node:crypto");
-const { createNccDeviceProofMiddleware, canonicalRequest, verifyDeviceRequestSignature, requestBodyHash } = require("./ncc-device-proof");
+const { createNccDeviceProofMiddleware, ensureNccDeviceProofSchema, canonicalRequest, verifyDeviceRequestSignature, requestBodyHash } = require("./ncc-device-proof");
 function signed(pair, options = {}) {
   const timestamp = String(options.timestamp ?? Date.now()), nonce = options.nonce ?? crypto.randomBytes(24).toString("base64url");
   const method = options.method ?? "POST", path = options.path ?? "/api/payments/nkwasibwe-pay/ncc/card";
@@ -93,4 +95,77 @@ test("expired nonce cleanup rejects unsafe batch sizes before database access",a
   for(const limit of [0,-1,1.5,5001,"500"]) await assert.rejects(cleanupExpiredNccDeviceNonces(pool,{limit}),/between 1 and 5000/);
   await assert.rejects(cleanupExpiredNccDeviceNonces(null),/PostgreSQL query interface/);
   assert.equal(queried,false);
+});
+
+
+test("device proof schema creates binding and one-time challenge roots before dependent nonce storage", async () => {
+  let captured = "";
+  const pool = { async query(sql) { captured = sql; return { rows: [] }; } };
+  await ensureNccDeviceProofSchema(pool);
+  const binding = captured.indexOf("CREATE TABLE IF NOT EXISTS ncc_device_bindings");
+  const challenge = captured.indexOf("CREATE TABLE IF NOT EXISTS ncc_device_challenges");
+  const nonce = captured.indexOf("CREATE TABLE IF NOT EXISTS ncc_device_request_nonces");
+  assert.ok(binding >= 0 && challenge > binding && nonce > challenge);
+  assert.match(captured, /user_id INTEGER NOT NULL UNIQUE REFERENCES users\(id\) ON DELETE CASCADE/);
+  assert.match(captured, /purpose TEXT NOT NULL CHECK \(purpose IN \('enroll'\)\)/);
+  assert.match(captured, /consumed_at TIMESTAMPTZ/);
+  assert.match(captured, /device_id UUID NOT NULL REFERENCES ncc_device_bindings\(device_id\) ON DELETE CASCADE/);
+});
+
+test("expired and consumed enrollment challenges are deleted in bounded batches",async()=>{
+  const { cleanupExpiredNccDeviceChallenges }=require("./ncc-device-proof");
+  let captured;
+  const pool={async query(sql,params){captured={sql,params};return{rowCount:2,rows:[{id:"a"},{id:"b"}]};}};
+  assert.equal(await cleanupExpiredNccDeviceChallenges(pool,{limit:20}),2);
+  assert.match(captured.sql,/expires_at <= CURRENT_TIMESTAMP OR consumed_at IS NOT NULL/);
+  assert.match(captured.sql,/LIMIT \$1/);
+  assert.match(captured.sql,/FOR UPDATE SKIP LOCKED/);
+  assert.deepEqual(captured.params,[20]);
+});
+test("challenge cleanup rejects unsafe batch sizes before database access",async()=>{
+  const { cleanupExpiredNccDeviceChallenges }=require("./ncc-device-proof");
+  let queried=false;
+  const pool={async query(){queried=true;return{rowCount:0,rows:[]};}};
+  for(const limit of [0,-1,1.5,5001,"500"]) await assert.rejects(cleanupExpiredNccDeviceChallenges(pool,{limit}),/between 1 and 5000/);
+  await assert.rejects(cleanupExpiredNccDeviceChallenges(null),/PostgreSQL query interface/);
+  assert.equal(queried,false);
+});
+
+
+test("expired and consumed enrollment challenges are deleted in bounded SKIP LOCKED batches",async()=>{
+  const { cleanupExpiredNccDeviceChallenges } = require("./ncc-device-proof");
+  let captured;
+  const pool={async query(sql,params){
+    captured={sql,params};
+    return{rowCount:2,rows:[{id:"challenge-a"},{id:"challenge-b"}]};
+  }};
+  assert.equal(await cleanupExpiredNccDeviceChallenges(pool,{limit:40}),2);
+  assert.match(captured.sql,/expires_at <= CURRENT_TIMESTAMP OR consumed_at IS NOT NULL/);
+  assert.ok(captured.sql.includes("LIMIT $1"));
+  assert.match(captured.sql,/FOR UPDATE SKIP LOCKED/);
+  assert.deepEqual(captured.params,[40]);
+});
+
+test("enrollment challenge cleanup rejects unsafe batch sizes before database access",async()=>{
+  const { cleanupExpiredNccDeviceChallenges } = require("./ncc-device-proof");
+  let queried=false;
+  const pool={async query(){queried=true;return{rowCount:0,rows:[]};}};
+  for(const limit of [0,-1,1.5,5001,"500"]) {
+    await assert.rejects(cleanupExpiredNccDeviceChallenges(pool,{limit}),/between 1 and 5000/);
+  }
+  await assert.rejects(cleanupExpiredNccDeviceChallenges(null),/PostgreSQL query interface/);
+  assert.equal(queried,false);
+});
+
+test("server supervises bounded NCC proof cleanup after NCC schemas are ready",()=>{
+  const source=fs.readFileSync(path.join(__dirname,"..","server.js"),"utf8");
+  const worker=source.indexOf("new NccDeviceNonceCleanupWorker({");
+  const supervisor=source.indexOf("new WorkerSupervisor({");
+  const registration=source.indexOf('name: "ncc-device-nonce-cleanup"');
+  const schema=source.indexOf("await ensureNccCardSchema(pool)");
+  const start=source.indexOf("workerSupervisor.start({ startImmediately: true })");
+  assert.ok(worker>=0&&supervisor>worker&&registration>supervisor&&schema>registration&&start>schema,
+    "the cleanup worker must be registered before startup, and startup must follow NCC schema setup");
+  assert.match(source,/nccDeviceNonceCleanupWorker/);
+  assert.equal(source.includes("setInterval(cleanupNccDeviceProofData"),false);
 });

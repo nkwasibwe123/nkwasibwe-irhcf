@@ -490,7 +490,7 @@ app.use("/api/payments/nkwasibwe-pay", createNkwasibwePayRouter({
   checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
 }));
 
-app.use("/api/payments/nkwasibwe-pay", createNccCardRouter({
+app.use("/api", createNccCardRouter({
   pool,
   authenticateToken,
   checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit)
@@ -33734,6 +33734,7 @@ async function startServer() {
       await ensureFlutterwaveSchema(pool);
       await ensureNkwasibwePaySchema(pool);
       await ensureNccCardSchema(pool);
+
       if (nccRecoveryRuntime.enabled) await nccRecoveryRuntime.ensureSchema();
       await ensureMarketplaceChatSchema(pool);
       await ensureSocialSchema(pool);

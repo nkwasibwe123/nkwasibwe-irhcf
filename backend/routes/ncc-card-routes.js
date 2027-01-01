@@ -8,34 +8,134 @@ async function ensureNccCardSchema(pool) {
     CREATE TABLE IF NOT EXISTS ncc_member_cards (
       id UUID PRIMARY KEY,
       user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-      member_number VARCHAR(10) NOT NULL UNIQUE CHECK (member_number ~ '^25087[0-9]{5}$' OR member_number ~ '^25088[0-9]{5}$'),
-      sex_code CHAR(1) NOT NULL CHECK (sex_code IN ('7','8')),
-      sex_code_public_consent BOOLEAN NOT NULL DEFAULT FALSE CHECK (sex_code_public_consent = TRUE),
+      member_number VARCHAR(10) NOT NULL UNIQUE,
       status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','revoked')),
-      issued_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      issued_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      valid_until TIMESTAMPTZ NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '5 years')
     );
     ALTER TABLE ncc_member_cards
       ADD COLUMN IF NOT EXISTS valid_until TIMESTAMPTZ
       NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '5 years');
-    CREATE TABLE IF NOT EXISTS ncc_device_bindings (
-      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-      device_id UUID NOT NULL UNIQUE,
-      public_key_jwk JSONB NOT NULL,
-      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')),
-      enrolled_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      revoked_at TIMESTAMPTZ
-    );
-    CREATE TABLE IF NOT EXISTS ncc_device_challenges (
-      id UUID PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      challenge_hash CHAR(64) NOT NULL,
-      purpose TEXT NOT NULL CHECK (purpose IN ('enroll')),
-      expires_at TIMESTAMPTZ NOT NULL,
-      consumed_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-    CREATE INDEX IF NOT EXISTS idx_ncc_device_challenges_user_created
-      ON ncc_device_challenges(user_id, created_at DESC);
+
+    -- Legacy installations may still require sex_code and a consent flag on
+    -- INSERT. New NCC cards must not collect or invent either value. Preserve
+    -- historical values, but make both columns nullable and remove any
+    -- consent check that would reject a NULL value for newly issued cards.
+    DO $ncc_legacy_privacy$
+    DECLARE constraint_row RECORD;
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema=current_schema()
+          AND table_name='ncc_member_cards' AND column_name='sex_code'
+      ) THEN
+        ALTER TABLE ncc_member_cards ALTER COLUMN sex_code DROP NOT NULL;
+      END IF;
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema=current_schema()
+          AND table_name='ncc_member_cards' AND column_name='sex_code_public_consent'
+      ) THEN
+        ALTER TABLE ncc_member_cards
+          ALTER COLUMN sex_code_public_consent DROP NOT NULL,
+          ALTER COLUMN sex_code_public_consent DROP DEFAULT;
+        FOR constraint_row IN
+          SELECT conname FROM pg_constraint
+          WHERE conrelid='ncc_member_cards'::regclass AND contype='c'
+            AND pg_get_constraintdef(oid) ILIKE '%sex_code_public_consent%'
+        LOOP
+          EXECUTE format('ALTER TABLE ncc_member_cards DROP CONSTRAINT %I',constraint_row.conname);
+        END LOOP;
+      END IF;
+    END
+    $ncc_legacy_privacy$;
+
+    -- Historical sex-code values are retained for compatibility only; the
+    -- NCC API never reads, returns, or asks users to provide them.
+    ALTER TABLE ncc_member_cards
+      DROP CONSTRAINT IF EXISTS ncc_member_cards_member_number_check;
+    ALTER TABLE ncc_member_cards
+      DROP CONSTRAINT IF EXISTS ncc_member_cards_member_number_format;
+    CREATE OR REPLACE FUNCTION ncc_validate_member_number_format()
+    RETURNS TRIGGER LANGUAGE plpgsql AS $ncc_format$
+    BEGIN
+      IF TG_OP = 'INSERT' THEN
+        IF NEW.member_number !~ '^250[0-9]{7}$' THEN
+          RAISE EXCEPTION 'NCC member number must use the 250 plus seven digits format';
+        END IF;
+      ELSIF NEW.member_number IS DISTINCT FROM OLD.member_number THEN
+        IF NEW.member_number !~ '^250[0-9]{7}$' THEN
+          RAISE EXCEPTION 'NCC member number must use the 250 plus seven digits format';
+        END IF;
+      END IF;
+      RETURN NEW;
+    END
+    $ncc_format$;
+
+    DROP TRIGGER IF EXISTS ncc_member_number_format_guard ON ncc_member_cards;
+    CREATE TRIGGER ncc_member_number_format_guard
+      BEFORE INSERT OR UPDATE ON ncc_member_cards
+      FOR EACH ROW EXECUTE FUNCTION ncc_validate_member_number_format();
+
+    CREATE OR REPLACE FUNCTION ncc_issue_member_card(p_user_id INTEGER)
+    RETURNS VOID LANGUAGE plpgsql AS $ncc_issue$
+    DECLARE
+      candidate TEXT;
+      attempt INTEGER;
+    BEGIN
+      IF EXISTS (SELECT 1 FROM ncc_member_cards WHERE user_id = p_user_id) THEN
+        RETURN;
+      END IF;
+      FOR attempt IN 1..50 LOOP
+        -- random() is bounded and non-negative; the unique constraint plus
+        -- retry loop handles the rare collision without signed-bit conversion.
+        candidate := '250' || LPAD(
+          FLOOR(random() * 10000000)::bigint::text,
+          7, '0'
+        );
+        BEGIN
+          INSERT INTO ncc_member_cards(id, user_id, member_number)
+          VALUES(gen_random_uuid(), p_user_id, candidate)
+          ON CONFLICT (user_id) DO NOTHING;
+          IF EXISTS (SELECT 1 FROM ncc_member_cards WHERE user_id = p_user_id) THEN
+            RETURN;
+          END IF;
+        EXCEPTION WHEN unique_violation THEN
+          -- Retry only when the globally unique member number collides.
+          NULL;
+        END;
+      END LOOP;
+      RAISE EXCEPTION 'NCC member number allocation exhausted for user %', p_user_id;
+    END
+    $ncc_issue$;
+
+    CREATE OR REPLACE FUNCTION ncc_auto_issue_member_card_trigger()
+    RETURNS TRIGGER LANGUAGE plpgsql AS $ncc_trigger$
+    BEGIN
+      PERFORM ncc_issue_member_card(NEW.id);
+      RETURN NEW;
+    END
+    $ncc_trigger$;
+
+    DROP TRIGGER IF EXISTS users_auto_issue_ncc_card ON users;
+    CREATE TRIGGER users_auto_issue_ncc_card
+      AFTER INSERT ON users
+      FOR EACH ROW EXECUTE FUNCTION ncc_auto_issue_member_card_trigger();
+
+    DO $ncc_backfill$
+    DECLARE account_row RECORD;
+    BEGIN
+      FOR account_row IN
+        SELECT u.id FROM users u
+        WHERE NOT EXISTS (
+          SELECT 1 FROM ncc_member_cards c WHERE c.user_id = u.id
+        )
+        ORDER BY u.id
+      LOOP
+        PERFORM ncc_issue_member_card(account_row.id);
+      END LOOP;
+    END
+    $ncc_backfill$;
   `);
   await ensureNccDeviceProofSchema(pool);
 }
@@ -43,7 +143,7 @@ async function ensureNccCardSchema(pool) {
 function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
   if (!pool || typeof authenticateToken !== "function") throw new Error("NCC card router requires pool and authentication.");
   const router = express.Router();
-  const requireBoundDeviceProof = createNccDeviceProofMiddleware({ pool, allowUnboundForBootstrap: true });
+  const requireBoundDeviceProof = createNccDeviceProofMiddleware({ pool });
   const limited = (req,res,key,limit) => {
     if (typeof checkRateLimit !== "function") return false;
     const result = checkRateLimit(req,key,limit);
@@ -81,6 +181,7 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     try {
       const existing=await pool.query("SELECT status FROM ncc_device_bindings WHERE user_id=$1 LIMIT 1",[userId]);
       if(existing.rows.some(row=>row.status==="active")) return res.status(409).json({success:false,code:"NCC_DEVICE_ALREADY_BOUND"});
+      if(existing.rows.length) return res.status(409).json({success:false,code:"NCC_DEVICE_RECOVERY_REQUIRED",message:"A revoked device binding must be replaced through verified recovery."});
       const challengeId=crypto.randomUUID();
       const challenge=crypto.randomBytes(32).toString("base64url");
       const challengeHash=crypto.createHash("sha256").update(challenge,"utf8").digest("hex");
@@ -111,11 +212,6 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
     }
     try {
       const challengeHash=crypto.createHash("sha256").update(challenge,"utf8").digest("hex");
-      const pending=await pool.query(`UPDATE ncc_device_challenges SET consumed_at=CURRENT_TIMESTAMP
-        WHERE id=$1 AND user_id=$2 AND purpose='enroll' AND challenge_hash=$3
-          AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP
-        RETURNING id`,[challengeId,userId,challengeHash]);
-      if(!pending.rows.length) return res.status(401).json({success:false,code:"NCC_DEVICE_CHALLENGE_INVALID_OR_EXPIRED"});
       let publicKey;
       try { publicKey=crypto.createPublicKey({key:jwk,format:"jwk"}); }
       catch { return res.status(400).json({success:false,code:"NCC_DEVICE_PUBLIC_KEY_INVALID"}); }
@@ -125,11 +221,53 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
           {key:publicKey,dsaEncoding:"ieee-p1363"},Buffer.from(signature,"base64url"));
       } catch { valid=false; }
       if(!valid) return res.status(401).json({success:false,code:"NCC_DEVICE_SIGNATURE_INVALID"});
-      const deviceId=crypto.randomUUID();
-      const saved=await pool.query(`INSERT INTO ncc_device_bindings(user_id,device_id,public_key_jwk,status)
-        VALUES($1,$2,$3::jsonb,'active') ON CONFLICT(user_id) DO NOTHING RETURNING device_id,enrolled_at`,
-        [userId,deviceId,JSON.stringify({kty:"EC",crv:"P-256",x:jwk.x,y:jwk.y,ext:true,key_ops:["verify"]})]);
-      if(!saved.rows.length) return res.status(409).json({success:false,code:"NCC_DEVICE_ALREADY_BOUND",message:"A device is already enrolled. Verified recovery is required before replacement."});
+
+      // Challenge consumption and binding creation must commit or roll back together.
+      // Locking the challenge row also serializes concurrent attempts using the same challenge.
+      const client=await pool.connect();
+      let transactionOpen=false;
+      let saved;
+      try {
+        await client.query("BEGIN");
+        transactionOpen=true;
+        const pending=await client.query(`SELECT id FROM ncc_device_challenges
+          WHERE id=$1 AND user_id=$2 AND purpose='enroll' AND challenge_hash=$3
+            AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP
+          FOR UPDATE`,[challengeId,userId,challengeHash]);
+        if(!pending.rows.length) {
+          await client.query("ROLLBACK");
+          transactionOpen=false;
+          return res.status(401).json({success:false,code:"NCC_DEVICE_CHALLENGE_INVALID_OR_EXPIRED"});
+        }
+        const consumed=await client.query(`UPDATE ncc_device_challenges SET consumed_at=CURRENT_TIMESTAMP
+          WHERE id=$1 AND user_id=$2 AND purpose='enroll' AND challenge_hash=$3
+            AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP
+          RETURNING id`,[challengeId,userId,challengeHash]);
+        if(!consumed.rows.length) {
+          await client.query("ROLLBACK");
+          transactionOpen=false;
+          return res.status(401).json({success:false,code:"NCC_DEVICE_CHALLENGE_INVALID_OR_EXPIRED"});
+        }
+        const deviceId=crypto.randomUUID();
+        saved=await client.query(`INSERT INTO ncc_device_bindings(user_id,device_id,public_key_jwk,status)
+          VALUES($1,$2,$3::jsonb,'active') ON CONFLICT(user_id) DO NOTHING RETURNING device_id,enrolled_at`,
+          [userId,deviceId,JSON.stringify({kty:"EC",crv:"P-256",x:jwk.x,y:jwk.y,ext:true,key_ops:["verify"]})]);
+        if(!saved.rows.length) {
+          await client.query("ROLLBACK");
+          transactionOpen=false;
+          return res.status(409).json({success:false,code:"NCC_DEVICE_ALREADY_BOUND",message:"A device is already enrolled. Verified recovery is required before replacement."});
+        }
+        await client.query("COMMIT");
+        transactionOpen=false;
+      } catch(error) {
+        if(transactionOpen) {
+          try { await client.query("ROLLBACK"); } catch {}
+          transactionOpen=false;
+        }
+        throw error;
+      } finally {
+        client.release();
+      }
       return res.status(201).set("Cache-Control","no-store").json({
         success:true,device:{deviceId:saved.rows[0].device_id,status:"active",enrolledAt:saved.rows[0].enrolled_at},
         enforcement:"CARD_API_DEVICE_BOUND",
@@ -171,32 +309,18 @@ function createNccCardRouter({ pool, authenticateToken, checkRateLimit } = {}) {
   });
 
   router.post("/ncc/card/issue",authenticateToken,rateLimit("ncc-card-issue",5),requireBoundDeviceProof,async(req,res)=>{
-    if(!Number.isSafeInteger(Number(req.user?.id))) return res.status(401).json({success:false,code:"AUTH_REQUIRED"});
-    if(req.body?.confirmFreeCard!==true) return res.status(400).json({success:false,code:"CONFIRM_FREE_CARD_REQUIRED"});
-    const sexCode=String(req.body?.sexCode||"");
-    if(!["7","8"].includes(sexCode)) return res.status(400).json({success:false,code:"SEX_CODE_REQUIRED"});
-    if(req.body?.publicSexCodeConsent!==true) return res.status(400).json({success:false,code:"PUBLIC_SEX_CODE_CONSENT_REQUIRED",message:"The selected 7/8 digit reveals a sex category on a shareable card number. Confirm explicit consent or do not issue."});
-    for(let attempt=0;attempt<20;attempt++){
-      const number="2508"+sexCode+String(crypto.randomInt(0,100000)).padStart(5,"0");
-      try{
-        const q=await pool.query(`INSERT INTO ncc_member_cards(id,user_id,member_number,sex_code,sex_code_public_consent)
-          VALUES($1,$2,$3,$4,TRUE) ON CONFLICT(user_id) DO NOTHING
-          RETURNING member_number,status,issued_at,valid_until`,[crypto.randomUUID(),req.user.id,number,sexCode]);
-        if(q.rows.length){
-          const p=await pool.query("SELECT name FROM users WHERE id=$1 LIMIT 1",[req.user.id]);
-          return res.status(201).set("Cache-Control","no-store").json({success:true,card:present({...q.rows[0],cardholder_name:p.rows[0]?.name})});
-        }
-        const existing=await pool.query(`SELECT c.member_number,c.status,c.issued_at,c.valid_until,u.name AS cardholder_name
-          FROM ncc_member_cards c JOIN users u ON u.id=c.user_id WHERE c.user_id=$1 LIMIT 1`,[req.user.id]);
-        if(existing.rows.length) return res.set("Cache-Control","no-store").json({success:true,alreadyIssued:true,card:present(existing.rows[0])});
-        // A globally colliding member number is retried; user_id conflicts are handled above.
-      }catch(e){
-        if(e?.code==="23505") continue;
-        console.error("[NCC] card issue failed:",String(e?.message||e).slice(0,160));
-        return res.status(503).json({success:false,code:"NCC_CARD_ISSUE_UNAVAILABLE"});
-      }
+    const userId=Number(req.user?.id);
+    if(!Number.isSafeInteger(userId)||userId<=0) return res.status(401).json({success:false,code:"AUTH_REQUIRED"});
+    try {
+      await pool.query("SELECT ncc_issue_member_card($1)",[userId]);
+      const existing=await pool.query(`SELECT c.member_number,c.status,c.issued_at,c.valid_until,u.name AS cardholder_name
+        FROM ncc_member_cards c JOIN users u ON u.id=c.user_id WHERE c.user_id=$1 LIMIT 1`,[userId]);
+      if(!existing.rows.length) return res.status(503).json({success:false,code:"NCC_CARD_ISSUE_UNAVAILABLE"});
+      return res.set("Cache-Control","no-store").json({success:true,alreadyIssued:true,card:present(existing.rows[0])});
+    } catch(error) {
+      console.error("[NCC] idempotent card ensure failed:",String(error?.message||error).slice(0,160));
+      return res.status(503).json({success:false,code:"NCC_CARD_ISSUE_UNAVAILABLE"});
     }
-    return res.status(503).json({success:false,code:"NCC_NUMBER_RETRY_REQUIRED"});
   });
   return router;
 }

@@ -2,9 +2,10 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
+const path=require("node:path");
 const vm=require("node:vm");
 const {webcrypto}=require("node:crypto");
-const source=fs.readFileSync("app.js","utf8");
+const source=fs.readFileSync(path.join(__dirname,"..","..","app.js"),"utf8");
 const start=source.indexOf("async function attachNccDeviceProof");
 const end=source.indexOf("\n\nasync function apiRequest",start);
 assert.ok(start>=0&&end>start,"NCC app signing helper must exist");

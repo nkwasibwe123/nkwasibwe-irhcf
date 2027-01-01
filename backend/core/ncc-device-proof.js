@@ -106,8 +106,64 @@ async function cleanupExpiredNccDeviceNonces(pool, { limit = 500 } = {}) {
   return result.rowCount ?? result.rows?.length ?? 0;
 }
 
+async function cleanupExpiredNccDeviceChallenges(pool, { limit = 500 } = {}) {
+  if (!pool || typeof pool.query !== "function") throw new TypeError("A PostgreSQL query interface is required.");
+  if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 5000) {
+    throw new RangeError("Challenge cleanup limit must be an integer between 1 and 5000.");
+  }
+  const result = await pool.query(
+    `WITH expired AS (
+       SELECT id
+       FROM ncc_device_challenges
+       WHERE expires_at <= CURRENT_TIMESTAMP OR consumed_at IS NOT NULL
+       ORDER BY expires_at
+       LIMIT $1
+       FOR UPDATE SKIP LOCKED
+     )
+     DELETE FROM ncc_device_challenges AS challenge
+     USING expired
+     WHERE challenge.id=expired.id
+     RETURNING challenge.id`,
+    [limit]
+  );
+  return result.rowCount ?? result.rows?.length ?? 0;
+}
+
 async function ensureNccDeviceProofSchema(pool) {
+  if (!pool || typeof pool.query !== "function") {
+    throw new TypeError("A PostgreSQL query interface is required.");
+  }
   await pool.query(`
+    -- Establish the device-binding root before creating dependent proof tables.
+    -- One active binding per account is the current supported security model.
+    CREATE TABLE IF NOT EXISTS ncc_device_bindings (
+      device_id UUID PRIMARY KEY,
+      user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+      public_key_jwk JSONB NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')),
+      enrolled_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      revoked_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_ncc_device_bindings_status
+      ON ncc_device_bindings(status);
+
+    -- Enrollment challenges are short-lived, single-use and bound to one account.
+    CREATE TABLE IF NOT EXISTS ncc_device_challenges (
+      id UUID PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      challenge_hash CHAR(64) NOT NULL,
+      purpose TEXT NOT NULL CHECK (purpose IN ('enroll')),
+      expires_at TIMESTAMPTZ NOT NULL,
+      consumed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_ncc_device_challenges_user_expiry
+      ON ncc_device_challenges(user_id,expires_at);
+    CREATE INDEX IF NOT EXISTS idx_ncc_device_challenges_expiry
+      ON ncc_device_challenges(expires_at);
+
+    -- Request nonces are persisted to prevent replay across server instances.
     CREATE TABLE IF NOT EXISTS ncc_device_request_nonces (
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       device_id UUID NOT NULL REFERENCES ncc_device_bindings(device_id) ON DELETE CASCADE,
@@ -116,8 +172,9 @@ async function ensureNccDeviceProofSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY(user_id,device_id,nonce_hash)
     );
-    CREATE INDEX IF NOT EXISTS idx_ncc_device_request_nonces_expiry ON ncc_device_request_nonces(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_ncc_device_request_nonces_expiry
+      ON ncc_device_request_nonces(expires_at);
   `);
 }
-module.exports = { createNccDeviceProofMiddleware, ensureNccDeviceProofSchema, cleanupExpiredNccDeviceNonces,
+module.exports = { createNccDeviceProofMiddleware, ensureNccDeviceProofSchema, cleanupExpiredNccDeviceNonces, cleanupExpiredNccDeviceChallenges,
   canonicalRequest, verifyDeviceRequestSignature, requestBodyHash, MAX_CLOCK_SKEW_MS };

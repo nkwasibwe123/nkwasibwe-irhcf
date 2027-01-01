@@ -4,13 +4,23 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "n-rendering-power.html"
+      - "n-rendering-power.js"
+      - "n-rendering-power.css"
       - ".github/workflows/backend-node-tests.yml"
       - ".github/workflows/ncc-verified-device-recovery.yml"
   push:
     branches: [main]
     paths:
       - "backend/**"
+      - "n-rendering-power.html"
+      - "n-rendering-power.js"
+      - "n-rendering-power.css"
       - ".github/workflows/backend-node-tests.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -19,6 +29,20 @@ jobs:
   backend-node-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NCC_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,15 +51,6 @@ jobs:
       - name: Install backend dependencies
         working-directory: backend
         run: npm ci --ignore-scripts
-      - name: Test GitHub App client and routes
+      - name: Run reusable NCC quality gate
         working-directory: backend
-        run: node --test integrations/github-app-client.test.js routes/github-app.test.js routes/n-internet.test.js routes/ncc-card-routes.test.js
-      - name: Test NCC identity proof modules
-        working-directory: backend
-        run: node --check core/ncc-identity-proof.js && node --test core/ncc-identity-proof.test.js && node --check core/ncc-google-identity-proof.js && node --test core/ncc-google-identity-proof.test.js
-      - name: Test NCC exact raw-body device proof enforcement
-        working-directory: backend
-        run: node --check core/ncc-device-proof.js && node --check core/ncc-device-proof.test.js && node --test core/ncc-device-proof.test.js
-      - name: Test N rendering power routes and security guards
-        working-directory: backend
-        run: node --test routes/n-rendering-power.test.js
+        run: node scripts/ncc-quality-gate.js
