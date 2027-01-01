@@ -263,6 +263,9 @@ test("daily proposal budget is database-serialized and prevents extra candidate 
   const budgetIndex = transactionQueries.findIndex(sql => sql.includes("COUNT(*)::int AS count"));
   assert.ok(lockIndex >= 0, "worker must acquire the database-wide budget lock");
   assert.ok(budgetIndex > lockIndex, "budget must be counted only after acquiring the lock");
+  const budgetSql = transactionQueries[budgetIndex];
+  assert.match(budgetSql, /RELEASE_BLOCKED/);
+  assert.match(budgetSql, /RELEASE_READINESS_APPROVED/);
   assert.ok(transactionQueries.includes("COMMIT"));
 });
 
