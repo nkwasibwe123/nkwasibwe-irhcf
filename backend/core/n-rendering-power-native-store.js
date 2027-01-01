@@ -892,6 +892,57 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     });
   }
 
+  async function cancelBuildRequest(ownerUserId, deploymentId, reason = "user_requested") {
+    const owner = normalizeOwnerId(ownerUserId);
+    const safeReason = String(reason || "user_requested").slice(0, 120);
+    return withTransaction(async client => {
+      const current = await client.query(
+        `SELECT b.id, b.status, d.id AS deployment_id, d.service_id
+           FROM n_rp_builds b
+           JOIN n_rp_deployments d ON d.id=b.deployment_id
+           JOIN n_rp_services s ON s.id=d.service_id
+           JOIN n_rp_environments e ON e.id=s.environment_id
+           JOIN n_rp_projects p ON p.id=e.project_id
+          WHERE p.owner_user_id=$1 AND d.id=$2
+          FOR UPDATE OF b, d`,
+        [owner, deploymentId]
+      );
+      if (!current.rowCount) return null;
+      const build = current.rows[0];
+      if (!["queued", "building"].includes(build.status)) {
+        throw Object.assign(new Error("Only queued or building build requests can be cancelled here."), { status: 409, code: "N_RP_BUILD_NOT_CANCELLABLE" });
+      }
+      const updated = await client.query(
+        `UPDATE n_rp_builds
+            SET status='cancelled', lease_token_hash=NULL, lease_owner=NULL,
+                lease_expires_at=NULL, lease_heartbeat_at=NULL, updated_at=CURRENT_TIMESTAMP
+          WHERE id=$1 AND status=$2
+          RETURNING id, deployment_id, status, source_revision, updated_at`,
+        [build.id, build.status]
+      );
+      if (!updated.rowCount) throw Object.assign(new Error("Build state changed during cancellation."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
+      const deployment = await client.query(
+        `UPDATE n_rp_deployments SET status='cancelled', updated_at=CURRENT_TIMESTAMP
+          WHERE id=$1 AND status IN ('queued','building') RETURNING id, service_id`,
+        [deploymentId]
+      );
+      if (!deployment.rowCount) throw Object.assign(new Error("Deployment state changed during cancellation."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
+      await client.query(
+        "INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,$2,'cancelled','build.owner_cancelled',$3::jsonb)",
+        [build.id, build.status, JSON.stringify({ reason: safeReason, leaseRevoked: true })]
+      );
+      await client.query(
+        "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,$2,'cancelled','deployment.owner_cancelled',$3::jsonb)",
+        [deploymentId, build.status, JSON.stringify({ reason: safeReason, buildId: build.id })]
+      );
+      await client.query(
+        "UPDATE n_rp_services SET lifecycle_state='stopped', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$2)",
+        [build.service_id, deploymentId]
+      );
+      return updated.rows[0];
+    });
+  }
+
   async function listQueuedDeployments(limit = 20) {
     const safeLimit = Math.max(1, Math.min(100, Number.isInteger(limit) ? limit : 20));
     const result = await pool.query(
@@ -901,7 +952,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
-  return { ensureSchema, claimNextBuild: buildLeases.claimNextBuild, heartbeatBuildLease: buildLeases.heartbeat, assertBuildLease: buildLeases.assertLease, releaseBuildLease: buildLeases.release, failExhaustedBuilds: buildLeases.failExhaustedBuilds, createProject, listProjects, listAuditEvents, createEnvironment, listEnvironments, createService, getService, updateServiceSpec, listServiceSpecRevisions, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact };
+  return { ensureSchema, claimNextBuild: buildLeases.claimNextBuild, heartbeatBuildLease: buildLeases.heartbeat, assertBuildLease: buildLeases.assertLease, releaseBuildLease: buildLeases.release, failExhaustedBuilds: buildLeases.failExhaustedBuilds, createProject, listProjects, listAuditEvents, createEnvironment, listEnvironments, createService, getService, updateServiceSpec, listServiceSpecRevisions, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact, cancelBuildRequest };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
