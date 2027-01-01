@@ -1,0 +1,54 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { CAPABILITIES, CAPABILITY_STATES, validateServiceSpec, classifyOperationCost, canTransitionDeployment } = require("./n-rendering-power-contracts");
+
+test("native capability catalog covers core Render-like product categories without claiming parity", () => {
+  const ids = new Set(CAPABILITIES.map(x => x.id));
+  for (const id of ["projects-environments", "git-builds", "docker-builds", "web-services", "private-services", "static-sites", "background-workers", "cron-jobs", "postgres", "key-value", "persistent-disks", "object-storage", "custom-domains", "environment-secrets", "logs-metrics", "health-rollbacks", "autoscaling", "blueprints", "api-cli-webhooks", "regions-placement"]) assert.ok(ids.has(id), id);
+  for (const item of CAPABILITIES) assert.ok(CAPABILITY_STATES.includes(item.state));
+  assert.ok(CAPABILITIES.filter(x => x.state === "planned").length > 0);
+});
+
+test("valid web service specification normalizes name and never provisions", () => {
+  const result = validateServiceSpec({ name: " My-App ", type: "web", runtime: "node", startCommand: "node server.js", autoDeploy: false });
+  assert.equal(result.valid, true);
+  assert.equal(result.normalized.name, "my-app");
+  assert.equal(result.executable, false);
+  assert.equal(result.provisioningStarted, false);
+});
+
+test("static and cron service contracts enforce type-specific requirements", () => {
+  assert.equal(validateServiceSpec({ name: "site", type: "static", runtime: "static", publishDir: "dist" }).valid, true);
+  assert.equal(validateServiceSpec({ name: "nightly", type: "cron", runtime: "python", schedule: "0 2 * * *" }).valid, true);
+  assert.equal(validateServiceSpec({ name: "site", type: "static", runtime: "node" }).valid, false);
+  assert.equal(validateServiceSpec({ name: "nightly", type: "cron", runtime: "python" }).valid, false);
+});
+
+test("unknown and secret-bearing fields are rejected", () => {
+  const result = validateServiceSpec({ name: "api", type: "web", runtime: "node", apiKey: "secret", surprise: true });
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some(x => x.includes("Sensitive field")));
+  assert.ok(result.errors.some(x => x.includes("Unknown field")));
+});
+
+test("resource limits, ports and booleans are bounded and typed", () => {
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", memoryMb: 512, cpuLimit: 1, ports: [3000], autoDeploy: false }).valid, true);
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", memoryMb: -1, ports: [70000], autoDeploy: "yes" }).valid, false);
+});
+
+test("cost policy fails closed for unknown, free-tier and unapproved billable work", () => {
+  assert.equal(classifyOperationCost({ costClass: "zero-cost-local" }).allowed, true);
+  assert.equal(classifyOperationCost({ costClass: "free-tier" }).allowed, false);
+  assert.equal(classifyOperationCost({ costClass: "billable" }).allowed, false);
+  assert.equal(classifyOperationCost({ costClass: "billable", explicitlyApproved: true }).allowed, true);
+  assert.equal(classifyOperationCost({ costClass: "mystery" }).allowed, false);
+});
+
+test("deployment lifecycle rejects illegal transitions", () => {
+  assert.equal(canTransitionDeployment("queued", "building"), true);
+  assert.equal(canTransitionDeployment("building", "built"), true);
+  assert.equal(canTransitionDeployment("live", "rolled_back"), true);
+  assert.equal(canTransitionDeployment("queued", "live"), false);
+  assert.equal(canTransitionDeployment("failed", "building"), false);
+});
