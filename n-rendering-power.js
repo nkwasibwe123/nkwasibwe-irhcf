@@ -615,6 +615,16 @@
   }));
   $("nativeRefreshButton").addEventListener("click", () => refreshNative().catch(error => nativeMessage(error.message, true)));
   $("nativeCapabilityFilter").addEventListener("change", renderNativeCapabilities);
+  $("nativeServiceType").addEventListener("change", () => {
+    const runtime = $("nativeServiceRuntime");
+    if ($("nativeServiceType").value === "static") runtime.value = "static";
+    else if (runtime.value === "static" && Array.from(runtime.options).some(option => option.value === "node")) runtime.value = "node";
+  });
+  $("nativeProjectName").addEventListener("input", () => {
+    const slug = $("nativeProjectSlug");
+    if (!slug.dataset.edited) slug.value = $("nativeProjectName").value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63);
+  });
+  $("nativeProjectSlug").addEventListener("input", () => { $("nativeProjectSlug").dataset.edited = "true"; });
   $("nativeEnvironmentProject").addEventListener("change", event => loadNativeEnvironments(event.target.value).catch(error => nativeMessage(error.message, true)));
   $("nativeServiceEnvironment").addEventListener("change", event => loadNativeServices(event.target.value).catch(error => nativeMessage(error.message, true)));
   $("nativeProjectForm").addEventListener("submit", async event => {
@@ -664,6 +674,7 @@
         method: "POST", body: JSON.stringify({ spec })
       });
       event.currentTarget.reset();
+      if (Array.from($("nativeServiceRuntime").options).some(option => option.value === "node")) $("nativeServiceRuntime").value = "node";
       await loadNativeServices(environmentId);
       nativeMessage("Service specification saved (v" + result.service.spec_version + "). No source checkout or runtime was started.");
     } catch (error) { nativeMessage(error.message, true); }
