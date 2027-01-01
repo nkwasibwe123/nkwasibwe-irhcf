@@ -248,3 +248,17 @@ These are requirements to reimplement natively, not evidence of native parity. T
 
 
 The native build worker now performs source DNS admission before invoking a registered builder. If any A/AAAA answer is private, reserved, special-purpose or malformed, the worker fails that build without starting builder execution and remains available for subsequent queue work. The provider receives a pinned lookup callback and a separate redirect-repin callback capped at three hops; the raw `repo` field is removed from the service-spec object passed to the provider. This prevents the ordinary builder interface from accidentally re-resolving the initial hostname, but a production checkout implementation still must use the callback for every HTTPS request, manually handle redirects, preserve TLS verification and enforce archive size/time limits.
+
+
+### External PaaS feature-surface references
+
+The native capability ledger is cross-checked against the public Render documentation, but this is a requirements inventory rather than a claim of feature parity:
+- Service types, including Workflow, plus managed Postgres/Key Value and persistent disks: https://render.com/docs/service-types
+- Preview environments and pull-request lifecycle: https://render.com/docs/preview-environments
+- One-off jobs: https://render.com/docs/one-off-jobs
+- Deploy hooks and manual deploys: https://render.com/docs/deploy-hooks and https://render.com/docs/deploys
+- Regions and private networking: https://render.com/docs/regions
+- Manual scaling and autoscaling: https://render.com/docs/scaling
+- REST API surface for services, datastores, workflows, projects, domains, logs, metrics and audit: https://render.com/docs/api
+
+N-RP tracks missing capabilities individually in `CAPABILITIES`; planned items must remain visibly planned until native implementations, isolation controls, integration tests, operational evidence and zero-cost checks are complete. Proprietary features are not assumed to be exactly reproducible.
