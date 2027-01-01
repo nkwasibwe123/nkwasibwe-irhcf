@@ -11,7 +11,7 @@ function createNativeProviderRegistry() {
     if (!provider || typeof provider.id !== "string" || !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(provider.id)) {
       throw new TypeError("Provider requires a stable safe identifier.");
     }
-    const methods = kind === "builder" ? ["build", "inspect", "stop"] : ["deploy", "inspect", "stop"];
+    const methods = kind === "builder" ? ["build", "inspect", "stop"] : ["deploy", "inspect", "healthCheck", "stop"];
     for (const method of methods) {
       if (typeof provider[method] !== "function") throw new TypeError(`Native ${kind} provider is missing ${method}().`);
     }
