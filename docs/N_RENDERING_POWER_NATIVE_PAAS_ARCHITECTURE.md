@@ -89,3 +89,14 @@ A phase is not complete because files or UI exist. It requires tests, real drive
 - Executing arbitrary customer code on the production API host.
 - Automatically creating paid infrastructure, changing plans, purchasing domains or enabling billable services.
 - Claiming production readiness based only on mocks, unit tests, UI presence or successful deployment of the IRHCF application itself.
+
+## Implemented native metadata persistence (foundation phase)
+
+The first native resource persistence slice now includes PostgreSQL-backed projects, environments, service specifications, and append-only audit events. Resource queries are scoped through the authenticated platform-owner identity and project ownership joins. Database constraints enforce unique project slugs per owner, unique environment names per project, unique service names per environment, allowed service/runtime/state values, and bounded naming formats.
+
+The native API exposes:
+- `GET/POST /api/n-rendering-power/native/projects`
+- `GET/POST /api/n-rendering-power/native/projects/:projectId/environments`
+- `GET/POST /api/n-rendering-power/native/environments/:environmentId/services`
+
+Creating a service stores a validated desired-state specification only. It does not clone source, build an image, start a container, create a database, allocate a disk, or expose a network endpoint. Those operations remain blocked until isolated native providers and their safety/cost gates are implemented and verified. Schema creation is additive and idempotent; it does not delete existing application data.
