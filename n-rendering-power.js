@@ -556,7 +556,8 @@
       nativeApi("/builds/monitor"),
       nativeApi("/releases/monitor"),
       nativeApi("/service-types"),
-      nativeApi("/projects")
+      nativeApi("/projects"),
+      nativeApi("/quota")
     ]);
     const capabilities = results[0];
     const readiness = results[1];
@@ -564,12 +565,36 @@
     const releaseMonitor = results[3];
     const serviceTypes = results[4];
     const projects = results[5];
+    const quota = results[6];
     nativeCapabilities = capabilities.capabilities || [];
     nativeProjects = projects.projects || [];
     $("nativeImplementedCount").textContent = String(capabilities.counts?.implemented || 0);
     $("nativePlannedCount").textContent = String(capabilities.counts?.planned || 0);
     $("nativeQueueCount").textContent = String(monitor.monitor?.lastResult?.queueCount ?? "—");
     $("nativeReleaseQueueCount").textContent = String(releaseMonitor.queue?.count ?? "—");
+    const quotaTarget = $("nativeQuotaList");
+    quotaTarget.replaceChildren();
+    const quotaUsage = quota.usage || {};
+    const quotaLimits = quota.quotas || {};
+    const quotaRemaining = quota.remaining || {};
+    const formatMiB = value => Number(value) >= 1024 ? (Number(value) / 1024).toFixed(1) + " GiB" : String(value) + " MiB";
+    const quotaItems = [
+      ["Services", quotaUsage.services, quotaLimits.maxServices, quotaRemaining.services],
+      ["Instances", quotaUsage.instances, quotaLimits.maxInstances, quotaRemaining.instances],
+      ["CPU cores", quotaUsage.cpuCores, quotaLimits.maxCpuCores, quotaRemaining.cpuCores],
+      ["Memory", formatMiB(quotaUsage.memoryMiB ?? 0), formatMiB(quotaLimits.maxMemoryMiB ?? 0), formatMiB(quotaRemaining.memoryMiB ?? 0)],
+      ["Persistent disk", formatMiB(quotaUsage.diskMiB ?? 0), formatMiB(quotaLimits.maxDiskMiB ?? 0), formatMiB(quotaRemaining.diskMiB ?? 0)]
+    ];
+    for (const [label, used, limit, remaining] of quotaItems) {
+      const row = document.createElement("div");
+      row.className = "nr-native-quota-row";
+      const name = document.createElement("span");
+      name.textContent = label;
+      const values = document.createElement("strong");
+      values.textContent = String(used ?? 0) + " / " + String(limit ?? "—") + " · " + String(remaining ?? "—") + " remaining";
+      row.append(name, values);
+      quotaTarget.append(row);
+    }
     $("nativeExecutionBadge").textContent = readiness.readiness?.executionEnabled === true ? "ENABLED" : "DISABLED";
     $("nativeExecutionBadge").dataset.state = readiness.readiness?.executionEnabled === true ? "enabled" : "disabled";
     const readinessTarget = $("nativeReadinessList");
