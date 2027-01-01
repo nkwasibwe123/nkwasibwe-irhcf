@@ -56,6 +56,26 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       CREATE INDEX IF NOT EXISTS idx_n_rp_services_environment
         ON n_rp_services(environment_id, created_at DESC);
 
+      ALTER TABLE n_rp_services
+        ADD COLUMN IF NOT EXISTS spec_version INTEGER NOT NULL DEFAULT 1;
+      CREATE TABLE IF NOT EXISTS n_rp_service_spec_revisions (
+        service_id UUID NOT NULL REFERENCES n_rp_services(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL CHECK (version > 0),
+        spec JSONB NOT NULL,
+        created_by INTEGER NOT NULL REFERENCES users(id),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY(service_id, version)
+      );
+      INSERT INTO n_rp_service_spec_revisions(service_id, version, spec, created_by)
+        SELECT s.id, s.spec_version, s.spec, p.owner_user_id
+        FROM n_rp_services s
+        JOIN n_rp_environments e ON e.id=s.environment_id
+        JOIN n_rp_projects p ON p.id=e.project_id
+        WHERE NOT EXISTS (
+          SELECT 1 FROM n_rp_service_spec_revisions r
+          WHERE r.service_id=s.id AND r.version=s.spec_version
+        );
+
       CREATE TABLE IF NOT EXISTS n_rp_service_secrets (
         service_id UUID NOT NULL REFERENCES n_rp_services(id) ON DELETE CASCADE,
         name TEXT NOT NULL CHECK (name ~ '^[A-Z][A-Z0-9_]{0,127}$'),
@@ -275,11 +295,67 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         [id, environmentId, normalizedSpec.name, normalizedSpec.type, normalizedSpec.runtime, JSON.stringify(normalizedSpec)]
       );
       await client.query(
+        "INSERT INTO n_rp_service_spec_revisions(service_id, version, spec, created_by) VALUES($1,1,$2::jsonb,$3)",
+        [id, JSON.stringify(normalizedSpec), owner]
+      );
+      await client.query(
         "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) VALUES($1,$2,'service',$3,'service.spec_saved',$4::jsonb)",
         [owner, env.rows[0].project_id, id, JSON.stringify({ executionStarted: false, provisioningStarted: false })]
       );
       return result.rows[0];
     });
+  }
+
+  async function getService(userId, serviceId) {
+    const result = await pool.query(
+      "SELECT s.id, s.environment_id, s.name, s.service_type, s.runtime, s.spec, s.spec_version, s.lifecycle_state, s.created_at, s.updated_at FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND s.id=$2",
+      [ownerId(userId), serviceId]
+    );
+    return result.rows[0] || null;
+  }
+
+  async function updateServiceSpec(userId, serviceId, expectedVersion, normalizedSpec) {
+    const owner = ownerId(userId);
+    if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+      throw Object.assign(new Error("A positive expected spec version is required."), { status: 400, code: "N_RP_INVALID_SPEC_VERSION" });
+    }
+    return withTransaction(async client => {
+      const current = await client.query(
+        "SELECT s.id, s.environment_id, s.name, s.service_type, s.runtime, s.spec_version, e.project_id FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1 AND p.owner_user_id=$2 FOR UPDATE OF s",
+        [serviceId, owner]
+      );
+      if (!current.rowCount) throw Object.assign(new Error("Service not found."), { status: 404, code: "N_RP_SERVICE_NOT_FOUND" });
+      const row = current.rows[0];
+      if (row.spec_version !== expectedVersion) {
+        throw Object.assign(new Error("Service specification changed; fetch the latest version before retrying."), { status: 409, code: "N_RP_SPEC_VERSION_CONFLICT" });
+      }
+      if (normalizedSpec.name !== row.name || normalizedSpec.type !== row.service_type || normalizedSpec.runtime !== row.runtime) {
+        throw Object.assign(new Error("Service name, type and runtime are immutable after creation; create a new service to change them."), { status: 409, code: "N_RP_SERVICE_IDENTITY_IMMUTABLE" });
+      }
+      const nextVersion = row.spec_version + 1;
+      const updated = await client.query(
+        "UPDATE n_rp_services SET spec=$3::jsonb, spec_version=$4, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND spec_version=$2 RETURNING id, environment_id, name, service_type, runtime, spec, spec_version, lifecycle_state, updated_at",
+        [serviceId, expectedVersion, JSON.stringify(normalizedSpec), nextVersion]
+      );
+      if (!updated.rowCount) throw Object.assign(new Error("Service specification changed concurrently."), { status: 409, code: "N_RP_SPEC_VERSION_CONFLICT" });
+      await client.query(
+        "INSERT INTO n_rp_service_spec_revisions(service_id, version, spec, created_by) VALUES($1,$2,$3::jsonb,$4)",
+        [serviceId, nextVersion, JSON.stringify(normalizedSpec), owner]
+      );
+      await client.query(
+        "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) VALUES($1,$2,'service',$3,'service.spec_updated',$4::jsonb)",
+        [owner, row.project_id, serviceId, JSON.stringify({ fromVersion: expectedVersion, toVersion: nextVersion })]
+      );
+      return updated.rows[0];
+    });
+  }
+
+  async function listServiceSpecRevisions(userId, serviceId) {
+    const result = await pool.query(
+      "SELECT r.version, r.spec, r.created_at FROM n_rp_service_spec_revisions r JOIN n_rp_services s ON s.id=r.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND s.id=$2 ORDER BY r.version DESC",
+      [ownerId(userId), serviceId]
+    );
+    return result.rows;
   }
 
   async function listServices(userId, environmentId) {
@@ -771,7 +847,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
-  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact };
+  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, getService, updateServiceSpec, listServiceSpecRevisions, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
