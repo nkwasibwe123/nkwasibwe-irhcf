@@ -18,6 +18,12 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
         const row = deployments.find(d => d.id === params[0]);
         return { rowCount: row ? 1 : 0, rows: row ? [{ artifact_digest: row.artifact_digest, spec: { healthCheckPath: "/health" } }] : [] };
       }
+      if (sql.includes("UPDATE n_rp_releases SET status=$3")) {
+        const row = releases.find(r => r.id === params[0] && r.status === params[1]);
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = params[2]; row.runtime_provider_id = params[3] || row.runtime_provider_id; row.endpoint = params[4] || row.endpoint;
+        return { rowCount: 1, rows: [{ ...row }] };
+      }
       if (sql.includes("INSERT INTO n_rp_releases")) {
         const row = { id: params[0], deployment_id: params[1], service_id: params[2], artifact_digest: params[3], health_check_path: params[4], status: "queued" };
         releases.push(row); return { rowCount: 1, rows: [row] };
@@ -61,6 +67,11 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
         const row = deployments.find(d => d.id === params[0] && d.status === params[1]);
         if (!row) return { rowCount: 0, rows: [] };
         row.status = params[2]; return { rowCount: 1, rows: [{ id: row.id, service_id: row.service_id, revision: row.revision, status: row.status }] };
+      }
+      if (sql.includes("UPDATE n_rp_deployments SET status=$2") && sql.includes("status='deploying'")) {
+        const row = deployments.find(d => d.id === params[0] && d.status === "deploying");
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = params[1]; return { rowCount: 1, rows: [{ id: row.id, service_id: row.service_id }] };
       }
       if (sql.includes("UPDATE n_rp_deployments SET status=$2")) {
         const row = deployments.find(d => d.id === params[0] && ["queued", "building"].includes(d.status));
@@ -235,4 +246,22 @@ test("older deployment revisions cannot be promoted after a newer request exists
   await store.recordBuildArtifact(firstBuild.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } });
   await store.createDeployment("7", "service-1", "ordered-key-0002");
   await assert.rejects(() => store.transitionDeployment(first.id, "built", "deploying"), error => error.code === "N_RP_DEPLOYMENT_SUPERSEDED");
+});
+
+
+test("native release state machine validates provider endpoint and health before promotion", async () => {
+  const store = createNativeNRenderingPowerStore(fakePool());
+  const deployment = await store.createDeployment("7", "service-1", "release-key-0001");
+  const build = await store.getBuild("7", deployment.id);
+  await store.transitionBuild(build.id, "queued", "building");
+  const digest = "sha256:" + "8".repeat(64);
+  await store.recordBuildArtifact(build.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } });
+  await store.transitionDeployment(deployment.id, "built", "deploying");
+  const release = await store.getRelease("7", deployment.id);
+  await assert.rejects(() => store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "https://user:pass@host" }), error => error.code === "N_RP_INVALID_RUNTIME_ENDPOINT");
+  const starting = await store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "http://api.internal:3000" });
+  assert.equal(starting.status, "starting");
+  await assert.rejects(() => store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: false, statusCode: 503 } }), error => error.code === "N_RP_HEALTH_STATE_MISMATCH");
+  const healthy = await store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: true, statusCode: 200, latencyMs: 15 } });
+  assert.equal(healthy.status, "healthy");
 });
