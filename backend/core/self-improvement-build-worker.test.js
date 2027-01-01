@@ -146,6 +146,23 @@ test("candidateOutcome records objective approval without promoting or deploying
   assert.match(outcome.error, /no promotion or deployment/i);
 });
 
+test("persists the complete release assessment as durable JSON evidence", async () => {
+  const calls = [];
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      async query(sql, params) { calls.push({ sql, params }); return { rows: [] }; },
+      async connect() { throw new Error("not used"); }
+    }
+  });
+  const record = { status: "blocked", commitSha: "a".repeat(40), artifacts: [{ kind: "unpublished_candidate" }] };
+  const outcome = await worker.persistOutcome("proposal-evidence", record);
+  const update = calls.find(call => call.sql.includes("build_evidence=$4::jsonb"));
+  assert.ok(update);
+  assert.equal(update.params[1], "RELEASE_BLOCKED");
+  assert.deepEqual(JSON.parse(update.params[3]), outcome.releaseAssessment);
+  assert.equal(outcome.releaseAssessment.failures.includes("CI_EVIDENCE_FRESH_AND_REVISION_BOUND"), true);
+});
+
 test("capability names are normalized and bounded", () => {
   assert.match(capabilityName("Video Editing / Kinyarwanda"), /^improvement_[a-z0-9_]+$/);
   assert.ok(capabilityName("x").length <= 64);
