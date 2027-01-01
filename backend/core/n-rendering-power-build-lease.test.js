@@ -9,7 +9,7 @@ function leasePool() {
   let claimed = false;
   let tokenHash = null;
   let leaseOwner = null;
-  const build = { id: "build-1", deployment_id: "deployment-1", source_revision: "main-abc", spec_snapshot: { runtime: "node" }, spec_version_snapshot: 1, attempt_count: 0, lease_generation: 0 };
+  const build = { id: "build-1", deployment_id: "deployment-1", status: "queued", source_revision: "main-abc", spec_snapshot: { runtime: "node" }, spec_version_snapshot: 1, attempt_count: 0, lease_generation: 0 };
   const pool = {
     statements,
     async query(sql, params = []) {
