@@ -83,6 +83,7 @@ function createNativeBuildWorker({
       let heartbeatInFlight = false;
       let heartbeatPromise = null;
       let buildTimedOut = false;
+      let buildProviderSettled = false;
       let rejectBuildAbort;
       const buildAbortPromise = new Promise((_, reject) => { rejectBuildAbort = reject; });
       const onBuildAbort = () => rejectBuildAbort(controller.signal.reason || Object.assign(new Error("Native build was aborted."), { code: "N_RP_BUILD_ABORTED" }));
@@ -104,7 +105,7 @@ function createNativeBuildWorker({
       }, maxBuildDuration);
       if (typeof buildTimeoutTimer?.unref === "function") buildTimeoutTimer.unref();
       try {
-        const buildPromise = Promise.resolve().then(() => builder.build(Object.freeze({
+        const providerBuildPromise = Promise.resolve().then(() => builder.build(Object.freeze({
           buildId: claim.id,
           deploymentId: claim.deployment_id,
           sourceRevision: claim.source_revision,
@@ -118,8 +119,12 @@ function createNativeBuildWorker({
           maxBuildDurationMs: maxBuildDuration,
           signal: controller.signal
         })));
-        // A provider that ignores AbortSignal must not hold the worker loop forever.
-        // The isolated provider remains responsible for terminating its host process.
+        const buildPromise = providerBuildPromise.then(
+          artifact => { buildProviderSettled = true; return artifact; },
+          error => { buildProviderSettled = true; throw error; }
+        );
+        // Bound the worker loop, but never assume a Promise race killed the host process.
+        // The provider must settle only after its isolated process has been terminated/reaped.
         buildPromise.catch(() => {});
         const artifact = await Promise.race([buildPromise, buildAbortPromise]);
         if (heartbeatPromise) await heartbeatPromise;
@@ -156,18 +161,24 @@ function createNativeBuildWorker({
             activeBuilderStopPromise = null;
           }
         }
-        if (activeShutdownRequested && typeof store.releaseBuildLease === "function") {
-          try {
-            await store.releaseBuildLease(claim.id, workerId, claim.leaseToken);
-          } catch (releaseError) {
-            lastError = String(releaseError?.code || code).slice(0, 120);
+        if (activeShutdownRequested) {
+          if (buildProviderSettled && typeof store.releaseBuildLease === "function") {
+            try {
+              await store.releaseBuildLease(claim.id, workerId, claim.leaseToken);
+            } catch (releaseError) {
+              lastError = String(releaseError?.code || code).slice(0, 120);
+            }
+          } else if (!buildProviderSettled) {
+            lastError = "N_RP_BUILD_TEARDOWN_UNCONFIRMED";
           }
-        } else if (!heartbeatFailure && !activeShutdownRequested) {
+        } else if (!heartbeatFailure && buildProviderSettled) {
           try {
             await store.transitionBuild(claim.id, "building", "failed", { errorCode: code, source: "native-build-worker" }, lease);
           } catch (transitionError) {
             lastError = String(transitionError?.code || code).slice(0, 120);
           }
+        } else if (!heartbeatFailure && !buildProviderSettled) {
+          lastError = "N_RP_BUILD_TEARDOWN_UNCONFIRMED";
         }
         lastResult = Object.freeze({ active: true, processed: true, executionStarted: true, succeeded: false, buildId: claim.id, errorCode: lastError, checkedAt: new Date().toISOString() });
         logger.warn?.("[N_RENDERING_POWER] Native build failed:", lastError);
