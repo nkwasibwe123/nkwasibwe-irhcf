@@ -60,6 +60,7 @@ test("service spec updates exclude the prior version of that same service", () =
 
 test("custom lower quotas are enforced and default quotas remain immutable", () => {
   const result = evaluateOwnerResourceQuota({
+    services: [{ id: "existing", spec: {} }],
     candidate: { numInstances: 2 },
     quotas: { maxServices: 1, maxInstances: 1 }
   });
