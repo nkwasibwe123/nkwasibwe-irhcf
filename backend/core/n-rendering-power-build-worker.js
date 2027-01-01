@@ -46,6 +46,7 @@ function createNativeBuildWorker({
   const heartbeatInterval = Math.max(1000, Math.min(Math.floor(leaseTtl / 2), Number(heartbeatIntervalMs) || 15000));
   const maxBuildDuration = Math.max(60000, Math.min(7200000, Number(maxBuildDurationMs) || 1800000));
   let running = false;
+  let stopping = false;
   let timer = null;
   let inFlight = null;
   let activeAbortController = null;
@@ -88,6 +89,12 @@ function createNativeBuildWorker({
         return lastResult;
       }
       const lease = { workerId, leaseToken: claim.leaseToken };
+      if (stopping) {
+        try { await store.releaseBuildLease(claim.id, workerId, claim.leaseToken); }
+        catch (error) { lastError = String(error?.code || "N_RP_BUILD_LEASE_RELEASE_FAILED").slice(0, 120); }
+        lastResult = Object.freeze({ active: true, processed: false, executionStarted: false, blocked: true, reason: "N_RP_BUILD_WORKER_STOPPING", checkedAt: new Date().toISOString() });
+        return lastResult;
+      }
       const controller = new AbortController();
       activeAbortController = controller;
       activeShutdownRequested = false;
@@ -233,13 +240,15 @@ function createNativeBuildWorker({
 
   function start() {
     if (!active || running) return;
+    stopping = false;
     running = true;
     processOnce().catch(error => { lastError = String(error?.code || "N_RP_BUILD_WORKER_POLL_FAILED").slice(0, 120); });
     timer = setIntervalFn(() => { processOnce().catch(error => { lastError = String(error?.code || "N_RP_BUILD_WORKER_POLL_FAILED").slice(0, 120); }); }, pollInterval);
     if (typeof timer?.unref === "function") timer.unref();
   }
 
-  function stop() {
+  async function stop() {
+    stopping = true;
     running = false;
     if (timer) clearIntervalFn(timer);
     timer = null;
@@ -247,6 +256,14 @@ function createNativeBuildWorker({
       activeShutdownRequested = true;
       activeAbortController.abort(new Error("Native build worker is stopping."));
     }
+    const pending = inFlight;
+    if (pending) {
+      try { await pending; } catch { /* processOnce records its own bounded error state. */ }
+    }
+    if (activeBuilderStopPromise) {
+      try { await activeBuilderStopPromise; } catch { /* teardown state remains visible */ }
+    }
+    return getRuntimeState();
   }
 
   function getRuntimeState() {
