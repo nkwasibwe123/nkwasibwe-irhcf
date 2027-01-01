@@ -36,7 +36,8 @@ function createNativeReleaseQueueMonitor({
         queueCount: Number.isFinite(Number(queueCount)) ? Math.max(0, Number(queueCount)) : 0,
         runtimeProviderReady: readiness?.runtimeReady === true,
         providerSetReady: readiness?.providerSetReady === true,
-        executionEnabled: readiness?.executionEnabled === true,
+        providerExecutionGateOpen: readiness?.executionEnabled === true,
+        executionEnabled: false,
         releaseExecutionEnabled: false,
         checkedAt: state.lastPollAt
       });
