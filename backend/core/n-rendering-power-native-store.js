@@ -907,7 +907,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   function normalizeBuildEventMetadata(metadata) {
-    const allowedKeys = new Set(["errorCode", "source", "reason", "workerId", "attempt", "maxAttempts", "leaseRevoked"]);
+    const allowedKeys = new Set(["errorCode", "source", "reason", "worker", "workerId", "attempt", "maxAttempts", "leaseRevoked"]);
     if (metadata == null) return {};
     if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
       throw Object.assign(new Error("Build event metadata must be a flat object."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
