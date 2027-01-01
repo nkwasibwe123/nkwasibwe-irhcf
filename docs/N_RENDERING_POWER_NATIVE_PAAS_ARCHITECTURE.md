@@ -316,3 +316,6 @@ This is a safe transport primitive and worker handoff, not a completed Git check
 The worker additionally constrains the source transport to the configured repository hostname, with the GitHub archive host `codeload.github.com` admitted only for `github.com` repositories. The same host allowlist is applied again when the transport resolves each redirect hop. This prevents a builder from using the source-fetch capability as a general-purpose GET client to unrelated public hosts (for example, to exfiltrate source material in a query string). Credentials and sensitive request headers remain blocked.
 
 This host boundary is intentionally conservative. Other Git providers and enterprise archive hosts need explicit provider-specific allowlist rules and tests before they can use the transport. The Git build capability remains planned: no Git checkout, archive extraction, path validation or OCI build pipeline is claimed as complete.
+
+
+The GitHub archive-host exception is provider-scoped: `codeload.github.com` is admitted only when the configured repository origin is `github.com`. A GitLab or other provider repository cannot use that exception. Additional provider-specific archive hosts must be explicitly added with matching worker regression coverage; there is no wildcard CDN or arbitrary redirect allowlist.
