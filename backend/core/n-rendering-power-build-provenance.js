@@ -49,8 +49,11 @@ function createNativeBuildProvenanceVerifier({ publicKey, keyId, maxAgeMs = 8640
         typeof provenance.issuedAt !== "string" ||
         typeof provenance.signature !== "string" || !/^[A-Za-z0-9_-]{80,120}$/.test(provenance.signature)) return false;
     const issuedAt = Date.parse(provenance.issuedAt);
-    const age = now() - issuedAt;
-    if (!Number.isFinite(issuedAt) || age > maxAge || age < -300000) return false;
+    let currentTime;
+    try { currentTime = now(); } catch { return false; }
+    if (!Number.isFinite(issuedAt) || !Number.isFinite(currentTime)) return false;
+    const age = currentTime - issuedAt;
+    if (age > maxAge || age < -300000) return false;
     let signature;
     try { signature = Buffer.from(provenance.signature, "base64url"); } catch { return false; }
     if (signature.length !== 64) return false;
