@@ -72,3 +72,39 @@ test("pinned lookup never performs fresh DNS and rejects hostname or family subs
   await assert.rejects(() => new Promise((resolve, reject) => lookup("attacker.example", {}, error => error ? reject(error) : resolve())), error => error.code === "N_RP_SOURCE_PIN_MISMATCH");
   await assert.rejects(() => new Promise((resolve, reject) => lookup("example.org", { family: 6 }, error => error ? reject(error) : resolve())), error => error.code === "ENOTFOUND");
 });
+
+test("source resolver rejects malformed, mismatched-family and IPv6 special-purpose DNS answers", async () => {
+  const unsafeAnswers = [
+    [{ address: "8.8.8.8", family: 6 }],
+    [{ address: "2606:4700:4700::1111", family: 4 }],
+    [{ address: "2001:db8::1", family: 6 }],
+    [{ address: "fe80::1", family: 6 }],
+    [{ address: "not-an-ip-address", family: 4 }],
+    [null],
+    []
+  ];
+  for (const records of unsafeAnswers) {
+    await assert.rejects(
+      () => resolvePinnedHttpsTarget("https://github.com/org/repo.git", { lookup: async () => records }),
+      error => error.code === "N_RP_SOURCE_ADDRESS_BLOCKED",
+      JSON.stringify(records)
+    );
+  }
+});
+
+test("source resolver returns a stable DNS failure code when the resolver throws", async () => {
+  await assert.rejects(
+    () => resolvePinnedHttpsTarget("https://github.com/org/repo.git", {
+      lookup: async () => { throw Object.assign(new Error("resolver detail must not escape"), { code: "EAI_AGAIN" }); }
+    }),
+    error => error.code === "N_RP_SOURCE_DNS_FAILED" && !error.message.includes("resolver detail")
+  );
+});
+
+test("pinned lookup rejects a forged target containing a private address", () => {
+  assert.throws(() => createPinnedHttpsLookup({
+    protocol: "https:",
+    hostname: "github.com",
+    addresses: [{ address: "10.0.0.1", family: 4 }]
+  }), /validated pinned HTTPS target/);
+});
