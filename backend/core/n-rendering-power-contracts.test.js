@@ -52,3 +52,11 @@ test("deployment lifecycle rejects illegal transitions", () => {
   assert.equal(canTransitionDeployment("queued", "live"), false);
   assert.equal(canTransitionDeployment("failed", "building"), false);
 });
+
+test("repository references reject embedded credentials and build commands reject inline secrets", () => {
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", repo: "https://github.com/acme/api.git" }).valid, true);
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", repo: "https://user:password@github.com/acme/api.git" }).valid, false);
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", repo: "https://github.com/acme/api.git?access_token=secret" }).valid, false);
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", buildCommand: "API_TOKEN=abc npm run build" }).valid, false);
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", repo: "git@github.com:acme/api.git" }).valid, true);
+});
