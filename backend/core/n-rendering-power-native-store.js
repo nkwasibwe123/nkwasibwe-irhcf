@@ -276,6 +276,14 @@ function createNativeNRenderingPowerStore(pool) {
         "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
         [deploymentId, expectedStatus, nextStatus, `deployment.${nextStatus}`, JSON.stringify(safeMetadata)]
       );
+      const serviceState = ({ queued: "queued", building: "building", built: "built", deploying: "deploying", live: "live", failed: "failed", cancelled: "stopped" })[nextStatus];
+      if (serviceState) {
+        await client.query("UPDATE n_rp_services SET lifecycle_state=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1", [updated.rows[0].service_id, serviceState]);
+      }
+      await client.query(
+        "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) SELECT p.owner_user_id, p.id, 'deployment', $1, $2, $3::jsonb FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE d.id=$1",
+        [deploymentId, `deployment.${nextStatus}`, JSON.stringify({ from: expectedStatus, to: nextStatus })]
+      );
       return updated.rows[0];
     });
   }
