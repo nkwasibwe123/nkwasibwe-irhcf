@@ -24,7 +24,7 @@ test("native capability endpoint is owner-only and reports honest capability sta
   const allowed = await call(makeApp(), "/api/n-rendering-power/native/capabilities");
   assert.equal(allowed.status, 200);
   assert.equal(allowed.body.providerIndependent, true);
-  assert.equal(typeof allowed.body.secretVaultConfigured, "boolean");
+  assert.equal(typeof allowed.body.secretVaultKeyPresent, "boolean");
   assert.equal(allowed.body.mode, "native-control-plane-foundation");
   assert.ok(allowed.body.counts.planned > 0);
 });
