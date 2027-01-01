@@ -140,15 +140,15 @@ test("unpublished candidates are independently assessed and fail closed without 
 });
 
 test("candidateOutcome records objective approval without promoting or deploying", () => {
-  const { REQUIRED_CI_CHECKS } = require("./release-readiness-gate");
+  const { REQUIRED_CI_CHECKS, stableSerialize } = require("./release-readiness-gate");
   const now = Date.now();
   const fresh = new Date(now - 1000).toISOString();
   const sha = "a".repeat(40);
-  const record = {
-    status: "blocked",
-    commitSha: sha,
-    artifacts: [{ kind: "unpublished_candidate" }],
-    releaseEvidence: {
+  const keys = crypto.generateKeyPairSync("ed25519");
+  const previousTrustKey = process.env.IRHCF_RELEASE_EVIDENCE_PUBLIC_KEY;
+  process.env.IRHCF_RELEASE_EVIDENCE_PUBLIC_KEY = keys.publicKey.export({ type: "spki", format: "pem" });
+  try {
+    const releaseEvidence = {
       ciChecks: REQUIRED_CI_CHECKS.map(name => ({ name, status: "success", commitSha: sha, completedAt: fresh })),
       testSuites: Object.fromEntries(["unit", "integration", "security", "build"].map(name =>
         [name, { status: "passed", commitSha: sha }]
@@ -158,12 +158,25 @@ test("candidateOutcome records objective approval without promoting or deploying
       artifacts: [{ name: "candidate.tar.gz", verified: true, content: "candidate archive", bytes: Buffer.byteLength("candidate archive"), sha256: crypto.createHash("sha256").update("candidate archive").digest("hex") }],
       stagingHealth: { status: "healthy", verified: true, commitSha: sha, checkedAt: fresh },
       rollback: { verified: true, strategy: "Restore previous immutable release and verify service health." }
-    }
-  };
-  const outcome = candidateOutcome(record);
-  assert.equal(outcome.status, "RELEASE_READINESS_APPROVED");
-  assert.equal(outcome.releaseAssessment.approved, true);
-  assert.match(outcome.error, /no promotion or deployment/i);
+    };
+    releaseEvidence.attestation = {
+      algorithm: "ed25519",
+      signature: crypto.sign(null, Buffer.from(stableSerialize(releaseEvidence), "utf8"), keys.privateKey).toString("base64")
+    };
+    const record = {
+      status: "blocked",
+      commitSha: sha,
+      artifacts: [{ kind: "unpublished_candidate" }],
+      releaseEvidence
+    };
+    const outcome = candidateOutcome(record);
+    assert.equal(outcome.status, "RELEASE_READINESS_APPROVED");
+    assert.equal(outcome.releaseAssessment.approved, true);
+    assert.match(outcome.error, /no promotion or deployment/i);
+  } finally {
+    if (previousTrustKey === undefined) delete process.env.IRHCF_RELEASE_EVIDENCE_PUBLIC_KEY;
+    else process.env.IRHCF_RELEASE_EVIDENCE_PUBLIC_KEY = previousTrustKey;
+  }
 });
 
 test("persists the complete release assessment as durable JSON evidence", async () => {
