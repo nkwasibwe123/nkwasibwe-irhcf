@@ -32185,8 +32185,15 @@ async function gracefulShutdown(
       }
 
 
-      // Stop N-RP agents before closing PostgreSQL. The build worker drains its
-      // in-flight task, aborts isolated execution if needed, and releases its lease.
+      // Stop supervision first so it cannot restart workers during shutdown.
+      // Then drain N-RP agents before closing PostgreSQL.
+      try {
+        workerSupervisor.stop({ stopWorkers: false });
+      } catch (supervisorShutdownError) {
+        console.error("[WORKER SUPERVISOR] Shutdown error:", supervisorShutdownError);
+      }
+      // The build worker drains its in-flight task, aborts isolated execution if needed,
+      // and releases its lease before the database pool is closed.
       try {
         await nativeNRenderingPowerBuildWorker.stop();
         nativeNRenderingPowerBuildMonitor.stop();
@@ -33836,15 +33843,11 @@ async function startServer() {
         "[SCHEDULE ENGINE] Recurring automation worker is online."
       );
 
-      // Recover stopped in-process workers with bounded exponential backoff.
+      // Start the supervisor only after every required database schema is ready.
+      // It owns startup/recovery for N-RP agents as well as the other registered workers.
+      // N-RP execution remains independently fail-closed by isolation and zero-cost gates.
       workerSupervisor.start({ startImmediately: true });
       console.log("[WORKER SUPERVISOR] Background worker supervision is online.");
-      // Start N-RP background agents only after PostgreSQL schema initialization.
-      // They remain active for the lifetime of this server process; execution is
-      // still independently fail-closed by provider isolation and zero-cost gates.
-      nativeNRenderingPowerBuildMonitor.start();
-      nativeNRenderingPowerReleaseMonitor.start();
-      nativeNRenderingPowerBuildWorker.start();
       console.log("[N_RENDERING_POWER] Build queue monitor:", JSON.stringify(nativeNRenderingPowerBuildMonitor.getRuntimeState()));
       console.log("[N_RENDERING_POWER] Release queue monitor:", JSON.stringify(nativeNRenderingPowerReleaseMonitor.getRuntimeState()));
       console.log("[N_RENDERING_POWER] Build worker:", JSON.stringify(nativeNRenderingPowerBuildWorker.getRuntimeState()));
