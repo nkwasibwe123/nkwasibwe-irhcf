@@ -899,7 +899,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
-  return { ensureSchema, claimNextBuild: buildLeases.claimNextBuild, heartbeatBuildLease: buildLeases.heartbeat, assertBuildLease: buildLeases.assertLease, releaseBuildLease: buildLeases.release, createProject, listProjects, listAuditEvents, createEnvironment, listEnvironments, createService, getService, updateServiceSpec, listServiceSpecRevisions, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact };
+  return { ensureSchema, claimNextBuild: buildLeases.claimNextBuild, heartbeatBuildLease: buildLeases.heartbeat, assertBuildLease: buildLeases.assertLease, releaseBuildLease: buildLeases.release, failExhaustedBuilds: buildLeases.failExhaustedBuilds, createProject, listProjects, listAuditEvents, createEnvironment, listEnvironments, createService, getService, updateServiceSpec, listServiceSpecRevisions, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
