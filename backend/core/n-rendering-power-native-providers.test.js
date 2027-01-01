@@ -15,6 +15,7 @@ test("native provider registry rejects unverified or non-zero-cost providers", (
 test("native provider registry validates interfaces and reports readiness without enabling execution", () => {
   const registry = createNativeProviderRegistry();
   assert.throws(() => registry.register("builder", { id: "bad-provider", costClass: "zero-cost-local", isolationVerified: true, build() {} }), /missing inspect/);
+  assert.throws(() => registry.register("runtime", { id: "bad-runtime", costClass: "zero-cost-local", isolationVerified: true, deploy() {}, inspect() {}, stop() {} }), /missing healthCheck/);
   registry.register("builder", { id: "local-builder", costClass: "zero-cost-local", isolationVerified: true, build() {}, inspect() {}, stop() {} });
   registry.register("runtime", { id: "local-runtime", costClass: "zero-cost-local", isolationVerified: true, deploy() {}, inspect() {}, stop() {} });
   assert.equal(registry.list().length, 2);
