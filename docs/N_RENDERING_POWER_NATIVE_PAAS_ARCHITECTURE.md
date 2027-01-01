@@ -147,3 +147,8 @@ Per-service deployment revisions are serialized under a row lock. A revision may
 A deployment may enter the rollout phase only after a build artifact digest is recorded. Entering rollout creates a durable release record tied to the exact deployment, service and immutable artifact digest, plus the service health-check path. Release creation and its initial event are committed in the same transaction as the deployment state transition. Owner-scoped APIs expose the release record and its event history.
 
 The release remains `queued`; no runtime provider is invoked. There is no container start, ingress publication, service discovery, health probe, DNS change or external exposure. A later runtime controller must validate the host, provider isolation, cost policy and health-check behavior before it can advance a release.
+
+
+## Release queue verification
+
+The native release-record slice passed the Backend Node test workflow with the dedicated PostgreSQL integration test. The integration verifies that only a built artifact can create a release, the release is tied to the expected immutable digest, and release/event reads are scoped to the project owner. Architecture validation also passed on this slice. The full IRHCF CI matrix remains in progress.
