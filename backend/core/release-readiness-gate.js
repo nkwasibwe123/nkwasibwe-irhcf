@@ -58,6 +58,13 @@ function assessReleaseReadiness(candidate, {
     : {};
   const candidateSha = String(candidate?.commitSha || candidate?.sourceRevision || "").trim();
 
+  const evidenceAttested = verifyEvidenceAttestation(evidence, trustedEvidencePublicKey);
+  add("RELEASE_EVIDENCE_AUTHENTICATED", evidenceAttested,
+    evidenceAttested
+      ? "The complete release evidence is authenticated by the configured trusted Ed25519 attestor."
+      : "Release evidence is unsigned, invalid, or has no configured trusted public key; self-reported readiness fields are not trusted.");
+
+
   add("CANDIDATE_REVISION_PRESENT", /^[a-f0-9]{40}$/i.test(candidateSha),
     "A full 40-character candidate source revision is required.");
 
