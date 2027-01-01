@@ -2,6 +2,7 @@
 
 const { randomUUID } = require("node:crypto");
 const { createNativeSecretVault } = require("./n-rendering-power-secret-vault");
+const { isNativeRuntimeHealthAttestation } = require("./n-rendering-power-native-providers");
 
 function createNativeNRenderingPowerStore(pool, options = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
@@ -681,8 +682,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       throw Object.assign(new Error("Runtime release state transition is not allowed."), { status: 409, code: "N_RP_INVALID_RELEASE_TRANSITION" });
     }
     const input = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : {};
-    const providerId = input.runtimeProviderId == null ? null : String(input.runtimeProviderId);
-    const endpoint = input.endpoint == null ? null : String(input.endpoint);
+    const providerId = input.runtimeProviderId == null ? (input.healthAttestation?.providerId || null) : String(input.runtimeProviderId);
+    const endpoint = input.endpoint == null ? (input.healthAttestation?.endpoint || null) : String(input.endpoint);
     if (nextStatus === "starting" && (!providerId || !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(providerId))) {
       throw Object.assign(new Error("Starting a release requires a valid registered runtime provider identifier."), { status: 400, code: "N_RP_INVALID_RUNTIME_PROVIDER" });
     }
@@ -695,21 +696,11 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     }
     let health = null;
     if (nextStatus === "healthy" || nextStatus === "unhealthy") {
-      const rawHealth = input.healthCheck;
-      const allowedHealthKeys = new Set(["healthy", "statusCode", "latencyMs", "checkedAt"]);
-      if (!rawHealth || typeof rawHealth !== "object" || Array.isArray(rawHealth) ||
-          Object.keys(rawHealth).some(key => !allowedHealthKeys.has(key)) || typeof rawHealth.healthy !== "boolean" ||
-          (rawHealth.statusCode !== undefined && (!Number.isInteger(rawHealth.statusCode) || rawHealth.statusCode < 100 || rawHealth.statusCode > 599)) ||
-          (rawHealth.latencyMs !== undefined && (!Number.isFinite(rawHealth.latencyMs) || rawHealth.latencyMs < 0 || rawHealth.latencyMs > 600000)) ||
-          (rawHealth.checkedAt !== undefined && (typeof rawHealth.checkedAt !== "string" || Number.isNaN(Date.parse(rawHealth.checkedAt))))) {
-        throw Object.assign(new Error("A release health transition requires a valid structured health-check result without extra fields."), { status: 400, code: "N_RP_INVALID_HEALTH_RESULT" });
+      const attestation = input.healthAttestation;
+      if (!isNativeRuntimeHealthAttestation(attestation) || !attestation.result || typeof attestation.result.healthy !== "boolean") {
+        throw Object.assign(new Error("Release health transitions require a health attestation created by a registered native runtime provider."), { status: 400, code: "N_RP_INVALID_HEALTH_ATTESTATION" });
       }
-      health = {
-        healthy: rawHealth.healthy,
-        ...(rawHealth.statusCode !== undefined ? { statusCode: rawHealth.statusCode } : {}),
-        ...(rawHealth.latencyMs !== undefined ? { latencyMs: rawHealth.latencyMs } : {}),
-        ...(rawHealth.checkedAt !== undefined ? { checkedAt: rawHealth.checkedAt } : {})
-      };
+      health = attestation.result;
       if ((nextStatus === "healthy") !== health.healthy) {
         throw Object.assign(new Error("Health result does not match requested release state."), { status: 400, code: "N_RP_HEALTH_STATE_MISMATCH" });
       }
@@ -718,6 +709,20 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       throw Object.assign(new Error("Release reason must be short and must not contain secret-like content."), { status: 400, code: "N_RP_INVALID_RELEASE_REASON" });
     }
     return withTransaction(async client => {
+      if (nextStatus === "healthy" || nextStatus === "unhealthy") {
+        const attestation = input.healthAttestation;
+        const current = await client.query(
+          "SELECT id, runtime_provider_id, endpoint, artifact_digest FROM n_rp_releases WHERE id=$1 FOR UPDATE",
+          [releaseId]
+        );
+        if (!current.rowCount) throw Object.assign(new Error("Release state changed or does not exist."), { status: 409, code: "N_RP_RELEASE_STATE_CONFLICT" });
+        const issuedAt = Date.parse(attestation.issuedAt);
+        if (attestation.releaseId !== releaseId || attestation.providerId !== current.rows[0].runtime_provider_id ||
+            attestation.endpoint !== current.rows[0].endpoint || attestation.artifactDigest !== current.rows[0].artifact_digest ||
+            !Number.isFinite(issuedAt) || Date.now() - issuedAt > 60000 || issuedAt > Date.now() + 5000) {
+          throw Object.assign(new Error("Runtime health attestation is stale or does not match this exact release, provider, endpoint and artifact."), { status: 409, code: "N_RP_RUNTIME_HEALTH_ATTESTATION_MISMATCH" });
+        }
+      }
       const updated = await client.query(
         "UPDATE n_rp_releases SET status=$3, runtime_provider_id=COALESCE($4,runtime_provider_id), endpoint=COALESCE($5,endpoint), health_check_result=COALESCE($6::jsonb,health_check_result), ready_at=CASE WHEN $3='healthy' THEN CURRENT_TIMESTAMP ELSE ready_at END, stopped_at=CASE WHEN $3='stopped' THEN CURRENT_TIMESTAMP ELSE stopped_at END, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, deployment_id, service_id, status, runtime_provider_id, endpoint, health_check_result, rollback_of_deployment_id",
         [releaseId, expectedStatus, nextStatus, providerId, endpoint, health ? JSON.stringify(health) : null]
