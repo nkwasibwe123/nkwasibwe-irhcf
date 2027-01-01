@@ -11,3 +11,5 @@
 .nr-native-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.nr-native-deployment-history{display:grid;gap:6px;padding:8px 12px 12px;margin:-4px 0 8px;background:#0a1424;border:1px solid #253651;border-radius:0 0 11px 11px}.nr-native-deployment-history .nr-resource-row{background:#111d30}
 
 .nr-native-stats{grid-template-columns:repeat(5,minmax(0,1fr))}@media(max-width:1100px){.nr-native-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:800px){.nr-native-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.nr-native-quota-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}.nr-native-quota-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:#0d1729;border:1px solid #253651;border-radius:10px}.nr-native-quota-row span{color:#aebdd4;font-size:12px}.nr-native-quota-row strong{font-size:12px;text-align:right;font-variant-numeric:tabular-nums}@media(max-width:700px){.nr-native-quota-list{grid-template-columns:1fr}.nr-native-quota-row{align-items:flex-start;flex-direction:column}.nr-native-quota-row strong{text-align:left}}
