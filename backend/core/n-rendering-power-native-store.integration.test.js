@@ -132,6 +132,26 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const cancellationEvents = await store.listDeploymentEvents("1", cancellable.id);
     assert.deepEqual(cancellationEvents.map(event => event.to_status), ["queued", "cancelled"]);
 
+    const leaseDeploymentA = await store.createDeployment("1", service.id, "integration-lease-0001", "main-lease-a");
+    const leaseDeploymentB = await store.createDeployment("1", service.id, "integration-lease-0002", "main-lease-b");
+    const [leaseA, leaseB] = await Promise.all([
+      store.claimNextBuild("worker-integration-a", 15000),
+      store.claimNextBuild("worker-integration-b", 15000)
+    ]);
+    assert.ok(leaseA && leaseB);
+    assert.notEqual(leaseA.id, leaseB.id, "concurrent workers must not claim the same build");
+    await assert.rejects(() => store.heartbeatBuildLease(leaseA.id, "worker-integration-b", leaseA.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
+    await scoped.query("UPDATE n_rp_builds SET lease_expires_at=CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE id=$1", [leaseA.id]);
+    const reclaimed = await store.claimNextBuild("worker-integration-c", 15000);
+    assert.equal(reclaimed.id, leaseA.id, "expired build lease should be reclaimable");
+    assert.ok(reclaimed.lease_generation > leaseA.lease_generation);
+    await assert.rejects(() => store.heartbeatBuildLease(leaseA.id, "worker-integration-a", leaseA.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
+    await store.heartbeatBuildLease(reclaimed.id, "worker-integration-c", reclaimed.leaseToken);
+    await store.releaseBuildLease(leaseB.id, "worker-integration-b", leaseB.leaseToken);
+    await store.releaseBuildLease(reclaimed.id, "worker-integration-c", reclaimed.leaseToken);
+    assert.equal((await store.getBuild("1", leaseDeploymentA.id)).status, "building");
+    assert.equal((await store.getBuild("1", leaseDeploymentB.id)).status, "building");
+
     const rollback = await store.createRollbackDeployment("1", service.id, newer.id, "integration-rollback-0001");
     assert.equal(rollback.status, "deploying");
     assert.equal(rollback.artifact_digest, newerDigest);
