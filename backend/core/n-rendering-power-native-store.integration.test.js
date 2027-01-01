@@ -165,6 +165,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(reclaimed.id, leaseA.id, "expired build lease should be reclaimable");
     assert.ok(reclaimed.lease_generation > leaseA.lease_generation);
     await assert.rejects(() => store.heartbeatBuildLease(leaseA.id, "worker-integration-a", leaseA.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
+    await assert.rejects(() => store.releaseBuildLease(leaseA.id, "worker-integration-a", leaseA.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
     await store.heartbeatBuildLease(reclaimed.id, "worker-integration-c", reclaimed.leaseToken);
     await store.releaseBuildLease(leaseB.id, "worker-integration-b", leaseB.leaseToken);
     await store.releaseBuildLease(reclaimed.id, "worker-integration-c", reclaimed.leaseToken);
