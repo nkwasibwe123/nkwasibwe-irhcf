@@ -57,6 +57,19 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
       const services = await store.listServices(req.user.id, req.params.environmentId);
       return res.json({ success: true, services });
     }));
+    router.get("/services/:serviceId/secrets", run(async (req, res) => {
+      const secrets = await store.listServiceSecretNames(req.user.id, req.params.serviceId);
+      return res.json({ success: true, secrets: secrets.map(secret => ({ name: secret.name, created_at: secret.created_at, updated_at: secret.updated_at })) });
+    }));
+    router.put("/services/:serviceId/secrets/:name", run(async (req, res) => {
+      const secret = await store.putServiceSecret(req.user.id, req.params.serviceId, req.params.name, req.body?.value);
+      return res.status(200).json({ success: true, secret: { name: secret.name, updated_at: secret.updated_at }, valueReturned: false });
+    }));
+    router.delete("/services/:serviceId/secrets/:name", run(async (req, res) => {
+      if (req.body?.confirmName !== req.params.name) return res.status(400).json({ success: false, code: "N_RP_SECRET_DELETE_CONFIRMATION_REQUIRED" });
+      const result = await store.deleteServiceSecret(req.user.id, req.params.serviceId, req.params.name);
+      return res.json({ success: true, ...result });
+    }));
     router.post("/environments/:environmentId/services", run(async (req, res) => {
       const validation = validateServiceSpec(req.body?.spec);
       if (!validation.valid) return res.status(400).json({ success: false, ...validation });
