@@ -146,6 +146,37 @@ test("native build worker times out long builds and records failure only while l
   assert.equal(store.calls.failures, 1);
 });
 
+test("native build worker releases its loop when a builder ignores abort after timeout", async () => {
+  const store = fakeStore();
+  let timeout;
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: {
+        id: "gvisor-builder",
+        async build() {
+          timeout();
+          return new Promise(() => {});
+        }
+      }
+    }),
+    setTimeoutFn(fn) { timeout = fn; return { unref() {} }; },
+    clearTimeoutFn() {},
+    setIntervalFn() { return { unref() {} }; },
+    clearIntervalFn() {},
+    maxBuildDurationMs: 60000
+  });
+  const result = await Promise.race([
+    worker.processOnce(),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("worker remained blocked")), 1000))
+  ]);
+  assert.equal(result.succeeded, false);
+  assert.equal(result.errorCode, "N_RP_BUILD_TIMEOUT");
+  assert.equal(store.calls.records, 0);
+  assert.equal(store.calls.failures, 1);
+});
+
 test("native build worker rejects malformed worker identity and incomplete store contracts", () => {
   assert.throws(() => createNativeBuildWorker({ store: fakeStore(), providers: fakeProviders(), workerId: "x" }), /identity is invalid/);
   assert.throws(() => createNativeBuildWorker({ store: {}, providers: fakeProviders() }), /complete fenced build-store contract/);
