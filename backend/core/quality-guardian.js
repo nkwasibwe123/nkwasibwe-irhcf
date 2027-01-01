@@ -6,7 +6,10 @@
  * it does not replace functional, security, or human review.
  */
 
-const { verifyRequirementCoverage } = require("./requirement-completion-verifier");
+const {
+  verifyRequirementCoverage,
+  verifyRequirementManifestIntegrity
+} = require("./requirement-completion-verifier");
 
 const SAFE_ARTIFACT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 
@@ -69,9 +72,16 @@ function reviewTaskQuality({ task, result, verification } = {}) {
   // persisted original request. Absence remains compatible with legacy
   // executors; it is never misrepresented as verified coverage.
   const manifest = task?.metadata?.userRequirementManifest;
-  if (Array.isArray(result?.requirementCoverage) && manifest) {
-    const coverage = verifyRequirementCoverage(manifest, result);
-    add("REQUIREMENT_COVERAGE_VALID", coverage.verified, coverage.reason);
+  if (manifest) {
+    const integrity = verifyRequirementManifestIntegrity(
+      manifest,
+      task?.metadata?.originalUserRequest ?? task?.task
+    );
+    add("REQUIREMENT_MANIFEST_INTEGRITY", integrity.verified, integrity.reason);
+    if (Array.isArray(result?.requirementCoverage)) {
+      const coverage = verifyRequirementCoverage(manifest, result);
+      add("REQUIREMENT_COVERAGE_VALID", coverage.verified, coverage.reason);
+    }
   }
 
   const failures = checks.filter(item => !item.passed);
