@@ -54,8 +54,8 @@ function createNativeBuildLeaseController(pool, options = {}) {
           WHERE b.attempt_count < b.max_attempts
             AND (b.status='queued' OR (b.status='building' AND b.lease_expires_at <= CURRENT_TIMESTAMP))
           ORDER BY b.created_at, b.id
-          FOR UPDATE OF b SKIP LOCKED
-          LIMIT 1`
+          LIMIT 1
+          FOR UPDATE OF b SKIP LOCKED`
       );
       if (!selected.rowCount) return null;
       const build = selected.rows[0];
@@ -127,8 +127,8 @@ function createNativeBuildLeaseController(pool, options = {}) {
           WHERE b.status='building' AND b.lease_expires_at <= CURRENT_TIMESTAMP
             AND b.attempt_count >= b.max_attempts
           ORDER BY b.lease_expires_at, b.id
-          FOR UPDATE OF b SKIP LOCKED
-          LIMIT $1`,
+          LIMIT $1
+          FOR UPDATE OF b SKIP LOCKED`,
         [safeLimit]
       );
       for (const build of expired.rows) {
