@@ -54,7 +54,10 @@ test("native resource APIs persist owner-scoped project, environment and service
     createEnvironment: async (userId, projectId, input) => ({ id: "e-1", projectId, name: input.name }),
     listEnvironments: async (userId, projectId) => [{ id: "e-1", projectId, owner: userId }],
     createService: async (userId, environmentId, spec) => ({ id: "s-1", environmentId, spec, lifecycle_state: "spec_saved" }),
-    listServices: async (userId, environmentId) => [{ id: "s-1", environmentId, owner: userId }]
+    listServices: async (userId, environmentId) => [{ id: "s-1", environmentId, owner: userId }],
+    putServiceSecret: async (userId, serviceId, name, value) => ({ name, updated_at: "2027-01-01T00:00:00.000Z" }),
+    listServiceSecretNames: async () => [{ name: "API_TOKEN", created_at: "2027-01-01T00:00:00.000Z", updated_at: "2027-01-01T00:00:00.000Z" }],
+    deleteServiceSecret: async (userId, serviceId, name) => ({ name, deleted: true })
   };
   const app = makeApp("7", "7", store);
   const project = await call(app, "/api/n-rendering-power/native/projects", { method: "POST", body: JSON.stringify({ slug: "irhcf", name: "IRHCF" }) });
@@ -70,6 +73,16 @@ test("native resource APIs persist owner-scoped project, environment and service
   const listed = await call(app, "/api/n-rendering-power/native/projects");
   assert.equal(listed.status, 200);
   assert.equal(listed.body.projects[0].owner, "7");
+  const putSecret = await call(app, "/api/n-rendering-power/native/services/s-1/secrets/API_TOKEN", { method: "PUT", body: JSON.stringify({ value: "private-secret-value" }) });
+  assert.equal(putSecret.status, 200);
+  assert.equal(putSecret.body.valueReturned, false);
+  assert.equal(JSON.stringify(putSecret.body).includes("private-secret-value"), false);
+  const listSecrets = await call(app, "/api/n-rendering-power/native/services/s-1/secrets");
+  assert.deepEqual(listSecrets.body.secrets.map(secret => secret.name), ["API_TOKEN"]);
+  const noConfirmation = await call(app, "/api/n-rendering-power/native/services/s-1/secrets/API_TOKEN", { method: "DELETE", body: JSON.stringify({}) });
+  assert.equal(noConfirmation.status, 400);
+  const deleted = await call(app, "/api/n-rendering-power/native/services/s-1/secrets/API_TOKEN", { method: "DELETE", body: JSON.stringify({ confirmName: "API_TOKEN" }) });
+  assert.equal(deleted.status, 200);
 });
 
 
