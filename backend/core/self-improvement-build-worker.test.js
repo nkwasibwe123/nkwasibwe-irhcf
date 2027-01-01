@@ -224,6 +224,22 @@ test("reused lifecycle completion is observed and persisted for human review", a
   assert.ok(calls.some(call => call.sql.includes("SET build_status=")));
 });
 
+test("configured local model is not treated as zero-cost without explicit confirmation", () => {
+  const worker = new SelfImprovementBuildWorker({
+    pool: createPool(),
+    lifecycleRuntime: { start: async () => ({ completion: Promise.resolve({}) }) },
+    enabled: true,
+    providerConfigured: true,
+    localProviderConfigured: false,
+    allowBillableProviderUsage: false,
+    sandboxConfigured: true,
+    allowZeroCostSandboxUsage: true,
+    sandboxHealthCheck: async () => ({ ready: true })
+  });
+  assert.equal(worker.isAuthorized, false);
+  assert.match(worker.disabledReason, /IRHCF_LOCAL_LLM_ZERO_COST_CONFIRMED/);
+});
+
 test("configured local model permits candidate builds without billable-provider approval", async () => {
   const calls = [];
   const client = proposalClient(calls);
