@@ -2,8 +2,9 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
+const path=require("node:path");
 const vm=require("node:vm");
-const html=fs.readFileSync("friends.html","utf8");
+const html=fs.readFileSync(path.join(__dirname,"..","..","friends.html"),"utf8");
 const marker='<section class="feed-panel" id="nccMemberGate"';
 const panel=html.indexOf(marker);
 assert.notEqual(panel,-1,"NCC member card panel must exist");
