@@ -43,7 +43,31 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       CREATE TABLE IF NOT EXISTS n_rp_services (
         id UUID PRIMARY KEY,
         environment_id UUID NOT NULL REFERENCES n_rp_environments(id) ON DELETE CASCADE,
-        name TEXT NOT NULL CHECK (name ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?
+        name TEXT NOT NULL CHECK (name ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'),
+        service_type TEXT NOT NULL CHECK (service_type IN ('web','private','static','worker','cron')),
+        runtime TEXT NOT NULL CHECK (runtime IN ('docker','node','python','static')),
+        spec JSONB NOT NULL,
+        lifecycle_state TEXT NOT NULL DEFAULT 'spec_saved'
+          CHECK (lifecycle_state IN ('spec_saved','queued','building','built','deploying','live','failed','stopped')),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(environment_id, name)
+      );
+      CREATE INDEX IF NOT EXISTS idx_n_rp_services_environment
+        ON n_rp_services(environment_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS n_rp_service_secrets (
+        service_id UUID NOT NULL REFERENCES n_rp_services(id) ON DELETE CASCADE,
+        name TEXT NOT NULL CHECK (name ~ '^[A-Z][A-Z0-9_]{0,127}$'),
+        key_version TEXT NOT NULL,
+        iv TEXT NOT NULL,
+        ciphertext TEXT NOT NULL,
+        auth_tag TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY(service_id, name)
+      );
+
       CREATE TABLE IF NOT EXISTS n_rp_deployments (
         id UUID PRIMARY KEY,
         service_id UUID NOT NULL REFERENCES n_rp_services(id) ON DELETE CASCADE,
