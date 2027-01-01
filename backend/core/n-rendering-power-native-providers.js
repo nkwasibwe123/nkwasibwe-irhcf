@@ -55,7 +55,7 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
       if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) invalidEvidenceFields.push("evidence_object");
       if (!evidence || Object.keys(evidence).length !== evidenceKeys.length || Object.keys(evidence).some(key => !evidenceKeys.includes(key))) invalidEvidenceFields.push("evidence_fields");
       if (!limits || typeof limits !== "object" || Array.isArray(limits) || Object.keys(limits).length !== limitKeys.length || Object.keys(limits).some(key => !limitKeys.includes(key))) invalidEvidenceFields.push("resource_limit_fields");
-      if (!["rootless-container", "microvm", "gvisor", "kata"].includes(evidence?.profile)) invalidEvidenceFields.push("profile");
+      if (!["microvm", "gvisor", "kata"].includes(evidence?.profile)) invalidEvidenceFields.push("profile");
       if (typeof evidence?.verifiedAt !== "string" || Number.isNaN(Date.parse(evidence.verifiedAt))) invalidEvidenceFields.push("verifiedAt");
       if (typeof evidence?.auditReference !== "string" || !/^[a-zA-Z0-9:/._-]{8,240}$/.test(evidence.auditReference)) invalidEvidenceFields.push("auditReference");
       if (typeof evidence?.keyId !== "string" || !/^[a-zA-Z0-9._-]{3,80}$/.test(evidence.keyId)) invalidEvidenceFields.push("keyId");
