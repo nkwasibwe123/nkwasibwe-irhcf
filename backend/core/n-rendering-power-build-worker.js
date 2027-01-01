@@ -2,6 +2,7 @@
 
 const { randomUUID } = require("node:crypto");
 const { resolvePinnedHttpsTarget, createPinnedHttpsLookup } = require("./n-rendering-power-source-policy");
+const { fetchPinnedHttpsSource } = require("./n-rendering-power-source-transport");
 
 function cloneAndFreezeJson(value) {
   const clone = JSON.parse(JSON.stringify(value));
@@ -23,6 +24,7 @@ function createNativeBuildWorker({
   heartbeatIntervalMs = 15000,
   maxBuildDurationMs = 1800000,
   resolveSourceTarget = resolvePinnedHttpsTarget,
+  fetchSourceTransport = fetchPinnedHttpsSource,
   logger = console,
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
@@ -152,6 +154,11 @@ function createNativeBuildWorker({
           sourceTarget,
           sourceLookup,
           resolveSourceRedirect,
+          fetchSource: sourceRepository ? (url, options = {}) => fetchSourceTransport(url, {
+            ...options,
+            signal: controller.signal,
+            resolveTarget: resolveSourceTarget
+          }) : null,
           leaseGeneration: claim.lease_generation,
           attempt: claim.attempt_count,
           maxAttempts: claim.max_attempts,
