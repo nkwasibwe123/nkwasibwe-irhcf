@@ -1,5 +1,7 @@
 "use strict";
 
+const { assessReleaseReadiness } = require("./release-readiness-gate");
+
 function asJson(value, maxBytes = 12000) {
   let encoded;
   try { encoded = JSON.stringify(value ?? null); } catch { encoded = "null"; }
@@ -31,8 +33,8 @@ function candidateOutcome(record) {
   const failure = String(blocker?.reason || record?.error || "Lifecycle failed before a release candidate was verified.").slice(0, 1000);
 
   // A failed lifecycle is never promotable, even if an earlier stage left
-  // an unpublished artifact behind. Only non-failed terminal records may
-  // surface a candidate for human review.
+  // an unpublished artifact behind. Candidate readiness is assessed by a
+  // separate deterministic gate; approval never promotes or deploys it.
   if (record?.status === "failed") {
     return { status: "FAILED", error: failure };
   }
@@ -40,16 +42,17 @@ function candidateOutcome(record) {
   const artifacts = Array.isArray(record?.artifacts) ? record.artifacts : [];
   const hasCandidate = artifacts.some(item => item?.kind === "unpublished_candidate");
   if (hasCandidate) {
+    const assessment = assessReleaseReadiness(record);
     return {
-      status: "CANDIDATE_READY_FOR_REVIEW",
-      error: "Lifecycle produced an unpublished candidate. Human review and explicit promotion remain required."
+      status: assessment.status,
+      error: assessment.approved
+        ? "Objective release-readiness checks passed. Candidate remains unpublished; no promotion or deployment was performed."
+        : "Release readiness is blocked: " + assessment.failures.join(", "),
+      releaseAssessment: assessment
     };
   }
 
-  return {
-    status: "BLOCKED",
-    error: failure
-  };
+  return { status: "BLOCKED", error: failure };
 }
 
 class SelfImprovementBuildWorker {
