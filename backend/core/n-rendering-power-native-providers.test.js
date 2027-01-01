@@ -4,11 +4,19 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createNativeProviderRegistry, createNativeReconciler } = require("./n-rendering-power-native-providers");
 
+function verifiedBuilderVerifier() {
+  const verifier = () => true;
+  Object.defineProperty(verifier, "configured", { value: true });
+  return verifier;
+}
+
 function builderIsolationEvidence() {
   return {
     profile: "rootless-container",
     verifiedAt: "2027-01-01T00:00:00.000Z",
     auditReference: "audit://host-isolation/verified-001",
+    keyId: "test-host-key-01",
+    signature: "A".repeat(86),
     hostBoundaryVerified: true,
     networkEgressPolicy: "deny-by-default",
     ephemeralWorkspace: true,
@@ -35,7 +43,7 @@ test("native provider registry rejects unverified or non-zero-cost providers", (
 });
 
 test("native provider registry validates interfaces and reports readiness without enabling execution", () => {
-  const registry = createNativeProviderRegistry({ verifyBuilderIsolation: () => true });
+  const registry = createNativeProviderRegistry({ verifyBuilderIsolation: verifiedBuilderVerifier() });
   assert.throws(() => registry.register("builder", { id: "bad-provider", costClass: "zero-cost-local", isolationVerified: true, build() {} }), /missing inspect/);
   assert.throws(() => registry.register("runtime", { id: "bad-runtime", costClass: "zero-cost-local", isolationVerified: true, deploy() {}, inspect() {}, stop() {} }), /missing healthCheck/);
   registry.register("builder", { id: "local-builder", costClass: "zero-cost-local", isolationVerified: true, isolationEvidence: builderIsolationEvidence(), build() {}, inspect() {}, stop() {} });
@@ -53,7 +61,7 @@ test("native builder registration requires complete isolation evidence and indep
   const unverified = createNativeProviderRegistry();
   const base = { id: "local-builder", costClass: "zero-cost-local", isolationVerified: true, isolationEvidence: builderIsolationEvidence(), build() {}, inspect() {}, stop() {} };
   assert.throws(() => unverified.register("builder", base), /independent host isolation verifier/);
-  const verifier = createNativeProviderRegistry({ verifyBuilderIsolation: () => true });
+  const verifier = createNativeProviderRegistry({ verifyBuilderIsolation: verifiedBuilderVerifier() });
   assert.throws(() => verifier.register("builder", { ...base, isolationEvidence: { ...builderIsolationEvidence(), dockerSocketMounted: true } }), /evidence is incomplete/);
   assert.throws(() => verifier.register("builder", { ...base, isolationEvidence: { ...builderIsolationEvidence(), unexpectedCredentialField: "never-accept" } }), /evidence is incomplete/);
   assert.throws(() => verifier.register("builder", { ...base, isolationEvidence: { ...builderIsolationEvidence(), resourceLimits: { cpuMillis: 1, memoryMiB: 32, diskMiB: 32, pids: 1 } } }), /evidence is incomplete/);
