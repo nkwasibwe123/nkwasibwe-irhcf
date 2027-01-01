@@ -100,11 +100,13 @@ test("active lifecycle records are reconciled after a worker restart", async () 
   assert.equal(result.reconciled, 1);
   assert.equal(result.started, 0);
   const update = calls.find(call => call.sql.includes("SET build_status=$2"));
-  assert.equal(update.params[1], "CANDIDATE_READY_FOR_REVIEW");
+  assert.equal(update.params[1], "RELEASE_BLOCKED");
 });
 
-test("only an unpublished candidate can become ready for human review", () => {
-  assert.equal(candidateOutcome({ status: "blocked", artifacts: [{ kind: "unpublished_candidate" }] }).status, "CANDIDATE_READY_FOR_REVIEW");
+test("unpublished candidates are independently assessed and fail closed without release evidence", () => {
+  const blocked = candidateOutcome({ status: "blocked", artifacts: [{ kind: "unpublished_candidate" }] });
+  assert.equal(blocked.status, "RELEASE_BLOCKED");
+  assert.match(blocked.error, /Release readiness is blocked/);
   assert.equal(candidateOutcome({ status: "blocked", artifacts: [] }).status, "BLOCKED");
   assert.equal(candidateOutcome({ status: "failed", artifacts: [] }).status, "FAILED");
   const failedAfterArtifact = candidateOutcome({
@@ -153,7 +155,7 @@ test("reused lifecycle completion is observed and persisted for human review", a
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(result.reused, true);
   const outcome = calls.find(call => call.sql.includes("SET build_status=$2"));
-  assert.equal(outcome.params[1], "CANDIDATE_READY_FOR_REVIEW");
+  assert.equal(outcome.params[1], "RELEASE_BLOCKED");
   assert.ok(calls.some(call => call.sql.includes("SET build_status=")));
 });
 
