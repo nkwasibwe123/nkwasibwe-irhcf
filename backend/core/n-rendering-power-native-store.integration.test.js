@@ -10,6 +10,10 @@ const { createNativeProviderRegistry } = require("./n-rendering-power-native-pro
 
 const databaseUrl = process.env.N_RENDERING_POWER_TEST_DATABASE_URL;
 
+function testProvenance(builderId, sourceRevision) {
+  return { builderId, sourceRevision, keyId: "integration-build-key", issuedAt: new Date().toISOString(), signature: "B".repeat(86) };
+}
+
 test("native N-RP PostgreSQL integration: ownership, persistence, idempotency and state history", {
   skip: !databaseUrl,
   timeout: 30000
@@ -22,7 +26,8 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     scoped = new Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
     await scoped.query("CREATE TABLE users (id INTEGER PRIMARY KEY)");
     await scoped.query("INSERT INTO users(id) VALUES (1), (2)");
-    const store = createNativeNRenderingPowerStore(scoped, { secretVault: createNativeSecretVault(Buffer.alloc(32, 7)), buildLease: { claimEnabled: true } });
+    const verifyBuildProvenance = Object.assign(() => true, { configured: true });
+    const store = createNativeNRenderingPowerStore(scoped, { secretVault: createNativeSecretVault(Buffer.alloc(32, 7)), buildLease: { claimEnabled: true }, verifyBuildProvenance });
     const providers = createNativeProviderRegistry();
     providers.register("runtime", {
       id: "local-runtime", costClass: "zero-cost-local", isolationVerified: true,
@@ -79,7 +84,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
       reference: "registry.local/nkwasibwe/api@" + digest,
       builderProviderId: "local-builder",
       sbomDigest: "sha256:" + "d".repeat(64),
-      provenance: { builderId: "local-builder", sourceRevision: "main-abc123" }
+      provenance: testProvenance("local-builder", "main-abc123")
     }, buildLease);
     assert.equal(artifact.status, "succeeded");
     await assert.rejects(() => store.heartbeatBuildLease(build.id, "worker-integration-main", buildLease.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
@@ -100,7 +105,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
       digest: newerDigest,
       reference: "registry.local/nkwasibwe/api@" + newerDigest,
       builderProviderId: "local-builder",
-      provenance: { builderId: "local-builder", sourceRevision: "main-def456" }
+      provenance: testProvenance("local-builder", "main-def456")
     }, newerBuildLease);
     const deploying = await store.transitionDeployment(newer.id, "built", "deploying", { test: true });
     assert.equal(deploying.status, "deploying");
@@ -148,7 +153,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
       digest: cancelledArtifactDigest,
       reference: "registry.local/nkwasibwe/api@" + cancelledArtifactDigest,
       builderProviderId: "local-builder",
-      provenance: { builderId: "local-builder", sourceRevision: "main-cancel-active" }
+      provenance: testProvenance("local-builder", "main-cancel-active")
     }, activeCancellationLease), error => error.code === "N_RP_BUILD_LEASE_LOST");
 
     const leaseDeploymentA = await store.createDeployment("1", service.id, "integration-lease-0001", "main-lease-a");
