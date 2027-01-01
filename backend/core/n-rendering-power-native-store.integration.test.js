@@ -165,12 +165,16 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal((await store.getBuild("1", activeCancellation.id)).status, "cancelled");
     await assert.rejects(() => store.heartbeatBuildLease(activeCancellationLease.id, "worker-active-cancel", activeCancellationLease.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
     const cancelledArtifactDigest = "sha256:" + "f".repeat(64);
-    await assert.rejects(() => store.recordBuildArtifact(activeCancellationLease.id, {
+    const cancelledArtifactInput = {
       digest: cancelledArtifactDigest,
       reference: "registry.local/nkwasibwe/api@" + cancelledArtifactDigest,
-      builderProviderId: "local-builder",
-      provenance: testProvenance("local-builder", "main-cancel-active")
-    }, activeCancellationLease), error => error.code === "N_RP_BUILD_LEASE_LOST");
+      builderProviderId: "local-builder"
+    };
+    cancelledArtifactInput.provenance = testProvenance({
+      buildId: activeCancellationLease.id, builderId: "local-builder", sourceRevision: activeCancellationLease.source_revision,
+      artifact: cancelledArtifactInput, privateKey: buildSigningKeys.privateKey
+    });
+    await assert.rejects(() => store.recordBuildArtifact(activeCancellationLease.id, cancelledArtifactInput, activeCancellationLease), error => error.code === "N_RP_BUILD_LEASE_LOST");
 
     const leaseDeploymentA = await store.createDeployment("1", service.id, "integration-lease-0001", "main-lease-a");
     const leaseDeploymentB = await store.createDeployment("1", service.id, "integration-lease-0002", "main-lease-b");
