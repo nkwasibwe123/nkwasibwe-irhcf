@@ -3951,9 +3951,7 @@ app.post("/api/media/image/edit", authenticateToken, async (req, res) => {
     const requestedEffect = String(req.body?.effect || "prompt").toLowerCase();
     const requestedStrength = Math.max(0, Math.min(100, Number(req.body?.strength) || 50));
     const isBackgroundEdit = /background|back[ -]?ground|fond|inyuma|ibara/i.test(prompt) || requestedEffect.startsWith("background-");
-    const freeLocalEffects = new Set(["prompt", "natural", "brightness", "contrast", "saturation", "warmth", "cool", "black-white", "sepia", "sharpen", "soft-focus", "background-white", "background-blur"]);
-    const promptMapsToFreeEffect = /background|back[ -]?ground|fond|inyuma|ibara|bright|lighten|contrast|saturat|vibrant|warm|cool tone|black.?and.?white|grayscale|monochrome|sepia|vintage|sharpen|clarity|clearer|gusobanuka|soft.?focus|soften|blur|natural|enhance|improve|kunoza|kunonosora/i.test(prompt);
-    if (localImageServiceUrl && (isBackgroundEdit || (requestedEffect !== "prompt" && freeLocalEffects.has(requestedEffect)) || (requestedMode === "prompt" && promptMapsToFreeEffect))) {
+    if (localImageServiceUrl && isBackgroundEdit) {
       const serviceToken = String(process.env.IRHCF_IMAGE_SERVICE_TOKEN || "").trim();
       if (!serviceToken) {
         return res.status(503).json({
@@ -3965,7 +3963,7 @@ app.post("/api/media/image/edit", authenticateToken, async (req, res) => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 300000);
       try {
-        const localResponse = await fetch(`${localImageServiceUrl}/edit`, {
+        const localResponse = await fetch(`${localImageServiceUrl}/edit/background`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
