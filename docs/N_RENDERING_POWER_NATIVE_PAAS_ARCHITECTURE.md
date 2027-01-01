@@ -325,3 +325,10 @@ The worker also binds every admitted source request path to the configured repos
 
 
 The repository path boundary now canonicalizes ordinary percent-encoded path characters before comparison and rejects encoded slash/backslash/dot bytes, malformed percent escapes, decoded control characters, literal backslashes, dot segments and double-encoded traversal markers. The configured repository path is validated by the same rules before it is admitted. This avoids relying on a single URL parser's normalization when a proxy, CDN or origin may decode paths differently. Regression tests cover encoded separators, traversal encodings, malformed escapes and invalid encoded repository configuration. Provider-specific checkout and archive extraction are still not implemented.
+
+
+### Archive manifest admission policy
+
+A standalone archive-manifest admission policy has been added as a pre-extraction security layer. It canonicalizes relative entry paths and rejects absolute/platform-specific paths, traversal segments, backslashes, control bytes, duplicate/case-colliding entries, symlinks, hardlinks and special filesystem objects. It also enforces entry-count, per-file and aggregate expanded-size, path-depth/path-length and compression-ratio bounds, returning frozen normalized metadata.
+
+This module validates metadata supplied by a future archive parser; it does not parse ZIP/TAR bytes, verify archive checksums, extract files, or prove that a parser's metadata matches the bytes actually written. A production checkout adapter must still use a reviewed parser, validate archive integrity and actual streamed byte counts, extract with directory-handle/no-follow protections inside the isolated builder, and verify the extracted tree before build execution. This policy alone does not enable Git builds.
