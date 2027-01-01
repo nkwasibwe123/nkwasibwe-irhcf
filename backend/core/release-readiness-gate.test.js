@@ -41,6 +41,14 @@ test("fails closed when evidence is missing", () => {
   assert.ok(result.failures.includes("ZERO_COST_POLICY_PRESERVED"));
 });
 
+test("rejects release readiness when even one required CI workflow is absent", () => {
+  const candidate = validCandidate();
+  candidate.releaseEvidence.ciChecks = candidate.releaseEvidence.ciChecks.slice(1);
+  const result = assessReleaseReadiness(candidate, { now: NOW });
+  assert.equal(result.approved, false);
+  assert.ok(result.failures.includes("CI_EVIDENCE_FRESH_AND_REVISION_BOUND"));
+});
+
 test("rejects CI or test evidence for a different candidate revision", () => {
   const candidate = validCandidate();
   candidate.releaseEvidence.ciChecks[0].commitSha = "c".repeat(40);
