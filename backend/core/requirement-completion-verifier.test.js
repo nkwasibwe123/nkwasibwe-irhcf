@@ -2,7 +2,11 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { verifyRequirementCoverage } = require("./requirement-completion-verifier");
+const {
+  verifyRequirementCoverage,
+  verifyRequirementManifestIntegrity
+} = require("./requirement-completion-verifier");
+const { buildUserRequirementManifest } = require("./request-capability-planner");
 
 const manifest = { requirements: [
   { id: "REQ-001", sourceSegment: "Build a dashboard" },
@@ -60,4 +64,18 @@ test("rejects extra and duplicate coverage records even when required items pass
   });
   assert.equal(duplicate.verified, false);
   assert.deepEqual(duplicate.summary.duplicateIds, ["REQ-001"]);
+});
+
+test("verifies manifest digest, source length, and exact original task text", () => {
+  const original = "Build a dashboard\\nAdd login";
+  const durable = buildUserRequirementManifest(original);
+  assert.equal(verifyRequirementManifestIntegrity(durable, original).verified, true);
+  assert.equal(verifyRequirementManifestIntegrity(durable, original + " changed").verified, false);
+  assert.equal(verifyRequirementManifestIntegrity({ ...durable, sourceSha256: "0".repeat(64) }, original).verified, false);
+  assert.equal(verifyRequirementManifestIntegrity({ ...durable, sourceLength: 1 }, original).verified, false);
+});
+
+test("rejects missing and empty requirement manifests", () => {
+  assert.equal(verifyRequirementManifestIntegrity(null, "task").verified, false);
+  assert.equal(verifyRequirementManifestIntegrity({ requirements: [] }, "task").verified, false);
 });
