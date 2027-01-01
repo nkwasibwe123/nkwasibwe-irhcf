@@ -1,3 +1,4 @@
+#if canImport(Security) && canImport(CryptoKit)
 import Foundation
 import CryptoKit
 import Security
@@ -144,3 +145,4 @@ private extension Data {
             .replacingOccurrences(of: "=", with: "")
     }
 }
+#endif
