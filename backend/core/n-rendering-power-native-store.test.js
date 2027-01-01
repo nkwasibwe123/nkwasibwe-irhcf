@@ -43,10 +43,20 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
         const row = { id: params[0], service_id: params[1], revision: params[2], idempotency_key: params[3], source_revision: params[4], status: "queued", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
         deployments.push(row); return { rowCount: 1, rows: [row] };
       }
-      if (sql.includes("UPDATE n_rp_deployments SET status=")) {
+      if (sql.includes("UPDATE n_rp_deployments SET status=$3")) {
         const row = deployments.find(d => d.id === params[0] && d.status === params[1]);
         if (!row) return { rowCount: 0, rows: [] };
         row.status = params[2]; return { rowCount: 1, rows: [{ id: row.id, service_id: row.service_id, revision: row.revision, status: row.status }] };
+      }
+      if (sql.includes("UPDATE n_rp_deployments SET status=$2")) {
+        const row = deployments.find(d => d.id === params[0] && ["queued", "building"].includes(d.status));
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = params[1]; return { rowCount: 1, rows: [{ id: row.id, service_id: row.service_id, revision: row.revision, status: row.status }] };
+      }
+      if (sql.includes("UPDATE n_rp_deployments SET status='built'")) {
+        const row = deployments.find(d => d.id === params[0] && d.status === "building");
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = "built"; row.artifact_digest = params[1]; return { rowCount: 1, rows: [{ id: row.id, service_id: row.service_id }] };
       }
       if (sql.includes("FROM n_rp_deployments d JOIN n_rp_services s") && sql.includes("ORDER BY d.revision DESC")) return { rows: deployments.filter(d => d.service_id === params[1]).map(d => ({ id: d.id, service_id: d.service_id, revision: d.revision, status: d.status })) };
       if (sql.includes("FROM n_rp_deployment_events ev")) return { rows: [] };
