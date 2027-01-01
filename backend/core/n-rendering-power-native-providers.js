@@ -1,5 +1,11 @@
 "use strict";
 
+const runtimeHealthAttestations = new WeakSet();
+
+function isNativeRuntimeHealthAttestation(value) {
+  return Boolean(value && typeof value === "object" && runtimeHealthAttestations.has(value));
+}
+
 const REQUIRED_PROVIDER_METHODS = Object.freeze(["build", "deploy", "inspect", "stop"]);
 const PROVIDER_KINDS = Object.freeze(["builder", "runtime", "database", "storage", "ingress", "observability"]);
 
@@ -46,6 +52,44 @@ function createNativeProviderRegistry() {
     }));
   }
 
+  async function checkReleaseHealth(providerId, target) {
+    const provider = get("runtime", providerId);
+    if (!provider) throw Object.assign(new Error("Runtime health check requires a registered native runtime provider."), { status: 503, code: "N_RP_RUNTIME_PROVIDER_NOT_REGISTERED" });
+    if (!target || typeof target !== "object" || typeof target.releaseId !== "string" ||
+        typeof target.endpoint !== "string" || !/^sha256:[a-f0-9]{64}$/.test(String(target.artifactDigest || ""))) {
+      throw Object.assign(new Error("Runtime health check target is incomplete."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
+    }
+    const result = await provider.healthCheck(Object.freeze({
+      releaseId: target.releaseId,
+      endpoint: target.endpoint,
+      healthCheckPath: typeof target.healthCheckPath === "string" ? target.healthCheckPath : null,
+      artifactDigest: target.artifactDigest
+    }));
+    const allowed = new Set(["healthy", "statusCode", "latencyMs", "checkedAt"]);
+    if (!result || typeof result !== "object" || Array.isArray(result) ||
+        Object.keys(result).some(key => !allowed.has(key)) || typeof result.healthy !== "boolean" ||
+        (result.statusCode !== undefined && (!Number.isInteger(result.statusCode) || result.statusCode < 100 || result.statusCode > 599)) ||
+        (result.latencyMs !== undefined && (!Number.isFinite(result.latencyMs) || result.latencyMs < 0 || result.latencyMs > 600000)) ||
+        (result.checkedAt !== undefined && (typeof result.checkedAt !== "string" || Number.isNaN(Date.parse(result.checkedAt))))) {
+      throw Object.assign(new Error("Native runtime provider returned an invalid health-check result."), { status: 502, code: "N_RP_INVALID_PROVIDER_HEALTH_RESULT" });
+    }
+    const attestation = Object.freeze({
+      providerId,
+      releaseId: target.releaseId,
+      endpoint: target.endpoint,
+      artifactDigest: target.artifactDigest,
+      issuedAt: new Date().toISOString(),
+      result: Object.freeze({
+        healthy: result.healthy,
+        ...(result.statusCode !== undefined ? { statusCode: result.statusCode } : {}),
+        ...(result.latencyMs !== undefined ? { latencyMs: result.latencyMs } : {}),
+        checkedAt: result.checkedAt || new Date().toISOString()
+      })
+    });
+    runtimeHealthAttestations.add(attestation);
+    return attestation;
+  }
+
   function readiness() {
     const count = kind => [...providers.values()].filter(provider => provider.kind === kind).length;
     const readiness = {
@@ -62,7 +106,7 @@ function createNativeProviderRegistry() {
     return readiness;
   }
 
-  return Object.freeze({ register, get, list, readiness });
+  return Object.freeze({ register, get, list, readiness, checkReleaseHealth });
 }
 
 function createNativeReconciler({ store, providers }) {
@@ -84,4 +128,4 @@ function createNativeReconciler({ store, providers }) {
   return Object.freeze({ reconcileOnce });
 }
 
-module.exports = { REQUIRED_PROVIDER_METHODS, PROVIDER_KINDS, createNativeProviderRegistry, createNativeReconciler };
+module.exports = { REQUIRED_PROVIDER_METHODS, PROVIDER_KINDS, createNativeProviderRegistry, createNativeReconciler, isNativeRuntimeHealthAttestation };
