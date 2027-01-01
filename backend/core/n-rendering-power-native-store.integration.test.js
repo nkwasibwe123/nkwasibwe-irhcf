@@ -77,6 +77,33 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const specRevisions = await store.listServiceSpecRevisions("1", service.id);
     assert.deepEqual(specRevisions.map(revision => revision.version), [2, 1]);
     assert.deepEqual(await store.listServiceSpecRevisions("2", service.id), []);
+    const quotaLargeService = await store.createService("1", environment.id, {
+      name: "quota-large", type: "web", runtime: "node",
+      numInstances: 98, cpuLimit: 62, memoryMb: 261000, diskMb: 1040000
+    });
+    assert.equal(quotaLargeService.name, "quota-large");
+    await assert.rejects(
+      () => store.createService("1", environment.id, { name: "quota-over", type: "web", runtime: "node" }),
+      error => error.code === "N_RP_RESOURCE_QUOTA_EXCEEDED" && error.status === 429 &&
+        error.details.violations.some(item => item.resource === "instances") &&
+        error.details.violations.some(item => item.resource === "cpuCores")
+    );
+    await assert.rejects(
+      () => store.updateServiceSpec("1", workflowService.id, 1, {
+        name: "workflow-runner", type: "workflow", runtime: "python",
+        numInstances: 2, cpuLimit: 2, memoryMb: 1024, diskMb: 2048
+      }),
+      error => error.code === "N_RP_RESOURCE_QUOTA_EXCEEDED" && error.status === 429
+    );
+    const quotaUsage = await store.getOwnerResourceQuota("1");
+    assert.equal(quotaUsage.usage.services, 3);
+    assert.equal(quotaUsage.usage.instances, 100);
+    assert.equal(quotaUsage.usage.cpuCores, 64);
+    assert.equal(quotaUsage.remaining.instances, 0);
+    const foreignQuotaUsage = await store.getOwnerResourceQuota("2");
+    assert.deepEqual(foreignQuotaUsage.usage, {
+      services: 0, instances: 0, cpuCores: 0, memoryMiB: 0, diskMiB: 0
+    });
     const auditEvents = await store.listAuditEvents("1", project.id, 50, 0);
     assert.ok(auditEvents.some(event => event.action === "service.spec_updated"));
     assert.deepEqual(await store.listAuditEvents("2", project.id, 50, 0), []);
