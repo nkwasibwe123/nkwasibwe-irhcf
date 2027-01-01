@@ -302,3 +302,10 @@ The supervisor and agents are in-process components. Multi-host high availabilit
 Build transition metadata is normalized before any state mutation or event insertion. Only a small explicit allowlist of flat scalar fields is accepted; unknown fields, secret-like field names, credential-shaped values, nested objects/arrays, oversized strings, excessive field counts and oversized serialized payloads are rejected with a typed validation error. The persistence layer therefore fails closed instead of relying on callers to redact metadata correctly.
 
 The PostgreSQL integration suite verifies that rejected metadata leaves both build state and event count unchanged, and that valid allowlisted metadata is persisted without secret values. This is defense in depth alongside the existing redacted audit feed and encrypted service-secret vault. It does not replace log redaction or runtime secret-injection controls, which remain separate requirements.
+
+
+### Pinned source transport handoff
+
+The native build worker now supplies a builder with a bounded `fetchSource` capability when a repository source is configured. The capability delegates to the pinned HTTPS transport, binds the worker's abort signal, and forces the worker's source-target resolver; builders cannot replace those two controls through per-request options. The transport re-resolves every initial and redirected URL, pins the admitted public addresses for the TLS request, verifies certificates and SNI, and enforces method, header, redirect, timeout and response-size limits.
+
+This is a safe transport primitive and worker handoff, not a completed Git checkout implementation. A builder still needs a reviewed checkout/archive adapter that uses this capability, validates archive formats and extraction paths, enforces repository/revision consistency, and runs only inside an independently verified isolated builder. Build execution remains gated; the always-on worker controller does not execute queued jobs while the gate is closed.
