@@ -34,6 +34,11 @@ test("native builder registration requires complete isolation evidence and indep
   assert.throws(() => verifier.register("builder", { ...base, isolationEvidence: { ...builderIsolationEvidence(), dockerSocketMounted: true } }), /evidence is incomplete/);
   assert.throws(() => verifier.register("builder", { ...base, isolationEvidence: { ...builderIsolationEvidence(), resourceLimits: { cpuMillis: 1, memoryMiB: 32, diskMiB: 32, pids: 1 } } }), /evidence is incomplete/);
   assert.deepEqual(verifier.register("builder", base), { registered: true, kind: "builder", id: "local-builder" });
+  base.isolationEvidence.dockerSocketMounted = true;
+  const registered = verifier.get("builder", "local-builder");
+  assert.equal(registered.isolationEvidence.dockerSocketMounted, false);
+  assert.equal(Object.isFrozen(registered.isolationEvidence), true);
+  assert.equal(Object.isFrozen(registered.isolationEvidence.resourceLimits), true);
 });
 
 test("native reconciler fails closed and never claims or executes queued work", async () => {
