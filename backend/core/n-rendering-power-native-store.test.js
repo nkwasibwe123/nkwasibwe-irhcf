@@ -261,6 +261,7 @@ test("native release state machine validates provider endpoint and health before
   await assert.rejects(() => store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "https://user:pass@host" }), error => error.code === "N_RP_INVALID_RUNTIME_ENDPOINT");
   const starting = await store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "http://api.internal:3000" });
   assert.equal(starting.status, "starting");
+  await assert.rejects(() => store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: true, statusCode: 200, apiToken: "never-store" } }), error => error.code === "N_RP_INVALID_HEALTH_RESULT");
   await assert.rejects(() => store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: false, statusCode: 503 } }), error => error.code === "N_RP_HEALTH_STATE_MISMATCH");
   const healthy = await store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: true, statusCode: 200, latencyMs: 15 } });
   assert.equal(healthy.status, "healthy");
