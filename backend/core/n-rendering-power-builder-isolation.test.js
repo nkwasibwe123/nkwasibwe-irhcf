@@ -7,7 +7,7 @@ const { canonicalJson, createNativeBuilderIsolationVerifier } = require("./n-ren
 
 function unsignedEvidence() {
   return {
-    profile: "rootless-container",
+    profile: "gvisor",
     verifiedAt: "2027-01-01T00:00:00.000Z",
     auditReference: "audit://host-isolation/host-01",
     keyId: "host-verifier-01",
