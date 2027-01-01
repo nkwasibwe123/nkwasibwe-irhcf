@@ -37,6 +37,19 @@ const ALLOWED_FIELDS = new Set(["name", "type", "runtime", "region", "plan", "re
 const NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const PRIVATE_FIELD_PATTERN = /secret|token|password|credential|api.?key|private.?key|connection.?string/i;
 
+function isSafeRepositoryReference(value) {
+  if (typeof value !== "string" || value.length > 2048 || /[\u0000-\u0020]/.test(value)) return false;
+  if (/^git@[A-Za-z0-9.-]+:[A-Za-z0-9._/-]+(?:\.git)?$/.test(value)) return true;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || url.hash) return false;
+    if ([...url.searchParams.keys()].some(key => /token|auth|password|secret|key|signature|credential/i.test(key))) return false;
+    return Boolean(url.hostname && url.pathname.length > 1);
+  } catch {
+    return false;
+  }
+}
+
 function validateServiceSpec(input) {
   const errors = [];
   if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, errors: ["Service specification must be an object."], normalized: null };
@@ -51,6 +64,10 @@ function validateServiceSpec(input) {
   if (input.type !== "static" && input.runtime === "static") errors.push("static runtime is only valid for static services.");
   if (input.type === "cron" && (typeof input.schedule !== "string" || input.schedule.trim().length < 5 || input.schedule.length > 100)) errors.push("cron services require a schedule string; syntax validation is performed by the scheduler adapter.");
   if (input.type !== "cron" && input.schedule !== undefined) errors.push("schedule is only valid for cron services.");
+  if (input.repo !== undefined && !isSafeRepositoryReference(input.repo)) errors.push("repo must be a credential-free HTTPS Git URL or safe git@host:path reference.");
+  for (const key of ["buildCommand", "startCommand"]) {
+    if (typeof input[key] === "string" && /(?:token|password|secret|api[_-]?key|private[_-]?key)\s*=\s*[^\s]+/i.test(input[key])) errors.push(`${key} must not contain inline secret assignments; use the platform secret manager.`);
+  }
   for (const key of ["buildCommand", "startCommand", "rootDir", "publishDir", "dockerfilePath", "branch", "repo", "region", "plan", "healthCheckPath"]) {
     if (input[key] !== undefined && (typeof input[key] !== "string" || input[key].length > 2048 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(input[key]))) errors.push(`${key} must be a safe string no longer than 2048 characters.`);
   }
