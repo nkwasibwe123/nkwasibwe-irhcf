@@ -37,8 +37,20 @@ const CAPABILITIES = Object.freeze([
   { id: "blueprints", name: "Infrastructure blueprints", category: "developer-experience", state: "planned", note: "Requires schema validation, planning and safe reconciliation." },
   { id: "api-cli-webhooks", name: "API, CLI and webhooks", category: "developer-experience", state: "planned", note: "API contracts are planned; CLI and webhook delivery are not implemented." },
   { id: "regions-placement", name: "Regions and placement", category: "infrastructure", state: "planned", note: "Requires multiple independently operated compute locations." },
-  { id: "audit-billing-quotas", name: "Audit, quotas and cost controls", category: "governance", state: "planned", note: "Cost policy must fail closed; billing is not enabled by this contract." }
-]);
+  { id: "audit-billing-quotas", name: "Audit, quotas and cost controls", category: "governance", state: "planned", note: "Cost policy must fail closed; billing is not enabled by this contract." },
+  { id: "workspace-inventory", name: "Workspace and resource inventory", category: "control-plane", state: "planned", note: "The existing Render adapter can inspect external inventory; native resource discovery and reconciliation are not implemented." },
+  { id: "service-runtime-inspection", name: "Service runtime details and live inspection", category: "runtime", state: "planned", note: "Requires a native runtime agent and authenticated process/container inspection." },
+  { id: "service-actions", name: "Service lifecycle actions", category: "operations", state: "planned", note: "Start, stop, restart, suspend and resume require guarded runtime orchestration." },
+  { id: "build-source-settings", name: "Build source and build configuration", category: "build", state: "planned", note: "Repository roots, build filters, commands and source connections need a secure native Git integration." },
+  { id: "build-and-deploy-history", name: "Build history, deploy history and event streams", category: "operations", state: "planned", note: "Native build/deploy records exist; complete user-facing streaming, retention and log correlation remain planned." },
+  { id: "environment-groups", name: "Reusable environment groups", category: "configuration", state: "planned", note: "Requires versioned environment groups, scoped inheritance and safe secret propagation." },
+  { id: "routing-header-rules", name: "Routing rules and response header policies", category: "networking", state: "planned", note: "Requires an ingress provider with validated route/header policy compilation and rollback." },
+  { id: "notifications", name: "Workspace and service notifications", category: "operations", state: "planned", note: "Requires event subscriptions, delivery preferences and retryable notification channels." },
+  { id: "webhook-event-delivery", name: "Webhook event delivery and history", category: "developer-experience", state: "planned", note: "Requires signed payloads, delivery retries, replay protection and redacted delivery history." },
+  { id: "postgres-backups-diagnostics", name: "Database backups and diagnostics", category: "data", state: "planned", note: "Provider interfaces exist; backup schedules, restore drills, diagnostics and retention are not implemented." },
+  { id: "disk-snapshots", name: "Persistent disk snapshots", category: "storage", state: "planned", note: "Requires crash-consistent snapshots, retention, restore and attachment coordination." },
+  { id: "sandbox-group-resources", name: "Sandbox group resource inspection", category: "build", state: "planned", note: "Requires isolated ephemeral build/runtime groups with lifecycle and resource accounting." },
+  { id: "observability-streams", name: "Observability streams and alert management", category: "observability", state: "planned", note: "Provider contracts exist; stream ingestion, querying, retention and alert delivery are not implemented." }]);
 
 const ALLOWED_FIELDS = new Set(["name", "type", "runtime", "region", "plan", "repo", "branch", "rootDir", "buildCommand", "startCommand", "publishDir", "dockerfilePath", "healthCheckPath", "autoDeploy", "numInstances", "cpuLimit", "memoryMb", "diskMb", "schedule", "envGroupIds", "ports"]);
 const NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
