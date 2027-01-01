@@ -58,6 +58,26 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
       router.get("/quota", run(async (req, res) => res.json({ success: true, policy: "owner-aggregate-hard-limits", ...(await store.getOwnerResourceQuota(req.user.id)) })));
     }
     router.get("/projects", run(async (req, res) => res.json({ success: true, projects: await store.listProjects(req.user.id) })));
+    router.get("/inventory", run(async (req, res) => {
+      const projects = await store.listProjects(req.user.id);
+      const inventory = await Promise.all(projects.map(async project => {
+        const environments = await store.listEnvironments(req.user.id, project.id);
+        const withServices = await Promise.all(environments.map(async environment => ({
+          ...environment,
+          services: await store.listServices(req.user.id, environment.id)
+        })));
+        return { ...project, environments: withServices };
+      }));
+      const environmentCount = inventory.reduce((total, project) => total + project.environments.length, 0);
+      const serviceCount = inventory.reduce((total, project) => total + project.environments.reduce((sum, environment) => sum + environment.services.length, 0), 0);
+      return res.json({
+        success: true,
+        inventory,
+        counts: { projects: inventory.length, environments: environmentCount, services: serviceCount },
+        provisioningStarted: false,
+        executionStarted: false
+      });
+    }));
     router.post("/projects", run(async (req, res) => {
       const project = await store.createProject(req.user.id, req.body || {});
       return res.status(201).json({ success: true, project });
