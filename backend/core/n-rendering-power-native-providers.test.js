@@ -55,3 +55,47 @@ test("native provider registry defines database, storage, ingress and observabil
   assert.equal(readiness.executionEnabled, false);
   assert.throws(() => registry.register("database", { id: "db-bad", costClass: "zero-cost-local", isolationVerified: true, provision() {}, inspect() {}, backup() {}, stop() {} }), /missing restore/);
 });
+
+
+test("native runtime health attestations are provider-issued, release-bound and single-use", async () => {
+  const registry = createNativeProviderRegistry();
+  await assert.rejects(
+    () => registry.checkReleaseHealth("missing-runtime", { releaseId: "r1", endpoint: "http://api.internal", artifactDigest: "sha256:" + "a".repeat(64) }),
+    error => error.code === "N_RP_RUNTIME_PROVIDER_NOT_REGISTERED"
+  );
+  registry.register("runtime", {
+    id: "runtime-proof", costClass: "zero-cost-local", isolationVerified: true,
+    deploy() {}, inspect() {}, stop() {},
+    healthCheck: async target => {
+      assert.equal(target.releaseId, "release-1");
+      assert.equal(target.artifactDigest, "sha256:" + "a".repeat(64));
+      return { healthy: true, statusCode: 200, latencyMs: 12 };
+    }
+  });
+  const attestation = await registry.checkReleaseHealth("runtime-proof", {
+    releaseId: "release-1", endpoint: "http://api.internal:3000",
+    artifactDigest: "sha256:" + "a".repeat(64), healthCheckPath: "/health"
+  });
+  const { isNativeRuntimeHealthAttestation, consumeNativeRuntimeHealthAttestation } = require("./n-rendering-power-native-providers");
+  assert.equal(isNativeRuntimeHealthAttestation(attestation), true);
+  assert.equal(attestation.providerId, "runtime-proof");
+  assert.equal(attestation.result.healthy, true);
+  assert.equal(consumeNativeRuntimeHealthAttestation(attestation), true);
+  assert.equal(consumeNativeRuntimeHealthAttestation(attestation), false);
+  await assert.rejects(
+    () => registry.checkReleaseHealth("runtime-proof", { releaseId: "release-1", endpoint: "http://api.internal:3000", artifactDigest: "invalid" }),
+    error => error.code === "N_RP_INVALID_HEALTH_TARGET"
+  );
+});
+
+test("native runtime provider cannot attest malformed health payloads", async () => {
+  const registry = createNativeProviderRegistry();
+  registry.register("runtime", {
+    id: "runtime-invalid", costClass: "zero-cost-local", isolationVerified: true,
+    deploy() {}, inspect() {}, stop() {}, healthCheck: async () => ({ healthy: true, apiToken: "secret" })
+  });
+  await assert.rejects(
+    () => registry.checkReleaseHealth("runtime-invalid", { releaseId: "release-2", endpoint: "http://api.internal", artifactDigest: "sha256:" + "b".repeat(64) }),
+    error => error.code === "N_RP_INVALID_PROVIDER_HEALTH_RESULT"
+  );
+});
