@@ -1,0 +1,53 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const { Pool } = require("pg");
+const { createNativeNRenderingPowerStore } = require("./n-rendering-power-native-store");
+
+const databaseUrl = process.env.N_RENDERING_POWER_TEST_DATABASE_URL;
+
+test("native N-RP PostgreSQL integration: ownership, persistence, idempotency and state history", {
+  skip: !databaseUrl,
+  timeout: 30000
+}, async () => {
+  const schema = `n_rp_test_${randomUUID().replace(/-/g, "")}`;
+  const admin = new Pool({ connectionString: databaseUrl });
+  let scoped;
+  try {
+    await admin.query(`CREATE SCHEMA "${schema}"`);
+    scoped = new Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
+    await scoped.query("CREATE TABLE users (id INTEGER PRIMARY KEY)");
+    await scoped.query("INSERT INTO users(id) VALUES (1), (2)");
+    const store = createNativeNRenderingPowerStore(scoped);
+    await store.ensureSchema();
+
+    const project = await store.createProject("1", { slug: "irhcf", name: "IRHCF" });
+    assert.equal((await store.listProjects("2")).length, 0);
+    const environment = await store.createEnvironment("1", project.id, { name: "production" });
+    const service = await store.createService("1", environment.id, { name: "api", type: "web", runtime: "node" });
+
+    const first = await store.createDeployment("1", service.id, "integration-key-0001", "main-abc123");
+    const replay = await store.createDeployment("1", service.id, "integration-key-0001", "main-abc123");
+    assert.equal(first.status, "queued");
+    assert.equal(first.revision, 1);
+    assert.equal(replay.id, first.id);
+    assert.equal(replay.idempotentReplay, true);
+    assert.equal((await store.listQueuedDeployments()).length, 1);
+
+    const building = await store.transitionDeployment(first.id, "queued", "building", { test: true });
+    assert.equal(building.status, "building");
+    const deployment = await store.getDeployment("1", first.id);
+    assert.equal(deployment.status, "building");
+    assert.equal((await store.getDeployment("2", first.id)), null);
+    const events = await store.listDeploymentEvents("1", first.id);
+    assert.deepEqual(events.map(event => event.to_status), ["queued", "building"]);
+    const serviceRows = await store.listServices("1", environment.id);
+    assert.equal(serviceRows[0].lifecycle_state, "building");
+  } finally {
+    if (scoped) await scoped.end();
+    await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await admin.end();
+  }
+});
