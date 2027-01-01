@@ -95,7 +95,7 @@ function createNccDeviceSigningMiddleware({ pool } = {}) {
     const deviceId=String(req.get("X-NCC-Device-ID")||""), timestampText=String(req.get("X-NCC-Timestamp")||"");
     const nonce=String(req.get("X-NCC-Nonce")||""), signatureText=String(req.get("X-NCC-Signature")||"");
     const timestamp=Number(timestampText), userId=Number(req.user?.id);
-    if (!Number.isSafeInteger(userId)||userId<=0||!DEVICE_ID_RE.test(deviceId)||!/^\\d{13}$/.test(timestampText)||
+    if (!Number.isSafeInteger(userId)||userId<=0||!DEVICE_ID_RE.test(deviceId)||!/^\d{13}$/.test(timestampText)||
         !Number.isSafeInteger(timestamp)||Math.abs(Date.now()-timestamp)>MAX_CLOCK_SKEW_MS||!NONCE_RE.test(nonce)) {
       return res.status(401).json({success:false,code:"NCC_DEVICE_SIGNATURE_REQUIRED"});
     }
