@@ -49,6 +49,9 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const environment = await store.createEnvironment("1", project.id, { name: "production" });
     const service = await store.createService("1", environment.id, { name: "api", type: "web", runtime: "node" });
     assert.equal(service.spec_version, 1);
+    const workflowService = await store.createService("1", environment.id, { name: "workflow-runner", type: "workflow", runtime: "python" });
+    assert.equal(workflowService.service_type, "workflow");
+    assert.equal(workflowService.runtime, "python");
     const updatedService = await store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node", healthCheckPath: "/health" });
     assert.equal(updatedService.spec_version, 2);
     await assert.rejects(
