@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { SERVICE_TYPES, RUNTIMES, CAPABILITIES, CAPABILITY_STATES, validateServiceSpec, classifyOperationCost, canTransitionDeployment } = require("./n-rendering-power-contracts");
+const { SERVICE_TYPES, RUNTIMES, CAPABILITIES, CAPABILITY_STATES, isSafeRelativePath, isValidCronExpression, validateServiceSpec, classifyOperationCost, canTransitionDeployment } = require("./n-rendering-power-contracts");
 
 test("native capability catalog covers core Render-like product categories without claiming parity", () => {
   const ids = new Set(CAPABILITIES.map(x => x.id));
@@ -30,6 +30,18 @@ test("static and cron service contracts enforce type-specific requirements", () 
   assert.equal(validateServiceSpec({ name: "nightly", type: "cron", runtime: "python", schedule: "0 2 * * *" }).valid, true);
   assert.equal(validateServiceSpec({ name: "site", type: "static", runtime: "node" }).valid, false);
   assert.equal(validateServiceSpec({ name: "nightly", type: "cron", runtime: "python" }).valid, false);
+});
+
+test("cron expressions and build filesystem paths are validated without traversal", () => {
+  for (const expression of ["0 2 * * *", "*/5 * * * *", "0 9 * * 1-5", "15,30 8-18/2 * 1,6 *"]) assert.equal(isValidCronExpression(expression), true, expression);
+  for (const expression of ["", "* * * *", "61 2 * * *", "0 24 * * *", "*/0 * * * *", "1-70 * * * *", "0 0 * 13 *", "0 0 * * 8"]) assert.equal(isValidCronExpression(expression), false, expression);
+  assert.equal(isSafeRelativePath("src/server"), true);
+  assert.equal(isSafeRelativePath("dist/"), true);
+  assert.equal(isSafeRelativePath("../secrets"), false);
+  assert.equal(isSafeRelativePath("src/../../etc"), false);
+  assert.equal(validateServiceSpec({ name: "nightly", type: "cron", runtime: "python", schedule: "61 2 * * *" }).valid, false);
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", rootDir: "../outside" }).valid, false);
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", healthCheckPath: "/health/../admin" }).valid, false);
 });
 
 test("unknown and secret-bearing fields are rejected", () => {
