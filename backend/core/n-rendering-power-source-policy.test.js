@@ -21,7 +21,7 @@ test("public address policy rejects private, loopback, link-local, shared, docum
 
 test("public address policy admits global IPv6 and rejects local, mapped and documentation ranges", () => {
   assert.equal(isPublicRoutableAddress("2606:4700:4700::1111"), true);
-  for (const address of ["::", "::1", "fc00::1", "fd12::1", "fe80::1", "ff02::1", "2001:db8::1", "::ffff:8.8.8.8"]) {
+  for (const address of ["::", "::1", "fc00::1", "fd12::1", "fe80::1", "ff02::1", "2001:db8::1", "2001::1", "2002::1", "3fff::1", "::ffff:8.8.8.8"]) {
     assert.equal(isPublicRoutableAddress(address), false, address);
   }
 });
