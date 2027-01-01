@@ -162,3 +162,31 @@ test("native provider readiness reports execution disabled until safe providers 
   assert.equal(response.body.readiness.runtimeReady, false);
   assert.equal(response.body.readiness.executionEnabled, false);
 });
+
+
+test("native deployment cancellation cancels queued build metadata without claiming execution was stopped", async () => {
+  const transitions = [];
+  const store = {
+    getDeployment: async (userId, id) => id === "d-cancel" ? { id, status: "queued" } : null,
+    getBuild: async () => ({ id: "b-cancel", status: "queued" }),
+    transitionBuild: async (...args) => { transitions.push(args); return { id: "b-cancel", status: "cancelled" }; }
+  };
+  const app = makeApp("42", "42", store);
+  const response = await call(app, "/api/n-rendering-power/native/deployments/d-cancel/cancel", { method: "POST", body: JSON.stringify({}) });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.cancelled, true);
+  assert.equal(response.body.executionStopped, false);
+  assert.deepEqual(transitions, [["b-cancel", "queued", "cancelled"]]);
+});
+
+test("native deployment cancellation rejects active releases and unknown deployments", async () => {
+  const store = {
+    getDeployment: async (_userId, id) => id === "d-live" ? { id, status: "live" } : null
+  };
+  const app = makeApp("42", "42", store);
+  const live = await call(app, "/api/n-rendering-power/native/deployments/d-live/cancel", { method: "POST", body: JSON.stringify({}) });
+  assert.equal(live.status, 409);
+  assert.equal(live.body.code, "N_RP_DEPLOYMENT_NOT_CANCELLABLE");
+  const missing = await call(app, "/api/n-rendering-power/native/deployments/missing/cancel", { method: "POST", body: JSON.stringify({}) });
+  assert.equal(missing.status, 404);
+});
