@@ -21,7 +21,8 @@ test("native provider registry validates interfaces and reports readiness withou
   assert.equal(registry.list().length, 2);
   assert.equal(registry.readiness().deployReady, false);
   registry.register("ingress", { id: "local-ingress", costClass: "zero-cost-local", isolationVerified: true, publish() {}, inspect() {}, healthCheck() {}, unpublish() {} });
-  assert.equal(registry.readiness().deployReady, true);
+  assert.equal(registry.readiness().providerSetReady, true);
+  assert.equal(registry.readiness().deployReady, false);
   assert.equal(registry.readiness().executionEnabled, false);
 });
 
