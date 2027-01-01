@@ -99,6 +99,9 @@ function createNccDeviceSigningMiddleware({ pool } = {}) {
         !Number.isSafeInteger(timestamp)||Math.abs(Date.now()-timestamp)>MAX_CLOCK_SKEW_MS||!NONCE_RE.test(nonce)) {
       return res.status(401).json({success:false,code:"NCC_DEVICE_SIGNATURE_REQUIRED"});
     }
+    let signature;
+    try { signature=decodeSignature(signatureText); }
+    catch (_) { return res.status(401).json({success:false,code:"NCC_SIGNATURE_INVALID"}); }
     try {
       const found=await pool.query("SELECT public_jwk FROM ncc_devices WHERE id=$1 AND user_id=$2 AND status='active' LIMIT 1",[deviceId,userId]);
       if (!found.rows.length) return res.status(401).json({success:false,code:"NCC_DEVICE_ENROLLMENT_REQUIRED"});
@@ -107,7 +110,7 @@ function createNccDeviceSigningMiddleware({ pool } = {}) {
       const bodyHash=crypto.createHash("sha256").update(body).digest("hex");
       const method=String(req.method).toUpperCase(), signedPath=req.originalUrl;
       const canonical=canonicalRequest(method,signedPath,timestampText,nonce,bodyHash);
-      if (!crypto.verify("sha256",Buffer.from(canonical,"utf8"),{key:publicKey,dsaEncoding:"ieee-p1363"},decodeSignature(signatureText))) {
+      if (!crypto.verify("sha256",Buffer.from(canonical,"utf8"),{key:publicKey,dsaEncoding:"ieee-p1363"},signature)) {
         return res.status(401).json({success:false,code:"NCC_SIGNATURE_INVALID"});
       }
       const consumed=await pool.query("WITH locked_device AS (SELECT id FROM ncc_devices WHERE id=$1 AND user_id=$2 AND status='active' FOR UPDATE), inserted_nonce AS (INSERT INTO ncc_device_nonces(device_id,nonce,expires_at) SELECT id,$3,NOW()+($4*INTERVAL '1 millisecond') FROM locked_device ON CONFLICT(device_id,nonce) DO NOTHING RETURNING device_id), updated_device AS (UPDATE ncc_devices AS d SET last_seen_at=NOW() FROM inserted_nonce AS n WHERE d.id=n.device_id AND d.user_id=$2 AND d.status='active' RETURNING d.id) SELECT id FROM updated_device",[deviceId,userId,nonce,NONCE_TTL_MS]);
