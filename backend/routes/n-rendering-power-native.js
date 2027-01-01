@@ -149,11 +149,8 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
       }
       let cancelled;
       if (deployment.status === "queued" || deployment.status === "building") {
-        const build = await store.getBuild(req.user.id, deployment.id);
-        if (!build || !["queued", "building"].includes(build.status)) {
-          return res.status(409).json({ success: false, code: "N_RP_BUILD_NOT_CANCELLABLE" });
-        }
-        await store.transitionBuild(build.id, build.status, "cancelled");
+        const build = await store.cancelBuildRequest(req.user.id, deployment.id, "user_requested");
+        if (!build) return res.status(404).json({ success: false, code: "N_RP_BUILD_NOT_FOUND" });
         cancelled = await store.getDeployment(req.user.id, deployment.id);
       } else {
         cancelled = await store.transitionDeployment(deployment.id, "built", "cancelled", { reason: "user_requested" });
