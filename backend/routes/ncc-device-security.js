@@ -103,8 +103,9 @@ function createNccDeviceSigningMiddleware({ pool } = {}) {
     try { signature=decodeSignature(signatureText); }
     catch (_) { return res.status(401).json({success:false,code:"NCC_SIGNATURE_INVALID"}); }
     try {
-      const found=await pool.query("SELECT public_jwk FROM ncc_devices WHERE id=$1 AND user_id=$2 AND status='active' LIMIT 1",[deviceId,userId]);
+      const found=await pool.query("SELECT public_jwk,status FROM ncc_devices WHERE id=$1 AND user_id=$2 LIMIT 1",[deviceId,userId]);
       if (!found.rows.length) return res.status(401).json({success:false,code:"NCC_DEVICE_ENROLLMENT_REQUIRED"});
+      if (found.rows[0].status!=="active") return res.status(403).json({success:false,code:"NCC_DEVICE_REVOKED",error:"This device has been revoked. Re-enroll only after confirming this device is trusted."});
       const publicKey=importP256PublicKey(found.rows[0].public_jwk);
       const body=Buffer.isBuffer(req.rawBody)?req.rawBody:Buffer.alloc(0);
       const bodyHash=crypto.createHash("sha256").update(body).digest("hex");
