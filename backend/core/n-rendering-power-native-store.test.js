@@ -6,10 +6,29 @@ const { createNativeNRenderingPowerStore } = require("./n-rendering-power-native
 
 function fakePool({ projectExists = true, environmentExists = true } = {}) {
   const statements = [];
+  const deployments = [];
   const pool = {
     statements,
     async query(sql, params = []) {
       statements.push({ sql, params });
+      if (sql.includes("SELECT s.id, s.environment_id, p.id AS project_id")) return { rowCount: 1, rows: [{ id: params[0], project_id: "project-1" }] };
+      if (sql.includes("FROM n_rp_deployments WHERE service_id=$1 AND idempotency_key=$2")) {
+        const found = deployments.find(d => d.service_id === params[0] && d.idempotency_key === params[1]);
+        return { rowCount: found ? 1 : 0, rows: found ? [{ ...found, idempotentReplay: true }] : [] };
+      }
+      if (sql.includes("SELECT COALESCE(MAX(revision)")) return { rows: [{ revision: String(deployments.filter(d => d.service_id === params[0]).length + 1) }] };
+      if (sql.includes("INSERT INTO n_rp_deployments")) {
+        const row = { id: params[0], service_id: params[1], revision: params[2], idempotency_key: params[3], source_revision: params[4], status: "queued", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+        deployments.push(row); return { rowCount: 1, rows: [row] };
+      }
+      if (sql.includes("UPDATE n_rp_deployments SET status=")) {
+        const row = deployments.find(d => d.id === params[0] && d.status === params[1]);
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = params[2]; return { rowCount: 1, rows: [{ id: row.id, service_id: row.service_id, revision: row.revision, status: row.status }] };
+      }
+      if (sql.includes("FROM n_rp_deployments d JOIN n_rp_services s") && sql.includes("ORDER BY d.revision DESC")) return { rows: deployments.filter(d => d.service_id === params[1]).map(d => ({ id: d.id, service_id: d.service_id, revision: d.revision, status: d.status })) };
+      if (sql.includes("FROM n_rp_deployment_events ev")) return { rows: [] };
+      if (sql.includes("FROM n_rp_deployments d JOIN n_rp_services s") && sql.includes("d.id=$2")) return { rows: deployments.filter(d => d.id === params[1]) };
       if (sql.includes("FROM n_rp_projects WHERE id=")) return { rowCount: projectExists ? 1 : 0, rows: projectExists ? [{ id: params[0] }] : [] };
       if (sql.includes("FROM n_rp_environments e JOIN n_rp_projects")) return { rowCount: environmentExists ? 1 : 0, rows: environmentExists ? [{ id: params[0], project_id: "project-1" }] : [] };
       if (sql.includes("SELECT id, slug, name, created_at, updated_at")) return { rows: [{ id: "project-1", slug: "irhcf", name: "IRHCF" }] };
@@ -38,7 +57,7 @@ test("native store creates additive owner-scoped schema and indexes", async () =
   const store = createNativeNRenderingPowerStore(pool);
   await store.ensureSchema();
   const sql = pool.statements.map(x => x.sql).join("\n");
-  for (const table of ["n_rp_projects", "n_rp_environments", "n_rp_services", "n_rp_audit_events"]) assert.ok(sql.includes(table));
+  for (const table of ["n_rp_projects", "n_rp_environments", "n_rp_services", "n_rp_deployments", "n_rp_deployment_events", "n_rp_audit_events"]) assert.ok(sql.includes(table));
   assert.match(sql, /CREATE TABLE IF NOT EXISTS/);
 });
 
@@ -74,4 +93,36 @@ test("native store scopes all resource listings by authenticated owner", async (
   const selects = pool.statements.filter(x => x.sql.startsWith("SELECT"));
   assert.equal(selects.length, 3);
   assert.ok(selects.every(x => x.params[0] === 9));
+});
+
+
+test("native deployment requests are durable, sequential and idempotent", async () => {
+  const pool = fakePool();
+  const store = createNativeNRenderingPowerStore(pool);
+  const first = await store.createDeployment("7", "service-1", "request-key-0001", "main-abc123");
+  const replay = await store.createDeployment("7", "service-1", "request-key-0001", "main-abc123");
+  const second = await store.createDeployment("7", "service-1", "request-key-0002", "main-def456");
+  assert.equal(first.revision, 1);
+  assert.equal(first.status, "queued");
+  assert.equal(first.idempotentReplay, false);
+  assert.equal(replay.id, first.id);
+  assert.equal(replay.idempotentReplay, true);
+  assert.equal(second.revision, 2);
+  assert.ok(pool.statements.some(x => x.sql.includes("deployment.queued")));
+});
+
+test("native deployment state transitions use compare-and-set and reject illegal transitions", async () => {
+  const pool = fakePool();
+  const store = createNativeNRenderingPowerStore(pool);
+  const deployment = await store.createDeployment("7", "service-1", "request-key-0003");
+  const building = await store.transitionDeployment(deployment.id, "queued", "building", { controller: "test" });
+  assert.equal(building.status, "building");
+  await assert.rejects(() => store.transitionDeployment(deployment.id, "queued", "live"), error => error.code === "N_RP_INVALID_DEPLOYMENT_TRANSITION");
+  await assert.rejects(() => store.transitionDeployment(deployment.id, "queued", "building"), error => error.code === "N_RP_DEPLOYMENT_STATE_CONFLICT");
+});
+
+test("native deployment idempotency keys and source revisions are validated", async () => {
+  const store = createNativeNRenderingPowerStore(fakePool());
+  await assert.rejects(() => store.createDeployment("7", "service-1", "short"), error => error.code === "N_RP_INVALID_IDEMPOTENCY_KEY");
+  await assert.rejects(() => store.createDeployment("7", "service-1", "valid-key-0001", "bad revision!"), error => error.code === "N_RP_INVALID_SOURCE_REVISION");
 });
