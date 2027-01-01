@@ -21,7 +21,7 @@ function isConsumedNativeRuntimeHealthAttestation(value) {
 const REQUIRED_PROVIDER_METHODS = Object.freeze(["build", "deploy", "inspect", "stop"]);
 const PROVIDER_KINDS = Object.freeze(["builder", "runtime", "database", "storage", "ingress", "observability"]);
 
-function createNativeProviderRegistry() {
+function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
   const providers = new Map();
 
   function register(kind, provider) {
@@ -46,6 +46,28 @@ function createNativeProviderRegistry() {
     }
     if (provider.isolationVerified !== true) throw new Error("Provider registration blocked: isolation has not been independently verified.");
     if (provider.costClass !== "zero-cost-local") throw new Error("Provider registration blocked: non-local providers require a separate explicit cost-approval workflow.");
+    if (kind === "builder") {
+      const evidence = provider.isolationEvidence;
+      const limits = evidence?.resourceLimits;
+      const evidenceValid = evidence && typeof evidence === "object" && !Array.isArray(evidence) &&
+        ["rootless-container", "microvm", "gvisor", "kata"].includes(evidence.profile) &&
+        typeof evidence.verifiedAt === "string" && !Number.isNaN(Date.parse(evidence.verifiedAt)) &&
+        typeof evidence.auditReference === "string" && evidence.auditReference.trim().length >= 8 && evidence.auditReference.length <= 240 &&
+        evidence.hostBoundaryVerified === true && evidence.networkEgressPolicy === "deny-by-default" &&
+        evidence.ephemeralWorkspace === true && evidence.readOnlyRootFilesystem === true &&
+        evidence.noNewPrivileges === true && evidence.dropAllCapabilities === true &&
+        evidence.dockerSocketMounted === false && evidence.hostPathMounts === false &&
+        evidence.credentialIsolation === true && evidence.networkNamespaceIsolated === true &&
+        evidence.processNamespaceIsolated === true && evidence.mountNamespaceIsolated === true &&
+        Number.isInteger(limits?.cpuMillis) && limits.cpuMillis >= 100 && limits.cpuMillis <= 64000 &&
+        Number.isInteger(limits?.memoryMiB) && limits.memoryMiB >= 128 && limits.memoryMiB <= 262144 &&
+        Number.isInteger(limits?.diskMiB) && limits.diskMiB >= 128 && limits.diskMiB <= 1048576 &&
+        Number.isInteger(limits?.pids) && limits.pids >= 16 && limits.pids <= 8192;
+      if (!evidenceValid) throw new Error("Builder registration blocked: isolation evidence is incomplete or outside safe bounds.");
+      if (typeof verifyBuilderIsolation !== "function" || verifyBuilderIsolation(provider, evidence) !== true) {
+        throw new Error("Builder registration blocked: an independent host isolation verifier has not approved this evidence.");
+      }
+    }
     if (providers.has(`${kind}:${provider.id}`)) throw new Error("Provider is already registered.");
     providers.set(`${kind}:${provider.id}`, Object.freeze({ ...provider, kind }));
     return { registered: true, kind, id: provider.id };
