@@ -38,6 +38,9 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const specRevisions = await store.listServiceSpecRevisions("1", service.id);
     assert.deepEqual(specRevisions.map(revision => revision.version), [2, 1]);
     assert.deepEqual(await store.listServiceSpecRevisions("2", service.id), []);
+    const auditEvents = await store.listAuditEvents("1", project.id, 50, 0);
+    assert.ok(auditEvents.some(event => event.action === "service.spec_updated"));
+    assert.deepEqual(await store.listAuditEvents("2", project.id, 50, 0), []);
     await store.putServiceSecret("1", service.id, "API_TOKEN", "private-secret-value");
     const secretNames = await store.listServiceSecretNames("1", service.id);
     assert.deepEqual(secretNames.map(secret => secret.name), ["API_TOKEN"]);
