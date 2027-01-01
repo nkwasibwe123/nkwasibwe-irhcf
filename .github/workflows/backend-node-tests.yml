@@ -48,3 +48,6 @@ jobs:
       - name: Test N rendering power routes and security guards
         working-directory: backend
         run: node --test routes/n-rendering-power.test.js
+      - name: Test NCC device security and browser client
+        working-directory: backend
+        run: node --test routes/ncc-device-security.test.js core/ncc-social-device-client-script.test.js
