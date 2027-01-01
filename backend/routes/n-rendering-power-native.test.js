@@ -168,12 +168,16 @@ test("native build monitor reports active observation while execution remains di
   app.use("/api/n-rendering-power/native", createNativeNRenderingPowerRouter({
     authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
     ownerDbUserId: "owner-1",
-    buildMonitor: { getRuntimeState: () => ({ active: true, running: true, mode: "monitor-only", queueCount: 0, executionEnabled: false }) }
+    buildMonitor: { getRuntimeState: () => ({ active: true, running: true, mode: "monitor-only", queueCount: 0, executionEnabled: false }) },
+    buildWorker: { getRuntimeState: () => ({ active: true, running: true, mode: "execution-gated", executionEnabled: false }) }
   }));
   const response = await call(app, "/api/n-rendering-power/native/builds/monitor");
   assert.equal(response.status, 200);
   assert.equal(response.body.monitor.active, true);
   assert.equal(response.body.monitor.mode, "monitor-only");
+  assert.equal(response.body.worker.active, true);
+  assert.equal(response.body.worker.mode, "execution-gated");
+  assert.equal(response.body.worker.executionEnabled, false);
   assert.equal(response.body.claimEnabled, false);
   assert.equal(response.body.provenanceVerifierConfigured, false);
   assert.equal(response.body.executionEnabled, false);
