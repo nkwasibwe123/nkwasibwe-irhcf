@@ -21,6 +21,7 @@ const CAPABILITIES = Object.freeze([
   { id: "project-audit-history", name: "Owner-scoped project audit history", category: "governance", state: "implemented", note: "Append-only project audit events can be read with bounded pagination and owner scoping; quota enforcement remains planned." },
   { id: "service-secrets", name: "Encrypted service secret storage", category: "security", state: "implemented", note: "AES-256-GCM encrypted owner-scoped secret values, names-only API and redacted audit; runtime injection/key rotation remain separate work." },
   { id: "deployment-reconciliation", name: "Deployment reconciliation", category: "control-plane", state: "planned", note: "Requires a durable controller and native runtime driver." },
+  { id: "source-url-safety", name: "Git source URL and host safety validation", category: "security", state: "implemented", note: "Rejects credential-bearing, private, loopback, metadata, internal/local and non-HTTPS Git targets; checkout-time DNS pinning remains required before source retrieval." },
   { id: "git-builds", name: "Git-connected builds", category: "build", state: "planned", note: "Requires isolated builder, source checkout and immutable provenance." },
   { id: "docker-builds", name: "Dockerfile and OCI builds", category: "build", state: "planned", note: "No untrusted build executes in the API process." },
   { id: "build-cache", name: "Build cache and artifacts", category: "build", state: "planned", note: "Requires quota-controlled artifact storage." },
