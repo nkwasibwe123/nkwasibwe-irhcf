@@ -137,8 +137,21 @@ function createNativeBuildWorker({
           let candidate;
           try { candidate = new URL(inputUrl); }
           catch { throw Object.assign(new Error("Source URL is invalid."), { code: "N_RP_SOURCE_URL_INVALID" }); }
-          const hostname = candidate.hostname.toLowerCase().replace(/\.$/, "");
-          const requestPath = candidate.pathname.replace(/\/$/, "");
+          const hostname = candidate.hostname.toLowerCase().replace(/\\.$/, "");
+          const normalizeRepositoryPath = pathname => {
+            // Reject encoded separators and dot bytes before decoding: proxies and
+            // origin servers do not always canonicalize these forms identically.
+            if (/%(?:2f|5c|2e)/i.test(pathname)) return null;
+            let decoded;
+            try { decoded = decodeURIComponent(pathname); }
+            catch { return null; }
+            if (decoded.includes("\\\\") || /[\\u0000-\\u001f\\u007f]/.test(decoded) ||
+                /%(?:2f|5c|2e)/i.test(decoded)) return null;
+            const segments = decoded.split("/");
+            if (segments.some(segment => segment === "." || segment === "..")) return null;
+            return decoded.length > 1 ? decoded.replace(/\\/$/, "") : decoded;
+          };
+          const requestPath = normalizeRepositoryPath(candidate.pathname);
           if (!allowedSourceHosts?.has(hostname)) {
             throw Object.assign(new Error("Source transport host is outside the admitted repository source boundary."), { code: "N_RP_SOURCE_HOST_BLOCKED" });
           }
@@ -156,7 +169,18 @@ function createNativeBuildWorker({
         if (sourceRepository) {
           const repositoryUrl = new URL(sourceRepository);
           const repositoryHostname = repositoryUrl.hostname.toLowerCase().replace(/\.$/, "");
-          allowedRepositoryPath = repositoryUrl.pathname.replace(/\/$/, "").replace(/\.git$/i, "");
+          allowedRepositoryPath = (() => {
+            const pathname = repositoryUrl.pathname;
+            if (/%(?:2f|5c|2e)/i.test(pathname)) return null;
+            let decoded;
+            try { decoded = decodeURIComponent(pathname); }
+            catch { return null; }
+            if (decoded.includes("\\\\") || /[\\u0000-\\u001f\\u007f]/.test(decoded) ||
+                /%(?:2f|5c|2e)/i.test(decoded)) return null;
+            const segments = decoded.split("/");
+            if (segments.some(segment => segment === "." || segment === "..")) return null;
+            return (decoded.length > 1 ? decoded.replace(/\\/$/, "") : decoded).replace(/\\.git$/i, "");
+          })();
           if (!allowedRepositoryPath || allowedRepositoryPath === "/") {
             throw Object.assign(new Error("Repository URL must identify a non-root repository path."), { code: "N_RP_SOURCE_URL_INVALID" });
           }
