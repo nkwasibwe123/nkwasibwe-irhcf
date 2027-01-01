@@ -132,6 +132,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(release.status, "queued");
     assert.equal(release.artifact_digest, newerDigest);
     assert.equal((await store.getRelease("2", newer.id)), null);
+    assert.equal(await store.countQueuedReleases(), 1);
     const releaseStarting = await store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "http://api.internal:3000" });
     const releaseHealth = await providers.checkReleaseHealth("local-runtime", { releaseId: release.id, endpoint: releaseStarting.endpoint, artifactDigest: newerDigest, healthCheckPath: "/health" });
     const healthy = await store.transitionRelease(release.id, "starting", "healthy", { healthAttestation: releaseHealth });
