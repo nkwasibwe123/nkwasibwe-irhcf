@@ -13,6 +13,7 @@ const { applyProviderCooldown, clearProviderCooldown, parseRetryAfterMs } = requ
 // ============================================================
 
 const express = require("express");
+const { captureNccRawBody } = require("./core/ncc-raw-body");
 const cors = require("cors");
 const { createCorsOriginPolicy } = require("./core/cors-policy");
 const OpenAI = require("openai");
@@ -373,7 +374,11 @@ app.use(
       "Authorization",
       "Idempotency-Key",
       "X-Request-ID",
-      "X-Session-ID"
+      "X-Session-ID",
+      "X-NCC-Device-ID",
+      "X-NCC-Timestamp",
+      "X-NCC-Nonce",
+      "X-NCC-Signature"
     ]
   })
 );
@@ -382,10 +387,15 @@ app.use(
 // JSON BODY PARSER
 // ============================================================
 
+app.use((req, res, next) => {
+  req.rawBody = Buffer.alloc(0);
+  next();
+});
+
 app.use(
   express.json({
-    limit:
-      LIMITS.requestBodyBytes
+    limit: LIMITS.requestBodyBytes,
+    verify: captureNccRawBody
   })
 );
 

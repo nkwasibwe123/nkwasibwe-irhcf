@@ -45,6 +45,9 @@ jobs:
         env:
           N_INTERNET_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ninternet_test
         run: node --test integrations/github-app-client.test.js routes/github-app.test.js routes/n-internet.test.js routes/google-signin-auth.test.js routes/ncc-card.test.js core/n-internet-edge-cache.test.js core/n-internet-data-saver.test.js core/n-internet-cache-quota.test.js core/n-internet-gateway-policy.test.js core/n-internet-node-agent.test.js core/n-internet-node-registry.test.js core/n-internet-offline-queue.test.js core/n-internet-postgres-queue.test.js core/n-internet-postgres-queue.integration.test.js core/n-internet-sync-protocol.test.js core/n-internet-sync-worker.test.js core/n-internet-performance-policy.test.js
+      - name: Test NCC exact raw-body capture
+        working-directory: backend
+        run: node --check core/ncc-raw-body.js && node --check core/ncc-raw-body.test.js && node --test core/ncc-raw-body.test.js
       - name: Test N rendering power routes and security guards
         working-directory: backend
         run: node --test routes/n-rendering-power.test.js
