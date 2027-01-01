@@ -143,13 +143,16 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
     const count = kind => [...providers.values()].filter(provider => provider.kind === kind).length;
     const readiness = {
       buildReady: count("builder") > 0,
+      builderIsolationVerifierConfigured: typeof verifyBuilderIsolation === "function",
       runtimeReady: count("runtime") > 0,
       databaseReady: count("database") > 0,
       storageReady: count("storage") > 0,
       ingressReady: count("ingress") > 0,
       observabilityReady: count("observability") > 0,
       executionEnabled: false,
-      reason: "Providers are interfaces only; an explicit operator-controlled execution enablement and host readiness check are still required."
+      reason: typeof verifyBuilderIsolation !== "function"
+        ? "Independent builder host isolation verifier is not configured; build execution remains blocked."
+        : "Providers are interfaces only; an explicit operator-controlled execution enablement and host readiness check are still required."
     };
     readiness.providerSetReady = readiness.buildReady && readiness.runtimeReady && readiness.ingressReady;
     readiness.deployReady = readiness.providerSetReady && readiness.executionEnabled === true;
