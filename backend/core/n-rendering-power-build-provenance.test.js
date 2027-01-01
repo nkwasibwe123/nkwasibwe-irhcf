@@ -57,6 +57,12 @@ test("provenance verifier rejects expired and future-dated attestations", () => 
   const future = { ...f.provenance, issuedAt: new Date(Date.now() + 600000).toISOString() };
   assert.equal(f.verifier({ buildId: "build-1", sourceRevision: "main-abc123", artifact: f.artifact, provenance: old }), false);
   assert.equal(f.verifier({ buildId: "build-1", sourceRevision: "main-abc123", artifact: f.artifact, provenance: future }), false);
+  const invalidClock = createNativeBuildProvenanceVerifier({
+    publicKey: f.verifier.configured ? undefined : "",
+    keyId: "test-build-key",
+    now: () => Number.NaN
+  });
+  assert.equal(invalidClock.configured, false);
 });
 
 test("provenance verifier fails closed when its trusted clock is invalid or throws", () => {
