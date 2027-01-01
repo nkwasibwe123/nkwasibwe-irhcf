@@ -903,7 +903,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const bodyHash=Array.from(new Uint8Array(bodyHashBytes)).map(value=>value.toString(16).padStart(2,"0")).join("");
     const signedPath=target.pathname+target.search,timestamp=String(Date.now());
     const nonceBytes=crypto.getRandomValues(new Uint8Array(24)),nonce=nccBase64Url(nonceBytes);
-    let device=nccDevicePromise?await nccDevicePromise:(nccDevicePromise=nccGetDevice().finally(()=>{nccDevicePromise=null;}));
+    let device=nccDevicePromise?await nccDevicePromise:await (nccDevicePromise=nccGetDevice().finally(()=>{nccDevicePromise=null;}));
     if(device?.enrolled!==true||!device?.privateKey)throw new Error("NCC_DEVICE_ENROLLMENT_REQUIRED");
     const canonical=[method,signedPath,timestamp,nonce,bodyHash].join("\n");
     const signature=nccBase64Url(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},device.privateKey,new TextEncoder().encode(canonical)));
