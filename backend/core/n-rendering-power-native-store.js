@@ -307,6 +307,13 @@ function createNativeNRenderingPowerStore(pool) {
       throw Object.assign(new Error("Deployment state transition is not allowed."), { status: 409, code: "N_RP_INVALID_DEPLOYMENT_TRANSITION" });
     }
     return withTransaction(async client => {
+      if (nextStatus === "deploying") {
+        const newer = await client.query(
+          "SELECT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$1) AS has_newer",
+          [deploymentId]
+        );
+        if (newer.rows[0]?.has_newer) throw Object.assign(new Error("A newer deployment exists; this revision cannot be promoted."), { status: 409, code: "N_RP_DEPLOYMENT_SUPERSEDED" });
+      }
       const updated = await client.query(
         "UPDATE n_rp_deployments SET status=$3, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, service_id, revision, status, updated_at",
         [deploymentId, expectedStatus, nextStatus]
@@ -319,7 +326,7 @@ function createNativeNRenderingPowerStore(pool) {
       );
       const serviceState = ({ queued: "queued", building: "building", built: "built", deploying: "deploying", live: "live", failed: "failed", cancelled: "stopped" })[nextStatus];
       if (serviceState) {
-        await client.query("UPDATE n_rp_services SET lifecycle_state=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1", [updated.rows[0].service_id, serviceState]);
+        await client.query("UPDATE n_rp_services SET lifecycle_state=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$3)", [updated.rows[0].service_id, serviceState, deploymentId]);
       }
       await client.query(
         "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) SELECT p.owner_user_id, p.id, 'deployment', $1, $2, $3::jsonb FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE d.id=$1",
@@ -391,7 +398,7 @@ function createNativeNRenderingPowerStore(pool) {
           [updated.rows[0].deployment_id, expectedStatus === "queued" ? "queued" : "building", deploymentState, `deployment.${deploymentState}`, JSON.stringify({ source: "native-build-controller" })]
         );
         const serviceState = deploymentState === "cancelled" ? "stopped" : deploymentState;
-        await client.query("UPDATE n_rp_services SET lifecycle_state=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1", [deployment.rows[0].service_id, serviceState]);
+        await client.query("UPDATE n_rp_services SET lifecycle_state=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$3)", [deployment.rows[0].service_id, serviceState, updated.rows[0].deployment_id]);
       }
       return updated.rows[0];
     });
@@ -434,7 +441,7 @@ function createNativeNRenderingPowerStore(pool) {
         "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,'building','built','deployment.build_completed',$2::jsonb)",
         [updated.rows[0].deployment_id, JSON.stringify({ artifactDigest: digest })]
       );
-      await client.query("UPDATE n_rp_services SET lifecycle_state='built', updated_at=CURRENT_TIMESTAMP WHERE id=$1", [deployment.rows[0].service_id]);
+      await client.query("UPDATE n_rp_services SET lifecycle_state='built', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$2)", [deployment.rows[0].service_id, updated.rows[0].deployment_id]);
       return updated.rows[0];
     });
   }
