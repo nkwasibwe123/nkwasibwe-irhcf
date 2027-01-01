@@ -11,18 +11,19 @@ The monitor polls every 60 seconds by default and reports its runtime state thro
 Candidate generation starts only when all of the following are true:
 
 - The worker is enabled and the daily proposal budget is greater than zero.
-- A provider is configured. The default policy accepts a configured local model; billable provider use requires a separate explicit approval flag.
+- A provider is configured. A private-network endpoint alone does not prove that inference is free: local model execution additionally requires `IRHCF_LOCAL_LLM_ZERO_COST_CONFIRMED=true`, based on independent verification of the model host and its compute, electricity, storage and network costs. Public provider endpoints cannot be classified as local. Billable provider use requires a separate explicit approval flag.
 - An isolated sandbox runner is configured and its readiness check passes.
 - The owner has explicitly confirmed that sandbox execution is genuinely zero-cost, or has separately approved billable sandbox use.
 - The lifecycle runtime is available.
 
 The following remain false/unset by default:
 
+- `IRHCF_LOCAL_LLM_ZERO_COST_CONFIRMED`
 - `IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE`
 - `IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE`
 - `IRHCF_SANDBOX_ZERO_COST_CONFIRMED`
 
-Do not set the zero-cost confirmation merely to make the worker run. It is a policy declaration that must be supported by independent verification of the host, compute, storage, network, API and other charges. A free web-service tier does not establish that an execution sandbox is free.
+Do not set either zero-cost confirmation merely to make the worker run. It is a policy declaration that must be supported by independent verification of the host, compute, storage, network, API and other charges. A free web-service tier does not establish that an execution sandbox is free.
 
 ## Candidate and release boundaries
 
@@ -35,6 +36,7 @@ The worker may create an unpublished candidate and run bounded tests only throug
 - CI on the PR head: passed.
 - Self-hosted Compose configuration validation: passed.
 - Actual local model availability: not established by CI.
+- Actual zero-cost local model host/runtime: not established by CI.
 - Actual zero-cost sandbox host and runtime: not established by CI.
 - End-to-end autonomous candidate build: not yet demonstrated.
 - Production deployment: not performed.
