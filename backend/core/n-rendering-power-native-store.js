@@ -419,6 +419,75 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
+  async function createRollbackDeployment(userId, serviceId, targetDeploymentId, idempotencyKey) {
+    const owner = ownerId(userId);
+    const key = String(idempotencyKey || "").trim();
+    if (key.length < 8 || key.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(key)) {
+      throw Object.assign(new Error("A valid idempotency key (8-128 safe characters) is required."), { status: 400, code: "N_RP_INVALID_IDEMPOTENCY_KEY" });
+    }
+    return withTransaction(async client => {
+      const service = await client.query(
+        "SELECT s.id, s.spec, p.id AS project_id FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1 AND p.owner_user_id=$2 FOR UPDATE OF s",
+        [serviceId, owner]
+      );
+      if (!service.rowCount) throw Object.assign(new Error("Service not found."), { status: 404, code: "N_RP_SERVICE_NOT_FOUND" });
+      const replay = await client.query(
+        "SELECT id, service_id, revision, status, source_revision, artifact_digest, created_at, updated_at FROM n_rp_deployments WHERE service_id=$1 AND idempotency_key=$2",
+        [serviceId, key]
+      );
+      if (replay.rowCount) return { ...replay.rows[0], idempotentReplay: true };
+      const target = await client.query(
+        "SELECT d.id, d.source_revision, r.artifact_digest, b.artifact_reference, b.sbom_digest, b.builder_provider_id, b.provenance FROM n_rp_deployments d JOIN n_rp_releases r ON r.deployment_id=d.id JOIN n_rp_builds b ON b.deployment_id=d.id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE d.id=$1 AND d.service_id=$2 AND p.owner_user_id=$3 AND d.status='live' AND r.status='healthy'",
+        [targetDeploymentId, serviceId, owner]
+      );
+      if (!target.rowCount) throw Object.assign(new Error("Rollback target must be a healthy live deployment of this service."), { status: 409, code: "N_RP_ROLLBACK_TARGET_NOT_HEALTHY" });
+      const revisionResult = await client.query("SELECT COALESCE(MAX(revision),0)+1 AS revision FROM n_rp_deployments WHERE service_id=$1", [serviceId]);
+      const revision = Number(revisionResult.rows[0].revision);
+      const deploymentId = randomUUID();
+      const buildId = randomUUID();
+      const releaseId = randomUUID();
+      const source = target.rows[0];
+      await client.query(
+        "INSERT INTO n_rp_deployments(id, service_id, revision, idempotency_key, status, source_revision, artifact_digest) VALUES($1,$2,$3,$4,'deploying',$5,$6)",
+        [deploymentId, serviceId, revision, key, source.source_revision, source.artifact_digest]
+      );
+      await client.query(
+        "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,NULL,'queued','deployment.rollback_queued',$2::jsonb)",
+        [deploymentId, JSON.stringify({ targetDeploymentId, executionStarted: false })]
+      );
+      await client.query(
+        "INSERT INTO n_rp_builds(id, deployment_id, status, source_revision, spec_snapshot, builder_provider_id, artifact_digest, artifact_reference, sbom_digest, provenance) VALUES($1,$2,'succeeded',$3,$4::jsonb,$5,$6,$7,$8,$9::jsonb)",
+        [buildId, deploymentId, source.source_revision, JSON.stringify(service.rows[0].spec), source.builder_provider_id, source.artifact_digest, source.artifact_reference, source.sbom_digest, JSON.stringify({ ...source.provenance, rollbackOf: targetDeploymentId })]
+      );
+      await client.query(
+        "INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,NULL,'succeeded','build.rollback_artifact_reused',$2::jsonb)",
+        [buildId, JSON.stringify({ targetDeploymentId, artifactDigest: source.artifact_digest, buildExecuted: false })]
+      );
+      await client.query(
+        "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,'queued','built','deployment.rollback_artifact_ready',$2::jsonb)",
+        [deploymentId, JSON.stringify({ targetDeploymentId, artifactDigest: source.artifact_digest })]
+      );
+      await client.query(
+        "INSERT INTO n_rp_releases(id, deployment_id, service_id, artifact_digest, health_check_path) VALUES($1,$2,$3,$4,$5)",
+        [releaseId, deploymentId, serviceId, source.artifact_digest, typeof service.rows[0].spec?.healthCheckPath === "string" ? service.rows[0].spec.healthCheckPath : null]
+      );
+      await client.query(
+        "INSERT INTO n_rp_release_events(release_id, from_status, to_status, event_type, metadata) VALUES($1,NULL,'queued','release.rollback_queued',$2::jsonb)",
+        [releaseId, JSON.stringify({ targetDeploymentId, executionStarted: false, runtimeProvisioningStarted: false })]
+      );
+      await client.query(
+        "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,'built','deploying','deployment.rollback_rollout_queued',$2::jsonb)",
+        [deploymentId, JSON.stringify({ releaseId, targetDeploymentId, executionStarted: false })]
+      );
+      await client.query("UPDATE n_rp_services SET lifecycle_state='deploying', updated_at=CURRENT_TIMESTAMP WHERE id=$1", [serviceId]);
+      await client.query(
+        "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) VALUES($1,$2,'deployment',$3,'deployment.rollback_requested',$4::jsonb)",
+        [owner, service.rows[0].project_id, deploymentId, JSON.stringify({ targetDeploymentId, artifactDigest: source.artifact_digest })]
+      );
+      return { id: deploymentId, service_id: serviceId, revision, status: "deploying", source_revision: source.source_revision, artifact_digest: source.artifact_digest, build_id: buildId, release_id: releaseId, rollback_of: targetDeploymentId, idempotentReplay: false };
+    });
+  }
+
   async function getDeployment(userId, deploymentId) {
     const result = await pool.query(
       "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, d.artifact_digest, d.error_code, d.error_summary, d.created_at, d.updated_at FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
@@ -702,7 +771,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
-  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact };
+  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
