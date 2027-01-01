@@ -348,6 +348,20 @@ function createNativeNRenderingPowerStore(pool) {
         "INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
         [buildId, expectedStatus, nextStatus, `build.${nextStatus}`, JSON.stringify(safeMetadata)]
       );
+      const deploymentState = ({ building: "building", failed: "failed", cancelled: "cancelled" })[nextStatus];
+      if (deploymentState) {
+        const deployment = await client.query(
+          "UPDATE n_rp_deployments SET status=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status IN ('queued','building') RETURNING id, service_id",
+          [updated.rows[0].deployment_id, deploymentState]
+        );
+        if (!deployment.rowCount) throw Object.assign(new Error("Deployment is not in a build-compatible state."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
+        await client.query(
+          "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
+          [updated.rows[0].deployment_id, expectedStatus === "queued" ? "queued" : "building", deploymentState, `deployment.${deploymentState}`, JSON.stringify({ source: "native-build-controller" })]
+        );
+        const serviceState = deploymentState === "cancelled" ? "stopped" : deploymentState;
+        await client.query("UPDATE n_rp_services SET lifecycle_state=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1", [deployment.rows[0].service_id, serviceState]);
+      }
       return updated.rows[0];
     });
   }
@@ -380,6 +394,16 @@ function createNativeNRenderingPowerStore(pool) {
         "INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,'building','succeeded','build.artifact_recorded',$2::jsonb)",
         [buildId, JSON.stringify({ builderProviderId: builderId, artifactDigest: digest, sbomDigest })]
       );
+      const deployment = await client.query(
+        "UPDATE n_rp_deployments SET status='built', artifact_digest=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building' RETURNING id, service_id",
+        [updated.rows[0].deployment_id, digest]
+      );
+      if (!deployment.rowCount) throw Object.assign(new Error("Deployment must be building before build artifacts can be attached."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
+      await client.query(
+        "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,'building','built','deployment.build_completed',$2::jsonb)",
+        [updated.rows[0].deployment_id, JSON.stringify({ artifactDigest: digest })]
+      );
+      await client.query("UPDATE n_rp_services SET lifecycle_state='built', updated_at=CURRENT_TIMESTAMP WHERE id=$1", [deployment.rows[0].service_id]);
       return updated.rows[0];
     });
   }
