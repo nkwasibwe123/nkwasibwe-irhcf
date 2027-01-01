@@ -270,7 +270,11 @@ test("native build worker resolves public repository DNS and passes only a pinne
         async build(value) { input = value; return { builderProviderId: "gvisor-builder", digest: "sha256:" + "a".repeat(64) }; }
       }
     }),
-    resolveSourceTarget: async url => { assert.equal(url, target.sourceUrl); return target; }
+    resolveSourceTarget: async url => {
+      if (url === target.sourceUrl) return target;
+      assert.equal(url, "https://codeload.github.com/org/repo/zip/refs/heads/main");
+      return { ...target, hostname: "codeload.github.com", sourceUrl: url };
+    }
   });
   const result = await worker.processOnce();
   assert.equal(result.succeeded, true);
@@ -280,7 +284,7 @@ test("native build worker resolves public repository DNS and passes only a pinne
   const pinned = await new Promise((resolve, reject) => input.sourceLookup("github.com", {}, (error, address, family) => error ? reject(error) : resolve({ address, family })));
   assert.deepEqual(pinned, { address: "140.82.112.4", family: 4 });
   const redirect = await input.resolveSourceRedirect("https://codeload.github.com/org/repo/zip/refs/heads/main");
-  assert.equal(redirect.target.hostname, "github.com");
+  assert.equal(redirect.target.hostname, "codeload.github.com");
   assert.equal(typeof redirect.lookup, "function");
 });
 
