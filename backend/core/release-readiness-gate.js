@@ -2,6 +2,8 @@
 
 const crypto = require("node:crypto");
 
+const crypto = require("node:crypto");
+
 const MAX_EVIDENCE_AGE_MS = 24 * 60 * 60 * 1000;
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 const REQUIRED_CI_CHECKS = [
@@ -29,8 +31,9 @@ function assessReleaseReadiness(candidate, { now = Date.now(), maxEvidenceAgeMs 
     "A full 40-character candidate source revision is required.");
 
   const ci = Array.isArray(evidence.ciChecks) ? evidence.ciChecks : [];
+  const ciNames = ci.map(item => String(item?.name || ""));
   const ciByName = new Map(ci.map(item => [String(item?.name || ""), item]));
-  const ciValid = REQUIRED_CI_CHECKS.every(name => {
+  const ciValid = new Set(ciNames).size === ciNames.length && REQUIRED_CI_CHECKS.every(name => {
     const item = ciByName.get(name);
     const completedAt = parseTime(item?.completedAt);
     return item?.status === "success" &&
@@ -71,10 +74,15 @@ function assessReleaseReadiness(candidate, { now = Date.now(), maxEvidenceAgeMs 
   const artifactsValid = artifacts.length > 0 && artifacts.every(item => {
     const name = String(item?.name || "");
     const digest = String(item?.sha256 || "");
+    const bytes = typeof item?.content === "string" ? Buffer.byteLength(item.content, "utf8") : -1;
+    const actualDigest = typeof item?.content === "string"
+      ? crypto.createHash("sha256").update(item.content, "utf8").digest("hex")
+      : "";
     if (!SAFE_NAME.test(name) || name.includes("..") || seen.has(name)) return false;
     seen.add(name);
     return item?.verified === true && Number.isInteger(item.bytes) && item.bytes > 0 &&
-      /^[a-f0-9]{64}$/i.test(digest);
+      bytes === item.bytes && /^[a-f0-9]{64}$/i.test(digest) &&
+      actualDigest.toLowerCase() === digest.toLowerCase();
   });
   add("ARTIFACTS_VERIFIED_AND_HASHED", artifactsValid,
     "Every artifact must have a safe unique name, positive size, verified status and SHA-256 digest.");
