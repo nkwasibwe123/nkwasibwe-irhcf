@@ -113,6 +113,50 @@ function isSafeRepositoryReference(value) {
   }
 }
 
+function isSafeRelativePath(value) {
+  if (typeof value !== "string" || !value.trim() || value.length > 512 ||
+      value.startsWith("/") || value.startsWith("\\") || value.includes("\\") ||
+      /[\u0000-\u001f]/.test(value)) return false;
+  const normalized = value.trim().replace(/\/+$/, "");
+  if (normalized === ".") return true;
+  const parts = normalized.split("/");
+  return parts.length > 0 && parts.every(part => part && part !== "." && part !== "..");
+}
+
+function isValidCronField(field, minimum, maximum) {
+  if (!field) return false;
+  return field.split(",").every(segment => {
+    if (!segment) return false;
+    const parts = segment.split("/");
+    if (parts.length > 2) return false;
+    if (parts.length === 2) {
+      if (!/^\d+$/.test(parts[1])) return false;
+      const step = Number(parts[1]);
+      if (!Number.isInteger(step) || step < 1 || step > maximum - minimum + 1) return false;
+    }
+    const base = parts[0];
+    if (base === "*") return true;
+    if (base.includes("-")) {
+      const range = base.split("-");
+      if (range.length !== 2 || !range.every(value => /^\d+$/.test(value))) return false;
+      const start = Number(range[0]);
+      const end = Number(range[1]);
+      return Number.isInteger(start) && Number.isInteger(end) && start >= minimum && end <= maximum && start <= end;
+    }
+    if (!/^\d+$/.test(base)) return false;
+    const value = Number(base);
+    return Number.isInteger(value) && value >= minimum && value <= maximum;
+  });
+}
+
+function isValidCronExpression(expression) {
+  if (typeof expression !== "string" || expression.length > 100) return false;
+  const fields = expression.trim().split(/\s+/);
+  if (fields.length !== 5) return false;
+  const bounds = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
+  return fields.every((field, index) => isValidCronField(field, bounds[index][0], bounds[index][1]));
+}
+
 function validateServiceSpec(input) {
   const errors = [];
   if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, errors: ["Service specification must be an object."], normalized: null };
@@ -125,9 +169,19 @@ function validateServiceSpec(input) {
   if (!RUNTIMES.includes(input.runtime)) errors.push(`runtime must be one of: ${RUNTIMES.join(", ")}.`);
   if (input.type === "static" && input.runtime !== "static") errors.push("static services must use the static runtime.");
   if (input.type !== "static" && input.runtime === "static") errors.push("static runtime is only valid for static services.");
-  if (input.type === "cron" && (typeof input.schedule !== "string" || input.schedule.trim().length < 5 || input.schedule.length > 100)) errors.push("cron services require a schedule string; syntax validation is performed by the scheduler adapter.");
+  if (input.type === "cron" && !isValidCronExpression(input.schedule)) errors.push("cron services require a valid five-field cron expression (minute hour day month weekday).");
   if (input.type !== "cron" && input.schedule !== undefined) errors.push("schedule is only valid for cron services.");
   if (input.repo !== undefined && !isSafeRepositoryReference(input.repo)) errors.push("repo must be a credential-free HTTPS Git URL or safe git@host:path reference.");
+  for (const key of ["rootDir", "publishDir", "dockerfilePath"]) {
+    if (input[key] !== undefined && !isSafeRelativePath(input[key])) errors.push(key + " must be a safe relative path without parent traversal.");
+  }
+  if (input.healthCheckPath !== undefined &&
+      (typeof input.healthCheckPath !== "string" || !input.healthCheckPath.startsWith("/") ||
+       input.healthCheckPath.startsWith("//") || input.healthCheckPath.includes("..") ||
+       input.healthCheckPath.includes("\\") || input.healthCheckPath.includes("?") ||
+       input.healthCheckPath.includes("#") || input.healthCheckPath.length > 512)) {
+    errors.push("healthCheckPath must be a safe absolute URL path without traversal, query or fragment.");
+  }
   for (const key of ["buildCommand", "startCommand"]) {
     if (typeof input[key] === "string" && /(?:token|password|secret|api[_-]?key|private[_-]?key)\s*=\s*[^\s]+/i.test(input[key])) errors.push(`${key} must not contain inline secret assignments; use the platform secret manager.`);
   }
@@ -168,4 +222,4 @@ function canTransitionDeployment(from, to) {
   return Boolean(transitions[from]?.includes(to));
 }
 
-module.exports = { SERVICE_TYPES, RUNTIMES, CAPABILITY_STATES, CAPABILITIES, validateServiceSpec, classifyOperationCost, canTransitionDeployment };
+module.exports = { SERVICE_TYPES, RUNTIMES, CAPABILITY_STATES, CAPABILITIES, isSafeRelativePath, isValidCronExpression, validateServiceSpec, classifyOperationCost, canTransitionDeployment };
