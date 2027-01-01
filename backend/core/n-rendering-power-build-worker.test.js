@@ -454,6 +454,10 @@ test("native build worker rejects encoded path separators, dot bytes, and malfor
               error => error.code === "N_RP_SOURCE_PATH_BLOCKED"
             );
           }
+          await assert.rejects(
+            () => input.fetchSource("https://github.com/org/repo\\archive/main.zip", { method: "GET" }),
+            error => error.code === "N_RP_SOURCE_URL_INVALID"
+          );
           const response = await input.fetchSource("https://github.com/org/repo/archive/main.zip", { method: "GET" });
           assert.equal(response.statusCode, 200);
           return { builderProviderId: "gvisor-builder", digest: "sha256:" + "f".repeat(64) };
