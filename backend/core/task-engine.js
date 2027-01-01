@@ -1929,6 +1929,11 @@ function createTaskRouter({
         priority: req.body?.priority,
         metadata: {
           ...suppliedMetadata,
+          taskAnalysis: suppliedMetadata.taskAnalysis || analyzeTask(taskText, {
+            userId: req.user.id,
+            sessionId: req.body?.sessionId || null,
+            chatProfile: suppliedMetadata.chatProfile || null
+          }),
           requestCapabilityPlan: capabilityPlan
         },
         maxAttempts: req.body?.maxAttempts
