@@ -1,5 +1,7 @@
 "use strict";
 
+const { isIP } = require("node:net");
+
 const SERVICE_TYPES = Object.freeze(["web", "private", "static", "worker", "cron"]);
 const RUNTIMES = Object.freeze(["docker", "node", "python", "static"]);
 const CAPABILITY_STATES = Object.freeze(["planned", "implemented", "configured", "verified", "production_ready"]);
@@ -58,14 +60,32 @@ const ALLOWED_FIELDS = new Set(["name", "type", "runtime", "region", "plan", "re
 const NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const PRIVATE_FIELD_PATTERN = /secret|token|password|credential|api.?key|private.?key|connection.?string/i;
 
+function isPublicRepositoryHost(hostname) {
+  const host = String(hostname || "").toLowerCase().replace(/\\.$/, "");
+  if (!host || isIP(host) !== 0 || !host.includes(".") ||
+      host === "localhost" || /\\.(?:localhost|local|internal|test|invalid|example|onion|home\\.arpa)$/.test(host) ||
+      host === "metadata.google.internal" || host.endsWith(".arpa")) return false;
+  const labels = host.split(".");
+  return labels.every(label => label.length >= 1 && label.length <= 63 &&
+    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label));
+}
+
 function isSafeRepositoryReference(value) {
-  if (typeof value !== "string" || value.length > 2048 || /[\u0000-\u0020]/.test(value)) return false;
-  if (/^git@[A-Za-z0-9.-]+:[A-Za-z0-9._/-]+(?:\.git)?$/.test(value)) return true;
+  if (typeof value !== "string" || value.length > 2048 || /[\\u0000-\\u0020]/.test(value)) return false;
+  const ssh = /^git@([A-Za-z0-9.-]+):([A-Za-z0-9._/-]+)(?:\\.git)?$/.exec(value);
+  if (ssh) {
+    const pathParts = ssh[2].split("/");
+    return isPublicRepositoryHost(ssh[1]) && pathParts.length >= 2 &&
+      pathParts.every(part => part && part !== "." && part !== "..");
+  }
   try {
     const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password || url.hash) return false;
-    if ([...url.searchParams.keys()].some(key => /token|auth|password|secret|key|signature|credential/i.test(key))) return false;
-    return Boolean(url.hostname && url.pathname.length > 1);
+    if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search ||
+        (url.port && url.port !== "443") || !isPublicRepositoryHost(url.hostname)) return false;
+    const rawPath = url.pathname.replace(/^\\//, "");
+    if (!rawPath || /%|\\\\/.test(rawPath)) return false;
+    const pathParts = rawPath.split("/");
+    return pathParts.length >= 2 && pathParts.every(part => part && part !== "." && part !== "..");
   } catch {
     return false;
   }
