@@ -166,15 +166,17 @@ test("native provider readiness reports execution disabled until safe providers 
 
 test("native deployment cancellation cancels queued build metadata without claiming execution was stopped", async () => {
   const transitions = [];
+  let deploymentStatus = "queued";
   const store = {
-    getDeployment: async (userId, id) => id === "d-cancel" ? { id, status: "queued" } : null,
+    getDeployment: async (userId, id) => id === "d-cancel" ? { id, status: deploymentStatus } : null,
     getBuild: async () => ({ id: "b-cancel", status: "queued" }),
-    transitionBuild: async (...args) => { transitions.push(args); return { id: "b-cancel", status: "cancelled" }; }
+    transitionBuild: async (...args) => { transitions.push(args); deploymentStatus = "cancelled"; return { id: "b-cancel", status: "cancelled" }; }
   };
   const app = makeApp("42", "42", store);
   const response = await call(app, "/api/n-rendering-power/native/deployments/d-cancel/cancel", { method: "POST", body: JSON.stringify({}) });
   assert.equal(response.status, 200);
   assert.equal(response.body.cancelled, true);
+  assert.equal(response.body.deployment.status, "cancelled");
   assert.equal(response.body.executionStopped, false);
   assert.deepEqual(transitions, [["b-cancel", "queued", "cancelled"]]);
 });
