@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "postinstall": "bash scripts/setup-local-transcriber.sh",
-    "test:n-rendering-power": "node --check core/n-rendering-power-contracts.js && node --check core/n-rendering-power-native-store.js && node --check core/n-rendering-power-native-providers.js && node --check routes/n-rendering-power-native.js && node --check server.js && node --test core/n-rendering-power-contracts.test.js core/n-rendering-power-native-store.test.js core/n-rendering-power-native-providers.test.js routes/n-rendering-power-native.test.js"
+    "test:n-rendering-power": "node --check core/n-rendering-power-contracts.js && node --check core/n-rendering-power-native-store.js && node --check core/n-rendering-power-native-providers.js && node --check routes/n-rendering-power-native.js && node --check server.js && node --test core/n-rendering-power-contracts.test.js core/n-rendering-power-native-store.test.js core/n-rendering-power-native-store.integration.test.js core/n-rendering-power-native-providers.test.js routes/n-rendering-power-native.test.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
