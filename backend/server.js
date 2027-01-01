@@ -119,6 +119,7 @@ const nativeNRenderingPowerBuildWorker = createNativeBuildWorker({
   pollIntervalMs: Number(process.env.N_RP_BUILD_WORKER_POLL_INTERVAL_MS) || 5000,
   leaseTtlMs: Number(process.env.N_RP_BUILD_WORKER_LEASE_TTL_MS) || 60000,
   heartbeatIntervalMs: Number(process.env.N_RP_BUILD_WORKER_HEARTBEAT_MS) || 15000,
+  maxBuildDurationMs: Number(process.env.N_RP_BUILD_MAX_DURATION_MS) || 1800000,
   logger: console
 });
 const githubAppClient = createGitHubAppClient();
