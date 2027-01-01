@@ -140,3 +140,10 @@ This is metadata and lifecycle plumbing only. It does not fetch Git repositories
 ## Deployment ordering and stale revision protection
 
 Per-service deployment revisions are serialized under a row lock. A revision may not enter rollout when a newer revision for the same service exists. Build completion updates the corresponding deployment and service lifecycle only when that revision is still current; older build completions cannot overwrite the state of a newer queued or active revision. This is intended to prevent out-of-order asynchronous work from promoting stale code. Rollback remains a separately gated capability and is not yet implemented.
+
+
+## Native runtime release queue
+
+A deployment may enter the rollout phase only after a build artifact digest is recorded. Entering rollout creates a durable release record tied to the exact deployment, service and immutable artifact digest, plus the service health-check path. Release creation and its initial event are committed in the same transaction as the deployment state transition. Owner-scoped APIs expose the release record and its event history.
+
+The release remains `queued`; no runtime provider is invoked. There is no container start, ingress publication, service discovery, health probe, DNS change or external exposure. A later runtime controller must validate the host, provider isolation, cost policy and health-check behavior before it can advance a release.
