@@ -251,3 +251,18 @@ test("native service configuration API uses optimistic versions and exposes revi
   const missing = await call(app, "/api/n-rendering-power/native/services/missing/spec/revisions");
   assert.equal(missing.status, 404);
 });
+
+
+test("native project audit API is owner-scoped and validates pagination", async () => {
+  const calls = [];
+  const store = { listAuditEvents: async (...args) => { calls.push(args); return [{ action: "service.spec_saved" }]; } };
+  const app = makeApp("42", "42", store);
+  const good = await call(app, "/api/n-rendering-power/native/projects/123e4567-e89b-12d3-a456-426614174000/audit?limit=20&offset=5");
+  assert.equal(good.status, 200);
+  assert.equal(good.body.events[0].action, "service.spec_saved");
+  assert.deepEqual(calls[0], ["42", "123e4567-e89b-12d3-a456-426614174000", 20, 5]);
+  const invalidPage = await call(app, "/api/n-rendering-power/native/projects/123e4567-e89b-12d3-a456-426614174000/audit?limit=1000");
+  assert.equal(invalidPage.status, 400);
+  const invalidId = await call(app, "/api/n-rendering-power/native/projects/not-a-uuid/audit");
+  assert.equal(invalidId.status, 400);
+});
