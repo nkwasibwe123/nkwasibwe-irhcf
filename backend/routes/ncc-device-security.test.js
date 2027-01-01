@@ -2,7 +2,8 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const crypto=require("node:crypto");
-const {canonicalRequest,importP256PublicKey,createNccDeviceSigningMiddleware}=require("./ncc-device-security");
+const {Pool}=require("pg");
+const {ensureNccDeviceSchema,canonicalRequest,importP256PublicKey,createNccDeviceSigningMiddleware}=require("./ncc-device-security");
 const DEVICE_ID="123e4567-e89b-42d3-a456-426614174000",USER_ID=17;
 function keys(){const p=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"});return {privateKey:p.privateKey,publicJwk:p.publicKey.export({format:"jwk"})};}
 function response(){return {statusCode:200,body:null,status(n){this.statusCode=n;return this;},json(v){this.body=v;return this;}};}
@@ -17,3 +18,40 @@ test("revoked or unknown devices are rejected",async()=>{const k=keys(),mw=creat
 
 test("a revoked device cannot silently re-enroll",async()=>{const k=keys(),mw=createNccDeviceSigningMiddleware({pool:poolFor(k.publicJwk,{revoked:true})}),res=response();await mw(signedReq(k.privateKey),res,()=>{});assert.equal(res.statusCode,403);assert.equal(res.body.code,"NCC_DEVICE_REVOKED");});
 test("device revoked after signature lookup is rejected atomically",async()=>{const k=keys(),mw=createNccDeviceSigningMiddleware({pool:poolFor(k.publicJwk,{revokeAfterLookup:true})}),res=response();await mw(signedReq(k.privateKey),res,()=>{});assert.equal(res.statusCode,409);assert.equal(res.body.code,"NCC_NONCE_REPLAYED_OR_DEVICE_REVOKED");});
+
+const testDatabaseUrl=process.env.N_INTERNET_TEST_DATABASE_URL||"";
+test("PostgreSQL NCC schema and nonce replay guard work end-to-end",{skip:!testDatabaseUrl},async()=>{
+  const admin=new Pool({connectionString:testDatabaseUrl});
+  const schema="ncc_test_"+crypto.randomBytes(8).toString("hex");
+  let pool;
+  try{
+    await admin.query("CREATE SCHEMA "+schema);
+    pool=new Pool({connectionString:testDatabaseUrl,options:"-c search_path="+schema});
+    await pool.query("CREATE TABLE users(id SERIAL PRIMARY KEY)");
+    const userResult=await pool.query("INSERT INTO users DEFAULT VALUES RETURNING id");
+    const userId=Number(userResult.rows[0].id);
+    await ensureNccDeviceSchema(pool);
+    const k=keys(),deviceId=crypto.randomUUID();
+    await pool.query("INSERT INTO ncc_devices(id,user_id,public_jwk,status) VALUES($1,$2,$3::jsonb,'active')",[deviceId,userId,JSON.stringify(k.publicJwk)]);
+    const mw=createNccDeviceSigningMiddleware({pool});
+    function signedDatabaseRequest(){
+      const base=signedReq(k.privateKey,{userId});
+      const bodyHash=crypto.createHash("sha256").update(base.rawBody).digest("hex");
+      const canonical=canonicalRequest(base.method,base.originalUrl,base.get("X-NCC-Timestamp"),base.get("X-NCC-Nonce"),bodyHash);
+      const signature=crypto.sign("sha256",Buffer.from(canonical),{key:k.privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");
+      const headers={"X-NCC-Device-ID":deviceId,"X-NCC-Timestamp":base.get("X-NCC-Timestamp"),"X-NCC-Nonce":base.get("X-NCC-Nonce"),"X-NCC-Signature":signature};
+      return {...base,get(name){return headers[name];}};
+    }
+    const req=signedDatabaseRequest(),accepted=response();
+    let next=false;await mw(req,accepted,()=>{next=true;});
+    assert.equal(next,true);
+    const replay=response();let replayNext=false;await mw(req,replay,()=>{replayNext=true;});
+    assert.equal(replayNext,false);assert.equal(replay.statusCode,409);
+    await pool.query("UPDATE ncc_devices SET status='revoked',revoked_at=NOW() WHERE id=$1",[deviceId]);
+    const revoked=response();await mw(signedDatabaseRequest(),revoked,()=>{});
+    assert.equal(revoked.statusCode,403);assert.equal(revoked.body.code,"NCC_DEVICE_REVOKED");
+  }finally{
+    if(pool)await pool.end();
+    try{await admin.query("DROP SCHEMA IF EXISTS "+schema+" CASCADE");}finally{await admin.end();}
+  }
+});
