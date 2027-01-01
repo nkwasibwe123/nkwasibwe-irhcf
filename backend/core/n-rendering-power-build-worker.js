@@ -220,6 +220,7 @@ function createNativeBuildWorker({
     return {
       active, running, mode: "execution-gated", workerId, pollIntervalMs: pollInterval,
       leaseTtlMs: leaseTtl, heartbeatIntervalMs: heartbeatInterval, maxBuildDurationMs: maxBuildDuration,
+      terminationBlocked: builderStopPending || Boolean(activeBuilderStopPromise),
       lastPollAt, lastError, lastResult,
       executionEnabled: providers.readiness().executionEnabled === true
     };
