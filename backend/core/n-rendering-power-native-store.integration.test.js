@@ -191,6 +191,8 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(legacyReclaimed.id, legacyBuild.id, "pre-lease building rows must be made reclaimable by the additive migration");
     assert.ok(legacyReclaimed.leaseToken);
     await store.releaseBuildLease(legacyReclaimed.id, "worker-legacy-recovery", legacyReclaimed.leaseToken);
+    await scoped.query("UPDATE n_rp_builds SET status='cancelled' WHERE id=$1", [legacyBuild.id]);
+    await scoped.query("UPDATE n_rp_deployments SET status='cancelled' WHERE id=$1", [legacyDeployment.id]);
 
     const rollback = await store.createRollbackDeployment("1", service.id, newer.id, "integration-rollback-0001");
     assert.equal(rollback.status, "deploying");
