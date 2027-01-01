@@ -217,3 +217,10 @@ A caller cannot promote a release by posting an arbitrary `{healthy:true}` objec
 ## Execution readiness is distinct from provider registration
 
 Having builder, runtime and ingress adapters registered only sets `providerSetReady`. It does not set `deployReady`. The execution gate remains hard-disabled until host isolation, operator approval, worker fencing, network policy, resource quotas, and end-to-end runtime validation have been independently verified. The API must never describe a complete provider interface set as permission to execute workloads.
+
+
+## Compatibility inventory mapped into the native roadmap
+
+The existing Render.com adapter was reviewed as an additional source of product-surface requirements. Its current route surface includes workspace connection/inventory; service and runtime inspection; service actions; build-source configuration and build history; service configuration, environment variables and environment groups; deploy history and events; domains, routing and response-header rules; workspace/service notifications; sandbox-group resources; webhook event history; PostgreSQL backups and diagnostics; persistent-disk snapshots; audit; and observability streams.
+
+These are requirements to reimplement natively, not evidence of native parity. The capability catalog now has explicit planned entries for the adapter surfaces that were previously too broad or implicit. The Render connector remains a separate optional adapter; no native feature may be marked verified merely because its external Render endpoint is available.
