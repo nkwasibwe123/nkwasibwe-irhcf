@@ -906,7 +906,38 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     }
   }
 
+  function normalizeBuildEventMetadata(metadata) {
+    const allowedKeys = new Set(["errorCode", "source", "reason", "workerId", "attempt", "maxAttempts", "leaseRevoked"]);
+    if (metadata == null) return {};
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+      throw Object.assign(new Error("Build event metadata must be a flat object."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
+    }
+    const entries = Object.entries(metadata);
+    if (entries.length > 8) throw Object.assign(new Error("Build event metadata has too many fields."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
+    const safe = {};
+    for (const [key, value] of entries) {
+      if (!allowedKeys.has(key) || /secret|token|password|credential|api.?key|private.?key/i.test(key)) {
+        throw Object.assign(new Error("Build event metadata contains an unsupported or sensitive field."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
+      }
+      if (typeof value === "string") {
+        if (value.length > 160 || /(?:bearer\\s+|password\\s*[:=]|token\\s*[:=]|api[_-]?key\\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(value)) {
+          throw Object.assign(new Error("Build event metadata contains an unsafe value."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
+        }
+        safe[key] = value;
+      } else if (typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))) {
+        safe[key] = value;
+      } else {
+        throw Object.assign(new Error("Build event metadata values must be bounded scalar values."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
+      }
+    }
+    if (Buffer.byteLength(JSON.stringify(safe), "utf8") > 1024) {
+      throw Object.assign(new Error("Build event metadata exceeds the size limit."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
+    }
+    return safe;
+  }
+
   async function transitionBuild(buildId, expectedStatus, nextStatus, metadata = {}, lease = {}) {
+    const safeMetadata = normalizeBuildEventMetadata(metadata);
     const allowed = { queued: ["cancelled"], building: ["failed", "cancelled"], succeeded: [], failed: [], cancelled: [] };
     if (!allowed[expectedStatus]?.includes(nextStatus)) {
       throw Object.assign(new Error("Build state transition is not allowed."), { status: 409, code: "N_RP_INVALID_BUILD_TRANSITION" });
@@ -921,7 +952,6 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         [buildId, expectedStatus, nextStatus]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Build state changed or does not exist."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
-      const safeMetadata = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : {};
       await client.query(
         "INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
         [buildId, expectedStatus, nextStatus, `build.${nextStatus}`, JSON.stringify(safeMetadata)]
