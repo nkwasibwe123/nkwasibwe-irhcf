@@ -135,3 +135,8 @@ Every accepted deployment now creates one durable build record in the same datab
 The build record can store a content-addressed OCI image reference, SHA-256 artifact digest, optional SBOM digest, builder identity and bounded provenance metadata. The API does not accept arbitrary image tags as immutable artifacts: the OCI reference digest must match the recorded digest. Provenance metadata is checked for builder identity, source revision consistency, size bounds and secret-like fields before persistence. These checks validate metadata shape and consistency; they do not cryptographically verify a signed attestation or independently inspect image bytes.
 
 This is metadata and lifecycle plumbing only. It does not fetch Git repositories, run Dockerfiles/buildpacks, create OCI images, cryptographically verify attestations, publish artifacts, or execute an untrusted build. Those remain blocked pending a separately audited isolated builder.
+
+
+## Deployment ordering and stale revision protection
+
+Per-service deployment revisions are serialized under a row lock. A revision may not enter rollout when a newer revision for the same service exists. Build completion updates the corresponding deployment and service lifecycle only when that revision is still current; older build completions cannot overwrite the state of a newer queued or active revision. This is intended to prevent out-of-order asynchronous work from promoting stale code. Rollback remains a separately gated capability and is not yet implemented.
