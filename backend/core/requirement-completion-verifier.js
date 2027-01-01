@@ -1,6 +1,7 @@
 "use strict";
 
 const crypto = require("crypto");
+const { buildUserRequirementManifest } = require("./request-capability-planner");
 
 /**
  * Enforces explicit, evidence-backed coverage of every persisted user request
@@ -19,15 +20,23 @@ function verifyRequirementManifestIntegrity(manifest, originalTask) {
   const digest = crypto.createHash("sha256")
     .update(manifest.sourceText, "utf8")
     .digest("hex");
+  const expected = buildUserRequirementManifest(manifest.sourceText);
+  const requirementsMatch = manifest.requirementCount === expected.requirementCount &&
+    manifest.requirements.length === expected.requirements.length &&
+    manifest.requirements.every((item, index) =>
+      item?.id === expected.requirements[index].id &&
+      item?.sourceSegment === expected.requirements[index].sourceSegment
+    );
   const verified = digest === manifest.sourceSha256 &&
     manifest.sourceLength === manifest.sourceText.length &&
     typeof originalTask === "string" &&
-    originalTask === manifest.sourceText;
+    originalTask === manifest.sourceText &&
+    requirementsMatch;
   return {
     verified,
     reason: verified
-      ? "The manifest matches the original user request and its SHA-256 digest."
-      : "The manifest does not match the original request or its SHA-256 digest."
+      ? "The manifest matches the original request, SHA-256 digest, and complete source-derived requirement list."
+      : "The manifest does not match the original request, digest, or complete source-derived requirement list."
   };
 }
 
