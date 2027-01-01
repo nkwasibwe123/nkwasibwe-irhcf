@@ -1,9 +1,12 @@
 import Foundation
-import CryptoKit
+import Crypto
 import XCTest
 @testable import NCCDeviceSigner
 
 final class NCCRequestCanonicalizerTests: XCTestCase {
+    private let nonce = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX"
+    private let timestamp = "1798650000000"
+
     func testSharedProtocolVectorMatchesExactHashAndCanonicalBytes() throws {
         let body = Data(#"{"message":"NCC protocol vector","count":7}"#.utf8)
         XCTAssertEqual(
@@ -14,8 +17,8 @@ final class NCCRequestCanonicalizerTests: XCTestCase {
         let canonical = try NCCRequestCanonicalizer.canonical(
             method: "POST",
             requestTarget: "/api/ncc/card?view=full&lang=rw",
-            timestamp: "1798650000000",
-            nonce: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX",
+            timestamp: timestamp,
+            nonce: nonce,
             body: body
         )
         XCTAssertEqual(
@@ -33,16 +36,52 @@ final class NCCRequestCanonicalizerTests: XCTestCase {
         XCTAssertTrue(publicKey.isValidSignature(signature, for: canonical))
     }
 
-    func testRejectsFragmentAndMalformedNonce() {
-        let body = Data()
+    func testMethodIsCanonicalizedToUppercase() throws {
+        let lower = try NCCRequestCanonicalizer.canonical(
+            method: "post", requestTarget: "/api/ncc/card",
+            timestamp: timestamp, nonce: nonce, body: Data()
+        )
+        let upper = try NCCRequestCanonicalizer.canonical(
+            method: "POST", requestTarget: "/api/ncc/card",
+            timestamp: timestamp, nonce: nonce, body: Data()
+        )
+        XCTAssertEqual(lower, upper)
+    }
+
+    func testBodyBytesAreBoundToSignature() throws {
+        let first = try NCCRequestCanonicalizer.canonical(
+            method: "POST", requestTarget: "/api/ncc/card",
+            timestamp: timestamp, nonce: nonce, body: Data("{}".utf8)
+        )
+        let changed = try NCCRequestCanonicalizer.canonical(
+            method: "POST", requestTarget: "/api/ncc/card",
+            timestamp: timestamp, nonce: nonce, body: Data("{ }".utf8)
+        )
+        XCTAssertNotEqual(first, changed)
+    }
+
+    func testRejectsFragmentControlCharactersAndMalformedMetadata() {
+        for target in ["/path#fragment", "/path\nInjected: yes", "/path\rInjected: yes"] {
+            XCTAssertThrowsError(try NCCRequestCanonicalizer.canonical(
+                method: "GET", requestTarget: target,
+                timestamp: timestamp, nonce: nonce, body: Data()
+            ))
+        }
         XCTAssertThrowsError(try NCCRequestCanonicalizer.canonical(
-            method: "GET", requestTarget: "/path#fragment",
-            timestamp: "1798650000000",
-            nonce: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX", body: body
+            method: "GET", requestTarget: "/path",
+            timestamp: "not-a-timestamp", nonce: nonce, body: Data()
         ))
         XCTAssertThrowsError(try NCCRequestCanonicalizer.canonical(
             method: "GET", requestTarget: "/path",
-            timestamp: "1798650000000", nonce: "short", body: body
+            timestamp: timestamp, nonce: "short", body: Data()
+        ))
+        XCTAssertThrowsError(try NCCRequestCanonicalizer.canonical(
+            method: "GET /admin", requestTarget: "/path",
+            timestamp: timestamp, nonce: nonce, body: Data()
+        ))
+        XCTAssertThrowsError(try NCCRequestCanonicalizer.canonical(
+            method: "GET", requestTarget: "https://example.com/path",
+            timestamp: timestamp, nonce: nonce, body: Data()
         ))
     }
 }
@@ -51,8 +90,7 @@ private extension Data {
     init?(base64URL value: String) {
         var base64 = value.replacingOccurrences(of: "-", with: "+")
             .replacingOccurrences(of: "_", with: "/")
-        let padding = (4 - base64.count % 4) % 4
-        base64 += String(repeating: "=", count: padding)
+        base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
         self.init(base64Encoded: base64)
     }
 }
