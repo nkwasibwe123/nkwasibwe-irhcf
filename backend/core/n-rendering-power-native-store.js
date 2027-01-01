@@ -470,7 +470,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       );
       if (!service.rowCount) throw Object.assign(new Error("Service not found."), { status: 404, code: "N_RP_SERVICE_NOT_FOUND" });
       const existing = await client.query(
-        "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, d.artifact_digest, d.created_at, d.updated_at, b.id AS build_id, b.status AS build_status FROM n_rp_deployments d LEFT JOIN n_rp_builds b ON b.deployment_id=d.id WHERE d.service_id=$1 AND d.idempotency_key=$2",
+        "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, d.spec_version_snapshot, d.artifact_digest, d.created_at, d.updated_at, b.id AS build_id, b.status AS build_status FROM n_rp_deployments d LEFT JOIN n_rp_builds b ON b.deployment_id=d.id WHERE d.service_id=$1 AND d.idempotency_key=$2",
         [serviceId, key]
       );
       if (existing.rowCount) return { ...existing.rows[0], idempotentReplay: true };
@@ -505,7 +505,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function listDeployments(userId, serviceId) {
     const result = await pool.query(
-      "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, d.artifact_digest, d.error_code, d.error_summary, d.created_at, d.updated_at FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND s.id=$2 ORDER BY d.revision DESC",
+      "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, d.spec_version_snapshot, d.artifact_digest, d.error_code, d.error_summary, d.created_at, d.updated_at FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND s.id=$2 ORDER BY d.revision DESC",
       [ownerId(userId), serviceId]
     );
     return result.rows;
@@ -582,7 +582,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function getDeployment(userId, deploymentId) {
     const result = await pool.query(
-      "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, d.artifact_digest, d.error_code, d.error_summary, d.created_at, d.updated_at FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
+      "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, d.spec_version_snapshot, d.artifact_digest, d.error_code, d.error_summary, d.created_at, d.updated_at FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
       [ownerId(userId), deploymentId]
     );
     return result.rows[0] || null;
@@ -776,7 +776,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function getBuild(userId, deploymentId) {
     const result = await pool.query(
-      "SELECT b.id, b.deployment_id, b.status, b.source_revision, b.builder_provider_id, b.artifact_digest, b.artifact_reference, b.sbom_digest, b.provenance, b.error_code, b.error_summary, b.created_at, b.updated_at FROM n_rp_builds b JOIN n_rp_deployments d ON d.id=b.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
+      "SELECT b.id, b.deployment_id, b.status, b.source_revision, b.spec_snapshot, b.spec_version_snapshot, b.builder_provider_id, b.artifact_digest, b.artifact_reference, b.sbom_digest, b.provenance, b.error_code, b.error_summary, b.created_at, b.updated_at FROM n_rp_builds b JOIN n_rp_deployments d ON d.id=b.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
       [ownerId(userId), deploymentId]
     );
     return result.rows[0] || null;
@@ -785,7 +785,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   async function listQueuedBuilds(limit = 20) {
     const safeLimit = Math.max(1, Math.min(100, Number.isInteger(limit) ? limit : 20));
     const result = await pool.query(
-      "SELECT b.id, b.deployment_id, b.status, b.source_revision, b.spec_snapshot, d.service_id FROM n_rp_builds b JOIN n_rp_deployments d ON d.id=b.deployment_id WHERE b.status='queued' ORDER BY b.created_at, b.id LIMIT $1",
+      "SELECT b.id, b.deployment_id, b.status, b.source_revision, b.spec_snapshot, b.spec_version_snapshot, d.spec_version_snapshot AS deployment_spec_version_snapshot, d.service_id FROM n_rp_builds b JOIN n_rp_deployments d ON d.id=b.deployment_id WHERE b.status='queued' ORDER BY b.created_at, b.id LIMIT $1",
       [safeLimit]
     );
     return result.rows;
