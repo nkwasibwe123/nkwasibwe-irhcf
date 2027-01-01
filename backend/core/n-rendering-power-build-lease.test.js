@@ -1,0 +1,73 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createNativeBuildLeaseController } = require("./n-rendering-power-build-lease");
+
+function leasePool() {
+  const statements = [];
+  let claimed = false;
+  const build = { id: "build-1", deployment_id: "deployment-1", source_revision: "main-abc", spec_snapshot: { runtime: "node" }, spec_version_snapshot: 1, attempt_count: 0, lease_generation: 0 };
+  const pool = {
+    statements,
+    async query(sql, params = []) {
+      statements.push({ sql, params });
+      if (sql.includes("SELECT b.id, b.deployment_id") && sql.includes("FOR UPDATE OF b SKIP LOCKED")) {
+        if (claimed) return { rowCount: 0, rows: [] };
+        claimed = true;
+        return { rowCount: 1, rows: [{ ...build }] };
+      }
+      if (sql.includes("UPDATE n_rp_builds") && sql.includes("lease_token_hash=$2")) {
+        return { rowCount: 1, rows: [{ ...build, status: "building", attempt_count: 1, lease_generation: params[4], lease_expires_at: new Date(Date.now() + params[3]).toISOString() }] };
+      }
+      if (sql.includes("UPDATE n_rp_deployments SET status='building'")) return { rowCount: 1, rows: [{ id: "deployment-1" }] };
+      if (sql.includes("UPDATE n_rp_builds") && sql.includes("lease_expires_at=CURRENT_TIMESTAMP")) return { rowCount: 1, rows: [{ id: "build-1", lease_generation: 1, lease_expires_at: new Date(Date.now() + 30000).toISOString() }] };
+      if (sql.includes("SELECT id, lease_generation FROM n_rp_builds")) return { rowCount: 1, rows: [{ id: "build-1", lease_generation: 1 }] };
+      if (sql.includes("SET lease_token_hash=NULL")) return { rowCount: 1, rows: [{ id: "build-1" }] };
+      return { rowCount: 1, rows: [] };
+    },
+    async connect() {
+      return {
+        query: async (sql, params = []) => {
+          if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql)) { statements.push({ sql, params }); return { rows: [] }; }
+          return pool.query(sql, params);
+        },
+        release() {}
+      };
+    }
+  };
+  return pool;
+}
+
+test("native build leases use hashed bearer tokens, SKIP LOCKED and bounded attempts", async () => {
+  const pool = leasePool();
+  const leases = createNativeBuildLeaseController(pool, { leaseTtlMs: 15000, maxAttempts: 4 });
+  await leases.ensureSchema();
+  const schema = pool.statements.map(x => x.sql).join("\n");
+  assert.match(schema, /lease_token_hash/);
+  assert.match(schema, /attempt_count/);
+  assert.match(schema, /lease_generation/);
+  assert.match(schema, /SKIP LOCKED/);
+  assert.match(schema, /DEFAULT 4/);
+
+  const claim = await leases.claimNextBuild("worker-a");
+  assert.equal(claim.id, "build-1");
+  assert.equal(claim.status, "building");
+  assert.equal(claim.workerId, "worker-a");
+  assert.ok(claim.leaseToken.length >= 32);
+  const claimSql = pool.statements.find(x => x.sql.includes("lease_token_hash=$2"));
+  assert.notEqual(claimSql.params[1], claim.leaseToken, "only a SHA-256 token hash is persisted");
+
+  const heartbeat = await leases.heartbeat("build-1", "worker-a", claim.leaseToken);
+  assert.equal(heartbeat.id, "build-1");
+  await leases.assertLease({ query: pool.query }, "build-1", "worker-a", claim.leaseToken);
+  await leases.release("build-1", "worker-a", claim.leaseToken);
+  await assert.rejects(() => leases.heartbeat("build-1", "worker-b", claim.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
+  assert.equal((await leases.claimNextBuild("worker-b")), null);
+});
+
+test("native build lease rejects invalid worker identity and missing tokens", async () => {
+  const leases = createNativeBuildLeaseController(leasePool());
+  await assert.rejects(() => leases.claimNextBuild("x"), error => error.code === "N_RP_INVALID_BUILD_WORKER");
+  await assert.rejects(() => leases.heartbeat("build-1", "worker-a", "short"), error => error.code === "N_RP_BUILD_LEASE_INVALID");
+});
