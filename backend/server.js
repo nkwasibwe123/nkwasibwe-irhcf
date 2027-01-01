@@ -33140,6 +33140,11 @@ const autonomousSandboxUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE || "").toLowerCase() === "true";
 const autonomousSandboxZeroCostConfirmed =
   String(process.env.IRHCF_SANDBOX_ZERO_COST_CONFIRMED || "").toLowerCase() === "true";
+// A private endpoint alone cannot prove that model inference is unmetered.
+// Require a separate explicit zero-cost declaration before treating it as
+// eligible for autonomous build execution.
+const autonomousLocalModelZeroCostConfirmed =
+  String(process.env.IRHCF_LOCAL_LLM_ZERO_COST_CONFIRMED || "").toLowerCase() === "true";
 
 const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
   search: searchIRHCF,
@@ -33171,7 +33176,7 @@ const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
   allowBillableSandboxUsage: autonomousSandboxUsageApproved,
   allowZeroCostSandboxUsage: autonomousSandboxZeroCostConfirmed,
   providerConfigured: Boolean(localModelConfigured),
-  localProviderConfigured: localModelConfigured,
+  localProviderConfigured: localModelConfigured && autonomousLocalModelZeroCostConfirmed,
   sandboxConfigured: autonomousSandboxConfigured,
   sandboxHealthCheck: () => checkSandboxRunner(),
   pollIntervalMs: Number(process.env.IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS) || 60000,
