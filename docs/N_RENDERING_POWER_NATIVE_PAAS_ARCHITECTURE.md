@@ -319,3 +319,6 @@ This host boundary is intentionally conservative. Other Git providers and enterp
 
 
 The GitHub archive-host exception is provider-scoped: `codeload.github.com` is admitted only when the configured repository origin is `github.com`. A GitLab or other provider repository cannot use that exception. Additional provider-specific archive hosts must be explicitly added with matching worker regression coverage; there is no wildcard CDN or arbitrary redirect allowlist.
+
+
+The worker also binds every admitted source request path to the configured repository path (after removing a terminal `.git` suffix). Requests to another repository path on the same allowed hostname are rejected with `N_RP_SOURCE_PATH_BLOCKED`; this applies to initial requests and redirects. This is a repository-path boundary, not a complete checkout implementation.
