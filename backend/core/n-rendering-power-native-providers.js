@@ -65,6 +65,14 @@ function createNativeProviderRegistry() {
         typeof target.endpoint !== "string" || !/^sha256:[a-f0-9]{64}$/.test(String(target.artifactDigest || ""))) {
       throw Object.assign(new Error("Runtime health check target is incomplete."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
     }
+    let endpoint;
+    try { endpoint = new URL(target.endpoint); } catch { endpoint = null; }
+    if (!endpoint || !["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+      throw Object.assign(new Error("Runtime health target must be a credential-free HTTP(S) endpoint without query or fragment."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
+    }
+    if (target.healthCheckPath != null && (typeof target.healthCheckPath !== "string" || !target.healthCheckPath.startsWith("/") || target.healthCheckPath.startsWith("//") || target.healthCheckPath.includes("..") || target.healthCheckPath.length > 512 || /[\\\\\r\n]/.test(target.healthCheckPath))) {
+      throw Object.assign(new Error("Runtime health-check path is invalid."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
+    }
     const result = await provider.healthCheck(Object.freeze({
       releaseId: target.releaseId,
       endpoint: target.endpoint,
