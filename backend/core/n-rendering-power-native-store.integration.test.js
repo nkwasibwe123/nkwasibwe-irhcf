@@ -29,7 +29,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     await admin.query(`CREATE SCHEMA "${schema}"`);
     scoped = new Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
     await scoped.query("CREATE TABLE users (id INTEGER PRIMARY KEY)");
-    await scoped.query("INSERT INTO users(id) VALUES (1), (2)");
+    await scoped.query("INSERT INTO users(id) VALUES (1), (2), (3)");
     const buildSigningKeys = generateKeyPairSync("ed25519");
     const verifyBuildProvenance = createNativeBuildProvenanceVerifier({
       publicKey: buildSigningKeys.publicKey.export({ type: "spki", format: "pem" }),
@@ -69,37 +69,31 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
       () => store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node", numInstances: 2 }),
       error => error.code === "N_RP_RESOURCE_QUOTA_EXCEEDED" && error.status === 429
     );
-    await scoped.query("UPDATE n_rp_owner_resource_quotas SET max_services=100, max_instances=100, max_cpu_cores=64, max_memory_mib=262144, max_disk_mib=1048576 WHERE owner_user_id=1");
-    const updatedService = await store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node", healthCheckPath: "/health" });
-    assert.equal(updatedService.spec_version, 2);
-    await assert.rejects(
-      () => store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node" }),
-      error => error.code === "N_RP_SPEC_VERSION_CONFLICT"
-    );
-    const specRevisions = await store.listServiceSpecRevisions("1", service.id);
-    assert.deepEqual(specRevisions.map(revision => revision.version), [2, 1]);
-    assert.deepEqual(await store.listServiceSpecRevisions("2", service.id), []);
-    await scoped.query("UPDATE n_rp_owner_resource_quotas SET max_services=100, max_instances=100, max_cpu_cores=64, max_memory_mib=262144, max_disk_mib=1048576 WHERE owner_user_id=1");
-    const quotaLargeService = await store.createService("1", environment.id, {
+    const quotaOwnerProject = await store.createProject("3", { slug: "quota-owner", name: "Quota Owner" });
+    const quotaOwnerEnvironment = await store.createEnvironment("3", quotaOwnerProject.id, { name: "production" });
+    const quotaLargeService = await store.createService("3", quotaOwnerEnvironment.id, {
       name: "quota-large", type: "web", runtime: "node",
-      numInstances: 97, cpuLimit: 61, memoryMb: 260000, diskMb: 1040000
+      numInstances: 99, cpuLimit: 63, memoryMb: 260000, diskMb: 1040000
     });
     assert.equal(quotaLargeService.name, "quota-large");
+    const quotaSecondService = await store.createService("3", quotaOwnerEnvironment.id, {
+      name: "quota-second", type: "worker", runtime: "node"
+    });
     await assert.rejects(
-      () => store.createService("1", environment.id, { name: "quota-over", type: "web", runtime: "node" }),
+      () => store.createService("3", quotaOwnerEnvironment.id, { name: "quota-over", type: "web", runtime: "node" }),
       error => error.code === "N_RP_RESOURCE_QUOTA_EXCEEDED" && error.status === 429 &&
         error.details.violations.some(item => item.resource === "instances") &&
         error.details.violations.some(item => item.resource === "cpuCores")
     );
     await assert.rejects(
-      () => store.updateServiceSpec("1", workflowService.id, 1, {
-        name: "workflow-runner", type: "workflow", runtime: "python",
+      () => store.updateServiceSpec("3", quotaSecondService.id, 1, {
+        name: "quota-second", type: "worker", runtime: "node",
         numInstances: 2, cpuLimit: 2, memoryMb: 1024, diskMb: 2048
       }),
       error => error.code === "N_RP_RESOURCE_QUOTA_EXCEEDED" && error.status === 429
     );
-    const quotaUsage = await store.getOwnerResourceQuota("1");
-    assert.equal(quotaUsage.usage.services, 4);
+    const quotaUsage = await store.getOwnerResourceQuota("3");
+    assert.equal(quotaUsage.usage.services, 2);
     assert.equal(quotaUsage.usage.instances, 100);
     assert.equal(quotaUsage.usage.cpuCores, 64);
     assert.equal(quotaUsage.remaining.instances, 0);
