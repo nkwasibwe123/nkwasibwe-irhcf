@@ -134,6 +134,8 @@ function makeStore(pool) {
       return { id: build.id, deployment_id: build.deployment_id, status: "building", workerId, leaseToken, lease_generation: counter };
     },
     async assertLease(_client, buildId, workerId, leaseToken) {
+      if (typeof workerId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{2,127}$/.test(workerId)) throw Object.assign(new Error("Invalid worker identity."), { code: "N_RP_INVALID_BUILD_WORKER" });
+      if (typeof leaseToken !== "string" || leaseToken.length < 32) throw Object.assign(new Error("Invalid lease token."), { code: "N_RP_BUILD_LEASE_INVALID" });
       const current = leases.get(buildId);
       if (!current || current.workerId !== workerId || current.leaseToken !== leaseToken) {
         throw Object.assign(new Error("Build lease lost."), { status: 409, code: "N_RP_BUILD_LEASE_LOST" });
@@ -316,7 +318,7 @@ test("native build failure transitions require the active lease and atomically r
   const build = await store.getBuild("7", deployment.id);
   const lease = await store.claimNextBuild("failure-worker");
   await assert.rejects(
-    () => store.transitionBuild(build.id, "building", "failed", { reason: "builder_error" }),
+    () => store.transitionBuild(build.id, "building", "failed", { reason: "builder_error" }, { workerId: "failure-worker" }),
     error => error.code === "N_RP_BUILD_LEASE_INVALID"
   );
   await assert.rejects(
