@@ -80,6 +80,10 @@ function createNativeBuildWorker({
       let heartbeatInFlight = false;
       let heartbeatPromise = null;
       let buildTimedOut = false;
+      let rejectBuildAbort;
+      const buildAbortPromise = new Promise((_, reject) => { rejectBuildAbort = reject; });
+      const onBuildAbort = () => rejectBuildAbort(controller.signal.reason || Object.assign(new Error("Native build was aborted."), { code: "N_RP_BUILD_ABORTED" }));
+      controller.signal.addEventListener("abort", onBuildAbort, { once: true });
       const heartbeatTimer = setIntervalFn(() => {
         if (heartbeatInFlight || heartbeatFailure || controller.signal.aborted) return;
         heartbeatInFlight = true;
@@ -97,7 +101,7 @@ function createNativeBuildWorker({
       }, maxBuildDuration);
       if (typeof buildTimeoutTimer?.unref === "function") buildTimeoutTimer.unref();
       try {
-        const artifact = await builder.build(Object.freeze({
+        const buildPromise = Promise.resolve().then(() => builder.build(Object.freeze({
           buildId: claim.id,
           deploymentId: claim.deployment_id,
           sourceRevision: claim.source_revision,
@@ -110,7 +114,11 @@ function createNativeBuildWorker({
           deploymentRevision: claim.revision,
           maxBuildDurationMs: maxBuildDuration,
           signal: controller.signal
-        }));
+        })));
+        // A provider that ignores AbortSignal must not hold the worker loop forever.
+        // The isolated provider remains responsible for terminating its host process.
+        buildPromise.catch(() => {});
+        const artifact = await Promise.race([buildPromise, buildAbortPromise]);
         if (heartbeatPromise) await heartbeatPromise;
         if (heartbeatFailure) throw heartbeatFailure;
         if (buildTimedOut) throw Object.assign(new Error("Native build exceeded its maximum execution time."), { code: "N_RP_BUILD_TIMEOUT" });
@@ -138,6 +146,7 @@ function createNativeBuildWorker({
       } finally {
         clearIntervalFn(heartbeatTimer);
         clearTimeoutFn(buildTimeoutTimer);
+        controller.signal.removeEventListener("abort", onBuildAbort);
         activeAbortController = null;
         activeShutdownRequested = false;
       }
