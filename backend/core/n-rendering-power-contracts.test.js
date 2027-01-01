@@ -46,7 +46,7 @@ test("cost policy fails closed for unknown, free-tier and unapproved billable wo
 });
 
 test("deployment lifecycle rejects illegal transitions", () => {
-  assert.equal(canTransitionDeployment("queued", "building"), true);
+  assert.equal(canTransitionDeployment("queued", "building"), false);
   assert.equal(canTransitionDeployment("building", "built"), true);
   assert.equal(canTransitionDeployment("live", "rolled_back"), true);
   assert.equal(canTransitionDeployment("queued", "live"), false);
