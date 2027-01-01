@@ -87,8 +87,15 @@ const { createNativeNRenderingPowerRouter } = require("./routes/n-rendering-powe
 const { createNativeNRenderingPowerStore } = require("./core/n-rendering-power-native-store");
 const { createNativeProviderRegistry } = require("./core/n-rendering-power-native-providers");
 const { createNativeBuilderIsolationVerifier } = require("./core/n-rendering-power-builder-isolation");
+const { createNativeBuildProvenanceVerifier } = require("./core/n-rendering-power-build-provenance");
 const { createNativeBuildQueueMonitor } = require("./core/n-rendering-power-build-monitor");
-const nativeNRenderingPowerStore = createNativeNRenderingPowerStore(pool);
+const nativeBuildProvenanceVerifier = createNativeBuildProvenanceVerifier({
+  publicKey: process.env.N_RP_BUILD_PROVENANCE_PUBLIC_KEY || "",
+  keyId: process.env.N_RP_BUILD_PROVENANCE_KEY_ID || ""
+});
+const nativeNRenderingPowerStore = createNativeNRenderingPowerStore(pool, {
+  verifyBuildProvenance: nativeBuildProvenanceVerifier
+});
 const nativeBuilderIsolationVerifier = createNativeBuilderIsolationVerifier({
   publicKey: process.env.N_RP_BUILDER_ISOLATION_PUBLIC_KEY || "",
   keyId: process.env.N_RP_BUILDER_ISOLATION_KEY_ID || ""
