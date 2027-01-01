@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createNativeNRenderingPowerStore } = require("./n-rendering-power-native-store");
+const { createNativeProviderRegistry } = require("./n-rendering-power-native-providers");
 
 function fakePool({ projectExists = true, environmentExists = true } = {}) {
   const statements = [];
@@ -17,6 +18,10 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
       if (sql.includes("SELECT d.artifact_digest, s.spec FROM n_rp_deployments")) {
         const row = deployments.find(d => d.id === params[0]);
         return { rowCount: row ? 1 : 0, rows: row ? [{ artifact_digest: row.artifact_digest, spec: { healthCheckPath: "/health" } }] : [] };
+      }
+      if (sql.includes("SELECT id, runtime_provider_id, endpoint, artifact_digest FROM n_rp_releases WHERE id=$1 FOR UPDATE")) {
+        const row = releases.find(r => r.id === params[0]);
+        return { rowCount: row ? 1 : 0, rows: row ? [{ id: row.id, runtime_provider_id: row.runtime_provider_id, endpoint: row.endpoint, artifact_digest: row.artifact_digest }] : [] };
       }
       if (sql.includes("UPDATE n_rp_releases SET status=$3")) {
         const row = releases.find(r => r.id === params[0] && r.status === params[1]);
@@ -253,8 +258,15 @@ test("older deployment revisions cannot be promoted after a newer request exists
 });
 
 
-test("native release state machine validates provider endpoint and health before promotion", async () => {
+test("native release state machine requires provider-issued health attestation bound to exact release", async () => {
   const store = createNativeNRenderingPowerStore(fakePool());
+  const registry = createNativeProviderRegistry();
+  let healthy = true;
+  registry.register("runtime", {
+    id: "local-runtime", costClass: "zero-cost-local", isolationVerified: true,
+    deploy() {}, inspect() {}, stop() {},
+    healthCheck: async () => ({ healthy, statusCode: healthy ? 200 : 503, latencyMs: 15 })
+  });
   const deployment = await store.createDeployment("7", "service-1", "release-key-0001");
   const build = await store.getBuild("7", deployment.id);
   await store.transitionBuild(build.id, "queued", "building");
@@ -265,11 +277,17 @@ test("native release state machine validates provider endpoint and health before
   await assert.rejects(() => store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "https://user:pass@host" }), error => error.code === "N_RP_INVALID_RUNTIME_ENDPOINT");
   const starting = await store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "http://api.internal:3000" });
   assert.equal(starting.status, "starting");
-  await assert.rejects(() => store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: true, statusCode: 200, apiToken: "never-store" } }), error => error.code === "N_RP_INVALID_HEALTH_RESULT");
-  await assert.rejects(() => store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: false, statusCode: 503 } }), error => error.code === "N_RP_HEALTH_STATE_MISMATCH");
-  const healthy = await store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: true, statusCode: 200, latencyMs: 15 } });
-  assert.equal(healthy.status, "healthy");
+  await assert.rejects(() => store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: true, statusCode: 200 } }), error => error.code === "N_RP_INVALID_HEALTH_ATTESTATION");
+  healthy = false;
+  const failedAttestation = await registry.checkReleaseHealth("local-runtime", { releaseId: release.id, endpoint: starting.endpoint, artifactDigest: digest, healthCheckPath: "/health" });
+  await assert.rejects(() => store.transitionRelease(release.id, "starting", "healthy", { healthAttestation: failedAttestation }), error => error.code === "N_RP_HEALTH_STATE_MISMATCH");
+  healthy = true;
+  const attestation = await registry.checkReleaseHealth("local-runtime", { releaseId: release.id, endpoint: starting.endpoint, artifactDigest: digest, healthCheckPath: "/health" });
+  const promoted = await store.transitionRelease(release.id, "starting", "healthy", { healthAttestation: attestation });
+  assert.equal(promoted.status, "healthy");
+  await assert.rejects(() => store.transitionRelease(release.id, "healthy", "unhealthy", { healthAttestation: attestation }), error => error.code === "N_RP_RUNTIME_HEALTH_ATTESTATION_MISMATCH" || error.code === "N_RP_INVALID_RELEASE_TRANSITION");
 });
+
 
 
 test("native secret store fails closed when its encryption key is absent", async () => {
