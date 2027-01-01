@@ -45,6 +45,16 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
       const project = await store.createProject(req.user.id, req.body || {});
       return res.status(201).json({ success: true, project });
     }));
+    router.get("/projects/:projectId/audit", run(async (req, res) => {
+      if (!/^[0-9a-f-]{36}$/i.test(req.params.projectId)) return res.status(400).json({ success: false, code: "N_RP_INVALID_PROJECT_ID" });
+      const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+      const offset = req.query.offset === undefined ? 0 : Number(req.query.offset);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0 || offset > 10000) {
+        return res.status(400).json({ success: false, code: "N_RP_INVALID_AUDIT_PAGINATION" });
+      }
+      const events = await store.listAuditEvents(req.user.id, req.params.projectId, limit, offset);
+      return res.json({ success: true, events, limit, offset });
+    }));
     router.get("/projects/:projectId/environments", run(async (req, res) => {
       const environments = await store.listEnvironments(req.user.id, req.params.projectId);
       return res.json({ success: true, environments });
