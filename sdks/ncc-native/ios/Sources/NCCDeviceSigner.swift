@@ -12,6 +12,22 @@ public final class NCCDeviceSigner {
         public let timestamp: String
         public let nonce: String
         public let signature: String
+
+        /// Apply these exact field names to the same request bytes that were signed.
+        public var httpHeaderFields: [String: String] {
+            [
+                "X-NCC-Device-ID": deviceID,
+                "X-NCC-Timestamp": timestamp,
+                "X-NCC-Nonce": nonce,
+                "X-NCC-Signature": signature
+            ]
+        }
+
+        public func apply(to request: inout URLRequest) {
+            for (name, value) in httpHeaderFields {
+                request.setValue(value, forHTTPHeaderField: name)
+            }
+        }
     }
 
     private let service: String
