@@ -104,7 +104,7 @@ test("rejects contradictory production-readiness claims", () => {
 });
 
 test("validates supplied requirement coverage against the persisted original request", () => {
-  const originalUserRequest = "Build the dashboard\\nAdd authentication";
+  const originalUserRequest = "Build the dashboard\nAdd authentication";
   const task = {
     task: originalUserRequest,
     metadata: {
