@@ -127,3 +127,23 @@ test("source transport fails closed on redirect limit and abort signal", async (
     error => error.code === "N_RP_SOURCE_REQUEST_ABORTED"
   );
 });
+
+test("source transport applies an absolute timeout even when the request never responds", async () => {
+  await assert.rejects(
+    () => fetchPinnedHttpsSource("https://example.org/archive", {
+      timeoutMs: 1000,
+      resolveTarget: async input => ({
+        sourceUrl: input, hostname: "example.org", protocol: "https:",
+        addresses: [{ address: "93.184.216.34", family: 4 }]
+      }),
+      requestImpl: () => {
+        const request = new EventEmitter();
+        request.setTimeout = () => {};
+        request.destroy = error => request.emit("error", error);
+        request.end = () => {};
+        return request;
+      }
+    }),
+    error => error.code === "N_RP_SOURCE_TIMEOUT"
+  );
+});
