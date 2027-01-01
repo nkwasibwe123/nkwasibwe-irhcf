@@ -69,7 +69,7 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
       if (!Number.isInteger(limits?.memoryMiB) || limits.memoryMiB < 128 || limits.memoryMiB > 262144) invalidEvidenceFields.push("memoryMiB");
       if (!Number.isInteger(limits?.diskMiB) || limits.diskMiB < 128 || limits.diskMiB > 1048576) invalidEvidenceFields.push("diskMiB");
       if (!Number.isInteger(limits?.pids) || limits.pids < 16 || limits.pids > 8192) invalidEvidenceFields.push("pids");
-      if (invalidEvidenceFields.length) throw new Error(`Builder registration blocked: invalid isolation evidence fields: ${invalidEvidenceFields.join(", ")}.`);
+      if (invalidEvidenceFields.length) throw new Error(`Builder registration blocked: isolation evidence is incomplete or invalid fields: ${invalidEvidenceFields.join(", ")}.`);
       if (typeof verifyBuilderIsolation !== "function" || verifyBuilderIsolation.configured !== true || verifyBuilderIsolation(provider, evidence) !== true) {
         throw new Error("Builder registration blocked: an independent host isolation verifier has not approved this evidence.");
       }
