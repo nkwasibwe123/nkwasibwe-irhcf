@@ -150,10 +150,15 @@ test("native deployment state transitions use compare-and-set and reject illegal
   const pool = fakePool();
   const store = createNativeNRenderingPowerStore(pool);
   const deployment = await store.createDeployment("7", "service-1", "request-key-0003");
-  const building = await store.transitionDeployment(deployment.id, "queued", "building", { controller: "test" });
-  assert.equal(building.status, "building");
-  await assert.rejects(() => store.transitionDeployment(deployment.id, "queued", "live"), error => error.code === "N_RP_INVALID_DEPLOYMENT_TRANSITION");
-  await assert.rejects(() => store.transitionDeployment(deployment.id, "queued", "building"), error => error.code === "N_RP_DEPLOYMENT_STATE_CONFLICT");
+  await assert.rejects(() => store.transitionDeployment(deployment.id, "queued", "building"), error => error.code === "N_RP_INVALID_DEPLOYMENT_TRANSITION");
+  const build = await store.getBuild("7", deployment.id);
+  await store.transitionBuild(build.id, "queued", "building");
+  const digest = "sha256:" + "9".repeat(64);
+  await store.recordBuildArtifact(build.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } });
+  const deploying = await store.transitionDeployment(deployment.id, "built", "deploying", { controller: "test" });
+  assert.equal(deploying.status, "deploying");
+  await assert.rejects(() => store.transitionDeployment(deployment.id, "built", "live"), error => error.code === "N_RP_INVALID_DEPLOYMENT_TRANSITION");
+  await assert.rejects(() => store.transitionDeployment(deployment.id, "built", "deploying"), error => error.code === "N_RP_DEPLOYMENT_STATE_CONFLICT");
 });
 
 test("native deployment idempotency keys and source revisions are validated", async () => {
