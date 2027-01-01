@@ -117,6 +117,10 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
   return pool;
 }
 
+function testProvenance(builderId, sourceRevision) {
+  return { builderId, sourceRevision, keyId: "test-build-key", issuedAt: new Date().toISOString(), signature: "A".repeat(86) };
+}
+
 function makeStore(pool) {
   const leases = new Map();
   let counter = 0;
@@ -153,7 +157,8 @@ function makeStore(pool) {
     },
     async failExhaustedBuilds() { return { failed: 0, buildIds: [] }; }
   };
-  return createNativeNRenderingPowerStore(pool, { buildLeaseController: controller });
+  const verifyBuildProvenance = Object.assign(() => true, { configured: true });
+  return createNativeNRenderingPowerStore(pool, { buildLeaseController: controller, verifyBuildProvenance });
 }
 
 test("native store keeps build claims disabled unless explicitly enabled by trusted configuration", async () => {
@@ -238,7 +243,7 @@ test("native deployment state transitions use compare-and-set and reject illegal
   const build = await store.getBuild("7", deployment.id);
   const lease = await store.claimNextBuild("unit-worker-1");
   const digest = "sha256:" + "9".repeat(64);
-  await store.recordBuildArtifact(build.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } }, lease);
+  await store.recordBuildArtifact(build.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: testProvenance("local-builder", null) }, lease);
   const deploying = await store.transitionDeployment(deployment.id, "built", "deploying", { controller: "test" });
   assert.equal(deploying.status, "deploying");
   await assert.rejects(() => store.transitionDeployment(deployment.id, "built", "live"), error => error.code === "N_RP_INVALID_DEPLOYMENT_TRANSITION");
@@ -279,7 +284,7 @@ test("native build queue is durable and rejects invalid state transitions and ar
     reference: "registry.local/nkwasibwe/api@" + digest,
     builderProviderId: "local-builder",
     sbomDigest: "sha256:" + "b".repeat(64),
-    provenance: { builderId: "local-builder", sourceRevision: "main-abc123" }
+    provenance: testProvenance("local-builder", "main-abc123")
   }, lease);
   assert.equal(result.status, "succeeded");
   assert.equal(result.artifact_digest, digest);
@@ -298,11 +303,11 @@ test("native build artifacts enforce digest binding, source provenance and secre
   }, lease), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
   await assert.rejects(() => store.recordBuildArtifact(build.id, {
     digest, reference: "registry.local/nkwasibwe/api@" + digest,
-    builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: "other-commit" }
+    builderProviderId: "local-builder", provenance: testProvenance("local-builder", "other-commit")
   }, lease), error => error.code === "N_RP_BUILD_PROVENANCE_MISMATCH");
   await assert.rejects(() => store.recordBuildArtifact(build.id, {
     digest, reference: "registry.local/nkwasibwe/api@" + digest,
-    builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: "main-abc123", apiToken: "must-not-persist" }
+    builderProviderId: "local-builder", provenance: { ...testProvenance("local-builder", "main-abc123"), apiToken: "must-not-persist" }
   }, lease), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
 });
 
