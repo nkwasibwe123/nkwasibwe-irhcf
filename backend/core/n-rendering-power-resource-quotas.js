@@ -9,11 +9,16 @@ const DEFAULT_OWNER_RESOURCE_QUOTAS = Object.freeze({
 });
 
 function resourceRequest(spec = {}) {
+  const read = (value, fallback, minimum, maximum, integer = false) => {
+    if (value === undefined) return fallback;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < minimum || value > maximum || (integer && !Number.isInteger(value))) return Number.NaN;
+    return value;
+  };
   return {
-    instances: spec.numInstances ?? 1,
-    cpuCores: spec.cpuLimit ?? 1,
-    memoryMiB: spec.memoryMb ?? 512,
-    diskMiB: spec.diskMb ?? 1024
+    instances: read(spec.numInstances, 1, 1, 100, true),
+    cpuCores: read(spec.cpuLimit, 1, 0.1, 64),
+    memoryMiB: read(spec.memoryMb, 512, 128, 262144, true),
+    diskMiB: read(spec.diskMb, 1024, 128, 1048576, true)
   };
 }
 
