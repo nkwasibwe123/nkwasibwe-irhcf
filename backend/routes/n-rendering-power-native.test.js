@@ -85,7 +85,9 @@ test("native deployment API queues idempotently without starting execution", asy
     listDeploymentEvents: async () => [{ to_status: "queued", event_type: "deployment.queued" }],
     getBuild: async (userId, id) => id === "d-1" ? { id: "b-1", deployment_id: id, status: "queued" } : null,
     listQueuedBuilds: async () => [{ id: "b-1", status: "queued" }],
-    listBuildEvents: async () => [{ to_status: "queued", event_type: "build.queued" }]
+    listBuildEvents: async () => [{ to_status: "queued", event_type: "build.queued" }],
+    getRelease: async (userId, id) => id === "d-1" ? { id: "r-1", deployment_id: id, status: "queued" } : null,
+    listReleaseEvents: async () => [{ to_status: "queued", event_type: "release.queued" }]
   };
   const app = makeApp("42", "42", store);
   const response = await call(app, "/api/n-rendering-power/native/services/s-1/deployments", {
@@ -116,6 +118,13 @@ test("native deployment API queues idempotently without starting execution", asy
   const buildEvents = await call(app, "/api/n-rendering-power/native/deployments/d-1/build/events");
   assert.equal(buildEvents.status, 200);
   assert.equal(buildEvents.body.events[0].event_type, "build.queued");
+  const release = await call(app, "/api/n-rendering-power/native/deployments/d-1/release");
+  assert.equal(release.status, 200);
+  assert.equal(release.body.release.status, "queued");
+  assert.equal(release.body.runtimeProvisioningStarted, false);
+  const releaseEvents = await call(app, "/api/n-rendering-power/native/deployments/d-1/release/events");
+  assert.equal(releaseEvents.status, 200);
+  assert.equal(releaseEvents.body.events[0].event_type, "release.queued");
 });
 
 test("native deployment API requires an idempotency key and hides foreign deployments", async () => {
