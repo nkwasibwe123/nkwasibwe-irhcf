@@ -15,6 +15,19 @@ test("passes a non-empty result approved by the configured verifier", () => {
   assert.equal(review.policy.noProviderCalls, true);
 });
 
+test("rejects structured objects that contain no actual response or verified artifact", () => {
+  for (const result of [
+    {},
+    { success: true },
+    { success: true, metadata: { completed: true } },
+    { success: true, error: null, diagnostics: "worker finished" }
+  ]) {
+    const review = reviewTaskQuality({ result, verification: { verified: true } });
+    assert.equal(review.passed, false);
+    assert.ok(review.failures.includes("RESULT_PRESENT"));
+  }
+});
+
 test("fails closed on missing, empty, or explicitly failed execution results", () => {
   for (const result of [null, "  ", { success: false }, { error: { code: "UPSTREAM_FAILED" } }]) {
     const review = reviewTaskQuality({ result, verification: { verified: true } });
