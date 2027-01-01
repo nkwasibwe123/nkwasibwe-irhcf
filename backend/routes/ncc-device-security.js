@@ -7,6 +7,7 @@ const NONCE_RE = /^[A-Za-z0-9_-]{20,128}$/;
 const MAX_CLOCK_SKEW_MS = 300000;
 const NONCE_TTL_MS = 600000;
 const CHALLENGE_TTL_MS = 300000;
+let lastNonceCleanupAt = 0;
 
 function decodeSignature(value) {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{80,100}$/.test(value)) throw new Error("Invalid signature encoding.");
@@ -113,6 +114,10 @@ function createNccDeviceSigningMiddleware({ pool } = {}) {
       const canonical=canonicalRequest(method,signedPath,timestampText,nonce,bodyHash);
       if (!crypto.verify("sha256",Buffer.from(canonical,"utf8"),{key:publicKey,dsaEncoding:"ieee-p1363"},signature)) {
         return res.status(401).json({success:false,code:"NCC_SIGNATURE_INVALID"});
+      }
+      if (Date.now()-lastNonceCleanupAt>=60000) {
+        await pool.query("DELETE FROM ncc_device_nonces WHERE expires_at < NOW()");
+        lastNonceCleanupAt=Date.now();
       }
       const consumed=await pool.query("WITH locked_device AS (SELECT id FROM ncc_devices WHERE id=$1 AND user_id=$2 AND status='active' FOR UPDATE), inserted_nonce AS (INSERT INTO ncc_device_nonces(device_id,nonce,expires_at) SELECT id,$3,NOW()+($4*INTERVAL '1 millisecond') FROM locked_device ON CONFLICT(device_id,nonce) DO NOTHING RETURNING device_id), updated_device AS (UPDATE ncc_devices AS d SET last_seen_at=NOW() FROM inserted_nonce AS n WHERE d.id=n.device_id AND d.user_id=$2 AND d.status='active' RETURNING d.id) SELECT id FROM updated_device",[deviceId,userId,nonce,NONCE_TTL_MS]);
       if (consumed.rowCount!==1) return res.status(409).json({success:false,code:"NCC_NONCE_REPLAYED_OR_DEVICE_REVOKED"});
