@@ -42,6 +42,7 @@ test("cron expressions and build filesystem paths are validated without traversa
   assert.equal(validateServiceSpec({ name: "nightly", type: "cron", runtime: "python", schedule: "61 2 * * *" }).valid, false);
   assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", rootDir: "../outside" }).valid, false);
   assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", healthCheckPath: "/health/../admin" }).valid, false);
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", healthCheckPath: "/%2e%2e/admin" }).valid, false);
 });
 
 test("unknown and secret-bearing fields are rejected", () => {
