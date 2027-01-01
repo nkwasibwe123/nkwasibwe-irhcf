@@ -8,11 +8,24 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
   const statements = [];
   const deployments = [];
   const builds = [];
+  const releases = [];
   const pool = {
     statements,
     async query(sql, params = []) {
       statements.push({ sql, params });
       if (sql.includes("SELECT s.id, s.environment_id, s.spec, p.id AS project_id")) return { rowCount: 1, rows: [{ id: params[0], project_id: "project-1" }] };
+      if (sql.includes("SELECT d.artifact_digest, s.spec FROM n_rp_deployments")) {
+        const row = deployments.find(d => d.id === params[0]);
+        return { rowCount: row ? 1 : 0, rows: row ? [{ artifact_digest: row.artifact_digest, spec: { healthCheckPath: "/health" } }] : [] };
+      }
+      if (sql.includes("INSERT INTO n_rp_releases")) {
+        const row = { id: params[0], deployment_id: params[1], service_id: params[2], artifact_digest: params[3], health_check_path: params[4], status: "queued" };
+        releases.push(row); return { rowCount: 1, rows: [row] };
+      }
+      if (sql.includes("FROM n_rp_releases r JOIN n_rp_deployments d") && sql.includes("WHERE p.owner_user_id=$1 AND d.id=$2")) {
+        const row = releases.find(r => r.deployment_id === params[1]); return { rows: row ? [{ ...row }] : [] };
+      }
+      if (sql.includes("FROM n_rp_release_events ev")) return { rows: [{ to_status: "queued", event_type: "release.queued" }] };
       if (sql.includes("SELECT EXISTS (SELECT 1 FROM n_rp_deployments current")) { const current = deployments.find(d => d.id === params[0]); const hasNewer = current ? deployments.some(d => d.service_id === current.service_id && d.revision > current.revision) : false; return { rows: [{ has_newer: hasNewer }] }; }
       if (sql.includes("FROM n_rp_deployments d LEFT JOIN n_rp_builds b")) {
         const found = deployments.find(d => d.service_id === params[0] && d.idempotency_key === params[1]);
