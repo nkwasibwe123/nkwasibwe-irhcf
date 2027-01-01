@@ -53,6 +53,22 @@ test("deployment lifecycle rejects illegal transitions", () => {
   assert.equal(canTransitionDeployment("failed", "building"), false);
 });
 
+test("repository references block private, loopback, metadata and non-HTTPS targets before source checkout", () => {
+  for (const repo of [
+    "https://127.0.0.1/acme/api.git",
+    "https://10.0.0.8/acme/api.git",
+    "https://169.254.169.254/latest/meta-data",
+    "https://localhost/acme/api.git",
+    "https://builder.internal/acme/api.git",
+    "https://acme.local/acme/api.git",
+    "https://github.com:8443/acme/api.git",
+    "git@127.0.0.1:acme/api.git",
+    "git@localhost:acme/api.git"
+  ]) {
+    assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", repo }).valid, false, repo);
+  }
+});
+
 test("repository references reject embedded credentials and build commands reject inline secrets", () => {
   assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", repo: "https://github.com/acme/api.git" }).valid, true);
   assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", repo: "https://user:password@github.com/acme/api.git" }).valid, false);
