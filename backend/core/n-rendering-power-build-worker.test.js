@@ -319,6 +319,55 @@ test("native build worker resolves public repository DNS and passes only a pinne
   assert.equal(typeof redirect.lookup, "function");
 });
 
+test("native build worker exposes the bounded pinned HTTPS transport with the worker abort signal", async () => {
+  const store = fakeStore({
+    async claimNextBuild(workerId, ttl) {
+      return {
+        id: "build-source-transport", deployment_id: "deployment-1", leaseToken: "V".repeat(48),
+        source_revision: "main-abc123", spec_snapshot: { runtime: "node", repo: "https://github.com/org/repo.git" },
+        spec_version_snapshot: 5, lease_generation: 2, attempt_count: 1, workerId, ttl
+      };
+    }
+  });
+  let input;
+  let transportCall;
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: {
+        id: "gvisor-builder",
+        async build(value) {
+          input = value;
+          const response = await value.fetchSource("https://github.com/org/repo/archive/main.zip", {
+            method: "GET", maxBytes: 4096, timeoutMs: 5000
+          });
+          assert.equal(response.statusCode, 200);
+          return { builderProviderId: "gvisor-builder", digest: "sha256:" + "c".repeat(64) };
+        }
+      }
+    }),
+    resolveSourceTarget: async url => ({
+      protocol: "https:", hostname: new URL(url).hostname, port: 443,
+      pathname: new URL(url).pathname, sourceUrl: url,
+      addresses: [{ address: "140.82.112.4", family: 4 }]
+    }),
+    fetchSourceTransport: async (url, options) => {
+      transportCall = { url, options };
+      return { statusCode: 200, headers: {}, body: Buffer.from("archive") };
+    }
+  });
+  const result = await worker.processOnce();
+  assert.equal(result.succeeded, true);
+  assert.equal(typeof input.fetchSource, "function");
+  assert.equal(transportCall.url, "https://github.com/org/repo/archive/main.zip");
+  assert.equal(transportCall.options.method, "GET");
+  assert.equal(transportCall.options.maxBytes, 4096);
+  assert.equal(transportCall.options.timeoutMs, 5000);
+  assert.equal(transportCall.options.signal, input.signal);
+  assert.equal(typeof transportCall.options.resolveTarget, "function");
+});
+
 test("native build worker blocks source DNS rebinding and does not wedge when resolution fails", async () => {
   const store = fakeStore({
     async claimNextBuild(workerId, ttl) {
