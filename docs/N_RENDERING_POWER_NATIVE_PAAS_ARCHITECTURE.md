@@ -17,7 +17,7 @@ Comparable capability coverage is a roadmap and acceptance target, not a claim o
 ### 1. Control plane
 - Native N-RP API and authenticated owner/team dashboard.
 - Tenants, projects, environments, services, deployments, resource quotas, service specifications, approvals and audit events.
-- Declarative service model and versioned deployment specification. Service specifications enforce hard per-service ceilings (up to 100 instances, 64 CPU cores, 262144 MiB memory and 1048576 MiB disk); aggregate per-owner/project quota ledgers and live usage enforcement remain separate required work before provisioning.
+- Declarative service model and versioned deployment specification. Per-service and transactional owner-aggregate ceilings are enforced for service count, instances, CPU, memory and disk; quota accounting is a hard safety limit, not billing or usage metering.
 - Reconciliation controller: desired state versus observed state, idempotent operations, retries, cancellation and drift reporting.
 - Provider/driver interfaces so compute, ingress, storage, database, metrics and build backends can be replaced without coupling product APIs to one host.
 - Render.com remains an optional adapter under providers/render; it is not the native provider.
@@ -101,6 +101,14 @@ The native API exposes:
 - `GET/POST /api/n-rendering-power/native/environments/:environmentId/services`
 
 Creating a service stores a validated desired-state specification only. It does not clone source, build an image, start a container, create a database, allocate a disk, or expose a network endpoint. Those operations remain blocked until isolated native providers and their safety/cost gates are implemented and verified. Schema creation is additive and idempotent; it does not delete existing application data.
+
+## Transactional owner resource quotas
+
+The native store now maintains an owner-scoped quota row in PostgreSQL and serializes concurrent service create/update admission on that row. Before a service is created or its resource specification is changed, the store reads all of that owner's service specifications and evaluates the projected aggregate. A request that would exceed any ceiling is rejected with HTTP 429 and `N_RP_RESOURCE_QUOTA_EXCEEDED`; the transaction does not persist the rejected change.
+
+Default hard ceilings are 100 services, 100 total instances, 64 aggregate CPU cores, 262144 MiB aggregate memory and 1048576 MiB aggregate disk. Omitted per-service resource requests are accounted using conservative defaults (1 instance, 1 CPU core, 512 MiB memory and 1024 MiB disk). These ceilings are bounded by the platform's service-spec maximums and do not imply that compute or storage has been provisioned.
+
+The authenticated owner endpoint `GET /api/n-rendering-power/native/quota` returns configured limits, current aggregate usage and remaining capacity. The quota row is created lazily with database defaults. No billing, payment, metering charge or external resource allocation is performed.
 
 
 ## Native deployment queue and provider contracts
