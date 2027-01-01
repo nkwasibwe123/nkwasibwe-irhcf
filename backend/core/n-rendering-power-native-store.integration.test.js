@@ -82,6 +82,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
       provenance: { builderId: "local-builder", sourceRevision: "main-abc123" }
     }, buildLease);
     assert.equal(artifact.status, "succeeded");
+    await assert.rejects(() => store.heartbeatBuildLease(build.id, "worker-integration-main", buildLease.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
     assert.equal((await store.getBuild("1", first.id)).artifact_digest, digest);
     const buildEvents = await store.listBuildEvents("1", first.id);
     assert.deepEqual(buildEvents.map(event => event.to_status), ["queued", "building", "succeeded"]);
