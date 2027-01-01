@@ -269,3 +269,8 @@ N-RP tracks missing capabilities individually in `CAPABILITIES`; planned items m
 The N Rendering Power dashboard now has a separate **Nkwasibwe Native** panel, distinct from the optional Render.com adapter. It reads the native capability ledger, provider readiness, build-monitor state and owner-scoped project inventory. It supports creating native project/environment/service-spec metadata and queueing a deployment request with an idempotency key. Every mutation is metadata-only: the UI explicitly reports that source checkout, build execution, runtime provisioning and paid infrastructure remain disabled. All server-provided labels and notes are rendered as text, not HTML; authenticated requests use no-store responses.
 
 Service specification validation also enforces numeric five-field cron syntax, rejects invalid ranges and zero steps, constrains root/publish/Dockerfile paths to relative non-traversing paths, and restricts health-check URLs to safe absolute paths without query, fragment, backslash or percent-encoded traversal. These are control-plane validation safeguards; actual scheduler and build execution remain unimplemented.
+
+
+### Native release queue monitor
+
+A second supervised monitor now observes the durable release queue independently of the build queue. It reports queued release depth, provider-set/runtime readiness and the hard-disabled release-execution state through an owner-only endpoint and the native dashboard. It does not claim a release, start a container, publish an endpoint or change a release state. The monitor is active by default and is supervised alongside the build monitor/worker.
