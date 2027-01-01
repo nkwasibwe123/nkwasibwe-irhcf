@@ -51,15 +51,15 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(artifact.status, "succeeded");
     assert.equal((await store.getBuild("1", first.id)).artifact_digest, digest);
 
-    const building = await store.transitionDeployment(first.id, "queued", "building", { test: true });
-    assert.equal(building.status, "building");
+    const deploying = await store.transitionDeployment(first.id, "built", "deploying", { test: true });
+    assert.equal(deploying.status, "deploying");
     const deployment = await store.getDeployment("1", first.id);
-    assert.equal(deployment.status, "building");
+    assert.equal(deployment.status, "deploying");
     assert.equal((await store.getDeployment("2", first.id)), null);
     const events = await store.listDeploymentEvents("1", first.id);
-    assert.deepEqual(events.map(event => event.to_status), ["queued", "building"]);
+    assert.deepEqual(events.map(event => event.to_status), ["queued", "building", "built", "deploying"]);
     const serviceRows = await store.listServices("1", environment.id);
-    assert.equal(serviceRows[0].lifecycle_state, "building");
+    assert.equal(serviceRows[0].lifecycle_state, "deploying");
   } finally {
     if (scoped) await scoped.end();
     await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
