@@ -218,13 +218,18 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
       CREATE TABLE IF NOT EXISTS n_rp_owner_resource_quotas (
         owner_user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-        max_services INTEGER NOT NULL DEFAULT 100 CHECK (max_services BETWEEN 1 AND 10000),
+        max_services INTEGER NOT NULL DEFAULT 100 CHECK (max_services BETWEEN 1 AND 100),
         max_instances INTEGER NOT NULL DEFAULT 100 CHECK (max_instances BETWEEN 1 AND 100),
         max_cpu_cores NUMERIC(8,2) NOT NULL DEFAULT 64 CHECK (max_cpu_cores > 0 AND max_cpu_cores <= 64),
         max_memory_mib INTEGER NOT NULL DEFAULT 262144 CHECK (max_memory_mib BETWEEN 128 AND 262144),
         max_disk_mib INTEGER NOT NULL DEFAULT 1048576 CHECK (max_disk_mib BETWEEN 128 AND 1048576),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
       );
+      UPDATE n_rp_owner_resource_quotas SET max_services=LEAST(max_services,100);
+      ALTER TABLE n_rp_owner_resource_quotas
+        DROP CONSTRAINT IF EXISTS n_rp_owner_resource_quotas_max_services_check;
+      ALTER TABLE n_rp_owner_resource_quotas
+        ADD CONSTRAINT n_rp_owner_resource_quotas_max_services_check CHECK (max_services BETWEEN 1 AND 100);
     `);
     await buildLeases.ensureSchema();
   }
