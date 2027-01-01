@@ -313,7 +313,7 @@ test("native build artifacts enforce digest binding, source provenance and secre
   const digest = "sha256:" + "e".repeat(64);
   await assert.rejects(() => store.recordBuildArtifact(build.id, {
     digest, reference: "registry.local/nkwasibwe/api@sha256:" + "f".repeat(64),
-    builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: "main-abc123" }
+    builderProviderId: "local-builder", provenance: testProvenance("local-builder", "main-abc123")
   }, lease), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
   await assert.rejects(() => store.recordBuildArtifact(build.id, {
     digest, reference: "registry.local/nkwasibwe/api@" + digest,
@@ -332,7 +332,7 @@ test("older deployment revisions cannot be promoted after a newer request exists
   const firstBuild = await store.getBuild("7", first.id);
   const lease = await store.claimNextBuild("unit-worker-4");
   const digest = "sha256:" + "1".repeat(64);
-  await store.recordBuildArtifact(firstBuild.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } }, lease);
+  await store.recordBuildArtifact(firstBuild.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: testProvenance("local-builder", null) }, lease);
   await store.createDeployment("7", "service-1", "ordered-key-0002");
   await assert.rejects(() => store.transitionDeployment(first.id, "built", "deploying"), error => error.code === "N_RP_DEPLOYMENT_SUPERSEDED");
 });
@@ -373,7 +373,7 @@ test("native release state machine requires provider-issued health attestation b
   const build = await store.getBuild("7", deployment.id);
   const lease = await store.claimNextBuild("unit-worker-5");
   const digest = "sha256:" + "8".repeat(64);
-  await store.recordBuildArtifact(build.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } }, lease);
+  await store.recordBuildArtifact(build.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: testProvenance("local-builder", null) }, lease);
   await store.transitionDeployment(deployment.id, "built", "deploying");
   const release = await store.getRelease("7", deployment.id);
   await assert.rejects(() => store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "https://user:pass@host" }), error => error.code === "N_RP_INVALID_RUNTIME_ENDPOINT");
@@ -401,7 +401,7 @@ test("native build completion rejects missing or stale worker leases", async () 
   const build = await store.getBuild("7", deployment.id);
   const lease = await store.claimNextBuild("authorized-worker");
   const digest = "sha256:" + "c".repeat(64);
-  const artifact = { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } };
+  const artifact = { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: testProvenance("local-builder", null) };
   await assert.rejects(() => store.recordBuildArtifact(build.id, artifact), error => error.code === "N_RP_BUILD_LEASE_INVALID");
   await assert.rejects(() => store.recordBuildArtifact(build.id, artifact, { workerId: "other-worker", leaseToken: lease.leaseToken }), error => error.code === "N_RP_BUILD_LEASE_LOST");
   await store.recordBuildArtifact(build.id, artifact, lease);
