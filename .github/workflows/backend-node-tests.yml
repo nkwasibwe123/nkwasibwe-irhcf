@@ -6,7 +6,7 @@ on:
       - "backend/**"
       - ".github/workflows/backend-node-tests.yml"
   push:
-    branches: [main]
+    branches: [main, "ncc-device-security-client-2027-01-01"]
     paths:
       - "backend/**"
       - ".github/workflows/backend-node-tests.yml"
