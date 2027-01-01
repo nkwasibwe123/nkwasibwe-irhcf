@@ -61,7 +61,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     ]);
     assert.equal(concurrentCreates.filter(result => result.status === "fulfilled").length, 1);
     assert.equal(concurrentCreates.filter(result => result.status === "rejected" && result.reason.code === "N_RP_RESOURCE_QUOTA_EXCEEDED").length, 1);
-    const createdQuotaService = concurrentCreates.find(result => result.status === "fulfilled").value;
+    assert.ok(concurrentCreates.find(result => result.status === "fulfilled").value.id);
     const ownerQuota = await store.getOwnerResourceQuota("1");
     assert.equal(ownerQuota.usage.services, 3);
     assert.equal(ownerQuota.remaining.services, 0);
