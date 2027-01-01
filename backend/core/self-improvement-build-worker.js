@@ -59,7 +59,7 @@ class SelfImprovementBuildWorker {
   constructor({
     pool,
     lifecycleRuntime,
-    enabled = false,
+    enabled = true,
     allowBillableProviderUsage = false,
     allowBillableSandboxUsage = false,
     allowZeroCostSandboxUsage = false,
@@ -363,15 +363,18 @@ class SelfImprovementBuildWorker {
 
   start() {
     if (this.running) return this;
+    // The worker supervisor is active by default. Execution remains fail-closed:
+    // tick() will not touch the database, provider or sandbox until every
+    // explicit zero-cost/provider/sandbox authorization gate is satisfied.
     this.running = true;
-    if (!this.isAuthorized) {
-      this.logger.info?.("[SELF_IMPROVEMENT_BUILD] Disabled:", this.disabledReason);
-      return this;
-    }
     this.timer = setInterval(() => this.tick().catch(() => {}), this.pollIntervalMs);
     if (typeof this.timer.unref === "function") this.timer.unref();
+    if (!this.isAuthorized) {
+      this.logger.info?.("[SELF_IMPROVEMENT_BUILD] Active monitor; build execution gated:", this.disabledReason);
+    } else {
+      this.logger.info?.("[SELF_IMPROVEMENT_BUILD] Authorized lifecycle candidate worker started.");
+    }
     this.tick().catch(() => {});
-    this.logger.info?.("[SELF_IMPROVEMENT_BUILD] Lifecycle candidate worker started.");
     return this;
   }
 
