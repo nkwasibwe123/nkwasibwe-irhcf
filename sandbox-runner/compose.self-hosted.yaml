@@ -4,7 +4,7 @@
 services:
   sandbox-runner:
     build:
-      context: ./sandbox-runner
+      context: .
       dockerfile: Dockerfile
     image: irhcf-sandbox-runner:local
     restart: unless-stopped
@@ -43,7 +43,7 @@ services:
   sandbox-image:
     build:
       context: .
-      dockerfile: sandbox-runner/worker.Dockerfile
+      dockerfile: worker.Dockerfile
     image: irhcf-sandbox-worker:local
     entrypoint: ["/bin/sh", "-lc"]
     command: ["node --version && python3 --version"]
