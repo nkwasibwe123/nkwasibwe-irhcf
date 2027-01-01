@@ -6,6 +6,12 @@ function isNativeRuntimeHealthAttestation(value) {
   return Boolean(value && typeof value === "object" && runtimeHealthAttestations.has(value));
 }
 
+function consumeNativeRuntimeHealthAttestation(value) {
+  if (!isNativeRuntimeHealthAttestation(value)) return false;
+  runtimeHealthAttestations.delete(value);
+  return true;
+}
+
 const REQUIRED_PROVIDER_METHODS = Object.freeze(["build", "deploy", "inspect", "stop"]);
 const PROVIDER_KINDS = Object.freeze(["builder", "runtime", "database", "storage", "ingress", "observability"]);
 
@@ -128,4 +134,4 @@ function createNativeReconciler({ store, providers }) {
   return Object.freeze({ reconcileOnce });
 }
 
-module.exports = { REQUIRED_PROVIDER_METHODS, PROVIDER_KINDS, createNativeProviderRegistry, createNativeReconciler, isNativeRuntimeHealthAttestation };
+module.exports = { REQUIRED_PROVIDER_METHODS, PROVIDER_KINDS, createNativeProviderRegistry, createNativeReconciler, isNativeRuntimeHealthAttestation, consumeNativeRuntimeHealthAttestation };
