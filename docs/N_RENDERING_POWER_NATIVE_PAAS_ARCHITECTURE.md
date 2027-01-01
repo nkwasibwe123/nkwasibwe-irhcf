@@ -309,3 +309,10 @@ The PostgreSQL integration suite verifies that rejected metadata leaves both bui
 The native build worker now supplies a builder with a bounded `fetchSource` capability when a repository source is configured. The capability delegates to the pinned HTTPS transport, binds the worker's abort signal, and forces the worker's source-target resolver; builders cannot replace those two controls through per-request options. The transport re-resolves every initial and redirected URL, pins the admitted public addresses for the TLS request, verifies certificates and SNI, and enforces method, header, redirect, timeout and response-size limits.
 
 This is a safe transport primitive and worker handoff, not a completed Git checkout implementation. A builder still needs a reviewed checkout/archive adapter that uses this capability, validates archive formats and extraction paths, enforces repository/revision consistency, and runs only inside an independently verified isolated builder. Build execution remains gated; the always-on worker controller does not execute queued jobs while the gate is closed.
+
+
+### Repository-origin source fetch boundary
+
+The worker additionally constrains the source transport to the configured repository hostname, with the GitHub archive host `codeload.github.com` admitted only for `github.com` repositories. The same host allowlist is applied again when the transport resolves each redirect hop. This prevents a builder from using the source-fetch capability as a general-purpose GET client to unrelated public hosts (for example, to exfiltrate source material in a query string). Credentials and sensitive request headers remain blocked.
+
+This host boundary is intentionally conservative. Other Git providers and enterprise archive hosts need explicit provider-specific allowlist rules and tests before they can use the transport. The Git build capability remains planned: no Git checkout, archive extraction, path validation or OCI build pipeline is claimed as complete.
