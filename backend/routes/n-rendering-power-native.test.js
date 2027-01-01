@@ -82,7 +82,7 @@ test("native deployment API queues idempotently without starting execution", asy
     },
     listDeployments: async (userId, serviceId) => [{ id: "d-1", service_id: serviceId, status: "queued" }],
     getDeployment: async (userId, id) => id === "d-1" ? { id, status: "queued" } : null,
-    listDeploymentEvents: async () => [{ to_status: "queued", event_type: "deployment.queued" }]
+    listDeploymentEvents: async () => [{ to_status: "queued", event_type: "deployment.queued" }],\n    getBuild: async (userId, id) => id === "d-1" ? { id: "b-1", deployment_id: id, status: "queued" } : null
   };
   const app = makeApp("42", "42", store);
   const response = await call(app, "/api/n-rendering-power/native/services/s-1/deployments", {
