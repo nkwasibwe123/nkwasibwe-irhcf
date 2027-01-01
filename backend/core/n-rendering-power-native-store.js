@@ -3,7 +3,6 @@
 const { randomUUID } = require("node:crypto");
 const { createNativeBuildLeaseController } = require("./n-rendering-power-build-lease");
 const { createNativeSecretVault } = require("./n-rendering-power-secret-vault");
-const { DEFAULT_OWNER_RESOURCE_QUOTAS, resourceRequest, sumUsage, evaluateOwnerResourceQuota } = require("./n-rendering-power-resource-quotas");
 const { isNativeRuntimeHealthAttestation, consumeNativeRuntimeHealthAttestation, isConsumedNativeRuntimeHealthAttestation } = require("./n-rendering-power-native-providers");
 const { DEFAULT_OWNER_RESOURCE_QUOTAS, sumUsage, evaluateOwnerResourceQuota } = require("./n-rendering-power-resource-quotas");
 
@@ -22,68 +21,6 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   const buildLeases = options.buildLeaseController || createNativeBuildLeaseController(pool, options.buildLease || {});
   const verifyBuildProvenance = options.verifyBuildProvenance;
-  const enforceResourceQuotas = options.enforceResourceQuotas === true;
-  const ownerResourceQuotas = Object.freeze({ ...DEFAULT_OWNER_RESOURCE_QUOTAS, ...(options.resourceQuotas || {}) });
-
-  async function lockOwnerResourceQuota(client, owner) {
-    const locked = await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [owner]);
-    if (!locked.rowCount) throw Object.assign(new Error("Owner account was not found for resource quota enforcement."), { status: 404, code: "N_RP_OWNER_NOT_FOUND" });
-  }
-
-  async function assertOwnerResourceQuota(client, owner, candidate, excludeServiceId = null) {
-    if (!enforceResourceQuotas) return null;
-    const services = await client.query(
-      `SELECT s.id, s.spec
-         FROM n_rp_services s
-         JOIN n_rp_environments e ON e.id=s.environment_id
-         JOIN n_rp_projects p ON p.id=e.project_id
-        WHERE p.owner_user_id=$1 AND ($2::uuid IS NULL OR s.id<>$2::uuid)`,
-      [owner, excludeServiceId]
-    );
-    const result = evaluateOwnerResourceQuota({
-      services: services.rows,
-      candidate,
-      quotas: ownerResourceQuotas
-    });
-    if (!result.allowed) {
-      throw Object.assign(new Error("The service would exceed the platform owner's aggregate native resource quota."), {
-        status: 409,
-        code: "N_RP_RESOURCE_QUOTA_EXCEEDED",
-        details: result
-      });
-    }
-    return result;
-  }
-
-  async function getOwnerResourceQuota(userId) {
-    const owner = ownerId(userId);
-    const result = await pool.query(
-      `SELECT s.id, s.spec
-         FROM n_rp_services s
-         JOIN n_rp_environments e ON e.id=s.environment_id
-         JOIN n_rp_projects p ON p.id=e.project_id
-        WHERE p.owner_user_id=$1`,
-      [owner]
-    );
-    const current = sumUsage(result.rows);
-    const limits = { ...ownerResourceQuotas };
-    const remaining = {
-      services: limits.maxServices - current.services,
-      instances: limits.maxInstances - current.instances,
-      cpuCores: limits.maxCpuCores - current.cpuCores,
-      memoryMiB: limits.maxMemoryMiB - current.memoryMiB,
-      diskMiB: limits.maxDiskMiB - current.diskMiB
-    };
-    const withinLimits = [
-      ["services", limits.maxServices],
-      ["instances", limits.maxInstances],
-      ["cpuCores", limits.maxCpuCores],
-      ["memoryMiB", limits.maxMemoryMiB],
-      ["diskMiB", limits.maxDiskMiB]
-    ].every(([key, limit]) => Number.isFinite(current[key]) && Number.isFinite(limit) && current[key] <= limit);
-    return { current, limits, remaining, withinLimits, enforcementEnabled: enforceResourceQuotas };
-  }
-
   async function ensureSchema() {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS n_rp_projects (
