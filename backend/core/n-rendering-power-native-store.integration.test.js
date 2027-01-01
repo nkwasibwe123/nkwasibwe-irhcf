@@ -146,7 +146,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const events = await store.listDeploymentEvents("1", newer.id);
     assert.deepEqual(events.map(event => event.to_status), ["queued", "building", "built", "deploying", "live"]);
     const serviceRows = await store.listServices("1", environment.id);
-    assert.equal(serviceRows[0].lifecycle_state, "live");
+    assert.equal(serviceRows.find(row => row.id === service.id)?.lifecycle_state, "live");
 
     const cancellable = await store.createDeployment("1", service.id, "integration-key-0003", "main-ghi789");
     const cancellableBuild = await store.getBuild("1", cancellable.id);
