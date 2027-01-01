@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { Pool } = require("pg");
 const { createNativeNRenderingPowerStore } = require("./n-rendering-power-native-store");
+const { createNativeSecretVault } = require("./n-rendering-power-secret-vault");
 
 const databaseUrl = process.env.N_RENDERING_POWER_TEST_DATABASE_URL;
 
@@ -20,13 +21,22 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     scoped = new Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
     await scoped.query("CREATE TABLE users (id INTEGER PRIMARY KEY)");
     await scoped.query("INSERT INTO users(id) VALUES (1), (2)");
-    const store = createNativeNRenderingPowerStore(scoped);
+    const store = createNativeNRenderingPowerStore(scoped, { secretVault: createNativeSecretVault(Buffer.alloc(32, 7)) });
     await store.ensureSchema();
 
     const project = await store.createProject("1", { slug: "irhcf", name: "IRHCF" });
     assert.equal((await store.listProjects("2")).length, 0);
     const environment = await store.createEnvironment("1", project.id, { name: "production" });
     const service = await store.createService("1", environment.id, { name: "api", type: "web", runtime: "node" });
+    await store.putServiceSecret("1", service.id, "API_TOKEN", "private-secret-value");
+    const secretNames = await store.listServiceSecretNames("1", service.id);
+    assert.deepEqual(secretNames.map(secret => secret.name), ["API_TOKEN"]);
+    assert.deepEqual(await store.listServiceSecretNames("2", service.id), []);
+    assert.deepEqual(await store.getServiceSecretsForExecution(service.id), { API_TOKEN: "private-secret-value" });
+    const secretAudit = await scoped.query("SELECT metadata FROM n_rp_audit_events WHERE action='secret.updated'");
+    assert.equal(JSON.stringify(secretAudit.rows).includes("private-secret-value"), false);
+    await store.deleteServiceSecret("1", service.id, "API_TOKEN");
+    assert.deepEqual(await store.listServiceSecretNames("1", service.id), []);
 
     const first = await store.createDeployment("1", service.id, "integration-key-0001", "main-abc123");
     const replay = await store.createDeployment("1", service.id, "integration-key-0001", "main-abc123");
