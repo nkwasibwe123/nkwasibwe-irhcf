@@ -89,6 +89,7 @@ const { createNativeProviderRegistry } = require("./core/n-rendering-power-nativ
 const { createNativeBuilderIsolationVerifier } = require("./core/n-rendering-power-builder-isolation");
 const { createNativeBuildProvenanceVerifier } = require("./core/n-rendering-power-build-provenance");
 const { createNativeBuildQueueMonitor } = require("./core/n-rendering-power-build-monitor");
+const { createNativeReleaseQueueMonitor } = require("./core/n-rendering-power-release-monitor");
 const { createNativeBuildWorker } = require("./core/n-rendering-power-build-worker");
 const nativeBuildProvenanceVerifier = createNativeBuildProvenanceVerifier({
   publicKey: process.env.N_RP_BUILD_PROVENANCE_PUBLIC_KEY || "",
@@ -109,6 +110,13 @@ const nativeNRenderingPowerBuildMonitor = createNativeBuildQueueMonitor({
   providers: nativeNRenderingPowerProviders,
   enabled: process.env.N_RP_BUILD_WORKER_ENABLED !== "false" && process.env.N_RP_BUILD_WORKER_ENABLED !== "0",
   pollIntervalMs: Number(process.env.N_RP_BUILD_WORKER_POLL_INTERVAL_MS) || 30000,
+  logger: console
+});
+const nativeNRenderingPowerReleaseMonitor = createNativeReleaseQueueMonitor({
+  store: nativeNRenderingPowerStore,
+  providers: nativeNRenderingPowerProviders,
+  enabled: process.env.N_RP_RELEASE_MONITOR_ENABLED !== "false" && process.env.N_RP_RELEASE_MONITOR_ENABLED !== "0",
+  pollIntervalMs: Number(process.env.N_RP_RELEASE_MONITOR_POLL_INTERVAL_MS) || 30000,
   logger: console
 });
 const nativeNRenderingPowerBuildWorker = createNativeBuildWorker({
@@ -538,6 +546,7 @@ app.use("/api/n-rendering-power/native", createNativeNRenderingPowerRouter({
   store: nativeNRenderingPowerStore,
   providerRegistry: nativeNRenderingPowerProviders,
   buildMonitor: nativeNRenderingPowerBuildMonitor,
+  releaseMonitor: nativeNRenderingPowerReleaseMonitor,
   buildWorker: nativeNRenderingPowerBuildWorker
 }));
 
@@ -33440,6 +33449,7 @@ const nInternetSyncWorker = nInternetSyncQueue
 const workerSupervisor = new WorkerSupervisor({
   workers: [
     ...(nativeNRenderingPowerBuildMonitor.getRuntimeState().active ? [{ name: "n-rendering-power-build-monitor", instance: nativeNRenderingPowerBuildMonitor }] : []),
+    ...(nativeNRenderingPowerReleaseMonitor.getRuntimeState().active ? [{ name: "n-rendering-power-release-monitor", instance: nativeNRenderingPowerReleaseMonitor }] : []),
     ...(nativeNRenderingPowerBuildWorker.getRuntimeState().active ? [{ name: "n-rendering-power-build-worker", instance: nativeNRenderingPowerBuildWorker }] : []),
     { name: "task-engine", instance: persistentTaskEngine },
     { name: "schedule", instance: scheduleWorker },
@@ -33820,6 +33830,7 @@ async function startServer() {
       workerSupervisor.start({ startImmediately: true });
       console.log("[WORKER SUPERVISOR] Background worker supervision is online.");
       console.log("[N_RENDERING_POWER] Build queue monitor:", JSON.stringify(nativeNRenderingPowerBuildMonitor.getRuntimeState()));
+      console.log("[N_RENDERING_POWER] Release queue monitor:", JSON.stringify(nativeNRenderingPowerReleaseMonitor.getRuntimeState()));
       console.log("[N_RENDERING_POWER] Build worker:", JSON.stringify(nativeNRenderingPowerBuildWorker.getRuntimeState()));
 
     } else {
