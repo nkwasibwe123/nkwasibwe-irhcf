@@ -100,3 +100,18 @@ The native API exposes:
 - `GET/POST /api/n-rendering-power/native/environments/:environmentId/services`
 
 Creating a service stores a validated desired-state specification only. It does not clone source, build an image, start a container, create a database, allocate a disk, or expose a network endpoint. Those operations remain blocked until isolated native providers and their safety/cost gates are implemented and verified. Schema creation is additive and idempotent; it does not delete existing application data.
+
+
+## Native deployment queue and provider contracts
+
+The native control plane now persists deployment requests independently of the Render.com adapter. Each deployment is tied to an owner-scoped service, receives a monotonically increasing per-service revision, and requires a caller-supplied idempotency key. Repeated requests with the same service/key return the original deployment instead of creating duplicate work. Deployment events and audit events record queueing and controller state changes.
+
+The native API supports queueing and inspecting deployment history:
+- `POST /api/n-rendering-power/native/services/:serviceId/deployments` (requires `Idempotency-Key`)
+- `GET /api/n-rendering-power/native/services/:serviceId/deployments`
+- `GET /api/n-rendering-power/native/deployments/:deploymentId`
+- `GET /api/n-rendering-power/native/deployments/:deploymentId/events`
+
+Queue acceptance is not a deployment: responses explicitly report `executionStarted: false`, `buildStarted: false`, and `provisioningStarted: false`. State transitions use compare-and-set semantics and an explicit allowed transition graph.
+
+A provider registry contract now separates builder and runtime interfaces. Registration fails closed unless the provider declares independently verified isolation and a local zero-cost cost class. The reconciler refuses to claim queued work; execution remains disabled until a separately reviewed host isolation gate and execution controller are implemented. No Docker socket, shell execution, source checkout, build, container, network exposure, or paid infrastructure is enabled by this change.
