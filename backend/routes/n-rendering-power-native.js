@@ -69,7 +69,7 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
       const deployment = await store.createDeployment(req.user.id, req.params.serviceId, idempotencyKey, req.body?.sourceRevision ?? null);
       return res.status(deployment.idempotentReplay ? 200 : 202).json({
         success: true, deployment,
-        queued: true, executionStarted: false, buildStarted: false, provisioningStarted: false,
+        queued: true, executionStarted: false, sourceCheckoutStarted: false, buildStarted: false, provisioningStarted: false,
         message: "Deployment request is durably queued; native execution is not enabled."
       });
     }));
