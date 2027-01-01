@@ -610,7 +610,81 @@
   document.querySelectorAll("[data-tab]").forEach(button => button.addEventListener("click", () => {
     document.querySelectorAll("[data-tab]").forEach(item => item.classList.toggle("active", item === button));
     document.querySelectorAll("[data-panel]").forEach(panel => { panel.hidden = panel.dataset.panel !== button.dataset.tab; });
+    if (button.dataset.tab === "native") refreshNative().catch(error => nativeMessage(error.message, true));
   }));
+  $("nativeRefreshButton").addEventListener("click", () => refreshNative().catch(error => nativeMessage(error.message, true)));
+  $("nativeCapabilityFilter").addEventListener("change", renderNativeCapabilities);
+  $("nativeEnvironmentProject").addEventListener("change", event => loadNativeEnvironments(event.target.value).catch(error => nativeMessage(error.message, true)));
+  $("nativeServiceEnvironment").addEventListener("change", event => loadNativeServices(event.target.value).catch(error => nativeMessage(error.message, true)));
+  $("nativeProjectForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      await nativeApi("/projects", { method: "POST", body: JSON.stringify({ name: $("nativeProjectName").value.trim(), slug: $("nativeProjectSlug").value.trim() }) });
+      event.currentTarget.reset();
+      await refreshNative();
+      nativeMessage("Native project created. No compute or paid resource was provisioned.");
+    } catch (error) { nativeMessage(error.message, true); }
+    finally { button.disabled = false; }
+  });
+  $("nativeEnvironmentForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const projectId = $("nativeEnvironmentProject").value;
+    if (!projectId) return;
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      await nativeApi("/projects/" + encodeURIComponent(projectId) + "/environments", {
+        method: "POST", body: JSON.stringify({ name: $("nativeEnvironmentName").value })
+      });
+      await loadNativeEnvironments(projectId);
+      nativeMessage("Environment created. This is metadata only; no infrastructure was provisioned.");
+    } catch (error) { nativeMessage(error.message, true); }
+    finally { button.disabled = nativeProjects.length === 0; }
+  });
+  $("nativeServiceForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const environmentId = $("nativeServiceEnvironment").value;
+    if (!environmentId) return;
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    button.disabled = true;
+    const spec = {
+      name: $("nativeServiceName").value.trim(),
+      type: $("nativeServiceType").value,
+      runtime: $("nativeServiceRuntime").value
+    };
+    for (const [field, id] of [["repo", "nativeServiceRepo"], ["branch", "nativeServiceBranch"], ["buildCommand", "nativeServiceBuildCommand"], ["startCommand", "nativeServiceStartCommand"]]) {
+      const value = $(id).value.trim();
+      if (value) spec[field] = value;
+    }
+    try {
+      const result = await nativeApi("/environments/" + encodeURIComponent(environmentId) + "/services", {
+        method: "POST", body: JSON.stringify({ spec })
+      });
+      event.currentTarget.reset();
+      await loadNativeServices(environmentId);
+      nativeMessage("Service specification saved (v" + result.service.spec_version + "). No source checkout or runtime was started.");
+    } catch (error) { nativeMessage(error.message, true); }
+    finally { button.disabled = !nativeEnvironments.length; }
+  });
+  $("nativeServicesList").addEventListener("click", async event => {
+    const button = event.target.closest("[data-native-deploy-service]");
+    if (!button) return;
+    const serviceId = button.dataset.nativeDeployService;
+    button.disabled = true;
+    try {
+      const idempotencyKey = "n-rp-ui-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2));
+      const result = await nativeApi("/services/" + encodeURIComponent(serviceId) + "/deployments", {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({})
+      });
+      nativeMessage("Deployment request " + result.deployment.id + " queued. Build and runtime execution remain disabled; no paid resource was started.");
+      await refreshNative();
+    } catch (error) { nativeMessage(error.message, true); }
+    finally { button.disabled = false; }
+  });
   $("connectForm").addEventListener("submit", async event => {
     event.preventDefault();
     const input = $("renderApiKey");
