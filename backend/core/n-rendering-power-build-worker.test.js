@@ -244,6 +244,112 @@ test("native build worker releases its lease during graceful shutdown", async ()
   assert.equal(store.calls.failures, 0);
 });
 
+test("native build worker resolves public repository DNS and passes only a pinned HTTPS lookup to the builder", async () => {
+  const store = fakeStore({
+    async claimNextBuild(workerId, ttl) {
+      this.calls.claims++;
+      return {
+        id: "build-source-1", deployment_id: "deployment-1", leaseToken: "S".repeat(48),
+        source_revision: "main-abc123", spec_snapshot: { runtime: "node", repo: "https://github.com/org/repo.git" },
+        spec_version_snapshot: 4, lease_generation: 1, attempt_count: 1, workerId, ttl
+      };
+    }
+  });
+  let input;
+  const target = {
+    protocol: "https:", hostname: "github.com", port: 443, pathname: "/org/repo.git",
+    sourceUrl: "https://github.com/org/repo.git",
+    addresses: [{ address: "140.82.112.4", family: 4 }]
+  };
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: {
+        id: "gvisor-builder",
+        async build(value) { input = value; return { builderProviderId: "gvisor-builder", digest: "sha256:" + "a".repeat(64) }; }
+      }
+    }),
+    resolveSourceTarget: async url => { assert.equal(url, target.sourceUrl); return target; }
+  });
+  const result = await worker.processOnce();
+  assert.equal(result.succeeded, true);
+  assert.equal(input.sourceTarget, target);
+  assert.equal(typeof input.sourceLookup, "function");
+  assert.equal(input.serviceSpec.repo, undefined, "raw repository URL must not be passed in the unpinned service spec");
+  const pinned = await new Promise((resolve, reject) => input.sourceLookup("github.com", {}, (error, address, family) => error ? reject(error) : resolve({ address, family })));
+  assert.deepEqual(pinned, { address: "140.82.112.4", family: 4 });
+  const redirect = await input.resolveSourceRedirect("https://codeload.github.com/org/repo/zip/refs/heads/main");
+  assert.equal(redirect.target.hostname, "github.com");
+  assert.equal(typeof redirect.lookup, "function");
+});
+
+test("native build worker blocks source DNS rebinding and does not wedge when resolution fails", async () => {
+  const store = fakeStore({
+    async claimNextBuild(workerId, ttl) {
+      this.calls.claims++;
+      return {
+        id: "build-source-2", deployment_id: "deployment-1", leaseToken: "T".repeat(48),
+        source_revision: "main-abc123", spec_snapshot: { runtime: "node", repo: "https://github.com/org/repo.git" },
+        spec_version_snapshot: 4, lease_generation: 1, attempt_count: 1, workerId, ttl
+      };
+    }
+  });
+  let builderCalls = 0;
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: { id: "gvisor-builder", async build() { builderCalls++; return { builderProviderId: "gvisor-builder" }; } }
+    }),
+    resolveSourceTarget: async () => { throw Object.assign(new Error("mixed public/private DNS answers"), { code: "N_RP_SOURCE_ADDRESS_BLOCKED" }); }
+  });
+  const result = await worker.processOnce();
+  assert.equal(result.succeeded, false);
+  assert.equal(result.errorCode, "N_RP_SOURCE_ADDRESS_BLOCKED");
+  assert.equal(builderCalls, 0);
+  assert.equal(store.calls.failures, 1);
+  assert.equal(worker.getRuntimeState().terminationBlocked, false);
+});
+
+test("native build worker caps source redirect repinning at three hops", async () => {
+  const store = fakeStore({
+    async claimNextBuild(workerId, ttl) {
+      return {
+        id: "build-source-3", deployment_id: "deployment-1", leaseToken: "U".repeat(48),
+        source_revision: "main-abc123", spec_snapshot: { runtime: "node", repo: "https://github.com/org/repo.git" },
+        spec_version_snapshot: 4, lease_generation: 1, attempt_count: 1, workerId, ttl
+      };
+    }
+  });
+  const target = {
+    protocol: "https:", hostname: "github.com", port: 443, pathname: "/org/repo.git",
+    sourceUrl: "https://github.com/org/repo.git",
+    addresses: [{ address: "140.82.112.4", family: 4 }]
+  };
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: {
+        id: "gvisor-builder",
+        async build(input) {
+          await input.resolveSourceRedirect("https://github.com/a");
+          await input.resolveSourceRedirect("https://github.com/b");
+          await input.resolveSourceRedirect("https://github.com/c");
+          await input.resolveSourceRedirect("https://github.com/d");
+          return { builderProviderId: "gvisor-builder" };
+        }
+      }
+    }),
+    resolveSourceTarget: async () => target
+  });
+  const result = await worker.processOnce();
+  assert.equal(result.succeeded, false);
+  assert.equal(result.errorCode, "N_RP_SOURCE_REDIRECT_LIMIT");
+  assert.equal(store.calls.failures, 1);
+});
+
 test("native build worker rejects malformed worker identity and incomplete store contracts", () => {
   assert.throws(() => createNativeBuildWorker({ store: fakeStore(), providers: fakeProviders(), workerId: "x" }), /identity is invalid/);
   assert.throws(() => createNativeBuildWorker({ store: {}, providers: fakeProviders() }), /complete fenced build-store contract/);
