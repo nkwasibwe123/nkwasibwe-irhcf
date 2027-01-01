@@ -103,6 +103,10 @@ test("native deployment API queues idempotently without starting execution", asy
   assert.equal(detail.status, 200);
   const events = await call(app, "/api/n-rendering-power/native/deployments/d-1/events");
   assert.equal(events.status, 200);
+  const build = await call(app, "/api/n-rendering-power/native/deployments/d-1/build");
+  assert.equal(build.status, 200);
+  assert.equal(build.body.build.status, "queued");
+  assert.equal(build.body.executionStarted, false);
 });
 
 test("native deployment API requires an idempotency key and hides foreign deployments", async () => {
