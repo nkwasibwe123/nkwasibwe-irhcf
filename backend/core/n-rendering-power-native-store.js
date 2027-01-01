@@ -328,6 +328,26 @@ function createNativeNRenderingPowerStore(pool) {
         "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
         [deploymentId, expectedStatus, nextStatus, `deployment.${nextStatus}`, JSON.stringify(safeMetadata)]
       );
+      if (nextStatus === "deploying") {
+        const build = await client.query(
+          "SELECT d.artifact_digest, s.spec FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id WHERE d.id=$1 FOR UPDATE OF d",
+          [deploymentId]
+        );
+        const digest = build.rows[0]?.artifact_digest;
+        if (!/^sha256:[a-f0-9]{64}$/.test(String(digest || ""))) {
+          throw Object.assign(new Error("A digest-verified build artifact is required before creating a runtime release."), { status: 409, code: "N_RP_BUILD_ARTIFACT_REQUIRED" });
+        }
+        const releaseId = randomUUID();
+        const healthCheckPath = typeof build.rows[0].spec?.healthCheckPath === "string" ? build.rows[0].spec.healthCheckPath : null;
+        await client.query(
+          "INSERT INTO n_rp_releases(id, deployment_id, service_id, artifact_digest, health_check_path) VALUES($1,$2,$3,$4,$5)",
+          [releaseId, deploymentId, updated.rows[0].service_id, digest, healthCheckPath]
+        );
+        await client.query(
+          "INSERT INTO n_rp_release_events(release_id, from_status, to_status, event_type, metadata) VALUES($1,NULL,'queued','release.queued',$2::jsonb)",
+          [releaseId, JSON.stringify({ executionStarted: false, runtimeProvisioningStarted: false })]
+        );
+      }
       const serviceState = ({ queued: "queued", building: "building", built: "built", deploying: "deploying", live: "live", failed: "failed", cancelled: "stopped" })[nextStatus];
       if (serviceState) {
         await client.query("UPDATE n_rp_services SET lifecycle_state=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$3)", [updated.rows[0].service_id, serviceState, deploymentId]);
@@ -348,6 +368,23 @@ function createNativeNRenderingPowerStore(pool) {
     return result.rows;
   }
 
+
+
+  async function getRelease(userId, deploymentId) {
+    const result = await pool.query(
+      "SELECT r.id, r.deployment_id, r.service_id, r.artifact_digest, r.status, r.runtime_provider_id, r.endpoint, r.health_check_path, r.health_check_result, r.error_code, r.error_summary, r.created_at, r.updated_at, r.ready_at, r.stopped_at FROM n_rp_releases r JOIN n_rp_deployments d ON d.id=r.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
+      [ownerId(userId), deploymentId]
+    );
+    return result.rows[0] || null;
+  }
+
+  async function listReleaseEvents(userId, deploymentId) {
+    const result = await pool.query(
+      "SELECT ev.id, ev.from_status, ev.to_status, ev.event_type, ev.metadata, ev.created_at FROM n_rp_release_events ev JOIN n_rp_releases r ON r.id=ev.release_id JOIN n_rp_deployments d ON d.id=r.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2 ORDER BY ev.created_at, ev.id",
+      [ownerId(userId), deploymentId]
+    );
+    return result.rows;
+  }
 
   async function getBuild(userId, deploymentId) {
     const result = await pool.query(
@@ -459,7 +496,7 @@ function createNativeNRenderingPowerStore(pool) {
     return result.rows;
   }
 
-  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, createDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, transitionBuild, recordBuildArtifact };
+  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, createDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionBuild, recordBuildArtifact };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
