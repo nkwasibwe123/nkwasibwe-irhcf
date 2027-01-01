@@ -10,6 +10,14 @@ test("resource requests apply bounded defaults without mutating service specs", 
   assert.deepEqual(spec, { name: "api", type: "web", runtime: "node" });
 });
 
+test("malformed, non-finite and out-of-range resource requests fail closed", () => {
+  const result = evaluateOwnerResourceQuota({
+    candidate: { numInstances: "2", cpuLimit: Infinity, memoryMb: 999999, diskMb: -1 }
+  });
+  assert.equal(result.allowed, false);
+  assert.deepEqual(result.violations.map(item => item.resource), ["instances", "cpuCores", "memoryMiB", "diskMiB"]);
+});
+
 test("usage aggregation accounts for services, replicas, CPU, memory and disk", () => {
   assert.deepEqual(sumUsage([
     { numInstances: 2, cpuLimit: 0.5, memoryMb: 256, diskMb: 512 },
