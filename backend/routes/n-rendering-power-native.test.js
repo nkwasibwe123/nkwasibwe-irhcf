@@ -115,3 +115,13 @@ test("native deployment API requires an idempotency key and hides foreign deploy
   const foreign = await call(app, "/api/n-rendering-power/native/deployments/foreign-id");
   assert.equal(foreign.status, 404);
 });
+
+
+test("native provider readiness reports execution disabled until safe providers exist", async () => {
+  const response = await call(makeApp(), "/api/n-rendering-power/native/providers/readiness");
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.providers, []);
+  assert.equal(response.body.readiness.buildReady, false);
+  assert.equal(response.body.readiness.runtimeReady, false);
+  assert.equal(response.body.readiness.executionEnabled, false);
+});
