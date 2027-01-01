@@ -28,7 +28,7 @@ public final class NCCDeviceSigner {
             throw NSError(domain: "NCCDeviceSigner", code: 4,
                           userInfo: [NSLocalizedDescriptionKey: "This device does not support Secure Enclave; NCC signing is unavailable"])
         }
-        let key: SecureEnclave.P256.Signing.PrivateKey
+        var key: SecureEnclave.P256.Signing.PrivateKey
         if let representation = try loadRepresentation() {
             key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: representation)
         } else {
@@ -42,7 +42,13 @@ public final class NCCDeviceSigner {
                               userInfo: [NSLocalizedDescriptionKey: "Unable to create Secure Enclave key access policy"])
             }
             key = try SecureEnclave.P256.Signing.PrivateKey(compactRepresentable: false, accessControl: access)
-            try saveRepresentation(key.dataRepresentation, access: access)
+            do {
+                try saveRepresentation(key.dataRepresentation)
+            } catch {
+                // Another concurrent caller may have completed first enrollment.
+                guard let existing = try loadRepresentation() else { throw error }
+                key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: existing)
+            }
         }
         let point = key.publicKey.x963Representation
         guard point.count == 65, point[0] == 0x04 else {
@@ -122,13 +128,13 @@ public final class NCCDeviceSigner {
         return data
     }
 
-    private func saveRepresentation(_ data: Data, access: SecAccessControl) throws {
+    private func saveRepresentation(_ data: Data) throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             kSecValueData as String: data,
-            kSecAttrAccessControl as String: access
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         ]
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else {
