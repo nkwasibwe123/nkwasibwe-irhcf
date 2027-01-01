@@ -171,6 +171,18 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal((await store.getBuild("1", leaseDeploymentA.id)).status, "building");
     assert.equal((await store.getBuild("1", leaseDeploymentB.id)).status, "building");
 
+    const exhaustedDeployment = await store.createDeployment("1", service.id, "integration-exhausted-0001", "main-exhausted");
+    const exhaustedLease = await store.claimNextBuild("worker-exhausted-test");
+    assert.equal(exhaustedLease.deployment_id, exhaustedDeployment.id);
+    await scoped.query("UPDATE n_rp_builds SET attempt_count=max_attempts, lease_expires_at=CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE id=$1", [exhaustedLease.id]);
+    const exhausted = await store.failExhaustedBuilds(10);
+    assert.ok(exhausted.buildIds.includes(exhaustedLease.id));
+    assert.equal((await store.getBuild("1", exhaustedDeployment.id)).status, "failed");
+    assert.equal((await store.getDeployment("1", exhaustedDeployment.id)).status, "failed");
+    await assert.rejects(() => store.heartbeatBuildLease(exhaustedLease.id, "worker-exhausted-test", exhaustedLease.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
+    const exhaustedEvents = await store.listBuildEvents("1", exhaustedDeployment.id);
+    assert.ok(exhaustedEvents.some(event => event.event_type === "build.attempts_exhausted"));
+
     const rollback = await store.createRollbackDeployment("1", service.id, newer.id, "integration-rollback-0001");
     assert.equal(rollback.status, "deploying");
     assert.equal(rollback.artifact_digest, newerDigest);
