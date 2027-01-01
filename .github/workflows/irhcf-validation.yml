@@ -171,4 +171,38 @@ jobs:
           done
           echo "Self-hosted image service did not become ready within the retry window."
           exit 1
+  sandbox-compose-config:
+    name: Self-hosted Sandbox Compose configuration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
+      - name: Verify Docker Compose is available
+        run: docker compose version
+
+      - name: Validate Compose and fail-closed defaults
+        shell: bash
+        run: |
+          cat > sandbox-runner/.env <<'ENV'
+          IRHCF_SANDBOX_RUNNER_TOKEN=ci-test-runner-token-not-for-production
+          IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET=ci-test-attestation-secret-at-least-32-characters
+          IRHCF_SANDBOX_EXECUTION_ENABLED=false
+          IRHCF_SANDBOX_ZERO_COST_CONFIRMED=false
+          IRHCF_SANDBOX_MAX_CONCURRENT_RUNS=1
+          ENV
+          docker compose --env-file sandbox-runner/.env -f sandbox-runner/compose.self-hosted.yaml config --format json > /tmp/irhcf-sandbox-compose.json
+          node <<'NODE'
+          const fs = require("node:fs");
+          const config = JSON.parse(fs.readFileSync("/tmp/irhcf-sandbox-compose.json", "utf8"));
+          const runner = config.services?.["sandbox-runner"];
+          const worker = config.services?.["sandbox-image"];
+          if (!runner || !worker) throw new Error("Both sandbox services must be defined.");
+          if (runner.environment?.IRHCF_SANDBOX_EXECUTION_ENABLED !== "false") throw new Error("Sandbox execution must remain disabled by default.");
+          if (runner.environment?.IRHCF_SANDBOX_ZERO_COST_CONFIRMED !== "false") throw new Error("Zero-cost confirmation must remain false by default.");
+          if (!(runner.ports || []).some(port => port.published === "8080" && port.target === 8080 && port.host_ip === "127.0.0.1")) throw new Error("Runner must bind only to loopback.");
+          if (!(runner.volumes || []).some(volume => volume.source === "/var/run/docker.sock" && volume.target === "/var/run/docker.sock")) throw new Error("Expected Docker socket mount is missing; review the privileged host-control risk.");
+          if (!runner.read_only || !Array.isArray(runner.cap_drop) || !runner.cap_drop.includes("ALL")) throw new Error("Runner filesystem/capability hardening is missing.");
+          if (!worker.build) throw new Error("Sandbox worker image build is missing.");
+          console.log("Compose schema and fail-closed defaults verified. No image was built and no container was started.");
+          NODE
