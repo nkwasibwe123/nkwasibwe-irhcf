@@ -286,3 +286,12 @@ A second supervised monitor now observes the durable release queue independently
 ## Native workspace inventory API
 
 The owner-authenticated native control plane exposes `GET /api/n-rendering-power/native/inventory`. It aggregates the authenticated owner's projects, their environments and each environment's service specifications, and returns project/environment/service counts. Every nested lookup is scoped with the authenticated owner ID. The endpoint is metadata inventory only: it does not inspect live processes, claim build/release work, provision resources, or imply runtime readiness. Runtime inspection and reconciliation remain separate roadmap capabilities.
+
+
+## N-RP agent lifecycle and graceful shutdown
+
+The build queue monitor, release queue monitor and native build worker are registered with the shared in-process worker supervisor. The supervisor is started only after the PostgreSQL schema initialization sequence completes and before the HTTP listener accepts requests. It starts the registered agents and performs bounded exponential-backoff recovery if an agent is no longer running. Their constructors keep them enabled by default; this is process-level availability, not a guarantee of 24/7 uptime across host, database, network or region failures.
+
+Graceful shutdown first stops the shared supervisor timer so it cannot restart agents while the process is draining. The native build worker is then stopped before either queue monitor, and all N-RP agents are stopped before the PostgreSQL pool is closed. The build worker rejects new claims during drain, releases a claim that completes while shutdown is pending, aborts active provider work, and waits for the provider teardown path before returning. A provider that cannot confirm termination remains a visible termination-blocked condition; JavaScript cancellation alone is not proof that an external process has been killed.
+
+The supervisor and agents are in-process components. Multi-host high availability, independent failure-domain recovery, externally verified liveness and production 24/7 operation require deployment infrastructure and operational evidence that are not part of this control-plane change. The build execution gate and production claim gate remain closed by default; agent availability never overrides isolation, authorization or zero-cost policy.
