@@ -600,6 +600,7 @@
     }
     fillNativeSelect($("nativeServiceType"), serviceTypes.serviceTypes || [], x => x, x => x, "No service types");
     fillNativeSelect($("nativeServiceRuntime"), serviceTypes.runtimes || [], x => x, x => x, "No runtimes");
+    if ((serviceTypes.runtimes || []).includes("node")) $("nativeServiceRuntime").value = "node";
     renderNativeProjects();
     renderNativeCapabilities();
     const selectedProject = $("nativeEnvironmentProject").value;
@@ -674,7 +675,7 @@
     const serviceId = button.dataset.nativeDeployService;
     button.disabled = true;
     try {
-      const idempotencyKey = "n-rp-ui-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2));
+      const idempotencyKey = "n-rp-ui-" + (window.crypto && typeof window.crypto.randomUUID === "function" ? window.crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2));
       const result = await nativeApi("/services/" + encodeURIComponent(serviceId) + "/deployments", {
         method: "POST",
         headers: { "Idempotency-Key": idempotencyKey },
