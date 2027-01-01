@@ -115,3 +115,14 @@ The native API supports queueing and inspecting deployment history:
 Queue acceptance is not a deployment: responses explicitly report `executionStarted: false`, `buildStarted: false`, and `provisioningStarted: false`. State transitions use compare-and-set semantics and an explicit allowed transition graph.
 
 A provider registry contract now separates builder and runtime interfaces. Registration fails closed unless the provider declares independently verified isolation and a local zero-cost cost class. The reconciler refuses to claim queued work; execution remains disabled until a separately reviewed host isolation gate and execution controller are implemented. No Docker socket, shell execution, source checkout, build, container, network exposure, or paid infrastructure is enabled by this change.
+
+
+## Verification evidence
+
+The current native resource/deployment-queue slice is covered by:
+- Backend Node test workflow on Node.js 20: passed.
+- Full IRHCF CI matrix on Node.js 20 and 22, plus Python isolated Sandbox runner tests and PostgreSQL integration suite: passed.
+- Architecture validation workflow: passed.
+- Dedicated native N-RP PostgreSQL integration test: exercised schema creation, owner isolation, project/environment/service persistence, deployment idempotency, queue listing, compare-and-set transition, event history and service lifecycle synchronization.
+
+These checks validate the metadata/control-plane slice only. They do not validate an actual native source build, OCI image, container runtime, public ingress, database provisioning, autoscaling or production PaaS operation.
