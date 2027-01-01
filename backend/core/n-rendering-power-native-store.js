@@ -355,6 +355,14 @@ function createNativeNRenderingPowerStore(pool) {
     return result.rows;
   }
 
+  async function listBuildEvents(userId, deploymentId) {
+    const result = await pool.query(
+      "SELECT ev.id, ev.from_status, ev.to_status, ev.event_type, ev.metadata, ev.created_at FROM n_rp_build_events ev JOIN n_rp_builds b ON b.id=ev.build_id JOIN n_rp_deployments d ON d.id=b.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2 ORDER BY ev.created_at, ev.id",
+      [ownerId(userId), deploymentId]
+    );
+    return result.rows;
+  }
+
   async function transitionBuild(buildId, expectedStatus, nextStatus, metadata = {}) {
     const allowed = { queued: ["building", "failed", "cancelled"], building: ["succeeded", "failed", "cancelled"], succeeded: [], failed: [], cancelled: [] };
     if (!allowed[expectedStatus]?.includes(nextStatus)) {
@@ -440,7 +448,7 @@ function createNativeNRenderingPowerStore(pool) {
     return result.rows;
   }
 
-  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, createDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, transitionBuild, recordBuildArtifact };
+  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, createDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, transitionBuild, recordBuildArtifact };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
