@@ -983,6 +983,11 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return Number(result.rows[0]?.count || 0);
   }
 
+  async function countQueuedReleases() {
+    const result = await pool.query("SELECT COUNT(*)::int AS count FROM n_rp_releases WHERE status='queued'");
+    return Number(result.rows[0]?.count || 0);
+  }
+
   async function listQueuedDeployments(limit = 20) {
     const safeLimit = Math.max(1, Math.min(100, Number.isInteger(limit) ? limit : 20));
     const result = await pool.query(
@@ -992,7 +997,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
-  return { ensureSchema, buildClaimsEnabled: buildLeases.claimEnabled === true, buildProvenanceVerifierConfigured: verifyBuildProvenance?.configured === true, claimNextBuild: buildLeases.claimNextBuild, heartbeatBuildLease: buildLeases.heartbeat, assertBuildLease: buildLeases.assertLease, releaseBuildLease: buildLeases.release, failExhaustedBuilds: buildLeases.failExhaustedBuilds, createProject, listProjects, listAuditEvents, createEnvironment, listEnvironments, createService, getService, updateServiceSpec, listServiceSpecRevisions, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, countQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact, cancelBuildRequest };
+  return { ensureSchema, buildClaimsEnabled: buildLeases.claimEnabled === true, buildProvenanceVerifierConfigured: verifyBuildProvenance?.configured === true, claimNextBuild: buildLeases.claimNextBuild, heartbeatBuildLease: buildLeases.heartbeat, assertBuildLease: buildLeases.assertLease, releaseBuildLease: buildLeases.release, failExhaustedBuilds: buildLeases.failExhaustedBuilds, createProject, listProjects, listAuditEvents, createEnvironment, listEnvironments, createService, getService, updateServiceSpec, listServiceSpecRevisions, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, countQueuedReleases, getBuild, listQueuedBuilds, countQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact, cancelBuildRequest };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
