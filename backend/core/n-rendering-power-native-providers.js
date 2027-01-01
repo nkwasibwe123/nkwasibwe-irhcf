@@ -1,7 +1,7 @@
 "use strict";
 
 const REQUIRED_PROVIDER_METHODS = Object.freeze(["build", "deploy", "inspect", "stop"]);
-const PROVIDER_KINDS = Object.freeze(["builder", "runtime"]);
+const PROVIDER_KINDS = Object.freeze(["builder", "runtime", "database", "storage", "ingress", "observability"]);
 
 function createNativeProviderRegistry() {
   const providers = new Map();
@@ -11,7 +11,15 @@ function createNativeProviderRegistry() {
     if (!provider || typeof provider.id !== "string" || !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(provider.id)) {
       throw new TypeError("Provider requires a stable safe identifier.");
     }
-    const methods = kind === "builder" ? ["build", "inspect", "stop"] : ["deploy", "inspect", "healthCheck", "stop"];
+    const requiredMethods = {
+      builder: ["build", "inspect", "stop"],
+      runtime: ["deploy", "inspect", "healthCheck", "stop"],
+      database: ["provision", "inspect", "backup", "restore", "stop"],
+      storage: ["provision", "inspect", "mount", "snapshot", "stop"],
+      ingress: ["publish", "inspect", "healthCheck", "unpublish"],
+      observability: ["readLogs", "readMetrics", "configureAlerts", "inspect"]
+    };
+    const methods = requiredMethods[kind];
     for (const method of methods) {
       if (typeof provider[method] !== "function") throw new TypeError(`Native ${kind} provider is missing ${method}().`);
     }
@@ -39,15 +47,19 @@ function createNativeProviderRegistry() {
   }
 
   function readiness() {
-    const builders = [...providers.values()].filter(p => p.kind === "builder");
-    const runtimes = [...providers.values()].filter(p => p.kind === "runtime");
-    return {
-      buildReady: builders.length > 0,
-      runtimeReady: runtimes.length > 0,
-      deployReady: builders.length > 0 && runtimes.length > 0,
+    const count = kind => [...providers.values()].filter(provider => provider.kind === kind).length;
+    const readiness = {
+      buildReady: count("builder") > 0,
+      runtimeReady: count("runtime") > 0,
+      databaseReady: count("database") > 0,
+      storageReady: count("storage") > 0,
+      ingressReady: count("ingress") > 0,
+      observabilityReady: count("observability") > 0,
       executionEnabled: false,
       reason: "Providers are interfaces only; an explicit operator-controlled execution enablement and host readiness check are still required."
     };
+    readiness.deployReady = readiness.buildReady && readiness.runtimeReady && readiness.ingressReady;
+    return readiness;
   }
 
   return Object.freeze({ register, get, list, readiness });
