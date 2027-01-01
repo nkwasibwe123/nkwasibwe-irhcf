@@ -72,15 +72,16 @@ function createNativeBuildWorker({
       activeAbortController = controller;
       let heartbeatFailure = null;
       let heartbeatInFlight = false;
+      let heartbeatPromise = null;
       const heartbeatTimer = setIntervalFn(() => {
         if (heartbeatInFlight || heartbeatFailure || controller.signal.aborted) return;
         heartbeatInFlight = true;
-        Promise.resolve(store.heartbeatBuildLease(claim.id, workerId, claim.leaseToken))
+        heartbeatPromise = Promise.resolve(store.heartbeatBuildLease(claim.id, workerId, claim.leaseToken))
           .catch(error => {
             heartbeatFailure = error || new Error("Build worker heartbeat failed.");
             controller.abort(heartbeatFailure);
           })
-          .finally(() => { heartbeatInFlight = false; });
+          .finally(() => { heartbeatInFlight = false; heartbeatPromise = null; });
       }, heartbeatInterval);
       if (typeof heartbeatTimer?.unref === "function") heartbeatTimer.unref();
       try {
@@ -93,6 +94,7 @@ function createNativeBuildWorker({
           leaseGeneration: claim.lease_generation,
           signal: controller.signal
         }));
+        if (heartbeatPromise) await heartbeatPromise;
         if (heartbeatFailure) throw heartbeatFailure;
         if (controller.signal.aborted) throw Object.assign(new Error("Build execution was aborted after lease loss or worker shutdown."), { code: "N_RP_BUILD_LEASE_LOST" });
         if (!artifact || artifact.builderProviderId !== builder.id) {
