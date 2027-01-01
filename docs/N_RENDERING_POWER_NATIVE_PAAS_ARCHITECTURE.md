@@ -170,3 +170,8 @@ Secret management endpoints:
 - `GET /api/n-rendering-power/native/services/:serviceId/secrets` — names and timestamps only.
 - `PUT /api/n-rendering-power/native/services/:serviceId/secrets/:name` — encrypted write; response never echoes the value.
 - `DELETE /api/n-rendering-power/native/services/:serviceId/secrets/:name` — requires `confirmName` to match the path name exactly.
+
+
+## Encrypted secret store verification
+
+Backend Node tests and the native PostgreSQL integration test passed on the current secret-store API commit. The test verifies AES-GCM encryption/decryption, service/name AAD binding, tamper detection, owner-scoped names-only listing, secret-value redaction in audit rows, delete behavior and fail-closed operation when the encryption key is absent. Architecture validation passed as well. The broader IRHCF CI matrix remains in progress.
