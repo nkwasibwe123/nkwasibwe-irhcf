@@ -113,8 +113,8 @@ function createNativeBuildLeaseController(pool, options = {}) {
     return result.rows[0];
   }
   async function assertLease(client, buildId, worker, token) {
-    const owner = workerId(worker);
     if (typeof token !== "string" || token.length < 32) throw Object.assign(new Error("A valid build lease token is required."), { status: 401, code: "N_RP_BUILD_LEASE_INVALID" });
+    const owner = workerId(worker);
     const result = await client.query(
       "SELECT id, lease_generation FROM n_rp_builds WHERE id=$1 AND status='building' AND lease_owner=$2 AND lease_token_hash=$3 AND lease_expires_at > CURRENT_TIMESTAMP FOR UPDATE",
       [buildId, owner, hashToken(token)]
