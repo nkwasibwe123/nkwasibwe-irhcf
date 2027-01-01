@@ -192,3 +192,37 @@ test("native deployment cancellation rejects active releases and unknown deploym
   const missing = await call(app, "/api/n-rendering-power/native/deployments/missing/cancel", { method: "POST", body: JSON.stringify({}) });
   assert.equal(missing.status, 404);
 });
+
+
+test("native rollback API queues a new immutable-artifact release without executing it", async () => {
+  const calls = [];
+  const store = {
+    createRollbackDeployment: async (...args) => {
+      calls.push(args);
+      return { id: "d-rollback", service_id: args[1], revision: 4, status: "deploying", artifact_digest: "sha256:" + "a".repeat(64), rollback_of: args[2], idempotentReplay: false };
+    }
+  };
+  const app = makeApp("42", "42", store);
+  const response = await call(app, "/api/n-rendering-power/native/services/s-1/rollback", {
+    method: "POST",
+    headers: { "Idempotency-Key": "rollback-request-0001" },
+    body: JSON.stringify({ targetDeploymentId: "123e4567-e89b-12d3-a456-426614174000" })
+  });
+  assert.equal(response.status, 202);
+  assert.equal(response.body.rollbackQueued, true);
+  assert.equal(response.body.artifactRebuilt, false);
+  assert.equal(response.body.executionStarted, false);
+  assert.equal(response.body.runtimeProvisioningStarted, false);
+  assert.equal(calls[0][0], "42");
+  assert.equal(calls[0][1], "s-1");
+  assert.equal(calls[0][3], "rollback-request-0001");
+});
+
+test("native rollback API validates target deployment identifiers", async () => {
+  const app = makeApp("42", "42", { createRollbackDeployment: async () => { throw new Error("must not be called"); } });
+  const response = await call(app, "/api/n-rendering-power/native/services/s-1/rollback", {
+    method: "POST", body: JSON.stringify({ targetDeploymentId: "not-a-uuid" })
+  });
+  assert.equal(response.status, 400);
+  assert.equal(response.body.code, "N_RP_INVALID_ROLLBACK_TARGET");
+});
