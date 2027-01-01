@@ -194,6 +194,10 @@
         <article class="nr-stat"><span>Queued builds</span><strong id="nativeQueueCount">—</strong><small>No execution while gate is closed</small></article>
         <article class="nr-stat"><span>Queued releases</span><strong id="nativeReleaseQueueCount">—</strong><small>Health-gated runtime queue</small></article>
       </div>
+      <div class="nr-panel nr-native-quota-panel">
+        <div class="nr-section-heading"><div><h3>Owner aggregate resource quotas</h3><p>Limits zishyirwa kuri owner wose, hakurikijwe services ziri muri projects na environments zose.</p></div><span class="nr-native-state" data-state="verified">ENFORCED</span></div>
+        <div id="nativeQuotaList" class="nr-native-quota-list"><p class="nr-empty">Loading owner quota usage…</p></div>
+      </div>
       <div class="nr-two-col">
         <article class="nr-panel"><div class="nr-section-heading"><div><h3>Provider & execution readiness</h3><p>Readiness ivuga ibimaze kugenzurwa; ntabwo ari deployment permission.</p></div><span id="nativeExecutionBadge" class="nr-native-state">DISABLED</span></div><div id="nativeReadinessList" class="nr-readiness"><div><span>Loading native providers</span><b>—</b></div></div></article>
         <article class="nr-panel"><h3>Build worker monitor</h3><p id="nativeWorkerSummary" class="nr-muted">Loading monitor state…</p><div id="nativeWorkerDetails" class="nr-resource-list"></div><p class="nr-note">Worker ikora monitor gusa; ntifata queue lease igihe execution gate ifunze.</p></article>
