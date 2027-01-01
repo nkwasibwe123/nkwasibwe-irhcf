@@ -375,7 +375,7 @@ test("native build completion rejects missing or stale worker leases", async () 
   const lease = await store.claimNextBuild("authorized-worker");
   const digest = "sha256:" + "c".repeat(64);
   const artifact = { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } };
-  await assert.rejects(() => store.recordBuildArtifact(build.id, artifact), error => error.code === "N_RP_BUILD_LEASE_LOST");
+  await assert.rejects(() => store.recordBuildArtifact(build.id, artifact), error => error.code === "N_RP_BUILD_LEASE_INVALID");
   await assert.rejects(() => store.recordBuildArtifact(build.id, artifact, { workerId: "other-worker", leaseToken: lease.leaseToken }), error => error.code === "N_RP_BUILD_LEASE_LOST");
   await store.recordBuildArtifact(build.id, artifact, lease);
 });
