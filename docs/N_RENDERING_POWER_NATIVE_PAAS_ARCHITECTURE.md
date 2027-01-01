@@ -322,3 +322,6 @@ The GitHub archive-host exception is provider-scoped: `codeload.github.com` is a
 
 
 The worker also binds every admitted source request path to the configured repository path (after removing a terminal `.git` suffix). Requests to another repository path on the same allowed hostname are rejected with `N_RP_SOURCE_PATH_BLOCKED`; this applies to initial requests and redirects. This is a repository-path boundary, not a complete checkout implementation.
+
+
+The repository path boundary now canonicalizes ordinary percent-encoded path characters before comparison and rejects encoded slash/backslash/dot bytes, malformed percent escapes, decoded control characters, literal backslashes, dot segments and double-encoded traversal markers. The configured repository path is validated by the same rules before it is admitted. This avoids relying on a single URL parser's normalization when a proxy, CDN or origin may decode paths differently. Regression tests cover encoded separators, traversal encodings, malformed escapes and invalid encoded repository configuration. Provider-specific checkout and archive extraction are still not implemented.
