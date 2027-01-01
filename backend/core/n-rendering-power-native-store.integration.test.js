@@ -95,6 +95,15 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.deepEqual(events.map(event => event.to_status), ["queued", "building", "built", "deploying", "live"]);
     const serviceRows = await store.listServices("1", environment.id);
     assert.equal(serviceRows[0].lifecycle_state, "live");
+
+    const cancellable = await store.createDeployment("1", service.id, "integration-key-0003", "main-ghi789");
+    const cancellableBuild = await store.getBuild("1", cancellable.id);
+    await store.transitionBuild(cancellableBuild.id, "queued", "cancelled", { reason: "integration-test" });
+    assert.equal((await store.getDeployment("1", cancellable.id)).status, "cancelled");
+    assert.equal((await store.getBuild("1", cancellable.id)).status, "cancelled");
+    assert.deepEqual(await store.listQueuedBuilds(50), []);
+    const cancellationEvents = await store.listDeploymentEvents("1", cancellable.id);
+    assert.deepEqual(cancellationEvents.map(event => event.to_status), ["queued", "cancelled"]);
   } finally {
     if (scoped) await scoped.end();
     await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
