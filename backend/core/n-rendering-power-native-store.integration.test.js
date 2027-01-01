@@ -54,12 +54,24 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.deepEqual(buildEvents.map(event => event.to_status), ["queued", "building", "succeeded"]);
     assert.deepEqual(await store.listBuildEvents("2", first.id), []);
 
-    const deploying = await store.transitionDeployment(first.id, "built", "deploying", { test: true });
+    const newer = await store.createDeployment("1", service.id, "integration-key-0002", "main-def456");
+    assert.equal(newer.revision, 2);
+    await assert.rejects(() => store.transitionDeployment(first.id, "built", "deploying"), error => error.code === "N_RP_DEPLOYMENT_SUPERSEDED");
+    const newerBuild = await store.getBuild("1", newer.id);
+    await store.transitionBuild(newerBuild.id, "queued", "building", { worker: "integration-test" });
+    const newerDigest = "sha256:" + "e".repeat(64);
+    await store.recordBuildArtifact(newerBuild.id, {
+      digest: newerDigest,
+      reference: "registry.local/nkwasibwe/api@" + newerDigest,
+      builderProviderId: "local-builder",
+      provenance: { builderId: "local-builder", sourceRevision: "main-def456" }
+    });
+    const deploying = await store.transitionDeployment(newer.id, "built", "deploying", { test: true });
     assert.equal(deploying.status, "deploying");
-    const deployment = await store.getDeployment("1", first.id);
+    const deployment = await store.getDeployment("1", newer.id);
     assert.equal(deployment.status, "deploying");
-    assert.equal((await store.getDeployment("2", first.id)), null);
-    const events = await store.listDeploymentEvents("1", first.id);
+    assert.equal((await store.getDeployment("2", newer.id)), null);
+    const events = await store.listDeploymentEvents("1", newer.id);
     assert.deepEqual(events.map(event => event.to_status), ["queued", "building", "built", "deploying"]);
     const serviceRows = await store.listServices("1", environment.id);
     assert.equal(serviceRows[0].lifecycle_state, "deploying");
