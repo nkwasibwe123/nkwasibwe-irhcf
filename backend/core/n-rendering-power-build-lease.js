@@ -137,7 +137,7 @@ function createNativeBuildLeaseController(pool, options = {}) {
     const owner = workerId(worker);
     if (typeof token !== "string" || token.length < 32) throw Object.assign(new Error("A valid build lease token is required."), { status: 401, code: "N_RP_BUILD_LEASE_INVALID" });
     const result = await pool.query(
-      "UPDATE n_rp_builds SET lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND lease_owner=$2 AND lease_token_hash=$3 RETURNING id",
+      "UPDATE n_rp_builds SET lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=CURRENT_TIMESTAMP, lease_heartbeat_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building' AND lease_owner=$2 AND lease_token_hash=$3 RETURNING id",
       [buildId, owner, hashToken(token)]
     );
     if (!result.rowCount) throw Object.assign(new Error("Build lease is expired, revoked or owned by another worker."), { status: 409, code: "N_RP_BUILD_LEASE_LOST" });
