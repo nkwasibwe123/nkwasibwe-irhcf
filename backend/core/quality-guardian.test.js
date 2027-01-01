@@ -101,3 +101,42 @@ test("rejects contradictory production-readiness claims", () => {
   assert.equal(review.passed, false);
   assert.ok(review.failures.includes("PRODUCTION_READINESS_CLAIM_CONSISTENT"));
 });
+
+test("validates supplied requirement coverage against the persisted original request", () => {
+  const task = { metadata: { userRequirementManifest: { requirements: [
+    { id: "REQ-001", sourceSegment: "Build the dashboard" },
+    { id: "REQ-002", sourceSegment: "Add authentication" }
+  ] } } };
+  const valid = reviewTaskQuality({
+    task,
+    result: { success: true, response: "Done.", requirementCoverage: [
+      { id: "REQ-001", status: "IMPLEMENTED", evidence: "Dashboard route and UI test passed." },
+      { id: "REQ-002", status: "IMPLEMENTED", evidence: "Authentication route and test passed." }
+    ] },
+    verification: { verified: true }
+  });
+  assert.equal(valid.passed, true);
+  assert.ok(valid.checks.some(item => item.code === "REQUIREMENT_COVERAGE_VALID" && item.passed));
+
+  const incomplete = reviewTaskQuality({
+    task,
+    result: { success: true, response: "Done.", requirementCoverage: [
+      { id: "REQ-001", status: "IMPLEMENTED", evidence: "Dashboard route tested." }
+    ] },
+    verification: { verified: true }
+  });
+  assert.equal(incomplete.passed, false);
+  assert.ok(incomplete.failures.includes("REQUIREMENT_COVERAGE_VALID"));
+});
+
+test("keeps legacy executor results compatible without claiming coverage was verified", () => {
+  const review = reviewTaskQuality({
+    task: { metadata: { userRequirementManifest: { requirements: [
+      { id: "REQ-001", sourceSegment: "Answer the question" }
+    ] } } },
+    result: { success: true, response: "Here is the answer." },
+    verification: { verified: true }
+  });
+  assert.equal(review.passed, true);
+  assert.ok(!review.checks.some(item => item.code === "REQUIREMENT_COVERAGE_VALID"));
+});
