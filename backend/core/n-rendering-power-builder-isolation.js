@@ -10,7 +10,7 @@ function canonicalJson(value) {
   return JSON.stringify(value);
 }
 
-function createNativeBuilderIsolationVerifier({ publicKey, keyId } = {}) {
+function createNativeBuilderIsolationVerifier({ publicKey, keyId, maxAgeMs = 86400000, now = () => Date.now() } = {}) {
   let parsedKey = null;
   try {
     if (typeof publicKey === "string" && publicKey.trim()) {
@@ -21,7 +21,8 @@ function createNativeBuilderIsolationVerifier({ publicKey, keyId } = {}) {
     parsedKey = null;
   }
   const expectedKeyId = String(keyId || "").trim();
-  const configured = Boolean(parsedKey && expectedKeyId);
+  const configured = Boolean(parsedKey && expectedKeyId && typeof now === "function");
+  const evidenceMaxAgeMs = Number.isFinite(Number(maxAgeMs)) ? Math.max(60000, Math.min(2592000000, Number(maxAgeMs))) : 86400000;
 
   const verifier = (provider, evidence) => {
     if (!configured || !provider || typeof provider.id !== "string" ||
@@ -29,6 +30,9 @@ function createNativeBuilderIsolationVerifier({ publicKey, keyId } = {}) {
         typeof evidence.signature !== "string" || !/^[A-Za-z0-9_-]{80,120}$/.test(evidence.signature)) {
       return false;
     }
+    const verifiedAt = Date.parse(evidence.verifiedAt);
+    const ageMs = now() - verifiedAt;
+    if (!Number.isFinite(verifiedAt) || ageMs > evidenceMaxAgeMs || ageMs < -300000) return false;
     const unsignedEvidence = { ...evidence };
     delete unsignedEvidence.signature;
     let signature;
