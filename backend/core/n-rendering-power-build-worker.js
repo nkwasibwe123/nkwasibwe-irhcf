@@ -136,7 +136,7 @@ function createNativeBuildWorker({
           let candidate;
           try { candidate = new URL(inputUrl); }
           catch { throw Object.assign(new Error("Source URL is invalid."), { code: "N_RP_SOURCE_URL_INVALID" }); }
-          const hostname = candidate.hostname.toLowerCase().replace(/\\.$/, "");
+          const hostname = candidate.hostname.toLowerCase().replace(/\.$/, "");
           if (!allowedSourceHosts?.has(hostname)) {
             throw Object.assign(new Error("Source transport host is outside the admitted repository source boundary."), { code: "N_RP_SOURCE_HOST_BLOCKED" });
           }
@@ -150,7 +150,7 @@ function createNativeBuildWorker({
         };
         if (sourceRepository) {
           const repositoryUrl = new URL(sourceRepository);
-          const repositoryHostname = repositoryUrl.hostname.toLowerCase().replace(/\\.$/, "");
+          const repositoryHostname = repositoryUrl.hostname.toLowerCase().replace(/\.$/, "");
           allowedSourceHosts = new Set([repositoryHostname]);
           if (repositoryHostname === "github.com") allowedSourceHosts.add("codeload.github.com");
           sourceTarget = cloneAndFreezeJson(await resolveAllowedSourceTarget(sourceRepository));
