@@ -197,3 +197,8 @@ A rollback request must target a prior healthy live release belonging to the sam
 ## Versioned service configuration
 
 Every native service has a monotonically increasing specification version and an owner-scoped immutable revision history. Updates require the caller's expected version and use a row lock plus compare-and-set update to reject stale concurrent edits. Service identity (name, service type and runtime) remains immutable; create a new service to change those fields. A successful update records an audit event and requires a separate deployment request before it can affect a running release.
+
+
+## Project audit history
+
+The native control plane exposes bounded, paginated audit history for each project. Queries are scoped by both the authenticated platform owner and the project ownership relation; pagination limits are validated at the API boundary. The audit feed contains resource/action metadata and deliberately excludes secret values.
