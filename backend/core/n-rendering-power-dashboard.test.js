@@ -29,6 +29,7 @@ test("native dashboard exposes the independent native panel and safe metadata-on
   assert.match(html, /Build\/runtime execution iracyafunze/i);
   assert.match(js, /\/api\/n-rendering-power\/native/);
   assert.match(js, /Idempotency-Key/);
+  assert.match(js, /Disabled by safety gate/);
 });
 
 test("native dashboard renders capability and project data using text nodes", () => {
