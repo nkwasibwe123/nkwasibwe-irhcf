@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const { createNativeBuildWorker } = require("./n-rendering-power-build-worker");
 
 function fakeProviders({ executionEnabled = false, builder } = {}) {
-  const provider = { stop: async () => {}, ...(builder || { id: "gvisor-builder", build: async () => ({ builderProviderId: "gvisor-builder" }) }) };
+  const provider = { stop: async () => ({ terminated: true, reaped: true }), ...(builder || { id: "gvisor-builder", build: async () => ({ builderProviderId: "gvisor-builder" }) }) };
   return {
     readiness: () => ({ buildReady: true, executionEnabled, reason: "execution gate closed" }),
     list: () => [{ id: provider.id, kind: "builder" }],
@@ -161,7 +161,7 @@ test("native build worker releases its loop and stops a builder that ignores abo
           timeout();
           return new Promise(() => {});
         },
-        async stop() { stopCalls++; }
+        async stop() { stopCalls++; return { terminated: true, reaped: true }; }
       }
     }),
     setTimeoutFn(fn) { timeout = fn; return { unref() {} }; },
