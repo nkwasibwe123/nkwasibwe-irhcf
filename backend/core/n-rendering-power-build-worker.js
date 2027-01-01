@@ -137,7 +137,7 @@ function createNativeBuildWorker({
           let candidate;
           try { candidate = new URL(inputUrl); }
           catch { throw Object.assign(new Error("Source URL is invalid."), { code: "N_RP_SOURCE_URL_INVALID" }); }
-          const hostname = candidate.hostname.toLowerCase().replace(/\\.$/, "");
+          const hostname = candidate.hostname.toLowerCase().replace(/\.$/, "");
           const normalizeRepositoryPath = pathname => {
             // Reject encoded separators and dot bytes before decoding: proxies and
             // origin servers do not always canonicalize these forms identically.
@@ -145,11 +145,11 @@ function createNativeBuildWorker({
             let decoded;
             try { decoded = decodeURIComponent(pathname); }
             catch { return null; }
-            if (decoded.includes("\\\\") || /[\\u0000-\\u001f\\u007f]/.test(decoded) ||
+            if (decoded.includes("\\") || /[\u0000-\u001f\u007f]/.test(decoded) ||
                 /%(?:2f|5c|2e)/i.test(decoded)) return null;
             const segments = decoded.split("/");
             if (segments.some(segment => segment === "." || segment === "..")) return null;
-            return decoded.length > 1 ? decoded.replace(/\\/$/, "") : decoded;
+            return decoded.length > 1 ? decoded.replace(/\/$/, "") : decoded;
           };
           const requestPath = normalizeRepositoryPath(candidate.pathname);
           if (!allowedSourceHosts?.has(hostname)) {
@@ -175,11 +175,11 @@ function createNativeBuildWorker({
             let decoded;
             try { decoded = decodeURIComponent(pathname); }
             catch { return null; }
-            if (decoded.includes("\\\\") || /[\\u0000-\\u001f\\u007f]/.test(decoded) ||
+            if (decoded.includes("\\") || /[\u0000-\u001f\u007f]/.test(decoded) ||
                 /%(?:2f|5c|2e)/i.test(decoded)) return null;
             const segments = decoded.split("/");
             if (segments.some(segment => segment === "." || segment === "..")) return null;
-            return (decoded.length > 1 ? decoded.replace(/\\/$/, "") : decoded).replace(/\\.git$/i, "");
+            return (decoded.length > 1 ? decoded.replace(/\/$/, "") : decoded).replace(/\.git$/i, "");
           })();
           if (!allowedRepositoryPath || allowedRepositoryPath === "/") {
             throw Object.assign(new Error("Repository URL must identify a non-root repository path."), { code: "N_RP_SOURCE_URL_INVALID" });
