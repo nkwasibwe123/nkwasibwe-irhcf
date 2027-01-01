@@ -262,3 +262,8 @@ The native capability ledger is cross-checked against the public Render document
 - REST API surface for services, datastores, workflows, projects, domains, logs, metrics and audit: https://render.com/docs/api
 
 N-RP tracks missing capabilities individually in `CAPABILITIES`; planned items must remain visibly planned until native implementations, isolation controls, integration tests, operational evidence and zero-cost checks are complete. Proprietary features are not assumed to be exactly reproducible.
+
+
+### Native dashboard surface
+
+The N Rendering Power dashboard now has a separate **Nkwasibwe Native** panel, distinct from the optional Render.com adapter. It reads the native capability ledger, provider readiness, build-monitor state and owner-scoped project inventory. It supports creating native project/environment/service-spec metadata and queueing a deployment request with an idempotency key. Every mutation is metadata-only: the UI explicitly reports that source checkout, build execution, runtime provisioning and paid infrastructure remain disabled. All server-provided labels and notes are rendered as text, not HTML; authenticated requests use no-store responses.
