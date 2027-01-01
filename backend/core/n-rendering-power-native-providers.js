@@ -69,7 +69,14 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
       }
     }
     if (providers.has(`${kind}:${provider.id}`)) throw new Error("Provider is already registered.");
-    providers.set(`${kind}:${provider.id}`, Object.freeze({ ...provider, kind }));
+    const registeredProvider = { ...provider, kind };
+    if (kind === "builder") {
+      registeredProvider.isolationEvidence = Object.freeze({
+        ...provider.isolationEvidence,
+        resourceLimits: Object.freeze({ ...provider.isolationEvidence.resourceLimits })
+      });
+    }
+    providers.set(`${kind}:${provider.id}`, Object.freeze(registeredProvider));
     return { registered: true, kind, id: provider.id };
   }
 
