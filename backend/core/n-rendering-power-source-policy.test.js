@@ -101,10 +101,22 @@ test("source resolver returns a stable DNS failure code when the resolver throws
   );
 });
 
-test("pinned lookup rejects a forged target containing a private address", () => {
-  assert.throws(() => createPinnedHttpsLookup({
-    protocol: "https:",
-    hostname: "github.com",
-    addresses: [{ address: "10.0.0.1", family: 4 }]
-  }), /validated pinned HTTPS target/);
+test("pinned lookup rejects forged private and mismatched-family targets", () => {
+  for (const target of [
+    { protocol: "https:", hostname: "github.com", addresses: [{ address: "10.0.0.1", family: 4 }] },
+    { protocol: "https:", hostname: "github.com", addresses: [{ address: "8.8.8.8", family: 6 }] },
+    { protocol: "https:", hostname: "github.com", addresses: [{ address: "2606:4700:4700::1111", family: 4 }] },
+    { protocol: "https:", hostname: "not a hostname", addresses: [{ address: "8.8.8.8", family: 4 }] }
+  ]) assert.throws(() => createPinnedHttpsLookup(target), /validated pinned HTTPS target/);
+});
+
+test("pinned lookup snapshots addresses so later caller mutation cannot change the pin", async () => {
+  const addresses = [{ address: "93.184.216.34", family: 4 }];
+  const lookup = createPinnedHttpsLookup({ protocol: "https:", hostname: "example.org", addresses });
+  addresses[0].address = "10.0.0.1";
+  addresses.push({ address: "127.0.0.1", family: 4 });
+  const result = await new Promise((resolve, reject) =>
+    lookup("example.org", {}, (error, address, family) =>
+      error ? reject(error) : resolve({ address, family })));
+  assert.deepEqual(result, { address: "93.184.216.34", family: 4 });
 });
