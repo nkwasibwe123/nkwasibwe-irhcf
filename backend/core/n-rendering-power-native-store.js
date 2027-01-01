@@ -2,7 +2,7 @@
 
 const { randomUUID } = require("node:crypto");
 const { createNativeSecretVault } = require("./n-rendering-power-secret-vault");
-const { isNativeRuntimeHealthAttestation, consumeNativeRuntimeHealthAttestation } = require("./n-rendering-power-native-providers");
+const { isNativeRuntimeHealthAttestation, consumeNativeRuntimeHealthAttestation, isConsumedNativeRuntimeHealthAttestation } = require("./n-rendering-power-native-providers");
 
 function createNativeNRenderingPowerStore(pool, options = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
@@ -697,6 +697,9 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     let health = null;
     if (nextStatus === "healthy" || nextStatus === "unhealthy") {
       const attestation = input.healthAttestation;
+      if (isConsumedNativeRuntimeHealthAttestation(attestation)) {
+        throw Object.assign(new Error("Runtime health attestation has already been consumed."), { status: 409, code: "N_RP_HEALTH_ATTESTATION_REPLAYED" });
+      }
       if (!isNativeRuntimeHealthAttestation(attestation) || !attestation.result || typeof attestation.result.healthy !== "boolean") {
         throw Object.assign(new Error("Release health transitions require a health attestation created by a registered native runtime provider."), { status: 400, code: "N_RP_INVALID_HEALTH_ATTESTATION" });
       }
