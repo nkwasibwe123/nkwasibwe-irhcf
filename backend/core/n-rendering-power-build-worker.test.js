@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const { createNativeBuildWorker } = require("./n-rendering-power-build-worker");
 
 function fakeProviders({ executionEnabled = false, builder } = {}) {
-  const provider = builder || { id: "gvisor-builder", build: async () => ({ builderProviderId: "gvisor-builder" }) };
+  const provider = { stop: async () => {}, ...(builder || { id: "gvisor-builder", build: async () => ({ builderProviderId: "gvisor-builder" }) }) };
   return {
     readiness: () => ({ buildReady: true, executionEnabled, reason: "execution gate closed" }),
     list: () => [{ id: provider.id, kind: "builder" }],
@@ -147,9 +147,10 @@ test("native build worker times out long builds and records failure only while l
   assert.equal(store.calls.failures, 1);
 });
 
-test("native build worker releases its loop when a builder ignores abort after timeout", async () => {
+test("native build worker releases its loop and stops a builder that ignores abort after timeout", async () => {
   const store = fakeStore();
   let timeout;
+  let stopCalls = 0;
   const worker = createNativeBuildWorker({
     store,
     providers: fakeProviders({
@@ -159,7 +160,8 @@ test("native build worker releases its loop when a builder ignores abort after t
         async build() {
           timeout();
           return new Promise(() => {});
-        }
+        },
+        async stop() { stopCalls++; }
       }
     }),
     setTimeoutFn(fn) { timeout = fn; return { unref() {} }; },
@@ -176,6 +178,7 @@ test("native build worker releases its loop when a builder ignores abort after t
   assert.equal(result.errorCode, "N_RP_BUILD_TIMEOUT");
   assert.equal(store.calls.records, 0);
   assert.equal(store.calls.failures, 1);
+  assert.equal(stopCalls, 1);
 });
 
 test("native build worker releases its lease during graceful shutdown", async () => {
