@@ -161,3 +161,24 @@ test("stops a worker that finishes startup after supervisor shutdown", async () 
   assert.equal(running, false);
   assert.equal(supervisor.getRuntimeState().running, false);
 });
+
+test("ignores a supervisor timer callback that runs after shutdown", async () => {
+  let callback;
+  let cleared = false;
+  const worker = fakeWorker();
+  const supervisor = new WorkerSupervisor({
+    workers: [{ name: "queue", instance: worker }],
+    setIntervalFn(fn) { callback = fn; return { timer: true }; },
+    clearIntervalFn() { cleared = true; },
+    logger: { error() {} }
+  });
+  supervisor.start({ startImmediately: false });
+  assert.equal(worker.stats().starts, 1);
+  supervisor.stop({ stopWorkers: false });
+  assert.equal(cleared, true);
+  worker.stop();
+  callback();
+  await Promise.resolve();
+  assert.equal(worker.stats().starts, 1, "late timer callback must not restart a worker after shutdown");
+  assert.equal(worker.stats().isRunning, false);
+});
