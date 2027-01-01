@@ -192,3 +192,8 @@ The provider registry now defines strict interfaces for database lifecycle and b
 ## Immutable-artifact rollback queue
 
 A rollback request must target a prior healthy live release belonging to the same service and owner. N-RP creates a new deployment revision and release record, reuses the exact immutable artifact digest and original build provenance, records the rollback relationship and audit event, and applies an idempotency key. It does not rebuild source or claim runtime execution. The new release waits in the normal runtime release queue; actual container replacement and health confirmation remain blocked until a verified native runtime and ingress provider are configured.
+
+
+## Versioned service configuration
+
+Every native service has a monotonically increasing specification version and an owner-scoped immutable revision history. Updates require the caller's expected version and use a row lock plus compare-and-set update to reject stale concurrent edits. Service identity (name, service type and runtime) remains immutable; create a new service to change those fields. A successful update records an audit event and requires a separate deployment request before it can affect a running release.
