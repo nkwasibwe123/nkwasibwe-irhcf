@@ -12,7 +12,7 @@ function verifiedBuilderVerifier() {
 
 function builderIsolationEvidence() {
   return {
-    profile: "rootless-container",
+    profile: "gvisor",
     verifiedAt: "2027-01-01T00:00:00.000Z",
     auditReference: "audit://host-isolation/verified-001",
     keyId: "test-host-key-01",
