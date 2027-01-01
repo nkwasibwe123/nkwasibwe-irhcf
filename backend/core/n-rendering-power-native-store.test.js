@@ -366,7 +366,7 @@ test("native release state machine requires provider-issued health attestation b
 
 test("native build failure transitions require the active worker lease and revoke it", async () => {
   const store = makeStore(fakePool());
-  const deployment = await store.createDeployment("7", "lease-transition-key-001");
+  const deployment = await store.createDeployment("7", "service-1", "lease-transition-key-001");
   const build = await store.getBuild("7", deployment.id);
   const lease = await store.claimNextBuild("transition-worker");
   await assert.rejects(
