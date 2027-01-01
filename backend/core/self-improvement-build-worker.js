@@ -121,9 +121,9 @@ class SelfImprovementBuildWorker {
     const outcome = candidateOutcome(record);
     await this.pool.query(
       `UPDATE self_improvement_proposals
-       SET build_status=$2, build_error=$3, updated_at=CURRENT_TIMESTAMP
+       SET build_status=$2, build_error=$3, build_evidence=$4::jsonb, updated_at=CURRENT_TIMESTAMP
        WHERE id=$1 AND build_status='RUNNING'`,
-      [proposalId, outcome.status, outcome.error]
+      [proposalId, outcome.status, outcome.error, JSON.stringify(outcome.releaseAssessment || null)]
     );
     return outcome;
   }
@@ -231,7 +231,7 @@ class SelfImprovementBuildWorker {
         `SELECT COUNT(*)::int AS count
          FROM self_improvement_proposals
          WHERE build_requested_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
-           AND build_status IN ('RUNNING','CANDIDATE_READY_FOR_REVIEW','BLOCKED','FAILED')`
+           AND build_status IN ('RUNNING','CANDIDATE_READY_FOR_REVIEW','BLOCKED','FAILED','RELEASE_BLOCKED','RELEASE_READINESS_APPROVED')`
       );
       const proposalsStarted = Number(budget.rows?.[0]?.count || 0);
       if (proposalsStarted >= this.maxProposalsPerDay) {
