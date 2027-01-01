@@ -4,7 +4,7 @@ const express = require("express");
 const { CAPABILITIES, SERVICE_TYPES, RUNTIMES, validateServiceSpec, classifyOperationCost } = require("../core/n-rendering-power-contracts");
 const { createNativeProviderRegistry } = require("../core/n-rendering-power-native-providers");
 
-function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = "", store = null, providerRegistry = createNativeProviderRegistry() } = {}) {
+function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = "", store = null, providerRegistry = createNativeProviderRegistry(), buildMonitor = null } = {}) {
   if (typeof authenticateToken !== "function") throw new Error("Native N-RP requires authentication middleware.");
   const router = express.Router();
   router.use(authenticateToken, (req, res, next) => {
@@ -29,6 +29,11 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
   });
   router.get("/service-types", (_req, res) => res.json({ success: true, serviceTypes: SERVICE_TYPES, runtimes: RUNTIMES }));
   router.get("/providers/readiness", (_req, res) => res.json({ success: true, providers: providerRegistry.list(), readiness: providerRegistry.readiness() }));
+  router.get("/builds/monitor", (_req, res) => res.json({
+    success: true,
+    monitor: buildMonitor?.getRuntimeState?.() || { active: false, running: false, mode: "unavailable", executionEnabled: false },
+    executionEnabled: false
+  }));
   router.post("/services/validate", (req, res) => {
     const result = validateServiceSpec(req.body?.spec);
     return res.status(result.valid ? 200 : 400).json({ success: result.valid, ...result });
