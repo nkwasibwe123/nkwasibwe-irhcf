@@ -184,3 +184,24 @@ test("native build queue is durable and rejects invalid state transitions and ar
   assert.equal(result.status, "succeeded");
   assert.equal(result.artifact_digest, digest);
 });
+
+
+test("native build artifacts enforce digest binding, source provenance and secret-free metadata", async () => {
+  const store = createNativeNRenderingPowerStore(fakePool());
+  const deployment = await store.createDeployment("7", "service-1", "build-key-0002", "main-abc123");
+  const build = await store.getBuild("7", deployment.id);
+  await store.transitionBuild(build.id, "queued", "building");
+  const digest = "sha256:" + "e".repeat(64);
+  await assert.rejects(() => store.recordBuildArtifact(build.id, {
+    digest, reference: "registry.local/nkwasibwe/api@sha256:" + "f".repeat(64),
+    builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: "main-abc123" }
+  }), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
+  await assert.rejects(() => store.recordBuildArtifact(build.id, {
+    digest, reference: "registry.local/nkwasibwe/api@" + digest,
+    builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: "other-commit" }
+  }), error => error.code === "N_RP_BUILD_PROVENANCE_MISMATCH");
+  await assert.rejects(() => store.recordBuildArtifact(build.id, {
+    digest, reference: "registry.local/nkwasibwe/api@" + digest,
+    builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: "main-abc123", apiToken: "must-not-persist" }
+  }), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
+});
