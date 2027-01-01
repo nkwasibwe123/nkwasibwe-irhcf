@@ -74,7 +74,7 @@ function classifyOperationCost({ costClass, explicitlyApproved = false } = {}) {
 }
 
 function canTransitionDeployment(from, to) {
-  const transitions = { queued: ["building", "cancelled", "failed"], building: ["built", "failed", "cancelled"], built: ["deploying", "failed", "cancelled"], deploying: ["live", "failed", "cancelled"], live: ["superseded", "rolled_back"], failed: [], cancelled: [], superseded: [], rolled_back: [] };
+  const transitions = { queued: ["cancelled", "failed"], building: ["built", "failed", "cancelled"], built: ["deploying", "failed", "cancelled"], deploying: ["live", "failed", "cancelled"], live: ["superseded", "rolled_back"], failed: [], cancelled: [], superseded: [], rolled_back: [] };
   return Boolean(transitions[from]?.includes(to));
 }
 
