@@ -163,6 +163,20 @@ test("native provider readiness reports execution disabled until safe providers 
   assert.equal(response.body.readiness.executionEnabled, false);
 });
 
+test("native build monitor reports active observation while execution remains disabled", async () => {
+  const app = express(); app.use(express.json());
+  app.use("/api/n-rendering-power/native", createNativeNRenderingPowerRouter({
+    authenticateToken: (req, res, next) => { req.user = { id: "owner-1" }; next(); },
+    ownerDbUserId: "owner-1",
+    buildMonitor: { getRuntimeState: () => ({ active: true, running: true, mode: "monitor-only", queueCount: 0, executionEnabled: false }) }
+  }));
+  const response = await call(app, "/api/n-rendering-power/native/builds/monitor");
+  assert.equal(response.status, 200);
+  assert.equal(response.body.monitor.active, true);
+  assert.equal(response.body.monitor.mode, "monitor-only");
+  assert.equal(response.body.executionEnabled, false);
+});
+
 
 test("native deployment cancellation cancels queued build metadata without claiming execution was stopped", async () => {
   const transitions = [];
