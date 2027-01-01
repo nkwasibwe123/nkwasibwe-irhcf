@@ -646,6 +646,7 @@
     try {
       await nativeApi("/projects", { method: "POST", body: JSON.stringify({ name: $("nativeProjectName").value.trim(), slug: $("nativeProjectSlug").value.trim() }) });
       event.currentTarget.reset();
+      $("nativeProjectSlug").dataset.edited = "";
       await refreshNative();
       nativeMessage("Native project created. No compute or paid resource was provisioned.");
     } catch (error) { nativeMessage(error.message, true); }
