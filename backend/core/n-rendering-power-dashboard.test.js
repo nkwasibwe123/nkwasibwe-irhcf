@@ -25,7 +25,8 @@ test("native dashboard exposes the independent native panel and safe metadata-on
     "nativeCapabilitiesList", "nativeReadinessList", "nativeWorkerDetails",
     "nativeServicesList", "nativeStatusMessage"
   ]) assert.match(html, new RegExp('id="' + id + '"'));
-  assert.match(html, /execution remains disabled/i);
+  assert.match(html, /SAFETY GATE/);
+  assert.match(html, /Build\/runtime execution iracyafunze/i);
   assert.match(js, /\/api\/n-rendering-power\/native/);
   assert.match(js, /Idempotency-Key/);
 });
