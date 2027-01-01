@@ -1,6 +1,7 @@
 "use strict";
 
 const { randomUUID } = require("node:crypto");
+const { resolvePinnedHttpsTarget, createPinnedHttpsLookup } = require("./n-rendering-power-source-policy");
 
 function createNativeBuildWorker({
   store,
@@ -11,6 +12,7 @@ function createNativeBuildWorker({
   leaseTtlMs = 60000,
   heartbeatIntervalMs = 15000,
   maxBuildDurationMs = 1800000,
+  resolveSourceTarget = resolvePinnedHttpsTarget,
   logger = console,
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
@@ -105,12 +107,31 @@ function createNativeBuildWorker({
       }, maxBuildDuration);
       if (typeof buildTimeoutTimer?.unref === "function") buildTimeoutTimer.unref();
       try {
+        const sourceRepository = typeof claim.spec_snapshot?.repo === "string" ? claim.spec_snapshot.repo : null;
+        let sourceTarget = null;
+        let sourceLookup = null;
+        let redirectCount = 0;
+        const resolveSourceRedirect = async redirectUrl => {
+          redirectCount += 1;
+          if (redirectCount > 3) throw Object.assign(new Error("Source redirect limit exceeded."), { code: "N_RP_SOURCE_REDIRECT_LIMIT" });
+          const target = await resolveSourceTarget(redirectUrl);
+          return Object.freeze({ target, lookup: createPinnedHttpsLookup(target) });
+        };
+        if (sourceRepository) {
+          sourceTarget = await resolveSourceTarget(sourceRepository);
+          sourceLookup = createPinnedHttpsLookup(sourceTarget);
+        }
+        const serviceSpec = { ...(claim.spec_snapshot || {}) };
+        delete serviceSpec.repo;
         const providerBuildPromise = Promise.resolve().then(() => builder.build(Object.freeze({
           buildId: claim.id,
           deploymentId: claim.deployment_id,
           sourceRevision: claim.source_revision,
-          serviceSpec: claim.spec_snapshot,
+          serviceSpec: Object.freeze(serviceSpec),
           serviceSpecVersion: claim.spec_version_snapshot,
+          sourceTarget,
+          sourceLookup,
+          resolveSourceRedirect,
           leaseGeneration: claim.lease_generation,
           attempt: claim.attempt_count,
           maxAttempts: claim.max_attempts,
