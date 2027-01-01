@@ -12,9 +12,9 @@ async function call(app, path, options = {}) {
   } finally { await new Promise(resolve => server.close(resolve)); }
 }
 
-function makeApp(userId = "owner-1", ownerDbUserId = "owner-1", store = null) {
+function makeApp(userId = "owner-1", ownerDbUserId = "owner-1", store = null, releaseMonitor = null) {
   const app = express(); app.use(express.json());
-  app.use("/api/n-rendering-power/native", createNativeNRenderingPowerRouter({ authenticateToken: (req, res, next) => { req.user = { id: userId }; next(); }, ownerDbUserId, store }));
+  app.use("/api/n-rendering-power/native", createNativeNRenderingPowerRouter({ authenticateToken: (req, res, next) => { req.user = { id: userId }; next(); }, ownerDbUserId, store, releaseMonitor }));
   return app;
 }
 
@@ -27,6 +27,16 @@ test("native capability endpoint is owner-only and reports honest capability sta
   assert.equal(typeof allowed.body.secretVaultKeyPresent, "boolean");
   assert.equal(allowed.body.mode, "native-control-plane-foundation");
   assert.ok(allowed.body.counts.planned > 0);
+});
+
+test("native release monitor endpoint is owner-only and never enables release execution", async () => {
+  const monitor = { getRuntimeState: () => ({ active: true, lastResult: { queueCount: 2, executionEnabled: false, releaseExecutionEnabled: false } }) };
+  const denied = await call(makeApp("intruder", "owner-1", null, monitor), "/api/n-rendering-power/native/releases/monitor");
+  assert.equal(denied.status, 403);
+  const allowed = await call(makeApp("owner-1", "owner-1", null, monitor), "/api/n-rendering-power/native/releases/monitor");
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.body.queue.count, 2);
+  assert.equal(allowed.body.executionEnabled, false);
 });
 
 test("native service validation is non-provisioning and rejects malformed specs", async () => {
