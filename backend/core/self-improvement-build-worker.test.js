@@ -31,6 +31,26 @@ test("disabled lifecycle queue does not call the database or model provider", as
   assert.equal(worker.getRuntimeState().authorized, false);
 });
 
+test("autonomous build monitor is active by default while execution remains fail-closed", async () => {
+  let databaseTouched = false;
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      async query() { databaseTouched = true; return { rows: [] }; },
+      async connect() { databaseTouched = true; throw new Error("must not connect"); }
+    },
+    logger: { info() {}, error() {} }
+  });
+  assert.equal(worker.enabled, true);
+  assert.equal(worker.getRuntimeState().authorized, false);
+  worker.start();
+  assert.equal(worker.getRuntimeState().running, true);
+  assert.equal(worker.getRuntimeState().disabledReason !== null, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(databaseTouched, false);
+  worker.stop();
+  assert.equal(worker.getRuntimeState().running, false);
+});
+
 test("enabled worker starts the real durable capability lifecycle for one proposal", async () => {
   const calls = [];
   const client = proposalClient(calls);
