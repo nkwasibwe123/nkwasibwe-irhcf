@@ -1,0 +1,79 @@
+"use strict";
+
+const SERVICE_TYPES = Object.freeze(["web", "private", "static", "worker", "cron"]);
+const RUNTIMES = Object.freeze(["docker", "node", "python", "static"]);
+const CAPABILITY_STATES = Object.freeze(["planned", "implemented", "configured", "verified", "production_ready"]);
+
+const CAPABILITIES = Object.freeze([
+  { id: "projects-environments", name: "Projects and environments", category: "control-plane", state: "implemented", note: "Native resource contracts and owner-scoped metadata API." },
+  { id: "service-specifications", name: "Declarative service specifications", category: "control-plane", state: "implemented", note: "Validated versioned desired-state contract; does not provision compute." },
+  { id: "deployment-reconciliation", name: "Deployment reconciliation", category: "control-plane", state: "planned", note: "Requires a durable controller and native runtime driver." },
+  { id: "git-builds", name: "Git-connected builds", category: "build", state: "planned", note: "Requires isolated builder, source checkout and immutable provenance." },
+  { id: "docker-builds", name: "Dockerfile and OCI builds", category: "build", state: "planned", note: "No untrusted build executes in the API process." },
+  { id: "build-cache", name: "Build cache and artifacts", category: "build", state: "planned", note: "Requires quota-controlled artifact storage." },
+  { id: "web-services", name: "Web services", category: "runtime", state: "planned", note: "Requires a configured native Linux runtime and ingress." },
+  { id: "private-services", name: "Private services and networking", category: "networking", state: "planned", note: "Requires private service discovery and network policy." },
+  { id: "static-sites", name: "Static sites and CDN delivery", category: "delivery", state: "planned", note: "Requires object storage and an ingress/cache driver." },
+  { id: "background-workers", name: "Background workers", category: "runtime", state: "planned", note: "Requires supervised long-running workload execution." },
+  { id: "cron-jobs", name: "Cron jobs and scheduled tasks", category: "runtime", state: "planned", note: "Requires a durable scheduler and isolated execution." },
+  { id: "postgres", name: "Managed PostgreSQL", category: "data", state: "planned", note: "Requires a database lifecycle driver, backups and restore tests." },
+  { id: "key-value", name: "Managed Key Value", category: "data", state: "planned", note: "Requires a Redis-compatible lifecycle driver and persistence policy." },
+  { id: "persistent-disks", name: "Persistent disks and volumes", category: "storage", state: "planned", note: "Requires durable storage and attachment/recovery controls." },
+  { id: "object-storage", name: "Object storage", category: "storage", state: "planned", note: "Requires an S3-compatible or native storage driver." },
+  { id: "custom-domains", name: "Custom domains and TLS", category: "networking", state: "planned", note: "Requires DNS ownership verification and certificate automation." },
+  { id: "environment-secrets", name: "Environment variables and secret files", category: "security", state: "planned", note: "Requires encrypted secret storage, scoped access and rotation." },
+  { id: "logs-metrics", name: "Logs and metrics", category: "observability", state: "planned", note: "Requires native collection, retention and redaction." },
+  { id: "health-rollbacks", name: "Health checks and rollbacks", category: "operations", state: "planned", note: "Requires immutable releases and verified previous revisions." },
+  { id: "autoscaling", name: "Autoscaling and resource limits", category: "operations", state: "planned", note: "Requires trustworthy metrics, quotas and hard limits." },
+  { id: "blueprints", name: "Infrastructure blueprints", category: "developer-experience", state: "planned", note: "Requires schema validation, planning and safe reconciliation." },
+  { id: "api-cli-webhooks", name: "API, CLI and webhooks", category: "developer-experience", state: "planned", note: "API contracts are planned; CLI and webhook delivery are not implemented." },
+  { id: "regions-placement", name: "Regions and placement", category: "infrastructure", state: "planned", note: "Requires multiple independently operated compute locations." },
+  { id: "audit-billing-quotas", name: "Audit, quotas and cost controls", category: "governance", state: "planned", note: "Cost policy must fail closed; billing is not enabled by this contract." }
+]);
+
+const ALLOWED_FIELDS = new Set(["name", "type", "runtime", "region", "plan", "repo", "branch", "rootDir", "buildCommand", "startCommand", "publishDir", "dockerfilePath", "healthCheckPath", "autoDeploy", "numInstances", "cpuLimit", "memoryMb", "diskMb", "schedule", "envGroupIds", "ports"]);
+const NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const PRIVATE_FIELD_PATTERN = /secret|token|password|credential|api.?key|private.?key|connection.?string/i;
+
+function validateServiceSpec(input) {
+  const errors = [];
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, errors: ["Service specification must be an object."], normalized: null };
+  for (const key of Object.keys(input)) {
+    if (!ALLOWED_FIELDS.has(key)) errors.push(PRIVATE_FIELD_PATTERN.test(key) ? `Sensitive field '${key}' is not accepted in a service specification.` : `Unknown field '${key}'.`);
+  }
+  const name = typeof input.name === "string" ? input.name.trim().toLowerCase() : "";
+  if (!NAME_PATTERN.test(name)) errors.push("name must be 1-63 lowercase letters, digits or hyphens and start/end with a letter or digit.");
+  if (!SERVICE_TYPES.includes(input.type)) errors.push(`type must be one of: ${SERVICE_TYPES.join(", ")}.`);
+  if (!RUNTIMES.includes(input.runtime)) errors.push(`runtime must be one of: ${RUNTIMES.join(", ")}.`);
+  if (input.type === "static" && input.runtime !== "static") errors.push("static services must use the static runtime.");
+  if (input.type !== "static" && input.runtime === "static") errors.push("static runtime is only valid for static services.");
+  if (input.type === "cron" && (typeof input.schedule !== "string" || input.schedule.trim().length < 5 || input.schedule.length > 100)) errors.push("cron services require a schedule string; syntax validation is performed by the scheduler adapter.");
+  if (input.type !== "cron" && input.schedule !== undefined) errors.push("schedule is only valid for cron services.");
+  for (const key of ["buildCommand", "startCommand", "rootDir", "publishDir", "dockerfilePath", "branch", "repo", "region", "plan", "healthCheckPath"]) {
+    if (input[key] !== undefined && (typeof input[key] !== "string" || input[key].length > 2048 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(input[key]))) errors.push(`${key} must be a safe string no longer than 2048 characters.`);
+  }
+  for (const key of ["numInstances", "cpuLimit", "memoryMb", "diskMb"]) {
+    if (input[key] !== undefined && (!Number.isFinite(input[key]) || input[key] <= 0 || input[key] > 1000000)) errors.push(`${key} must be a positive finite number within the platform safety ceiling.`);
+  }
+  if (input.autoDeploy !== undefined && typeof input.autoDeploy !== "boolean") errors.push("autoDeploy must be boolean.");
+  if (input.envGroupIds !== undefined && (!Array.isArray(input.envGroupIds) || input.envGroupIds.length > 100 || input.envGroupIds.some(x => typeof x !== "string" || x.length > 128))) errors.push("envGroupIds must be an array of at most 100 identifiers.");
+  if (input.ports !== undefined && (!Array.isArray(input.ports) || input.ports.length > 32 || input.ports.some(p => !Number.isInteger(p) || p < 1 || p > 65535))) errors.push("ports must contain valid TCP/UDP port numbers.");
+  const normalized = errors.length ? null : Object.fromEntries(Object.entries(input).filter(([key]) => ALLOWED_FIELDS.has(key)).map(([key, value]) => [key, key === "name" ? name : value]));
+  return { valid: errors.length === 0, errors, normalized, executable: false, provisioningStarted: false };
+}
+
+function classifyOperationCost({ costClass, explicitlyApproved = false } = {}) {
+  const known = new Set(["zero-cost-local", "free-tier", "billable", "unknown"]);
+  if (!known.has(costClass)) return { allowed: false, reason: "UNKNOWN_COST_CLASS_BLOCKED", requiresApproval: true };
+  if (costClass === "zero-cost-local") return { allowed: true, reason: "LOCAL_ZERO_COST_POLICY", requiresApproval: false };
+  if (costClass === "free-tier") return { allowed: false, reason: "FREE_TIER_NOT_VERIFIED_OR_CONFIGURED", requiresApproval: true };
+  if (costClass === "billable" && explicitlyApproved) return { allowed: true, reason: "EXPLICIT_COST_APPROVAL", requiresApproval: false };
+  return { allowed: false, reason: costClass === "billable" ? "BILLABLE_OPERATION_REQUIRES_EXPLICIT_APPROVAL" : "UNKNOWN_COST_CLASS_BLOCKED", requiresApproval: true };
+}
+
+function canTransitionDeployment(from, to) {
+  const transitions = { queued: ["building", "cancelled", "failed"], building: ["built", "failed", "cancelled"], built: ["deploying", "failed", "cancelled"], deploying: ["live", "failed", "cancelled"], live: ["superseded", "rolled_back"], failed: [], cancelled: [], superseded: [], rolled_back: [] };
+  return Boolean(transitions[from]?.includes(to));
+}
+
+module.exports = { SERVICE_TYPES, RUNTIMES, CAPABILITY_STATES, CAPABILITIES, validateServiceSpec, classifyOperationCost, canTransitionDeployment };
