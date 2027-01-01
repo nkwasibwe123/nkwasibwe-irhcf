@@ -920,7 +920,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         throw Object.assign(new Error("Build event metadata contains an unsupported or sensitive field."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
       }
       if (typeof value === "string") {
-        if (value.length > 160 || /(?:bearer\\s+|password\\s*[:=]|token\\s*[:=]|api[_-]?key\\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(value)) {
+        if (value.length > 160 || /(?:bearer\s+|password\s*[:=]|token\s*[:=]|api[_-]?key\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(value)) {
           throw Object.assign(new Error("Build event metadata contains an unsafe value."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
         }
         safe[key] = value;
