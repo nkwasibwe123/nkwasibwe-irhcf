@@ -4,6 +4,13 @@ const crypto = require("node:crypto");
 
 const MAX_EVIDENCE_AGE_MS = 24 * 60 * 60 * 1000;
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
+const REQUIRED_CI_CHECKS = [
+  "IRHCF CI",
+  "Backend Node Tests",
+  "IRHCF Architecture Validation",
+  "General Chat focused validation",
+  "Sandbox runner safety checks"
+];
 
 function parseTime(value) {
   const time = Date.parse(value);
@@ -22,15 +29,18 @@ function assessReleaseReadiness(candidate, { now = Date.now(), maxEvidenceAgeMs 
     "A full 40-character candidate source revision is required.");
 
   const ci = Array.isArray(evidence.ciChecks) ? evidence.ciChecks : [];
-  const ciValid = ci.length >= 1 && ci.every(item =>
-    item?.status === "success" &&
-    String(item?.commitSha || "").toLowerCase() === candidateSha.toLowerCase() &&
-    Number.isFinite(parseTime(item?.completedAt)) &&
-    now - parseTime(item.completedAt) >= 0 &&
-    now - parseTime(item.completedAt) <= maxEvidenceAgeMs
-  );
+  const ciByName = new Map(ci.map(item => [String(item?.name || ""), item]));
+  const ciValid = REQUIRED_CI_CHECKS.every(name => {
+    const item = ciByName.get(name);
+    const completedAt = parseTime(item?.completedAt);
+    return item?.status === "success" &&
+      String(item?.commitSha || "").toLowerCase() === candidateSha.toLowerCase() &&
+      Number.isFinite(completedAt) &&
+      now - completedAt >= 0 &&
+      now - completedAt <= maxEvidenceAgeMs;
+  });
   add("CI_EVIDENCE_FRESH_AND_REVISION_BOUND", ciValid,
-    "At least one successful, fresh CI result bound to the exact candidate revision is required.");
+    "Every required CI workflow must succeed freshly against the exact candidate revision.");
 
   const suites = evidence.testSuites || {};
   const requiredSuites = ["unit", "integration", "security", "build"];
@@ -104,4 +114,4 @@ function assessReleaseReadiness(candidate, { now = Date.now(), maxEvidenceAgeMs 
   };
 }
 
-module.exports = { assessReleaseReadiness, MAX_EVIDENCE_AGE_MS };
+module.exports = { assessReleaseReadiness, MAX_EVIDENCE_AGE_MS, REQUIRED_CI_CHECKS };
