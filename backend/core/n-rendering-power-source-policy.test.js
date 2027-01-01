@@ -63,6 +63,10 @@ test("pinned lookup never performs fresh DNS and rejects hostname or family subs
   const lookup = createPinnedHttpsLookup(target);
   const result = await new Promise((resolve, reject) => lookup("example.org", {}, (error, address, family) => error ? reject(error) : resolve({ address, family })));
   assert.deepEqual(result, { address: "93.184.216.34", family: 4 });
+  const absoluteNameResult = await new Promise((resolve, reject) =>
+    lookup("example.org.", {}, (error, address, family) => error ? reject(error) : resolve({ address, family }))
+  );
+  assert.deepEqual(absoluteNameResult, { address: "93.184.216.34", family: 4 });
   const all = await new Promise((resolve, reject) => lookup("example.org", { all: true }, (error, addresses) => error ? reject(error) : resolve(addresses)));
   assert.deepEqual(all, [{ address: "93.184.216.34", family: 4 }]);
   await assert.rejects(() => new Promise((resolve, reject) => lookup("attacker.example", {}, error => error ? reject(error) : resolve())), error => error.code === "N_RP_SOURCE_PIN_MISMATCH");
