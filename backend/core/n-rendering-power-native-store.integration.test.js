@@ -62,6 +62,9 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(first.build_status, "queued");
     const build = await store.getBuild("1", first.id);
     assert.equal(build.status, "queued");
+    assert.equal(first.spec_version_snapshot, 2);
+    assert.equal(build.spec_version_snapshot, 2);
+    assert.equal(build.spec_snapshot.healthCheckPath, "/health");
     await store.transitionBuild(build.id, "queued", "building", { worker: "integration-test" });
     const digest = "sha256:" + "c".repeat(64);
     const artifact = await store.recordBuildArtifact(build.id, {
@@ -81,6 +84,8 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(newer.revision, 2);
     await assert.rejects(() => store.transitionDeployment(first.id, "built", "deploying"), error => error.code === "N_RP_DEPLOYMENT_SUPERSEDED");
     const newerBuild = await store.getBuild("1", newer.id);
+    assert.equal(newer.spec_version_snapshot, 2);
+    assert.equal(newerBuild.spec_version_snapshot, 2);
     await store.transitionBuild(newerBuild.id, "queued", "building", { worker: "integration-test" });
     const newerDigest = "sha256:" + "e".repeat(64);
     await store.recordBuildArtifact(newerBuild.id, {
@@ -103,6 +108,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.deepEqual(await store.listReleaseEvents("2", newer.id), []);
     const deployment = await store.getDeployment("1", newer.id);
     assert.equal(deployment.status, "live");
+    await store.updateServiceSpec("1", service.id, 2, { name: "api", type: "web", runtime: "node", healthCheckPath: "/health-current" });
     assert.equal((await store.getDeployment("2", newer.id)), null);
     const events = await store.listDeploymentEvents("1", newer.id);
     assert.deepEqual(events.map(event => event.to_status), ["queued", "building", "built", "deploying", "live"]);
@@ -126,6 +132,10 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const rollbackRelease = await store.getRelease("1", rollback.id);
     assert.equal(rollbackRelease.status, "queued");
     assert.equal(rollbackRelease.artifact_digest, newerDigest);
+    const rollbackBuild = await store.getBuild("1", rollback.id);
+    assert.equal(rollback.spec_version_snapshot, 2);
+    assert.equal(rollbackBuild.spec_version_snapshot, 2);
+    assert.equal(rollbackBuild.spec_snapshot.healthCheckPath, "/health");
     const rollbackReplay = await store.createRollbackDeployment("1", service.id, newer.id, "integration-rollback-0001");
     assert.equal(rollbackReplay.id, rollback.id);
     assert.equal(rollbackReplay.idempotentReplay, true);
