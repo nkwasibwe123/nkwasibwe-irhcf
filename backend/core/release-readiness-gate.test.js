@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { assessReleaseReadiness, REQUIRED_CI_CHECKS } = require("./release-readiness-gate");
+const { assessReleaseReadiness, REQUIRED_CI_CHECKS, stableSerialize } = require("./release-readiness-gate");\n\nconst signingKeys = crypto.generateKeyPairSync("ed25519");\nconst TRUSTED_PUBLIC_KEY = signingKeys.publicKey.export({ type: "spki", format: "pem" });
 
 const SHA = "a".repeat(40);
 const NOW = Date.parse("2027-01-01T10:00:00.000Z");
@@ -27,7 +27,7 @@ function validCandidate() {
 }
 
 test("approves objective release readiness only when all revision-bound evidence passes", () => {
-  const result = assessReleaseReadiness(validCandidate(), { now: NOW });
+  const result = assessReleaseReadiness(validCandidate(), { now: NOW, trustedEvidencePublicKey: TRUSTED_PUBLIC_KEY });
   assert.equal(result.approved, true);
   assert.equal(result.status, "RELEASE_READINESS_APPROVED");
   assert.deepEqual(result.failures, []);
@@ -35,7 +35,7 @@ test("approves objective release readiness only when all revision-bound evidence
 });
 
 test("fails closed when evidence is missing", () => {
-  const result = assessReleaseReadiness({ commitSha: SHA }, { now: NOW });
+  const result = assessReleaseReadiness({ commitSha: SHA }, { now: NOW, trustedEvidencePublicKey: TRUSTED_PUBLIC_KEY });
   assert.equal(result.approved, false);
   assert.equal(result.status, "RELEASE_BLOCKED");
   assert.ok(result.failures.includes("CI_EVIDENCE_FRESH_AND_REVISION_BOUND"));
@@ -45,7 +45,7 @@ test("fails closed when evidence is missing", () => {
 test("rejects release readiness when even one required CI workflow is absent", () => {
   const candidate = validCandidate();
   candidate.releaseEvidence.ciChecks = candidate.releaseEvidence.ciChecks.slice(1);
-  const result = assessReleaseReadiness(candidate, { now: NOW });
+  const result = assessReleaseReadiness(candidate, { now: NOW, trustedEvidencePublicKey: TRUSTED_PUBLIC_KEY });
   assert.equal(result.approved, false);
   assert.ok(result.failures.includes("CI_EVIDENCE_FRESH_AND_REVISION_BOUND"));
 });
@@ -103,4 +103,20 @@ test("requires candidate-matched staging health and a verified rollback strategy
   assert.equal(result.approved, false);
   assert.ok(result.failures.includes("STAGING_HEALTH_MATCHES_CANDIDATE"));
   assert.ok(result.failures.includes("ROLLBACK_PLAN_VERIFIED"));
+});
+
+test("fails closed when release evidence is unsigned or the trusted key is missing", () => {
+  const candidate = validCandidate();
+  assert.ok(assessReleaseReadiness(candidate, { now: NOW }).failures.includes("RELEASE_EVIDENCE_AUTHENTICATED"));
+  const unsigned = validCandidate();
+  delete unsigned.releaseEvidence.attestation;
+  assert.ok(assessReleaseReadiness(unsigned, { now: NOW, trustedEvidencePublicKey: TRUSTED_PUBLIC_KEY }).failures.includes("RELEASE_EVIDENCE_AUTHENTICATED"));
+});
+
+test("rejects release evidence tampering after Ed25519 signing", () => {
+  const candidate = validCandidate();
+  candidate.releaseEvidence.costPolicy.billableOperations = 1;
+  const result = assessReleaseReadiness(candidate, { now: NOW, trustedEvidencePublicKey: TRUSTED_PUBLIC_KEY });
+  assert.ok(result.failures.includes("RELEASE_EVIDENCE_AUTHENTICATED"));
+  assert.equal(result.approved, false);
 });
