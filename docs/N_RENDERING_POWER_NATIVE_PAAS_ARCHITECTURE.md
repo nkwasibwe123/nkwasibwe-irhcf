@@ -147,7 +147,7 @@ Per-service deployment revisions are serialized under a row lock. A revision may
 
 ## Always-on native build queue monitor
 
-The native build queue monitor is enabled by default and supervised by the existing in-process worker supervisor. It polls the durable queue at a bounded interval, reports queue depth and builder-provider readiness, and exposes monitor state through the owner-only native API. It never claims a build lease, checks out source, invokes a builder, or runs user code. The execution flag is hard-reported as false. Operators may explicitly disable monitoring with `N_RP_BUILD_WORKER_ENABLED=false`; this setting does not enable or disable the separate execution gate.
+The native build queue monitor is enabled by default and supervised by the existing in-process worker supervisor. It polls the durable queue at a bounded interval, reports the exact queued-build count separately from its bounded 50-row sample and builder-provider readiness, and exposes monitor state through the owner-only native API. It never claims a build lease, checks out source, invokes a builder, or runs user code. The execution flag is hard-reported as false. Operators may explicitly disable monitoring with `N_RP_BUILD_WORKER_ENABLED=false`; this setting does not enable or disable the separate execution gate.
 
 ## Native runtime release queue
 
