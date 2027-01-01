@@ -1,6 +1,7 @@
 "use strict";
 
 const runtimeHealthAttestations = new WeakSet();
+const consumedRuntimeHealthAttestations = new WeakSet();
 
 function isNativeRuntimeHealthAttestation(value) {
   return Boolean(value && typeof value === "object" && runtimeHealthAttestations.has(value));
@@ -9,7 +10,12 @@ function isNativeRuntimeHealthAttestation(value) {
 function consumeNativeRuntimeHealthAttestation(value) {
   if (!isNativeRuntimeHealthAttestation(value)) return false;
   runtimeHealthAttestations.delete(value);
+  consumedRuntimeHealthAttestations.add(value);
   return true;
+}
+
+function isConsumedNativeRuntimeHealthAttestation(value) {
+  return Boolean(value && typeof value === "object" && consumedRuntimeHealthAttestations.has(value));
 }
 
 const REQUIRED_PROVIDER_METHODS = Object.freeze(["build", "deploy", "inspect", "stop"]);
@@ -143,4 +149,4 @@ function createNativeReconciler({ store, providers }) {
   return Object.freeze({ reconcileOnce });
 }
 
-module.exports = { REQUIRED_PROVIDER_METHODS, PROVIDER_KINDS, createNativeProviderRegistry, createNativeReconciler, isNativeRuntimeHealthAttestation, consumeNativeRuntimeHealthAttestation };
+module.exports = { REQUIRED_PROVIDER_METHODS, PROVIDER_KINDS, createNativeProviderRegistry, createNativeReconciler, isNativeRuntimeHealthAttestation, consumeNativeRuntimeHealthAttestation, isConsumedNativeRuntimeHealthAttestation };
