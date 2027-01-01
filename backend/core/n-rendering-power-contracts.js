@@ -7,6 +7,7 @@ const CAPABILITY_STATES = Object.freeze(["planned", "implemented", "configured",
 const CAPABILITIES = Object.freeze([
   { id: "projects-environments", name: "Projects and environments", category: "control-plane", state: "implemented", note: "PostgreSQL-backed owner-scoped projects and environments with audit events." },
   { id: "service-specifications", name: "Declarative service specifications", category: "control-plane", state: "implemented", note: "Validated and persisted declarative service specifications; does not provision compute." },
+  { id: "deployment-queue", name: "Durable deployment requests and history", category: "control-plane", state: "implemented", note: "Idempotent PostgreSQL queue, ordered revisions, audit events and guarded state transitions; no worker execution yet." },
   { id: "deployment-reconciliation", name: "Deployment reconciliation", category: "control-plane", state: "planned", note: "Requires a durable controller and native runtime driver." },
   { id: "git-builds", name: "Git-connected builds", category: "build", state: "planned", note: "Requires isolated builder, source checkout and immutable provenance." },
   { id: "docker-builds", name: "Dockerfile and OCI builds", category: "build", state: "planned", note: "No untrusted build executes in the API process." },
