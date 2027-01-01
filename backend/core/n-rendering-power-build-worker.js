@@ -185,7 +185,7 @@ function createNativeBuildWorker({
               leaseGeneration: claim.lease_generation,
               reason: buildTimedOut ? "timeout" : heartbeatFailure ? "lease_lost" : "worker_shutdown"
             });
-            teardownConfirmed = stopResult?.terminated === true && stopResult?.reaped === true;
+            teardownConfirmed = teardownConfirmed || (stopResult?.terminated === true && stopResult?.reaped === true);
             if (teardownConfirmed) builderStopPending = false;
             else lastError = "N_RP_BUILDER_STOP_UNCONFIRMED";
           } catch (stopError) {
