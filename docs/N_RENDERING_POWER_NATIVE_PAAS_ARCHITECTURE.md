@@ -181,7 +181,7 @@ Backend Node tests and the native PostgreSQL integration test passed on the curr
 
 ## Deployment cancellation
 
-Owner-scoped cancellation is supported for queued, building and built deployment requests. Queued/building cancellation transitions the associated durable build request to cancelled in the same store state machine; built requests can be cancelled before runtime rollout. Active/live releases are not falsely reported as stopped. The API explicitly reports that execution was not stopped because native workers and runtime execution are not yet enabled. A future worker must observe cancellation before starting work and support cooperative termination and cleanup once actual execution is implemented.
+Owner-scoped cancellation is supported for queued, building and built deployment requests. Queued/building cancellation transitions the associated durable build request to cancelled in an owner-scoped transaction and revokes any active worker lease (token hash, owner and expiry). A worker holding the previous token can no longer heartbeat or record an artifact after cancellation. Built requests can be cancelled before runtime rollout. Active/live releases are not falsely reported as stopped. The API explicitly reports that execution was not stopped because native workers and runtime execution are not yet enabled. A future worker must observe cancellation before starting work and support cooperative termination and cleanup once actual execution is implemented.
 
 
 ## Native data-plane provider contracts
