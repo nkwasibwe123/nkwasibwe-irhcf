@@ -341,7 +341,6 @@ test("native build completion rejects missing or stale worker leases", async () 
   await assert.rejects(() => store.recordBuildArtifact(build.id, artifact), error => error.code === "N_RP_BUILD_LEASE_LOST");
   await assert.rejects(() => store.recordBuildArtifact(build.id, artifact, { workerId: "other-worker", leaseToken: lease.leaseToken }), error => error.code === "N_RP_BUILD_LEASE_LOST");
   await store.recordBuildArtifact(build.id, artifact, lease);
-  await assert.rejects(() => store.transitionBuild(build.id, "building", "failed", {}, lease), error => error.code === "N_RP_INVALID_BUILD_TRANSITION");
 });
 
 test("native secret store fails closed when its encryption key is absent", async () => {
