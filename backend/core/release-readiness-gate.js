@@ -17,7 +17,40 @@ function parseTime(value) {
   return Number.isFinite(time) ? time : NaN;
 }
 
-function assessReleaseReadiness(candidate, { now = Date.now(), maxEvidenceAgeMs = MAX_EVIDENCE_AGE_MS } = {}) {
+function stableSerialize(value) {
+  if (Array.isArray(value)) return "[" + value.map(stableSerialize).join(",") + "]";
+  if (value && typeof value === "object") {
+    return "{" + Object.keys(value).sort().map(key =>
+      JSON.stringify(key) + ":" + stableSerialize(value[key])
+    ).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+
+function verifyEvidenceAttestation(evidence, trustedPublicKey) {
+  const attestation = evidence?.attestation;
+  if (attestation?.algorithm !== "ed25519" ||
+      typeof attestation.signature !== "string" ||
+      !trustedPublicKey) return false;
+  const signedEvidence = { ...evidence };
+  delete signedEvidence.attestation;
+  try {
+    return crypto.verify(
+      null,
+      Buffer.from(stableSerialize(signedEvidence), "utf8"),
+      trustedPublicKey,
+      Buffer.from(attestation.signature, "base64")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function assessReleaseReadiness(candidate, {
+  now = Date.now(),
+  maxEvidenceAgeMs = MAX_EVIDENCE_AGE_MS,
+  trustedEvidencePublicKey = process.env.IRHCF_RELEASE_EVIDENCE_PUBLIC_KEY
+} = {}) {
   const checks = [];
   const add = (code, passed, detail) => checks.push({ code, passed: passed === true, detail });
   const evidence = candidate?.releaseEvidence && typeof candidate.releaseEvidence === "object"
@@ -120,4 +153,4 @@ function assessReleaseReadiness(candidate, { now = Date.now(), maxEvidenceAgeMs 
   };
 }
 
-module.exports = { assessReleaseReadiness, MAX_EVIDENCE_AGE_MS, REQUIRED_CI_CHECKS };
+module.exports = { assessReleaseReadiness, MAX_EVIDENCE_AGE_MS, REQUIRED_CI_CHECKS, stableSerialize, verifyEvidenceAttestation };
