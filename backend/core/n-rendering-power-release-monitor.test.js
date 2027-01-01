@@ -41,3 +41,16 @@ test("native release queue monitor validates dependencies and supports disabled 
   assert.deepEqual(await monitor.pollOnce(), { active: false, skipped: true });
   assert.equal(monitor.start().timerActive, false);
 });
+
+test("native release monitor exposes supervisor-compatible running state and stops cleanly", async () => {
+  const monitor = createNativeReleaseQueueMonitor({
+    store: { countQueuedReleases: async () => 0 },
+    providers: { readiness: () => ({}) },
+    pollIntervalMs: 5000
+  });
+  assert.equal(monitor.getRuntimeState().running, false);
+  monitor.start();
+  assert.equal(monitor.getRuntimeState().running, true);
+  monitor.stop();
+  assert.equal(monitor.getRuntimeState().running, false);
+});
