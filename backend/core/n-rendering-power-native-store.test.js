@@ -437,3 +437,50 @@ test("native secret store fails closed when its encryption key is absent", async
     else process.env.N_RP_SECRET_ENCRYPTION_KEY = previous;
   }
 });
+
+
+test("native build event metadata rejects secrets, unknown fields, nested values and oversized strings", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const deployment = await store.createDeployment("7", "service-1", "build-event-meta-001");
+  const build = await store.getBuild("7", deployment.id);
+  const before = pool.statements.length;
+  for (const metadata of [
+    { apiToken: "secret-value" },
+    { password: "secret-value" },
+    { arbitrary: "not-allowlisted" },
+    { source: { nested: "value" } },
+    { reason: "Bearer abcdefghijklmnop" },
+    { reason: "x".repeat(161) },
+    { source: "native-build-worker", errorCode: "E".repeat(200) }
+  ]) {
+    await assert.rejects(
+      () => store.transitionBuild(build.id, "queued", "cancelled", metadata),
+      error => error.code === "N_RP_INVALID_BUILD_EVENT_METADATA" && error.status === 400
+    );
+  }
+  assert.equal(pool.statements.length, before, "invalid metadata must be rejected before any database mutation");
+});
+
+test("native build event metadata accepts only bounded allowlisted scalar fields", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const deployment = await store.createDeployment("7", "service-1", "build-event-meta-002");
+  const build = await store.getBuild("7", deployment.id);
+  await store.transitionBuild(build.id, "queued", "cancelled", {
+    source: "native-build-worker",
+    reason: "owner_requested",
+    leaseRevoked: true,
+    attempt: 1,
+    maxAttempts: 3
+  });
+  const eventInsert = pool.statements.find(x => x.sql.includes("INSERT INTO n_rp_build_events") && x.sql.includes("build.cancelled"));
+  assert.ok(eventInsert, "valid event metadata should be persisted");
+  assert.equal(eventInsert.params[4], JSON.stringify({
+    source: "native-build-worker",
+    reason: "owner_requested",
+    leaseRevoked: true,
+    attempt: 1,
+    maxAttempts: 3
+  }));
+});
