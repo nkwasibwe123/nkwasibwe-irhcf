@@ -120,3 +120,15 @@ test("pinned lookup snapshots addresses so later caller mutation cannot change t
       error ? reject(error) : resolve({ address, family })));
   assert.deepEqual(result, { address: "93.184.216.34", family: 4 });
 });
+
+test("pinned lookup constructor normalizes a trailing-dot hostname consistently", async () => {
+  const lookup = createPinnedHttpsLookup({
+    protocol: "https:",
+    hostname: "example.org.",
+    addresses: [{ address: "93.184.216.34", family: 4 }]
+  });
+  const result = await new Promise((resolve, reject) =>
+    lookup("example.org.", {}, (error, address, family) =>
+      error ? reject(error) : resolve({ address, family })));
+  assert.deepEqual(result, { address: "93.184.216.34", family: 4 });
+});
