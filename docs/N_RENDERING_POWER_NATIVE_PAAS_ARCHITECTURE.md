@@ -112,6 +112,7 @@ The native API supports queueing and inspecting deployment history:
 - `GET /api/n-rendering-power/native/deployments/:deploymentId`
 - `GET /api/n-rendering-power/native/deployments/:deploymentId/events`
 - `POST /api/n-rendering-power/native/deployments/:deploymentId/cancel`
+- `POST /api/n-rendering-power/native/services/:serviceId/rollback`
 
 Queue acceptance is not a deployment: responses explicitly report `executionStarted: false`, `buildStarted: false`, and `provisioningStarted: false`. State transitions use compare-and-set semantics and an explicit allowed transition graph.
 
@@ -186,3 +187,8 @@ Owner-scoped cancellation is supported for queued, building and built deployment
 ## Native data-plane provider contracts
 
 The provider registry now defines strict interfaces for database lifecycle and backup/restore, persistent/object storage lifecycle and snapshots, ingress publication/health/unpublication, and observability logs/metrics/alerts. Each provider must declare a stable ID, independently verified isolation and the local zero-cost class before registration. Readiness is reported separately by subsystem. Deploy readiness requires builder, runtime and ingress interfaces, but remains informational: execution is still disabled and no provider is configured by default.
+
+
+## Immutable-artifact rollback queue
+
+A rollback request must target a prior healthy live release belonging to the same service and owner. N-RP creates a new deployment revision and release record, reuses the exact immutable artifact digest and original build provenance, records the rollback relationship and audit event, and applies an idempotency key. It does not rebuild source or claim runtime execution. The new release waits in the normal runtime release queue; actual container replacement and health confirmation remain blocked until a verified native runtime and ingress provider are configured.
