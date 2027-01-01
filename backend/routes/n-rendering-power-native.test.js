@@ -29,6 +29,32 @@ test("native capability endpoint is owner-only and reports honest capability sta
   assert.ok(allowed.body.counts.planned > 0);
 });
 
+test("native inventory aggregates only the authenticated owner's projects, environments and services", async () => {
+  const seen = [];
+  const store = {
+    async listProjects(ownerId) {
+      seen.push(["projects", ownerId]);
+      return [{ id: "project-1", slug: "one" }, { id: "project-2", slug: "two" }];
+    },
+    async listEnvironments(ownerId, projectId) {
+      seen.push(["environments", ownerId, projectId]);
+      return projectId === "project-1" ? [{ id: "env-1", name: "production" }] : [];
+    },
+    async listServices(ownerId, environmentId) {
+      seen.push(["services", ownerId, environmentId]);
+      return [{ id: "service-1", name: "api" }, { id: "service-2", name: "worker" }];
+    }
+  };
+  const response = await call(makeApp("owner-7", "owner-7", store), "/api/n-rendering-power/native/inventory");
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.counts, { projects: 2, environments: 1, services: 2 });
+  assert.equal(response.body.inventory[0].environments[0].services.length, 2);
+  assert.deepEqual(response.body.inventory[1].environments, []);
+  assert.equal(response.body.executionStarted, false);
+  assert.equal(response.body.provisioningStarted, false);
+  assert.ok(seen.every(call => call[1] === "owner-7"), "every store query must use the authenticated owner identity");
+});
+
 test("native release monitor endpoint is owner-only and never enables release execution", async () => {
   const monitor = { getRuntimeState: () => ({ active: true, lastResult: { queueCount: 2, executionEnabled: false, releaseExecutionEnabled: false } }) };
   const denied = await call(makeApp("intruder", "owner-1", null, monitor), "/api/n-rendering-power/native/releases/monitor");
