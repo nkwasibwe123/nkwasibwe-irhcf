@@ -31,8 +31,10 @@ function createNativeBuilderIsolationVerifier({ publicKey, keyId, maxAgeMs = 864
       return false;
     }
     const verifiedAt = Date.parse(evidence.verifiedAt);
-    const ageMs = now() - verifiedAt;
-    if (!Number.isFinite(verifiedAt) || ageMs > evidenceMaxAgeMs || ageMs < -300000) return false;
+    const currentTime = now();
+    if (!Number.isFinite(verifiedAt) || !Number.isFinite(currentTime)) return false;
+    const ageMs = currentTime - verifiedAt;
+    if (ageMs > evidenceMaxAgeMs || ageMs < -300000) return false;
     const unsignedEvidence = { ...evidence };
     delete unsignedEvidence.signature;
     let signature;
