@@ -11,7 +11,7 @@ const {
 test("public address policy rejects private, loopback, link-local, shared, documentation and reserved IPv4", () => {
   for (const address of [
     "0.0.0.0", "10.0.0.1", "100.64.0.1", "127.0.0.1", "169.254.169.254",
-    "172.16.0.1", "172.31.255.254", "192.0.0.9", "192.0.2.1",
+    "172.16.0.1", "172.31.255.254", "192.0.0.8", "192.0.0.9", "192.0.0.10", "192.0.2.1",
     "192.88.99.1", "192.168.1.1", "198.18.0.1", "198.51.100.2",
     "203.0.113.5", "224.0.0.1", "255.255.255.255"
   ]) assert.equal(isPublicRoutableAddress(address), false, address);
