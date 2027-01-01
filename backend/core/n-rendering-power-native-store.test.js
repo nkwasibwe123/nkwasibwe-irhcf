@@ -111,12 +111,51 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
       };
     }
   };
+  pool.__builds = builds;
+  pool.__deployments = deployments;
   return pool;
+}
+
+function makeStore(pool) {
+  const leases = new Map();
+  let counter = 0;
+  const controller = {
+    async ensureSchema() {},
+    async claimNextBuild(workerId) {
+      const build = pool.__builds.find(item => item.status === "queued");
+      if (!build) return null;
+      const deployment = pool.__deployments.find(item => item.id === build.deployment_id);
+      if (!deployment || deployment.status !== "queued") return null;
+      const leaseToken = "test-lease-token-" + (++counter).toString().padStart(24, "0");
+      build.status = "building";
+      deployment.status = "building";
+      leases.set(build.id, { workerId, leaseToken });
+      return { id: build.id, deployment_id: build.deployment_id, status: "building", workerId, leaseToken, lease_generation: counter };
+    },
+    async assertLease(_client, buildId, workerId, leaseToken) {
+      const current = leases.get(buildId);
+      if (!current || current.workerId !== workerId || current.leaseToken !== leaseToken) {
+        throw Object.assign(new Error("Build lease lost."), { status: 409, code: "N_RP_BUILD_LEASE_LOST" });
+      }
+      return { id: buildId };
+    },
+    async heartbeat(buildId, workerId, leaseToken) {
+      await this.assertLease(null, buildId, workerId, leaseToken);
+      return { id: buildId };
+    },
+    async release(buildId, workerId, leaseToken) {
+      await this.assertLease(null, buildId, workerId, leaseToken);
+      leases.delete(buildId);
+      return { released: true, buildId };
+    },
+    async failExhaustedBuilds() { return { failed: 0, buildIds: [] }; }
+  };
+  return createNativeNRenderingPowerStore(pool, { buildLeaseController: controller });
 }
 
 test("native store creates additive owner-scoped schema and indexes", async () => {
   const pool = fakePool();
-  const store = createNativeNRenderingPowerStore(pool);
+  const store = makeStore(pool);
   await store.ensureSchema();
   const sql = pool.statements.map(x => x.sql).join("\n");
   for (const table of ["n_rp_projects", "n_rp_environments", "n_rp_services", "n_rp_deployments", "n_rp_deployment_events", "n_rp_builds", "n_rp_build_events", "n_rp_audit_events"]) assert.ok(sql.includes(table));
@@ -125,7 +164,7 @@ test("native store creates additive owner-scoped schema and indexes", async () =
 
 test("native store persists project, environment and service specification in transactions", async () => {
   const pool = fakePool();
-  const store = createNativeNRenderingPowerStore(pool);
+  const store = makeStore(pool);
   const project = await store.createProject("7", { slug: "irhcf", name: "IRHCF" });
   assert.equal(project.slug, "irhcf");
   const env = await store.createEnvironment("7", project.id, { name: "production" });
@@ -139,7 +178,7 @@ test("native store persists project, environment and service specification in tr
 
 test("native store rejects invalid identities and prevents cross-owner project access", async () => {
   const pool = fakePool({ projectExists: false });
-  const store = createNativeNRenderingPowerStore(pool);
+  const store = makeStore(pool);
   await assert.rejects(() => store.listProjects("not-an-id"), /owner identity is invalid/i);
   await assert.rejects(() => store.createProject("7", { slug: "Bad Slug", name: "bad" }), /valid slug/i);
   await assert.rejects(() => store.createEnvironment("7", "foreign-project", { name: "production" }), error => error.code === "N_RP_PROJECT_NOT_FOUND");
@@ -148,7 +187,7 @@ test("native store rejects invalid identities and prevents cross-owner project a
 
 test("native store scopes all resource listings by authenticated owner", async () => {
   const pool = fakePool();
-  const store = createNativeNRenderingPowerStore(pool);
+  const store = makeStore(pool);
   await store.listProjects("9");
   await store.listEnvironments("9", "project-1");
   await store.listServices("9", "env-1");
@@ -160,7 +199,7 @@ test("native store scopes all resource listings by authenticated owner", async (
 
 test("native deployment requests are durable, sequential and idempotent", async () => {
   const pool = fakePool();
-  const store = createNativeNRenderingPowerStore(pool);
+  const store = makeStore(pool);
   const first = await store.createDeployment("7", "service-1", "request-key-0001", "main-abc123");
   const replay = await store.createDeployment("7", "service-1", "request-key-0001", "main-abc123");
   const second = await store.createDeployment("7", "service-1", "request-key-0002", "main-def456");
@@ -182,13 +221,13 @@ test("native deployment requests are durable, sequential and idempotent", async 
 
 test("native deployment state transitions use compare-and-set and reject illegal transitions", async () => {
   const pool = fakePool();
-  const store = createNativeNRenderingPowerStore(pool);
+  const store = makeStore(pool);
   const deployment = await store.createDeployment("7", "service-1", "request-key-0003");
   await assert.rejects(() => store.transitionDeployment(deployment.id, "queued", "building"), error => error.code === "N_RP_INVALID_DEPLOYMENT_TRANSITION");
   const build = await store.getBuild("7", deployment.id);
-  await store.transitionBuild(build.id, "queued", "building");
+  const lease = await store.claimNextBuild("unit-worker-1");
   const digest = "sha256:" + "9".repeat(64);
-  await store.recordBuildArtifact(build.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } });
+  await store.recordBuildArtifact(build.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } }, lease);
   const deploying = await store.transitionDeployment(deployment.id, "built", "deploying", { controller: "test" });
   assert.equal(deploying.status, "deploying");
   await assert.rejects(() => store.transitionDeployment(deployment.id, "built", "live"), error => error.code === "N_RP_INVALID_DEPLOYMENT_TRANSITION");
@@ -196,21 +235,22 @@ test("native deployment state transitions use compare-and-set and reject illegal
 });
 
 test("native deployment idempotency keys and source revisions are validated", async () => {
-  const store = createNativeNRenderingPowerStore(fakePool());
+  const store = makeStore(fakePool());
   await assert.rejects(() => store.createDeployment("7", "service-1", "short"), error => error.code === "N_RP_INVALID_IDEMPOTENCY_KEY");
   await assert.rejects(() => store.createDeployment("7", "service-1", "valid-key-0001", "bad revision!"), error => error.code === "N_RP_INVALID_SOURCE_REVISION");
 });
 
 
 test("native build queue is durable and rejects invalid state transitions and artifact metadata", async () => {
-  const store = createNativeNRenderingPowerStore(fakePool());
+  const store = makeStore(fakePool());
   const deployment = await store.createDeployment("7", "service-1", "build-key-0001", "main-abc123");
   const build = await store.getBuild("7", deployment.id);
   assert.equal(build.status, "queued");
   assert.equal(build.source_revision, "main-abc123");
   assert.equal((await store.listQueuedBuilds()).length, 1);
   await assert.rejects(() => store.transitionBuild(build.id, "queued", "succeeded"), error => error.code === "N_RP_INVALID_BUILD_TRANSITION");
-  await store.transitionBuild(build.id, "queued", "building", { worker: "unit-test" });
+  await assert.rejects(() => store.transitionBuild(build.id, "queued", "building", { worker: "unit-test" }), error => error.code === "N_RP_INVALID_BUILD_TRANSITION");
+  const lease = await store.claimNextBuild("unit-worker-2");
   await assert.rejects(() => store.recordBuildArtifact(build.id, { digest: "sha256:bad", reference: "invalid", builderProviderId: "local-builder", provenance: {} }), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
   const digest = "sha256:" + "a".repeat(64);
   const result = await store.recordBuildArtifact(build.id, {
@@ -219,17 +259,17 @@ test("native build queue is durable and rejects invalid state transitions and ar
     builderProviderId: "local-builder",
     sbomDigest: "sha256:" + "b".repeat(64),
     provenance: { builderId: "local-builder", sourceRevision: "main-abc123" }
-  });
+  }, lease);
   assert.equal(result.status, "succeeded");
   assert.equal(result.artifact_digest, digest);
 });
 
 
 test("native build artifacts enforce digest binding, source provenance and secret-free metadata", async () => {
-  const store = createNativeNRenderingPowerStore(fakePool());
+  const store = makeStore(fakePool());
   const deployment = await store.createDeployment("7", "service-1", "build-key-0002", "main-abc123");
   const build = await store.getBuild("7", deployment.id);
-  await store.transitionBuild(build.id, "queued", "building");
+  const lease = await store.claimNextBuild("unit-worker-3");
   const digest = "sha256:" + "e".repeat(64);
   await assert.rejects(() => store.recordBuildArtifact(build.id, {
     digest, reference: "registry.local/nkwasibwe/api@sha256:" + "f".repeat(64),
@@ -247,19 +287,19 @@ test("native build artifacts enforce digest binding, source provenance and secre
 
 
 test("older deployment revisions cannot be promoted after a newer request exists", async () => {
-  const store = createNativeNRenderingPowerStore(fakePool());
+  const store = makeStore(fakePool());
   const first = await store.createDeployment("7", "service-1", "ordered-key-0001");
   const firstBuild = await store.getBuild("7", first.id);
-  await store.transitionBuild(firstBuild.id, "queued", "building");
+  const lease = await store.claimNextBuild("unit-worker-4");
   const digest = "sha256:" + "1".repeat(64);
-  await store.recordBuildArtifact(firstBuild.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } });
+  await store.recordBuildArtifact(firstBuild.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } }, lease);
   await store.createDeployment("7", "service-1", "ordered-key-0002");
   await assert.rejects(() => store.transitionDeployment(first.id, "built", "deploying"), error => error.code === "N_RP_DEPLOYMENT_SUPERSEDED");
 });
 
 
 test("native release state machine requires provider-issued health attestation bound to exact release", async () => {
-  const store = createNativeNRenderingPowerStore(fakePool());
+  const store = makeStore(fakePool());
   const registry = createNativeProviderRegistry();
   let healthy = true;
   registry.register("runtime", {
@@ -269,9 +309,9 @@ test("native release state machine requires provider-issued health attestation b
   });
   const deployment = await store.createDeployment("7", "service-1", "release-key-0001");
   const build = await store.getBuild("7", deployment.id);
-  await store.transitionBuild(build.id, "queued", "building");
+  const lease = await store.claimNextBuild("unit-worker-5");
   const digest = "sha256:" + "8".repeat(64);
-  await store.recordBuildArtifact(build.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } });
+  await store.recordBuildArtifact(build.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } }, lease);
   await store.transitionDeployment(deployment.id, "built", "deploying");
   const release = await store.getRelease("7", deployment.id);
   await assert.rejects(() => store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "https://user:pass@host" }), error => error.code === "N_RP_INVALID_RUNTIME_ENDPOINT");
@@ -294,7 +334,7 @@ test("native secret store fails closed when its encryption key is absent", async
   const previous = process.env.N_RP_SECRET_ENCRYPTION_KEY;
   delete process.env.N_RP_SECRET_ENCRYPTION_KEY;
   try {
-    const store = createNativeNRenderingPowerStore(fakePool());
+    const store = makeStore(fakePool());
     await assert.rejects(
       () => store.putServiceSecret("7", "service-1", "API_TOKEN", "must-not-be-stored"),
       error => error.code === "N_RP_SECRET_VAULT_NOT_CONFIGURED" && error.status === 503
