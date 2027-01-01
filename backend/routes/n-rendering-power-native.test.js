@@ -295,3 +295,22 @@ test("native project audit API is owner-scoped and validates pagination", async 
   const invalidId = await call(app, "/api/n-rendering-power/native/projects/not-a-uuid/audit");
   assert.equal(invalidId.status, 400);
 });
+
+
+test("native owner quota endpoint exposes aggregate usage and remaining hard capacity", async () => {
+  const quota = {
+    quotas: { maxServices: 100, maxInstances: 100, maxCpuCores: 64, maxMemoryMiB: 262144, maxDiskMiB: 1048576 },
+    usage: { services: 2, instances: 3, cpuCores: 2, memoryMiB: 1024, diskMiB: 2048 },
+    remaining: { services: 98, instances: 97, cpuCores: 62, memoryMiB: 261120, diskMiB: 1046528 }
+  };
+  const calls = [];
+  const store = { getOwnerResourceQuota: async userId => { calls.push(userId); return quota; } };
+  const denied = await call(makeApp("intruder", "owner-1", store), "/api/n-rendering-power/native/quota");
+  assert.equal(denied.status, 403);
+  const allowed = await call(makeApp("owner-1", "owner-1", store), "/api/n-rendering-power/native/quota");
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.body.policy, "owner-aggregate-hard-limits");
+  assert.equal(allowed.body.usage.instances, 3);
+  assert.equal(allowed.body.remaining.instances, 97);
+  assert.deepEqual(calls, ["owner-1"]);
+});
