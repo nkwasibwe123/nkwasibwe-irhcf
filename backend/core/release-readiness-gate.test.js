@@ -1,0 +1,87 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { assessReleaseReadiness } = require("./release-readiness-gate");
+
+const SHA = "a".repeat(40);
+const NOW = Date.parse("2027-01-01T10:00:00.000Z");
+
+function validCandidate() {
+  const fresh = new Date(NOW - 60_000).toISOString();
+  return {
+    commitSha: SHA,
+    releaseEvidence: {
+      ciChecks: [{ status: "success", commitSha: SHA, completedAt: fresh }],
+      testSuites: Object.fromEntries(["unit", "integration", "security", "build"].map(name =>
+        [name, { status: "passed", commitSha: SHA }]
+      )),
+      securityAudit: { status: "passed", commitSha: SHA, criticalFindings: 0, highFindings: 0, completedAt: fresh },
+      costPolicy: { zeroCostConfirmed: true, billableOperations: 0, unapprovedCharges: 0 },
+      artifacts: [{ name: "app.tar.gz", verified: true, bytes: 4096, sha256: "b".repeat(64) }],
+      stagingHealth: { status: "healthy", verified: true, commitSha: SHA, checkedAt: fresh },
+      rollback: { verified: true, strategy: "Restore previous immutable release and verify health." }
+    }
+  };
+}
+
+test("approves objective release readiness only when all revision-bound evidence passes", () => {
+  const result = assessReleaseReadiness(validCandidate(), { now: NOW });
+  assert.equal(result.approved, true);
+  assert.equal(result.status, "RELEASE_READINESS_APPROVED");
+  assert.deepEqual(result.failures, []);
+  assert.equal(result.policy.noAutomaticDeployment, true);
+});
+
+test("fails closed when evidence is missing", () => {
+  const result = assessReleaseReadiness({ commitSha: SHA }, { now: NOW });
+  assert.equal(result.approved, false);
+  assert.equal(result.status, "RELEASE_BLOCKED");
+  assert.ok(result.failures.includes("CI_EVIDENCE_FRESH_AND_REVISION_BOUND"));
+  assert.ok(result.failures.includes("ZERO_COST_POLICY_PRESERVED"));
+});
+
+test("rejects CI or test evidence for a different candidate revision", () => {
+  const candidate = validCandidate();
+  candidate.releaseEvidence.ciChecks[0].commitSha = "c".repeat(40);
+  candidate.releaseEvidence.testSuites.unit.commitSha = "c".repeat(40);
+  const result = assessReleaseReadiness(candidate, { now: NOW });
+  assert.equal(result.approved, false);
+  assert.ok(result.failures.includes("CI_EVIDENCE_FRESH_AND_REVISION_BOUND"));
+  assert.ok(result.failures.includes("REQUIRED_TEST_SUITES_PASSED"));
+});
+
+test("rejects stale, future-dated, or failed CI and security evidence", () => {
+  for (const mutate of [
+    c => { c.releaseEvidence.ciChecks[0].completedAt = new Date(NOW - 25 * 60 * 60 * 1000).toISOString(); },
+    c => { c.releaseEvidence.ciChecks[0].completedAt = new Date(NOW + 60_000).toISOString(); },
+    c => { c.releaseEvidence.securityAudit.highFindings = 1; },
+    c => { c.releaseEvidence.securityAudit.status = "failed"; }
+  ]) {
+    const candidate = validCandidate();
+    mutate(candidate);
+    assert.equal(assessReleaseReadiness(candidate, { now: NOW }).approved, false);
+  }
+});
+
+test("rejects billable operations, unverified artifacts and unsafe duplicate names", () => {
+  const candidate = validCandidate();
+  candidate.releaseEvidence.costPolicy.billableOperations = 1;
+  candidate.releaseEvidence.artifacts.push({
+    name: "../escape", verified: true, bytes: 12, sha256: "c".repeat(64)
+  });
+  const result = assessReleaseReadiness(candidate, { now: NOW });
+  assert.equal(result.approved, false);
+  assert.ok(result.failures.includes("ZERO_COST_POLICY_PRESERVED"));
+  assert.ok(result.failures.includes("ARTIFACTS_VERIFIED_AND_HASHED"));
+});
+
+test("requires candidate-matched staging health and a verified rollback strategy", () => {
+  const candidate = validCandidate();
+  candidate.releaseEvidence.stagingHealth.commitSha = "c".repeat(40);
+  candidate.releaseEvidence.rollback.verified = false;
+  const result = assessReleaseReadiness(candidate, { now: NOW });
+  assert.equal(result.approved, false);
+  assert.ok(result.failures.includes("STAGING_HEALTH_MATCHES_CANDIDATE"));
+  assert.ok(result.failures.includes("ROLLBACK_PLAN_VERIFIED"));
+});
