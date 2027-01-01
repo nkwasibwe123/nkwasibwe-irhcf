@@ -8,6 +8,7 @@ function createNativeBuildLeaseController(pool, options = {}) {
   }
   const defaultTtlMs = Number.isInteger(options.leaseTtlMs) ? Math.max(5000, Math.min(300000, options.leaseTtlMs)) : 30000;
   const maxAttempts = Number.isInteger(options.maxAttempts) ? Math.max(1, Math.min(20, options.maxAttempts)) : 3;
+  const claimEnabled = options.claimEnabled === true;
   const hashToken = token => createHash("sha256").update(String(token)).digest("hex");
   const workerId = value => {
     const id = String(value || "").trim();
@@ -46,6 +47,7 @@ function createNativeBuildLeaseController(pool, options = {}) {
     `);
   }
   async function claimNextBuild(worker, ttlMs = defaultTtlMs) {
+    if (!claimEnabled) throw Object.assign(new Error("Native build claims are disabled until an isolated builder execution gate is explicitly enabled."), { status: 503, code: "N_RP_BUILD_CLAIM_DISABLED" });
     const owner = workerId(worker);
     const ttl = Number.isInteger(ttlMs) ? Math.max(5000, Math.min(300000, ttlMs)) : defaultTtlMs;
     const token = randomBytes(32).toString("base64url");
@@ -156,7 +158,7 @@ function createNativeBuildLeaseController(pool, options = {}) {
     if (!result.rowCount) throw Object.assign(new Error("Build lease is expired, revoked or owned by another worker."), { status: 409, code: "N_RP_BUILD_LEASE_LOST" });
     return { released: true, buildId };
   }
-  return { ensureSchema, claimNextBuild, heartbeat, assertLease, release, failExhaustedBuilds };
+  return { ensureSchema, claimNextBuild, heartbeat, assertLease, release, failExhaustedBuilds, claimEnabled };
 }
 
 module.exports = { createNativeBuildLeaseController };
