@@ -705,7 +705,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     }
     return withTransaction(async client => {
       const updated = await client.query(
-        "UPDATE n_rp_releases SET status=$3, runtime_provider_id=COALESCE($4,runtime_provider_id), endpoint=COALESCE($5,endpoint), health_check_result=COALESCE($6::jsonb,health_check_result), ready_at=CASE WHEN $3='healthy' THEN CURRENT_TIMESTAMP ELSE ready_at END, stopped_at=CASE WHEN $3='stopped' THEN CURRENT_TIMESTAMP ELSE stopped_at END, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, deployment_id, service_id, status, runtime_provider_id, endpoint, health_check_result",
+        "UPDATE n_rp_releases SET status=$3, runtime_provider_id=COALESCE($4,runtime_provider_id), endpoint=COALESCE($5,endpoint), health_check_result=COALESCE($6::jsonb,health_check_result), ready_at=CASE WHEN $3='healthy' THEN CURRENT_TIMESTAMP ELSE ready_at END, stopped_at=CASE WHEN $3='stopped' THEN CURRENT_TIMESTAMP ELSE stopped_at END, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, deployment_id, service_id, status, runtime_provider_id, endpoint, health_check_result, rollback_of_deployment_id",
         [releaseId, expectedStatus, nextStatus, providerId, endpoint, health ? JSON.stringify(health) : null]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Release state changed or does not exist."), { status: 409, code: "N_RP_RELEASE_STATE_CONFLICT" });
