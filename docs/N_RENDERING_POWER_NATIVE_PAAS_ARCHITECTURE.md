@@ -181,3 +181,8 @@ Backend Node tests and the native PostgreSQL integration test passed on the curr
 ## Deployment cancellation
 
 Owner-scoped cancellation is supported for queued, building and built deployment requests. Queued/building cancellation transitions the associated durable build request to cancelled in the same store state machine; built requests can be cancelled before runtime rollout. Active/live releases are not falsely reported as stopped. The API explicitly reports that execution was not stopped because native workers and runtime execution are not yet enabled. A future worker must observe cancellation before starting work and support cooperative termination and cleanup once actual execution is implemented.
+
+
+## Native data-plane provider contracts
+
+The provider registry now defines strict interfaces for database lifecycle and backup/restore, persistent/object storage lifecycle and snapshots, ingress publication/health/unpublication, and observability logs/metrics/alerts. Each provider must declare a stable ID, independently verified isolation and the local zero-cost class before registration. Readiness is reported separately by subsystem. Deploy readiness requires builder, runtime and ingress interfaces, but remains informational: execution is still disabled and no provider is configured by default.
