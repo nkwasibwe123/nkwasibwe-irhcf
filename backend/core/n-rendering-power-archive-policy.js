@@ -20,7 +20,7 @@ function normalizeArchiveEntryPath(input, limits = DEFAULT_LIMITS) {
       /[\u0000-\u001f\u007f]/.test(input)) {
     throw archiveError("N_RP_ARCHIVE_PATH_INVALID", "Archive entry path is invalid.");
   }
-  const path = input.replace(/^\.\//, "");
+  const path = input.replace(/^\.\//, "").replace(/\/$/, "");
   if (path.startsWith("/") || /^[a-zA-Z]:/.test(path) ||
       path.startsWith("//") || path.includes(":")) {
     throw archiveError("N_RP_ARCHIVE_PATH_BLOCKED", "Archive entry path is absolute or platform-specific.");
