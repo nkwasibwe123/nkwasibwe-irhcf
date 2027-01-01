@@ -212,3 +212,8 @@ A deployment request captures the service specification version while holding th
 ## Runtime health attestation and promotion gate
 
 A caller cannot promote a release by posting an arbitrary `{healthy:true}` object. The registered native runtime provider must execute the health probe and return a strictly validated result. The provider registry creates an in-process, single-use attestation bound to the exact release ID, runtime provider ID, endpoint and immutable artifact digest. The persistence layer checks the binding and freshness under a row lock before changing release/deployment state. Replayed, stale, forged, mismatched or malformed attestations are rejected. This is a trusted in-process provider boundary, not a cryptographic signature or remote multi-host attestation protocol; that stronger trust mechanism remains required before distributed runtime workers are enabled.
+
+
+## Execution readiness is distinct from provider registration
+
+Having builder, runtime and ingress adapters registered only sets `providerSetReady`. It does not set `deployReady`. The execution gate remains hard-disabled until host isolation, operator approval, worker fencing, network policy, resource quotas, and end-to-end runtime validation have been independently verified. The API must never describe a complete provider interface set as permission to execute workloads.
