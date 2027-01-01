@@ -372,6 +372,8 @@ jobs:
         run: node --test backend/core/research-review-postgres-queue.integration.test.js
       - name: Run real PostgreSQL owner-approved Software Factory handoff integration test
         run: node --test backend/core/research-implementation-approval.integration.test.js
+      - name: Run real PostgreSQL N Rendering Power native queue and lease integration test
+        run: N_RENDERING_POWER_TEST_DATABASE_URL="$DATABASE_URL" node --test backend/core/n-rendering-power-native-store.integration.test.js
 
   sandbox-runner-tests:
     name: Python isolated sandbox runner tests
