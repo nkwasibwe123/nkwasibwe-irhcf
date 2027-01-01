@@ -109,7 +109,11 @@ class SelfImprovementBuildWorker {
     if (!this.enabled) return "IRHCF_AUTONOMOUS_BUILD_ENABLED is not true";
     if (this.maxProposalsPerDay === 0) return "Autonomous build daily proposal budget is set to zero";
     if (!this.providerConfigured) return "No local or OpenAI model provider is configured";
-    if (!this.localProviderConfigured && !this.allowBillableProviderUsage) return "Explicit billable-provider usage approval is not configured";
+    if (!this.localProviderConfigured && !this.allowBillableProviderUsage) {
+      return this.providerConfigured
+        ? "Local model zero-cost status is not explicitly confirmed (IRHCF_LOCAL_LLM_ZERO_COST_CONFIRMED)"
+        : "No local or OpenAI model provider is configured";
+    }
     if (!this.sandboxConfigured) return "Isolated sandbox runner is not configured";
     if (!this.allowZeroCostSandboxUsage && !this.allowBillableSandboxUsage) return "Explicit zero-cost sandbox confirmation or billable sandbox approval is required";
     if (typeof this.lifecycleRuntime?.start !== "function") return "Capability lifecycle runtime is unavailable";
