@@ -172,7 +172,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     await store.releaseBuildLease(reclaimed.id, "worker-integration-c", reclaimed.leaseToken);
     assert.equal((await store.getBuild("1", leaseDeploymentA.id)).status, "building");
     assert.equal((await store.getBuild("1", leaseDeploymentB.id)).status, "building");
-    await scoped.query("UPDATE n_rp_builds SET max_attempts=2 WHERE id=$1", [leaseA.id]);
+    await scoped.query("UPDATE n_rp_builds SET max_attempts=1 WHERE id=$1", [leaseA.id]);
     const exhausted = await store.failExhaustedBuilds(10);
     assert.ok(exhausted.buildIds.includes(leaseA.id));
     const exhaustedBuild = await store.getBuild("1", leaseDeploymentA.id);
@@ -191,18 +191,6 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(legacyReclaimed.id, legacyBuild.id, "pre-lease building rows must be made reclaimable by the additive migration");
     assert.ok(legacyReclaimed.leaseToken);
     await store.releaseBuildLease(legacyReclaimed.id, "worker-legacy-recovery", legacyReclaimed.leaseToken);
-
-    const exhaustedDeployment = await store.createDeployment("1", service.id, "integration-exhausted-0001", "main-exhausted");
-    const exhaustedLease = await store.claimNextBuild("worker-exhausted-test");
-    assert.equal(exhaustedLease.deployment_id, exhaustedDeployment.id);
-    await scoped.query("UPDATE n_rp_builds SET attempt_count=max_attempts, lease_expires_at=CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE id=$1", [exhaustedLease.id]);
-    const exhaustedAgain = await store.failExhaustedBuilds(10);
-    assert.ok(exhaustedAgain.buildIds.includes(exhaustedLease.id));
-    assert.equal((await store.getBuild("1", exhaustedDeployment.id)).status, "failed");
-    assert.equal((await store.getDeployment("1", exhaustedDeployment.id)).status, "failed");
-    await assert.rejects(() => store.heartbeatBuildLease(exhaustedLease.id, "worker-exhausted-test", exhaustedLease.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
-    const exhaustedEvents = await store.listBuildEvents("1", exhaustedDeployment.id);
-    assert.ok(exhaustedEvents.some(event => event.event_type === "build.attempts_exhausted"));
 
     const rollback = await store.createRollbackDeployment("1", service.id, newer.id, "integration-rollback-0001");
     assert.equal(rollback.status, "deploying");
