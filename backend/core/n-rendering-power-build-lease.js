@@ -80,6 +80,10 @@ function createNativeBuildLeaseController(pool, options = {}) {
         "INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,$2,'building','build.lease_claimed',$3::jsonb)",
         [build.id, build.status, JSON.stringify({ workerId: owner, leaseGeneration: generation, attempt: updated.rows[0].attempt_count })]
       );
+      await client.query(
+        "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,$2,'building','deployment.build_claimed',$3::jsonb)",
+        [build.deployment_id, build.status === "queued" ? "queued" : "building", JSON.stringify({ buildId: build.id, workerId: owner, leaseGeneration: generation })]
+      );
       return { ...updated.rows[0], workerId: owner, leaseToken: token };
     });
   }
