@@ -48,4 +48,3 @@ services:
     entrypoint: ["/bin/sh", "-lc"]
     command: ["node --version && python3 --version"]
     restart: "no"
-    profiles: ["build"]
