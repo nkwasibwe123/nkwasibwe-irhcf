@@ -250,7 +250,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     await store.releaseBuildLease(reclaimed.id, "worker-integration-c", reclaimed.leaseToken);
     assert.equal((await store.getBuild("1", leaseDeploymentA.id)).status, "building");
     assert.equal((await store.getBuild("1", leaseDeploymentB.id)).status, "building");
-    await scoped.query("UPDATE n_rp_builds SET max_attempts=1 WHERE id=$1", [leaseA.id]);
+    await scoped.query("UPDATE n_rp_builds SET max_attempts=1, lease_expires_at=CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE id=$1", [leaseA.id]);
     const exhausted = await store.failExhaustedBuilds(10);
     assert.ok(exhausted.buildIds.includes(leaseA.id));
     const exhaustedBuild = await store.getBuild("1", leaseDeploymentA.id);
