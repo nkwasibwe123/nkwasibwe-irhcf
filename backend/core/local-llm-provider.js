@@ -6,6 +6,8 @@ const MAX_TIMEOUT_MS = 120000;
 function isPrivateOrLoopbackHost(hostname) {
   const host = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
   if (host === "localhost" || host === "::1" || host === "127.0.0.1") return true;
+  // IPv6 unique-local (fc00::/7) and link-local (fe80::/10) addresses.
+  if (/^(?:fc|fd)[0-9a-f]{2}:/i.test(host) || /^fe[89ab][0-9a-f]:/i.test(host)) return true;
   const parts = host.split(".").map(Number);
   if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return false;
   return parts[0] === 10 ||
@@ -25,8 +27,16 @@ function getLocalModelConfig(env = process.env) {
   if (parsed.username || parsed.password || parsed.hash || parsed.search) {
     throw Object.assign(new Error("Local LLM URL must not contain credentials, query parameters or a fragment."), { code: "LOCAL_LLM_URL_INVALID" });
   }
-  if (parsed.protocol !== "https:" && !isPrivateOrLoopbackHost(parsed.hostname)) {
-    throw Object.assign(new Error("Remote local-model endpoints must use HTTPS; HTTP is allowed only on private or loopback networks."), { code: "LOCAL_LLM_HTTPS_REQUIRED" });
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw Object.assign(new Error("Local LLM endpoint must use HTTP or HTTPS."), { code: "LOCAL_LLM_URL_INVALID" });
+  }
+  // "Local provider" is a zero-cost trust boundary, not merely an adapter
+  // label. Public HTTPS endpoints may be metered; never classify them as
+  // local or let them bypass explicit billable-provider approval.
+  if (!isPrivateOrLoopbackHost(parsed.hostname)) {
+    throw Object.assign(new Error("Local LLM endpoints must resolve to an explicit loopback or private-network address; public provider endpoints require the separately approved provider path."), {
+      code: "LOCAL_LLM_PRIVATE_ENDPOINT_REQUIRED"
+    });
   }
   return {
     configured: true,
