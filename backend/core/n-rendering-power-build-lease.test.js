@@ -50,10 +50,10 @@ test("native build leases use hashed bearer tokens, SKIP LOCKED and bounded atte
   assert.match(schema, /lease_token_hash/);
   assert.match(schema, /attempt_count/);
   assert.match(schema, /lease_generation/);
-  assert.match(schema, /SKIP LOCKED/);
   assert.match(schema, /DEFAULT 4/);
 
   const claim = await leases.claimNextBuild("worker-a");
+  assert.ok(pool.statements.some(x => x.sql.includes("FOR UPDATE OF b SKIP LOCKED")), "claim must use PostgreSQL row locking with SKIP LOCKED");
   assert.equal(claim.id, "build-1");
   assert.equal(claim.status, "building");
   assert.equal(claim.workerId, "worker-a");
