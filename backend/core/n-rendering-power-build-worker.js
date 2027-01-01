@@ -1,0 +1,157 @@
+"use strict";
+
+const { randomUUID } = require("node:crypto");
+
+function createNativeBuildWorker({
+  store,
+  providers,
+  workerId = "n-rp-worker-" + randomUUID(),
+  enabled = true,
+  pollIntervalMs = 5000,
+  leaseTtlMs = 60000,
+  heartbeatIntervalMs = 15000,
+  logger = console,
+  setIntervalFn = setInterval,
+  clearIntervalFn = clearInterval
+} = {}) {
+  if (!store || typeof store.claimNextBuild !== "function" ||
+      typeof store.heartbeatBuildLease !== "function" ||
+      typeof store.recordBuildArtifact !== "function" ||
+      typeof store.transitionBuild !== "function") {
+    throw new TypeError("Native build worker requires the complete fenced build-store contract.");
+  }
+  if (!providers || typeof providers.readiness !== "function" ||
+      typeof providers.list !== "function" || typeof providers.get !== "function") {
+    throw new TypeError("Native build worker requires a native provider registry.");
+  }
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._:-]{2,127}$/.test(workerId)) throw new TypeError("Native build worker identity is invalid.");
+  const active = enabled !== false;
+  const pollInterval = Math.max(1000, Math.min(300000, Number(pollIntervalMs) || 5000));
+  const leaseTtl = Math.max(15000, Math.min(600000, Number(leaseTtlMs) || 60000));
+  const heartbeatInterval = Math.max(1000, Math.min(Math.floor(leaseTtl / 2), Number(heartbeatIntervalMs) || 15000));
+  let running = false;
+  let timer = null;
+  let inFlight = null;
+  let activeAbortController = null;
+  let lastResult = null;
+  let lastError = null;
+  let lastPollAt = null;
+
+  function getBuilder() {
+    const entry = providers.list().find(item => item.kind === "builder");
+    return entry ? providers.get("builder", entry.id) : null;
+  }
+
+  async function processOnce() {
+    if (!active) return { active: false, processed: false, executionStarted: false, reason: "N_RP_BUILD_WORKER_DISABLED" };
+    if (inFlight) return inFlight;
+    inFlight = (async () => {
+      lastPollAt = new Date().toISOString();
+      const readiness = providers.readiness();
+      if (readiness.executionEnabled !== true || readiness.buildReady !== true || store.buildClaimsEnabled !== true) {
+        lastError = null;
+        lastResult = Object.freeze({
+          active: true, processed: false, executionStarted: false,
+          blocked: true, reason: readiness.reason || "N_RP_BUILD_EXECUTION_DISABLED",
+          checkedAt: lastPollAt
+        });
+        return lastResult;
+      }
+      const builder = getBuilder();
+      if (!builder || typeof builder.build !== "function") {
+        lastResult = Object.freeze({ active: true, processed: false, executionStarted: false, blocked: true, reason: "N_RP_BUILDER_PROVIDER_UNAVAILABLE", checkedAt: lastPollAt });
+        return lastResult;
+      }
+      const claim = await store.claimNextBuild(workerId, leaseTtl);
+      if (!claim) {
+        lastResult = Object.freeze({ active: true, processed: false, executionStarted: false, blocked: false, reason: "N_RP_BUILD_QUEUE_EMPTY", checkedAt: lastPollAt });
+        return lastResult;
+      }
+      const lease = { workerId, leaseToken: claim.leaseToken };
+      const controller = new AbortController();
+      activeAbortController = controller;
+      let heartbeatFailure = null;
+      let heartbeatInFlight = false;
+      const heartbeatTimer = setIntervalFn(() => {
+        if (heartbeatInFlight || heartbeatFailure || controller.signal.aborted) return;
+        heartbeatInFlight = true;
+        Promise.resolve(store.heartbeatBuildLease(claim.id, workerId, claim.leaseToken))
+          .catch(error => {
+            heartbeatFailure = error || new Error("Build worker heartbeat failed.");
+            controller.abort(heartbeatFailure);
+          })
+          .finally(() => { heartbeatInFlight = false; });
+      }, heartbeatInterval);
+      if (typeof heartbeatTimer?.unref === "function") heartbeatTimer.unref();
+      try {
+        const artifact = await builder.build(Object.freeze({
+          buildId: claim.id,
+          deploymentId: claim.deployment_id,
+          sourceRevision: claim.source_revision,
+          serviceSpec: claim.spec_snapshot,
+          serviceSpecVersion: claim.spec_version_snapshot,
+          leaseGeneration: claim.lease_generation,
+          signal: controller.signal
+        }));
+        if (heartbeatFailure) throw heartbeatFailure;
+        if (controller.signal.aborted) throw Object.assign(new Error("Build execution was aborted after lease loss or worker shutdown."), { code: "N_RP_BUILD_LEASE_LOST" });
+        if (!artifact || artifact.builderProviderId !== builder.id) {
+          throw Object.assign(new Error("Builder returned an artifact with a mismatched provider identity."), { code: "N_RP_INVALID_BUILDER_RESULT" });
+        }
+        const recorded = await store.recordBuildArtifact(claim.id, artifact, lease);
+        lastError = null;
+        lastResult = Object.freeze({ active: true, processed: true, executionStarted: true, succeeded: true, buildId: claim.id, artifactDigest: recorded.artifact_digest, checkedAt: new Date().toISOString() });
+        return lastResult;
+      } catch (error) {
+        const code = String(error?.code || "N_RP_BUILD_EXECUTION_FAILED").slice(0, 120);
+        lastError = code;
+        if (!heartbeatFailure && !controller.signal.aborted) {
+          try {
+            await store.transitionBuild(claim.id, "building", "failed", { errorCode: code, source: "native-build-worker" }, lease);
+          } catch (transitionError) {
+            lastError = String(transitionError?.code || code).slice(0, 120);
+          }
+        }
+        lastResult = Object.freeze({ active: true, processed: true, executionStarted: true, succeeded: false, buildId: claim.id, errorCode: lastError, checkedAt: new Date().toISOString() });
+        logger.warn?.("[N_RENDERING_POWER] Native build failed:", lastError);
+        return lastResult;
+      } finally {
+        clearIntervalFn(heartbeatTimer);
+        activeAbortController = null;
+      }
+    })();
+    try {
+      return await inFlight;
+    } finally {
+      inFlight = null;
+    }
+  }
+
+  function start() {
+    if (!active || running) return;
+    running = true;
+    processOnce().catch(error => { lastError = String(error?.code || "N_RP_BUILD_WORKER_POLL_FAILED").slice(0, 120); });
+    timer = setIntervalFn(() => { processOnce().catch(error => { lastError = String(error?.code || "N_RP_BUILD_WORKER_POLL_FAILED").slice(0, 120); }); }, pollInterval);
+    if (typeof timer?.unref === "function") timer.unref();
+  }
+
+  function stop() {
+    running = false;
+    if (timer) clearIntervalFn(timer);
+    timer = null;
+    if (activeAbortController && !activeAbortController.signal.aborted) activeAbortController.abort(new Error("Native build worker is stopping."));
+  }
+
+  function getRuntimeState() {
+    return {
+      active, running, mode: "execution-gated", workerId, pollIntervalMs: pollInterval,
+      leaseTtlMs: leaseTtl, heartbeatIntervalMs: heartbeatInterval,
+      lastPollAt, lastError, lastResult,
+      executionEnabled: providers.readiness().executionEnabled === true
+    };
+  }
+
+  return Object.freeze({ start, stop, processOnce, getRuntimeState });
+}
+
+module.exports = { createNativeBuildWorker };
