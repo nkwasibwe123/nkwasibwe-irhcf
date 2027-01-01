@@ -141,43 +141,42 @@ function createNativeBuildWorker({
       } catch (error) {
         const code = String(buildTimedOut ? "N_RP_BUILD_TIMEOUT" : error?.code || "N_RP_BUILD_EXECUTION_FAILED").slice(0, 120);
         lastError = code;
+        let teardownConfirmed = buildProviderSettled;
         if ((buildTimedOut || heartbeatFailure || activeShutdownRequested) && typeof builder.stop === "function") {
           builderStopPending = true;
           try {
-            activeBuilderStopPromise = Promise.resolve(builder.stop({
+            const stopResult = await builder.stop({
               buildId: claim.id,
               deploymentId: claim.deployment_id,
               leaseGeneration: claim.lease_generation,
               reason: buildTimedOut ? "timeout" : heartbeatFailure ? "lease_lost" : "worker_shutdown"
-            })).then(() => {
-              builderStopPending = false;
-              activeBuilderStopPromise = null;
-            }, stopError => {
-              lastError = String(stopError?.code || "N_RP_BUILDER_STOP_FAILED").slice(0, 120);
-              activeBuilderStopPromise = null;
             });
+            teardownConfirmed = stopResult?.terminated === true && stopResult?.reaped === true;
+            if (teardownConfirmed) builderStopPending = false;
+            else lastError = "N_RP_BUILDER_STOP_UNCONFIRMED";
           } catch (stopError) {
             lastError = String(stopError?.code || "N_RP_BUILDER_STOP_FAILED").slice(0, 120);
-            activeBuilderStopPromise = null;
           }
         }
         if (activeShutdownRequested) {
-          if (buildProviderSettled && typeof store.releaseBuildLease === "function") {
+          if (teardownConfirmed && typeof store.releaseBuildLease === "function") {
             try {
               await store.releaseBuildLease(claim.id, workerId, claim.leaseToken);
             } catch (releaseError) {
               lastError = String(releaseError?.code || code).slice(0, 120);
             }
-          } else if (!buildProviderSettled) {
+          } else if (!teardownConfirmed) {
+            builderStopPending = true;
             lastError = "N_RP_BUILD_TEARDOWN_UNCONFIRMED";
           }
-        } else if (!heartbeatFailure && buildProviderSettled) {
+        } else if (!heartbeatFailure && teardownConfirmed) {
           try {
             await store.transitionBuild(claim.id, "building", "failed", { errorCode: code, source: "native-build-worker" }, lease);
           } catch (transitionError) {
             lastError = String(transitionError?.code || code).slice(0, 120);
           }
-        } else if (!heartbeatFailure && !buildProviderSettled) {
+        } else if (!heartbeatFailure && !teardownConfirmed) {
+          builderStopPending = true;
           lastError = "N_RP_BUILD_TEARDOWN_UNCONFIRMED";
         }
         lastResult = Object.freeze({ active: true, processed: true, executionStarted: true, succeeded: false, buildId: claim.id, errorCode: lastError, checkedAt: new Date().toISOString() });
