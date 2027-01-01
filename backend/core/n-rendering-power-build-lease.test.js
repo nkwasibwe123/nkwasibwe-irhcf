@@ -7,6 +7,8 @@ const { createNativeBuildLeaseController } = require("./n-rendering-power-build-
 function leasePool() {
   const statements = [];
   let claimed = false;
+  let tokenHash = null;
+  let leaseOwner = null;
   const build = { id: "build-1", deployment_id: "deployment-1", source_revision: "main-abc", spec_snapshot: { runtime: "node" }, spec_version_snapshot: 1, attempt_count: 0, lease_generation: 0 };
   const pool = {
     statements,
@@ -18,12 +20,13 @@ function leasePool() {
         return { rowCount: 1, rows: [{ ...build }] };
       }
       if (sql.includes("UPDATE n_rp_builds") && sql.includes("lease_token_hash=$2")) {
+        tokenHash = params[1]; leaseOwner = params[2];
         return { rowCount: 1, rows: [{ ...build, status: "building", attempt_count: 1, lease_generation: params[4], lease_expires_at: new Date(Date.now() + params[3]).toISOString() }] };
       }
       if (sql.includes("UPDATE n_rp_deployments SET status='building'")) return { rowCount: 1, rows: [{ id: "deployment-1" }] };
-      if (sql.includes("UPDATE n_rp_builds") && sql.includes("lease_expires_at=CURRENT_TIMESTAMP")) return { rowCount: 1, rows: [{ id: "build-1", lease_generation: 1, lease_expires_at: new Date(Date.now() + 30000).toISOString() }] };
-      if (sql.includes("SELECT id, lease_generation FROM n_rp_builds")) return { rowCount: 1, rows: [{ id: "build-1", lease_generation: 1 }] };
-      if (sql.includes("SET lease_token_hash=NULL")) return { rowCount: 1, rows: [{ id: "build-1" }] };
+      if (sql.includes("UPDATE n_rp_builds") && sql.includes("lease_expires_at=CURRENT_TIMESTAMP")) return params[1] === leaseOwner && params[2] === tokenHash ? { rowCount: 1, rows: [{ id: "build-1", lease_generation: 1, lease_expires_at: new Date(Date.now() + 30000).toISOString() }] } : { rowCount: 0, rows: [] };
+      if (sql.includes("SELECT id, lease_generation FROM n_rp_builds")) return params[1] === leaseOwner && params[2] === tokenHash ? { rowCount: 1, rows: [{ id: "build-1", lease_generation: 1 }] } : { rowCount: 0, rows: [] };
+      if (sql.includes("SET lease_token_hash=NULL")) { if (params[1] !== leaseOwner || params[2] !== tokenHash) return { rowCount: 0, rows: [] }; tokenHash = null; leaseOwner = null; return { rowCount: 1, rows: [{ id: "build-1" }] }; }
       return { rowCount: 1, rows: [] };
     },
     async connect() {
