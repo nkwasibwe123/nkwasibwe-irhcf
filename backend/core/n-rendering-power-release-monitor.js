@@ -65,7 +65,7 @@ function createNativeReleaseQueueMonitor({
   }
 
   function getRuntimeState() {
-    return { ...state, polling, timerActive: Boolean(timer) };
+    return { ...state, running: Boolean(timer), polling, timerActive: Boolean(timer) };
   }
 
   return { pollOnce, start, stop, getRuntimeState };
