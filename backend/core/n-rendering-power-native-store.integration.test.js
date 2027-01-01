@@ -35,6 +35,21 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(replay.id, first.id);
     assert.equal(replay.idempotentReplay, true);
     assert.equal((await store.listQueuedDeployments()).length, 1);
+    assert.ok(first.build_id);
+    assert.equal(first.build_status, "queued");
+    const build = await store.getBuild("1", first.id);
+    assert.equal(build.status, "queued");
+    await store.transitionBuild(build.id, "queued", "building", { worker: "integration-test" });
+    const digest = "sha256:" + "c".repeat(64);
+    const artifact = await store.recordBuildArtifact(build.id, {
+      digest,
+      reference: "registry.local/nkwasibwe/api@" + digest,
+      builderProviderId: "local-builder",
+      sbomDigest: "sha256:" + "d".repeat(64),
+      provenance: { builderId: "local-builder", sourceRevision: "main-abc123" }
+    });
+    assert.equal(artifact.status, "succeeded");
+    assert.equal((await store.getBuild("1", first.id)).artifact_digest, digest);
 
     const building = await store.transitionDeployment(first.id, "queued", "building", { test: true });
     assert.equal(building.status, "building");
