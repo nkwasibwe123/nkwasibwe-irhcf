@@ -226,3 +226,28 @@ test("native rollback API validates target deployment identifiers", async () => 
   assert.equal(response.status, 400);
   assert.equal(response.body.code, "N_RP_INVALID_ROLLBACK_TARGET");
 });
+
+
+test("native service configuration API uses optimistic versions and exposes revision history", async () => {
+  const calls = [];
+  const store = {
+    getService: async (_userId, id) => id === "s-versioned" ? { id, spec_version: 2 } : null,
+    updateServiceSpec: async (...args) => { calls.push(args); return { id: args[1], spec: args[3], spec_version: 2 }; },
+    listServiceSpecRevisions: async () => [{ version: 2 }, { version: 1 }]
+  };
+  const app = makeApp("42", "42", store);
+  const update = await call(app, "/api/n-rendering-power/native/services/s-versioned/spec", {
+    method: "PATCH",
+    body: JSON.stringify({ expectedVersion: 1, spec: { name: "api", type: "web", runtime: "node", healthCheckPath: "/health" } })
+  });
+  assert.equal(update.status, 200);
+  assert.equal(update.body.service.spec_version, 2);
+  assert.equal(update.body.deploymentRequired, true);
+  assert.equal(update.body.executionStarted, false);
+  assert.equal(calls[0][0], "42");
+  assert.equal(calls[0][2], 1);
+  const history = await call(app, "/api/n-rendering-power/native/services/s-versioned/spec/revisions");
+  assert.deepEqual(history.body.revisions.map(revision => revision.version), [2, 1]);
+  const missing = await call(app, "/api/n-rendering-power/native/services/missing/spec/revisions");
+  assert.equal(missing.status, 404);
+});
