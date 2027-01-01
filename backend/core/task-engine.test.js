@@ -1203,6 +1203,9 @@ test("task submission stores and returns a fast missing-capability expansion pla
   assert.equal(response.body.capabilityPlan.buildPlan.productionMutationAllowed, false);
   assert.deepEqual(createdInput.metadata.requestCapabilityPlan, response.body.capabilityPlan);
   assert.equal(createdInput.metadata.source, "chat");
+  assert.equal(createdInput.metadata.taskAnalysis.classification.type, "software_build");
+  assert.ok(createdInput.metadata.taskAnalysis.routing.agents.some(agent => agent.role === "coding"));
+  assert.ok(createdInput.metadata.taskAnalysis.plan.some(step => step.name === "Build"));
 });
 
 
