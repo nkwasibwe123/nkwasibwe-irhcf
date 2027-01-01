@@ -134,8 +134,8 @@ function makeStore(pool) {
       return { id: build.id, deployment_id: build.deployment_id, status: "building", workerId, leaseToken, lease_generation: counter };
     },
     async assertLease(_client, buildId, workerId, leaseToken) {
-      if (typeof workerId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{2,127}$/.test(workerId)) throw Object.assign(new Error("Invalid worker identity."), { code: "N_RP_INVALID_BUILD_WORKER" });
       if (typeof leaseToken !== "string" || leaseToken.length < 32) throw Object.assign(new Error("Invalid lease token."), { code: "N_RP_BUILD_LEASE_INVALID" });
+      if (typeof workerId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{2,127}$/.test(workerId)) throw Object.assign(new Error("Invalid worker identity."), { code: "N_RP_INVALID_BUILD_WORKER" });
       const current = leases.get(buildId);
       if (!current || current.workerId !== workerId || current.leaseToken !== leaseToken) {
         throw Object.assign(new Error("Build lease lost."), { status: 409, code: "N_RP_BUILD_LEASE_LOST" });
@@ -375,7 +375,7 @@ test("native build completion rejects missing or stale worker leases", async () 
   const lease = await store.claimNextBuild("authorized-worker");
   const digest = "sha256:" + "c".repeat(64);
   const artifact = { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } };
-  await assert.rejects(() => store.recordBuildArtifact(build.id, artifact), error => error.code === "N_RP_BUILD_LEASE_LOST");
+  await assert.rejects(() => store.recordBuildArtifact(build.id, artifact), error => error.code === "N_RP_BUILD_LEASE_INVALID");
   await assert.rejects(() => store.recordBuildArtifact(build.id, artifact, { workerId: "other-worker", leaseToken: lease.leaseToken }), error => error.code === "N_RP_BUILD_LEASE_LOST");
   await store.recordBuildArtifact(build.id, artifact, lease);
 });
