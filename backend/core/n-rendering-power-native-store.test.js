@@ -63,6 +63,7 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
         const row = builds.find(b => b.deployment_id === params[1]);
         return { rows: row ? [{ ...row }] : [] };
       }
+      if (sql.includes("SELECT COUNT(*)::int AS count FROM n_rp_builds WHERE status='queued'")) return { rows: [{ count: builds.filter(build => build.status === "queued").length }] };
       if (sql.includes("FROM n_rp_builds b JOIN n_rp_deployments d") && sql.includes("WHERE b.status='queued'")) return { rows: builds.filter(b => b.status === "queued") };
       if (sql.includes("INSERT INTO n_rp_deployments")) {
         const row = { id: params[0], service_id: params[1], revision: params[2], idempotency_key: params[3], source_revision: params[4], spec_version_snapshot: params[5], status: "queued", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
@@ -240,6 +241,16 @@ test("native deployment idempotency keys and source revisions are validated", as
   await assert.rejects(() => store.createDeployment("7", "service-1", "valid-key-0001", "bad revision!"), error => error.code === "N_RP_INVALID_SOURCE_REVISION");
 });
 
+
+test("native build queue depth is counted exactly rather than capped by queue listing", async () => {
+  const store = makeStore(fakePool());
+  const first = await store.createDeployment("7", "service-1", "count-queue-key-001");
+  await store.createDeployment("7", "service-1", "count-queue-key-002");
+  assert.equal(await store.countQueuedBuilds(), 2);
+  const lease = await store.claimNextBuild("queue-counter-worker");
+  assert.equal(lease.deployment_id, first.id);
+  assert.equal(await store.countQueuedBuilds(), 1);
+});
 
 test("native build queue is durable and rejects invalid state transitions and artifact metadata", async () => {
   const store = makeStore(fakePool());
