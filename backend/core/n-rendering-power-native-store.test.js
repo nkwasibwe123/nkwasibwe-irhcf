@@ -12,7 +12,7 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
     statements,
     async query(sql, params = []) {
       statements.push({ sql, params });
-      if (sql.includes("SELECT s.id, s.environment_id, p.id AS project_id")) return { rowCount: 1, rows: [{ id: params[0], project_id: "project-1" }] };
+      if (sql.includes("SELECT s.id, s.environment_id, s.spec, p.id AS project_id")) return { rowCount: 1, rows: [{ id: params[0], project_id: "project-1" }] };
       if (sql.includes("FROM n_rp_deployments d LEFT JOIN n_rp_builds b")) {
         const found = deployments.find(d => d.service_id === params[0] && d.idempotency_key === params[1]);
         const build = found && builds.find(b => b.deployment_id === found.id);
