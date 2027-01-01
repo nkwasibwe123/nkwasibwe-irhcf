@@ -48,6 +48,13 @@ test("native builder isolation verifier accepts only matching Ed25519-signed hos
   assert.equal(verifier(provider, { ...signed, signature: "invalid" }), false);
   assert.equal(verifier(provider, signEvidence({ ...unsignedEvidence(), verifiedAt: "2026-12-30T00:00:00.000Z" })), false);
   assert.equal(verifier(provider, signEvidence({ ...unsignedEvidence(), verifiedAt: "2027-01-02T00:00:00.000Z" })), false);
+  const invalidClock = createNativeBuilderIsolationVerifier({
+    publicKey: publicKey.export({ type: "spki", format: "pem" }),
+    keyId: "host-verifier-01",
+    now: () => Number.NaN
+  });
+  assert.equal(invalidClock.configured, true);
+  assert.equal(invalidClock(provider, signed), false);
 });
 
 test("native builder isolation verifier remains unconfigured without a valid Ed25519 public key and key ID", () => {
