@@ -554,19 +554,22 @@
       nativeApi("/capabilities"),
       nativeApi("/providers/readiness"),
       nativeApi("/builds/monitor"),
+      nativeApi("/releases/monitor"),
       nativeApi("/service-types"),
       nativeApi("/projects")
     ]);
     const capabilities = results[0];
     const readiness = results[1];
     const monitor = results[2];
-    const serviceTypes = results[3];
-    const projects = results[4];
+    const releaseMonitor = results[3];
+    const serviceTypes = results[4];
+    const projects = results[5];
     nativeCapabilities = capabilities.capabilities || [];
     nativeProjects = projects.projects || [];
     $("nativeImplementedCount").textContent = String(capabilities.counts?.implemented || 0);
     $("nativePlannedCount").textContent = String(capabilities.counts?.planned || 0);
     $("nativeQueueCount").textContent = String(monitor.monitor?.lastResult?.queueCount ?? "—");
+    $("nativeReleaseQueueCount").textContent = String(releaseMonitor.queue?.count ?? "—");
     $("nativeExecutionBadge").textContent = readiness.readiness?.executionEnabled === true ? "ENABLED" : "DISABLED";
     $("nativeExecutionBadge").dataset.state = readiness.readiness?.executionEnabled === true ? "enabled" : "disabled";
     const readinessTarget = $("nativeReadinessList");
@@ -580,7 +583,8 @@
       ["Ingress provider", readiness.readiness?.ingressReady],
       ["Observability provider", readiness.readiness?.observabilityReady],
       ["Build provenance key", monitor.provenanceVerifierConfigured],
-      ["Build execution", readiness.readiness?.executionEnabled]
+      ["Build execution", readiness.readiness?.executionEnabled],
+      ["Release execution", releaseMonitor.executionEnabled === true]
     ];
     for (const [label, value] of readinessItems) {
       const row = document.createElement("div");
@@ -598,7 +602,9 @@
       ["Queue depth", monitor.monitor?.lastResult?.queueCount ?? "Not observed"],
       ["Build provider ready", monitor.monitor?.lastResult?.buildProviderReady === true ? "Yes" : "No"],
       ["Last poll", monitor.monitor?.lastPollAt || "Not yet polled"],
-      ["Last worker error", monitor.worker?.lastError || "None"]
+      ["Last worker error", monitor.worker?.lastError || "None"],
+      ["Release queue monitor", releaseMonitor.monitor?.active === true ? "Active" : "Inactive"],
+      ["Release queue error", releaseMonitor.monitor?.lastError || "None"]
     ];
     for (const [label, value] of workerValues) {
       const row = document.createElement("div");
