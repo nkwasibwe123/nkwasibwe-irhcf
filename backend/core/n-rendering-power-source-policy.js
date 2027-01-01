@@ -98,13 +98,27 @@ async function resolvePinnedHttpsTarget(input, { lookup = dns.lookup } = {}) {
 }
 
 function createPinnedHttpsLookup(target) {
-  if (!target || target.protocol !== "https:" || typeof target.hostname !== "string" ||
+  const candidateHostname = typeof target?.hostname === "string"
+    ? target.hostname.toLowerCase().replace(/\\.$/, "")
+    : "";
+  if (!target || target.protocol !== "https:" ||
+      !candidateHostname || isIP(candidateHostname) !== 0 ||
+      !candidateHostname.includes(".") ||
+      !candidateHostname.split(".").every(label =>
+        label.length > 0 && label.length <= 63 &&
+        /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) ||
       !Array.isArray(target.addresses) || !target.addresses.length ||
-      target.addresses.some(item => !isPublicRoutableAddress(item.address) || ![4, 6].includes(item.family))) {
+      target.addresses.some(item =>
+        !item || ![4, 6].includes(item.family) ||
+        isIP(item.address) !== item.family ||
+        !isPublicRoutableAddress(item.address))) {
     throw new TypeError("A validated pinned HTTPS target is required.");
   }
-  const hostname = target.hostname.toLowerCase();
-  const addresses = target.addresses;
+  // Copy and freeze the admitted addresses so callers cannot mutate the pin
+  // after lookup construction and silently redirect the connection.
+  const hostname = candidateHostname;
+  const addresses = Object.freeze(target.addresses.map(item =>
+    Object.freeze({ address: item.address, family: item.family })));
   return function pinnedLookup(requestedHostname, options, callback) {
     if (typeof options === "function") { callback = options; options = {}; }
     if (typeof callback !== "function") throw new TypeError("DNS lookup callback is required.");
