@@ -21,6 +21,13 @@ test("an explicit website creation request is classified as a software build", (
   );
 });
 
+test("explicit e-commerce storefront requests are classified as software builds", () => {
+  assert.equal(
+    classifyTask("Build an e-commerce storefront with a shopping cart").type,
+    "software_build"
+  );
+});
+
 test("a website error is classified as engineering rather than a new project", () => {
   assert.equal(
     classifyTask("Please debug this website error").type,
