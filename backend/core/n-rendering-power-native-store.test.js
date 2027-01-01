@@ -342,6 +342,27 @@ test("native release state machine requires provider-issued health attestation b
 
 
 
+test("native build failure transitions require the active worker lease and revoke it", async () => {
+  const store = makeStore(fakePool());
+  const deployment = await store.createDeployment("7", "lease-transition-key-001");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("transition-worker");
+  await assert.rejects(
+    () => store.transitionBuild(build.id, "building", "failed", { reason: "worker-error" }),
+    error => error.code === "N_RP_BUILD_LEASE_LOST"
+  );
+  await assert.rejects(
+    () => store.transitionBuild(build.id, "building", "cancelled", {}, { workerId: "other-worker", leaseToken: lease.leaseToken }),
+    error => error.code === "N_RP_BUILD_LEASE_LOST"
+  );
+  const failed = await store.transitionBuild(build.id, "building", "failed", { reason: "worker-error" }, lease);
+  assert.equal(failed.status, "failed");
+  await assert.rejects(
+    () => store.transitionBuild(build.id, "building", "cancelled", {}, lease),
+    error => error.code === "N_RP_BUILD_LEASE_LOST" || error.code === "N_RP_BUILD_STATE_CONFLICT"
+  );
+});
+
 test("native build completion rejects missing or stale worker leases", async () => {
   const store = makeStore(fakePool());
   const deployment = await store.createDeployment("7", "service-1", "lease-fence-key-001");
