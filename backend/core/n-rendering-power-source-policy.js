@@ -15,21 +15,15 @@ function isPublicIPv4(address) {
   const b = ipv4Bytes(address);
   if (!b) return false;
   const [a, c, d] = b;
-  const blocked = [
-    [0, 8], [10, 8], [100, 10], [127, 8], [169, 16], [172, 12],
-    [192, 24], [192, 168, 16], [192, 0, 0, 24], [192, 0, 2, 24],
-    [192, 88, 99, 24], [198, 18, 15], [198, 51, 100, 24],
-    [203, 0, 113, 24], [224, 4], [240, 4]
-  ];
-  for (const range of blocked) {
-    const [first, prefix, third, fourth] = range;
-    if (a !== first) continue;
-    if (range.length === 2 && (prefix === 4 ? c >= 224 : prefix === 8 ? true : prefix === 10 ? c >= 64 && c <= 127 : prefix === 12 ? c >= 16 && c <= 31 : prefix === 16 ? true : false)) return false;
-    if (range.length === 3 && c === prefix) return false;
-    if (range.length === 4 && c === prefix && (third === undefined || d === third)) return false;
-  }
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+  if (a === 100 && c >= 64 && c <= 127) return false;
+  if (a === 169 && c === 254) return false;
+  if (a === 172 && c >= 16 && c <= 31) return false;
+  if (a === 192 && c === 0 && (d === 0 || d === 2)) return false;
+  if (a === 192 && c === 88 && d === 99) return false;
   if (a === 192 && c === 168) return false;
   if (a === 198 && (c === 18 || c === 19)) return false;
+  if (a === 198 && c === 51 && d === 100) return false;
   if (a === 203 && c === 0 && d === 113) return false;
   return true;
 }
@@ -78,6 +72,7 @@ async function resolvePinnedHttpsTarget(input, { lookup = dns.lookup } = {}) {
   const hostname = url.hostname.toLowerCase().replace(/\\.$/, "");
   if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search ||
       !hostname || isIP(hostname) !== 0 || (url.port && url.port !== "443") ||
+      !hostname.includes(".") || !hostname.split(".").every(label => label.length > 0 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) ||
       hostname === "localhost" || hostname.endsWith(".localhost") || hostname.endsWith(".local") ||
       hostname.endsWith(".internal") || hostname.endsWith(".test") || hostname.endsWith(".invalid") ||
       hostname.endsWith(".example") || hostname.endsWith(".onion") || hostname.endsWith(".arpa")) {
@@ -87,7 +82,7 @@ async function resolvePinnedHttpsTarget(input, { lookup = dns.lookup } = {}) {
   try { records = await lookup(hostname, { all: true, verbatim: true }); }
   catch { throw Object.assign(new Error("Source hostname could not be resolved safely."), { code: "N_RP_SOURCE_DNS_FAILED" }); }
   if (!Array.isArray(records) || records.length === 0 ||
-      records.some(record => !record || !isPublicRoutableAddress(record.address) || ![4, 6].includes(record.family))) {
+      records.some(record => !record || !isPublicRoutableAddress(record.address) || ![4, 6].includes(record.family) || isIP(record.address) !== record.family)) {
     throw Object.assign(new Error("Source hostname resolves to a non-public or invalid address; checkout is blocked."), { code: "N_RP_SOURCE_ADDRESS_BLOCKED" });
   }
   const addresses = Object.freeze(records.map(record => Object.freeze({ address: record.address, family: record.family })));
