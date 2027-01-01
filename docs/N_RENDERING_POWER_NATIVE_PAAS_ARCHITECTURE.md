@@ -17,7 +17,7 @@ Comparable capability coverage is a roadmap and acceptance target, not a claim o
 ### 1. Control plane
 - Native N-RP API and authenticated owner/team dashboard.
 - Tenants, projects, environments, services, deployments, resource quotas, service specifications, approvals and audit events.
-- Declarative service model and versioned deployment specification.
+- Declarative service model and versioned deployment specification. Service specifications enforce hard per-service ceilings (up to 100 instances, 64 CPU cores, 262144 MiB memory and 1048576 MiB disk); aggregate per-owner/project quota ledgers and live usage enforcement remain separate required work before provisioning.
 - Reconciliation controller: desired state versus observed state, idempotent operations, retries, cancellation and drift reporting.
 - Provider/driver interfaces so compute, ingress, storage, database, metrics and build backends can be replaced without coupling product APIs to one host.
 - Render.com remains an optional adapter under providers/render; it is not the native provider.
