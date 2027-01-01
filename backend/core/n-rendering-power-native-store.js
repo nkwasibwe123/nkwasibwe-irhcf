@@ -4,6 +4,7 @@ const { randomUUID } = require("node:crypto");
 const { createNativeBuildLeaseController } = require("./n-rendering-power-build-lease");
 const { createNativeSecretVault } = require("./n-rendering-power-secret-vault");
 const { isNativeRuntimeHealthAttestation, consumeNativeRuntimeHealthAttestation, isConsumedNativeRuntimeHealthAttestation } = require("./n-rendering-power-native-providers");
+const { DEFAULT_OWNER_RESOURCE_QUOTAS, sumUsage, evaluateOwnerResourceQuota } = require("./n-rendering-power-resource-quotas");
 
 function createNativeNRenderingPowerStore(pool, options = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
@@ -215,6 +216,16 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       );
       CREATE INDEX IF NOT EXISTS idx_n_rp_audit_owner_created
         ON n_rp_audit_events(owner_user_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS n_rp_owner_resource_quotas (
+        owner_user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        max_services INTEGER NOT NULL DEFAULT 100 CHECK (max_services BETWEEN 1 AND 10000),
+        max_instances INTEGER NOT NULL DEFAULT 100 CHECK (max_instances BETWEEN 1 AND 100),
+        max_cpu_cores NUMERIC(8,2) NOT NULL DEFAULT 64 CHECK (max_cpu_cores > 0 AND max_cpu_cores <= 64),
+        max_memory_mib INTEGER NOT NULL DEFAULT 262144 CHECK (max_memory_mib BETWEEN 128 AND 262144),
+        max_disk_mib INTEGER NOT NULL DEFAULT 1048576 CHECK (max_disk_mib BETWEEN 128 AND 1048576),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
     `);
     await buildLeases.ensureSchema();
   }
@@ -309,6 +320,68 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
+  async function readOwnerResourceQuota(client, owner, { lock = false } = {}) {
+    await client.query(
+      "INSERT INTO n_rp_owner_resource_quotas(owner_user_id) VALUES($1) ON CONFLICT(owner_user_id) DO NOTHING",
+      [owner]
+    );
+    const quotaResult = await client.query(
+      "SELECT max_services, max_instances, max_cpu_cores, max_memory_mib, max_disk_mib FROM n_rp_owner_resource_quotas WHERE owner_user_id=$1" + (lock ? " FOR UPDATE" : ""),
+      [owner]
+    );
+    const row = quotaResult.rows[0] || {};
+    return {
+      maxServices: Number(row.max_services ?? DEFAULT_OWNER_RESOURCE_QUOTAS.maxServices),
+      maxInstances: Number(row.max_instances ?? DEFAULT_OWNER_RESOURCE_QUOTAS.maxInstances),
+      maxCpuCores: Number(row.max_cpu_cores ?? DEFAULT_OWNER_RESOURCE_QUOTAS.maxCpuCores),
+      maxMemoryMiB: Number(row.max_memory_mib ?? DEFAULT_OWNER_RESOURCE_QUOTAS.maxMemoryMiB),
+      maxDiskMiB: Number(row.max_disk_mib ?? DEFAULT_OWNER_RESOURCE_QUOTAS.maxDiskMiB)
+    };
+  }
+
+  async function assertOwnerResourceQuota(client, owner, candidate, excludeServiceId = null) {
+    // Lock one owner-scoped quota row so concurrent service creates/updates cannot
+    // both pass against the same stale aggregate usage snapshot.
+    const quotas = await readOwnerResourceQuota(client, owner, { lock: true });
+    const result = await client.query(
+      "SELECT s.id, s.spec FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1",
+      [owner]
+    );
+    const decision = evaluateOwnerResourceQuota({
+      services: result.rows || [],
+      candidate,
+      excludeServiceId,
+      quotas
+    });
+    if (!decision.allowed) {
+      throw Object.assign(new Error("Owner aggregate resource quota would be exceeded."), {
+        status: 429,
+        code: "N_RP_RESOURCE_QUOTA_EXCEEDED",
+        details: { current: decision.current, projected: decision.projected, limits: decision.limits, violations: decision.violations }
+      });
+    }
+    return decision;
+  }
+
+  async function getOwnerResourceQuota(userId) {
+    const owner = ownerId(userId);
+    return withTransaction(async client => {
+      const quotas = await readOwnerResourceQuota(client, owner, { lock: false });
+      const result = await client.query(
+        "SELECT s.id, s.spec FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1",
+        [owner]
+      );
+      const usage = sumUsage((result.rows || []).map(row => row.spec));
+      return { quotas, usage, remaining: {
+        services: Math.max(0, quotas.maxServices - usage.services),
+        instances: Math.max(0, quotas.maxInstances - usage.instances),
+        cpuCores: Math.max(0, quotas.maxCpuCores - usage.cpuCores),
+        memoryMiB: Math.max(0, quotas.maxMemoryMiB - usage.memoryMiB),
+        diskMiB: Math.max(0, quotas.maxDiskMiB - usage.diskMiB)
+      } };
+    });
+  }
+
   async function createService(userId, environmentId, normalizedSpec) {
     const owner = ownerId(userId);
     return withTransaction(async client => {
@@ -317,6 +390,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         [environmentId, owner]
       );
       if (!env.rowCount) throw Object.assign(new Error("Environment not found."), { status: 404, code: "N_RP_ENVIRONMENT_NOT_FOUND" });
+      await assertOwnerResourceQuota(client, owner, normalizedSpec);
       const id = randomUUID();
       const result = await client.query(
         "INSERT INTO n_rp_services(id, environment_id, name, service_type, runtime, spec) VALUES($1,$2,$3,$4,$5,$6::jsonb) RETURNING id, environment_id, name, service_type, runtime, spec_version, lifecycle_state, created_at",
@@ -360,6 +434,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       if (normalizedSpec.name !== row.name || normalizedSpec.type !== row.service_type || normalizedSpec.runtime !== row.runtime) {
         throw Object.assign(new Error("Service name, type and runtime are immutable after creation; create a new service to change them."), { status: 409, code: "N_RP_SERVICE_IDENTITY_IMMUTABLE" });
       }
+      await assertOwnerResourceQuota(client, owner, normalizedSpec, serviceId);
       const nextVersion = row.spec_version + 1;
       const updated = await client.query(
         "UPDATE n_rp_services SET spec=$3::jsonb, spec_version=$4, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND spec_version=$2 RETURNING id, environment_id, name, service_type, runtime, spec, spec_version, lifecycle_state, updated_at",
@@ -997,7 +1072,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
-  return { ensureSchema, buildClaimsEnabled: buildLeases.claimEnabled === true, buildProvenanceVerifierConfigured: verifyBuildProvenance?.configured === true, claimNextBuild: buildLeases.claimNextBuild, heartbeatBuildLease: buildLeases.heartbeat, assertBuildLease: buildLeases.assertLease, releaseBuildLease: buildLeases.release, failExhaustedBuilds: buildLeases.failExhaustedBuilds, createProject, listProjects, listAuditEvents, createEnvironment, listEnvironments, createService, getService, updateServiceSpec, listServiceSpecRevisions, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, countQueuedReleases, getBuild, listQueuedBuilds, countQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact, cancelBuildRequest };
+  return { ensureSchema, getOwnerResourceQuota, buildClaimsEnabled: buildLeases.claimEnabled === true, buildProvenanceVerifierConfigured: verifyBuildProvenance?.configured === true, claimNextBuild: buildLeases.claimNextBuild, heartbeatBuildLease: buildLeases.heartbeat, assertBuildLease: buildLeases.assertLease, releaseBuildLease: buildLeases.release, failExhaustedBuilds: buildLeases.failExhaustedBuilds, createProject, listProjects, listAuditEvents, createEnvironment, listEnvironments, createService, getService, updateServiceSpec, listServiceSpecRevisions, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, countQueuedReleases, getBuild, listQueuedBuilds, countQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact, cancelBuildRequest };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
