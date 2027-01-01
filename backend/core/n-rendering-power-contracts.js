@@ -7,6 +7,7 @@ const CAPABILITY_STATES = Object.freeze(["planned", "implemented", "configured",
 const CAPABILITIES = Object.freeze([
   { id: "projects-environments", name: "Projects and environments", category: "control-plane", state: "implemented", note: "PostgreSQL-backed owner-scoped projects and environments with audit events." },
   { id: "service-specifications", name: "Declarative service specifications", category: "control-plane", state: "implemented", note: "Validated and persisted declarative service specifications; does not provision compute." },
+  { id: "service-spec-revisions", name: "Versioned service configuration and history", category: "control-plane", state: "implemented", note: "Optimistic-concurrency spec updates preserve immutable revision history; applying a revision still requires a deployment." },
   { id: "deployment-queue", name: "Durable deployment requests and history", category: "control-plane", state: "implemented", note: "Idempotent PostgreSQL queue, ordered revisions, audit events and guarded state transitions; no worker execution yet." },
   { id: "deployment-cancellation", name: "Queued deployment cancellation", category: "control-plane", state: "implemented", note: "Owner-scoped cancellation updates queued/building work metadata; it does not claim to stop a running process." },
   { id: "deployment-rollback", name: "Immutable-artifact rollback queue", category: "runtime", state: "implemented", note: "A new release can be queued from a prior healthy live artifact with idempotency and audit; runtime execution remains disabled." },
