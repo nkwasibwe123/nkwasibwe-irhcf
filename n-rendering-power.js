@@ -525,13 +525,25 @@
       const meta = document.createElement("small");
       meta.textContent = service.service_type + " · " + service.runtime + " · " + service.lifecycle_state + " · spec v" + service.spec_version;
       copy.append(title, meta);
+      const actions = document.createElement("div");
+      actions.className = "nr-native-actions";
+      const historyButton = document.createElement("button");
+      historyButton.type = "button";
+      historyButton.className = "nr-button nr-secondary";
+      historyButton.dataset.nativeDeploymentsService = service.id;
+      historyButton.textContent = "Deployments";
       const action = document.createElement("button");
       action.type = "button";
       action.className = "nr-button nr-secondary";
       action.dataset.nativeDeployService = service.id;
       action.textContent = "Queue deployment";
-      row.append(copy, action);
-      target.append(row);
+      actions.append(historyButton, action);
+      const history = document.createElement("div");
+      history.className = "nr-native-deployment-history";
+      history.hidden = true;
+      history.dataset.nativeHistoryFor = service.id;
+      row.append(copy, actions);
+      target.append(row, history);
     }
   }
 
@@ -681,6 +693,38 @@
     finally { button.disabled = !nativeEnvironments.length; }
   });
   $("nativeServicesList").addEventListener("click", async event => {
+    const historyButton = event.target.closest("[data-native-deployments-service]");
+    if (historyButton) {
+      const serviceId = historyButton.dataset.nativeDeploymentsService;
+      const history = $("nativeServicesList").querySelector('[data-native-history-for="' + serviceId + '"]');
+      if (!history) return;
+      history.hidden = !history.hidden;
+      if (!history.hidden) {
+        history.textContent = "Loading deployment history…";
+        try {
+          const data = await nativeApi("/services/" + encodeURIComponent(serviceId) + "/deployments");
+          history.replaceChildren();
+          const deployments = data.deployments || [];
+          if (!deployments.length) {
+            const empty = document.createElement("p");
+            empty.className = "nr-empty";
+            empty.textContent = "No deployment requests for this service.";
+            history.append(empty);
+          }
+          for (const deployment of deployments) {
+            const item = document.createElement("div");
+            item.className = "nr-resource-row";
+            const label = document.createElement("span");
+            label.textContent = "Revision " + deployment.revision + " · " + deployment.status + " · " + (deployment.source_revision || "source not pinned");
+            const state = document.createElement("strong");
+            state.textContent = deployment.artifact_digest || deployment.error_code || deployment.id;
+            item.append(label, state);
+            history.append(item);
+          }
+        } catch (error) { history.textContent = error.message; }
+      }
+      return;
+    }
     const button = event.target.closest("[data-native-deploy-service]");
     if (!button) return;
     const serviceId = button.dataset.nativeDeployService;
