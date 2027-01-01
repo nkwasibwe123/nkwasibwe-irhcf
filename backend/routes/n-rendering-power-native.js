@@ -25,7 +25,7 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
   };
   router.get("/capabilities", (_req, res) => {
     const counts = CAPABILITIES.reduce((acc, item) => { acc[item.state] = (acc[item.state] || 0) + 1; return acc; }, {});
-    return res.json({ success: true, platform: "NKWASIBWE N Rendering Power", mode: "native-control-plane-foundation", providerIndependent: true, renderComCompatibility: "separate-optional-adapter", secretVaultConfigured: Boolean(process.env.N_RP_SECRET_ENCRYPTION_KEY), counts, capabilities: CAPABILITIES });
+    return res.json({ success: true, platform: "NKWASIBWE N Rendering Power", mode: "native-control-plane-foundation", providerIndependent: true, renderComCompatibility: "separate-optional-adapter", secretVaultKeyPresent: Boolean(process.env.N_RP_SECRET_ENCRYPTION_KEY), counts, capabilities: CAPABILITIES });
   });
   router.get("/service-types", (_req, res) => res.json({ success: true, serviceTypes: SERVICE_TYPES, runtimes: RUNTIMES }));
   router.get("/providers/readiness", (_req, res) => res.json({ success: true, providers: providerRegistry.list(), readiness: providerRegistry.readiness() }));
