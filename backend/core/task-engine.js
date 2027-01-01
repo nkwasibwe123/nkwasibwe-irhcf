@@ -942,6 +942,9 @@ class TaskEngine {
           checkpoint: task.checkpoint || {},
           metadata: task.metadata || {},
           capabilityPlan: task.metadata?.requestCapabilityPlan || null,
+          // Expose the lossless checklist directly while preserving the full
+          // original request in metadata for downstream agents.
+          requirementManifest: task.metadata?.userRequirementManifest || null,
           signal: controller.signal,
           updateProgress: async (update) =>
             this.updateProgress(task.id, update)
