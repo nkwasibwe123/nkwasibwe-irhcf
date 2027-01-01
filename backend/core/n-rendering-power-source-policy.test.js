@@ -1,0 +1,70 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  isPublicRoutableAddress,
+  resolvePinnedHttpsTarget,
+  createPinnedHttpsLookup
+} = require("./n-rendering-power-source-policy");
+
+test("public address policy rejects private, loopback, link-local, shared, documentation and reserved IPv4", () => {
+  for (const address of [
+    "0.0.0.0", "10.0.0.1", "100.64.0.1", "127.0.0.1", "169.254.169.254",
+    "172.16.0.1", "172.31.255.254", "192.0.0.9", "192.0.2.1",
+    "192.88.99.1", "192.168.1.1", "198.18.0.1", "198.51.100.2",
+    "203.0.113.5", "224.0.0.1", "255.255.255.255"
+  ]) assert.equal(isPublicRoutableAddress(address), false, address);
+  assert.equal(isPublicRoutableAddress("8.8.8.8"), true);
+  assert.equal(isPublicRoutableAddress("1.1.1.1"), true);
+});
+
+test("public address policy admits global IPv6 and rejects local, mapped and documentation ranges", () => {
+  assert.equal(isPublicRoutableAddress("2606:4700:4700::1111"), true);
+  for (const address of ["::", "::1", "fc00::1", "fd12::1", "fe80::1", "ff02::1", "2001:db8::1", "::ffff:8.8.8.8"]) {
+    assert.equal(isPublicRoutableAddress(address), false, address);
+  }
+});
+
+test("source resolver pins every DNS answer and rejects mixed public/private answers", async () => {
+  let requestedHost;
+  const target = await resolvePinnedHttpsTarget("https://github.com/org/repo.git", {
+    lookup: async (host, options) => {
+      requestedHost = host;
+      assert.deepEqual(options, { all: true, verbatim: true });
+      return [{ address: "140.82.112.4", family: 4 }, { address: "2606:50c0:8000::154", family: 6 }];
+    }
+  });
+  assert.equal(requestedHost, "github.com");
+  assert.equal(target.hostname, "github.com");
+  assert.equal(target.port, 443);
+  assert.equal(target.addresses.length, 2);
+  await assert.rejects(() => resolvePinnedHttpsTarget("https://github.com/org/repo.git", {
+    lookup: async () => [{ address: "140.82.112.4", family: 4 }, { address: "10.0.0.1", family: 4 }]
+  }), error => error.code === "N_RP_SOURCE_ADDRESS_BLOCKED");
+});
+
+test("source resolver rejects unsafe schemes, credentials, unusual ports, query, fragments and internal names", async () => {
+  for (const url of [
+    "http://github.com/org/repo", "https://user:pass@github.com/org/repo",
+    "https://github.com:8443/org/repo", "https://github.com/org/repo?token=x",
+    "https://github.com/org/repo#fragment", "https://metadata.google.internal/repo",
+    "https://service.internal/repo", "https://127.0.0.1/repo", "https://localhost/repo"
+  ]) {
+    await assert.rejects(() => resolvePinnedHttpsTarget(url, { lookup: async () => [{ address: "8.8.8.8", family: 4 }] }), error =>
+      ["N_RP_SOURCE_URL_INVALID", "N_RP_SOURCE_URL_BLOCKED"].includes(error.code));
+  }
+});
+
+test("pinned lookup never performs fresh DNS and rejects hostname or family substitution", async () => {
+  const target = await resolvePinnedHttpsTarget("https://example.org/source", {
+    lookup: async () => [{ address: "93.184.216.34", family: 4 }]
+  });
+  const lookup = createPinnedHttpsLookup(target);
+  const result = await new Promise((resolve, reject) => lookup("example.org", {}, (error, address, family) => error ? reject(error) : resolve({ address, family })));
+  assert.deepEqual(result, { address: "93.184.216.34", family: 4 });
+  const all = await new Promise((resolve, reject) => lookup("example.org", { all: true }, (error, addresses) => error ? reject(error) : resolve(addresses)));
+  assert.deepEqual(all, [{ address: "93.184.216.34", family: 4 }]);
+  await assert.rejects(() => new Promise((resolve, reject) => lookup("attacker.example", {}, error => error ? reject(error) : resolve())), error => error.code === "N_RP_SOURCE_PIN_MISMATCH");
+  await assert.rejects(() => new Promise((resolve, reject) => lookup("example.org", { family: 6 }, error => error ? reject(error) : resolve())), error => error.code === "ENOTFOUND");
+});
