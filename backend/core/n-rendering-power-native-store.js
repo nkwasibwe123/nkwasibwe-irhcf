@@ -415,6 +415,78 @@ function createNativeNRenderingPowerStore(pool) {
     return result.rows;
   }
 
+
+  async function transitionRelease(releaseId, expectedStatus, nextStatus, metadata = {}) {
+    const allowed = {
+      queued: ["starting", "failed", "stopped"],
+      starting: ["healthy", "unhealthy", "failed", "stopped"],
+      unhealthy: ["starting", "failed", "stopped"],
+      healthy: ["unhealthy", "stopped"]
+    };
+    if (!allowed[expectedStatus]?.includes(nextStatus)) {
+      throw Object.assign(new Error("Runtime release state transition is not allowed."), { status: 409, code: "N_RP_INVALID_RELEASE_TRANSITION" });
+    }
+    const input = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : {};
+    const providerId = input.runtimeProviderId == null ? null : String(input.runtimeProviderId);
+    const endpoint = input.endpoint == null ? null : String(input.endpoint);
+    if (nextStatus === "starting" && (!providerId || !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(providerId))) {
+      throw Object.assign(new Error("Starting a release requires a valid registered runtime provider identifier."), { status: 400, code: "N_RP_INVALID_RUNTIME_PROVIDER" });
+    }
+    if (endpoint !== null) {
+      let parsed;
+      try { parsed = new URL(endpoint); } catch { parsed = null; }
+      if (!parsed || !["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+        throw Object.assign(new Error("Runtime endpoint must be a credential-free HTTP(S) URL without query or fragment."), { status: 400, code: "N_RP_INVALID_RUNTIME_ENDPOINT" });
+      }
+    }
+    let health = null;
+    if (nextStatus === "healthy" || nextStatus === "unhealthy") {
+      health = input.healthCheck;
+      if (!health || typeof health !== "object" || Array.isArray(health) || typeof health.healthy !== "boolean" ||
+          (health.statusCode !== undefined && (!Number.isInteger(health.statusCode) || health.statusCode < 100 || health.statusCode > 599)) ||
+          (health.latencyMs !== undefined && (!Number.isFinite(health.latencyMs) || health.latencyMs < 0 || health.latencyMs > 600000))) {
+        throw Object.assign(new Error("A release health transition requires a valid structured health-check result."), { status: 400, code: "N_RP_INVALID_HEALTH_RESULT" });
+      }
+      if ((nextStatus === "healthy") !== health.healthy) {
+        throw Object.assign(new Error("Health result does not match requested release state."), { status: 400, code: "N_RP_HEALTH_STATE_MISMATCH" });
+      }
+    }
+    return withTransaction(async client => {
+      const updated = await client.query(
+        "UPDATE n_rp_releases SET status=$3, runtime_provider_id=COALESCE($4,runtime_provider_id), endpoint=COALESCE($5,endpoint), health_check_result=COALESCE($6::jsonb,health_check_result), ready_at=CASE WHEN $3='healthy' THEN CURRENT_TIMESTAMP ELSE ready_at END, stopped_at=CASE WHEN $3='stopped' THEN CURRENT_TIMESTAMP ELSE stopped_at END, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, deployment_id, service_id, status, runtime_provider_id, endpoint, health_check_result",
+        [releaseId, expectedStatus, nextStatus, providerId, endpoint, health ? JSON.stringify(health) : null]
+      );
+      if (!updated.rowCount) throw Object.assign(new Error("Release state changed or does not exist."), { status: 409, code: "N_RP_RELEASE_STATE_CONFLICT" });
+      const eventMetadata = {
+        runtimeProviderId: providerId,
+        endpoint,
+        healthCheck: health,
+        reason: typeof input.reason === "string" ? input.reason.slice(0, 200) : undefined
+      };
+      await client.query(
+        "INSERT INTO n_rp_release_events(release_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
+        [releaseId, expectedStatus, nextStatus, `release.${nextStatus}`, JSON.stringify(eventMetadata)]
+      );
+      if (nextStatus === "healthy" || nextStatus === "failed") {
+        const deploymentStatus = nextStatus === "healthy" ? "live" : "failed";
+        const deployment = await client.query(
+          "UPDATE n_rp_deployments SET status=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='deploying' RETURNING id, service_id",
+          [updated.rows[0].deployment_id, deploymentStatus]
+        );
+        if (!deployment.rowCount) throw Object.assign(new Error("Deployment is not awaiting runtime health promotion."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
+        await client.query(
+          "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,'deploying',$2,$3,$4::jsonb)",
+          [updated.rows[0].deployment_id, deploymentStatus, `deployment.${deploymentStatus}`, JSON.stringify({ releaseId })]
+        );
+        await client.query(
+          "UPDATE n_rp_services SET lifecycle_state=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$3)",
+          [deployment.rows[0].service_id, deploymentStatus, updated.rows[0].deployment_id]
+        );
+      }
+      return updated.rows[0];
+    });
+  }
+
   async function getBuild(userId, deploymentId) {
     const result = await pool.query(
       "SELECT b.id, b.deployment_id, b.status, b.source_revision, b.builder_provider_id, b.artifact_digest, b.artifact_reference, b.sbom_digest, b.provenance, b.error_code, b.error_summary, b.created_at, b.updated_at FROM n_rp_builds b JOIN n_rp_deployments d ON d.id=b.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
@@ -525,7 +597,7 @@ function createNativeNRenderingPowerStore(pool) {
     return result.rows;
   }
 
-  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, createDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionBuild, recordBuildArtifact };
+  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, createDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
