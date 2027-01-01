@@ -1,6 +1,6 @@
 # NCC Native Client SDK Starters
 
-These are source-level SDK starters for integrating native Android and iOS clients with the NCC signed-request protocol.
+These are native SDK source packages for integrating Android and iOS clients with the NCC signed-request protocol. The iOS package separates the portable wire-protocol core from its Apple-only Secure Enclave adapter so protocol correctness can be tested on free Linux CI without paying for hosted macOS runners.
 
 ## Android
 
@@ -31,7 +31,7 @@ val headers = signer.sign(
 - Uses CryptoKit Secure Enclave P-256 signing keys and Keychain storage for the opaque key representation.
 - Returns CryptoKit's raw 64-byte P-1363 signature representation, base64url encoded.
 - Secure Enclave availability is device-dependent. Do not silently downgrade to an exportable software key.
-- Build and run protocol tests from `ios/` with `swift test` using Swift 5.9 or later on a supported Apple platform. The tests validate the same body hash and canonical request bytes as the backend vector, and verify the fixture's raw P-1363 signature with CryptoKit.
+- The portable canonicalizer and fixed P-256 signature-vector tests run with `swift test` on free Linux CI using the open-source Swift Crypto package. Apple-only Secure Enclave / Keychain code is conditionally compiled only when Security and CryptoKit are available; it must additionally be compiled and exercised on an Apple device or local Xcode installation before production release. No hosted macOS runner is required or enabled.
 
 Usage:
 ```swift
@@ -58,6 +58,6 @@ let headers = try signer.sign(
 4. Keep the device private key inside the platform keystore / Secure Enclave.
 5. Enroll the public JWK through the server's authenticated one-time challenge. Never send a private key.
 6. If the key is missing or unavailable, stop protected requests and use verified NCC recovery. Do not silently create a new identity.
-7. The current files are SDK source starters, not complete Android Studio/Xcode applications. Platform compilation, OS-version matrix, keychain/keystore lifecycle, and real-device interoperability tests remain required before production use.
+7. The current files are SDK source starters, not complete Android Studio/Xcode applications. Apple-platform compilation (local Xcode/macOS), iOS-version matrix, Keychain/Secure Enclave lifecycle, and real-device interoperability tests remain required before production use. Linux CI validates the portable Swift protocol core and shared signature vector only; it does not claim to compile or simulate iOS.
 
 No third-party SDK dependency or paid service is introduced by these source files.
