@@ -71,3 +71,47 @@ test("native resource APIs persist owner-scoped project, environment and service
   assert.equal(listed.status, 200);
   assert.equal(listed.body.projects[0].owner, "7");
 });
+
+
+test("native deployment API queues idempotently without starting execution", async () => {
+  const created = [];
+  const store = {
+    createDeployment: async (userId, serviceId, key, sourceRevision) => {
+      created.push({ userId, serviceId, key, sourceRevision });
+      return { id: "d-1", service_id: serviceId, revision: 1, status: "queued", idempotentReplay: created.length > 1 };
+    },
+    listDeployments: async (userId, serviceId) => [{ id: "d-1", service_id: serviceId, status: "queued" }],
+    getDeployment: async (userId, id) => id === "d-1" ? { id, status: "queued" } : null,
+    listDeploymentEvents: async () => [{ to_status: "queued", event_type: "deployment.queued" }]
+  };
+  const app = makeApp("42", "42", store);
+  const response = await call(app, "/api/n-rendering-power/native/services/s-1/deployments", {
+    method: "POST", headers: { "Idempotency-Key": "client-request-0001" },
+    body: JSON.stringify({ sourceRevision: "main-abc123" })
+  });
+  assert.equal(response.status, 202);
+  assert.equal(response.body.queued, true);
+  assert.equal(response.body.executionStarted, false);
+  assert.equal(response.body.buildStarted, false);
+  assert.equal(response.body.provisioningStarted, false);
+  assert.equal(created[0].userId, "42");
+  assert.equal(created[0].key, "client-request-0001");
+  const list = await call(app, "/api/n-rendering-power/native/services/s-1/deployments");
+  assert.equal(list.status, 200);
+  const detail = await call(app, "/api/n-rendering-power/native/deployments/d-1");
+  assert.equal(detail.status, 200);
+  const events = await call(app, "/api/n-rendering-power/native/deployments/d-1/events");
+  assert.equal(events.status, 200);
+});
+
+test("native deployment API requires an idempotency key and hides foreign deployments", async () => {
+  const store = {
+    createDeployment: async () => { throw Object.assign(new Error("key required"), { status: 400, code: "N_RP_INVALID_IDEMPOTENCY_KEY" }); },
+    getDeployment: async () => null
+  };
+  const app = makeApp("42", "42", store);
+  const missingKey = await call(app, "/api/n-rendering-power/native/services/s-1/deployments", { method: "POST", body: JSON.stringify({}) });
+  assert.equal(missingKey.status, 400);
+  const foreign = await call(app, "/api/n-rendering-power/native/deployments/foreign-id");
+  assert.equal(foreign.status, 404);
+});
