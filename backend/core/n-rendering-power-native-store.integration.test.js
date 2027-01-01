@@ -28,6 +28,16 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal((await store.listProjects("2")).length, 0);
     const environment = await store.createEnvironment("1", project.id, { name: "production" });
     const service = await store.createService("1", environment.id, { name: "api", type: "web", runtime: "node" });
+    assert.equal(service.spec_version, 1);
+    const updatedService = await store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node", healthCheckPath: "/health" });
+    assert.equal(updatedService.spec_version, 2);
+    await assert.rejects(
+      () => store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node" }),
+      error => error.code === "N_RP_SPEC_VERSION_CONFLICT"
+    );
+    const specRevisions = await store.listServiceSpecRevisions("1", service.id);
+    assert.deepEqual(specRevisions.map(revision => revision.version), [2, 1]);
+    assert.deepEqual(await store.listServiceSpecRevisions("2", service.id), []);
     await store.putServiceSecret("1", service.id, "API_TOKEN", "private-secret-value");
     const secretNames = await store.listServiceSecretNames("1", service.id);
     assert.deepEqual(secretNames.map(secret => secret.name), ["API_TOKEN"]);
