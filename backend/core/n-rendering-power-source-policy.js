@@ -99,7 +99,7 @@ async function resolvePinnedHttpsTarget(input, { lookup = dns.lookup } = {}) {
 
 function createPinnedHttpsLookup(target) {
   const candidateHostname = typeof target?.hostname === "string"
-    ? target.hostname.toLowerCase().replace(/\\.$/, "")
+    ? target.hostname.toLowerCase().replace(/\.$/, "")
     : "";
   if (!target || target.protocol !== "https:" ||
       !candidateHostname || isIP(candidateHostname) !== 0 ||
