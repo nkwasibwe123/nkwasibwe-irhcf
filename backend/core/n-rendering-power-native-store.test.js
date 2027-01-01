@@ -121,7 +121,7 @@ function testProvenance(builderId, sourceRevision) {
   return { builderId, sourceRevision, keyId: "test-build-key", issuedAt: new Date().toISOString(), signature: "A".repeat(86) };
 }
 
-function makeStore(pool) {
+function makeStore(pool, provenanceVerifierEnabled = true) {
   const leases = new Map();
   let counter = 0;
   const controller = {
@@ -157,7 +157,7 @@ function makeStore(pool) {
     },
     async failExhaustedBuilds() { return { failed: 0, buildIds: [] }; }
   };
-  const verifyBuildProvenance = Object.assign(() => true, { configured: true });
+  const verifyBuildProvenance = provenanceVerifierEnabled ? Object.assign(() => true, { configured: true }) : undefined;
   return createNativeNRenderingPowerStore(pool, { buildLeaseController: controller, verifyBuildProvenance });
 }
 
@@ -290,6 +290,20 @@ test("native build queue is durable and rejects invalid state transitions and ar
   assert.equal(result.artifact_digest, digest);
 });
 
+
+test("native build artifacts fail closed when signed provenance verification is not configured", async () => {
+  const store = makeStore(fakePool(), false);
+  const deployment = await store.createDeployment("7", "service-1", "build-provenance-key-01");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("provenance-worker");
+  const digest = "sha256:" + "f".repeat(64);
+  await assert.rejects(() => store.recordBuildArtifact(build.id, {
+    digest,
+    reference: "registry.local/nkwasibwe/api@" + digest,
+    builderProviderId: "local-builder",
+    provenance: testProvenance("local-builder", null)
+  }, lease), error => error.code === "N_RP_BUILD_PROVENANCE_VERIFIER_NOT_CONFIGURED" && error.status === 503);
+});
 
 test("native build artifacts enforce digest binding, source provenance and secret-free metadata", async () => {
   const store = makeStore(fakePool());
