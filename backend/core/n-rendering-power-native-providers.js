@@ -51,26 +51,25 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
       const limits = evidence?.resourceLimits;
       const evidenceKeys = ["profile", "verifiedAt", "auditReference", "hostBoundaryVerified", "networkEgressPolicy", "ephemeralWorkspace", "readOnlyRootFilesystem", "noNewPrivileges", "dropAllCapabilities", "dockerSocketMounted", "hostPathMounts", "credentialIsolation", "networkNamespaceIsolated", "processNamespaceIsolated", "mountNamespaceIsolated", "resourceLimits", "keyId", "signature"];
       const limitKeys = ["cpuMillis", "memoryMiB", "diskMiB", "pids"];
-      const evidenceValid = evidence && typeof evidence === "object" && !Array.isArray(evidence) &&
-        Object.keys(evidence).length === evidenceKeys.length && Object.keys(evidence).every(key => evidenceKeys.includes(key)) &&
-        limits && typeof limits === "object" && !Array.isArray(limits) &&
-        Object.keys(limits).length === limitKeys.length && Object.keys(limits).every(key => limitKeys.includes(key)) &&
-        ["rootless-container", "microvm", "gvisor", "kata"].includes(evidence.profile) &&
-        typeof evidence.verifiedAt === "string" && !Number.isNaN(Date.parse(evidence.verifiedAt)) &&
-        typeof evidence.auditReference === "string" && /^[a-zA-Z0-9:/._-]{8,240}$/.test(evidence.auditReference) &&
-        typeof evidence.keyId === "string" && /^[a-zA-Z0-9._-]{3,80}$/.test(evidence.keyId) &&
-        typeof evidence.signature === "string" && /^[A-Za-z0-9_-]{80,120}$/.test(evidence.signature) &&
-        evidence.hostBoundaryVerified === true && evidence.networkEgressPolicy === "deny-by-default" &&
-        evidence.ephemeralWorkspace === true && evidence.readOnlyRootFilesystem === true &&
-        evidence.noNewPrivileges === true && evidence.dropAllCapabilities === true &&
-        evidence.dockerSocketMounted === false && evidence.hostPathMounts === false &&
-        evidence.credentialIsolation === true && evidence.networkNamespaceIsolated === true &&
-        evidence.processNamespaceIsolated === true && evidence.mountNamespaceIsolated === true &&
-        Number.isInteger(limits?.cpuMillis) && limits.cpuMillis >= 100 && limits.cpuMillis <= 64000 &&
-        Number.isInteger(limits?.memoryMiB) && limits.memoryMiB >= 128 && limits.memoryMiB <= 262144 &&
-        Number.isInteger(limits?.diskMiB) && limits.diskMiB >= 128 && limits.diskMiB <= 1048576 &&
-        Number.isInteger(limits?.pids) && limits.pids >= 16 && limits.pids <= 8192;
-      if (!evidenceValid) throw new Error("Builder registration blocked: isolation evidence is incomplete or outside safe bounds.");
+      const invalidEvidenceFields = [];
+      if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) invalidEvidenceFields.push("evidence_object");
+      if (!evidence || Object.keys(evidence).length !== evidenceKeys.length || Object.keys(evidence).some(key => !evidenceKeys.includes(key))) invalidEvidenceFields.push("evidence_fields");
+      if (!limits || typeof limits !== "object" || Array.isArray(limits) || Object.keys(limits).length !== limitKeys.length || Object.keys(limits).some(key => !limitKeys.includes(key))) invalidEvidenceFields.push("resource_limit_fields");
+      if (!["rootless-container", "microvm", "gvisor", "kata"].includes(evidence?.profile)) invalidEvidenceFields.push("profile");
+      if (typeof evidence?.verifiedAt !== "string" || Number.isNaN(Date.parse(evidence.verifiedAt))) invalidEvidenceFields.push("verifiedAt");
+      if (typeof evidence?.auditReference !== "string" || !/^[a-zA-Z0-9:/._-]{8,240}$/.test(evidence.auditReference)) invalidEvidenceFields.push("auditReference");
+      if (typeof evidence?.keyId !== "string" || !/^[a-zA-Z0-9._-]{3,80}$/.test(evidence.keyId)) invalidEvidenceFields.push("keyId");
+      if (typeof evidence?.signature !== "string" || !/^[A-Za-z0-9_-]{80,120}$/.test(evidence.signature)) invalidEvidenceFields.push("signature");
+      for (const key of ["hostBoundaryVerified", "ephemeralWorkspace", "readOnlyRootFilesystem", "noNewPrivileges", "dropAllCapabilities", "credentialIsolation", "networkNamespaceIsolated", "processNamespaceIsolated", "mountNamespaceIsolated"]) {
+        if (evidence?.[key] !== true) invalidEvidenceFields.push(key);
+      }
+      if (evidence?.networkEgressPolicy !== "deny-by-default") invalidEvidenceFields.push("networkEgressPolicy");
+      for (const key of ["dockerSocketMounted", "hostPathMounts"]) if (evidence?.[key] !== false) invalidEvidenceFields.push(key);
+      if (!Number.isInteger(limits?.cpuMillis) || limits.cpuMillis < 100 || limits.cpuMillis > 64000) invalidEvidenceFields.push("cpuMillis");
+      if (!Number.isInteger(limits?.memoryMiB) || limits.memoryMiB < 128 || limits.memoryMiB > 262144) invalidEvidenceFields.push("memoryMiB");
+      if (!Number.isInteger(limits?.diskMiB) || limits.diskMiB < 128 || limits.diskMiB > 1048576) invalidEvidenceFields.push("diskMiB");
+      if (!Number.isInteger(limits?.pids) || limits.pids < 16 || limits.pids > 8192) invalidEvidenceFields.push("pids");
+      if (invalidEvidenceFields.length) throw new Error(`Builder registration blocked: invalid isolation evidence fields: ${invalidEvidenceFields.join(", ")}.`);
       if (typeof verifyBuilderIsolation !== "function" || verifyBuilderIsolation.configured !== true || verifyBuilderIsolation(provider, evidence) !== true) {
         throw new Error("Builder registration blocked: an independent host isolation verifier has not approved this evidence.");
       }
