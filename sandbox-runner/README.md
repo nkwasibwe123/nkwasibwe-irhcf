@@ -48,3 +48,24 @@ This alternative has access to the Docker daemon and must not share a host with 
 - Missing tests, missing runner configuration, missing attestation, failed cleanup, failed tests or unknown isolation all fail closed and cannot be reported as a passing candidate.
 - A successful test result is not a security review, human approval, merge, release or deployment.
 - The Render sandbox service currently has auto-deploy disabled. Changes to this repository do not update that service automatically. Do not deploy or enable execution until the current service, secrets, actual provider cost and sandbox readiness have been explicitly reviewed.
+
+### Reproducible self-hosted Compose setup
+
+A starter Compose file and non-secret environment template are provided:
+
+- `sandbox-runner/compose.self-hosted.yaml`
+- `sandbox-runner/.env.example`
+
+On a **dedicated Linux host that you own and have verified has no incremental hosting, storage, network or electricity charges**, copy the example to a private `.env` file and replace both placeholder secrets with independently generated high-entropy values. Do not enable either execution flag yet.
+
+Build and inspect the images without starting the API:
+
+```sh
+cp sandbox-runner/.env.example .env
+docker compose -f sandbox-runner/compose.self-hosted.yaml build
+docker image inspect irhcf-sandbox-runner:local irhcf-sandbox-worker:local
+```
+
+The Compose API binds only to `127.0.0.1:8080`; it is not an internet-facing deployment. The worker image is built locally and has Node.js plus Python, with no dependency installation during candidate execution. The API uses a Docker socket mount to create disposable worker containers. **Access to `/var/run/docker.sock` is effectively root access to the host**, even if the API container drops Linux capabilities. Therefore this setup is acceptable only on a dedicated, patched, disposable/isolated host with no production secrets or unrelated workloads. Do not run it on a shared production machine, do not publish the Docker socket, and do not expose port 8080 publicly. A local Compose file is not proof of secure isolation; host hardening and runtime adversarial tests remain mandatory.
+
+The environment template deliberately keeps `IRHCF_SANDBOX_EXECUTION_ENABLED=false` and `IRHCF_SANDBOX_ZERO_COST_CONFIRMED=false`. Image builds and local health checks do not authorize candidate execution. Only after the owner independently verifies that the host and all required resources are genuinely zero-cost may the owner explicitly change both values to `true`, configure the backend with the matching private runner URL and secrets, and run the isolated test suite. No Render Sandbox or paid cloud resource is needed for this self-hosted path, but the host itself must already exist and have no incremental cost.
