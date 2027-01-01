@@ -4,7 +4,7 @@ const express = require("express");
 const { CAPABILITIES, SERVICE_TYPES, RUNTIMES, validateServiceSpec, classifyOperationCost } = require("../core/n-rendering-power-contracts");
 const { createNativeProviderRegistry } = require("../core/n-rendering-power-native-providers");
 
-function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = "", store = null, providerRegistry = createNativeProviderRegistry(), buildMonitor = null, buildWorker = null } = {}) {
+function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = "", store = null, providerRegistry = createNativeProviderRegistry(), buildMonitor = null, releaseMonitor = null, buildWorker = null } = {}) {
   if (typeof authenticateToken !== "function") throw new Error("Native N-RP requires authentication middleware.");
   const router = express.Router();
   router.use(authenticateToken, (req, res, next) => {
@@ -29,6 +29,12 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
   });
   router.get("/service-types", (_req, res) => res.json({ success: true, serviceTypes: SERVICE_TYPES, runtimes: RUNTIMES }));
   router.get("/providers/readiness", (_req, res) => res.json({ success: true, providers: providerRegistry.list(), readiness: providerRegistry.readiness() }));
+  router.get("/releases/monitor", (_req, res) => res.json({
+    success: true,
+    monitor: releaseMonitor?.getRuntimeState?.() || { active: false, lastError: "Release monitor unavailable." },
+    queue: { count: releaseMonitor?.getRuntimeState?.().lastResult?.queueCount ?? null },
+    executionEnabled: false
+  }));
   router.get("/builds/monitor", (_req, res) => res.json({
     success: true,
     monitor: buildMonitor?.getRuntimeState?.() || { active: false, running: false, mode: "unavailable", executionEnabled: false },
