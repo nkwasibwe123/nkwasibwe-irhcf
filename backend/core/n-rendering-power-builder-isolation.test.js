@@ -30,13 +30,15 @@ function unsignedEvidence() {
 test("native builder isolation verifier accepts only matching Ed25519-signed host evidence", () => {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const provider = { id: "local-builder" };
-  const evidence = unsignedEvidence();
-  const payload = Buffer.from(canonicalJson({ providerId: provider.id, evidence }));
-  const signature = sign(null, payload, privateKey).toString("base64url");
-  const signed = { ...evidence, signature };
+  const signEvidence = evidence => {
+    const payload = Buffer.from(canonicalJson({ providerId: provider.id, evidence }));
+    return { ...evidence, signature: sign(null, payload, privateKey).toString("base64url") };
+  };
+  const signed = signEvidence(unsignedEvidence());
   const verifier = createNativeBuilderIsolationVerifier({
     publicKey: publicKey.export({ type: "spki", format: "pem" }),
-    keyId: "host-verifier-01"
+    keyId: "host-verifier-01",
+    now: () => Date.parse("2027-01-01T01:00:00.000Z")
   });
   assert.equal(verifier.configured, true);
   assert.equal(verifier(provider, signed), true);
@@ -44,6 +46,8 @@ test("native builder isolation verifier accepts only matching Ed25519-signed hos
   assert.equal(verifier(provider, { ...signed, networkEgressPolicy: "allow-all" }), false);
   assert.equal(verifier(provider, { ...signed, keyId: "other-key" }), false);
   assert.equal(verifier(provider, { ...signed, signature: "invalid" }), false);
+  assert.equal(verifier(provider, signEvidence({ ...unsignedEvidence(), verifiedAt: "2026-12-30T00:00:00.000Z" })), false);
+  assert.equal(verifier(provider, signEvidence({ ...unsignedEvidence(), verifiedAt: "2027-01-02T00:00:00.000Z" })), false);
 });
 
 test("native builder isolation verifier remains unconfigured without a valid Ed25519 public key and key ID", () => {
