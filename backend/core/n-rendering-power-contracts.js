@@ -63,18 +63,21 @@ const NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const PRIVATE_FIELD_PATTERN = /secret|token|password|credential|api.?key|private.?key|connection.?string/i;
 
 function isPublicRepositoryHost(hostname) {
-  const host = String(hostname || "").toLowerCase().replace(/\\.$/, "");
+  const rawHost = String(hostname || "").toLowerCase();
+  const host = rawHost.endsWith(".") ? rawHost.slice(0, -1) : rawHost;
+  const forbiddenSuffixes = [".localhost", ".local", ".internal", ".test", ".invalid", ".example", ".onion", ".home.arpa", ".arpa"];
   if (!host || isIP(host) !== 0 || !host.includes(".") ||
-      host === "localhost" || /\\.(?:localhost|local|internal|test|invalid|example|onion|home\\.arpa)$/.test(host) ||
-      host === "metadata.google.internal" || host.endsWith(".arpa")) return false;
+      /^[0-9.]+$/.test(host) || host === "localhost" ||
+      forbiddenSuffixes.some(suffix => host.endsWith(suffix)) ||
+      host === "metadata.google.internal") return false;
   const labels = host.split(".");
   return labels.every(label => label.length >= 1 && label.length <= 63 &&
     /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label));
 }
 
 function isSafeRepositoryReference(value) {
-  if (typeof value !== "string" || value.length > 2048 || /[\\u0000-\\u0020]/.test(value)) return false;
-  const ssh = /^git@([A-Za-z0-9.-]+):([A-Za-z0-9._/-]+)(?:\\.git)?$/.exec(value);
+  if (typeof value !== "string" || value.length > 2048 || /[\x00-\x20]/.test(value)) return false;
+  const ssh = /^git@([A-Za-z0-9.-]+):([A-Za-z0-9._/-]+)$/.exec(value);
   if (ssh) {
     const pathParts = ssh[2].split("/");
     return isPublicRepositoryHost(ssh[1]) && pathParts.length >= 2 &&
@@ -84,8 +87,8 @@ function isSafeRepositoryReference(value) {
     const url = new URL(value);
     if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search ||
         (url.port && url.port !== "443") || !isPublicRepositoryHost(url.hostname)) return false;
-    const rawPath = url.pathname.replace(/^\\//, "");
-    if (!rawPath || /%|\\\\/.test(rawPath)) return false;
+    const rawPath = url.pathname.startsWith("/") ? url.pathname.slice(1) : url.pathname;
+    if (!rawPath || rawPath.includes("%") || rawPath.includes("\\")) return false;
     const pathParts = rawPath.split("/");
     return pathParts.length >= 2 && pathParts.every(part => part && part !== "." && part !== "..");
   } catch {
