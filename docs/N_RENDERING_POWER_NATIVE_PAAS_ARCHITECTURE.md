@@ -152,3 +152,8 @@ The release remains `queued`; no runtime provider is invoked. There is no contai
 ## Release queue verification
 
 The native release-record slice passed the Backend Node test workflow with the dedicated PostgreSQL integration test. The integration verifies that only a built artifact can create a release, the release is tied to the expected immutable digest, and release/event reads are scoped to the project owner. Architecture validation also passed on this slice. The full IRHCF CI matrix remains in progress.
+
+
+## Runtime release health gate
+
+The native runtime provider contract now requires `deploy`, `inspect`, `healthCheck` and `stop` methods. Release state transitions validate the provider identifier and credential-free HTTP(S) endpoint, and health observations accept only a strict allowlist of fields (healthy flag, status code, latency and check timestamp). Secret-like extra metadata is rejected. A healthy observation advances the deployment to `live`; a failed observation advances it to `failed`. This is the state-machine contract only: no provider has been registered, no health probe has run and no container has started.
