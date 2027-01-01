@@ -109,6 +109,30 @@ function createNativeBuildLeaseController(pool, options = {}) {
     if (!result.rowCount) throw Object.assign(new Error("Build lease is expired, revoked or owned by another worker."), { status: 409, code: "N_RP_BUILD_LEASE_LOST" });
     return result.rows[0];
   }
+  async function failExhaustedBuilds(limit = 50) {
+    const safeLimit = Number.isInteger(limit) ? Math.max(1, Math.min(100, limit)) : 50;
+    return transaction(async client => {
+      const expired = await client.query(
+        `SELECT b.id, b.deployment_id, d.service_id, d.revision
+           FROM n_rp_builds b
+           JOIN n_rp_deployments d ON d.id=b.deployment_id
+          WHERE b.status='building' AND b.lease_expires_at <= CURRENT_TIMESTAMP
+            AND b.attempt_count >= b.max_attempts
+          ORDER BY b.lease_expires_at, b.id
+          FOR UPDATE OF b SKIP LOCKED
+          LIMIT $1`,
+        [safeLimit]
+      );
+      for (const build of expired.rows) {
+        await client.query("UPDATE n_rp_builds SET status='failed', lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL, error_code='N_RP_BUILD_ATTEMPTS_EXHAUSTED', error_summary='Build worker lease expired after maximum attempts.', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building'", [build.id]);
+        await client.query("UPDATE n_rp_deployments SET status='failed', error_code='N_RP_BUILD_ATTEMPTS_EXHAUSTED', error_summary='Build worker lease expired after maximum attempts.', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building'", [build.deployment_id]);
+        await client.query("INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,'building','failed','build.attempts_exhausted',$2::jsonb)", [build.id, JSON.stringify({ attempts: maxAttempts, reason: "lease_expired" })]);
+        await client.query("INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,'building','failed','deployment.build_attempts_exhausted',$2::jsonb)", [build.deployment_id, JSON.stringify({ buildId: build.id, attempts: maxAttempts })]);
+        await client.query("UPDATE n_rp_services SET lifecycle_state='failed', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$2)", [build.service_id, build.deployment_id]);
+      }
+      return { failed: expired.rowCount, buildIds: expired.rows.map(row => row.id) };
+    });
+  }
   async function release(buildId, worker, token) {
     const owner = workerId(worker);
     if (typeof token !== "string" || token.length < 32) throw Object.assign(new Error("A valid build lease token is required."), { status: 401, code: "N_RP_BUILD_LEASE_INVALID" });
@@ -119,7 +143,7 @@ function createNativeBuildLeaseController(pool, options = {}) {
     if (!result.rowCount) throw Object.assign(new Error("Build lease is expired, revoked or owned by another worker."), { status: 409, code: "N_RP_BUILD_LEASE_LOST" });
     return { released: true, buildId };
   }
-  return { ensureSchema, claimNextBuild, heartbeat, assertLease, release };
+  return { ensureSchema, claimNextBuild, heartbeat, assertLease, release, failExhaustedBuilds };
 }
 
 module.exports = { createNativeBuildLeaseController };
