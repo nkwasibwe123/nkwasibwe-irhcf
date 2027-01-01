@@ -3,6 +3,16 @@
 const { randomUUID } = require("node:crypto");
 const { resolvePinnedHttpsTarget, createPinnedHttpsLookup } = require("./n-rendering-power-source-policy");
 
+function cloneAndFreezeJson(value) {
+  const clone = JSON.parse(JSON.stringify(value));
+  const freeze = item => {
+    if (!item || typeof item !== "object" || Object.isFrozen(item)) return item;
+    for (const child of Object.values(item)) freeze(child);
+    return Object.freeze(item);
+  };
+  return freeze(clone);
+}
+
 function createNativeBuildWorker({
   store,
   providers,
@@ -115,21 +125,22 @@ function createNativeBuildWorker({
         const resolveSourceRedirect = async redirectUrl => {
           redirectCount += 1;
           if (redirectCount > 3) throw Object.assign(new Error("Source redirect limit exceeded."), { code: "N_RP_SOURCE_REDIRECT_LIMIT" });
-          const target = await resolveSourceTarget(redirectUrl);
+          const target = cloneAndFreezeJson(await resolveSourceTarget(redirectUrl));
           return Object.freeze({ target, lookup: createPinnedHttpsLookup(target) });
         };
         if (sourceRepository) {
-          sourceTarget = await resolveSourceTarget(sourceRepository);
+          sourceTarget = cloneAndFreezeJson(await resolveSourceTarget(sourceRepository));
           sourceLookup = createPinnedHttpsLookup(sourceTarget);
         }
         const serviceSpec = { ...(claim.spec_snapshot || {}) };
         delete serviceSpec.repo;
+        const immutableServiceSpec = cloneAndFreezeJson(serviceSpec);
         buildExecutionStarted = true;
         const providerBuildPromise = Promise.resolve().then(() => builder.build(Object.freeze({
           buildId: claim.id,
           deploymentId: claim.deployment_id,
           sourceRevision: claim.source_revision,
-          serviceSpec: Object.freeze(serviceSpec),
+          serviceSpec: immutableServiceSpec,
           serviceSpecVersion: claim.spec_version_snapshot,
           sourceTarget,
           sourceLookup,
