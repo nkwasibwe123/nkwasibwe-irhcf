@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { assessReleaseReadiness } = require("./release-readiness-gate");
+const { assessReleaseReadiness, REQUIRED_CI_CHECKS } = require("./release-readiness-gate");
 
 const SHA = "a".repeat(40);
 const NOW = Date.parse("2027-01-01T10:00:00.000Z");
@@ -12,7 +12,7 @@ function validCandidate() {
   return {
     commitSha: SHA,
     releaseEvidence: {
-      ciChecks: [{ status: "success", commitSha: SHA, completedAt: fresh }],
+      ciChecks: REQUIRED_CI_CHECKS.map(name => ({ name, status: "success", commitSha: SHA, completedAt: fresh })),
       testSuites: Object.fromEntries(["unit", "integration", "security", "build"].map(name =>
         [name, { status: "passed", commitSha: SHA }]
       )),
