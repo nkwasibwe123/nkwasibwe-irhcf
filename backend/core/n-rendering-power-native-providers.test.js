@@ -63,8 +63,8 @@ test("native builder registration requires complete isolation evidence and indep
   assert.throws(() => unverified.register("builder", base), /independent host isolation verifier/);
   const verifier = createNativeProviderRegistry({ verifyBuilderIsolation: verifiedBuilderVerifier() });
   assert.throws(() => verifier.register("builder", { ...base, isolationEvidence: { ...builderIsolationEvidence(), dockerSocketMounted: true } }), /evidence is incomplete|invalid isolation evidence fields/);
-  assert.throws(() => verifier.register("builder", { ...base, isolationEvidence: { ...builderIsolationEvidence(), unexpectedCredentialField: "never-accept" } }), /evidence is incomplete/);
-  assert.throws(() => verifier.register("builder", { ...base, isolationEvidence: { ...builderIsolationEvidence(), resourceLimits: { cpuMillis: 1, memoryMiB: 32, diskMiB: 32, pids: 1 } } }), /evidence is incomplete/);
+  assert.throws(() => verifier.register("builder", { ...base, isolationEvidence: { ...builderIsolationEvidence(), unexpectedCredentialField: "never-accept" } }), /evidence is incomplete|invalid isolation evidence fields/);
+  assert.throws(() => verifier.register("builder", { ...base, isolationEvidence: { ...builderIsolationEvidence(), resourceLimits: { cpuMillis: 1, memoryMiB: 32, diskMiB: 32, pids: 1 } } }), /evidence is incomplete|invalid isolation evidence fields/);
   assert.deepEqual(verifier.register("builder", base), { registered: true, kind: "builder", id: "local-builder" });
   base.isolationEvidence.dockerSocketMounted = true;
   const registered = verifier.get("builder", "local-builder");
