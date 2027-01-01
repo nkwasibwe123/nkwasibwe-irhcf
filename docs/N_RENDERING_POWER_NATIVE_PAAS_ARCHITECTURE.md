@@ -26,6 +26,7 @@ Comparable capability coverage is a roadmap and acceptance target, not a claim o
 - Git repository and source archive inputs; webhook/polling integration; immutable source revision capture.
 - Reproducible build jobs, buildpacks and OCI/Dockerfile builds; dependency/build cache with explicit quotas.
 - Build logs, provenance, SBOM, image digest, test and vulnerability results.
+- Build provenance is accepted only after Ed25519 verification against a pinned public key, bound to the exact build ID, source revision, builder identity, OCI digest/reference and SBOM digest. Missing verifier configuration, expired attestations, changed artifacts or signature mismatch fail closed. Configure `N_RP_BUILD_PROVENANCE_PUBLIC_KEY` and `N_RP_BUILD_PROVENANCE_KEY_ID`; do not reuse the builder-isolation signing key.
 - Isolated ephemeral builders. Untrusted project code must never execute in the IRHCF API/control-plane process or on the production host.
 - Strict CPU, memory, disk, time, concurrency and network-egress limits; cancellation and cleanup.
 - No build execution until an isolated runner is configured and its isolation is independently verified.
