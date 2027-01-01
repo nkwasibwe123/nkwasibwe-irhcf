@@ -3,7 +3,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { assessReleaseReadiness, REQUIRED_CI_CHECKS, stableSerialize } = require("./release-readiness-gate");\n\nconst signingKeys = crypto.generateKeyPairSync("ed25519");
+const { assessReleaseReadiness, REQUIRED_CI_CHECKS, stableSerialize } = require("./release-readiness-gate");
+
+const signingKeys = crypto.generateKeyPairSync("ed25519");
 const TRUSTED_PUBLIC_KEY = signingKeys.publicKey.export({ type: "spki", format: "pem" });
 
 const SHA = "a".repeat(40);
