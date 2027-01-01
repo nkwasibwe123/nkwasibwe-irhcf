@@ -291,7 +291,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       if (!env.rowCount) throw Object.assign(new Error("Environment not found."), { status: 404, code: "N_RP_ENVIRONMENT_NOT_FOUND" });
       const id = randomUUID();
       const result = await client.query(
-        "INSERT INTO n_rp_services(id, environment_id, name, service_type, runtime, spec) VALUES($1,$2,$3,$4,$5,$6::jsonb) RETURNING id, environment_id, name, service_type, runtime, lifecycle_state, created_at",
+        "INSERT INTO n_rp_services(id, environment_id, name, service_type, runtime, spec) VALUES($1,$2,$3,$4,$5,$6::jsonb) RETURNING id, environment_id, name, service_type, runtime, spec_version, lifecycle_state, created_at",
         [id, environmentId, normalizedSpec.name, normalizedSpec.type, normalizedSpec.runtime, JSON.stringify(normalizedSpec)]
       );
       await client.query(
