@@ -2,8 +2,6 @@
 
 const crypto = require("node:crypto");
 
-const crypto = require("node:crypto");
-
 const MAX_EVIDENCE_AGE_MS = 24 * 60 * 60 * 1000;
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 const REQUIRED_CI_CHECKS = [
