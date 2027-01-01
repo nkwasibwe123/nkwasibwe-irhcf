@@ -20,7 +20,7 @@ test("native release queue monitor reports queue depth and never enables release
   assert.equal(monitor.getRuntimeState().lastError, null);
 });
 
-test("native release queue monitor fails closed when store or provider readiness fails", async () => {
+test("native release queue monitor fails closed when the store query fails", async () => {
   const monitor = createNativeReleaseQueueMonitor({
     store: { countQueuedReleases: async () => { throw new Error("database unavailable"); } },
     providers: { readiness: () => ({ runtimeReady: true, executionEnabled: true }) },
