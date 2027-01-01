@@ -58,6 +58,31 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
       const service = await store.createService(req.user.id, req.params.environmentId, validation.normalized);
       return res.status(201).json({ success: true, service, executable: false, provisioningStarted: false });
     }));
+
+    router.post("/services/:serviceId/deployments", run(async (req, res) => {
+      const idempotencyKey = req.get("Idempotency-Key") || req.body?.idempotencyKey;
+      const deployment = await store.createDeployment(req.user.id, req.params.serviceId, idempotencyKey, req.body?.sourceRevision ?? null);
+      return res.status(deployment.idempotentReplay ? 200 : 202).json({
+        success: true, deployment,
+        queued: true, executionStarted: false, buildStarted: false, provisioningStarted: false,
+        message: "Deployment request is durably queued; native execution is not enabled."
+      });
+    }));
+    router.get("/services/:serviceId/deployments", run(async (req, res) => {
+      const deployments = await store.listDeployments(req.user.id, req.params.serviceId);
+      return res.json({ success: true, deployments });
+    }));
+    router.get("/deployments/:deploymentId", run(async (req, res) => {
+      const deployment = await store.getDeployment(req.user.id, req.params.deploymentId);
+      if (!deployment) return res.status(404).json({ success: false, code: "N_RP_DEPLOYMENT_NOT_FOUND" });
+      return res.json({ success: true, deployment });
+    }));
+    router.get("/deployments/:deploymentId/events", run(async (req, res) => {
+      const deployment = await store.getDeployment(req.user.id, req.params.deploymentId);
+      if (!deployment) return res.status(404).json({ success: false, code: "N_RP_DEPLOYMENT_NOT_FOUND" });
+      const events = await store.listDeploymentEvents(req.user.id, req.params.deploymentId);
+      return res.json({ success: true, events });
+    }));
   }
   return router;
 }
