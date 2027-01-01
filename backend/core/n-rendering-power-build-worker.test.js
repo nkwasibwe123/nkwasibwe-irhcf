@@ -181,6 +181,33 @@ test("native build worker releases its loop and stops a builder that ignores abo
   assert.equal(stopCalls, 1);
 });
 
+test("native build worker blocks further claims when builder termination cannot be confirmed", async () => {
+  const store = fakeStore();
+  let timeout;
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: {
+        id: "gvisor-builder",
+        async build() { timeout(); return new Promise(() => {}); },
+        async stop() { throw Object.assign(new Error("stop failed"), { code: "N_RP_BUILDER_STOP_FAILED" }); }
+      }
+    }),
+    setTimeoutFn(fn) { timeout = fn; return { unref() {} }; },
+    clearTimeoutFn() {},
+    setIntervalFn() { return { unref() {} }; },
+    clearIntervalFn() {}
+  });
+  const first = await worker.processOnce();
+  assert.equal(first.errorCode, "N_RP_BUILD_TIMEOUT");
+  await new Promise(resolve => setImmediate(resolve));
+  const second = await worker.processOnce();
+  assert.equal(second.blocked, true);
+  assert.equal(second.reason, "N_RP_BUILDER_STOP_PENDING");
+  assert.equal(store.calls.claims, 1);
+});
+
 test("native build worker releases its lease during graceful shutdown", async () => {
   const store = fakeStore();
   let startedResolve;
