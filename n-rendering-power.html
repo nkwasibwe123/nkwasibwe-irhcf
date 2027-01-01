@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="N rendering power — Nkwasibwe IRHCF cloud infrastructure control plane">
   <title>N rendering power · Nkwasibwe IRHCF</title>
-  <link rel="stylesheet" href="n-rendering-power.css?v=1.0.4">
+  <link rel="stylesheet" href="n-rendering-power.css?v=1.0.7">
 </head>
 <body>
   <main class="nr-shell">
@@ -39,13 +39,14 @@
       <button data-tab="automation" type="button">Automation</button>
       <button data-tab="operations" type="button">Operations</button>
       <button data-tab="security" type="button">Security</button>
+      <button data-tab="native" type="button">Nkwasibwe Native</button>
       <button data-tab="migration" type="button">Migration to IRHCF</button>
     </nav>
 
     <section class="nr-tab-panel" data-panel="overview">
       <div class="nr-stat-grid">
         <article class="nr-stat"><span>Resources found</span><strong id="totalResources">—</strong><small>Across connected workspace</small></article>
-        <article class="nr-stat"><span>Compute services</span><strong id="serviceCount">—</strong><small>Web, static, private, workers, cron</small></article>
+        <article class="nr-stat"><span>Compute services</span><strong id="serviceCount">—</strong><small>Web, static, private, workers, cron, workflows</small></article>
         <article class="nr-stat"><span>Data stores</span><strong id="dataCount">—</strong><small>Postgres & Key Value</small></article>
         <article class="nr-stat"><span>Automation</span><strong id="automationCount">—</strong><small>Workflows & maintenance</small></article>
       </div>
@@ -180,6 +181,67 @@
       <div class="nr-panel"><h2>Security rules in N rendering power</h2><ul class="nr-security-list"><li>Owner-authenticated access; no client-supplied owner identity.</li><li>Render API key encrypted on the backend using IRHCF credential encryption key.</li><li>API key is never returned to the browser, logs, inventory or migration package.</li><li>Provider requests use a fixed Render API origin and a fixed resource allowlist.</li><li>All resource mutations require owner authentication and exact typed confirmation; destructive database/disk restores and billing changes are not exposed.</li><li>Authenticated control-plane responses are marked no-store and provider redirects are rejected.</li><li>Unavailable APIs are reported as unavailable, not marked as successful.</li></ul></div>
     </section>
 
+    <section class="nr-tab-panel" data-panel="native" hidden>
+      <div class="nr-native-banner">
+        <div><p class="nr-kicker">NKWASIBWE-OWNED PLATFORM</p><h2>Native N Rendering Power</h2><p>Control plane yigenga kuri Render.com. Hano ureba native capabilities, ugacunga project metadata, environments na service specifications.</p></div>
+        <button id="nativeRefreshButton" class="nr-button nr-secondary" type="button">Refresh native status</button>
+      </div>
+      <p class="nr-live-scope"><strong>SAFETY GATE:</strong> Build/runtime execution iracyafunze. Gukora project, environment, service specification cyangwa deployment request bibika metadata gusa; nta source checkout, container, network endpoint cyangwa paid infrastructure bitangizwa.</p>
+      <div class="nr-stat-grid nr-native-stats">
+        <article class="nr-stat"><span>Implemented capabilities</span><strong id="nativeImplementedCount">—</strong><small>Tested foundation only</small></article>
+        <article class="nr-stat"><span>Planned capabilities</span><strong id="nativePlannedCount">—</strong><small>Not yet available</small></article>
+        <article class="nr-stat"><span>Native projects</span><strong id="nativeProjectCount">—</strong><small>Owner-scoped metadata</small></article>
+        <article class="nr-stat"><span>Queued builds</span><strong id="nativeQueueCount">—</strong><small>No execution while gate is closed</small></article>
+        <article class="nr-stat"><span>Queued releases</span><strong id="nativeReleaseQueueCount">—</strong><small>Health-gated runtime queue</small></article>
+      </div>
+      <div class="nr-panel nr-native-quota-panel">
+        <div class="nr-section-heading"><div><h3>Owner aggregate resource quotas</h3><p>Limits zishyirwa kuri owner wose, hakurikijwe services ziri muri projects na environments zose.</p></div><span class="nr-native-state" data-state="verified">ENFORCED</span></div>
+        <div id="nativeQuotaList" class="nr-native-quota-list"><p class="nr-empty">Loading owner quota usage…</p></div>
+      </div>
+      <div class="nr-two-col">
+        <article class="nr-panel"><div class="nr-section-heading"><div><h3>Provider & execution readiness</h3><p>Readiness ivuga ibimaze kugenzurwa; ntabwo ari deployment permission.</p></div><span id="nativeExecutionBadge" class="nr-native-state">DISABLED</span></div><div id="nativeReadinessList" class="nr-readiness"><div><span>Loading native providers</span><b>—</b></div></div></article>
+        <article class="nr-panel"><h3>Build worker monitor</h3><p id="nativeWorkerSummary" class="nr-muted">Loading monitor state…</p><div id="nativeWorkerDetails" class="nr-resource-list"></div><p class="nr-note">Worker ikora monitor gusa; ntifata queue lease igihe execution gate ifunze.</p></article>
+      </div>
+      <div class="nr-panel">
+        <h3>Native projects</h3><p>Project records zibikwa muri PostgreSQL kandi zigengwa na owner identity yawe.</p>
+        <form id="nativeProjectForm" class="nr-native-form">
+          <label for="nativeProjectName">Project name</label><input id="nativeProjectName" maxlength="120" required placeholder="My application">
+          <label for="nativeProjectSlug">Project slug</label><input id="nativeProjectSlug" maxlength="63" pattern="[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" required placeholder="my-application">
+          <button class="nr-button nr-primary" type="submit">Create native project</button>
+        </form>
+        <div id="nativeProjectsList" class="nr-native-projects"><p class="nr-empty">No projects loaded.</p></div>
+      </div>
+      <div class="nr-panel">
+        <h3>Environments & services</h3><p>Environment na service specs ni desired-state metadata. Ntibikora provisioning cyangwa deployment.</p>
+        <form id="nativeEnvironmentForm" class="nr-native-form">
+          <label for="nativeEnvironmentProject">Project</label><select id="nativeEnvironmentProject" required disabled><option value="">Create or select a project</option></select>
+          <label for="nativeEnvironmentName">Environment name</label><select id="nativeEnvironmentName"><option value="production">production</option><option value="staging">staging</option><option value="development">development</option></select>
+          <button class="nr-button nr-secondary" type="submit" disabled>Create environment</button>
+        </form>
+        <form id="nativeServiceForm" class="nr-native-form nr-native-service-form">
+          <label for="nativeServiceEnvironment">Environment</label><select id="nativeServiceEnvironment" required disabled><option value="">Create an environment first</option></select>
+          <label for="nativeServiceName">Service name</label><input id="nativeServiceName" maxlength="63" pattern="[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" required placeholder="api-service">
+          <label for="nativeServiceType">Service type</label><select id="nativeServiceType"></select>
+          <label for="nativeServiceRuntime">Runtime</label><select id="nativeServiceRuntime"></select>
+          <label for="nativeServiceRepo">Public HTTPS Git repository</label><input id="nativeServiceRepo" type="url" maxlength="2048" placeholder="https://github.com/org/repository">
+          <label for="nativeServiceBranch">Branch</label><input id="nativeServiceBranch" maxlength="255" placeholder="main">
+          <label for="nativeServiceSchedule">Cron schedule (five fields)</label><input id="nativeServiceSchedule" maxlength="100" placeholder="0 2 * * *">
+          <label for="nativeServiceHealthCheck">Health-check path</label><input id="nativeServiceHealthCheck" maxlength="512" placeholder="/health">
+          <label for="nativeServicePublishDir">Static publish directory</label><input id="nativeServicePublishDir" maxlength="512" placeholder="dist">
+          <label for="nativeServiceBuildCommand">Build command</label><input id="nativeServiceBuildCommand" maxlength="2048" placeholder="npm ci && npm run build">
+          <label for="nativeServiceStartCommand">Start command</label><input id="nativeServiceStartCommand" maxlength="2048" placeholder="npm start">
+          <button class="nr-button nr-primary" type="submit" disabled>Create native service specification</button>
+        </form>
+        <div id="nativeServicesList" class="nr-native-projects"><p class="nr-empty">Select an environment to view services.</p></div>
+      </div>
+      <div class="nr-panel">
+        <h3>Native capability ledger</h3><p>Ibintu byanditse Planned ntibirakoreshwa. Implemented ntibivuga ko platform yose yamaze kuba production-ready.</p>
+        <div class="nr-native-capability-filters"><label for="nativeCapabilityFilter">Filter capabilities</label><select id="nativeCapabilityFilter"><option value="all">All states</option><option value="implemented">Implemented</option><option value="planned">Planned</option><option value="configured">Configured</option><option value="verified">Verified</option><option value="production_ready">Production ready</option></select></div>
+        <div id="nativeCapabilitiesList" class="nr-native-capabilities"><p class="nr-empty">Load native capabilities.</p></div>
+      </div>
+      <p id="nativeStatusMessage" class="nr-native-message" role="status" aria-live="polite">Native control plane has not been loaded.</p>
+    </section>
+
     <section class="nr-tab-panel" data-panel="migration" hidden>
       <p class="nr-live-scope"><strong>LIVE NOW:</strong> Sanitized inventory manifest and dependency/blocker analysis. <strong>NOT YET WIRED:</strong> automatic source export, target provisioning, data restore, parity verification and traffic cutover.</p>
       <div class="nr-migration-hero nr-panel"><p class="nr-kicker">LONG-TERM GOAL</p><h2>Render → Nkwasibwe IRHCF</h2><p>Intego ni uko Nkwasibwe izagira native compute, storage, networking, deployments, monitoring n'ibindi, kugira ngo imirimo itaguma kuri Render. Buri resource igomba kubanza gusesengurwa, kubikwa neza, kwimurwa, kugeragezwa no kwemezwa mbere yo guhindura traffic.</p><button id="exportMigrationButton" class="nr-button nr-primary" type="button" disabled>Prepare migration manifest</button><button id="analyzeMigrationButton" class="nr-button nr-secondary" type="button" disabled>Analyze dependencies & migration blockers</button><p id="migrationMessage" class="nr-muted">Connect Render and load inventory before preparing a manifest.</p><pre id="migrationPlanOutput" class="nr-output" aria-live="polite">Migration analysis has not run.</pre></div>
@@ -197,6 +259,6 @@
     <footer class="nr-footer"><span>Nkwasibwe IRHCF · N rendering power</span><span id="footerStatus">Provider not connected</span></footer>
   </main>
   <script src="n-rendering-power-migration.js?v=1.0.0" defer></script>
-  <script src="n-rendering-power.js?v=1.0.22" defer></script>
+  <script src="n-rendering-power.js?v=1.0.27" defer></script>
 </body>
 </html>

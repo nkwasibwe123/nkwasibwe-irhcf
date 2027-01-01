@@ -1,0 +1,190 @@
+"use strict";
+
+const runtimeHealthAttestations = new WeakSet();
+const consumedRuntimeHealthAttestations = new WeakSet();
+
+function isNativeRuntimeHealthAttestation(value) {
+  return Boolean(value && typeof value === "object" && runtimeHealthAttestations.has(value));
+}
+
+function consumeNativeRuntimeHealthAttestation(value) {
+  if (!isNativeRuntimeHealthAttestation(value)) return false;
+  runtimeHealthAttestations.delete(value);
+  consumedRuntimeHealthAttestations.add(value);
+  return true;
+}
+
+function isConsumedNativeRuntimeHealthAttestation(value) {
+  return Boolean(value && typeof value === "object" && consumedRuntimeHealthAttestations.has(value));
+}
+
+const REQUIRED_PROVIDER_METHODS = Object.freeze(["build", "deploy", "inspect", "stop"]);
+const PROVIDER_KINDS = Object.freeze(["builder", "runtime", "database", "storage", "ingress", "observability"]);
+
+function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
+  const providers = new Map();
+
+  function register(kind, provider) {
+    if (!PROVIDER_KINDS.includes(kind)) throw new TypeError("Unknown native provider kind.");
+    if (!provider || typeof provider.id !== "string" || !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(provider.id)) {
+      throw new TypeError("Provider requires a stable safe identifier.");
+    }
+    const requiredMethods = {
+      builder: ["build", "inspect", "stop"],
+      runtime: ["deploy", "inspect", "healthCheck", "stop"],
+      database: ["provision", "inspect", "backup", "restore", "stop"],
+      storage: ["provision", "inspect", "mount", "snapshot", "stop"],
+      ingress: ["publish", "inspect", "healthCheck", "unpublish"],
+      observability: ["readLogs", "readMetrics", "configureAlerts", "inspect"]
+    };
+    const methods = requiredMethods[kind];
+    for (const method of methods) {
+      if (typeof provider[method] !== "function") throw new TypeError(`Native ${kind} provider is missing ${method}().`);
+    }
+    if (provider.costClass !== "zero-cost-local" && provider.costClass !== "free-tier" && provider.costClass !== "billable") {
+      throw new TypeError("Provider must declare a recognized costClass.");
+    }
+    if (provider.isolationVerified !== true) throw new Error("Provider registration blocked: isolation has not been independently verified.");
+    if (provider.costClass !== "zero-cost-local") throw new Error("Provider registration blocked: non-local providers require a separate explicit cost-approval workflow.");
+    if (kind === "builder") {
+      const evidence = provider.isolationEvidence;
+      const limits = evidence?.resourceLimits;
+      const evidenceKeys = ["profile", "verifiedAt", "auditReference", "hostBoundaryVerified", "networkEgressPolicy", "ephemeralWorkspace", "readOnlyRootFilesystem", "noNewPrivileges", "dropAllCapabilities", "dockerSocketMounted", "hostPathMounts", "credentialIsolation", "networkNamespaceIsolated", "processNamespaceIsolated", "mountNamespaceIsolated", "resourceLimits", "keyId", "signature"];
+      const limitKeys = ["cpuMillis", "memoryMiB", "diskMiB", "pids"];
+      const invalidEvidenceFields = [];
+      if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) invalidEvidenceFields.push("evidence_object");
+      if (!evidence || Object.keys(evidence).length !== evidenceKeys.length || Object.keys(evidence).some(key => !evidenceKeys.includes(key))) invalidEvidenceFields.push("evidence_fields");
+      if (!limits || typeof limits !== "object" || Array.isArray(limits) || Object.keys(limits).length !== limitKeys.length || Object.keys(limits).some(key => !limitKeys.includes(key))) invalidEvidenceFields.push("resource_limit_fields");
+      if (!["microvm", "gvisor", "kata"].includes(evidence?.profile)) invalidEvidenceFields.push("profile");
+      if (typeof evidence?.verifiedAt !== "string" || Number.isNaN(Date.parse(evidence.verifiedAt))) invalidEvidenceFields.push("verifiedAt");
+      if (typeof evidence?.auditReference !== "string" || !/^[a-zA-Z0-9:/._-]{8,240}$/.test(evidence.auditReference)) invalidEvidenceFields.push("auditReference");
+      if (typeof evidence?.keyId !== "string" || !/^[a-zA-Z0-9._-]{3,80}$/.test(evidence.keyId)) invalidEvidenceFields.push("keyId");
+      if (typeof evidence?.signature !== "string" || !/^[A-Za-z0-9_-]{80,120}$/.test(evidence.signature)) invalidEvidenceFields.push("signature");
+      for (const key of ["hostBoundaryVerified", "ephemeralWorkspace", "readOnlyRootFilesystem", "noNewPrivileges", "dropAllCapabilities", "credentialIsolation", "networkNamespaceIsolated", "processNamespaceIsolated", "mountNamespaceIsolated"]) {
+        if (evidence?.[key] !== true) invalidEvidenceFields.push(key);
+      }
+      if (evidence?.networkEgressPolicy !== "deny-by-default") invalidEvidenceFields.push("networkEgressPolicy");
+      for (const key of ["dockerSocketMounted", "hostPathMounts"]) if (evidence?.[key] !== false) invalidEvidenceFields.push(key);
+      if (!Number.isInteger(limits?.cpuMillis) || limits.cpuMillis < 100 || limits.cpuMillis > 64000) invalidEvidenceFields.push("cpuMillis");
+      if (!Number.isInteger(limits?.memoryMiB) || limits.memoryMiB < 128 || limits.memoryMiB > 262144) invalidEvidenceFields.push("memoryMiB");
+      if (!Number.isInteger(limits?.diskMiB) || limits.diskMiB < 128 || limits.diskMiB > 1048576) invalidEvidenceFields.push("diskMiB");
+      if (!Number.isInteger(limits?.pids) || limits.pids < 16 || limits.pids > 8192) invalidEvidenceFields.push("pids");
+      if (invalidEvidenceFields.length) throw new Error(`Builder registration blocked: isolation evidence is incomplete or invalid fields: ${invalidEvidenceFields.join(", ")}.`);
+      if (typeof verifyBuilderIsolation !== "function" || verifyBuilderIsolation.configured !== true || verifyBuilderIsolation(provider, evidence) !== true) {
+        throw new Error("Builder registration blocked: an independent host isolation verifier has not approved this evidence.");
+      }
+    }
+    if (providers.has(`${kind}:${provider.id}`)) throw new Error("Provider is already registered.");
+    const registeredProvider = { ...provider, kind };
+    if (kind === "builder") {
+      registeredProvider.isolationEvidence = Object.freeze({
+        ...provider.isolationEvidence,
+        resourceLimits: Object.freeze({ ...provider.isolationEvidence.resourceLimits })
+      });
+    }
+    providers.set(`${kind}:${provider.id}`, Object.freeze(registeredProvider));
+    return { registered: true, kind, id: provider.id };
+  }
+
+  function get(kind, id) {
+    return providers.get(`${kind}:${id}`) || null;
+  }
+
+  function list() {
+    return [...providers.values()].map(provider => ({
+      id: provider.id,
+      kind: provider.kind,
+      costClass: provider.costClass,
+      isolationVerified: provider.isolationVerified === true
+    }));
+  }
+
+  async function checkReleaseHealth(providerId, target) {
+    const provider = get("runtime", providerId);
+    if (!provider) throw Object.assign(new Error("Runtime health check requires a registered native runtime provider."), { status: 503, code: "N_RP_RUNTIME_PROVIDER_NOT_REGISTERED" });
+    if (!target || typeof target !== "object" || typeof target.releaseId !== "string" ||
+        typeof target.endpoint !== "string" || !/^sha256:[a-f0-9]{64}$/.test(String(target.artifactDigest || ""))) {
+      throw Object.assign(new Error("Runtime health check target is incomplete."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
+    }
+    let endpoint;
+    try { endpoint = new URL(target.endpoint); } catch { endpoint = null; }
+    if (!endpoint || !["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+      throw Object.assign(new Error("Runtime health target must be a credential-free HTTP(S) endpoint without query or fragment."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
+    }
+    if (target.healthCheckPath != null && (typeof target.healthCheckPath !== "string" || !target.healthCheckPath.startsWith("/") || target.healthCheckPath.startsWith("//") || target.healthCheckPath.includes("..") || target.healthCheckPath.length > 512 || /[\\\\\r\n]/.test(target.healthCheckPath))) {
+      throw Object.assign(new Error("Runtime health-check path is invalid."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
+    }
+    const result = await provider.healthCheck(Object.freeze({
+      releaseId: target.releaseId,
+      endpoint: target.endpoint,
+      healthCheckPath: typeof target.healthCheckPath === "string" ? target.healthCheckPath : null,
+      artifactDigest: target.artifactDigest
+    }));
+    const allowed = new Set(["healthy", "statusCode", "latencyMs", "checkedAt"]);
+    if (!result || typeof result !== "object" || Array.isArray(result) ||
+        Object.keys(result).some(key => !allowed.has(key)) || typeof result.healthy !== "boolean" ||
+        (result.statusCode !== undefined && (!Number.isInteger(result.statusCode) || result.statusCode < 100 || result.statusCode > 599)) ||
+        (result.latencyMs !== undefined && (!Number.isFinite(result.latencyMs) || result.latencyMs < 0 || result.latencyMs > 600000)) ||
+        (result.checkedAt !== undefined && (typeof result.checkedAt !== "string" || Number.isNaN(Date.parse(result.checkedAt))))) {
+      throw Object.assign(new Error("Native runtime provider returned an invalid health-check result."), { status: 502, code: "N_RP_INVALID_PROVIDER_HEALTH_RESULT" });
+    }
+    const attestation = Object.freeze({
+      providerId,
+      releaseId: target.releaseId,
+      endpoint: target.endpoint,
+      artifactDigest: target.artifactDigest,
+      issuedAt: new Date().toISOString(),
+      result: Object.freeze({
+        healthy: result.healthy,
+        ...(result.statusCode !== undefined ? { statusCode: result.statusCode } : {}),
+        ...(result.latencyMs !== undefined ? { latencyMs: result.latencyMs } : {}),
+        checkedAt: result.checkedAt || new Date().toISOString()
+      })
+    });
+    runtimeHealthAttestations.add(attestation);
+    return attestation;
+  }
+
+  function readiness() {
+    const count = kind => [...providers.values()].filter(provider => provider.kind === kind).length;
+    const readiness = {
+      buildReady: count("builder") > 0,
+      builderIsolationVerifierConfigured: verifyBuilderIsolation?.configured === true,
+      runtimeReady: count("runtime") > 0,
+      databaseReady: count("database") > 0,
+      storageReady: count("storage") > 0,
+      ingressReady: count("ingress") > 0,
+      observabilityReady: count("observability") > 0,
+      executionEnabled: false,
+      reason: verifyBuilderIsolation?.configured !== true
+        ? "Independent builder host isolation verifier is not configured; build execution remains blocked."
+        : "Providers are interfaces only; an explicit operator-controlled execution enablement and host readiness check are still required."
+    };
+    readiness.providerSetReady = readiness.buildReady && readiness.runtimeReady && readiness.ingressReady;
+    readiness.deployReady = readiness.providerSetReady && readiness.executionEnabled === true;
+    return readiness;
+  }
+
+  return Object.freeze({ register, get, list, readiness, checkReleaseHealth });
+}
+
+function createNativeReconciler({ store, providers }) {
+  if (!store || typeof store.listQueuedDeployments !== "function") {
+    throw new TypeError("Native reconciler requires a durable deployment queue store.");
+  }
+  if (!providers || typeof providers.readiness !== "function") {
+    throw new TypeError("Native reconciler requires a provider registry.");
+  }
+  async function reconcileOnce() {
+    const readiness = providers.readiness();
+    if (!readiness.deployReady || readiness.executionEnabled !== true) {
+      return { processed: false, blocked: true, reason: readiness.reason || "NATIVE_EXECUTION_DISABLED", executionStarted: false };
+    }
+    // The queue is intentionally not claimed until a separately reviewed execution
+    // controller and host-level isolation gate are available.
+    return { processed: false, blocked: true, reason: "EXECUTION_CONTROLLER_NOT_IMPLEMENTED", executionStarted: false };
+  }
+  return Object.freeze({ reconcileOnce });
+}
+
+module.exports = { REQUIRED_PROVIDER_METHODS, PROVIDER_KINDS, createNativeProviderRegistry, createNativeReconciler, isNativeRuntimeHealthAttestation, consumeNativeRuntimeHealthAttestation, isConsumedNativeRuntimeHealthAttestation };

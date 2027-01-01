@@ -1,0 +1,486 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createNativeNRenderingPowerStore } = require("./n-rendering-power-native-store");
+const { createNativeProviderRegistry } = require("./n-rendering-power-native-providers");
+
+function fakePool({ projectExists = true, environmentExists = true } = {}) {
+  const statements = [];
+  const deployments = [];
+  const builds = [];
+  const releases = [];
+  const pool = {
+    statements,
+    async query(sql, params = []) {
+      statements.push({ sql, params });
+      if (sql.includes("SELECT s.id, s.environment_id, s.spec, s.spec_version, p.id AS project_id")) return { rowCount: 1, rows: [{ id: params[0], project_id: "project-1", spec: { name: "service-1", type: "web", runtime: "node" }, spec_version: 1 }] };
+      if (sql.includes("SELECT d.artifact_digest, s.spec FROM n_rp_deployments")) {
+        const row = deployments.find(d => d.id === params[0]);
+        return { rowCount: row ? 1 : 0, rows: row ? [{ artifact_digest: row.artifact_digest, spec: { healthCheckPath: "/health" } }] : [] };
+      }
+      if (sql.includes("SELECT id, runtime_provider_id, endpoint, artifact_digest FROM n_rp_releases WHERE id=$1 FOR UPDATE")) {
+        const row = releases.find(r => r.id === params[0]);
+        return { rowCount: row ? 1 : 0, rows: row ? [{ id: row.id, runtime_provider_id: row.runtime_provider_id, endpoint: row.endpoint, artifact_digest: row.artifact_digest }] : [] };
+      }
+      if (sql.includes("UPDATE n_rp_releases SET status=$3")) {
+        const row = releases.find(r => r.id === params[0] && r.status === params[1]);
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = params[2]; row.runtime_provider_id = params[3] || row.runtime_provider_id; row.endpoint = params[4] || row.endpoint;
+        return { rowCount: 1, rows: [{ ...row }] };
+      }
+      if (sql.includes("INSERT INTO n_rp_releases")) {
+        const row = { id: params[0], deployment_id: params[1], service_id: params[2], artifact_digest: params[3], health_check_path: params[4], status: "queued" };
+        releases.push(row); return { rowCount: 1, rows: [row] };
+      }
+      if (sql.includes("FROM n_rp_releases r JOIN n_rp_deployments d") && sql.includes("WHERE p.owner_user_id=$1 AND d.id=$2")) {
+        const row = releases.find(r => r.deployment_id === params[1]); return { rows: row ? [{ ...row }] : [] };
+      }
+      if (sql.includes("FROM n_rp_release_events ev")) return { rows: [{ to_status: "queued", event_type: "release.queued" }] };
+      if (sql.includes("SELECT EXISTS (SELECT 1 FROM n_rp_deployments current")) { const current = deployments.find(d => d.id === params[0]); const hasNewer = current ? deployments.some(d => d.service_id === current.service_id && d.revision > current.revision) : false; return { rows: [{ has_newer: hasNewer }] }; }
+      if (sql.includes("FROM n_rp_deployments d LEFT JOIN n_rp_builds b")) {
+        const found = deployments.find(d => d.service_id === params[0] && d.idempotency_key === params[1]);
+        const build = found && builds.find(b => b.deployment_id === found.id);
+        return { rowCount: found ? 1 : 0, rows: found ? [{ ...found, build_id: build?.id, build_status: build?.status, idempotentReplay: true }] : [] };
+      }
+      if (sql.includes("SELECT COALESCE(MAX(revision)")) return { rows: [{ revision: String(deployments.filter(d => d.service_id === params[0]).length + 1) }] };
+      if (sql.includes("INSERT INTO n_rp_builds")) {
+        const row = { id: params[0], deployment_id: params[1], source_revision: params[2], spec_snapshot: params[3], spec_version_snapshot: params[4], status: "queued" };
+        builds.push(row); return { rowCount: 1, rows: [row] };
+      }
+      if (sql.includes("SELECT source_revision FROM n_rp_builds")) { const row = builds.find(b => b.id === params[0] && b.status === "building"); return { rowCount: row ? 1 : 0, rows: row ? [{ source_revision: row.source_revision }] : [] }; }
+      if (sql.includes("UPDATE n_rp_builds SET status=$3")) {
+        const row = builds.find(b => b.id === params[0] && b.status === params[1]);
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = params[2]; return { rowCount: 1, rows: [{ id: row.id, deployment_id: row.deployment_id, status: row.status }] };
+      }
+      if (sql.includes("UPDATE n_rp_builds SET status='succeeded'")) {
+        const row = builds.find(b => b.id === params[0] && b.status === "building");
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = "succeeded"; return { rowCount: 1, rows: [{ id: row.id, deployment_id: row.deployment_id, status: row.status, artifact_digest: params[2], artifact_reference: params[3], sbom_digest: params[4] }] };
+      }
+      if (sql.includes("FROM n_rp_builds b JOIN n_rp_deployments d") && sql.includes("WHERE p.owner_user_id=$1 AND d.id=$2")) {
+        const row = builds.find(b => b.deployment_id === params[1]);
+        return { rows: row ? [{ ...row }] : [] };
+      }
+      if (sql.includes("SELECT COUNT(*)::int AS count FROM n_rp_builds WHERE status='queued'")) return { rows: [{ count: builds.filter(build => build.status === "queued").length }] };
+      if (sql.includes("FROM n_rp_builds b JOIN n_rp_deployments d") && sql.includes("WHERE b.status='queued'")) return { rows: builds.filter(b => b.status === "queued") };
+      if (sql.includes("INSERT INTO n_rp_deployments")) {
+        const row = { id: params[0], service_id: params[1], revision: params[2], idempotency_key: params[3], source_revision: params[4], spec_version_snapshot: params[5], status: "queued", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+        deployments.push(row); return { rowCount: 1, rows: [row] };
+      }
+      if (sql.includes("UPDATE n_rp_deployments SET status=$3")) {
+        const row = deployments.find(d => d.id === params[0] && d.status === params[1]);
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = params[2]; return { rowCount: 1, rows: [{ id: row.id, service_id: row.service_id, revision: row.revision, status: row.status }] };
+      }
+      if (sql.includes("UPDATE n_rp_deployments SET status=$2") && sql.includes("status='deploying'")) {
+        const row = deployments.find(d => d.id === params[0] && d.status === "deploying");
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = params[1]; return { rowCount: 1, rows: [{ id: row.id, service_id: row.service_id }] };
+      }
+      if (sql.includes("UPDATE n_rp_deployments SET status=$2")) {
+        const row = deployments.find(d => d.id === params[0] && ["queued", "building"].includes(d.status));
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = params[1]; return { rowCount: 1, rows: [{ id: row.id, service_id: row.service_id, revision: row.revision, status: row.status }] };
+      }
+      if (sql.includes("UPDATE n_rp_deployments SET status='built'")) {
+        const row = deployments.find(d => d.id === params[0] && d.status === "building");
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = "built"; row.artifact_digest = params[1]; return { rowCount: 1, rows: [{ id: row.id, service_id: row.service_id }] };
+      }
+      if (sql.includes("FROM n_rp_deployments d JOIN n_rp_services s") && sql.includes("ORDER BY d.revision DESC")) return { rows: deployments.filter(d => d.service_id === params[1]).map(d => ({ id: d.id, service_id: d.service_id, revision: d.revision, status: d.status })) };
+      if (sql.includes("FROM n_rp_deployment_events ev")) return { rows: [] };
+      if (sql.includes("FROM n_rp_deployments d JOIN n_rp_services s") && sql.includes("d.id=$2")) return { rows: deployments.filter(d => d.id === params[1]) };
+      if (sql.includes("FROM n_rp_projects WHERE id=")) return { rowCount: projectExists ? 1 : 0, rows: projectExists ? [{ id: params[0] }] : [] };
+      if (sql.includes("FROM n_rp_environments e JOIN n_rp_projects")) return { rowCount: environmentExists ? 1 : 0, rows: environmentExists ? [{ id: params[0], project_id: "project-1" }] : [] };
+      if (sql.includes("SELECT id, slug, name, created_at, updated_at")) return { rows: [{ id: "project-1", slug: "irhcf", name: "IRHCF" }] };
+      if (sql.includes("SELECT e.id, e.project_id, e.name")) return { rows: [{ id: "env-1", project_id: params[1], name: "production" }] };
+      if (sql.includes("SELECT s.id, s.environment_id")) return { rows: [{ id: "service-1", environment_id: params[1], lifecycle_state: "spec_saved" }] };
+      if (sql.includes("INSERT INTO n_rp_projects")) return { rows: [{ id: params[0], slug: params[2], name: params[3] }] };
+      if (sql.includes("INSERT INTO n_rp_environments")) return { rows: [{ id: params[0], project_id: params[1], name: params[2] }] };
+      if (sql.includes("INSERT INTO n_rp_services")) return { rows: [{ id: params[0], environment_id: params[1], name: params[2], service_type: params[3], runtime: params[4], lifecycle_state: "spec_saved" }] };
+      return { rows: [], rowCount: 1 };
+    },
+    async connect() {
+      return {
+        query: async (sql, params = []) => {
+          if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") { statements.push({ sql, params }); return { rows: [] }; }
+          return pool.query(sql, params);
+        },
+        release() { statements.push({ sql: "RELEASE" }); }
+      };
+    }
+  };
+  pool.__builds = builds;
+  pool.__deployments = deployments;
+  return pool;
+}
+
+function testProvenance(builderId, sourceRevision) {
+  return { builderId, sourceRevision, keyId: "test-build-key", issuedAt: new Date().toISOString(), signature: "A".repeat(86) };
+}
+
+function makeStore(pool, provenanceVerifierEnabled = true) {
+  const leases = new Map();
+  let counter = 0;
+  const controller = {
+    async ensureSchema() {},
+    async claimNextBuild(workerId) {
+      const build = pool.__builds.find(item => item.status === "queued");
+      if (!build) return null;
+      const deployment = pool.__deployments.find(item => item.id === build.deployment_id);
+      if (!deployment || deployment.status !== "queued") return null;
+      const leaseToken = "test-lease-token-" + (++counter).toString().padStart(24, "0");
+      build.status = "building";
+      deployment.status = "building";
+      leases.set(build.id, { workerId, leaseToken });
+      return { id: build.id, deployment_id: build.deployment_id, status: "building", workerId, leaseToken, lease_generation: counter };
+    },
+    async assertLease(_client, buildId, workerId, leaseToken) {
+      if (typeof leaseToken !== "string" || leaseToken.length < 32) throw Object.assign(new Error("Invalid lease token."), { code: "N_RP_BUILD_LEASE_INVALID" });
+      if (typeof workerId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{2,127}$/.test(workerId)) throw Object.assign(new Error("Invalid worker identity."), { code: "N_RP_INVALID_BUILD_WORKER" });
+      const current = leases.get(buildId);
+      if (!current || current.workerId !== workerId || current.leaseToken !== leaseToken) {
+        throw Object.assign(new Error("Build lease lost."), { status: 409, code: "N_RP_BUILD_LEASE_LOST" });
+      }
+      return { id: buildId };
+    },
+    async heartbeat(buildId, workerId, leaseToken) {
+      await this.assertLease(null, buildId, workerId, leaseToken);
+      return { id: buildId };
+    },
+    async release(buildId, workerId, leaseToken) {
+      await this.assertLease(null, buildId, workerId, leaseToken);
+      leases.delete(buildId);
+      return { released: true, buildId };
+    },
+    async failExhaustedBuilds() { return { failed: 0, buildIds: [] }; }
+  };
+  const verifyBuildProvenance = provenanceVerifierEnabled ? Object.assign(() => true, { configured: true }) : undefined;
+  return createNativeNRenderingPowerStore(pool, { buildLeaseController: controller, verifyBuildProvenance });
+}
+
+test("native store keeps build claims disabled unless explicitly enabled by trusted configuration", async () => {
+  const store = createNativeNRenderingPowerStore(fakePool());
+  await assert.rejects(
+    () => store.claimNextBuild("production-worker"),
+    error => error.code === "N_RP_BUILD_CLAIM_DISABLED" && error.status === 503
+  );
+});
+
+test("native store creates additive owner-scoped schema and indexes", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  await store.ensureSchema();
+  const sql = pool.statements.map(x => x.sql).join("\n");
+  for (const table of ["n_rp_projects", "n_rp_environments", "n_rp_services", "n_rp_deployments", "n_rp_deployment_events", "n_rp_builds", "n_rp_build_events", "n_rp_audit_events"]) assert.ok(sql.includes(table));
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS/);
+});
+
+test("native store persists project, environment and service specification in transactions", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const project = await store.createProject("7", { slug: "irhcf", name: "IRHCF" });
+  assert.equal(project.slug, "irhcf");
+  const env = await store.createEnvironment("7", project.id, { name: "production" });
+  assert.equal(env.name, "production");
+  const service = await store.createService("7", env.id, { name: "api", type: "web", runtime: "node" });
+  assert.equal(service.lifecycle_state, "spec_saved");
+  assert.equal(pool.statements.filter(x => x.sql === "BEGIN").length, 3);
+  assert.equal(pool.statements.filter(x => x.sql === "COMMIT").length, 3);
+  assert.ok(pool.statements.some(x => x.sql.includes("service.spec_saved")));
+});
+
+test("native store rejects invalid identities and prevents cross-owner project access", async () => {
+  const pool = fakePool({ projectExists: false });
+  const store = makeStore(pool);
+  await assert.rejects(() => store.listProjects("not-an-id"), /owner identity is invalid/i);
+  await assert.rejects(() => store.createProject("7", { slug: "Bad Slug", name: "bad" }), /valid slug/i);
+  await assert.rejects(() => store.createEnvironment("7", "foreign-project", { name: "production" }), error => error.code === "N_RP_PROJECT_NOT_FOUND");
+  assert.ok(pool.statements.some(x => x.sql === "ROLLBACK"));
+});
+
+test("native store scopes all resource listings by authenticated owner", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  await store.listProjects("9");
+  await store.listEnvironments("9", "project-1");
+  await store.listServices("9", "env-1");
+  const selects = pool.statements.filter(x => x.sql.startsWith("SELECT"));
+  assert.equal(selects.length, 3);
+  assert.ok(selects.every(x => x.params[0] === 9));
+});
+
+
+test("native deployment requests are durable, sequential and idempotent", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const first = await store.createDeployment("7", "service-1", "request-key-0001", "main-abc123");
+  const replay = await store.createDeployment("7", "service-1", "request-key-0001", "main-abc123");
+  const second = await store.createDeployment("7", "service-1", "request-key-0002", "main-def456");
+  assert.equal(first.revision, 1);
+  assert.equal(first.status, "queued");
+  assert.equal(first.idempotentReplay, false);
+  assert.ok(first.build_id);
+  assert.equal(first.build_status, "queued");
+  assert.equal(replay.id, first.id);
+  assert.equal(replay.idempotentReplay, true);
+  assert.equal(replay.build_id, first.build_id);
+  assert.equal(second.revision, 2);
+  assert.ok(pool.statements.some(x => x.sql.includes("deployment.queued")));
+  const deploymentInsert = pool.statements.find(x => x.sql.includes("INSERT INTO n_rp_deployments") && x.sql.includes("spec_version_snapshot"));
+  assert.ok(deploymentInsert, "deployment insert must persist spec version snapshot");
+  const buildInsert = pool.statements.find(x => x.sql.includes("INSERT INTO n_rp_builds") && x.sql.includes("spec_version_snapshot"));
+  assert.ok(buildInsert, "build insert must persist spec version snapshot");
+});
+
+test("native deployment state transitions use compare-and-set and reject illegal transitions", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const deployment = await store.createDeployment("7", "service-1", "request-key-0003");
+  await assert.rejects(() => store.transitionDeployment(deployment.id, "queued", "building"), error => error.code === "N_RP_INVALID_DEPLOYMENT_TRANSITION");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("unit-worker-1");
+  const digest = "sha256:" + "9".repeat(64);
+  await store.recordBuildArtifact(build.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: testProvenance("local-builder", null) }, lease);
+  const deploying = await store.transitionDeployment(deployment.id, "built", "deploying", { controller: "test" });
+  assert.equal(deploying.status, "deploying");
+  await assert.rejects(() => store.transitionDeployment(deployment.id, "built", "live"), error => error.code === "N_RP_INVALID_DEPLOYMENT_TRANSITION");
+  await assert.rejects(() => store.transitionDeployment(deployment.id, "built", "deploying"), error => error.code === "N_RP_DEPLOYMENT_STATE_CONFLICT");
+});
+
+test("native deployment idempotency keys and source revisions are validated", async () => {
+  const store = makeStore(fakePool());
+  await assert.rejects(() => store.createDeployment("7", "service-1", "short"), error => error.code === "N_RP_INVALID_IDEMPOTENCY_KEY");
+  await assert.rejects(() => store.createDeployment("7", "service-1", "valid-key-0001", "bad revision!"), error => error.code === "N_RP_INVALID_SOURCE_REVISION");
+});
+
+
+test("native build queue depth is counted exactly rather than capped by queue listing", async () => {
+  const store = makeStore(fakePool());
+  const first = await store.createDeployment("7", "service-1", "count-queue-key-001");
+  await store.createDeployment("7", "service-1", "count-queue-key-002");
+  assert.equal(await store.countQueuedBuilds(), 2);
+  const lease = await store.claimNextBuild("queue-counter-worker");
+  assert.equal(lease.deployment_id, first.id);
+  assert.equal(await store.countQueuedBuilds(), 1);
+});
+
+test("native build queue is durable and rejects invalid state transitions and artifact metadata", async () => {
+  const store = makeStore(fakePool());
+  const deployment = await store.createDeployment("7", "service-1", "build-key-0001", "main-abc123");
+  const build = await store.getBuild("7", deployment.id);
+  assert.equal(build.status, "queued");
+  assert.equal(build.source_revision, "main-abc123");
+  assert.equal((await store.listQueuedBuilds()).length, 1);
+  await assert.rejects(() => store.transitionBuild(build.id, "queued", "succeeded"), error => error.code === "N_RP_INVALID_BUILD_TRANSITION");
+  await assert.rejects(() => store.transitionBuild(build.id, "queued", "building", { worker: "unit-test" }), error => error.code === "N_RP_INVALID_BUILD_TRANSITION");
+  const lease = await store.claimNextBuild("unit-worker-2");
+  await assert.rejects(() => store.recordBuildArtifact(build.id, { digest: "sha256:bad", reference: "invalid", builderProviderId: "local-builder", provenance: {} }), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
+  const digest = "sha256:" + "a".repeat(64);
+  const result = await store.recordBuildArtifact(build.id, {
+    digest,
+    reference: "registry.local/nkwasibwe/api@" + digest,
+    builderProviderId: "local-builder",
+    sbomDigest: "sha256:" + "b".repeat(64),
+    provenance: testProvenance("local-builder", "main-abc123")
+  }, lease);
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.artifact_digest, digest);
+});
+
+
+test("native build artifacts reject unserializable provenance metadata without crashing", async () => {
+  const store = makeStore(fakePool());
+  const deployment = await store.createDeployment("7", "service-1", "build-provenance-cycle-01");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("provenance-cycle-worker");
+  const digest = "sha256:" + "d".repeat(64);
+  const provenance = testProvenance("local-builder", null);
+  provenance.self = provenance;
+  await assert.rejects(() => store.recordBuildArtifact(build.id, {
+    digest,
+    reference: "registry.local/nkwasibwe/api@" + digest,
+    builderProviderId: "local-builder",
+    provenance
+  }, lease), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
+});
+
+test("native build artifacts fail closed when signed provenance verification is not configured", async () => {
+  const store = makeStore(fakePool(), false);
+  const deployment = await store.createDeployment("7", "service-1", "build-provenance-key-01");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("provenance-worker");
+  const digest = "sha256:" + "f".repeat(64);
+  await assert.rejects(() => store.recordBuildArtifact(build.id, {
+    digest,
+    reference: "registry.local/nkwasibwe/api@" + digest,
+    builderProviderId: "local-builder",
+    provenance: testProvenance("local-builder", null)
+  }, lease), error => error.code === "N_RP_BUILD_PROVENANCE_VERIFIER_NOT_CONFIGURED" && error.status === 503);
+});
+
+test("native build artifacts enforce digest binding, source provenance and secret-free metadata", async () => {
+  const store = makeStore(fakePool());
+  const deployment = await store.createDeployment("7", "service-1", "build-key-0002", "main-abc123");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("unit-worker-3");
+  const digest = "sha256:" + "e".repeat(64);
+  await assert.rejects(() => store.recordBuildArtifact(build.id, {
+    digest, reference: "registry.local/nkwasibwe/api@sha256:" + "f".repeat(64),
+    builderProviderId: "local-builder", provenance: testProvenance("local-builder", "main-abc123")
+  }, lease), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
+  await assert.rejects(() => store.recordBuildArtifact(build.id, {
+    digest, reference: "registry.local/nkwasibwe/api@" + digest,
+    builderProviderId: "local-builder", provenance: testProvenance("local-builder", "other-commit")
+  }, lease), error => error.code === "N_RP_BUILD_PROVENANCE_MISMATCH");
+  await assert.rejects(() => store.recordBuildArtifact(build.id, {
+    digest, reference: "registry.local/nkwasibwe/api@" + digest,
+    builderProviderId: "local-builder", provenance: { ...testProvenance("local-builder", "main-abc123"), apiToken: "must-not-persist" }
+  }, lease), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
+});
+
+
+test("older deployment revisions cannot be promoted after a newer request exists", async () => {
+  const store = makeStore(fakePool());
+  const first = await store.createDeployment("7", "service-1", "ordered-key-0001");
+  const firstBuild = await store.getBuild("7", first.id);
+  const lease = await store.claimNextBuild("unit-worker-4");
+  const digest = "sha256:" + "1".repeat(64);
+  await store.recordBuildArtifact(firstBuild.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: testProvenance("local-builder", null) }, lease);
+  await store.createDeployment("7", "service-1", "ordered-key-0002");
+  await assert.rejects(() => store.transitionDeployment(first.id, "built", "deploying"), error => error.code === "N_RP_DEPLOYMENT_SUPERSEDED");
+});
+
+
+test("native build failure transitions require the active lease and atomically revoke it", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const deployment = await store.createDeployment("7", "service-1", "lease-failure-key-001");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("failure-worker");
+  await assert.rejects(
+    () => store.transitionBuild(build.id, "building", "failed", { reason: "builder_error" }, { workerId: "failure-worker" }),
+    error => error.code === "N_RP_BUILD_LEASE_INVALID"
+  );
+  await assert.rejects(
+    () => store.transitionBuild(build.id, "building", "failed", { reason: "builder_error" }, { workerId: "different-worker", leaseToken: lease.leaseToken }),
+    error => error.code === "N_RP_BUILD_LEASE_LOST"
+  );
+  const result = await store.transitionBuild(build.id, "building", "failed", { reason: "builder_error" }, lease);
+  assert.equal(result.status, "failed");
+  const update = pool.statements.find(entry => entry.sql.includes("UPDATE n_rp_builds SET status=$3"));
+  assert.match(update.sql, /lease_token_hash=NULL/);
+  assert.match(update.sql, /lease_owner=NULL/);
+  assert.match(update.sql, /lease_expires_at=NULL/);
+});
+
+test("native release state machine requires provider-issued health attestation bound to exact release", async () => {
+  const store = makeStore(fakePool());
+  const registry = createNativeProviderRegistry();
+  let healthy = true;
+  registry.register("runtime", {
+    id: "local-runtime", costClass: "zero-cost-local", isolationVerified: true,
+    deploy() {}, inspect() {}, stop() {},
+    healthCheck: async () => ({ healthy, statusCode: healthy ? 200 : 503, latencyMs: 15 })
+  });
+  const deployment = await store.createDeployment("7", "service-1", "release-key-0001");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("unit-worker-5");
+  const digest = "sha256:" + "8".repeat(64);
+  await store.recordBuildArtifact(build.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: testProvenance("local-builder", null) }, lease);
+  await store.transitionDeployment(deployment.id, "built", "deploying");
+  const release = await store.getRelease("7", deployment.id);
+  await assert.rejects(() => store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "https://user:pass@host" }), error => error.code === "N_RP_INVALID_RUNTIME_ENDPOINT");
+  const starting = await store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "http://api.internal:3000" });
+  assert.equal(starting.status, "starting");
+  await assert.rejects(() => store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: true, statusCode: 200 } }), error => error.code === "N_RP_INVALID_HEALTH_ATTESTATION");
+  healthy = false;
+  const failedAttestation = await registry.checkReleaseHealth("local-runtime", { releaseId: release.id, endpoint: starting.endpoint, artifactDigest: digest, healthCheckPath: "/health" });
+  await assert.rejects(() => store.transitionRelease(release.id, "starting", "healthy", { healthAttestation: failedAttestation }), error => error.code === "N_RP_HEALTH_STATE_MISMATCH");
+  healthy = true;
+  const attestation = await registry.checkReleaseHealth("local-runtime", { releaseId: release.id, endpoint: starting.endpoint, artifactDigest: digest, healthCheckPath: "/health" });
+  const promoted = await store.transitionRelease(release.id, "starting", "healthy", { healthAttestation: attestation });
+  assert.equal(promoted.status, "healthy");
+  await assert.rejects(() => store.transitionRelease(release.id, "healthy", "unhealthy", { healthAttestation: attestation }), error => error.code === "N_RP_HEALTH_ATTESTATION_REPLAYED");
+});
+
+
+
+
+
+
+test("native build completion rejects missing or stale worker leases", async () => {
+  const store = makeStore(fakePool());
+  const deployment = await store.createDeployment("7", "service-1", "lease-fence-key-001");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("authorized-worker");
+  const digest = "sha256:" + "c".repeat(64);
+  const artifact = { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: testProvenance("local-builder", null) };
+  await assert.rejects(() => store.recordBuildArtifact(build.id, artifact), error => error.code === "N_RP_BUILD_LEASE_INVALID");
+  await assert.rejects(() => store.recordBuildArtifact(build.id, artifact, { workerId: "other-worker", leaseToken: lease.leaseToken }), error => error.code === "N_RP_BUILD_LEASE_LOST");
+  await store.recordBuildArtifact(build.id, artifact, lease);
+});
+
+test("native secret store fails closed when its encryption key is absent", async () => {
+  const previous = process.env.N_RP_SECRET_ENCRYPTION_KEY;
+  delete process.env.N_RP_SECRET_ENCRYPTION_KEY;
+  try {
+    const store = makeStore(fakePool());
+    await assert.rejects(
+      () => store.putServiceSecret("7", "service-1", "API_TOKEN", "must-not-be-stored"),
+      error => error.code === "N_RP_SECRET_VAULT_NOT_CONFIGURED" && error.status === 503
+    );
+  } finally {
+    if (previous === undefined) delete process.env.N_RP_SECRET_ENCRYPTION_KEY;
+    else process.env.N_RP_SECRET_ENCRYPTION_KEY = previous;
+  }
+});
+
+
+test("native build event metadata rejects secrets, unknown fields, nested values and oversized strings", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const deployment = await store.createDeployment("7", "service-1", "build-event-meta-001");
+  const build = await store.getBuild("7", deployment.id);
+  const before = pool.statements.length;
+  for (const metadata of [
+    { apiToken: "secret-value" },
+    { password: "secret-value" },
+    { arbitrary: "not-allowlisted" },
+    { source: { nested: "value" } },
+    { reason: "Bearer abcdefghijklmnop" },
+    { reason: "x".repeat(161) },
+    { source: "native-build-worker", errorCode: "E".repeat(200) }
+  ]) {
+    await assert.rejects(
+      () => store.transitionBuild(build.id, "queued", "cancelled", metadata),
+      error => error.code === "N_RP_INVALID_BUILD_EVENT_METADATA" && error.status === 400
+    );
+  }
+  assert.equal(pool.statements.length, before, "invalid metadata must be rejected before any database mutation");
+});
+
+test("native build event metadata accepts only bounded allowlisted scalar fields", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const deployment = await store.createDeployment("7", "service-1", "build-event-meta-002");
+  const build = await store.getBuild("7", deployment.id);
+  await store.transitionBuild(build.id, "queued", "cancelled", {
+    source: "native-build-worker",
+    reason: "owner_requested",
+    leaseRevoked: true,
+    attempt: 1,
+    maxAttempts: 3
+  });
+  const eventInsert = pool.statements.find(x => x.sql.includes("INSERT INTO n_rp_build_events") && x.params[3] === "build.cancelled");
+  assert.ok(eventInsert, "valid event metadata should be persisted");
+  assert.equal(eventInsert.params[4], JSON.stringify({
+    source: "native-build-worker",
+    reason: "owner_requested",
+    leaseRevoked: true,
+    attempt: 1,
+    maxAttempts: 3
+  }));
+});

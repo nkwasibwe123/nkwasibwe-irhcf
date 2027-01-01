@@ -83,6 +83,53 @@ const { createNInternetPostgresQueue } = require("./core/n-internet-postgres-que
 const { createNInternetSyncWorker } = require("./core/n-internet-sync-worker");
 const { createNInternetGatewayAgentStore } = require("./core/n-internet-gateway-agent-store");
 const { createNRenderingPowerRouter } = require("./routes/n-rendering-power");
+const { createNativeNRenderingPowerRouter } = require("./routes/n-rendering-power-native");
+const { createNativeNRenderingPowerStore } = require("./core/n-rendering-power-native-store");
+const { createNativeProviderRegistry } = require("./core/n-rendering-power-native-providers");
+const { createNativeBuilderIsolationVerifier } = require("./core/n-rendering-power-builder-isolation");
+const { createNativeBuildProvenanceVerifier } = require("./core/n-rendering-power-build-provenance");
+const { createNativeBuildQueueMonitor } = require("./core/n-rendering-power-build-monitor");
+const { createNativeReleaseQueueMonitor } = require("./core/n-rendering-power-release-monitor");
+const { createNativeBuildWorker } = require("./core/n-rendering-power-build-worker");
+const nativeBuildProvenanceVerifier = createNativeBuildProvenanceVerifier({
+  publicKey: process.env.N_RP_BUILD_PROVENANCE_PUBLIC_KEY || "",
+  keyId: process.env.N_RP_BUILD_PROVENANCE_KEY_ID || ""
+});
+const nativeNRenderingPowerStore = createNativeNRenderingPowerStore(pool, {
+  verifyBuildProvenance: nativeBuildProvenanceVerifier
+});
+const nativeBuilderIsolationVerifier = createNativeBuilderIsolationVerifier({
+  publicKey: process.env.N_RP_BUILDER_ISOLATION_PUBLIC_KEY || "",
+  keyId: process.env.N_RP_BUILDER_ISOLATION_KEY_ID || ""
+});
+const nativeNRenderingPowerProviders = createNativeProviderRegistry({
+  verifyBuilderIsolation: nativeBuilderIsolationVerifier
+});
+const nativeNRenderingPowerBuildMonitor = createNativeBuildQueueMonitor({
+  store: nativeNRenderingPowerStore,
+  providers: nativeNRenderingPowerProviders,
+  enabled: true, // Always active; execution remains independently fail-closed.
+  pollIntervalMs: Number(process.env.N_RP_BUILD_WORKER_POLL_INTERVAL_MS) || 30000,
+  logger: console
+});
+const nativeNRenderingPowerReleaseMonitor = createNativeReleaseQueueMonitor({
+  store: nativeNRenderingPowerStore,
+  providers: nativeNRenderingPowerProviders,
+  enabled: true, // Always-on queue monitor; release execution remains separately gated.
+  pollIntervalMs: Number(process.env.N_RP_RELEASE_MONITOR_POLL_INTERVAL_MS) || 30000,
+  logger: console
+});
+const nativeNRenderingPowerBuildWorker = createNativeBuildWorker({
+  store: nativeNRenderingPowerStore,
+  providers: nativeNRenderingPowerProviders,
+  workerId: process.env.N_RP_BUILD_WORKER_ID || undefined,
+  enabled: true, // Always active; execution remains independently fail-closed.
+  pollIntervalMs: Number(process.env.N_RP_BUILD_WORKER_POLL_INTERVAL_MS) || 5000,
+  leaseTtlMs: Number(process.env.N_RP_BUILD_WORKER_LEASE_TTL_MS) || 60000,
+  heartbeatIntervalMs: Number(process.env.N_RP_BUILD_WORKER_HEARTBEAT_MS) || 15000,
+  maxBuildDurationMs: Number(process.env.N_RP_BUILD_MAX_DURATION_MS) || 1800000,
+  logger: console
+});
 const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
@@ -490,6 +537,17 @@ app.use("/api/n-rendering-power", createNRenderingPowerRouter({
   authenticateToken,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
   ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || ""
+}));
+
+// Native N-RP control-plane contracts are provider-independent; no infrastructure is provisioned here.
+app.use("/api/n-rendering-power/native", createNativeNRenderingPowerRouter({
+  authenticateToken,
+  ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || "",
+  store: nativeNRenderingPowerStore,
+  providerRegistry: nativeNRenderingPowerProviders,
+  buildMonitor: nativeNRenderingPowerBuildMonitor,
+  releaseMonitor: nativeNRenderingPowerReleaseMonitor,
+  buildWorker: nativeNRenderingPowerBuildWorker
 }));
 
 // Capability lifecycle: authenticated, persisted, and fail-closed when the isolated runner is not configured.
@@ -32127,6 +32185,23 @@ async function gracefulShutdown(
       }
 
 
+      // Stop supervision first so it cannot restart workers during shutdown.
+      // Then drain N-RP agents before closing PostgreSQL.
+      try {
+        workerSupervisor.stop({ stopWorkers: false });
+      } catch (supervisorShutdownError) {
+        console.error("[WORKER SUPERVISOR] Shutdown error:", supervisorShutdownError);
+      }
+      // The build worker drains its in-flight task, aborts isolated execution if needed,
+      // and releases its lease before the database pool is closed.
+      try {
+        await nativeNRenderingPowerBuildWorker.stop();
+        nativeNRenderingPowerBuildMonitor.stop();
+        nativeNRenderingPowerReleaseMonitor.stop();
+      } catch (nativeWorkerShutdownError) {
+        console.error("[N_RENDERING_POWER] Worker shutdown error:", nativeWorkerShutdownError);
+      }
+
       // Close database pool.
       //
 
@@ -33390,6 +33465,9 @@ const nInternetSyncWorker = nInternetSyncQueue
 
 const workerSupervisor = new WorkerSupervisor({
   workers: [
+    { name: "n-rendering-power-build-monitor", instance: nativeNRenderingPowerBuildMonitor },
+    { name: "n-rendering-power-release-monitor", instance: nativeNRenderingPowerReleaseMonitor },
+    { name: "n-rendering-power-build-worker", instance: nativeNRenderingPowerBuildWorker },
     { name: "task-engine", instance: persistentTaskEngine },
     { name: "schedule", instance: scheduleWorker },
     { name: "self-improvement", instance: selfImprovementWorker },
@@ -33719,6 +33797,8 @@ async function startServer() {
       );
 
       await createSchema();
+      await nativeNRenderingPowerStore.ensureSchema();
+      console.log("[N_RENDERING_POWER] Native project, environment, service and audit schema ready.");
       await ensureEmailOtpSchema(pool);
 
       await ensureCommerceSchema(pool);
@@ -33763,9 +33843,14 @@ async function startServer() {
         "[SCHEDULE ENGINE] Recurring automation worker is online."
       );
 
-      // Recover stopped in-process workers with bounded exponential backoff.
+      // Start the supervisor only after every required database schema is ready.
+      // It owns startup/recovery for N-RP agents as well as the other registered workers.
+      // N-RP execution remains independently fail-closed by isolation and zero-cost gates.
       workerSupervisor.start({ startImmediately: true });
       console.log("[WORKER SUPERVISOR] Background worker supervision is online.");
+      console.log("[N_RENDERING_POWER] Build queue monitor:", JSON.stringify(nativeNRenderingPowerBuildMonitor.getRuntimeState()));
+      console.log("[N_RENDERING_POWER] Release queue monitor:", JSON.stringify(nativeNRenderingPowerReleaseMonitor.getRuntimeState()));
+      console.log("[N_RENDERING_POWER] Build worker:", JSON.stringify(nativeNRenderingPowerBuildWorker.getRuntimeState()));
 
     } else {
 

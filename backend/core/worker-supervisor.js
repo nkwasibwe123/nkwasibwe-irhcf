@@ -129,6 +129,9 @@ class WorkerSupervisor {
       });
     }
     this.timer = this.setIntervalFn(() => {
+      // A callback already queued by the runtime may fire after clearInterval().
+      // Re-check the lifecycle flag so shutdown cannot trigger a late restart.
+      if (!this.running) return;
       this.tick().catch(error => this.logger.error?.("[WORKER_SUPERVISOR] Tick failed:", error));
     }, this.pollIntervalMs);
     if (typeof this.timer?.unref === "function") this.timer.unref();

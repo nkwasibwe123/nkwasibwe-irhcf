@@ -1,6 +1,7 @@
 "use strict";
 (() => {
   const API = "/api/n-rendering-power";
+  const NATIVE_API = "/api/n-rendering-power/native";
   const token = (() => { try { return localStorage.getItem("nkwasibwe_auth_token") || ""; } catch (_) { return ""; } })();
   const $ = id => document.getElementById(id);
   let inventory = null;
@@ -368,10 +369,410 @@
     if (connected) await refreshInventory();
   }
 
+  let nativeProjects = [];
+  let nativeEnvironments = [];
+  let nativeServices = [];
+  let nativeCapabilities = [];
+
+  async function nativeApi(path, options = {}) {
+    const response = await fetch(NATIVE_API + path, {
+      ...options,
+      cache: "no-store",
+      headers: {
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+        ...(options.headers || {})
+      }
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || "Native request failed (" + response.status + ").");
+    return body;
+  }
+
+  function nativeMessage(message, isError = false) {
+    const node = $("nativeStatusMessage");
+    node.textContent = message;
+    node.dataset.state = isError ? "error" : "ok";
+  }
+
+  function fillNativeSelect(select, items, getValue, getLabel, emptyText) {
+    select.replaceChildren();
+    if (!items.length) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = emptyText;
+      select.append(option);
+      select.disabled = true;
+      return;
+    }
+    for (const item of items) {
+      const option = document.createElement("option");
+      option.value = getValue(item);
+      option.textContent = getLabel(item);
+      select.append(option);
+    }
+    select.disabled = false;
+  }
+
+  function renderNativeCapabilities() {
+    const filter = $("nativeCapabilityFilter").value;
+    const items = nativeCapabilities.filter(item => filter === "all" || item.state === filter);
+    const target = $("nativeCapabilitiesList");
+    target.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement("p");
+      empty.className = "nr-empty";
+      empty.textContent = "No capabilities match this filter.";
+      target.append(empty);
+      return;
+    }
+    for (const item of items) {
+      const row = document.createElement("article");
+      row.className = "nr-native-capability";
+      const copy = document.createElement("div");
+      const name = document.createElement("strong");
+      name.textContent = item.name;
+      const note = document.createElement("p");
+      note.textContent = item.note || item.category;
+      const category = document.createElement("small");
+      category.textContent = item.category;
+      copy.append(name, note, category);
+      const state = document.createElement("span");
+      state.className = "nr-native-state";
+      state.dataset.state = item.state;
+      state.textContent = item.state.replaceAll("_", " ");
+      row.append(copy, state);
+      target.append(row);
+    }
+  }
+
+  function renderNativeProjects() {
+    const select = $("nativeEnvironmentProject");
+    const previous = select.value;
+    fillNativeSelect(select, nativeProjects, item => item.id, item => item.name + " · " + item.slug, "Create a project first");
+    if (nativeProjects.some(item => item.id === previous)) select.value = previous;
+    $("nativeProjectCount").textContent = String(nativeProjects.length);
+    $("nativeEnvironmentForm").querySelector("button").disabled = nativeProjects.length === 0;
+    const target = $("nativeProjectsList");
+    target.replaceChildren();
+    if (!nativeProjects.length) {
+      const empty = document.createElement("p");
+      empty.className = "nr-empty";
+      empty.textContent = "Nta native project iraboneka. Kora project ya mbere.";
+      target.append(empty);
+    } else {
+      for (const project of nativeProjects) {
+        const row = document.createElement("div");
+        row.className = "nr-native-resource";
+        const label = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = project.name;
+        const meta = document.createElement("small");
+        meta.textContent = project.slug + " · " + project.id;
+        label.append(title, meta);
+        const choose = document.createElement("button");
+        choose.type = "button";
+        choose.className = "nr-button nr-secondary";
+        choose.textContent = "Select";
+        choose.addEventListener("click", () => {
+          select.value = project.id;
+          select.dispatchEvent(new Event("change"));
+        });
+        row.append(label, choose);
+        target.append(row);
+      }
+    }
+  }
+
+  async function loadNativeEnvironments(projectId) {
+    nativeEnvironments = [];
+    nativeServices = [];
+    fillNativeSelect($("nativeServiceEnvironment"), [], x => x.id, x => x.name, "Create an environment first");
+    $("nativeServiceForm").querySelector("button").disabled = true;
+    $("nativeServicesList").replaceChildren();
+    if (!projectId) return;
+    const data = await nativeApi("/projects/" + encodeURIComponent(projectId) + "/environments");
+    nativeEnvironments = data.environments || [];
+    fillNativeSelect($("nativeServiceEnvironment"), nativeEnvironments, item => item.id, item => item.name, "Create an environment first");
+    $("nativeServiceForm").querySelector("button").disabled = nativeEnvironments.length === 0;
+    if (nativeEnvironments.length) await loadNativeServices(nativeEnvironments[0].id);
+    else {
+      const empty = document.createElement("p");
+      empty.className = "nr-empty";
+      empty.textContent = "Create production, staging or development environment first.";
+      $("nativeServicesList").append(empty);
+    }
+  }
+
+  async function loadNativeServices(environmentId) {
+    const data = await nativeApi("/environments/" + encodeURIComponent(environmentId) + "/services");
+    nativeServices = data.services || [];
+    const target = $("nativeServicesList");
+    target.replaceChildren();
+    if (!nativeServices.length) {
+      const empty = document.createElement("p");
+      empty.className = "nr-empty";
+      empty.textContent = "No services in this environment yet.";
+      target.append(empty);
+      return;
+    }
+    for (const service of nativeServices) {
+      const row = document.createElement("div");
+      row.className = "nr-native-resource";
+      const copy = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = service.name;
+      const meta = document.createElement("small");
+      meta.textContent = service.service_type + " · " + service.runtime + " · " + service.lifecycle_state + " · spec v" + service.spec_version;
+      copy.append(title, meta);
+      const actions = document.createElement("div");
+      actions.className = "nr-native-actions";
+      const historyButton = document.createElement("button");
+      historyButton.type = "button";
+      historyButton.className = "nr-button nr-secondary";
+      historyButton.dataset.nativeDeploymentsService = service.id;
+      historyButton.textContent = "Deployments";
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "nr-button nr-secondary";
+      action.dataset.nativeDeployService = service.id;
+      action.textContent = "Queue deployment";
+      actions.append(historyButton, action);
+      const history = document.createElement("div");
+      history.className = "nr-native-deployment-history";
+      history.hidden = true;
+      history.dataset.nativeHistoryFor = service.id;
+      row.append(copy, actions);
+      target.append(row, history);
+    }
+  }
+
+  async function refreshNative() {
+    if (!token) throw new Error("Banza winjire muri Nkwasibwe IRHCF kugira ngo ukoreshe native control plane.");
+    nativeMessage("Loading native control plane…");
+    const results = await Promise.all([
+      nativeApi("/capabilities"),
+      nativeApi("/providers/readiness"),
+      nativeApi("/builds/monitor"),
+      nativeApi("/releases/monitor"),
+      nativeApi("/service-types"),
+      nativeApi("/projects"),
+      nativeApi("/quota")
+    ]);
+    const capabilities = results[0];
+    const readiness = results[1];
+    const monitor = results[2];
+    const releaseMonitor = results[3];
+    const serviceTypes = results[4];
+    const projects = results[5];
+    const quota = results[6];
+    nativeCapabilities = capabilities.capabilities || [];
+    nativeProjects = projects.projects || [];
+    $("nativeImplementedCount").textContent = String(capabilities.counts?.implemented || 0);
+    $("nativePlannedCount").textContent = String(capabilities.counts?.planned || 0);
+    $("nativeQueueCount").textContent = String(monitor.monitor?.lastResult?.queueCount ?? "—");
+    $("nativeReleaseQueueCount").textContent = String(releaseMonitor.queue?.count ?? "—");
+    const quotaTarget = $("nativeQuotaList");
+    quotaTarget.replaceChildren();
+    const quotaUsage = quota.usage || {};
+    const quotaLimits = quota.quotas || {};
+    const quotaRemaining = quota.remaining || {};
+    const formatMiB = value => Number(value) >= 1024 ? (Number(value) / 1024).toFixed(1) + " GiB" : String(value) + " MiB";
+    const quotaItems = [
+      ["Services", quotaUsage.services, quotaLimits.maxServices, quotaRemaining.services],
+      ["Instances", quotaUsage.instances, quotaLimits.maxInstances, quotaRemaining.instances],
+      ["CPU cores", quotaUsage.cpuCores, quotaLimits.maxCpuCores, quotaRemaining.cpuCores],
+      ["Memory", formatMiB(quotaUsage.memoryMiB ?? 0), formatMiB(quotaLimits.maxMemoryMiB ?? 0), formatMiB(quotaRemaining.memoryMiB ?? 0)],
+      ["Persistent disk", formatMiB(quotaUsage.diskMiB ?? 0), formatMiB(quotaLimits.maxDiskMiB ?? 0), formatMiB(quotaRemaining.diskMiB ?? 0)]
+    ];
+    for (const [label, used, limit, remaining] of quotaItems) {
+      const row = document.createElement("div");
+      row.className = "nr-native-quota-row";
+      const name = document.createElement("span");
+      name.textContent = label;
+      const values = document.createElement("strong");
+      values.textContent = String(used ?? 0) + " / " + String(limit ?? "—") + " · " + String(remaining ?? "—") + " remaining";
+      row.append(name, values);
+      quotaTarget.append(row);
+    }
+    $("nativeExecutionBadge").textContent = readiness.readiness?.executionEnabled === true ? "ENABLED" : "DISABLED";
+    $("nativeExecutionBadge").dataset.state = readiness.readiness?.executionEnabled === true ? "enabled" : "disabled";
+    const readinessTarget = $("nativeReadinessList");
+    readinessTarget.replaceChildren();
+    const readinessItems = [
+      ["Builder provider", readiness.readiness?.buildReady],
+      ["Builder isolation verifier", readiness.readiness?.builderIsolationVerifierConfigured],
+      ["Runtime provider", readiness.readiness?.runtimeReady],
+      ["Database provider", readiness.readiness?.databaseReady],
+      ["Storage provider", readiness.readiness?.storageReady],
+      ["Ingress provider", readiness.readiness?.ingressReady],
+      ["Observability provider", readiness.readiness?.observabilityReady],
+      ["Build provenance key", monitor.provenanceVerifierConfigured],
+      ["Build execution", readiness.readiness?.executionEnabled],
+      ["Release execution", releaseMonitor.executionEnabled === true]
+    ];
+    for (const [label, value] of readinessItems) {
+      const row = document.createElement("div");
+      const name = document.createElement("span");
+      name.textContent = label;
+      const state = document.createElement("b");
+      state.textContent = /execution/i.test(label) ? (value === true ? "Enabled" : "Disabled by safety gate") : (value === true ? "Ready" : "Not configured");
+      row.append(name, state);
+      readinessTarget.append(row);
+    }
+    $("nativeWorkerSummary").textContent = "Monitor: " + (monitor.monitor?.active ? "active" : "inactive") + " · Worker: " + (monitor.worker?.active ? "active" : "inactive") + " · Execution: disabled";
+    const workerTarget = $("nativeWorkerDetails");
+    workerTarget.replaceChildren();
+    const workerValues = [
+      ["Queue depth", monitor.monitor?.lastResult?.queueCount ?? "Not observed"],
+      ["Build provider ready", monitor.monitor?.lastResult?.buildProviderReady === true ? "Yes" : "No"],
+      ["Last poll", monitor.monitor?.lastPollAt || "Not yet polled"],
+      ["Last worker error", monitor.worker?.lastError || "None"],
+      ["Release queue monitor", releaseMonitor.monitor?.active === true ? "Active" : "Inactive"],
+      ["Release queue error", releaseMonitor.monitor?.lastError || "None"]
+    ];
+    for (const [label, value] of workerValues) {
+      const row = document.createElement("div");
+      row.className = "nr-resource-row";
+      const name = document.createElement("span");
+      name.textContent = label;
+      const state = document.createElement("strong");
+      state.textContent = String(value);
+      row.append(name, state);
+      workerTarget.append(row);
+    }
+    fillNativeSelect($("nativeServiceType"), serviceTypes.serviceTypes || [], x => x, x => x, "No service types");
+    fillNativeSelect($("nativeServiceRuntime"), serviceTypes.runtimes || [], x => x, x => x, "No runtimes");
+    if ((serviceTypes.runtimes || []).includes("node")) $("nativeServiceRuntime").value = "node";
+    renderNativeProjects();
+    renderNativeCapabilities();
+    const selectedProject = $("nativeEnvironmentProject").value;
+    if (selectedProject) await loadNativeEnvironments(selectedProject);
+    nativeMessage("Native control plane refreshed. " + nativeCapabilities.length + " capabilities loaded; execution remains disabled.");
+  }
+
   document.querySelectorAll("[data-tab]").forEach(button => button.addEventListener("click", () => {
     document.querySelectorAll("[data-tab]").forEach(item => item.classList.toggle("active", item === button));
     document.querySelectorAll("[data-panel]").forEach(panel => { panel.hidden = panel.dataset.panel !== button.dataset.tab; });
+    if (button.dataset.tab === "native") refreshNative().catch(error => nativeMessage(error.message, true));
   }));
+  $("nativeRefreshButton").addEventListener("click", () => refreshNative().catch(error => nativeMessage(error.message, true)));
+  $("nativeCapabilityFilter").addEventListener("change", renderNativeCapabilities);
+  $("nativeServiceType").addEventListener("change", () => {
+    const runtime = $("nativeServiceRuntime");
+    if ($("nativeServiceType").value === "static") runtime.value = "static";
+    else if (runtime.value === "static" && Array.from(runtime.options).some(option => option.value === "node")) runtime.value = "node";
+  });
+  $("nativeProjectName").addEventListener("input", () => {
+    const slug = $("nativeProjectSlug");
+    if (!slug.dataset.edited) slug.value = $("nativeProjectName").value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63);
+  });
+  $("nativeProjectSlug").addEventListener("input", () => { $("nativeProjectSlug").dataset.edited = "true"; });
+  $("nativeEnvironmentProject").addEventListener("change", event => loadNativeEnvironments(event.target.value).catch(error => nativeMessage(error.message, true)));
+  $("nativeServiceEnvironment").addEventListener("change", event => loadNativeServices(event.target.value).catch(error => nativeMessage(error.message, true)));
+  $("nativeProjectForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      await nativeApi("/projects", { method: "POST", body: JSON.stringify({ name: $("nativeProjectName").value.trim(), slug: $("nativeProjectSlug").value.trim() }) });
+      event.currentTarget.reset();
+      $("nativeProjectSlug").dataset.edited = "";
+      await refreshNative();
+      nativeMessage("Native project created. No compute or paid resource was provisioned.");
+    } catch (error) { nativeMessage(error.message, true); }
+    finally { button.disabled = false; }
+  });
+  $("nativeEnvironmentForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const projectId = $("nativeEnvironmentProject").value;
+    if (!projectId) return;
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      await nativeApi("/projects/" + encodeURIComponent(projectId) + "/environments", {
+        method: "POST", body: JSON.stringify({ name: $("nativeEnvironmentName").value })
+      });
+      await loadNativeEnvironments(projectId);
+      nativeMessage("Environment created. This is metadata only; no infrastructure was provisioned.");
+    } catch (error) { nativeMessage(error.message, true); }
+    finally { button.disabled = nativeProjects.length === 0; }
+  });
+  $("nativeServiceForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const environmentId = $("nativeServiceEnvironment").value;
+    if (!environmentId) return;
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    button.disabled = true;
+    const spec = {
+      name: $("nativeServiceName").value.trim(),
+      type: $("nativeServiceType").value,
+      runtime: $("nativeServiceRuntime").value
+    };
+    for (const [field, id] of [["repo", "nativeServiceRepo"], ["branch", "nativeServiceBranch"], ["schedule", "nativeServiceSchedule"], ["healthCheckPath", "nativeServiceHealthCheck"], ["publishDir", "nativeServicePublishDir"], ["buildCommand", "nativeServiceBuildCommand"], ["startCommand", "nativeServiceStartCommand"]]) {
+      const value = $(id).value.trim();
+      if (value) spec[field] = value;
+    }
+    try {
+      const result = await nativeApi("/environments/" + encodeURIComponent(environmentId) + "/services", {
+        method: "POST", body: JSON.stringify({ spec })
+      });
+      event.currentTarget.reset();
+      if (Array.from($("nativeServiceRuntime").options).some(option => option.value === "node")) $("nativeServiceRuntime").value = "node";
+      await loadNativeServices(environmentId);
+      nativeMessage("Service specification saved (v" + result.service.spec_version + "). No source checkout or runtime was started.");
+    } catch (error) { nativeMessage(error.message, true); }
+    finally { button.disabled = !nativeEnvironments.length; }
+  });
+  $("nativeServicesList").addEventListener("click", async event => {
+    const historyButton = event.target.closest("[data-native-deployments-service]");
+    if (historyButton) {
+      const serviceId = historyButton.dataset.nativeDeploymentsService;
+      const history = $("nativeServicesList").querySelector('[data-native-history-for="' + serviceId + '"]');
+      if (!history) return;
+      history.hidden = !history.hidden;
+      if (!history.hidden) {
+        history.textContent = "Loading deployment history…";
+        try {
+          const data = await nativeApi("/services/" + encodeURIComponent(serviceId) + "/deployments");
+          history.replaceChildren();
+          const deployments = data.deployments || [];
+          if (!deployments.length) {
+            const empty = document.createElement("p");
+            empty.className = "nr-empty";
+            empty.textContent = "No deployment requests for this service.";
+            history.append(empty);
+          }
+          for (const deployment of deployments) {
+            const item = document.createElement("div");
+            item.className = "nr-resource-row";
+            const label = document.createElement("span");
+            label.textContent = "Revision " + deployment.revision + " · " + deployment.status + " · " + (deployment.source_revision || "source not pinned");
+            const state = document.createElement("strong");
+            state.textContent = deployment.artifact_digest || deployment.error_code || deployment.id;
+            item.append(label, state);
+            history.append(item);
+          }
+        } catch (error) { history.textContent = error.message; }
+      }
+      return;
+    }
+    const button = event.target.closest("[data-native-deploy-service]");
+    if (!button) return;
+    const serviceId = button.dataset.nativeDeployService;
+    button.disabled = true;
+    try {
+      const idempotencyKey = "n-rp-ui-" + (window.crypto && typeof window.crypto.randomUUID === "function" ? window.crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2));
+      const result = await nativeApi("/services/" + encodeURIComponent(serviceId) + "/deployments", {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({})
+      });
+      nativeMessage("Deployment request " + result.deployment.id + " queued. Build and runtime execution remain disabled; no paid resource was started.");
+      await refreshNative();
+    } catch (error) { nativeMessage(error.message, true); }
+    finally { button.disabled = false; }
+  });
   $("connectForm").addEventListener("submit", async event => {
     event.preventDefault();
     const input = $("renderApiKey");

@@ -1,0 +1,334 @@
+# N Rendering Power — Native PaaS Architecture
+
+## Product decision
+
+N Rendering Power (N-RP) is the NKWASIBWE-owned application platform and service runtime. It is not merely a dashboard or API client for Render.com. IRHCF must be able to deploy and operate its own workloads through N-RP without requiring a Render.com account or Render API key.
+
+The existing Render.com connector remains an optional, separately labelled migration/compatibility adapter. It must never be represented as the native N-RP compute, storage, networking, or deployment engine.
+
+## Product objective
+
+Build a self-owned platform with capability coverage comparable in breadth to a modern application PaaS: source-connected builds, container builds, deploys, web services, private services, static sites, background workers, scheduled jobs, managed data services, persistent/object storage, domains/TLS, secrets/configuration, logs, metrics, health checks, rollbacks, scaling, environments, projects, audit, and APIs.
+
+Comparable capability coverage is a roadmap and acceptance target, not a claim of exact implementation parity with Render or any other provider. Each capability must report planned, implemented, configured, verified, or production_ready separately.
+
+## Architecture
+
+### 1. Control plane
+- Native N-RP API and authenticated owner/team dashboard.
+- Tenants, projects, environments, services, deployments, resource quotas, service specifications, approvals and audit events.
+- Declarative service model and versioned deployment specification. Per-service and transactional owner-aggregate ceilings are enforced for service count, instances, CPU, memory and disk; quota accounting is a hard safety limit, not billing or usage metering.
+- Reconciliation controller: desired state versus observed state, idempotent operations, retries, cancellation and drift reporting.
+- Provider/driver interfaces so compute, ingress, storage, database, metrics and build backends can be replaced without coupling product APIs to one host.
+- Render.com remains an optional adapter under providers/render; it is not the native provider.
+
+### 2. Build plane
+- Git repository and source archive inputs; webhook/polling integration; immutable source revision capture. Repository URL validation rejects credentials, query strings, local/private IPs, loopback, metadata endpoints, internal/local DNS suffixes and non-HTTPS ports. A reusable DNS-pinned HTTPS source policy now resolves every A/AAAA answer, rejects any private, special-purpose, documentation, transition or reserved address, and provides a hostname-bound Node HTTPS lookup callback that reuses only the validated addresses. The build worker now resolves and pins a repository target before calling the builder, removes the raw repository URL from the service-spec object, and passes a deeply frozen source target plus pinned lookup callback. Redirects are repinned through a callback capped at three hops. The future isolated checkout provider must wire each callback into its TLS agent, preserve TLS certificate/SNI checks and disable automatic redirects; this is still not a Git clone/archive fetcher.
+- Reproducible build jobs, buildpacks and OCI/Dockerfile builds; dependency/build cache with explicit quotas.
+- Build logs, provenance, SBOM, image digest, test and vulnerability results.
+- Build provenance is accepted only after Ed25519 verification against a pinned public key, bound to the exact build ID, source revision, builder identity, OCI digest/reference and SBOM digest. Missing verifier configuration, expired attestations, changed artifacts or signature mismatch fail closed. Configure `N_RP_BUILD_PROVENANCE_PUBLIC_KEY` and `N_RP_BUILD_PROVENANCE_KEY_ID`; do not reuse the builder-isolation signing key. The signing private key must remain exclusively inside the isolated builder and must never be sent to the API/control plane, logs, CI artifacts or repository. The current verifier accepts one active key ID at a time. Rotation therefore requires a coordinated public-key update; retain historical public keys in a separately controlled archive if later independent re-verification of old attestations is required.
+- Isolated ephemeral builders. Untrusted project code must never execute in the IRHCF API/control-plane process or on the production host. Admission profiles are limited to microVM, gVisor or Kata Containers; ordinary rootless containers alone are not accepted as a sufficient isolation boundary.
+- Strict CPU, memory, disk, time, concurrency and network-egress limits; cancellation and cleanup.
+- No build execution until an isolated runner is configured and its isolation is independently verified. The supervised native build worker is active by default in execution-gated mode: it checks readiness but does not claim queue items while execution is disabled. Once separately approved and enabled, it uses the durable lease/heartbeat contract, passes deeply immutable service/source snapshots and DNS-pinned HTTPS lookup callbacks to the isolated builder, and accepts only signed artifacts. Its bounded controls are configurable through `N_RP_BUILD_WORKER_ENABLED`, `N_RP_BUILD_WORKER_POLL_INTERVAL_MS`, `N_RP_BUILD_WORKER_LEASE_TTL_MS`, `N_RP_BUILD_WORKER_HEARTBEAT_MS` and `N_RP_BUILD_MAX_DURATION_MS`; the defaults do not enable execution.
+
+### 3. Runtime/data plane
+- Linux container runtime adapter first; immutable image deployments; service health and readiness probes.
+- Web services, private/internal services, static-site delivery, background workers and scheduled jobs.
+- Desired replica counts, placement constraints, resource limits, restart policy and graceful shutdown.
+- Internal service discovery and private networking; ingress/reverse proxy, routing, TLS and custom domains.
+- Persistent volumes and object storage through pluggable backends; explicit backup/restore and retention policies.
+- PostgreSQL and Redis-compatible Key Value service adapters with lifecycle, health, backup and restore workflows.
+- No assumption that an ephemeral filesystem is durable storage.
+
+### 4. Operations and developer experience
+- Live deployment timeline, build/runtime/request logs, structured events, metrics and alerts.
+- CPU, memory, disk, network, request rate, latency and error-rate visibility.
+- Health checks, deployment strategies, canary/rolling replacement where supported, rollback to verified immutable releases.
+- Environment variables and secret files encrypted at rest, scoped access, redaction, rotation and audit.
+- Projects, environments, service linking, deploy hooks, API tokens, webhooks and CLI.
+- Workflow/task orchestration and cron scheduling with retries, idempotency, concurrency controls and run history.
+- Autoscaling only when resource measurements and safe limits exist; no unbounded scaling.
+
+## Initial implementation sequence
+
+1. Foundation and contracts: native resource schema, tenant/owner authorization, service specification, capability registry, provider interfaces, audit, quotas and fail-closed state machine.
+2. Local development control plane: API, dashboard integration, SQLite/PostgreSQL adapter tests, fake drivers and deterministic reconciliation tests. No cloud resources.
+3. Secure build system: isolated Linux runner contract, source checkout, build logs, OCI image output, provenance and resource/network limits.
+4. First native runtime: one explicitly configured Linux host, container deployment, health checks, logs, restart, rollback and private service networking.
+5. Delivery: ingress, static sites, domains and TLS with ownership verification and cost gates.
+6. Data services: PostgreSQL, Key Value, persistent volumes, object storage, backup/restore and recovery drills.
+7. Operations and scale: metrics, alerts, quotas, safe autoscaling, multiple hosts/placement and disaster recovery.
+8. Compatibility/migration: optional Render.com import/export adapters, dependency graph, data transfer plans, cutover validation and rollback.
+
+A phase is not complete because files or UI exist. It requires tests, real driver integration evidence, security review, failure-path tests, documentation and explicit readiness status.
+
+## Zero-cost and safety policy
+
+- Development and default configuration must not create billable resources, paid API usage, paid runners, hosted databases, paid storage, paid domains or paid CI.
+- Use local development, open-source software and genuinely free/self-hosted resources where available. Open source, private IP, or self-hosted alone does not prove zero cost; electricity, hardware, network, storage and operations still have costs.
+- No cloud provisioning, paid plan upgrade, domain purchase, hardware purchase or billable operation without the owner's explicit prior approval of the specific cost.
+- A free tier is not assumed to provide durable, unlimited or production-grade compute/storage.
+- The platform must expose budgets, quotas, per-operation cost class and hard-stop policy. Unknown cost is blocked.
+- No secrets in build logs, browser responses, artifacts, telemetry or error payloads.
+- Untrusted builds run with least privilege, no host Docker socket exposure, no production credentials, denied network egress by default, and independently verified isolation.
+- Production promotion is separate from build success and requires verified release evidence and an authorized approval. Autonomous agents may propose and test candidates but cannot grant themselves production privileges or deploy autonomously.
+
+## First release acceptance criteria
+
+- N-RP starts and serves its own control-plane API without Render.com credentials or network access to Render.
+- A fake compute/build driver can run deterministic lifecycle tests without provisioning infrastructure.
+- Native resource CRUD, tenant isolation, authorization, audit, idempotency, quotas and fail-closed cost policy have automated tests.
+- The service model supports web, private, static, worker and cron types even if some runtime drivers remain marked planned.
+- UI and API clearly distinguish native N-RP resources from imported Render.com resources.
+- No capability is labelled verified or production-ready without integration evidence.
+- A native Linux host and isolated builder are required before claiming real deployments; until then the platform is control-plane-ready only.
+
+## Explicit non-goals for the first release
+
+- Claiming exact Render parity or unlimited global regions.
+- Using Render.com behind the scenes while describing the platform as independent.
+- Executing arbitrary customer code on the production API host.
+- Automatically creating paid infrastructure, changing plans, purchasing domains or enabling billable services.
+- Claiming production readiness based only on mocks, unit tests, UI presence or successful deployment of the IRHCF application itself.
+
+## Implemented native metadata persistence (foundation phase)
+
+The first native resource persistence slice now includes PostgreSQL-backed projects, environments, service specifications, and append-only audit events. Resource queries are scoped through the authenticated platform-owner identity and project ownership joins. Database constraints enforce unique project slugs per owner, unique environment names per project, unique service names per environment, allowed service/runtime/state values, and bounded naming formats.
+
+The native API exposes:
+- `GET/POST /api/n-rendering-power/native/projects`
+- `GET/POST /api/n-rendering-power/native/projects/:projectId/environments`
+- `GET/POST /api/n-rendering-power/native/environments/:environmentId/services`
+
+Creating a service stores a validated desired-state specification only. It does not clone source, build an image, start a container, create a database, allocate a disk, or expose a network endpoint. Those operations remain blocked until isolated native providers and their safety/cost gates are implemented and verified. Schema creation is additive and idempotent; it does not delete existing application data.
+
+## Transactional owner resource quotas
+
+The native store now maintains an owner-scoped quota row in PostgreSQL and serializes concurrent service create/update admission on that row. Before a service is created or its resource specification is changed, the store reads all of that owner's service specifications and evaluates the projected aggregate. A request that would exceed any ceiling is rejected with HTTP 429 and `N_RP_RESOURCE_QUOTA_EXCEEDED`; the transaction does not persist the rejected change.
+
+Default hard ceilings are 100 services, 100 total instances, 64 aggregate CPU cores, 262144 MiB aggregate memory and 1048576 MiB aggregate disk. Omitted per-service resource requests are accounted using conservative defaults (1 instance, 1 CPU core, 512 MiB memory and 1024 MiB disk). These ceilings are bounded by the platform's service-spec maximums and do not imply that compute or storage has been provisioned.
+
+The authenticated owner endpoint `GET /api/n-rendering-power/native/quota` returns configured limits, current aggregate usage and remaining capacity. The quota row is created lazily with database defaults. No billing, payment, metering charge or external resource allocation is performed.
+
+
+## Native deployment queue and provider contracts
+
+The native control plane now persists deployment requests independently of the Render.com adapter. Each deployment is tied to an owner-scoped service, receives a monotonically increasing per-service revision, and requires a caller-supplied idempotency key. Repeated requests with the same service/key return the original deployment instead of creating duplicate work. Deployment events and audit events record queueing and controller state changes.
+
+The native API supports queueing and inspecting deployment history:
+- `POST /api/n-rendering-power/native/services/:serviceId/deployments` (requires `Idempotency-Key`)
+- `GET /api/n-rendering-power/native/services/:serviceId/deployments`
+- `GET /api/n-rendering-power/native/deployments/:deploymentId`
+- `GET /api/n-rendering-power/native/deployments/:deploymentId/events`
+- `POST /api/n-rendering-power/native/deployments/:deploymentId/cancel`
+- `POST /api/n-rendering-power/native/services/:serviceId/rollback`
+
+Queue acceptance is not a deployment: responses explicitly report `executionStarted: false`, `buildStarted: false`, and `provisioningStarted: false`. State transitions use compare-and-set semantics and an explicit allowed transition graph.
+
+A provider registry contract now separates builder and runtime interfaces. Registration fails closed unless the provider declares independently verified isolation and a local zero-cost cost class. The reconciler refuses to claim queued work; execution remains disabled until a separately reviewed host isolation gate and execution controller are implemented. No Docker socket, shell execution, source checkout, build, container, network exposure, or paid infrastructure is enabled by this change.
+
+
+## Verification evidence
+
+The current native resource/deployment-queue slice is covered by:
+- Backend Node test workflow on Node.js 20: passed.
+- Full IRHCF CI matrix on Node.js 20 and 22, plus Python isolated Sandbox runner tests and PostgreSQL integration suite: passed.
+- Architecture validation workflow: passed.
+- Dedicated native N-RP PostgreSQL integration test: exercised schema creation, owner isolation, project/environment/service persistence, deployment idempotency, queue listing, compare-and-set transition, event history and service lifecycle synchronization.
+
+These checks validate the metadata/control-plane slice only. They do not validate an actual native source build, OCI image, container runtime, public ingress, database provisioning, autoscaling or production PaaS operation.
+
+
+## Native build queue and artifact metadata
+
+Every accepted deployment now creates one durable build record in the same database transaction. The build captures the service-spec snapshot and requested source revision; build queue inspection and per-deployment build inspection are owner-scoped. Build status transitions are guarded and synchronized with deployment lifecycle. Only a PostgreSQL worker lease claim may move a build from queued to building; ordinary state-transition calls cannot bypass the claim path. Every artifact write and worker-owned terminal transition requires the current worker identity and unexpired lease token to be validated under the same database transaction/row lock. Successful artifact recording consumes the lease, and stale, expired, revoked or superseded worker tokens are rejected. A deployment cannot enter rollout directly from queued; it must first pass through a completed build and a digest-bound artifact record.
+
+The build record can store a content-addressed OCI image reference, SHA-256 artifact digest, optional SBOM digest, builder identity and bounded provenance metadata. The API does not accept arbitrary image tags as immutable artifacts: the OCI reference digest must match the recorded digest. Provenance metadata is checked for builder identity, source revision consistency, size bounds and secret-like fields before persistence. The store also requires a fresh Ed25519 signature that binds the exact build ID, source revision, immutable artifact digest/reference, SBOM digest and builder identity. If the configured public key/key ID is missing, stale, mismatched or invalid, artifact acceptance fails closed. Signature verification does not independently inspect image bytes or prove that the builder host itself is isolated.
+
+The queue now supports `FOR UPDATE SKIP LOCKED`, bounded lease TTLs, hashed random bearer tokens, worker ownership, heartbeats, lease generations, bounded attempts, expired-lease reclaim and exhausted-attempt failure handling. The production store keeps the claim gate disabled by default (`claimEnabled` must be explicitly enabled by trusted internal configuration); the server does not enable it. Tests enable claims only inside their isolated fake/PostgreSQL fixtures. Releasing a lease expires it immediately so another worker can reclaim it; the old token is fenced out. This is still queue and verification plumbing only. It does not fetch Git repositories, run Dockerfiles/buildpacks, create OCI images, publish artifacts, or execute an untrusted build. Those remain blocked pending a separately audited isolated builder. The worker lease is not worker authentication or a sandbox: no build worker is exposed to untrusted callers and no code execution is enabled. Queue claiming itself is separately hard-disabled by default (`claimEnabled` must be explicitly enabled in a controlled test/host configuration); the production server does not enable it. The monitor never claims leases. Builder-provider registration additionally requires bounded isolation evidence (rootless container/microVM/gVisor/Kata profile, no Docker socket or host-path mounts, read-only root, dropped capabilities, no-new-privileges, namespace isolation, default-deny egress and explicit CPU/memory/disk/PID limits) plus an independent host verifier callback. The production server accepts only a fresh (maximum 24-hour age, five-minute future-clock tolerance) Ed25519-signed attestation bound to the builder ID and a configured host-verifier key ID. The verifier remains unconfigured unless `N_RP_BUILDER_ISOLATION_PUBLIC_KEY` and `N_RP_BUILDER_ISOLATION_KEY_ID` are supplied; without them, builder admission is blocked even if a provider asserts `isolationVerified: true`. The matching private signing key must remain exclusively with the separately isolated host verifier and must never be placed in the API service environment or repository.
+
+
+## Deployment ordering and stale revision protection
+
+Per-service deployment revisions are serialized under a row lock. A revision may not enter rollout when a newer revision for the same service exists. Build completion updates the corresponding deployment and service lifecycle only when that revision is still current; older build completions cannot overwrite the state of a newer queued or active revision. This is intended to prevent out-of-order asynchronous work from promoting stale code. Rollback remains a separately gated capability and is not yet implemented.
+
+
+
+## Native build worker cancellation and bounded execution
+
+The supervised build worker now races the provider operation against an abort signal so a non-responsive provider cannot indefinitely block the worker's own event loop after timeout, lease loss or shutdown. It never records an artifact after cancellation/lease loss, and terminal failure transitions are still fenced by the active lease. The provider implementation remains responsible for terminating the actual isolated host process when the signal is aborted; a JavaScript promise race is not a substitute for host-level process teardown. Provider admission and execution remain blocked until the independently verified isolation and operator execution gates are satisfied. A future production builder must demonstrate process kill/reap, cgroup or microVM resource enforcement, network-namespace egress denial, ephemeral workspace destruction and no credential persistence in integration tests.
+
+## Always-on native build queue monitor
+
+The native build queue monitor is enabled by default and supervised by the existing in-process worker supervisor. It polls the durable queue at a bounded interval, reports the exact queued-build count separately from its bounded 50-row sample and builder-provider readiness, and exposes monitor state through the owner-only native API. It never claims a build lease, checks out source, invokes a builder, or runs user code. The execution flag is hard-reported as false. Operators may explicitly disable monitoring with `N_RP_BUILD_WORKER_ENABLED=false`; this setting does not enable or disable the separate execution gate.
+
+## Native runtime release queue
+
+A deployment may enter the rollout phase only after a build artifact digest is recorded. Entering rollout creates a durable release record tied to the exact deployment, service and immutable artifact digest, plus the service health-check path. Release creation and its initial event are committed in the same transaction as the deployment state transition. Owner-scoped APIs expose the release record and its event history.
+
+The release remains `queued`; no runtime provider is invoked. There is no container start, ingress publication, service discovery, health probe, DNS change or external exposure. A later runtime controller must validate the host, provider isolation, cost policy and health-check behavior before it can advance a release.
+
+
+## Release queue verification
+
+The native release-record slice passed the Backend Node test workflow with the dedicated PostgreSQL integration test. The integration verifies that only a built artifact can create a release, the release is tied to the expected immutable digest, and release/event reads are scoped to the project owner. Architecture validation also passed on this slice. The full IRHCF CI matrix remains in progress.
+
+
+## Runtime release health gate
+
+The native runtime provider contract now requires `deploy`, `inspect`, `healthCheck` and `stop` methods. Release state transitions validate the provider identifier and credential-free HTTP(S) endpoint, and health observations accept only a strict allowlist of fields (healthy flag, status code, latency and check timestamp). Secret-like extra metadata is rejected. A healthy observation advances the deployment to `live`; a failed observation advances it to `failed`. This is the state-machine contract only: no provider has been registered, no health probe has run and no container has started.
+
+
+## Native encrypted service secrets
+
+Service-scoped secrets are stored using AES-256-GCM with a fresh 96-bit nonce per write and additional authenticated data bound to the service ID and secret name. The API lists names and timestamps only, never returns values, requires exact-name confirmation for deletion, and records audit metadata without secret contents. Internal execution code can decrypt secrets only through the store's execution-only accessor; no route exposes that accessor.
+
+Secret operations fail closed unless `N_RP_SECRET_ENCRYPTION_KEY` is configured as exactly 32 bytes (hex or base64). The key itself is never returned or logged. The current implementation does not yet provide key rotation, secret files, environment-group inheritance or runtime injection; those remain planned. The PostgreSQL integration test uses an ephemeral test key and verifies ciphertext storage, owner isolation, decryption binding and secret-free audit records.
+
+
+Secret management endpoints:
+- `GET /api/n-rendering-power/native/services/:serviceId/secrets` — names and timestamps only.
+- `PUT /api/n-rendering-power/native/services/:serviceId/secrets/:name` — encrypted write; response never echoes the value.
+- `DELETE /api/n-rendering-power/native/services/:serviceId/secrets/:name` — requires `confirmName` to match the path name exactly.
+
+
+## Encrypted secret store verification
+
+Backend Node tests and the native PostgreSQL integration test passed on the current secret-store API commit. The test verifies AES-GCM encryption/decryption, service/name AAD binding, tamper detection, owner-scoped names-only listing, secret-value redaction in audit rows, delete behavior and fail-closed operation when the encryption key is absent. Architecture validation passed as well. The broader IRHCF CI matrix remains in progress.
+
+
+## Deployment cancellation
+
+Owner-scoped cancellation is supported for queued, building and built deployment requests. Queued/building cancellation transitions the associated durable build request to cancelled in an owner-scoped transaction and revokes any active worker lease (token hash, owner and expiry). A worker holding the previous token can no longer heartbeat or record an artifact after cancellation. Built requests can be cancelled before runtime rollout. Active/live releases are not falsely reported as stopped. The API explicitly reports that execution was not stopped because native workers and runtime execution are not yet enabled. A future worker must observe cancellation before starting work and support cooperative termination and cleanup once actual execution is implemented.
+
+
+## Durable build-worker leases and fencing
+
+The durable build queue uses PostgreSQL row locks with `FOR UPDATE SKIP LOCKED` so concurrent workers claim distinct queued or expired build records. A claim increments a lease generation and bounded attempt counter, binds the lease to a validated worker identity, and returns a cryptographically random bearer token while persisting only its SHA-256 hash. Lease TTLs are bounded; workers must heartbeat before expiry. Every build transition out of `building` and every artifact write validates the active owner/token/expiry while holding the build row lock in the same transaction. Expired workers cannot heartbeat, release, transition, or attach artifacts; a reclaimed lease receives a new token and generation. Owner cancellation revokes the active lease. Expired leases can be reclaimed up to the attempt limit, after which a bounded recovery operation marks the build and its deployment failed and records events.
+
+This is queue coordination and fencing only. It does not check out source, run Docker/buildpacks, create OCI images, or execute user code. The build queue monitor may remain active for observation while execution remains disabled. PostgreSQL integration coverage exercises concurrent claims, expiry/reclaim, generation fencing, heartbeat ownership, and stale-token rejection; the CI result for the current branch head is the source of truth for verification.
+
+## Native data-plane provider contracts
+
+The provider registry now defines strict interfaces for database lifecycle and backup/restore, persistent/object storage lifecycle and snapshots, ingress publication/health/unpublication, and observability logs/metrics/alerts. Each provider must declare a stable ID, independently verified isolation and the local zero-cost class before registration. Readiness is reported separately by subsystem. Deploy readiness requires builder, runtime and ingress interfaces, but remains informational: execution is still disabled and no provider is configured by default.
+
+
+## Immutable-artifact rollback queue
+
+A rollback request must target a prior healthy live release belonging to the same service and owner. N-RP creates a new deployment revision and release record, reuses the exact immutable artifact digest and original build provenance, records the rollback relationship and audit event, and applies an idempotency key. It does not rebuild source or claim runtime execution. The new release waits in the normal runtime release queue; actual container replacement and health confirmation remain blocked until a verified native runtime and ingress provider are configured. Once a future runtime reports a successful health check, the transaction marks the replaced healthy release and deployment as rolled back and promotes the new deployment to live.
+
+
+## Versioned service configuration
+
+Every native service has a monotonically increasing specification version and an owner-scoped immutable revision history. Updates require the caller's expected version and use a row lock plus compare-and-set update to reject stale concurrent edits. Service identity (name, service type and runtime) remains immutable; create a new service to change those fields. A successful update records an audit event and requires a separate deployment request before it can affect a running release.
+
+
+## Project audit history
+
+The native control plane exposes bounded, paginated audit history for each project. Queries are scoped by both the authenticated platform owner and the project ownership relation; pagination limits are validated at the API boundary. The audit feed contains resource/action metadata and deliberately excludes secret values.
+
+
+## Immutable deployment configuration snapshots
+
+A deployment request captures the service specification version while holding the service row lock. The durable deployment and build records both retain that version and the complete normalized specification snapshot; subsequent edits cannot mutate an already queued build. Rollback reads the original successful deployment's stored build snapshot, spec version, health-check configuration, artifact digest and provenance. It does not accidentally combine an old image with the current service configuration. PostgreSQL integration tests exercise a service edit after a healthy deployment and verify that rollback restores the historical configuration snapshot.
+
+
+## Runtime health attestation and promotion gate
+
+A caller cannot promote a release by posting an arbitrary `{healthy:true}` object. The registered native runtime provider must execute the health probe and return a strictly validated result. The provider registry creates an in-process, single-use attestation bound to the exact release ID, runtime provider ID, endpoint and immutable artifact digest. The persistence layer checks the binding and freshness under a row lock before changing release/deployment state. Replayed, stale, forged, mismatched or malformed attestations are rejected. This is a trusted in-process provider boundary, not a cryptographic signature or remote multi-host attestation protocol; that stronger trust mechanism remains required before distributed runtime workers are enabled.
+
+
+## Execution readiness is distinct from provider registration
+
+Having builder, runtime and ingress adapters registered only sets `providerSetReady`. It does not set `deployReady`. The execution gate remains hard-disabled until host isolation, operator approval, worker fencing, network policy, resource quotas, and end-to-end runtime validation have been independently verified. The API must never describe a complete provider interface set as permission to execute workloads.
+
+
+## Compatibility inventory mapped into the native roadmap
+
+The existing Render.com adapter was reviewed as an additional source of product-surface requirements. Its current route surface includes workspace connection/inventory; service and runtime inspection; service actions; build-source configuration and build history; service configuration, environment variables and environment groups; deploy history and events; domains, routing and response-header rules; workspace/service notifications; sandbox-group resources; webhook event history; PostgreSQL backups and diagnostics; persistent-disk snapshots; audit; and observability streams.
+
+These are requirements to reimplement natively, not evidence of native parity. The capability catalog now has explicit planned entries for the adapter surfaces that were previously too broad or implicit. The Render connector remains a separate optional adapter; no native feature may be marked verified merely because its external Render endpoint is available.
+
+
+### DNS-pinned source admission
+
+`backend/core/n-rendering-power-source-policy.js` provides a strict HTTPS-only source target resolver and pinned lookup callback. It validates the hostname and port, resolves all address families, rejects mixed public/private DNS answers, and blocks IPv4/IPv6 special-purpose ranges before a connection can be made. The callback rejects hostname substitution and unsupported address-family requests; it does not perform fresh DNS lookup. This is a security primitive for the future isolated source-fetcher, not a complete Git clone/archive fetcher. Any source provider must attach the pinned lookup to its HTTPS agent, preserve TLS certificate and SNI verification, bound response size/time, and manually validate and repin every redirect. SSH source checkout remains unavailable until a separately designed host-key and credential-isolation path exists.
+
+
+The native build worker now performs source DNS admission before invoking a registered builder. If any A/AAAA answer is private, reserved, special-purpose or malformed, the worker fails that build without starting builder execution and remains available for subsequent queue work. The provider receives a pinned lookup callback and a separate redirect-repin callback capped at three hops; the raw `repo` field is removed from the service-spec object passed to the provider. This prevents the ordinary builder interface from accidentally re-resolving the initial hostname, but a production checkout implementation still must use the callback for every HTTPS request, manually handle redirects, preserve TLS verification and enforce archive size/time limits.
+
+
+### External PaaS feature-surface references
+
+The native capability ledger is cross-checked against the public Render documentation, but this is a requirements inventory rather than a claim of feature parity:
+- Service types, including Workflow, plus managed Postgres/Key Value and persistent disks: https://render.com/docs/service-types
+- Preview environments and pull-request lifecycle: https://render.com/docs/preview-environments
+- One-off jobs: https://render.com/docs/one-off-jobs
+- Deploy hooks and manual deploys: https://render.com/docs/deploy-hooks and https://render.com/docs/deploys
+- Regions and private networking: https://render.com/docs/regions
+- Manual scaling and autoscaling: https://render.com/docs/scaling
+- REST API surface for services, datastores, workflows, projects, domains, logs, metrics and audit: https://render.com/docs/api
+
+N-RP tracks missing capabilities individually in `CAPABILITIES`; planned items must remain visibly planned until native implementations, isolation controls, integration tests, operational evidence and zero-cost checks are complete. Proprietary features are not assumed to be exactly reproducible.
+
+
+### Native dashboard surface
+
+The N Rendering Power dashboard now has a separate **Nkwasibwe Native** panel, distinct from the optional Render.com adapter. It reads the native capability ledger, provider readiness, build-monitor state and owner-scoped project inventory. It supports creating native project/environment/service-spec metadata and queueing a deployment request with an idempotency key. Every mutation is metadata-only: the UI explicitly reports that source checkout, build execution, runtime provisioning and paid infrastructure remain disabled. All server-provided labels and notes are rendered as text, not HTML; authenticated requests use no-store responses.
+
+Service specification validation also enforces numeric five-field cron syntax, rejects invalid ranges and zero steps, constrains root/publish/Dockerfile paths to relative non-traversing paths, and restricts health-check URLs to safe absolute paths without query, fragment, backslash or percent-encoded traversal. These are control-plane validation safeguards; actual scheduler and build execution remain unimplemented.
+
+
+### Native release queue monitor
+
+A second supervised monitor now observes the durable release queue independently of the build queue. It reports queued release depth, provider-set/runtime readiness and the hard-disabled release-execution state through an owner-only endpoint and the native dashboard. It does not claim a release, start a container, publish an endpoint or change a release state. The monitor is active by default and is supervised alongside the build monitor/worker.
+
+## Native workspace inventory API
+
+The owner-authenticated native control plane exposes `GET /api/n-rendering-power/native/inventory`. It aggregates the authenticated owner's projects, their environments and each environment's service specifications, and returns project/environment/service counts. Every nested lookup is scoped with the authenticated owner ID. The endpoint is metadata inventory only: it does not inspect live processes, claim build/release work, provision resources, or imply runtime readiness. Runtime inspection and reconciliation remain separate roadmap capabilities.
+
+
+## N-RP agent lifecycle and graceful shutdown
+
+The build queue monitor, release queue monitor and native build worker are registered with the shared in-process worker supervisor. The supervisor is started only after the PostgreSQL schema initialization sequence completes and before the HTTP listener accepts requests. It starts the registered agents and performs bounded exponential-backoff recovery if an agent is no longer running. Their constructors keep them enabled by default; this is process-level availability, not a guarantee of 24/7 uptime across host, database, network or region failures.
+
+Graceful shutdown first stops the shared supervisor timer so it cannot restart agents while the process is draining. The native build worker is then stopped before either queue monitor, and all N-RP agents are stopped before the PostgreSQL pool is closed. The build worker rejects new claims during drain, releases a claim that completes while shutdown is pending, aborts active provider work, and waits for the provider teardown path before returning. A provider that cannot confirm termination remains a visible termination-blocked condition; JavaScript cancellation alone is not proof that an external process has been killed.
+
+The supervisor and agents are in-process components. Multi-host high availability, independent failure-domain recovery, externally verified liveness and production 24/7 operation require deployment infrastructure and operational evidence that are not part of this control-plane change. The build execution gate and production claim gate remain closed by default; agent availability never overrides isolation, authorization or zero-cost policy.
+
+
+### Build-event metadata security boundary
+
+Build transition metadata is normalized before any state mutation or event insertion. Only a small explicit allowlist of flat scalar fields is accepted; unknown fields, secret-like field names, credential-shaped values, nested objects/arrays, oversized strings, excessive field counts and oversized serialized payloads are rejected with a typed validation error. The persistence layer therefore fails closed instead of relying on callers to redact metadata correctly.
+
+The PostgreSQL integration suite verifies that rejected metadata leaves both build state and event count unchanged, and that valid allowlisted metadata is persisted without secret values. This is defense in depth alongside the existing redacted audit feed and encrypted service-secret vault. It does not replace log redaction or runtime secret-injection controls, which remain separate requirements.
+
+
+### Pinned source transport handoff
+
+The native build worker now supplies a builder with a bounded `fetchSource` capability when a repository source is configured. The capability delegates to the pinned HTTPS transport, binds the worker's abort signal, and forces the worker's source-target resolver; builders cannot replace those two controls through per-request options. The transport re-resolves every initial and redirected URL, pins the admitted public addresses for the TLS request, verifies certificates and SNI, and enforces method, header, redirect, timeout and response-size limits.
+
+This is a safe transport primitive and worker handoff, not a completed Git checkout implementation. A builder still needs a reviewed checkout/archive adapter that uses this capability, validates archive formats and extraction paths, enforces repository/revision consistency, and runs only inside an independently verified isolated builder. Build execution remains gated; the always-on worker controller does not execute queued jobs while the gate is closed.
+
+
+### Repository-origin source fetch boundary
+
+The worker additionally constrains the source transport to the configured repository hostname, with the GitHub archive host `codeload.github.com` admitted only for `github.com` repositories. The same host allowlist is applied again when the transport resolves each redirect hop. This prevents a builder from using the source-fetch capability as a general-purpose GET client to unrelated public hosts (for example, to exfiltrate source material in a query string). Credentials and sensitive request headers remain blocked.
+
+This host boundary is intentionally conservative. Other Git providers and enterprise archive hosts need explicit provider-specific allowlist rules and tests before they can use the transport. The Git build capability remains planned: no Git checkout, archive extraction, path validation or OCI build pipeline is claimed as complete.
+
+
+The GitHub archive-host exception is provider-scoped: `codeload.github.com` is admitted only when the configured repository origin is `github.com`. A GitLab or other provider repository cannot use that exception. Additional provider-specific archive hosts must be explicitly added with matching worker regression coverage; there is no wildcard CDN or arbitrary redirect allowlist.
+
+
+The worker also binds every admitted source request path to the configured repository path (after removing a terminal `.git` suffix). Requests to another repository path on the same allowed hostname are rejected with `N_RP_SOURCE_PATH_BLOCKED`; this applies to initial requests and redirects. This is a repository-path boundary, not a complete checkout implementation.
+
+
+The repository path boundary now canonicalizes ordinary percent-encoded path characters before comparison and rejects encoded slash/backslash/dot bytes, malformed percent escapes, decoded control characters, literal backslashes, dot segments and double-encoded traversal markers. The configured repository path is validated by the same rules before it is admitted. This avoids relying on a single URL parser's normalization when a proxy, CDN or origin may decode paths differently. Regression tests cover encoded separators, traversal encodings, malformed escapes and invalid encoded repository configuration. Provider-specific checkout and archive extraction are still not implemented.
+
+
+### Archive manifest admission policy
+
+A standalone archive-manifest admission policy has been added as a pre-extraction security layer. It canonicalizes relative entry paths and rejects absolute/platform-specific paths, traversal segments, backslashes, control bytes, duplicate/case-colliding entries, symlinks, hardlinks and special filesystem objects. It also enforces entry-count, per-file and aggregate expanded-size, path-depth/path-length and compression-ratio bounds, returning frozen normalized metadata.
+
+A separate streamed-entry verifier now consumes decoded file chunks, enforces exact declared uncompressed byte counts and configured byte ceilings, observes cancellation, and returns a SHA-256 digest for each verified stream. Its tests cover short/oversized streams, invalid chunks, cancellation and digest output. This verifier is not yet wired to an archive parser or filesystem extractor. This module validates metadata supplied by a future archive parser; it does not parse ZIP/TAR bytes, verify archive checksums, extract files, or prove that a parser's metadata matches the bytes actually written. The policy additionally canonicalizes Unicode paths to NFC, rejects file/directory parent-path conflicts in either entry order (including case-folded conflicts), and requires directory entries to declare zero compressed and uncompressed payload bytes. The backend dependency lockfile currently contains no dedicated ZIP/TAR parser, so no parser dependency or unsafe hand-written archive decoder was introduced. A production checkout adapter must still use a reviewed parser, validate archive integrity and actual streamed byte counts, extract with directory-handle/no-follow protections inside the isolated builder, and verify the extracted tree before build execution. This policy alone does not enable Git builds.
