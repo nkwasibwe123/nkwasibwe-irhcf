@@ -33,6 +33,7 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
     success: true,
     monitor: buildMonitor?.getRuntimeState?.() || { active: false, running: false, mode: "unavailable", executionEnabled: false },
     claimEnabled: store?.buildClaimsEnabled === true,
+    provenanceVerifierConfigured: store?.buildProvenanceVerifierConfigured === true,
     executionEnabled: false
   }));
   router.post("/services/validate", (req, res) => {
