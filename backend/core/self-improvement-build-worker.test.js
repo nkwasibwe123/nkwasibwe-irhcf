@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const { SelfImprovementBuildWorker, capabilityName, candidateOutcome } = require("./self-improvement-build-worker");
 
 function proposalClient(calls) {
@@ -134,7 +135,7 @@ test("candidateOutcome records objective approval without promoting or deploying
       )),
       securityAudit: { status: "passed", commitSha: sha, criticalFindings: 0, highFindings: 0, completedAt: fresh },
       costPolicy: { zeroCostConfirmed: true, billableOperations: 0, unapprovedCharges: 0 },
-      artifacts: [{ name: "candidate.tar.gz", verified: true, bytes: 1024, sha256: "b".repeat(64) }],
+      artifacts: [{ name: "candidate.tar.gz", verified: true, content: "candidate archive", bytes: Buffer.byteLength("candidate archive"), sha256: crypto.createHash("sha256").update("candidate archive").digest("hex") }],
       stagingHealth: { status: "healthy", verified: true, commitSha: sha, checkedAt: fresh },
       rollback: { verified: true, strategy: "Restore previous immutable release and verify service health." }
     }
