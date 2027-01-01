@@ -174,6 +174,7 @@ test("native build monitor reports active observation while execution remains di
   assert.equal(response.status, 200);
   assert.equal(response.body.monitor.active, true);
   assert.equal(response.body.monitor.mode, "monitor-only");
+  assert.equal(response.body.claimEnabled, false);
   assert.equal(response.body.executionEnabled, false);
 });
 
