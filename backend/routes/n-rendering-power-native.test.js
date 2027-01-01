@@ -83,7 +83,8 @@ test("native deployment API queues idempotently without starting execution", asy
     listDeployments: async (userId, serviceId) => [{ id: "d-1", service_id: serviceId, status: "queued" }],
     getDeployment: async (userId, id) => id === "d-1" ? { id, status: "queued" } : null,
     listDeploymentEvents: async () => [{ to_status: "queued", event_type: "deployment.queued" }],
-    getBuild: async (userId, id) => id === "d-1" ? { id: "b-1", deployment_id: id, status: "queued" } : null
+    getBuild: async (userId, id) => id === "d-1" ? { id: "b-1", deployment_id: id, status: "queued" } : null,
+    listQueuedBuilds: async () => [{ id: "b-1", status: "queued" }]
   };
   const app = makeApp("42", "42", store);
   const response = await call(app, "/api/n-rendering-power/native/services/s-1/deployments", {
@@ -103,6 +104,9 @@ test("native deployment API queues idempotently without starting execution", asy
   assert.equal(detail.status, 200);
   const events = await call(app, "/api/n-rendering-power/native/deployments/d-1/events");
   assert.equal(events.status, 200);
+  const queue = await call(app, "/api/n-rendering-power/native/builds/queue");
+  assert.equal(queue.status, 200);
+  assert.equal(queue.body.executionEnabled, false);
   const build = await call(app, "/api/n-rendering-power/native/deployments/d-1/build");
   assert.equal(build.status, 200);
   assert.equal(build.body.build.status, "queued");
