@@ -89,6 +89,7 @@ const { createNativeProviderRegistry } = require("./core/n-rendering-power-nativ
 const { createNativeBuilderIsolationVerifier } = require("./core/n-rendering-power-builder-isolation");
 const { createNativeBuildProvenanceVerifier } = require("./core/n-rendering-power-build-provenance");
 const { createNativeBuildQueueMonitor } = require("./core/n-rendering-power-build-monitor");
+const { createNativeBuildWorker } = require("./core/n-rendering-power-build-worker");
 const nativeBuildProvenanceVerifier = createNativeBuildProvenanceVerifier({
   publicKey: process.env.N_RP_BUILD_PROVENANCE_PUBLIC_KEY || "",
   keyId: process.env.N_RP_BUILD_PROVENANCE_KEY_ID || ""
@@ -108,6 +109,16 @@ const nativeNRenderingPowerBuildMonitor = createNativeBuildQueueMonitor({
   providers: nativeNRenderingPowerProviders,
   enabled: process.env.N_RP_BUILD_WORKER_ENABLED !== "false" && process.env.N_RP_BUILD_WORKER_ENABLED !== "0",
   pollIntervalMs: Number(process.env.N_RP_BUILD_WORKER_POLL_INTERVAL_MS) || 30000,
+  logger: console
+});
+const nativeNRenderingPowerBuildWorker = createNativeBuildWorker({
+  store: nativeNRenderingPowerStore,
+  providers: nativeNRenderingPowerProviders,
+  workerId: process.env.N_RP_BUILD_WORKER_ID || undefined,
+  enabled: process.env.N_RP_BUILD_WORKER_ENABLED !== "false" && process.env.N_RP_BUILD_WORKER_ENABLED !== "0",
+  pollIntervalMs: Number(process.env.N_RP_BUILD_WORKER_POLL_INTERVAL_MS) || 5000,
+  leaseTtlMs: Number(process.env.N_RP_BUILD_WORKER_LEASE_TTL_MS) || 60000,
+  heartbeatIntervalMs: Number(process.env.N_RP_BUILD_WORKER_HEARTBEAT_MS) || 15000,
   logger: console
 });
 const githubAppClient = createGitHubAppClient();
@@ -525,7 +536,8 @@ app.use("/api/n-rendering-power/native", createNativeNRenderingPowerRouter({
   ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || "",
   store: nativeNRenderingPowerStore,
   providerRegistry: nativeNRenderingPowerProviders,
-  buildMonitor: nativeNRenderingPowerBuildMonitor
+  buildMonitor: nativeNRenderingPowerBuildMonitor,
+  buildWorker: nativeNRenderingPowerBuildWorker
 }));
 
 // Capability lifecycle: authenticated, persisted, and fail-closed when the isolated runner is not configured.
@@ -33427,6 +33439,7 @@ const nInternetSyncWorker = nInternetSyncQueue
 const workerSupervisor = new WorkerSupervisor({
   workers: [
     ...(nativeNRenderingPowerBuildMonitor.getRuntimeState().active ? [{ name: "n-rendering-power-build-monitor", instance: nativeNRenderingPowerBuildMonitor }] : []),
+    ...(nativeNRenderingPowerBuildWorker.getRuntimeState().active ? [{ name: "n-rendering-power-build-worker", instance: nativeNRenderingPowerBuildWorker }] : []),
     { name: "task-engine", instance: persistentTaskEngine },
     { name: "schedule", instance: scheduleWorker },
     { name: "self-improvement", instance: selfImprovementWorker },
@@ -33806,6 +33819,7 @@ async function startServer() {
       workerSupervisor.start({ startImmediately: true });
       console.log("[WORKER SUPERVISOR] Background worker supervision is online.");
       console.log("[N_RENDERING_POWER] Build queue monitor:", JSON.stringify(nativeNRenderingPowerBuildMonitor.getRuntimeState()));
+      console.log("[N_RENDERING_POWER] Build worker:", JSON.stringify(nativeNRenderingPowerBuildWorker.getRuntimeState()));
 
     } else {
 
