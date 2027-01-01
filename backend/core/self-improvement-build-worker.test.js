@@ -226,7 +226,10 @@ test("reused lifecycle completion is observed and persisted for human review", a
 
 test("configured local model is not treated as zero-cost without explicit confirmation", () => {
   const worker = new SelfImprovementBuildWorker({
-    pool: createPool(),
+    pool: {
+      query: async () => ({ rows: [] }),
+      connect: async () => ({ query: async () => ({ rows: [] }), release() {} })
+    },
     lifecycleRuntime: { start: async () => ({ completion: Promise.resolve({}) }) },
     enabled: true,
     providerConfigured: true,
