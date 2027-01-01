@@ -126,6 +126,11 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const rollbackReplay = await store.createRollbackDeployment("1", service.id, newer.id, "integration-rollback-0001");
     assert.equal(rollbackReplay.id, rollback.id);
     assert.equal(rollbackReplay.idempotentReplay, true);
+    await store.transitionRelease(rollbackRelease.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "http://api.internal:3000" });
+    await store.transitionRelease(rollbackRelease.id, "starting", "healthy", { healthCheck: { healthy: true, statusCode: 200, latencyMs: 18 } });
+    assert.equal((await store.getRelease("1", newer.id)).status, "rolled_back");
+    assert.equal((await store.getDeployment("1", newer.id)).status, "rolled_back");
+    assert.equal((await store.getDeployment("1", rollback.id)).status, "live");
     await assert.rejects(
       () => store.createRollbackDeployment("2", service.id, newer.id, "foreign-rollback-0001"),
       error => error.code === "N_RP_SERVICE_NOT_FOUND"
