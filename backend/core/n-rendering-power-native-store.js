@@ -174,6 +174,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       CREATE INDEX IF NOT EXISTS idx_n_rp_releases_service_created
         ON n_rp_releases(service_id, created_at DESC);
 
+      ALTER TABLE n_rp_releases
+        ADD COLUMN IF NOT EXISTS rollback_of_deployment_id UUID REFERENCES n_rp_deployments(id);
       CREATE TABLE IF NOT EXISTS n_rp_release_events (
         id BIGSERIAL PRIMARY KEY,
         release_id UUID NOT NULL REFERENCES n_rp_releases(id) ON DELETE CASCADE,
@@ -544,8 +546,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         [deploymentId, JSON.stringify({ targetDeploymentId, artifactDigest: source.artifact_digest })]
       );
       await client.query(
-        "INSERT INTO n_rp_releases(id, deployment_id, service_id, artifact_digest, health_check_path) VALUES($1,$2,$3,$4,$5)",
-        [releaseId, deploymentId, serviceId, source.artifact_digest, typeof service.rows[0].spec?.healthCheckPath === "string" ? service.rows[0].spec.healthCheckPath : null]
+        "INSERT INTO n_rp_releases(id, deployment_id, service_id, artifact_digest, health_check_path, rollback_of_deployment_id) VALUES($1,$2,$3,$4,$5,$6)",
+        [releaseId, deploymentId, serviceId, source.artifact_digest, typeof service.rows[0].spec?.healthCheckPath === "string" ? service.rows[0].spec.healthCheckPath : null, targetDeploymentId]
       );
       await client.query(
         "INSERT INTO n_rp_release_events(release_id, from_status, to_status, event_type, metadata) VALUES($1,NULL,'queued','release.rollback_queued',$2::jsonb)",
@@ -639,7 +641,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function getRelease(userId, deploymentId) {
     const result = await pool.query(
-      "SELECT r.id, r.deployment_id, r.service_id, r.artifact_digest, r.status, r.runtime_provider_id, r.endpoint, r.health_check_path, r.health_check_result, r.error_code, r.error_summary, r.created_at, r.updated_at, r.ready_at, r.stopped_at FROM n_rp_releases r JOIN n_rp_deployments d ON d.id=r.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
+      "SELECT r.id, r.deployment_id, r.service_id, r.artifact_digest, r.status, r.runtime_provider_id, r.endpoint, r.health_check_path, r.health_check_result, r.rollback_of_deployment_id, r.error_code, r.error_summary, r.created_at, r.updated_at, r.ready_at, r.stopped_at FROM n_rp_releases r JOIN n_rp_deployments d ON d.id=r.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
       [ownerId(userId), deploymentId]
     );
     return result.rows[0] || null;
@@ -717,6 +719,27 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         "INSERT INTO n_rp_release_events(release_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
         [releaseId, expectedStatus, nextStatus, `release.${nextStatus}`, JSON.stringify(eventMetadata)]
       );
+      if (nextStatus === "healthy" && updated.rows[0].rollback_of_deployment_id) {
+        const targetDeploymentId = updated.rows[0].rollback_of_deployment_id;
+        const prior = await client.query(
+          "UPDATE n_rp_releases SET status='rolled_back', stopped_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE deployment_id=$1 AND status='healthy' RETURNING id",
+          [targetDeploymentId]
+        );
+        if (!prior.rowCount) throw Object.assign(new Error("Rollback target is no longer the active healthy release."), { status: 409, code: "N_RP_ROLLBACK_TARGET_CHANGED" });
+        await client.query(
+          "INSERT INTO n_rp_release_events(release_id, from_status, to_status, event_type, metadata) VALUES($1,'healthy','rolled_back','release.rolled_back',$2::jsonb)",
+          [prior.rows[0].id, JSON.stringify({ replacedByDeploymentId: updated.rows[0].deployment_id })]
+        );
+        const rolledBack = await client.query(
+          "UPDATE n_rp_deployments SET status='rolled_back', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='live' RETURNING id, service_id",
+          [targetDeploymentId]
+        );
+        if (!rolledBack.rowCount) throw Object.assign(new Error("Rollback target deployment is no longer live."), { status: 409, code: "N_RP_ROLLBACK_TARGET_CHANGED" });
+        await client.query(
+          "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,'live','rolled_back','deployment.rolled_back',$2::jsonb)",
+          [targetDeploymentId, JSON.stringify({ replacedByDeploymentId: updated.rows[0].deployment_id })]
+        );
+      }
       if (nextStatus === "healthy" || nextStatus === "failed") {
         const deploymentStatus = nextStatus === "healthy" ? "live" : "failed";
         const deployment = await client.query(
