@@ -136,6 +136,8 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const activeCancellation = await store.createDeployment("1", service.id, "integration-cancel-active-0001", "main-cancel-active");
     const activeCancellationLease = await store.claimNextBuild("worker-active-cancel");
     assert.equal(activeCancellationLease.deployment_id, activeCancellation.id);
+    assert.equal(await store.cancelBuildRequest("2", activeCancellation.id, "foreign_owner_attempt"), null);
+    await store.heartbeatBuildLease(activeCancellationLease.id, "worker-active-cancel", activeCancellationLease.leaseToken);
     const cancelledActiveBuild = await store.cancelBuildRequest("1", activeCancellation.id, "integration_owner_cancel");
     assert.equal(cancelledActiveBuild.status, "cancelled");
     assert.equal((await store.getDeployment("1", activeCancellation.id)).status, "cancelled");
