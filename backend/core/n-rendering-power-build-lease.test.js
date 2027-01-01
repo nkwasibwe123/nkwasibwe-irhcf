@@ -44,7 +44,7 @@ function leasePool() {
 
 test("native build leases use hashed bearer tokens, SKIP LOCKED and bounded attempts", async () => {
   const pool = leasePool();
-  const leases = createNativeBuildLeaseController(pool, { leaseTtlMs: 15000, maxAttempts: 4 });
+  const leases = createNativeBuildLeaseController(pool, { leaseTtlMs: 15000, maxAttempts: 4, claimEnabled: true });
   await leases.ensureSchema();
   const schema = pool.statements.map(x => x.sql).join("\n");
   assert.match(schema, /lease_token_hash/);
@@ -80,7 +80,13 @@ test("native build leases use hashed bearer tokens, SKIP LOCKED and bounded atte
 });
 
 test("native build lease rejects invalid worker identity and missing tokens", async () => {
-  const leases = createNativeBuildLeaseController(leasePool());
+  const leases = createNativeBuildLeaseController(leasePool(), { claimEnabled: true });
   await assert.rejects(() => leases.claimNextBuild("x"), error => error.code === "N_RP_INVALID_BUILD_WORKER");
   await assert.rejects(() => leases.heartbeat("build-1", "worker-a", "short"), error => error.code === "N_RP_BUILD_LEASE_INVALID");
+});
+
+test("native build claims fail closed unless explicitly enabled", async () => {
+  const leases = createNativeBuildLeaseController(leasePool());
+  await assert.rejects(() => leases.claimNextBuild("worker-disabled"), error => error.code === "N_RP_BUILD_CLAIM_DISABLED" && error.status === 503);
+  assert.equal(leases.claimEnabled, false);
 });
