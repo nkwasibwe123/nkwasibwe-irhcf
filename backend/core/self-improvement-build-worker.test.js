@@ -118,6 +118,33 @@ test("unpublished candidates are independently assessed and fail closed without 
   assert.match(failedAfterArtifact.error, /Security review failed/);
 });
 
+test("candidateOutcome records objective approval without promoting or deploying", () => {
+  const { REQUIRED_CI_CHECKS } = require("./release-readiness-gate");
+  const now = Date.now();
+  const fresh = new Date(now - 1000).toISOString();
+  const sha = "a".repeat(40);
+  const record = {
+    status: "blocked",
+    commitSha: sha,
+    artifacts: [{ kind: "unpublished_candidate" }],
+    releaseEvidence: {
+      ciChecks: REQUIRED_CI_CHECKS.map(name => ({ name, status: "success", commitSha: sha, completedAt: fresh })),
+      testSuites: Object.fromEntries(["unit", "integration", "security", "build"].map(name =>
+        [name, { status: "passed", commitSha: sha }]
+      )),
+      securityAudit: { status: "passed", commitSha: sha, criticalFindings: 0, highFindings: 0, completedAt: fresh },
+      costPolicy: { zeroCostConfirmed: true, billableOperations: 0, unapprovedCharges: 0 },
+      artifacts: [{ name: "candidate.tar.gz", verified: true, bytes: 1024, sha256: "b".repeat(64) }],
+      stagingHealth: { status: "healthy", verified: true, commitSha: sha, checkedAt: fresh },
+      rollback: { verified: true, strategy: "Restore previous immutable release and verify service health." }
+    }
+  };
+  const outcome = candidateOutcome(record);
+  assert.equal(outcome.status, "RELEASE_READINESS_APPROVED");
+  assert.equal(outcome.releaseAssessment.approved, true);
+  assert.match(outcome.error, /no promotion or deployment/i);
+});
+
 test("capability names are normalized and bounded", () => {
   assert.match(capabilityName("Video Editing / Kinyarwanda"), /^improvement_[a-z0-9_]+$/);
   assert.ok(capabilityName("x").length <= 64);
