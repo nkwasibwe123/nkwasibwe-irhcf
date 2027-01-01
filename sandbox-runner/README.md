@@ -61,8 +61,8 @@ On a **dedicated Linux host that you own and have verified has no incremental ho
 Build and inspect the images without starting the API:
 
 ```sh
-cp sandbox-runner/.env.example .env
-docker compose -f sandbox-runner/compose.self-hosted.yaml build
+cp sandbox-runner/.env.example sandbox-runner/.env
+docker compose --env-file sandbox-runner/.env -f sandbox-runner/compose.self-hosted.yaml build
 docker image inspect irhcf-sandbox-runner:local irhcf-sandbox-worker:local
 ```
 
