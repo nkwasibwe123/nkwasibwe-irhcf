@@ -38,6 +38,8 @@ function createNativeBuildWorker({
   let inFlight = null;
   let activeAbortController = null;
   let activeShutdownRequested = false;
+  let builderStopPending = false;
+  let activeBuilderStopPromise = null;
   let lastResult = null;
   let lastError = null;
   let lastPollAt = null;
@@ -49,6 +51,7 @@ function createNativeBuildWorker({
 
   async function processOnce() {
     if (!active) return { active: false, processed: false, executionStarted: false, reason: "N_RP_BUILD_WORKER_DISABLED" };
+    if (builderStopPending || activeBuilderStopPromise) return { active: true, processed: false, executionStarted: false, blocked: true, reason: "N_RP_BUILDER_STOP_PENDING" };
     if (inFlight) return inFlight;
     inFlight = (async () => {
       lastPollAt = new Date().toISOString();
@@ -133,6 +136,26 @@ function createNativeBuildWorker({
       } catch (error) {
         const code = String(buildTimedOut ? "N_RP_BUILD_TIMEOUT" : error?.code || "N_RP_BUILD_EXECUTION_FAILED").slice(0, 120);
         lastError = code;
+        if ((buildTimedOut || heartbeatFailure || activeShutdownRequested) && typeof builder.stop === "function") {
+          builderStopPending = true;
+          try {
+            activeBuilderStopPromise = Promise.resolve(builder.stop({
+              buildId: claim.id,
+              deploymentId: claim.deployment_id,
+              leaseGeneration: claim.lease_generation,
+              reason: buildTimedOut ? "timeout" : heartbeatFailure ? "lease_lost" : "worker_shutdown"
+            })).then(() => {
+              builderStopPending = false;
+              activeBuilderStopPromise = null;
+            }, stopError => {
+              lastError = String(stopError?.code || "N_RP_BUILDER_STOP_FAILED").slice(0, 120);
+              activeBuilderStopPromise = null;
+            });
+          } catch (stopError) {
+            lastError = String(stopError?.code || "N_RP_BUILDER_STOP_FAILED").slice(0, 120);
+            activeBuilderStopPromise = null;
+          }
+        }
         if (activeShutdownRequested && typeof store.releaseBuildLease === "function") {
           try {
             await store.releaseBuildLease(claim.id, workerId, claim.leaseToken);
