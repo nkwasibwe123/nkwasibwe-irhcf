@@ -37,6 +37,16 @@ test("resource limits, ports and booleans are bounded and typed", () => {
   assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", memoryMb: -1, ports: [70000], autoDeploy: "yes" }).valid, false);
 });
 
+test("resource requests enforce finite hard ceilings and integral instance, memory and disk values", () => {
+  for (const field of ["numInstances", "cpuLimit", "memoryMb", "diskMb"]) {
+    const value = field === "cpuLimit" ? 64.1 : field === "numInstances" ? 101 : field === "memoryMb" ? 262145 : 1048577;
+    assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", [field]: value }).valid, false, field);
+  }
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", numInstances: 1.5 }).valid, false);
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", memoryMb: 128.5 }).valid, false);
+  assert.equal(validateServiceSpec({ name: "api", type: "web", runtime: "node", cpuLimit: 0.1, memoryMb: 128, diskMb: 128, numInstances: 1 }).valid, true);
+});
+
 test("cost policy fails closed for unknown, free-tier and unapproved billable work", () => {
   assert.equal(classifyOperationCost({ costClass: "zero-cost-local" }).allowed, true);
   assert.equal(classifyOperationCost({ costClass: "free-tier" }).allowed, false);
