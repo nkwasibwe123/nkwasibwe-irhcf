@@ -893,7 +893,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function cancelBuildRequest(ownerUserId, deploymentId, reason = "user_requested") {
-    const owner = normalizeOwnerId(ownerUserId);
+    const owner = ownerId(ownerUserId);
     const safeReason = String(reason || "user_requested").slice(0, 120);
     return withTransaction(async client => {
       const current = await client.query(
