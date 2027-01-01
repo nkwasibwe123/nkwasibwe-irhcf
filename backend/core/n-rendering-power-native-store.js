@@ -18,7 +18,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return createNativeSecretVault(process.env.N_RP_SECRET_ENCRYPTION_KEY);
   }
 
-  const buildLeases = createNativeBuildLeaseController(pool, options.buildLease || {});
+  const buildLeases = options.buildLeaseController || createNativeBuildLeaseController(pool, options.buildLease || {});
 
   async function ensureSchema() {
     await pool.query(`
@@ -814,14 +814,15 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
-  async function transitionBuild(buildId, expectedStatus, nextStatus, metadata = {}) {
-    const allowed = { queued: ["building", "failed", "cancelled"], building: ["succeeded", "failed", "cancelled"], succeeded: [], failed: [], cancelled: [] };
+  async function transitionBuild(buildId, expectedStatus, nextStatus, metadata = {}, lease = {}) {
+    const allowed = { queued: ["cancelled"], building: ["failed", "cancelled"], succeeded: [], failed: [], cancelled: [] };
     if (!allowed[expectedStatus]?.includes(nextStatus)) {
       throw Object.assign(new Error("Build state transition is not allowed."), { status: 409, code: "N_RP_INVALID_BUILD_TRANSITION" });
     }
     return withTransaction(async client => {
+      if (expectedStatus === "building") await buildLeases.assertLease(client, buildId, lease.workerId, lease.leaseToken);
       const updated = await client.query(
-        "UPDATE n_rp_builds SET status=$3, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, deployment_id, status, source_revision, updated_at",
+        "UPDATE n_rp_builds SET status=$3, lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, deployment_id, status, source_revision, updated_at",
         [buildId, expectedStatus, nextStatus]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Build state changed or does not exist."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
@@ -848,7 +849,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     });
   }
 
-  async function recordBuildArtifact(buildId, artifact) {
+  async function recordBuildArtifact(buildId, artifact, lease = {}) {
     const digest = String(artifact?.digest || "");
     const reference = String(artifact?.reference || "");
     const sbomDigest = artifact?.sbomDigest == null ? null : String(artifact.sbomDigest);
@@ -862,13 +863,14 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       throw Object.assign(new Error("Build artifact must include verified SHA-256 digest, immutable OCI reference, builder identity and provenance."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
     }
     return withTransaction(async client => {
+      await buildLeases.assertLease(client, buildId, lease.workerId, lease.leaseToken);
       const current = await client.query("SELECT source_revision FROM n_rp_builds WHERE id=$1 AND status='building' FOR UPDATE", [buildId]);
       if (!current.rowCount) throw Object.assign(new Error("Build must be in building state before an artifact can be recorded."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
       if (provenance.sourceRevision !== undefined && provenance.sourceRevision !== current.rows[0].source_revision) {
         throw Object.assign(new Error("Build provenance source revision does not match the queued source revision."), { status: 400, code: "N_RP_BUILD_PROVENANCE_MISMATCH" });
       }
       const updated = await client.query(
-        "UPDATE n_rp_builds SET status='succeeded', builder_provider_id=$2, artifact_digest=$3, artifact_reference=$4, sbom_digest=$5, provenance=$6::jsonb, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building' RETURNING id, deployment_id, status, artifact_digest, artifact_reference, sbom_digest",
+        "UPDATE n_rp_builds SET status='succeeded', lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL, builder_provider_id=$2, artifact_digest=$3, artifact_reference=$4, sbom_digest=$5, provenance=$6::jsonb, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building' RETURNING id, deployment_id, status, artifact_digest, artifact_reference, sbom_digest",
         [buildId, builderId, digest, reference, sbomDigest, JSON.stringify(provenance)]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Build must be in building state before an artifact can be recorded."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
