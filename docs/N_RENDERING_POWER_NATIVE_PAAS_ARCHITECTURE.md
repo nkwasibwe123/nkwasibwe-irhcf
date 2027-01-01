@@ -146,6 +146,10 @@ Per-service deployment revisions are serialized under a row lock. A revision may
 
 
 
+## Native build worker cancellation and bounded execution
+
+The supervised build worker now races the provider operation against an abort signal so a non-responsive provider cannot indefinitely block the worker's own event loop after timeout, lease loss or shutdown. It never records an artifact after cancellation/lease loss, and terminal failure transitions are still fenced by the active lease. The provider implementation remains responsible for terminating the actual isolated host process when the signal is aborted; a JavaScript promise race is not a substitute for host-level process teardown. Provider admission and execution remain blocked until the independently verified isolation and operator execution gates are satisfied. A future production builder must demonstrate process kill/reap, cgroup or microVM resource enforcement, network-namespace egress denial, ephemeral workspace destruction and no credential persistence in integration tests.
+
 ## Always-on native build queue monitor
 
 The native build queue monitor is enabled by default and supervised by the existing in-process worker supervisor. It polls the durable queue at a bounded interval, reports the exact queued-build count separately from its bounded 50-row sample and builder-provider readiness, and exposes monitor state through the owner-only native API. It never claims a build lease, checks out source, invokes a builder, or runs user code. The execution flag is hard-reported as false. Operators may explicitly disable monitoring with `N_RP_BUILD_WORKER_ENABLED=false`; this setting does not enable or disable the separate execution gate.
