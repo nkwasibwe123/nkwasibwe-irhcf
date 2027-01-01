@@ -161,6 +161,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.notEqual(leaseA.id, leaseB.id, "concurrent workers must not claim the same build");
     await assert.rejects(() => store.heartbeatBuildLease(leaseA.id, "worker-integration-b", leaseA.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
     await scoped.query("UPDATE n_rp_builds SET lease_expires_at=CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE id=$1", [leaseA.id]);
+    await assert.rejects(() => store.releaseBuildLease(leaseA.id, "worker-integration-a", leaseA.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
     const reclaimed = await store.claimNextBuild("worker-integration-c", 15000);
     assert.equal(reclaimed.id, leaseA.id, "expired build lease should be reclaimable");
     assert.ok(reclaimed.lease_generation > leaseA.lease_generation);
@@ -170,6 +171,13 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     await store.releaseBuildLease(leaseB.id, "worker-integration-b", leaseB.leaseToken);
     await store.releaseBuildLease(reclaimed.id, "worker-integration-c", reclaimed.leaseToken);
     assert.equal((await store.getBuild("1", leaseDeploymentA.id)).status, "building");
+    assert.equal((await store.getBuild("1", leaseDeploymentB.id)).status, "building");
+    await scoped.query("UPDATE n_rp_builds SET max_attempts=2 WHERE id=$1", [leaseA.id]);
+    const exhausted = await store.failExhaustedBuilds(10);
+    assert.ok(exhausted.buildIds.includes(leaseA.id));
+    const exhaustedBuild = await store.getBuild("1", leaseDeploymentA.id);
+    assert.equal(exhaustedBuild.status, "failed");
+    assert.equal((await store.getDeployment("1", leaseDeploymentA.id)).status, "failed");
     assert.equal((await store.getBuild("1", leaseDeploymentB.id)).status, "building");
 
     const exhaustedDeployment = await store.createDeployment("1", service.id, "integration-exhausted-0001", "main-exhausted");
