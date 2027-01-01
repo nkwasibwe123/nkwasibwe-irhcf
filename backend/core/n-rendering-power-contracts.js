@@ -179,7 +179,7 @@ function validateServiceSpec(input) {
       (typeof input.healthCheckPath !== "string" || !input.healthCheckPath.startsWith("/") ||
        input.healthCheckPath.startsWith("//") || input.healthCheckPath.includes("..") ||
        input.healthCheckPath.includes("\\") || input.healthCheckPath.includes("?") ||
-       input.healthCheckPath.includes("#") || input.healthCheckPath.length > 512)) {
+       input.healthCheckPath.includes("#") || input.healthCheckPath.includes("%") || input.healthCheckPath.length > 512)) {
     errors.push("healthCheckPath must be a safe absolute URL path without traversal, query or fragment.");
   }
   for (const key of ["buildCommand", "startCommand"]) {
