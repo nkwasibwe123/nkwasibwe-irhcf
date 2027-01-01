@@ -180,8 +180,8 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal((await store.getDeployment("1", leaseDeploymentA.id)).status, "failed");
     assert.equal((await store.getBuild("1", leaseDeploymentB.id)).status, "building");
 
-    await scoped.query("UPDATE n_rp_builds SET status='cancelled' WHERE id IN ($1,$2)", [leaseA.id, leaseB.id]);
-    await scoped.query("UPDATE n_rp_deployments SET status='cancelled' WHERE id IN ($1,$2)", [leaseDeploymentA.id, leaseDeploymentB.id]);
+    await scoped.query("UPDATE n_rp_builds SET status='cancelled' WHERE id=$1", [leaseB.id]);
+    await scoped.query("UPDATE n_rp_deployments SET status='cancelled' WHERE id=$1", [leaseDeploymentB.id]);
     const legacyDeployment = await store.createDeployment("1", service.id, "integration-legacy-lease-0001", "main-legacy-lease");
     const legacyBuild = await store.getBuild("1", legacyDeployment.id);
     await scoped.query("UPDATE n_rp_builds SET status='building', lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL WHERE id=$1", [legacyBuild.id]);
