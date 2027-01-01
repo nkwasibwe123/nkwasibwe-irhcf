@@ -360,7 +360,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function listServices(userId, environmentId) {
     const result = await pool.query(
-      "SELECT s.id, s.environment_id, s.name, s.service_type, s.runtime, s.spec, s.lifecycle_state, s.created_at, s.updated_at FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND e.id=$2 ORDER BY s.created_at DESC",
+      "SELECT s.id, s.environment_id, s.name, s.service_type, s.runtime, s.spec, s.spec_version, s.lifecycle_state, s.created_at, s.updated_at FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND e.id=$2 ORDER BY s.created_at DESC",
       [ownerId(userId), environmentId]
     );
     return result.rows;
