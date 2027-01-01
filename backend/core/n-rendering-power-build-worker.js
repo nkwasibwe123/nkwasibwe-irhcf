@@ -85,6 +85,7 @@ function createNativeBuildWorker({
       let heartbeatInFlight = false;
       let heartbeatPromise = null;
       let buildTimedOut = false;
+      let buildExecutionStarted = false;
       let buildProviderSettled = false;
       let rejectBuildAbort;
       const buildAbortPromise = new Promise((_, reject) => { rejectBuildAbort = reject; });
@@ -123,6 +124,7 @@ function createNativeBuildWorker({
         }
         const serviceSpec = { ...(claim.spec_snapshot || {}) };
         delete serviceSpec.repo;
+        buildExecutionStarted = true;
         const providerBuildPromise = Promise.resolve().then(() => builder.build(Object.freeze({
           buildId: claim.id,
           deploymentId: claim.deployment_id,
@@ -162,7 +164,7 @@ function createNativeBuildWorker({
       } catch (error) {
         const code = String(buildTimedOut ? "N_RP_BUILD_TIMEOUT" : error?.code || "N_RP_BUILD_EXECUTION_FAILED").slice(0, 120);
         lastError = code;
-        let teardownConfirmed = buildProviderSettled;
+        let teardownConfirmed = !buildExecutionStarted || buildProviderSettled;
         if ((buildTimedOut || heartbeatFailure || activeShutdownRequested) && typeof builder.stop === "function") {
           builderStopPending = true;
           try {
