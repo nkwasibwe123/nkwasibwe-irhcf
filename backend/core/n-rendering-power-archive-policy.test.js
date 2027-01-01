@@ -65,3 +65,31 @@ test("archive manifest returns frozen normalized metadata", () => {
   assert.equal(Object.isFrozen(result.entries), true);
   assert.equal(Object.isFrozen(result.entries[0]), true);
 });
+
+test("archive manifest rejects file-versus-directory parent conflicts in either order", () => {
+  assert.throws(() => validateArchiveEntries([
+    entry("package/src"), entry("package/src/index.js")
+  ]), error => error.code === "N_RP_ARCHIVE_PATH_CONFLICT");
+  assert.throws(() => validateArchiveEntries([
+    entry("package/src/index.js"), entry("package/src")
+  ]), error => error.code === "N_RP_ARCHIVE_PATH_CONFLICT");
+});
+
+test("archive manifest rejects case-folded parent conflicts", () => {
+  assert.throws(() => validateArchiveEntries([
+    entry("Package/src"), entry("package/src/index.js")
+  ]), error => error.code === "N_RP_ARCHIVE_PATH_CONFLICT");
+});
+
+test("archive paths normalize Unicode to NFC before collision checks", () => {
+  const composed = "package/caf\\u00e9.txt";
+  const decomposed = "package/cafe\\u0301.txt";
+  assert.throws(() => validateArchiveEntries([entry(composed), entry(decomposed)]),
+    error => error.code === "N_RP_ARCHIVE_DUPLICATE_PATH");
+});
+
+test("archive directories cannot declare compressed payload bytes", () => {
+  assert.throws(() => validateArchiveEntries([
+    entry("package/assets", { type: "directory", uncompressedSize: 0, compressedSize: 1 })
+  ]), error => error.code === "N_RP_ARCHIVE_MANIFEST_INVALID");
+});
