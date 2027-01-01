@@ -72,7 +72,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(first.spec_version_snapshot, 2);
     assert.equal(build.spec_version_snapshot, 2);
     assert.equal(build.spec_snapshot.healthCheckPath, "/health");
-    await store.transitionBuild(build.id, "queued", "building", { worker: "integration-test" });
+    const buildLease = await store.claimNextBuild("worker-integration-main");
     const digest = "sha256:" + "c".repeat(64);
     const artifact = await store.recordBuildArtifact(build.id, {
       digest,
@@ -80,7 +80,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
       builderProviderId: "local-builder",
       sbomDigest: "sha256:" + "d".repeat(64),
       provenance: { builderId: "local-builder", sourceRevision: "main-abc123" }
-    });
+    }, buildLease);
     assert.equal(artifact.status, "succeeded");
     assert.equal((await store.getBuild("1", first.id)).artifact_digest, digest);
     const buildEvents = await store.listBuildEvents("1", first.id);
@@ -93,14 +93,14 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const newerBuild = await store.getBuild("1", newer.id);
     assert.equal(newer.spec_version_snapshot, 2);
     assert.equal(newerBuild.spec_version_snapshot, 2);
-    await store.transitionBuild(newerBuild.id, "queued", "building", { worker: "integration-test" });
+    const newerBuildLease = await store.claimNextBuild("worker-integration-newer");
     const newerDigest = "sha256:" + "e".repeat(64);
     await store.recordBuildArtifact(newerBuild.id, {
       digest: newerDigest,
       reference: "registry.local/nkwasibwe/api@" + newerDigest,
       builderProviderId: "local-builder",
       provenance: { builderId: "local-builder", sourceRevision: "main-def456" }
-    });
+    }, newerBuildLease);
     const deploying = await store.transitionDeployment(newer.id, "built", "deploying", { test: true });
     assert.equal(deploying.status, "deploying");
     const release = await store.getRelease("1", newer.id);
