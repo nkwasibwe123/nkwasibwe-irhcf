@@ -48,9 +48,9 @@ function createNativeBuildLeaseController(pool, options = {}) {
     const tokenHash = hashToken(token);
     return transaction(async client => {
       const selected = await client.query(
-        `SELECT b.id, b.deployment_id, b.status, b.source_revision, b.spec_snapshot, b.spec_version_snapshot,
+        `SELECT b.id, b.deployment_id, d.service_id, d.revision, b.status, b.source_revision, b.spec_snapshot, b.spec_version_snapshot,
                 b.attempt_count, b.lease_generation
-           FROM n_rp_builds b
+           FROM n_rp_builds b JOIN n_rp_deployments d ON d.id=b.deployment_id
           WHERE b.attempt_count < b.max_attempts
             AND (b.status='queued' OR (b.status='building' AND b.lease_expires_at <= CURRENT_TIMESTAMP))
           ORDER BY b.created_at, b.id
@@ -76,6 +76,10 @@ function createNativeBuildLeaseController(pool, options = {}) {
         [build.deployment_id]
       );
       if (!deployment.rowCount) throw Object.assign(new Error("Deployment is not eligible for a build lease."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
+      await client.query(
+        "UPDATE n_rp_services SET lifecycle_state='building', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$2)",
+        [build.service_id, build.deployment_id]
+      );
       await client.query(
         "INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,$2,'building','build.lease_claimed',$3::jsonb)",
         [build.id, build.status, JSON.stringify({ workerId: owner, leaseGeneration: generation, attempt: updated.rows[0].attempt_count })]
