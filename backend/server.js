@@ -50,6 +50,7 @@ const { createEmailOtpAuthRouter, ensureEmailOtpSchema } = require("./routes/ema
 const { createAuthProviderStatusRouter } = require("./routes/auth-provider-status");
 const { createGoogleSignInRouter } = require("./routes/google-signin-auth");
 const { createNccCardRouter } = require("./routes/ncc-card");
+const { createNccDeviceRouter, ensureNccDeviceSchema } = require("./routes/ncc-device-security");
 const handOfGodIntegration = createHandOfGodServerIntegration({
   pool,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
@@ -373,7 +374,11 @@ app.use(
       "Authorization",
       "Idempotency-Key",
       "X-Request-ID",
-      "X-Session-ID"
+      "X-Session-ID",
+      "X-NCC-Device-ID",
+      "X-NCC-Timestamp",
+      "X-NCC-Nonce",
+      "X-NCC-Signature"
     ]
   })
 );
@@ -384,8 +389,10 @@ app.use(
 
 app.use(
   express.json({
-    limit:
-      LIMITS.requestBodyBytes
+    limit: LIMITS.requestBodyBytes,
+    verify(req, res, buf) {
+      req.rawBody = Buffer.from(buf);
+    }
   })
 );
 
@@ -462,6 +469,7 @@ app.use("/api/auth", createEmailOtpAuthRouter({
 // Google OIDC sign-in is separate from connected Google API access.
 app.use("/api/auth", createGoogleSignInRouter({ pool, bcrypt, issueToken: createToken, safeUser, authenticateToken, checkRateLimit: (req, namespace, limit) => checkRateLimit(req, namespace, limit) }));
 app.use("/api/ncc", createNccCardRouter({ pool, authenticateToken }));
+app.use("/api/ncc/devices", createNccDeviceRouter({ pool, authenticateToken }));
 
 // Owner bootstrap and recovery use the existing JWT/password policy and PostgreSQL pool.
 // Recovery rotates one-time codes and increments users.token_version to revoke all sessions.
@@ -33404,7 +33412,7 @@ const workerSupervisor = new WorkerSupervisor({
 
 app.use(
   "/api/social",
-  createSocialRouter({ pool, authenticateToken })
+  createSocialRouter({ pool, authenticateToken, requireNccDeviceSignatures: true })
 );
 
 app.use(
@@ -33724,6 +33732,7 @@ async function startServer() {
       await ensureCommerceSchema(pool);
       await ensureMarketplaceChatSchema(pool);
       await ensureSocialSchema(pool);
+      await ensureNccDeviceSchema(pool);
       const handOfGodStatus = await handOfGodIntegration.initialize();
       console.log("[HAND_OF_GOD] PostgreSQL integration initialized:", JSON.stringify(handOfGodStatus));
       console.log("[SOCIAL] Profiles, feed, reactions, comments, friend requests and blocks schema ready.");
