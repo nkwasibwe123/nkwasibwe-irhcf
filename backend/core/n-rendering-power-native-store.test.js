@@ -309,6 +309,28 @@ test("older deployment revisions cannot be promoted after a newer request exists
 });
 
 
+test("native build failure transitions require the active lease and atomically revoke it", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const deployment = await store.createDeployment("7", "service-1", "lease-failure-key-001");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("failure-worker");
+  await assert.rejects(
+    () => store.transitionBuild(build.id, "building", "failed", { reason: "builder_error" }),
+    error => error.code === "N_RP_BUILD_LEASE_INVALID"
+  );
+  await assert.rejects(
+    () => store.transitionBuild(build.id, "building", "failed", { reason: "builder_error" }, { workerId: "different-worker", leaseToken: lease.leaseToken }),
+    error => error.code === "N_RP_BUILD_LEASE_LOST"
+  );
+  const result = await store.transitionBuild(build.id, "building", "failed", { reason: "builder_error" }, lease);
+  assert.equal(result.status, "failed");
+  const update = pool.statements.find(entry => entry.sql.includes("UPDATE n_rp_builds SET status=$3"));
+  assert.match(update.sql, /lease_token_hash=NULL/);
+  assert.match(update.sql, /lease_owner=NULL/);
+  assert.match(update.sql, /lease_expires_at=NULL/);
+});
+
 test("native release state machine requires provider-issued health attestation bound to exact release", async () => {
   const store = makeStore(fakePool());
   const registry = createNativeProviderRegistry();
