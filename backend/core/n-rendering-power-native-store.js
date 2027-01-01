@@ -288,7 +288,16 @@ function createNativeNRenderingPowerStore(pool) {
     return result.rows;
   }
 
-  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, createDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents };
+  async function listQueuedDeployments(limit = 20) {
+    const safeLimit = Math.max(1, Math.min(100, Number.isInteger(limit) ? limit : 20));
+    const result = await pool.query(
+      "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, s.spec, s.service_type, s.runtime, s.name AS service_name FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id WHERE d.status='queued' ORDER BY d.created_at, d.id LIMIT $1",
+      [safeLimit]
+    );
+    return result.rows;
+  }
+
+  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, createDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
