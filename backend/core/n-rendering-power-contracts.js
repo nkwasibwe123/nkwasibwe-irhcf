@@ -113,8 +113,18 @@ function validateServiceSpec(input) {
   for (const key of ["buildCommand", "startCommand", "rootDir", "publishDir", "dockerfilePath", "branch", "repo", "region", "plan", "healthCheckPath"]) {
     if (input[key] !== undefined && (typeof input[key] !== "string" || input[key].length > 2048 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(input[key]))) errors.push(`${key} must be a safe string no longer than 2048 characters.`);
   }
-  for (const key of ["numInstances", "cpuLimit", "memoryMb", "diskMb"]) {
-    if (input[key] !== undefined && (!Number.isFinite(input[key]) || input[key] <= 0 || input[key] > 1000000)) errors.push(`${key} must be a positive finite number within the platform safety ceiling.`);
+  const resourceBounds = {
+    numInstances: { min: 1, max: 100, integer: true },
+    cpuLimit: { min: 0.1, max: 64 },
+    memoryMb: { min: 128, max: 262144, integer: true },
+    diskMb: { min: 128, max: 1048576, integer: true }
+  };
+  for (const [key, bounds] of Object.entries(resourceBounds)) {
+    const value = input[key];
+    if (value === undefined) continue;
+    if (!Number.isFinite(value) || value < bounds.min || value > bounds.max || (bounds.integer && !Number.isInteger(value))) {
+      errors.push(`${key} must be ${bounds.integer ? "an integer" : "a finite number"} between ${bounds.min} and ${bounds.max}.`);
+    }
   }
   if (input.autoDeploy !== undefined && typeof input.autoDeploy !== "boolean") errors.push("autoDeploy must be boolean.");
   if (input.envGroupIds !== undefined && (!Array.isArray(input.envGroupIds) || input.envGroupIds.length > 100 || input.envGroupIds.some(x => typeof x !== "string" || x.length > 128))) errors.push("envGroupIds must be an array of at most 100 identifiers.");
