@@ -6,9 +6,11 @@
  * it does not replace functional, security, or human review.
  */
 
+const { verifyRequirementCoverage } = require("./requirement-completion-verifier");
+
 const SAFE_ARTIFACT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 
-function reviewTaskQuality({ result, verification } = {}) {
+function reviewTaskQuality({ task, result, verification } = {}) {
   const checks = [];
   const add = (code, passed, detail) => checks.push({ code, passed: passed === true, detail });
 
@@ -62,6 +64,15 @@ function reviewTaskQuality({ result, verification } = {}) {
     productionClaimConsistent
       ? "Production-readiness claims do not contradict the artifact verification level."
       : "The result claims production readiness while its artifact metadata explicitly denies it.");
+
+  // When an executor supplies structured coverage, validate it against the
+  // persisted original request. Absence remains compatible with legacy
+  // executors; it is never misrepresented as verified coverage.
+  const manifest = task?.metadata?.userRequirementManifest;
+  if (Array.isArray(result?.requirementCoverage) && manifest) {
+    const coverage = verifyRequirementCoverage(manifest, result);
+    add("REQUIREMENT_COVERAGE_VALID", coverage.verified, coverage.reason);
+  }
 
   const failures = checks.filter(item => !item.passed);
   return {
