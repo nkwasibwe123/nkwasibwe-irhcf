@@ -32806,6 +32806,7 @@ const persistentTaskEngine =
         checkpoint,
         metadata,
         capabilityPlan,
+        taskAnalysis: suppliedTaskAnalysis,
         updateProgress
       }) => {
 
@@ -32847,7 +32848,10 @@ const persistentTaskEngine =
           }
         });
 
+        // Reuse the deterministic analysis already attached by TaskEngine.
+        // Re-analyze only for legacy callers that do not supply it.
         const taskAnalysis =
+          suppliedTaskAnalysis ||
           analyzeTask(
             executionTask,
             {
