@@ -111,6 +111,7 @@ The native API supports queueing and inspecting deployment history:
 - `GET /api/n-rendering-power/native/services/:serviceId/deployments`
 - `GET /api/n-rendering-power/native/deployments/:deploymentId`
 - `GET /api/n-rendering-power/native/deployments/:deploymentId/events`
+- `POST /api/n-rendering-power/native/deployments/:deploymentId/cancel`
 
 Queue acceptance is not a deployment: responses explicitly report `executionStarted: false`, `buildStarted: false`, and `provisioningStarted: false`. State transitions use compare-and-set semantics and an explicit allowed transition graph.
 
@@ -175,3 +176,8 @@ Secret management endpoints:
 ## Encrypted secret store verification
 
 Backend Node tests and the native PostgreSQL integration test passed on the current secret-store API commit. The test verifies AES-GCM encryption/decryption, service/name AAD binding, tamper detection, owner-scoped names-only listing, secret-value redaction in audit rows, delete behavior and fail-closed operation when the encryption key is absent. Architecture validation passed as well. The broader IRHCF CI matrix remains in progress.
+
+
+## Deployment cancellation
+
+Owner-scoped cancellation is supported for queued, building and built deployment requests. Queued/building cancellation transitions the associated durable build request to cancelled in the same store state machine; built requests can be cancelled before runtime rollout. Active/live releases are not falsely reported as stopped. The API explicitly reports that execution was not stopped because native workers and runtime execution are not yet enabled. A future worker must observe cancellation before starting work and support cooperative termination and cleanup once actual execution is implemented.
