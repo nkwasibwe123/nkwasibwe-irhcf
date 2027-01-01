@@ -50,6 +50,9 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     });
     assert.equal(artifact.status, "succeeded");
     assert.equal((await store.getBuild("1", first.id)).artifact_digest, digest);
+    const buildEvents = await store.listBuildEvents("1", first.id);
+    assert.deepEqual(buildEvents.map(event => event.to_status), ["queued", "building", "succeeded"]);
+    assert.deepEqual(await store.listBuildEvents("2", first.id), []);
 
     const deploying = await store.transitionDeployment(first.id, "built", "deploying", { test: true });
     assert.equal(deploying.status, "deploying");
