@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { reviewTaskQuality } = require("./quality-guardian");
+const { buildUserRequirementManifest } = require("./request-capability-planner");
 
 test("passes a non-empty result approved by the configured verifier", () => {
   const review = reviewTaskQuality({
@@ -103,10 +104,14 @@ test("rejects contradictory production-readiness claims", () => {
 });
 
 test("validates supplied requirement coverage against the persisted original request", () => {
-  const task = { metadata: { userRequirementManifest: { requirements: [
-    { id: "REQ-001", sourceSegment: "Build the dashboard" },
-    { id: "REQ-002", sourceSegment: "Add authentication" }
-  ] } } };
+  const originalUserRequest = "Build the dashboard\\nAdd authentication";
+  const task = {
+    task: originalUserRequest,
+    metadata: {
+      originalUserRequest,
+      userRequirementManifest: buildUserRequirementManifest(originalUserRequest)
+    }
+  };
   const valid = reviewTaskQuality({
     task,
     result: { success: true, response: "Done.", requirementCoverage: [
@@ -131,12 +136,34 @@ test("validates supplied requirement coverage against the persisted original req
 
 test("keeps legacy executor results compatible without claiming coverage was verified", () => {
   const review = reviewTaskQuality({
-    task: { metadata: { userRequirementManifest: { requirements: [
-      { id: "REQ-001", sourceSegment: "Answer the question" }
-    ] } } },
+    task: {
+      task: "Answer the question",
+      metadata: {
+        originalUserRequest: "Answer the question",
+        userRequirementManifest: buildUserRequirementManifest("Answer the question")
+      }
+    },
     result: { success: true, response: "Here is the answer." },
     verification: { verified: true }
   });
   assert.equal(review.passed, true);
   assert.ok(!review.checks.some(item => item.code === "REQUIREMENT_COVERAGE_VALID"));
+});
+
+test("rejects a task when its persisted manifest no longer matches the original request", () => {
+  const originalUserRequest = "Build the dashboard";
+  const manifest = buildUserRequirementManifest(originalUserRequest);
+  const review = reviewTaskQuality({
+    task: {
+      task: originalUserRequest,
+      metadata: {
+        originalUserRequest: originalUserRequest + " changed",
+        userRequirementManifest: manifest
+      }
+    },
+    result: { success: true, response: "Done." },
+    verification: { verified: true }
+  });
+  assert.equal(review.passed, false);
+  assert.ok(review.failures.includes("REQUIREMENT_MANIFEST_INTEGRITY"));
 });
