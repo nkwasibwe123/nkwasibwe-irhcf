@@ -106,6 +106,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       );
       CREATE INDEX IF NOT EXISTS idx_n_rp_deployments_service_created
         ON n_rp_deployments(service_id, created_at DESC);
+      ALTER TABLE n_rp_deployments
+        ADD COLUMN IF NOT EXISTS spec_version_snapshot INTEGER NOT NULL DEFAULT 1 CHECK (spec_version_snapshot > 0);
       CREATE INDEX IF NOT EXISTS idx_n_rp_deployments_queue
         ON n_rp_deployments(status, created_at) WHERE status = 'queued';
 
@@ -140,6 +142,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       );
       CREATE INDEX IF NOT EXISTS idx_n_rp_builds_queue
         ON n_rp_builds(status, created_at) WHERE status='queued';
+      ALTER TABLE n_rp_builds
+        ADD COLUMN IF NOT EXISTS spec_version_snapshot INTEGER NOT NULL DEFAULT 1 CHECK (spec_version_snapshot > 0);
 
       CREATE TABLE IF NOT EXISTS n_rp_build_events (
         id BIGSERIAL PRIMARY KEY,
@@ -461,7 +465,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     }
     return withTransaction(async client => {
       const service = await client.query(
-        "SELECT s.id, s.environment_id, s.spec, p.id AS project_id FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1 AND p.owner_user_id=$2 FOR UPDATE OF s",
+        "SELECT s.id, s.environment_id, s.spec, s.spec_version, p.id AS project_id FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1 AND p.owner_user_id=$2 FOR UPDATE OF s",
         [serviceId, owner]
       );
       if (!service.rowCount) throw Object.assign(new Error("Service not found."), { status: 404, code: "N_RP_SERVICE_NOT_FOUND" });
@@ -474,13 +478,13 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       const revision = Number(revisionResult.rows[0].revision);
       const id = randomUUID();
       const result = await client.query(
-        "INSERT INTO n_rp_deployments(id, service_id, revision, idempotency_key, source_revision) VALUES($1,$2,$3,$4,$5) RETURNING id, service_id, revision, status, source_revision, artifact_digest, created_at, updated_at",
-        [id, serviceId, revision, key, sourceRevision]
+        "INSERT INTO n_rp_deployments(id, service_id, revision, idempotency_key, source_revision, spec_version_snapshot) VALUES($1,$2,$3,$4,$5,$6) RETURNING id, service_id, revision, status, source_revision, spec_version_snapshot, artifact_digest, created_at, updated_at",
+        [id, serviceId, revision, key, sourceRevision, service.rows[0].spec_version]
       );
       const buildId = randomUUID();
       await client.query(
-        "INSERT INTO n_rp_builds(id, deployment_id, source_revision, spec_snapshot) VALUES($1,$2,$3,$4::jsonb)",
-        [buildId, id, sourceRevision, JSON.stringify(service.rows[0].spec)]
+        "INSERT INTO n_rp_builds(id, deployment_id, source_revision, spec_snapshot, spec_version_snapshot) VALUES($1,$2,$3,$4::jsonb,$5)",
+        [buildId, id, sourceRevision, JSON.stringify(service.rows[0].spec), service.rows[0].spec_version]
       );
       await client.query(
         "INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,NULL,'queued','build.queued',$2::jsonb)",
