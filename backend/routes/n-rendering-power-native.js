@@ -32,6 +32,7 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
   router.get("/builds/monitor", (_req, res) => res.json({
     success: true,
     monitor: buildMonitor?.getRuntimeState?.() || { active: false, running: false, mode: "unavailable", executionEnabled: false },
+    claimEnabled: store?.buildClaimsEnabled === true,
     executionEnabled: false
   }));
   router.post("/services/validate", (req, res) => {
