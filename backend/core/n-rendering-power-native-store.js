@@ -49,8 +49,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         id UUID PRIMARY KEY,
         environment_id UUID NOT NULL REFERENCES n_rp_environments(id) ON DELETE CASCADE,
         name TEXT NOT NULL CHECK (name ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'),
-        service_type TEXT NOT NULL CHECK (service_type IN ('web','private','static','worker','cron')),
-        runtime TEXT NOT NULL CHECK (runtime IN ('docker','node','python','static')),
+        service_type TEXT NOT NULL CHECK (service_type IN ('web','private','static','worker','cron','workflow')),
+        runtime TEXT NOT NULL CHECK (runtime IN ('docker','node','python','ruby','go','rust','elixir','static')),
         spec JSONB NOT NULL,
         lifecycle_state TEXT NOT NULL DEFAULT 'spec_saved'
           CHECK (lifecycle_state IN ('spec_saved','queued','building','built','deploying','live','failed','stopped')),
@@ -58,6 +58,12 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(environment_id, name)
       );
+      ALTER TABLE n_rp_services DROP CONSTRAINT IF EXISTS n_rp_services_service_type_check;
+      ALTER TABLE n_rp_services ADD CONSTRAINT n_rp_services_service_type_check
+        CHECK (service_type IN ('web','private','static','worker','cron','workflow'));
+      ALTER TABLE n_rp_services DROP CONSTRAINT IF EXISTS n_rp_services_runtime_check;
+      ALTER TABLE n_rp_services ADD CONSTRAINT n_rp_services_runtime_check
+        CHECK (runtime IN ('docker','node','python','ruby','go','rust','elixir','static'));
       CREATE INDEX IF NOT EXISTS idx_n_rp_services_environment
         ON n_rp_services(environment_id, created_at DESC);
 
