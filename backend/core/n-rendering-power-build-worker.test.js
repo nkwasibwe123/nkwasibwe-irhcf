@@ -205,6 +205,7 @@ test("native build worker blocks further claims when builder termination cannot 
   const second = await worker.processOnce();
   assert.equal(second.blocked, true);
   assert.equal(second.reason, "N_RP_BUILDER_STOP_PENDING");
+  assert.equal(worker.getRuntimeState().terminationBlocked, true);
   assert.equal(store.calls.claims, 1);
 });
 
