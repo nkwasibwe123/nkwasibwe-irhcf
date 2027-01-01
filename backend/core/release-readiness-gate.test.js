@@ -116,7 +116,7 @@ test("requires candidate-matched staging health and a verified rollback strategy
 
 test("fails closed when release evidence is unsigned or the trusted key is missing", () => {
   const candidate = validCandidate();
-  assert.ok(assess(candidate, { now: NOW }).failures.includes("RELEASE_EVIDENCE_AUTHENTICATED"));
+  assert.ok(assessReleaseReadiness(candidate, { now: NOW }).failures.includes("RELEASE_EVIDENCE_AUTHENTICATED"));
   const unsigned = validCandidate();
   delete unsigned.releaseEvidence.attestation;
   assert.ok(assessReleaseReadiness(unsigned, { now: NOW, trustedEvidencePublicKey: TRUSTED_PUBLIC_KEY }).failures.includes("RELEASE_EVIDENCE_AUTHENTICATED"));
