@@ -78,6 +78,26 @@ public final class NCCDeviceSigner {
         ]
     }
 
+    /// Signs the one-time enrollment challenge exactly as the backend expects:
+    /// ECDSA P-256 with SHA-256 over the UTF-8 challenge bytes, IEEE-P1363 output.
+    public func signChallenge(_ challenge: String) throws -> String {
+        guard !challenge.isEmpty, challenge.utf8.count <= 128 else {
+            throw NSError(domain: "NCCDeviceSigner", code: 6,
+                          userInfo: [NSLocalizedDescriptionKey: "Invalid NCC enrollment challenge"])
+        }
+        guard SecureEnclave.isAvailable else {
+            throw NSError(domain: "NCCDeviceSigner", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "This device does not support Secure Enclave; NCC signing is unavailable"])
+        }
+        guard let representation = try loadRepresentation() else {
+            throw NSError(domain: "NCCDeviceSigner", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "NCC device key is missing; verified recovery is required"])
+        }
+        let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: representation)
+        let signature = try key.signature(for: Data(challenge.utf8))
+        return signature.rawRepresentation.base64URLEncodedString()
+    }
+
     public func sign(
         deviceID: String,
         method: String,
