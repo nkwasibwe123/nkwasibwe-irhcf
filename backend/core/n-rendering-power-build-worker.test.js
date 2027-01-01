@@ -406,6 +406,10 @@ test("native build worker prevents source transport from fetching unrelated publ
     fetchSourceTransport: async (url, options) => {
       transportCalls++;
       await options.resolveTarget(url);
+      await assert.rejects(
+        () => options.resolveTarget("https://attacker.example/redirected-source"),
+        error => error.code === "N_RP_SOURCE_HOST_BLOCKED"
+      );
       return { statusCode: 200, headers: {}, body: Buffer.from("archive") };
     }
   });
