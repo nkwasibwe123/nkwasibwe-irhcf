@@ -13,7 +13,7 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
     statements,
     async query(sql, params = []) {
       statements.push({ sql, params });
-      if (sql.includes("SELECT s.id, s.environment_id, s.spec, p.id AS project_id")) return { rowCount: 1, rows: [{ id: params[0], project_id: "project-1" }] };
+      if (sql.includes("SELECT s.id, s.environment_id, s.spec, s.spec_version, p.id AS project_id")) return { rowCount: 1, rows: [{ id: params[0], project_id: "project-1", spec: { name: "service-1", type: "web", runtime: "node" }, spec_version: 1 }] };
       if (sql.includes("SELECT d.artifact_digest, s.spec FROM n_rp_deployments")) {
         const row = deployments.find(d => d.id === params[0]);
         return { rowCount: row ? 1 : 0, rows: row ? [{ artifact_digest: row.artifact_digest, spec: { healthCheckPath: "/health" } }] : [] };
@@ -40,7 +40,7 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
       }
       if (sql.includes("SELECT COALESCE(MAX(revision)")) return { rows: [{ revision: String(deployments.filter(d => d.service_id === params[0]).length + 1) }] };
       if (sql.includes("INSERT INTO n_rp_builds")) {
-        const row = { id: params[0], deployment_id: params[1], source_revision: params[2], spec_snapshot: params[3], status: "queued" };
+        const row = { id: params[0], deployment_id: params[1], source_revision: params[2], spec_snapshot: params[3], spec_version_snapshot: params[4], status: "queued" };
         builds.push(row); return { rowCount: 1, rows: [row] };
       }
       if (sql.includes("SELECT source_revision FROM n_rp_builds")) { const row = builds.find(b => b.id === params[0] && b.status === "building"); return { rowCount: row ? 1 : 0, rows: row ? [{ source_revision: row.source_revision }] : [] }; }
@@ -60,7 +60,7 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
       }
       if (sql.includes("FROM n_rp_builds b JOIN n_rp_deployments d") && sql.includes("WHERE b.status='queued'")) return { rows: builds.filter(b => b.status === "queued") };
       if (sql.includes("INSERT INTO n_rp_deployments")) {
-        const row = { id: params[0], service_id: params[1], revision: params[2], idempotency_key: params[3], source_revision: params[4], status: "queued", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+        const row = { id: params[0], service_id: params[1], revision: params[2], idempotency_key: params[3], source_revision: params[4], spec_version_snapshot: params[5], status: "queued", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
         deployments.push(row); return { rowCount: 1, rows: [row] };
       }
       if (sql.includes("UPDATE n_rp_deployments SET status=$3")) {
