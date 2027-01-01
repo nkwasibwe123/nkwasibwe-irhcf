@@ -1,0 +1,51 @@
+# Self-hosted only. Use on a dedicated Linux VM with Docker Engine.
+# The Docker socket grants root-equivalent host control: never expose this runner
+# on a shared host or to untrusted callers outside the authenticated backend.
+services:
+  sandbox-runner:
+    build:
+      context: ./sandbox-runner
+      dockerfile: Dockerfile
+    image: irhcf-sandbox-runner:local
+    restart: unless-stopped
+    init: true
+    user: "0:0"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      PORT: "8080"
+      NODE_ENV: production
+      IRHCF_SANDBOX_RUNNER_TOKEN: ${IRHCF_SANDBOX_RUNNER_TOKEN:?Set a long random runner token in .env}
+      IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET: ${IRHCF_SANDBOX_RUNNER_ATTESTATION_SECRET:?Set a separate 32+ character HMAC secret in .env}
+      IRHCF_SANDBOX_EXECUTION_ENABLED: ${IRHCF_SANDBOX_EXECUTION_ENABLED:-false}
+      IRHCF_SANDBOX_ZERO_COST_CONFIRMED: ${IRHCF_SANDBOX_ZERO_COST_CONFIRMED:-false}
+      IRHCF_SANDBOX_IMAGE: irhcf-sandbox-worker:local
+      IRHCF_SANDBOX_MAX_CONCURRENT_RUNS: ${IRHCF_SANDBOX_MAX_CONCURRENT_RUNS:-1}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      sandbox-image:
+        condition: service_completed_successfully
+
+  sandbox-image:
+    build:
+      context: .
+      dockerfile: sandbox-runner/worker.Dockerfile
+    image: irhcf-sandbox-worker:local
+    entrypoint: ["/bin/sh", "-lc"]
+    command: ["node --version && python3 --version"]
+    restart: "no"
+    profiles: ["build"]
