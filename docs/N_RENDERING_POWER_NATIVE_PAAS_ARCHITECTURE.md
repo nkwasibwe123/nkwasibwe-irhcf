@@ -282,3 +282,7 @@ Service specification validation also enforces numeric five-field cron syntax, r
 ### Native release queue monitor
 
 A second supervised monitor now observes the durable release queue independently of the build queue. It reports queued release depth, provider-set/runtime readiness and the hard-disabled release-execution state through an owner-only endpoint and the native dashboard. It does not claim a release, start a container, publish an endpoint or change a release state. The monitor is active by default and is supervised alongside the build monitor/worker.
+
+## Native workspace inventory API
+
+The owner-authenticated native control plane exposes `GET /api/n-rendering-power/native/inventory`. It aggregates the authenticated owner's projects, their environments and each environment's service specifications, and returns project/environment/service counts. Every nested lookup is scoped with the authenticated owner ID. The endpoint is metadata inventory only: it does not inspect live processes, claim build/release work, provision resources, or imply runtime readiness. Runtime inspection and reconciliation remain separate roadmap capabilities.
