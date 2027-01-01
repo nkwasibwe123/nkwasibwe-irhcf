@@ -13,10 +13,10 @@ test("native provider registry rejects unverified or non-zero-cost providers", (
 });
 
 test("native provider registry validates interfaces and reports readiness without enabling execution", () => {
-  const registry = createNativeProviderRegistry();
+  const registry = createNativeProviderRegistry({ verifyBuilderIsolation: () => true });
   assert.throws(() => registry.register("builder", { id: "bad-provider", costClass: "zero-cost-local", isolationVerified: true, build() {} }), /missing inspect/);
   assert.throws(() => registry.register("runtime", { id: "bad-runtime", costClass: "zero-cost-local", isolationVerified: true, deploy() {}, inspect() {}, stop() {} }), /missing healthCheck/);
-  registry.register("builder", { id: "local-builder", costClass: "zero-cost-local", isolationVerified: true, build() {}, inspect() {}, stop() {} });
+  registry.register("builder", { id: "local-builder", costClass: "zero-cost-local", isolationVerified: true, isolationEvidence: builderIsolationEvidence(), build() {}, inspect() {}, stop() {} });
   registry.register("runtime", { id: "local-runtime", costClass: "zero-cost-local", isolationVerified: true, deploy() {}, inspect() {}, healthCheck() {}, stop() {} });
   assert.equal(registry.list().length, 2);
   assert.equal(registry.readiness().deployReady, false);
@@ -24,6 +24,16 @@ test("native provider registry validates interfaces and reports readiness withou
   assert.equal(registry.readiness().providerSetReady, true);
   assert.equal(registry.readiness().deployReady, false);
   assert.equal(registry.readiness().executionEnabled, false);
+});
+
+test("native builder registration requires complete isolation evidence and independent verification", () => {
+  const unverified = createNativeProviderRegistry();
+  const base = { id: "local-builder", costClass: "zero-cost-local", isolationVerified: true, isolationEvidence: builderIsolationEvidence(), build() {}, inspect() {}, stop() {} };
+  assert.throws(() => unverified.register("builder", base), /independent host isolation verifier/);
+  const verifier = createNativeProviderRegistry({ verifyBuilderIsolation: () => true });
+  assert.throws(() => verifier.register("builder", { ...base, isolationEvidence: { ...builderIsolationEvidence(), dockerSocketMounted: true } }), /evidence is incomplete/);
+  assert.throws(() => verifier.register("builder", { ...base, isolationEvidence: { ...builderIsolationEvidence(), resourceLimits: { cpuMillis: 1, memoryMiB: 32, diskMiB: 32, pids: 1 } } }), /evidence is incomplete/);
+  assert.deepEqual(verifier.register("builder", base), { registered: true, kind: "builder", id: "local-builder" });
 });
 
 test("native reconciler fails closed and never claims or executes queued work", async () => {
