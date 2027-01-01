@@ -15,7 +15,7 @@ test("shared social fetch requires an enrolled non-exportable NCC device key",()
   assert.match(html,/window\.IRHCFNCCDeviceSignedFetch=signedSocialFetch/);
   assert.match(html,/device\?\.enrolled!==true/);
   assert.match(html,/device\?\.privateKey/);
-  assert.match(html,/await \\(nccDevicePromise=nccGetDevice\\(\\)\\.finally/);
+  assert.match(html,/await \(nccDevicePromise=nccGetDevice\(\)\.finally/);
   assert.match(html,/NCC_DEVICE_ENROLLMENT_REQUIRED/);
 });
 test("social signatures bind origin, full path and query, method, nonce and body hash",()=>{
