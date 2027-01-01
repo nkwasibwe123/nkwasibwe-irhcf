@@ -83,6 +83,7 @@ const { createNInternetPostgresQueue } = require("./core/n-internet-postgres-que
 const { createNInternetSyncWorker } = require("./core/n-internet-sync-worker");
 const { createNInternetGatewayAgentStore } = require("./core/n-internet-gateway-agent-store");
 const { createNRenderingPowerRouter } = require("./routes/n-rendering-power");
+const { createNativeNRenderingPowerRouter } = require("./routes/n-rendering-power-native");
 const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
@@ -489,6 +490,12 @@ app.use("/api/n-rendering-power", createNRenderingPowerRouter({
   pool,
   authenticateToken,
   ownerUserId: process.env.HAND_OF_GOD_OWNER_USER_ID || "",
+  ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || ""
+}));
+
+// Native N-RP control-plane contracts are provider-independent; no infrastructure is provisioned here.
+app.use("/api/n-rendering-power/native", createNativeNRenderingPowerRouter({
+  authenticateToken,
   ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || ""
 }));
 
