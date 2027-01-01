@@ -22,7 +22,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     scoped = new Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
     await scoped.query("CREATE TABLE users (id INTEGER PRIMARY KEY)");
     await scoped.query("INSERT INTO users(id) VALUES (1), (2)");
-    const store = createNativeNRenderingPowerStore(scoped, { secretVault: createNativeSecretVault(Buffer.alloc(32, 7)) });
+    const store = createNativeNRenderingPowerStore(scoped, { secretVault: createNativeSecretVault(Buffer.alloc(32, 7)), buildLease: { claimEnabled: true } });
     const providers = createNativeProviderRegistry();
     providers.register("runtime", {
       id: "local-runtime", costClass: "zero-cost-local", isolationVerified: true,
