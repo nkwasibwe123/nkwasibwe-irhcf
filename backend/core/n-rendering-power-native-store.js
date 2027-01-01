@@ -865,6 +865,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     const sbomDigest = artifact?.sbomDigest == null ? null : String(artifact.sbomDigest);
     const builderId = String(artifact?.builderProviderId || "");
     const provenance = artifact?.provenance;
+    let provenanceJson = "";
+    try { provenanceJson = JSON.stringify(provenance); } catch { provenanceJson = ""; }
     if (!/^sha256:[a-f0-9]{64}$/.test(digest) ||
         !/^[a-z0-9.-]+(?::[0-9]{1,5})?\/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$/.test(reference) || !reference.endsWith("@" + digest) ||
         (sbomDigest !== null && !/^sha256:[a-f0-9]{64}$/.test(sbomDigest)) ||
@@ -873,7 +875,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
          typeof provenance.keyId !== "string" || !/^[a-zA-Z0-9._-]{3,80}$/.test(provenance.keyId) ||
          typeof provenance.issuedAt !== "string" || Number.isNaN(Date.parse(provenance.issuedAt)) ||
          typeof provenance.signature !== "string" || !/^[A-Za-z0-9_-]{80,120}$/.test(provenance.signature) ||
-         JSON.stringify(provenance).length > 32768 || /secret|token|password|credential|api.?key|private.?key/i.test(JSON.stringify(provenance))) {
+         !provenanceJson || provenanceJson.length > 32768 || /secret|token|password|credential|api.?key|private.?key/i.test(provenanceJson)) {
       throw Object.assign(new Error("Build artifact must include verified SHA-256 digest, immutable OCI reference, builder identity and provenance."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
     }
     return withTransaction(async client => {
@@ -898,7 +900,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       }
       const updated = await client.query(
         "UPDATE n_rp_builds SET status='succeeded', lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL, builder_provider_id=$2, artifact_digest=$3, artifact_reference=$4, sbom_digest=$5, provenance=$6::jsonb, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building' RETURNING id, deployment_id, status, artifact_digest, artifact_reference, sbom_digest",
-        [buildId, builderId, digest, reference, sbomDigest, JSON.stringify(provenance)]
+        [buildId, builderId, digest, reference, sbomDigest, provenanceJson]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Build must be in building state before an artifact can be recorded."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
       await client.query(
