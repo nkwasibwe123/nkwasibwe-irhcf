@@ -419,6 +419,48 @@ test("native build worker prevents source transport from fetching unrelated publ
   assert.equal(builderInput.sourceTarget.hostname, "github.com");
 });
 
+test("native build worker grants the GitHub archive host exception only to GitHub repositories", async () => {
+  const store = fakeStore({
+    async claimNextBuild(workerId, ttl) {
+      return {
+        id: "build-source-provider-boundary", deployment_id: "deployment-1", leaseToken: "X".repeat(48),
+        source_revision: "main-abc123", spec_snapshot: { runtime: "node", repo: "https://gitlab.com/group/repo.git" },
+        spec_version_snapshot: 5, lease_generation: 2, attempt_count: 1, workerId, ttl
+      };
+    }
+  });
+  let transportCalls = 0;
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: {
+        id: "gvisor-builder",
+        async build(input) {
+          await assert.rejects(
+            () => input.fetchSource("https://codeload.github.com/group/repo/archive/main.zip", { method: "GET" }),
+            error => error.code === "N_RP_SOURCE_HOST_BLOCKED"
+          );
+          return { builderProviderId: "gvisor-builder", digest: "sha256:" + "e".repeat(64) };
+        }
+      }
+    }),
+    resolveSourceTarget: async url => ({
+      protocol: "https:", hostname: new URL(url).hostname, port: 443,
+      pathname: new URL(url).pathname, sourceUrl: url,
+      addresses: [{ address: "172.65.251.78", family: 4 }]
+    }),
+    fetchSourceTransport: async (url, options) => {
+      transportCalls++;
+      await options.resolveTarget(url);
+      return { statusCode: 200, headers: {}, body: Buffer.from("archive") };
+    }
+  });
+  const result = await worker.processOnce();
+  assert.equal(result.succeeded, true);
+  assert.equal(transportCalls, 0);
+});
+
 test("native build worker blocks source DNS rebinding and does not wedge when resolution fails", async () => {
   const store = fakeStore({
     async claimNextBuild(workerId, ttl) {
