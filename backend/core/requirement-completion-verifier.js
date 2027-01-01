@@ -1,9 +1,36 @@
 "use strict";
 
+const crypto = require("crypto");
+
 /**
  * Enforces explicit, evidence-backed coverage of every persisted user request
  * requirement before a task may be marked complete.
  */
+function verifyRequirementManifestIntegrity(manifest, originalTask) {
+  if (!manifest || typeof manifest !== "object" ||
+      !Array.isArray(manifest.requirements) || !manifest.requirements.length) {
+    return { verified: false, reason: "The persisted requirement manifest is missing or empty." };
+  }
+  if (typeof manifest.sourceText !== "string" ||
+      typeof manifest.sourceSha256 !== "string" ||
+      !Number.isInteger(manifest.sourceLength)) {
+    return { verified: false, reason: "The persisted requirement manifest is missing its source integrity fields." };
+  }
+  const digest = crypto.createHash("sha256")
+    .update(manifest.sourceText, "utf8")
+    .digest("hex");
+  const verified = digest === manifest.sourceSha256 &&
+    manifest.sourceLength === manifest.sourceText.length &&
+    typeof originalTask === "string" &&
+    originalTask === manifest.sourceText;
+  return {
+    verified,
+    reason: verified
+      ? "The manifest matches the original user request and its SHA-256 digest."
+      : "The manifest does not match the original request or its SHA-256 digest."
+  };
+}
+
 function verifyRequirementCoverage(manifest, result) {
   if (!manifest || !Array.isArray(manifest.requirements) || !manifest.requirements.length) {
     return { verified: false, reason: "The durable user requirement manifest is missing." };
@@ -59,4 +86,4 @@ function verifyRequirementCoverage(manifest, result) {
   };
 }
 
-module.exports = { verifyRequirementCoverage };
+module.exports = { verifyRequirementCoverage, verifyRequirementManifestIntegrity };
