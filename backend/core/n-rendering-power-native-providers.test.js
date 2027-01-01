@@ -31,6 +31,7 @@ test("native provider registry rejects unverified or non-zero-cost providers", (
   assert.throws(() => registry.register("builder", builder), /isolation has not been independently verified/);
   assert.throws(() => registry.register("builder", { ...builder, isolationVerified: true, costClass: "free-tier" }), /non-local providers/);
   assert.deepEqual(registry.list(), []);
+  assert.equal(registry.readiness().builderIsolationVerifierConfigured, false);
 });
 
 test("native provider registry validates interfaces and reports readiness without enabling execution", () => {
@@ -41,6 +42,7 @@ test("native provider registry validates interfaces and reports readiness withou
   registry.register("runtime", { id: "local-runtime", costClass: "zero-cost-local", isolationVerified: true, deploy() {}, inspect() {}, healthCheck() {}, stop() {} });
   assert.equal(registry.list().length, 2);
   assert.equal(registry.readiness().deployReady, false);
+  assert.equal(registry.readiness().builderIsolationVerifierConfigured, true);
   registry.register("ingress", { id: "local-ingress", costClass: "zero-cost-local", isolationVerified: true, publish() {}, inspect() {}, healthCheck() {}, unpublish() {} });
   assert.equal(registry.readiness().providerSetReady, true);
   assert.equal(registry.readiness().deployReady, false);
