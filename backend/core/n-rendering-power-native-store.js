@@ -209,6 +209,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       CREATE INDEX IF NOT EXISTS idx_n_rp_audit_owner_created
         ON n_rp_audit_events(owner_user_id, created_at DESC);
     `);
+    await buildLeases.ensureSchema();
   }
 
   async function withTransaction(fn) {
