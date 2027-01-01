@@ -441,15 +441,27 @@ function createNativeNRenderingPowerStore(pool) {
     }
     let health = null;
     if (nextStatus === "healthy" || nextStatus === "unhealthy") {
-      health = input.healthCheck;
-      if (!health || typeof health !== "object" || Array.isArray(health) || typeof health.healthy !== "boolean" ||
-          (health.statusCode !== undefined && (!Number.isInteger(health.statusCode) || health.statusCode < 100 || health.statusCode > 599)) ||
-          (health.latencyMs !== undefined && (!Number.isFinite(health.latencyMs) || health.latencyMs < 0 || health.latencyMs > 600000))) {
-        throw Object.assign(new Error("A release health transition requires a valid structured health-check result."), { status: 400, code: "N_RP_INVALID_HEALTH_RESULT" });
+      const rawHealth = input.healthCheck;
+      const allowedHealthKeys = new Set(["healthy", "statusCode", "latencyMs", "checkedAt"]);
+      if (!rawHealth || typeof rawHealth !== "object" || Array.isArray(rawHealth) ||
+          Object.keys(rawHealth).some(key => !allowedHealthKeys.has(key)) || typeof rawHealth.healthy !== "boolean" ||
+          (rawHealth.statusCode !== undefined && (!Number.isInteger(rawHealth.statusCode) || rawHealth.statusCode < 100 || rawHealth.statusCode > 599)) ||
+          (rawHealth.latencyMs !== undefined && (!Number.isFinite(rawHealth.latencyMs) || rawHealth.latencyMs < 0 || rawHealth.latencyMs > 600000)) ||
+          (rawHealth.checkedAt !== undefined && (typeof rawHealth.checkedAt !== "string" || Number.isNaN(Date.parse(rawHealth.checkedAt))))) {
+        throw Object.assign(new Error("A release health transition requires a valid structured health-check result without extra fields."), { status: 400, code: "N_RP_INVALID_HEALTH_RESULT" });
       }
+      health = {
+        healthy: rawHealth.healthy,
+        ...(rawHealth.statusCode !== undefined ? { statusCode: rawHealth.statusCode } : {}),
+        ...(rawHealth.latencyMs !== undefined ? { latencyMs: rawHealth.latencyMs } : {}),
+        ...(rawHealth.checkedAt !== undefined ? { checkedAt: rawHealth.checkedAt } : {})
+      };
       if ((nextStatus === "healthy") !== health.healthy) {
         throw Object.assign(new Error("Health result does not match requested release state."), { status: 400, code: "N_RP_HEALTH_STATE_MISMATCH" });
       }
+    }
+    if (input.reason !== undefined && (typeof input.reason !== "string" || input.reason.length > 200 || /token|password|secret|credential|api.?key/i.test(input.reason))) {
+      throw Object.assign(new Error("Release reason must be short and must not contain secret-like content."), { status: 400, code: "N_RP_INVALID_RELEASE_REASON" });
     }
     return withTransaction(async client => {
       const updated = await client.query(
