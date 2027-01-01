@@ -2,6 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const { assessReleaseReadiness, REQUIRED_CI_CHECKS } = require("./release-readiness-gate");
 
 const SHA = "a".repeat(40);
@@ -18,7 +19,7 @@ function validCandidate() {
       )),
       securityAudit: { status: "passed", commitSha: SHA, criticalFindings: 0, highFindings: 0, completedAt: fresh },
       costPolicy: { zeroCostConfirmed: true, billableOperations: 0, unapprovedCharges: 0 },
-      artifacts: [{ name: "app.tar.gz", verified: true, bytes: 4096, sha256: "b".repeat(64) }],
+      artifacts: [{ name: "app.tar.gz", verified: true, content: "verified candidate bytes", bytes: Buffer.byteLength("verified candidate bytes"), sha256: crypto.createHash("sha256").update("verified candidate bytes").digest("hex") }],
       stagingHealth: { status: "healthy", verified: true, commitSha: SHA, checkedAt: fresh },
       rollback: { verified: true, strategy: "Restore previous immutable release and verify health." }
     }
@@ -76,7 +77,7 @@ test("rejects billable operations, unverified artifacts and unsafe duplicate nam
   const candidate = validCandidate();
   candidate.releaseEvidence.costPolicy.billableOperations = 1;
   candidate.releaseEvidence.artifacts.push({
-    name: "../escape", verified: true, bytes: 12, sha256: "c".repeat(64)
+    name: "../escape", verified: true, content: "bad", bytes: 3, sha256: crypto.createHash("sha256").update("bad").digest("hex")
   });
   const result = assessReleaseReadiness(candidate, { now: NOW });
   assert.equal(result.approved, false);
