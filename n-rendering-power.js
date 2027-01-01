@@ -678,7 +678,7 @@
       type: $("nativeServiceType").value,
       runtime: $("nativeServiceRuntime").value
     };
-    for (const [field, id] of [["repo", "nativeServiceRepo"], ["branch", "nativeServiceBranch"], ["buildCommand", "nativeServiceBuildCommand"], ["startCommand", "nativeServiceStartCommand"]]) {
+    for (const [field, id] of [["repo", "nativeServiceRepo"], ["branch", "nativeServiceBranch"], ["schedule", "nativeServiceSchedule"], ["healthCheckPath", "nativeServiceHealthCheck"], ["publishDir", "nativeServicePublishDir"], ["buildCommand", "nativeServiceBuildCommand"], ["startCommand", "nativeServiceStartCommand"]]) {
       const value = $(id).value.trim();
       if (value) spec[field] = value;
     }
