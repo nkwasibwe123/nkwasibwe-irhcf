@@ -55,7 +55,8 @@ function createNativeBuildLeaseController(pool, options = {}) {
         `SELECT b.id, b.deployment_id, d.service_id, d.revision, b.status, b.source_revision, b.spec_snapshot, b.spec_version_snapshot,
                 b.attempt_count, b.lease_generation
            FROM n_rp_builds b JOIN n_rp_deployments d ON d.id=b.deployment_id
-          WHERE b.attempt_count < b.max_attempts
+          WHERE d.status IN ('queued','building')
+            AND b.attempt_count < b.max_attempts
             AND (b.status='queued' OR (b.status='building' AND b.lease_expires_at <= CURRENT_TIMESTAMP))
           ORDER BY b.created_at, b.id
           LIMIT 1
