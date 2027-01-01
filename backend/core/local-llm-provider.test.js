@@ -8,15 +8,21 @@ test("local model config requires endpoint and model", () => {
   assert.equal(getLocalModelConfig({ IRHCF_LOCAL_LLM_BASE_URL: "http://127.0.0.1:11434/v1", IRHCF_LOCAL_LLM_MODEL: "qwen2.5-coder" }).configured, true);
 });
 
-test("remote model endpoint requires HTTPS and URL must not contain credentials", () => {
+test("public model endpoints cannot masquerade as zero-cost local providers", () => {
+  for (const endpoint of ["http://model.example.com/v1", "https://model.example.com/v1", "https://api.openai.com/v1"]) {
+    assert.throws(() => getLocalModelConfig({
+      IRHCF_LOCAL_LLM_BASE_URL: endpoint,
+      IRHCF_LOCAL_LLM_MODEL: "model"
+    }), error => error.code === "LOCAL_LLM_PRIVATE_ENDPOINT_REQUIRED");
+  }
   assert.throws(() => getLocalModelConfig({
-    IRHCF_LOCAL_LLM_BASE_URL: "http://model.example.com/v1",
-    IRHCF_LOCAL_LLM_MODEL: "model"
-  }), error => error.code === "LOCAL_LLM_HTTPS_REQUIRED");
-  assert.throws(() => getLocalModelConfig({
-    IRHCF_LOCAL_LLM_BASE_URL: "https://user:pass@model.example.com/v1",
+    IRHCF_LOCAL_LLM_BASE_URL: "https://user:pass@192.168.1.10/v1",
     IRHCF_LOCAL_LLM_MODEL: "model"
   }), error => error.code === "LOCAL_LLM_URL_INVALID");
+  assert.equal(getLocalModelConfig({
+    IRHCF_LOCAL_LLM_BASE_URL: "https://192.168.1.10:11434/v1",
+    IRHCF_LOCAL_LLM_MODEL: "model"
+  }).configured, true);
 });
 
 test("private network detection is limited to loopback and RFC1918/link-local IPv4", () => {
@@ -50,7 +56,7 @@ test("local generator calls OpenAI-compatible endpoint and extracts assistant co
 
 test("local generator handles authorization, bad responses and unreachable endpoints", async () => {
   const env = {
-    IRHCF_LOCAL_LLM_BASE_URL: "https://model.example.com/v1",
+    IRHCF_LOCAL_LLM_BASE_URL: "https://127.0.0.1:11434/v1",
     IRHCF_LOCAL_LLM_MODEL: "model",
     IRHCF_LOCAL_LLM_API_KEY: "local-secret"
   };
