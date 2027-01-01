@@ -14,7 +14,7 @@ function fakeProviders({ executionEnabled = false, builder } = {}) {
 }
 
 function fakeStore(overrides = {}) {
-  const calls = { claims: 0, heartbeats: 0, records: 0, failures: 0 };
+  const calls = { claims: 0, heartbeats: 0, records: 0, failures: 0, releases: 0 };
   return {
     calls,
     buildClaimsEnabled: true,
@@ -29,6 +29,7 @@ function fakeStore(overrides = {}) {
     async heartbeatBuildLease() { calls.heartbeats++; return { id: "build-1" }; },
     async recordBuildArtifact(_id, artifact, lease) { calls.records++; return { artifact_digest: artifact.digest, lease }; },
     async transitionBuild() { calls.failures++; return { status: "failed" }; },
+    async releaseBuildLease() { calls.releases++; return { released: true }; },
     ...overrides
   };
 }
@@ -175,6 +176,41 @@ test("native build worker releases its loop when a builder ignores abort after t
   assert.equal(result.errorCode, "N_RP_BUILD_TIMEOUT");
   assert.equal(store.calls.records, 0);
   assert.equal(store.calls.failures, 1);
+});
+
+test("native build worker releases its lease during graceful shutdown", async () => {
+  const store = fakeStore();
+  let startedResolve;
+  const started = new Promise(resolve => { startedResolve = resolve; });
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: {
+        id: "gvisor-builder",
+        async build(input) {
+          startedResolve();
+          return new Promise((resolve, reject) => {
+            if (input.signal.aborted) reject(input.signal.reason);
+            else input.signal.addEventListener("abort", () => reject(input.signal.reason), { once: true });
+          });
+        }
+      }
+    }),
+    setIntervalFn() { return { unref() {} };
+    },
+    clearIntervalFn() {},
+    setTimeoutFn() { return { unref() {} };
+    },
+    clearTimeoutFn() {}
+  });
+  const pending = worker.processOnce();
+  await started;
+  worker.stop();
+  const result = await pending;
+  assert.equal(result.succeeded, false);
+  assert.equal(store.calls.releases, 1);
+  assert.equal(store.calls.failures, 0);
 });
 
 test("native build worker rejects malformed worker identity and incomplete store contracts", () => {
