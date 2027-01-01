@@ -33791,6 +33791,7 @@ async function startServer() {
       // Recover stopped in-process workers with bounded exponential backoff.
       workerSupervisor.start({ startImmediately: true });
       console.log("[WORKER SUPERVISOR] Background worker supervision is online.");
+      console.log("[N_RENDERING_POWER] Build queue monitor:", JSON.stringify(nativeNRenderingPowerBuildMonitor.getRuntimeState()));
 
     } else {
 
