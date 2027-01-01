@@ -70,7 +70,7 @@ test("native build leases use hashed bearer tokens, SKIP LOCKED and bounded atte
   assert.equal(heartbeat.id, "build-1");
   await leases.assertLease({ query: pool.query }, "build-1", "worker-a", claim.leaseToken);
   await leases.release("build-1", "worker-a", claim.leaseToken);
-  const releaseSql = pool.statements.find(x => x.sql.includes("SET lease_token_hash=NULL"));
+  const releaseSql = pool.statements.find(x => x.sql.includes("SET lease_token_hash=NULL") && x.sql.includes("lease_owner=$2"));
   assert.match(releaseSql.sql, /lease_expires_at > CURRENT_TIMESTAMP/, "an expired worker must not release a lease");
   await assert.rejects(() => leases.heartbeat("build-1", "worker-b", claim.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
   const reclaimed = await leases.claimNextBuild("worker-b");
