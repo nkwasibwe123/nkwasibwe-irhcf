@@ -591,7 +591,7 @@
       const name = document.createElement("span");
       name.textContent = label;
       const state = document.createElement("b");
-      state.textContent = value === true ? "Ready" : "Not configured";
+      state.textContent = /execution/i.test(label) ? (value === true ? "Enabled" : "Disabled by safety gate") : (value === true ? "Ready" : "Not configured");
       row.append(name, state);
       readinessTarget.append(row);
     }
