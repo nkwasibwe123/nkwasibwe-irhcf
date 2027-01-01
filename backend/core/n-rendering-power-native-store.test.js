@@ -319,7 +319,7 @@ test("native build failure transitions require the active lease and atomically r
   const lease = await store.claimNextBuild("failure-worker");
   await assert.rejects(
     () => store.transitionBuild(build.id, "building", "failed", { reason: "builder_error" }, { workerId: "failure-worker" }),
-    error => error.code === "N_RP_BUILD_LEASE_INVALID"
+    error => error.code === "N_RP_BUILD_LEASE_LOST"
   );
   await assert.rejects(
     () => store.transitionBuild(build.id, "building", "failed", { reason: "builder_error" }, { workerId: "different-worker", leaseToken: lease.leaseToken }),
