@@ -85,7 +85,9 @@ const { createNInternetGatewayAgentStore } = require("./core/n-internet-gateway-
 const { createNRenderingPowerRouter } = require("./routes/n-rendering-power");
 const { createNativeNRenderingPowerRouter } = require("./routes/n-rendering-power-native");
 const { createNativeNRenderingPowerStore } = require("./core/n-rendering-power-native-store");
+const { createNativeProviderRegistry } = require("./core/n-rendering-power-native-providers");
 const nativeNRenderingPowerStore = createNativeNRenderingPowerStore(pool);
+const nativeNRenderingPowerProviders = createNativeProviderRegistry();
 const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
@@ -499,7 +501,8 @@ app.use("/api/n-rendering-power", createNRenderingPowerRouter({
 app.use("/api/n-rendering-power/native", createNativeNRenderingPowerRouter({
   authenticateToken,
   ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || "",
-  store: nativeNRenderingPowerStore
+  store: nativeNRenderingPowerStore,
+  providerRegistry: nativeNRenderingPowerProviders
 }));
 
 // Capability lifecycle: authenticated, persisted, and fail-closed when the isolated runner is not configured.
