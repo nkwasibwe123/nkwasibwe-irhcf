@@ -15,13 +15,13 @@ function leasePool() {
     async query(sql, params = []) {
       statements.push({ sql, params });
       if (sql.includes("SELECT b.id, b.deployment_id") && sql.includes("FOR UPDATE OF b SKIP LOCKED")) {
-        if (claimed) return { rowCount: 0, rows: [] };
+        if (claimed && !(build.status === "building" && !tokenHash)) return { rowCount: 0, rows: [] };
         claimed = true;
         return { rowCount: 1, rows: [{ ...build }] };
       }
       if (sql.includes("UPDATE n_rp_builds") && sql.includes("lease_token_hash=$2")) {
-        tokenHash = params[1]; leaseOwner = params[2];
-        return { rowCount: 1, rows: [{ ...build, status: "building", attempt_count: 1, lease_generation: params[4], lease_expires_at: new Date(Date.now() + params[3]).toISOString() }] };
+        tokenHash = params[1]; leaseOwner = params[2]; build.status = "building"; build.attempt_count += 1; build.lease_generation = params[4];
+        return { rowCount: 1, rows: [{ ...build, status: "building", attempt_count: build.attempt_count, lease_generation: params[4], lease_expires_at: new Date(Date.now() + params[3]).toISOString() }] };
       }
       if (sql.includes("UPDATE n_rp_deployments SET status='building'")) return { rowCount: 1, rows: [{ id: "deployment-1" }] };
       if (sql.includes("UPDATE n_rp_builds") && sql.includes("lease_expires_at=CURRENT_TIMESTAMP")) return params[1] === leaseOwner && params[2] === tokenHash ? { rowCount: 1, rows: [{ id: "build-1", lease_generation: 1, lease_expires_at: new Date(Date.now() + 30000).toISOString() }] } : { rowCount: 0, rows: [] };
@@ -66,7 +66,10 @@ test("native build leases use hashed bearer tokens, SKIP LOCKED and bounded atte
   await leases.assertLease({ query: pool.query }, "build-1", "worker-a", claim.leaseToken);
   await leases.release("build-1", "worker-a", claim.leaseToken);
   await assert.rejects(() => leases.heartbeat("build-1", "worker-b", claim.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
-  assert.equal((await leases.claimNextBuild("worker-b")), null);
+  const reclaimed = await leases.claimNextBuild("worker-b");
+  assert.equal(reclaimed.id, "build-1");
+  assert.ok(reclaimed.lease_generation > claim.lease_generation);
+  await assert.rejects(() => leases.heartbeat("build-1", "worker-a", claim.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
 });
 
 test("native build lease rejects invalid worker identity and missing tokens", async () => {
