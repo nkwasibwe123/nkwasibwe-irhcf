@@ -34,13 +34,19 @@ function requestOnce(url, target, lookup, options) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let received = 0;
+    let request;
     const chunks = [];
+    const absoluteTimer = setTimeout(() => {
+      const error = transportError("N_RP_SOURCE_TIMEOUT", "Source request exceeded its absolute time limit.");
+      request?.destroy?.(error);
+      finish(error);
+    }, timeoutMs);
     const finish = (error, value) => {
       if (settled) return;
       settled = true;
+      clearTimeout(absoluteTimer);
       error ? reject(error) : resolve(value);
     };
-    let request;
     try {
       request = requestImpl({
         protocol: "https:",
