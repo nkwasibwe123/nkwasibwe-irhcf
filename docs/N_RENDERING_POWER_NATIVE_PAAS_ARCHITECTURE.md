@@ -144,6 +144,11 @@ The queue now supports `FOR UPDATE SKIP LOCKED`, bounded lease TTLs, hashed rand
 Per-service deployment revisions are serialized under a row lock. A revision may not enter rollout when a newer revision for the same service exists. Build completion updates the corresponding deployment and service lifecycle only when that revision is still current; older build completions cannot overwrite the state of a newer queued or active revision. This is intended to prevent out-of-order asynchronous work from promoting stale code. Rollback remains a separately gated capability and is not yet implemented.
 
 
+
+## Always-on native build queue monitor
+
+The native build queue monitor is enabled by default and supervised by the existing in-process worker supervisor. It polls the durable queue at a bounded interval, reports queue depth and builder-provider readiness, and exposes monitor state through the owner-only native API. It never claims a build lease, checks out source, invokes a builder, or runs user code. The execution flag is hard-reported as false. Operators may explicitly disable monitoring with `N_RP_BUILD_WORKER_ENABLED=false`; this setting does not enable or disable the separate execution gate.
+
 ## Native runtime release queue
 
 A deployment may enter the rollout phase only after a build artifact digest is recorded. Entering rollout creates a durable release record tied to the exact deployment, service and immutable artifact digest, plus the service health-check path. Release creation and its initial event are committed in the same transaction as the deployment state transition. Owner-scoped APIs expose the release record and its event history.
