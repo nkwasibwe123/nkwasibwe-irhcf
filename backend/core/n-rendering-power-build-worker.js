@@ -131,14 +131,29 @@ function createNativeBuildWorker({
         let sourceTarget = null;
         let sourceLookup = null;
         let redirectCount = 0;
+        let allowedSourceHosts = null;
+        const resolveAllowedSourceTarget = async inputUrl => {
+          let candidate;
+          try { candidate = new URL(inputUrl); }
+          catch { throw Object.assign(new Error("Source URL is invalid."), { code: "N_RP_SOURCE_URL_INVALID" }); }
+          const hostname = candidate.hostname.toLowerCase().replace(/\\.$/, "");
+          if (!allowedSourceHosts?.has(hostname)) {
+            throw Object.assign(new Error("Source transport host is outside the admitted repository source boundary."), { code: "N_RP_SOURCE_HOST_BLOCKED" });
+          }
+          return resolveSourceTarget(inputUrl);
+        };
         const resolveSourceRedirect = async redirectUrl => {
           redirectCount += 1;
           if (redirectCount > 3) throw Object.assign(new Error("Source redirect limit exceeded."), { code: "N_RP_SOURCE_REDIRECT_LIMIT" });
-          const target = cloneAndFreezeJson(await resolveSourceTarget(redirectUrl));
+          const target = cloneAndFreezeJson(await resolveAllowedSourceTarget(redirectUrl));
           return Object.freeze({ target, lookup: createPinnedHttpsLookup(target) });
         };
         if (sourceRepository) {
-          sourceTarget = cloneAndFreezeJson(await resolveSourceTarget(sourceRepository));
+          const repositoryUrl = new URL(sourceRepository);
+          const repositoryHostname = repositoryUrl.hostname.toLowerCase().replace(/\\.$/, "");
+          allowedSourceHosts = new Set([repositoryHostname]);
+          if (repositoryHostname === "github.com") allowedSourceHosts.add("codeload.github.com");
+          sourceTarget = cloneAndFreezeJson(await resolveAllowedSourceTarget(sourceRepository));
           sourceLookup = createPinnedHttpsLookup(sourceTarget);
         }
         const serviceSpec = { ...(claim.spec_snapshot || {}) };
@@ -157,7 +172,7 @@ function createNativeBuildWorker({
           fetchSource: sourceRepository ? (url, options = {}) => fetchSourceTransport(url, {
             ...options,
             signal: controller.signal,
-            resolveTarget: resolveSourceTarget
+            resolveTarget: resolveAllowedSourceTarget
           }) : null,
           leaseGeneration: claim.lease_generation,
           attempt: claim.attempt_count,
