@@ -86,9 +86,16 @@ const { createNRenderingPowerRouter } = require("./routes/n-rendering-power");
 const { createNativeNRenderingPowerRouter } = require("./routes/n-rendering-power-native");
 const { createNativeNRenderingPowerStore } = require("./core/n-rendering-power-native-store");
 const { createNativeProviderRegistry } = require("./core/n-rendering-power-native-providers");
+const { createNativeBuilderIsolationVerifier } = require("./core/n-rendering-power-builder-isolation");
 const { createNativeBuildQueueMonitor } = require("./core/n-rendering-power-build-monitor");
 const nativeNRenderingPowerStore = createNativeNRenderingPowerStore(pool);
-const nativeNRenderingPowerProviders = createNativeProviderRegistry();
+const nativeBuilderIsolationVerifier = createNativeBuilderIsolationVerifier({
+  publicKey: process.env.N_RP_BUILDER_ISOLATION_PUBLIC_KEY || "",
+  keyId: process.env.N_RP_BUILDER_ISOLATION_KEY_ID || ""
+});
+const nativeNRenderingPowerProviders = createNativeProviderRegistry({
+  verifyBuilderIsolation: nativeBuilderIsolationVerifier
+});
 const nativeNRenderingPowerBuildMonitor = createNativeBuildQueueMonitor({
   store: nativeNRenderingPowerStore,
   providers: nativeNRenderingPowerProviders,
