@@ -60,23 +60,17 @@ test("provenance verifier rejects expired and future-dated attestations", () => 
 });
 
 test("provenance verifier fails closed when its trusted clock is invalid or throws", () => {
-  const f = fixture();
-  const invalidClock = createNativeBuildProvenanceVerifier({
-    publicKey: f.verifier.configured ? (() => {
-      const { generateKeyPairSync } = require("node:crypto");
-      const pair = generateKeyPairSync("ed25519");
-      return pair.publicKey.export({ type: "spki", format: "pem" });
-    })() : "",
-    keyId: "test-build-key",
-    now: () => Number.NaN
-  });
+  const pair = generateKeyPairSync("ed25519");
+  const artifact = { digest: "sha256:" + "a".repeat(64), reference: "registry.local/app@sha256:" + "a".repeat(64), sbomDigest: null, builderProviderId: "local-builder" };
+  const provenance = { builderId: "local-builder", sourceRevision: "main-abc123", keyId: "clock-test-key", issuedAt: "2027-01-01T00:00:00.000Z" };
+  const payload = buildProvenancePayload({ buildId: "build-clock", sourceRevision: "main-abc123", artifact, provenance });
+  provenance.signature = sign(null, Buffer.from(canonicalJson(payload)), pair.privateKey).toString("base64url");
+  const publicKey = pair.publicKey.export({ type: "spki", format: "pem" });
+  const args = { buildId: "build-clock", sourceRevision: "main-abc123", artifact, provenance };
+  const invalidClock = createNativeBuildProvenanceVerifier({ publicKey, keyId: "clock-test-key", now: () => Number.NaN });
   assert.equal(invalidClock.configured, true);
-  assert.equal(invalidClock({ buildId: "build-1", sourceRevision: "main-abc123", artifact: f.artifact, provenance: f.provenance }), false);
-  const throwingClock = createNativeBuildProvenanceVerifier({
-    publicKey: "invalid",
-    keyId: "test-build-key",
-    now: () => { throw new Error("clock unavailable"); }
-  });
-  assert.equal(throwingClock.configured, false);
-  assert.equal(throwingClock({ buildId: "build-1", sourceRevision: "main-abc123", artifact: f.artifact, provenance: f.provenance }), false);
+  assert.equal(invalidClock(args), false);
+  const throwingClock = createNativeBuildProvenanceVerifier({ publicKey, keyId: "clock-test-key", now: () => { throw new Error("clock unavailable"); } });
+  assert.equal(throwingClock.configured, true);
+  assert.equal(throwingClock(args), false);
 });
