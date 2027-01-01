@@ -250,7 +250,7 @@ test("native build worker resolves public repository DNS and passes only a pinne
       this.calls.claims++;
       return {
         id: "build-source-1", deployment_id: "deployment-1", leaseToken: "S".repeat(48),
-        source_revision: "main-abc123", spec_snapshot: { runtime: "node", repo: "https://github.com/org/repo.git" },
+        source_revision: "main-abc123", spec_snapshot: { runtime: "node", repo: "https://github.com/org/repo.git", ports: [3000] },
         spec_version_snapshot: 4, lease_generation: 1, attempt_count: 1, workerId, ttl
       };
     }
@@ -278,7 +278,10 @@ test("native build worker resolves public repository DNS and passes only a pinne
   });
   const result = await worker.processOnce();
   assert.equal(result.succeeded, true);
-  assert.equal(input.sourceTarget, target);
+  assert.deepEqual(input.sourceTarget, target);
+  assert.equal(Object.isFrozen(input.sourceTarget), true);
+  assert.equal(Object.isFrozen(input.sourceTarget.addresses), true);
+  assert.equal(Object.isFrozen(input.serviceSpec.ports), true);
   assert.equal(typeof input.sourceLookup, "function");
   assert.equal(input.serviceSpec.repo, undefined, "raw repository URL must not be passed in the unpinned service spec");
   const pinned = await new Promise((resolve, reject) => input.sourceLookup("github.com", {}, (error, address, family) => error ? reject(error) : resolve({ address, family })));
