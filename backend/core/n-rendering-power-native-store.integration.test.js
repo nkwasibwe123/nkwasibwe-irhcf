@@ -2,16 +2,20 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { randomUUID } = require("node:crypto");
+const { randomUUID, generateKeyPairSync, sign } = require("node:crypto");
 const { Pool } = require("pg");
 const { createNativeNRenderingPowerStore } = require("./n-rendering-power-native-store");
 const { createNativeSecretVault } = require("./n-rendering-power-secret-vault");
 const { createNativeProviderRegistry } = require("./n-rendering-power-native-providers");
+const { canonicalJson, buildProvenancePayload, createNativeBuildProvenanceVerifier } = require("./n-rendering-power-build-provenance");
 
 const databaseUrl = process.env.N_RENDERING_POWER_TEST_DATABASE_URL;
 
-function testProvenance(builderId, sourceRevision) {
-  return { builderId, sourceRevision, keyId: "integration-build-key", issuedAt: new Date().toISOString(), signature: "B".repeat(86) };
+function testProvenance({ buildId, builderId, sourceRevision, artifact, privateKey }) {
+  const provenance = { builderId, sourceRevision, keyId: "integration-build-key", issuedAt: new Date().toISOString() };
+  const payload = buildProvenancePayload({ buildId, sourceRevision, artifact, provenance });
+  provenance.signature = sign(null, Buffer.from(canonicalJson(payload)), privateKey).toString("base64url");
+  return provenance;
 }
 
 test("native N-RP PostgreSQL integration: ownership, persistence, idempotency and state history", {
@@ -26,7 +30,11 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     scoped = new Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` });
     await scoped.query("CREATE TABLE users (id INTEGER PRIMARY KEY)");
     await scoped.query("INSERT INTO users(id) VALUES (1), (2)");
-    const verifyBuildProvenance = Object.assign(() => true, { configured: true });
+    const buildSigningKeys = generateKeyPairSync("ed25519");
+    const verifyBuildProvenance = createNativeBuildProvenanceVerifier({
+      publicKey: buildSigningKeys.publicKey.export({ type: "spki", format: "pem" }),
+      keyId: "integration-build-key"
+    });
     const store = createNativeNRenderingPowerStore(scoped, { secretVault: createNativeSecretVault(Buffer.alloc(32, 7)), buildLease: { claimEnabled: true }, verifyBuildProvenance });
     const providers = createNativeProviderRegistry();
     providers.register("runtime", {
@@ -79,13 +87,17 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(build.spec_snapshot.healthCheckPath, "/health");
     const buildLease = await store.claimNextBuild("worker-integration-main");
     const digest = "sha256:" + "c".repeat(64);
-    const artifact = await store.recordBuildArtifact(build.id, {
+    const firstArtifactInput = {
       digest,
       reference: "registry.local/nkwasibwe/api@" + digest,
       builderProviderId: "local-builder",
-      sbomDigest: "sha256:" + "d".repeat(64),
-      provenance: testProvenance("local-builder", "main-abc123")
-    }, buildLease);
+      sbomDigest: "sha256:" + "d".repeat(64)
+    };
+    firstArtifactInput.provenance = testProvenance({
+      buildId: build.id, builderId: "local-builder", sourceRevision: "main-abc123",
+      artifact: firstArtifactInput, privateKey: buildSigningKeys.privateKey
+    });
+    const artifact = await store.recordBuildArtifact(build.id, firstArtifactInput, buildLease);
     assert.equal(artifact.status, "succeeded");
     await assert.rejects(() => store.heartbeatBuildLease(build.id, "worker-integration-main", buildLease.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
     assert.equal((await store.getBuild("1", first.id)).artifact_digest, digest);
@@ -101,12 +113,16 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(newerBuild.spec_version_snapshot, 2);
     const newerBuildLease = await store.claimNextBuild("worker-integration-newer");
     const newerDigest = "sha256:" + "e".repeat(64);
-    await store.recordBuildArtifact(newerBuild.id, {
+    const newerArtifactInput = {
       digest: newerDigest,
       reference: "registry.local/nkwasibwe/api@" + newerDigest,
-      builderProviderId: "local-builder",
-      provenance: testProvenance("local-builder", "main-def456")
-    }, newerBuildLease);
+      builderProviderId: "local-builder"
+    };
+    newerArtifactInput.provenance = testProvenance({
+      buildId: newerBuild.id, builderId: "local-builder", sourceRevision: "main-def456",
+      artifact: newerArtifactInput, privateKey: buildSigningKeys.privateKey
+    });
+    await store.recordBuildArtifact(newerBuild.id, newerArtifactInput, newerBuildLease);
     const deploying = await store.transitionDeployment(newer.id, "built", "deploying", { test: true });
     assert.equal(deploying.status, "deploying");
     const release = await store.getRelease("1", newer.id);
