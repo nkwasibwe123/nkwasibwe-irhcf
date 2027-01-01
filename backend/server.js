@@ -510,7 +510,8 @@ app.use("/api/n-rendering-power/native", createNativeNRenderingPowerRouter({
   authenticateToken,
   ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || "",
   store: nativeNRenderingPowerStore,
-  providerRegistry: nativeNRenderingPowerProviders
+  providerRegistry: nativeNRenderingPowerProviders,
+  buildMonitor: nativeNRenderingPowerBuildMonitor
 }));
 
 // Capability lifecycle: authenticated, persisted, and fail-closed when the isolated runner is not configured.
@@ -33411,7 +33412,7 @@ const nInternetSyncWorker = nInternetSyncQueue
 
 const workerSupervisor = new WorkerSupervisor({
   workers: [
-    { name: "n-rendering-power-build-monitor", instance: nativeNRenderingPowerBuildMonitor },
+    ...(nativeNRenderingPowerBuildMonitor.getRuntimeState().active ? [{ name: "n-rendering-power-build-monitor", instance: nativeNRenderingPowerBuildMonitor }] : []),
     { name: "task-engine", instance: persistentTaskEngine },
     { name: "schedule", instance: scheduleWorker },
     { name: "self-improvement", instance: selfImprovementWorker },
