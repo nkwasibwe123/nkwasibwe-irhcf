@@ -18,7 +18,7 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
     try { return await handler(req, res); } catch (error) {
       if (error?.code === "23505") return res.status(409).json({ success: false, code: "N_RP_RESOURCE_CONFLICT", error: "A resource with that name already exists in this scope." });
       if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) {
-        return res.status(error.status).json({ success: false, code: error.code || "N_RP_REQUEST_REJECTED", error: error.message || "Request rejected." });
+        return res.status(error.status).json({ success: false, code: error.code || "N_RP_REQUEST_REJECTED", error: error.message || "Request rejected.", ...(error.details ? { details: error.details } : {}) });
       }
       return next(error);
     }
@@ -54,6 +54,9 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
 
   // Durable native resource metadata. Saving a spec never starts a build or provisions compute.
   if (store) {
+    if (typeof store.getOwnerResourceQuota === "function") {
+      router.get("/quota", run(async (req, res) => res.json({ success: true, policy: "owner-aggregate-hard-limits", ...(await store.getOwnerResourceQuota(req.user.id)) })));
+    }
     router.get("/projects", run(async (req, res) => res.json({ success: true, projects: await store.listProjects(req.user.id) })));
     router.post("/projects", run(async (req, res) => {
       const project = await store.createProject(req.user.id, req.body || {});
