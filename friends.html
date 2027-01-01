@@ -2232,7 +2232,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const field=document.getElementById("groupInviteToken");
     let tokenValue=field.value.trim();
     if(!tokenValue){inviteStatus("Paste a group invite token or link first.");return;}
-    try{if(/^https?:\\/\\//i.test(tokenValue)){const url=new URL(tokenValue);tokenValue=url.searchParams.get("groupInvite")||url.pathname.split("/").filter(Boolean).pop()||"";}}
+    try{if(/^https?:\/\//i.test(tokenValue)){const url=new URL(tokenValue);tokenValue=url.searchParams.get("groupInvite")||url.pathname.split("/").filter(Boolean).pop()||"";}}
     catch(_){}
     if(!tokenValue){inviteStatus("That invite link does not contain a token.");return;}
     const button=document.getElementById("joinGroupInvite");button.disabled=true;
