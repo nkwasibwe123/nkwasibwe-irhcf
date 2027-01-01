@@ -72,15 +72,19 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(release.status, "queued");
     assert.equal(release.artifact_digest, newerDigest);
     assert.equal((await store.getRelease("2", newer.id)), null);
+    await store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "http://api.internal:3000" });
+    const healthy = await store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: true, statusCode: 200, latencyMs: 21 } });
+    assert.equal(healthy.status, "healthy");
     const releaseEvents = await store.listReleaseEvents("1", newer.id);
-    assert.deepEqual(releaseEvents.map(event => event.to_status), ["queued"]);
+    assert.deepEqual(releaseEvents.map(event => event.to_status), ["queued", "starting", "healthy"]);
+    assert.deepEqual(await store.listReleaseEvents("2", newer.id), []);
     const deployment = await store.getDeployment("1", newer.id);
-    assert.equal(deployment.status, "deploying");
+    assert.equal(deployment.status, "live");
     assert.equal((await store.getDeployment("2", newer.id)), null);
     const events = await store.listDeploymentEvents("1", newer.id);
-    assert.deepEqual(events.map(event => event.to_status), ["queued", "building", "built", "deploying"]);
+    assert.deepEqual(events.map(event => event.to_status), ["queued", "building", "built", "deploying", "live"]);
     const serviceRows = await store.listServices("1", environment.id);
-    assert.equal(serviceRows[0].lifecycle_state, "deploying");
+    assert.equal(serviceRows[0].lifecycle_state, "live");
   } finally {
     if (scoped) await scoped.end();
     await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
