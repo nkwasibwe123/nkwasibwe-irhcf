@@ -32185,6 +32185,16 @@ async function gracefulShutdown(
       }
 
 
+      // Stop N-RP agents before closing PostgreSQL. The build worker drains its
+      // in-flight task, aborts isolated execution if needed, and releases its lease.
+      try {
+        await nativeNRenderingPowerBuildWorker.stop();
+        nativeNRenderingPowerBuildMonitor.stop();
+        nativeNRenderingPowerReleaseMonitor.stop();
+      } catch (nativeWorkerShutdownError) {
+        console.error("[N_RENDERING_POWER] Worker shutdown error:", nativeWorkerShutdownError);
+      }
+
       // Close database pool.
       //
 
