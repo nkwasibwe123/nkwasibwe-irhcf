@@ -135,7 +135,7 @@ function createNativeBuildWorker({
         let allowedRepositoryPath = null;
         const resolveAllowedSourceTarget = async inputUrl => {
           let candidate;
-          if (typeof inputUrl !== "string" || inputUrl.includes("\\\\")) {
+          if (typeof inputUrl !== "string" || inputUrl.includes("\\")) {
             throw Object.assign(new Error("Source URL is invalid."), { code: "N_RP_SOURCE_URL_INVALID" });
           }
           try { candidate = new URL(inputUrl); }
