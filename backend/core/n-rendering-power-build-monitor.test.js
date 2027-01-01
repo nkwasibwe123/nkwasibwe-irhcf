@@ -13,6 +13,7 @@ function harness(options = {}) {
   const monitor = createNativeBuildQueueMonitor({
     store: {
       async listQueuedBuilds() { listCalls += 1; return [{ id: "build-1" }]; },
+      async countQueuedBuilds() { return 1; },
       async claimNextBuild() { claimCalls += 1; throw new Error("monitor must never claim work"); }
     },
     providers: { readiness: () => ({ buildReady: true, executionEnabled: false }) },
@@ -32,6 +33,7 @@ test("native build queue monitor is active by default but never claims or execut
   assert.equal(result.active, true);
   assert.equal(result.observed, true);
   assert.equal(result.queueCount, 1);
+  assert.equal(result.queueSampleCount, 1);
   assert.equal(result.executionEnabled, false);
   assert.equal(result.blockedReason, "N_RP_BUILD_EXECUTION_DISABLED");
   assert.equal(h.listCalls, 1);
