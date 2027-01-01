@@ -3,7 +3,7 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const vm=require("node:vm");
-const html=fs.readFileSync("friends.html","utf8");
+const html=fs.readFileSync(require("node:path").resolve(__dirname,"../../friends.html"),"utf8");
 const marker='const API_BASE = window.IRHCF_API_BASE_URL';
 const offset=html.indexOf(marker);
 assert.notEqual(offset,-1,"social client script must exist");
