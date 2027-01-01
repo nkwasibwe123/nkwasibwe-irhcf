@@ -84,6 +84,8 @@ const { createNInternetSyncWorker } = require("./core/n-internet-sync-worker");
 const { createNInternetGatewayAgentStore } = require("./core/n-internet-gateway-agent-store");
 const { createNRenderingPowerRouter } = require("./routes/n-rendering-power");
 const { createNativeNRenderingPowerRouter } = require("./routes/n-rendering-power-native");
+const { createNativeNRenderingPowerStore } = require("./core/n-rendering-power-native-store");
+const nativeNRenderingPowerStore = createNativeNRenderingPowerStore(pool);
 const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
@@ -496,7 +498,8 @@ app.use("/api/n-rendering-power", createNRenderingPowerRouter({
 // Native N-RP control-plane contracts are provider-independent; no infrastructure is provisioned here.
 app.use("/api/n-rendering-power/native", createNativeNRenderingPowerRouter({
   authenticateToken,
-  ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || ""
+  ownerDbUserId: process.env.HAND_OF_GOD_OWNER_DB_USER_ID || "",
+  store: nativeNRenderingPowerStore
 }));
 
 // Capability lifecycle: authenticated, persisted, and fail-closed when the isolated runner is not configured.
@@ -33726,6 +33729,8 @@ async function startServer() {
       );
 
       await createSchema();
+      await nativeNRenderingPowerStore.ensureSchema();
+      console.log("[N_RENDERING_POWER] Native project, environment, service and audit schema ready.");
       await ensureEmailOtpSchema(pool);
 
       await ensureCommerceSchema(pool);
