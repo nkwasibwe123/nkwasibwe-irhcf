@@ -85,6 +85,16 @@ test("rejects billable operations, unverified artifacts and unsafe duplicate nam
   assert.ok(result.failures.includes("ARTIFACTS_VERIFIED_AND_HASHED"));
 });
 
+test("rejects tampered artifact bytes and duplicate CI workflow evidence", () => {
+  const tampered = validCandidate();
+  tampered.releaseEvidence.artifacts[0].content = "modified after hashing";
+  assert.ok(assessReleaseReadiness(tampered, { now: NOW }).failures.includes("ARTIFACTS_VERIFIED_AND_HASHED"));
+
+  const duplicate = validCandidate();
+  duplicate.releaseEvidence.ciChecks.push({ ...duplicate.releaseEvidence.ciChecks[0] });
+  assert.ok(assessReleaseReadiness(duplicate, { now: NOW }).failures.includes("CI_EVIDENCE_FRESH_AND_REVISION_BOUND"));
+});
+
 test("requires candidate-matched staging health and a verified rollback strategy", () => {
   const candidate = validCandidate();
   candidate.releaseEvidence.stagingHealth.commitSha = "c".repeat(40);
