@@ -3,7 +3,7 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const vm=require("node:vm");
-const html=fs.readFileSync("friends.html","utf8");
+const html=fs.readFileSync(require("node:path").resolve(__dirname,"../../friends.html"),"utf8");
 const marker='const API_BASE = window.IRHCF_API_BASE_URL';
 const offset=html.indexOf(marker);
 assert.notEqual(offset,-1,"social client script must exist");
@@ -15,6 +15,7 @@ test("shared social fetch requires an enrolled non-exportable NCC device key",()
   assert.match(html,/window\.IRHCFNCCDeviceSignedFetch=signedSocialFetch/);
   assert.match(html,/device\?\.enrolled!==true/);
   assert.match(html,/device\?\.privateKey/);
+  assert.match(html,/await \(nccDevicePromise=nccGetDevice\(\)\.finally/);
   assert.match(html,/NCC_DEVICE_ENROLLMENT_REQUIRED/);
 });
 test("social signatures bind origin, full path and query, method, nonce and body hash",()=>{

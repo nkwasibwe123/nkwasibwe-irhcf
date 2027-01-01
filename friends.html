@@ -847,6 +847,84 @@ html[data-irhcf-custom-background="true"] .short-video-card{
 <script>
 (function(){
   const API_BASE = window.IRHCF_API_BASE_URL || "https://nkwasibwe-irhcf.onrender.com";
+  const NCC_DEVICE_DB = "irhcf-ncc-device-v1";
+  const NCC_DEVICE_STORE = "device";
+  let nccDevicePromise = null;
+  function nccBase64Url(bytes){
+    let binary="";for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
+  }
+  function nccOpenDeviceDb(){return new Promise((resolve,reject)=>{
+    const open=indexedDB.open(NCC_DEVICE_DB,1);
+    open.onupgradeneeded=()=>{if(!open.result.objectStoreNames.contains(NCC_DEVICE_STORE))open.result.createObjectStore(NCC_DEVICE_STORE);};
+    open.onsuccess=()=>resolve(open.result);open.onerror=()=>reject(open.error||new Error("NCC_DEVICE_STORAGE_UNAVAILABLE"));
+  });}
+  async function nccReadDevice(){const db=await nccOpenDeviceDb();return new Promise((resolve,reject)=>{
+    const tx=db.transaction(NCC_DEVICE_STORE,"readonly"),request=tx.objectStore(NCC_DEVICE_STORE).get("current");
+    request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>reject(request.error);tx.oncomplete=()=>db.close();
+  });}
+  async function nccWriteDevice(device){const db=await nccOpenDeviceDb();return new Promise((resolve,reject)=>{
+    const tx=db.transaction(NCC_DEVICE_STORE,"readwrite");tx.objectStore(NCC_DEVICE_STORE).put(device,"current");
+    tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};tx.onabort=()=>{db.close();reject(tx.error||new Error("NCC_DEVICE_STORAGE_UNAVAILABLE"));};
+  });}
+  async function nccDeleteDevice(){const db=await nccOpenDeviceDb();return new Promise((resolve,reject)=>{
+    const tx=db.transaction(NCC_DEVICE_STORE,"readwrite");tx.objectStore(NCC_DEVICE_STORE).delete("current");
+    tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};
+  });}
+  async function nccEnrollDevice(){
+    const authToken=token();if(!authToken)throw new Error("Sign in before enrolling this device.");
+    if(!window.crypto?.subtle||!window.indexedDB)throw new Error("NCC_DEVICE_CRYPTO_OR_STORAGE_UNAVAILABLE");
+    const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+    const publicKey=await crypto.subtle.exportKey("jwk",pair.publicKey);
+    const privateJwk=await crypto.subtle.exportKey("jwk",pair.privateKey);
+    const privateKey=await crypto.subtle.importKey("jwk",privateJwk,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+    for(const key of Object.keys(privateJwk))delete privateJwk[key];
+    const challengeResponse=await fetch(API_BASE+"/api/ncc/devices/challenge",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json"},cache:"no-store"});
+    const challengeData=await challengeResponse.json().catch(()=>({}));
+    if(!challengeResponse.ok||!challengeData.challenge||!challengeData.challengeId)throw new Error(challengeData.code||"NCC_CHALLENGE_UNAVAILABLE");
+    const proof=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},privateKey,new TextEncoder().encode(challengeData.challenge));
+    const enrollResponse=await fetch(API_BASE+"/api/ncc/devices/enroll",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json"},body:JSON.stringify({challengeId:challengeData.challengeId,publicKey,signature:nccBase64Url(proof)}),cache:"no-store"});
+    const enrolled=await enrollResponse.json().catch(()=>({}));
+    if(!enrollResponse.ok||!enrolled.deviceId)throw new Error(enrolled.code||"NCC_ENROLLMENT_FAILED");
+    const device={deviceId:enrolled.deviceId,privateKey,enrolled:true,createdAt:Date.now()};
+    await nccWriteDevice(device);return device;
+  }
+  async function nccGetDevice(forceEnrollment=false){
+    if(!forceEnrollment){const saved=await nccReadDevice();if(saved?.enrolled===true&&saved?.privateKey&&saved?.deviceId)return saved;}
+    return nccEnrollDevice();
+  }
+  async function signedSocialFetch(url,options={}){
+    const authToken=token();if(!authToken)throw new Error("Sign in to Nkwasibwe IRHCF to use the community feed.");
+    const target=new URL(url,location.href),apiOrigin=new URL(API_BASE,location.href).origin;
+    if(target.origin!==apiOrigin)throw new Error("NCC_SIGNED_REQUEST_ORIGIN_INVALID");
+    const method=String(options.method||"GET").toUpperCase();
+    const body=options.body==null?new Uint8Array(0):typeof options.body==="string"?new TextEncoder().encode(options.body):options.body instanceof Uint8Array?options.body:new Uint8Array(await options.body.arrayBuffer());
+    const bodyHashBytes=await crypto.subtle.digest("SHA-256",body);
+    const bodyHash=Array.from(new Uint8Array(bodyHashBytes)).map(value=>value.toString(16).padStart(2,"0")).join("");
+    const signedPath=target.pathname+target.search,timestamp=String(Date.now());
+    const nonceBytes=crypto.getRandomValues(new Uint8Array(24)),nonce=nccBase64Url(nonceBytes);
+    let device=nccDevicePromise?await nccDevicePromise:await (nccDevicePromise=nccGetDevice().finally(()=>{nccDevicePromise=null;}));
+    if(device?.enrolled!==true||!device?.privateKey)throw new Error("NCC_DEVICE_ENROLLMENT_REQUIRED");
+    const canonical=[method,signedPath,timestamp,nonce,bodyHash].join("\n");
+    const signature=nccBase64Url(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},device.privateKey,new TextEncoder().encode(canonical)));
+    const headers=new Headers(options.headers||{});headers.set("Authorization","Bearer "+authToken);
+    headers.set("X-NCC-Device-ID",device.deviceId);headers.set("X-NCC-Timestamp",timestamp);headers.set("X-NCC-Nonce",nonce);headers.set("X-NCC-Signature",signature);
+    const requestOptions={...options,method,headers};if(options.body!=null)requestOptions.body=options.body;
+    let response=await fetch(target.href,requestOptions);
+    if(response.status===401){const failure=await response.clone().json().catch(()=>({}));
+      if(failure.code==="NCC_DEVICE_ENROLLMENT_REQUIRED"){
+        await nccDeleteDevice();device=await nccGetDevice(true);
+        const retryNonce=nccBase64Url(crypto.getRandomValues(new Uint8Array(24))),retryTimestamp=String(Date.now());
+        const retryCanonical=[method,signedPath,retryTimestamp,retryNonce,bodyHash].join("\n");
+        headers.set("X-NCC-Device-ID",device.deviceId);headers.set("X-NCC-Timestamp",retryTimestamp);headers.set("X-NCC-Nonce",retryNonce);
+        headers.set("X-NCC-Signature",nccBase64Url(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},device.privateKey,new TextEncoder().encode(retryCanonical))));
+        response=await fetch(target.href,{...requestOptions,headers});
+      }
+    }
+    return response;
+  }
+  window.IRHCFNCCDeviceSignedFetch=signedSocialFetch;
+
   const token = () => { try { return localStorage.getItem("nkwasibwe_auth_token") || ""; } catch (_) { return ""; } };
   const status = document.getElementById("socialFeedStatus");
   const list = document.getElementById("socialFeedList");
@@ -990,7 +1068,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     status.textContent="Connecting live updates…";
     const connectedAt=Date.now();
     try{
-      const response=await fetch(API_BASE+"/api/social/events?conversationId="+encodeURIComponent(conversationId),{
+      const response=await window.IRHCFNCCDeviceSignedFetch(API_BASE+"/api/social/events?conversationId="+encodeURIComponent(conversationId),{
         headers:{"Authorization":"Bearer "+token()},
         signal:controller.signal
       });
@@ -1033,13 +1111,13 @@ html[data-irhcf-custom-background="true"] .short-video-card{
   }
   async function request(path, options={}){
     const t=token(); if(!t) throw new Error("Sign in to Nkwasibwe IRHCF to use the community feed.");
-    const response=await fetch(API_BASE+path,{...options,headers:{...headers(),...(options.headers||{})}});
+    const response=await window.IRHCFNCCDeviceSignedFetch(API_BASE+path,{...options,headers:{...headers(),...(options.headers||{})}});
     let data={};try{data=await response.json();}catch(_){}
     if(!response.ok) throw new Error(data.error || "Request failed (HTTP "+response.status+").");
     return data;
   }
   async function loadInternalMediaBlob(url){
-    const response=await fetch(url,{headers:{"Authorization":"Bearer "+token()}});
+    const response=await window.IRHCFNCCDeviceSignedFetch(url,{headers:{"Authorization":"Bearer "+token()}});
     if(!response.ok){let message="Media request failed (HTTP "+response.status+").";try{const data=await response.json();message=data.error||message;}catch(_){}throw new Error(message);}
     return response.blob();
   }
@@ -2154,7 +2232,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
     const field=document.getElementById("groupInviteToken");
     let tokenValue=field.value.trim();
     if(!tokenValue){inviteStatus("Paste a group invite token or link first.");return;}
-    try{if(/^https?:\\/\\//i.test(tokenValue)){const url=new URL(tokenValue);tokenValue=url.searchParams.get("groupInvite")||url.pathname.split("/").filter(Boolean).pop()||"";}}
+    try{if(/^https?:\/\//i.test(tokenValue)){const url=new URL(tokenValue);tokenValue=url.searchParams.get("groupInvite")||url.pathname.split("/").filter(Boolean).pop()||"";}}
     catch(_){}
     if(!tokenValue){inviteStatus("That invite link does not contain a token.");return;}
     const button=document.getElementById("joinGroupInvite");button.disabled=true;
@@ -3008,7 +3086,7 @@ html[data-irhcf-custom-background="true"] .short-video-card{
         const card=node("article","post"),head=node("div","post-head");head.append(node("strong","",doc.title),node("span","",String(doc.category||"other").replace(/-/g," ")));card.append(head);
         card.append(node("p","post-body",[doc.file_name,doc.issuer,doc.issued_on?"Issued: "+doc.issued_on:"",doc.expires_on?"Expires: "+doc.expires_on:"",doc.notes].filter(Boolean).join(" · ")));
         const actions=node("div","post-actions"),download=node("button","feed-action","Download document");download.type="button";
-        download.addEventListener("click",async()=>{download.disabled=true;try{const response=await fetch("/api/social/profile/documents/"+encodeURIComponent(doc.id)+"/content",{headers:{"Authorization":"Bearer "+token()}});if(!response.ok)throw new Error("Could not download this document.");const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=doc.file_name||"document";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){profileDocumentStatus.textContent=e.message;}finally{download.disabled=false;}});
+        download.addEventListener("click",async()=>{download.disabled=true;try{const response=await window.IRHCFNCCDeviceSignedFetch(API_BASE+"/api/social/profile/documents/"+encodeURIComponent(doc.id)+"/content",{headers:{"Authorization":"Bearer "+token()}});if(!response.ok)throw new Error("Could not download this document.");const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=doc.file_name||"document";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){profileDocumentStatus.textContent=e.message;}finally{download.disabled=false;}});
         const remove=node("button","feed-action","Delete document");remove.type="button";remove.addEventListener("click",async()=>{if(!window.confirm("Permanently delete this saved document?"))return;remove.disabled=true;try{await request("/api/social/profile/documents/"+encodeURIComponent(doc.id),{method:"DELETE"});await loadProfileDocuments();profileDocumentStatus.textContent="Document deleted.";}catch(e){profileDocumentStatus.textContent=e.message;remove.disabled=false;}});
         actions.append(download,remove);card.append(actions);profileDocumentList.append(card);
       });

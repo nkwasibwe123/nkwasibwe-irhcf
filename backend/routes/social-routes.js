@@ -3,6 +3,7 @@
 const express = require("express");
 const crypto = require("node:crypto");
 const { getCloudinaryConfigStatus, createDirectUploadSignature, getUploadedAsset, uploadBuffer, getSignedDeliveryUrl, deleteAsset } = require("../media/cloudinary-storage");
+const { createNccDeviceSigningMiddleware } = require("./ncc-device-security");
 
 function ensureSocialSchema(pool) {
   if (!pool || typeof pool.query !== "function") throw new Error("Social routes require a database pool.");
@@ -616,11 +617,12 @@ function ensureSocialSchema(pool) {
   `);
 }
 
-function createSocialRouter({ pool, authenticateToken } = {}) {
+function createSocialRouter({ pool, authenticateToken, requireNccDeviceSignatures = false } = {}) {
   if (!pool || typeof pool.query !== "function") throw new Error("Social router requires a database pool.");
   if (typeof authenticateToken !== "function") throw new Error("Social router requires authentication middleware.");
   const router = express.Router();
   router.use(authenticateToken);
+  if (requireNccDeviceSignatures) router.use(createNccDeviceSigningMiddleware({ pool }));
 
   const userId = req => Number(req.user?.id);
   const validId = value => /^\d+$/.test(String(value || "")) && Number(value) > 0;

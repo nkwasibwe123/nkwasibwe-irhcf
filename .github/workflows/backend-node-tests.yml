@@ -6,7 +6,7 @@ on:
       - "backend/**"
       - ".github/workflows/backend-node-tests.yml"
   push:
-    branches: [main]
+    branches: [main, "ncc-device-security-client-2027-01-01"]
     paths:
       - "backend/**"
       - ".github/workflows/backend-node-tests.yml"
@@ -48,3 +48,8 @@ jobs:
       - name: Test N rendering power routes and security guards
         working-directory: backend
         run: node --test routes/n-rendering-power.test.js
+      - name: Test NCC device security and browser client
+        working-directory: backend
+        env:
+          N_INTERNET_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ninternet_test
+        run: node --test routes/ncc-device-security.test.js core/ncc-social-device-client-script.test.js
