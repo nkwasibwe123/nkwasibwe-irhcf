@@ -253,6 +253,16 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
+  async function listAuditEvents(userId, projectId, limit = 50, offset = 0) {
+    const safeLimit = Number.isInteger(limit) ? Math.max(1, Math.min(100, limit)) : 50;
+    const safeOffset = Number.isInteger(offset) ? Math.max(0, Math.min(10000, offset)) : 0;
+    const result = await pool.query(
+      "SELECT a.id, a.resource_type, a.resource_id, a.action, a.metadata, a.created_at FROM n_rp_audit_events a JOIN n_rp_projects p ON p.id=a.project_id WHERE a.owner_user_id=$1 AND p.owner_user_id=$1 AND p.id=$2 ORDER BY a.created_at DESC, a.id DESC LIMIT $3 OFFSET $4",
+      [ownerId(userId), projectId, safeLimit, safeOffset]
+    );
+    return result.rows;
+  }
+
   async function createEnvironment(userId, projectId, input) {
     const owner = ownerId(userId);
     const name = String(input?.name || "").trim().toLowerCase();
@@ -870,7 +880,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
-  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, getService, updateServiceSpec, listServiceSpecRevisions, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact };
+  return { ensureSchema, createProject, listProjects, listAuditEvents, createEnvironment, listEnvironments, createService, getService, updateServiceSpec, listServiceSpecRevisions, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, createRollbackDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
