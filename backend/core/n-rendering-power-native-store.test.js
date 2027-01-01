@@ -32,7 +32,7 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
       if (sql.includes("UPDATE n_rp_builds SET status='succeeded'")) {
         const row = builds.find(b => b.id === params[0] && b.status === "building");
         if (!row) return { rowCount: 0, rows: [] };
-        row.status = "succeeded"; return { rowCount: 1, rows: [{ id: row.id, deployment_id: row.deployment_id, status: row.status, artifact_digest: params[2], artifact_reference: params[3], sbom_digest: params[4] }];
+        row.status = "succeeded"; return { rowCount: 1, rows: [{ id: row.id, deployment_id: row.deployment_id, status: row.status, artifact_digest: params[2], artifact_reference: params[3], sbom_digest: params[4] }] };
       }
       if (sql.includes("FROM n_rp_builds b JOIN n_rp_deployments d") && sql.includes("WHERE p.owner_user_id=$1 AND d.id=$2")) {
         const row = builds.find(b => b.deployment_id === params[1]);
