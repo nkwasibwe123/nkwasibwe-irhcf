@@ -81,9 +81,10 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const specRevisions = await store.listServiceSpecRevisions("1", service.id);
     assert.deepEqual(specRevisions.map(revision => revision.version), [2, 1]);
     assert.deepEqual(await store.listServiceSpecRevisions("2", service.id), []);
+    await scoped.query("UPDATE n_rp_owner_resource_quotas SET max_services=100, max_instances=100, max_cpu_cores=64, max_memory_mib=262144, max_disk_mib=1048576 WHERE owner_user_id=1");
     const quotaLargeService = await store.createService("1", environment.id, {
       name: "quota-large", type: "web", runtime: "node",
-      numInstances: 98, cpuLimit: 62, memoryMb: 261000, diskMb: 1040000
+      numInstances: 97, cpuLimit: 61, memoryMb: 260000, diskMb: 1040000
     });
     assert.equal(quotaLargeService.name, "quota-large");
     await assert.rejects(
@@ -100,7 +101,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
       error => error.code === "N_RP_RESOURCE_QUOTA_EXCEEDED" && error.status === 429
     );
     const quotaUsage = await store.getOwnerResourceQuota("1");
-    assert.equal(quotaUsage.usage.services, 3);
+    assert.equal(quotaUsage.usage.services, 4);
     assert.equal(quotaUsage.usage.instances, 100);
     assert.equal(quotaUsage.usage.cpuCores, 64);
     assert.equal(quotaUsage.remaining.instances, 0);
