@@ -10,6 +10,7 @@ function entry(path, overrides = {}) {
 
 test("archive path policy accepts safe relative paths and normalizes a leading dot segment", () => {
   assert.equal(normalizeArchiveEntryPath("./package/src/index.js"), "package/src/index.js");
+  assert.equal(normalizeArchiveEntryPath("package/src/"), "package/src");
 });
 
 test("archive path policy rejects traversal, absolute, drive, backslash and control paths", () => {
