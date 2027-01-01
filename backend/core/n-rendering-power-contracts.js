@@ -2,8 +2,8 @@
 
 const { isIP } = require("node:net");
 
-const SERVICE_TYPES = Object.freeze(["web", "private", "static", "worker", "cron"]);
-const RUNTIMES = Object.freeze(["docker", "node", "python", "static"]);
+const SERVICE_TYPES = Object.freeze(["web", "private", "static", "worker", "cron", "workflow"]);
+const RUNTIMES = Object.freeze(["docker", "node", "python", "ruby", "go", "rust", "elixir", "static"]);
 const CAPABILITY_STATES = Object.freeze(["planned", "implemented", "configured", "verified", "production_ready"]);
 
 const CAPABILITIES = Object.freeze([
@@ -57,7 +57,23 @@ const CAPABILITIES = Object.freeze([
   { id: "postgres-backups-diagnostics", name: "Database backups and diagnostics", category: "data", state: "planned", note: "Provider interfaces exist; backup schedules, restore drills, diagnostics and retention are not implemented." },
   { id: "disk-snapshots", name: "Persistent disk snapshots", category: "storage", state: "planned", note: "Requires crash-consistent snapshots, retention, restore and attachment coordination." },
   { id: "sandbox-group-resources", name: "Sandbox group resource inspection", category: "build", state: "planned", note: "Requires isolated ephemeral build/runtime groups with lifecycle and resource accounting." },
-  { id: "observability-streams", name: "Observability streams and alert management", category: "observability", state: "planned", note: "Provider contracts exist; stream ingestion, querying, retention and alert delivery are not implemented." }]);
+  { id: "observability-streams", name: "Observability streams and alert management", category: "observability", state: "planned", note: "Provider contracts exist; stream ingestion, querying, retention and alert delivery are not implemented." },
+  { id: "workflow-services", name: "Distributed workflow services and task runs", category: "runtime", state: "planned", note: "A distinct workflow service type, durable task graph, retries, concurrency controls and run inspection are not implemented." },
+  { id: "preview-environments", name: "Pull-request preview environments", category: "developer-experience", state: "planned", note: "Disposable isolated copies, preview-specific data seeding, per-PR lifecycle and automatic expiry are not implemented." },
+  { id: "zero-downtime-rollouts", name: "Zero-downtime rolling deployments", category: "operations", state: "planned", note: "Requires multiple runtime instances, ingress traffic shifting, readiness gates and rollback orchestration." },
+  { id: "pre-deploy-hooks", name: "Pre-deploy commands and lifecycle hooks", category: "build", state: "planned", note: "Requires isolated one-shot execution with immutable environment snapshots and explicit ordering." },
+  { id: "one-off-jobs", name: "One-off jobs from existing service builds", category: "runtime", state: "planned", note: "Requires short-lived isolated jobs bound to a base service artifact/config snapshot and bounded execution quotas." },
+  { id: "deploy-hooks", name: "Secret deploy hooks and manual deploy triggers", category: "developer-experience", state: "planned", note: "Requires rotatable high-entropy hook credentials, rate limits, replay protection and audit." },
+  { id: "monorepo-build-filters", name: "Monorepo root directories and build filters", category: "build", state: "planned", note: "Requires safe path matching, source-change detection and reproducible build input selection." },
+  { id: "outbound-network-policy", name: "Outbound IP policy and egress controls", category: "networking", state: "planned", note: "Requires per-workload egress policy, address controls and verified network namespace enforcement." },
+  { id: "edge-caching", name: "Global edge caching and cache invalidation", category: "delivery", state: "planned", note: "Requires a distributed cache/CDN, origin protection and explicit cache-control/invalidation semantics." },
+  { id: "maintenance-mode", name: "Maintenance mode and traffic draining", category: "operations", state: "planned", note: "Requires ingress-level maintenance responses, connection draining and safe recovery." },
+  { id: "performance-build-pipeline", name: "High-resource build and pre-deploy pipeline", category: "build", state: "planned", note: "Requires separately quota-controlled builder profiles and cost approval; it must not bypass isolation." },
+  { id: "private-links", name: "Private links to external infrastructure", category: "networking", state: "planned", note: "Requires secure cross-provider tunnels, key rotation and network policy; no paid tunnel is provisioned." },
+  { id: "team-access-control", name: "Workspace teams, roles and access controls", category: "governance", state: "planned", note: "Requires tenant membership, role-based authorization, invitation lifecycle and audit." },
+  { id: "terraform-provider", name: "Terraform provider and infrastructure API parity", category: "developer-experience", state: "planned", note: "Requires a versioned public resource API and lifecycle-safe provider implementation." },
+  { id: "datastore-ha-pitr", name: "Datastore high availability and point-in-time recovery", category: "data", state: "planned", note: "Requires WAL/archive policy, restore drills, replication/failover and tested recovery objectives." },
+  { id: "load-balancing", name: "Instance load balancing and traffic health", category: "networking", state: "planned", note: "Requires health-aware ingress targets, connection draining and safe endpoint updates." }]);
 
 const ALLOWED_FIELDS = new Set(["name", "type", "runtime", "region", "plan", "repo", "branch", "rootDir", "buildCommand", "startCommand", "publishDir", "dockerfilePath", "healthCheckPath", "autoDeploy", "numInstances", "cpuLimit", "memoryMb", "diskMb", "schedule", "envGroupIds", "ports"]);
 const NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
