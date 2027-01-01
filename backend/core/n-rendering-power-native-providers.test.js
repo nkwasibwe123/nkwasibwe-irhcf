@@ -34,3 +34,22 @@ test("native reconciler fails closed and never claims or executes queued work", 
   assert.equal(result.executionStarted, false);
   assert.equal(queueReads, 0);
 });
+
+
+test("native provider registry defines database, storage, ingress and observability contracts", () => {
+  const registry = createNativeProviderRegistry();
+  const contracts = {
+    database: { id: "db-local", costClass: "zero-cost-local", isolationVerified: true, provision() {}, inspect() {}, backup() {}, restore() {}, stop() {} },
+    storage: { id: "storage-local", costClass: "zero-cost-local", isolationVerified: true, provision() {}, inspect() {}, mount() {}, snapshot() {}, stop() {} },
+    ingress: { id: "ingress-local", costClass: "zero-cost-local", isolationVerified: true, publish() {}, inspect() {}, healthCheck() {}, unpublish() {} },
+    observability: { id: "observe-local", costClass: "zero-cost-local", isolationVerified: true, readLogs() {}, readMetrics() {}, configureAlerts() {}, inspect() {} }
+  };
+  for (const [kind, provider] of Object.entries(contracts)) registry.register(kind, provider);
+  const readiness = registry.readiness();
+  assert.equal(readiness.databaseReady, true);
+  assert.equal(readiness.storageReady, true);
+  assert.equal(readiness.ingressReady, true);
+  assert.equal(readiness.observabilityReady, true);
+  assert.equal(readiness.executionEnabled, false);
+  assert.throws(() => registry.register("database", { id: "db-bad", costClass: "zero-cost-local", isolationVerified: true, provision() {}, inspect() {}, backup() {}, stop() {} }), /missing restore/);
+});
