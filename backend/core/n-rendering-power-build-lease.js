@@ -52,7 +52,7 @@ function createNativeBuildLeaseController(pool, options = {}) {
     const tokenHash = hashToken(token);
     return transaction(async client => {
       const selected = await client.query(
-        `SELECT b.id, b.deployment_id, d.service_id, d.revision, b.status, b.source_revision, b.spec_snapshot, b.spec_version_snapshot,
+        `SELECT b.id, b.deployment_id, b.attempt_count, b.max_attempts, d.service_id, d.revision, b.status, b.source_revision, b.spec_snapshot, b.spec_version_snapshot,
                 b.attempt_count, b.lease_generation
            FROM n_rp_builds b JOIN n_rp_deployments d ON d.id=b.deployment_id
           WHERE d.status IN ('queued','building')
