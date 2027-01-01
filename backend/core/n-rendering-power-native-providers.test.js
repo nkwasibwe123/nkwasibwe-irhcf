@@ -4,6 +4,27 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createNativeProviderRegistry, createNativeReconciler } = require("./n-rendering-power-native-providers");
 
+function builderIsolationEvidence() {
+  return {
+    profile: "rootless-container",
+    verifiedAt: "2027-01-01T00:00:00.000Z",
+    auditReference: "audit://host-isolation/verified-001",
+    hostBoundaryVerified: true,
+    networkEgressPolicy: "deny-by-default",
+    ephemeralWorkspace: true,
+    readOnlyRootFilesystem: true,
+    noNewPrivileges: true,
+    dropAllCapabilities: true,
+    dockerSocketMounted: false,
+    hostPathMounts: false,
+    credentialIsolation: true,
+    networkNamespaceIsolated: true,
+    processNamespaceIsolated: true,
+    mountNamespaceIsolated: true,
+    resourceLimits: { cpuMillis: 2000, memoryMiB: 2048, diskMiB: 4096, pids: 256 }
+  };
+}
+
 test("native provider registry rejects unverified or non-zero-cost providers", () => {
   const registry = createNativeProviderRegistry();
   const builder = { id: "local-builder", costClass: "zero-cost-local", isolationVerified: false, build() {}, inspect() {}, stop() {} };
