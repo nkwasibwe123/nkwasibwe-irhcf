@@ -77,6 +77,19 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
       return res.status(201).json({ success: true, service, executable: false, provisioningStarted: false });
     }));
 
+    router.post("/services/:serviceId/rollback", run(async (req, res) => {
+      const targetDeploymentId = req.body?.targetDeploymentId;
+      if (typeof targetDeploymentId !== "string" || !/^[0-9a-f-]{36}$/i.test(targetDeploymentId)) {
+        return res.status(400).json({ success: false, code: "N_RP_INVALID_ROLLBACK_TARGET" });
+      }
+      const idempotencyKey = req.get("Idempotency-Key") || req.body?.idempotencyKey;
+      const deployment = await store.createRollbackDeployment(req.user.id, req.params.serviceId, targetDeploymentId, idempotencyKey);
+      return res.status(deployment.idempotentReplay ? 200 : 202).json({
+        success: true, deployment, rollbackQueued: true,
+        artifactRebuilt: false, executionStarted: false, runtimeProvisioningStarted: false,
+        message: "A new release using the previous healthy immutable artifact is queued; runtime execution is not enabled."
+      });
+    }));
     router.post("/services/:serviceId/deployments", run(async (req, res) => {
       const idempotencyKey = req.get("Idempotency-Key") || req.body?.idempotencyKey;
       const deployment = await store.createDeployment(req.user.id, req.params.serviceId, idempotencyKey, req.body?.sourceRevision ?? null);
