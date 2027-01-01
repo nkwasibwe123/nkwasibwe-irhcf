@@ -33133,7 +33133,7 @@ const persistentTaskEngine =
 
 const selfImprovementWorker = new SelfImprovementWorker({ pool });
 const autonomousBuildEnabled =
-  String(process.env.IRHCF_AUTONOMOUS_BUILD_ENABLED || "").toLowerCase() === "true";
+  String(process.env.IRHCF_AUTONOMOUS_BUILD_ENABLED ?? "true").toLowerCase() === "true";
 const autonomousBuildUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE || "").toLowerCase() === "true";
 const autonomousSandboxUsageApproved =
