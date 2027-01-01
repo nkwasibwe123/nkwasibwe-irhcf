@@ -32806,6 +32806,7 @@ const persistentTaskEngine =
         checkpoint,
         metadata,
         capabilityPlan,
+        taskAnalysis: suppliedTaskAnalysis,
         updateProgress
       }) => {
 
@@ -32847,7 +32848,10 @@ const persistentTaskEngine =
           }
         });
 
+        // Reuse the deterministic analysis already attached by TaskEngine.
+        // Re-analyze only for legacy callers that do not supply it.
         const taskAnalysis =
+          suppliedTaskAnalysis ||
           analyzeTask(
             executionTask,
             {
@@ -33129,13 +33133,18 @@ const persistentTaskEngine =
 
 const selfImprovementWorker = new SelfImprovementWorker({ pool });
 const autonomousBuildEnabled =
-  String(process.env.IRHCF_AUTONOMOUS_BUILD_ENABLED || "").toLowerCase() === "true";
+  String(process.env.IRHCF_AUTONOMOUS_BUILD_ENABLED ?? "true").toLowerCase() === "true";
 const autonomousBuildUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_PROVIDER_USAGE || "").toLowerCase() === "true";
 const autonomousSandboxUsageApproved =
   String(process.env.IRHCF_AUTONOMOUS_BUILD_ALLOW_BILLABLE_SANDBOX_USAGE || "").toLowerCase() === "true";
 const autonomousSandboxZeroCostConfirmed =
   String(process.env.IRHCF_SANDBOX_ZERO_COST_CONFIRMED || "").toLowerCase() === "true";
+// A private endpoint alone cannot prove that model inference is unmetered.
+// Require a separate explicit zero-cost declaration before treating it as
+// eligible for autonomous build execution.
+const autonomousLocalModelZeroCostConfirmed =
+  String(process.env.IRHCF_LOCAL_LLM_ZERO_COST_CONFIRMED || "").toLowerCase() === "true";
 
 const selfImprovementLifecycleAdapters = createCapabilityLifecycleAdapters({
   search: searchIRHCF,
@@ -33167,7 +33176,7 @@ const selfImprovementBuildWorker = new SelfImprovementBuildWorker({
   allowBillableSandboxUsage: autonomousSandboxUsageApproved,
   allowZeroCostSandboxUsage: autonomousSandboxZeroCostConfirmed,
   providerConfigured: Boolean(localModelConfigured),
-  localProviderConfigured: localModelConfigured,
+  localProviderConfigured: localModelConfigured && autonomousLocalModelZeroCostConfirmed,
   sandboxConfigured: autonomousSandboxConfigured,
   sandboxHealthCheck: () => checkSandboxRunner(),
   pollIntervalMs: Number(process.env.IRHCF_AUTONOMOUS_BUILD_INTERVAL_MS) || 60000,

@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const { SelfImprovementBuildWorker, capabilityName, candidateOutcome } = require("./self-improvement-build-worker");
 
 function proposalClient(calls) {
@@ -28,6 +29,26 @@ test("disabled lifecycle queue does not call the database or model provider", as
   assert.equal((await worker.tick()).skipped, true);
   assert.equal(connected, false);
   assert.equal(worker.getRuntimeState().authorized, false);
+});
+
+test("autonomous build monitor is active by default while execution remains fail-closed", async () => {
+  let databaseTouched = false;
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      async query() { databaseTouched = true; return { rows: [] }; },
+      async connect() { databaseTouched = true; throw new Error("must not connect"); }
+    },
+    logger: { info() {}, error() {} }
+  });
+  assert.equal(worker.enabled, true);
+  assert.equal(worker.getRuntimeState().authorized, false);
+  worker.start();
+  assert.equal(worker.getRuntimeState().running, true);
+  assert.equal(worker.getRuntimeState().disabledReason !== null, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(databaseTouched, false);
+  worker.stop();
+  assert.equal(worker.getRuntimeState().running, false);
 });
 
 test("enabled worker starts the real durable capability lifecycle for one proposal", async () => {
@@ -100,11 +121,13 @@ test("active lifecycle records are reconciled after a worker restart", async () 
   assert.equal(result.reconciled, 1);
   assert.equal(result.started, 0);
   const update = calls.find(call => call.sql.includes("SET build_status=$2"));
-  assert.equal(update.params[1], "CANDIDATE_READY_FOR_REVIEW");
+  assert.equal(update.params[1], "RELEASE_BLOCKED");
 });
 
-test("only an unpublished candidate can become ready for human review", () => {
-  assert.equal(candidateOutcome({ status: "blocked", artifacts: [{ kind: "unpublished_candidate" }] }).status, "CANDIDATE_READY_FOR_REVIEW");
+test("unpublished candidates are independently assessed and fail closed without release evidence", () => {
+  const blocked = candidateOutcome({ status: "blocked", artifacts: [{ kind: "unpublished_candidate" }] });
+  assert.equal(blocked.status, "RELEASE_BLOCKED");
+  assert.match(blocked.error, /Release readiness is blocked/);
   assert.equal(candidateOutcome({ status: "blocked", artifacts: [] }).status, "BLOCKED");
   assert.equal(candidateOutcome({ status: "failed", artifacts: [] }).status, "FAILED");
   const failedAfterArtifact = candidateOutcome({
@@ -114,6 +137,63 @@ test("only an unpublished candidate can become ready for human review", () => {
   });
   assert.equal(failedAfterArtifact.status, "FAILED");
   assert.match(failedAfterArtifact.error, /Security review failed/);
+});
+
+test("candidateOutcome records objective approval without promoting or deploying", () => {
+  const { REQUIRED_CI_CHECKS, stableSerialize } = require("./release-readiness-gate");
+  const now = Date.now();
+  const fresh = new Date(now - 1000).toISOString();
+  const sha = "a".repeat(40);
+  const keys = crypto.generateKeyPairSync("ed25519");
+  const previousTrustKey = process.env.IRHCF_RELEASE_EVIDENCE_PUBLIC_KEY;
+  process.env.IRHCF_RELEASE_EVIDENCE_PUBLIC_KEY = keys.publicKey.export({ type: "spki", format: "pem" });
+  try {
+    const releaseEvidence = {
+      ciChecks: REQUIRED_CI_CHECKS.map(name => ({ name, status: "success", commitSha: sha, completedAt: fresh })),
+      testSuites: Object.fromEntries(["unit", "integration", "security", "build"].map(name =>
+        [name, { status: "passed", commitSha: sha }]
+      )),
+      securityAudit: { status: "passed", commitSha: sha, criticalFindings: 0, highFindings: 0, completedAt: fresh },
+      costPolicy: { zeroCostConfirmed: true, billableOperations: 0, unapprovedCharges: 0 },
+      artifacts: [{ name: "candidate.tar.gz", verified: true, content: "candidate archive", bytes: Buffer.byteLength("candidate archive"), sha256: crypto.createHash("sha256").update("candidate archive").digest("hex") }],
+      stagingHealth: { status: "healthy", verified: true, commitSha: sha, checkedAt: fresh },
+      rollback: { verified: true, strategy: "Restore previous immutable release and verify service health." }
+    };
+    releaseEvidence.attestation = {
+      algorithm: "ed25519",
+      signature: crypto.sign(null, Buffer.from(stableSerialize(releaseEvidence), "utf8"), keys.privateKey).toString("base64")
+    };
+    const record = {
+      status: "blocked",
+      commitSha: sha,
+      artifacts: [{ kind: "unpublished_candidate" }],
+      releaseEvidence
+    };
+    const outcome = candidateOutcome(record);
+    assert.equal(outcome.status, "RELEASE_READINESS_APPROVED");
+    assert.equal(outcome.releaseAssessment.approved, true);
+    assert.match(outcome.error, /no promotion or deployment/i);
+  } finally {
+    if (previousTrustKey === undefined) delete process.env.IRHCF_RELEASE_EVIDENCE_PUBLIC_KEY;
+    else process.env.IRHCF_RELEASE_EVIDENCE_PUBLIC_KEY = previousTrustKey;
+  }
+});
+
+test("persists the complete release assessment as durable JSON evidence", async () => {
+  const calls = [];
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      async query(sql, params) { calls.push({ sql, params }); return { rows: [] }; },
+      async connect() { throw new Error("not used"); }
+    }
+  });
+  const record = { status: "blocked", commitSha: "a".repeat(40), artifacts: [{ kind: "unpublished_candidate" }] };
+  const outcome = await worker.persistOutcome("proposal-evidence", record);
+  const update = calls.find(call => call.sql.includes("build_evidence=$4::jsonb"));
+  assert.ok(update);
+  assert.equal(update.params[1], "RELEASE_BLOCKED");
+  assert.deepEqual(JSON.parse(update.params[3]), outcome.releaseAssessment);
+  assert.equal(outcome.releaseAssessment.failures.includes("CI_EVIDENCE_FRESH_AND_REVISION_BOUND"), true);
 });
 
 test("capability names are normalized and bounded", () => {
@@ -153,8 +233,27 @@ test("reused lifecycle completion is observed and persisted for human review", a
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(result.reused, true);
   const outcome = calls.find(call => call.sql.includes("SET build_status=$2"));
-  assert.equal(outcome.params[1], "CANDIDATE_READY_FOR_REVIEW");
+  assert.equal(outcome.params[1], "RELEASE_BLOCKED");
   assert.ok(calls.some(call => call.sql.includes("SET build_status=")));
+});
+
+test("configured local model is not treated as zero-cost without explicit confirmation", () => {
+  const worker = new SelfImprovementBuildWorker({
+    pool: {
+      query: async () => ({ rows: [] }),
+      connect: async () => ({ query: async () => ({ rows: [] }), release() {} })
+    },
+    lifecycleRuntime: { start: async () => ({ completion: Promise.resolve({}) }) },
+    enabled: true,
+    providerConfigured: true,
+    localProviderConfigured: false,
+    allowBillableProviderUsage: false,
+    sandboxConfigured: true,
+    allowZeroCostSandboxUsage: true,
+    sandboxHealthCheck: async () => ({ ready: true })
+  });
+  assert.equal(worker.isAuthorized, false);
+  assert.match(worker.disabledReason, /IRHCF_LOCAL_LLM_ZERO_COST_CONFIRMED/);
 });
 
 test("configured local model permits candidate builds without billable-provider approval", async () => {
@@ -216,6 +315,9 @@ test("daily proposal budget is database-serialized and prevents extra candidate 
   const budgetIndex = transactionQueries.findIndex(sql => sql.includes("COUNT(*)::int AS count"));
   assert.ok(lockIndex >= 0, "worker must acquire the database-wide budget lock");
   assert.ok(budgetIndex > lockIndex, "budget must be counted only after acquiring the lock");
+  const budgetSql = transactionQueries[budgetIndex];
+  assert.match(budgetSql, /RELEASE_BLOCKED/);
+  assert.match(budgetSql, /RELEASE_READINESS_APPROVED/);
   assert.ok(transactionQueries.includes("COMMIT"));
 });
 

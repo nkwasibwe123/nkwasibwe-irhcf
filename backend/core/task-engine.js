@@ -22,8 +22,10 @@ const crypto = require("crypto");
 const express = require("express");
 const { buildTaskArtifacts, requestedArtifacts } = require("./task-artifacts");
 const { buildRequestCapabilityPlan, buildUserRequirementManifest } = require("./request-capability-planner");
+const { analyzeTask } = require("./task-orchestrator");
 const { createSoftwareFactoryRepositoryAdapter } = require("./software-factory-repository-adapter");
 const { createSoftwareFactoryCandidateService, isSoftwareFactoryMetadata } = require("./software-factory-candidate-service");
+const { reviewTaskQuality } = require("./quality-guardian");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
@@ -239,6 +241,14 @@ class TaskEngine {
       ...metadata,
       originalUserRequest: cleanTask,
       userRequirementManifest: requirementManifest,
+      // Preserve deterministic multi-agent analysis for the executor. This
+      // is planning context only; execution and authorization remain in the
+      // injected executor and existing policy gates.
+      taskAnalysis: metadata?.taskAnalysis || analyzeTask(cleanTask, {
+        userId,
+        sessionId,
+        chatProfile: metadata?.chatProfile || null
+      }),
       // The chat endpoint and direct task API share the same planner. A caller
       // may provide a registry-enriched plan; otherwise never skip preflight.
       requestCapabilityPlan: metadata?.requestCapabilityPlan ||
@@ -941,6 +951,12 @@ class TaskEngine {
           checkpoint: task.checkpoint || {},
           metadata: task.metadata || {},
           capabilityPlan: task.metadata?.requestCapabilityPlan || null,
+          // Agent routing, capabilities, and ordered plan from the pure
+          // orchestrator are supplied as context, never as authorization.
+          taskAnalysis: task.metadata?.taskAnalysis || null,
+          // Expose the lossless checklist directly while preserving the full
+          // original request in metadata for downstream agents.
+          requirementManifest: task.metadata?.userRequirementManifest || null,
           signal: controller.signal,
           updateProgress: async (update) =>
             this.updateProgress(task.id, update)
@@ -1326,6 +1342,31 @@ class TaskEngine {
 
         throw verificationError;
       }
+
+      // Independent deterministic quality review runs after the configured
+      // verifier and before any result/artifact is committed as COMPLETED.
+      const qualityGuardian = reviewTaskQuality({
+        task,
+        result: executionResult,
+        verification
+      });
+      if (!qualityGuardian.passed) {
+        const qualityError = new Error(
+          "Quality Guardian rejected the result: " + qualityGuardian.failures.join(", ")
+        );
+        qualityError.code = "TASK_QUALITY_GUARDIAN_REJECTED";
+        await this.finishAgentStep(
+          verifyStep.id,
+          "failed",
+          qualityGuardian,
+          qualityError.message
+        );
+        throw qualityError;
+      }
+      verification = {
+        ...(verification && typeof verification === "object" ? verification : { verified: true }),
+        qualityGuardian
+      };
 
       await this.assertTaskStillOwned(task.id);
 
@@ -1888,6 +1929,11 @@ function createTaskRouter({
         priority: req.body?.priority,
         metadata: {
           ...suppliedMetadata,
+          taskAnalysis: suppliedMetadata.taskAnalysis || analyzeTask(taskText, {
+            userId: req.user.id,
+            sessionId: req.body?.sessionId || null,
+            chatProfile: suppliedMetadata.chatProfile || null
+          }),
           requestCapabilityPlan: capabilityPlan
         },
         maxAttempts: req.body?.maxAttempts

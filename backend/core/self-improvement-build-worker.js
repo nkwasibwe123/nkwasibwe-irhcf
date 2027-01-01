@@ -1,5 +1,7 @@
 "use strict";
 
+const { assessReleaseReadiness } = require("./release-readiness-gate");
+
 function asJson(value, maxBytes = 12000) {
   let encoded;
   try { encoded = JSON.stringify(value ?? null); } catch { encoded = "null"; }
@@ -31,8 +33,8 @@ function candidateOutcome(record) {
   const failure = String(blocker?.reason || record?.error || "Lifecycle failed before a release candidate was verified.").slice(0, 1000);
 
   // A failed lifecycle is never promotable, even if an earlier stage left
-  // an unpublished artifact behind. Only non-failed terminal records may
-  // surface a candidate for human review.
+  // an unpublished artifact behind. Candidate readiness is assessed by a
+  // separate deterministic gate; approval never promotes or deploys it.
   if (record?.status === "failed") {
     return { status: "FAILED", error: failure };
   }
@@ -40,23 +42,24 @@ function candidateOutcome(record) {
   const artifacts = Array.isArray(record?.artifacts) ? record.artifacts : [];
   const hasCandidate = artifacts.some(item => item?.kind === "unpublished_candidate");
   if (hasCandidate) {
+    const assessment = assessReleaseReadiness(record);
     return {
-      status: "CANDIDATE_READY_FOR_REVIEW",
-      error: "Lifecycle produced an unpublished candidate. Human review and explicit promotion remain required."
+      status: assessment.status,
+      error: assessment.approved
+        ? "Objective release-readiness checks passed. Candidate remains unpublished; no promotion or deployment was performed."
+        : "Release readiness is blocked: " + assessment.failures.join(", "),
+      releaseAssessment: assessment
     };
   }
 
-  return {
-    status: "BLOCKED",
-    error: failure
-  };
+  return { status: "BLOCKED", error: failure };
 }
 
 class SelfImprovementBuildWorker {
   constructor({
     pool,
     lifecycleRuntime,
-    enabled = false,
+    enabled = true,
     allowBillableProviderUsage = false,
     allowBillableSandboxUsage = false,
     allowZeroCostSandboxUsage = false,
@@ -106,7 +109,11 @@ class SelfImprovementBuildWorker {
     if (!this.enabled) return "IRHCF_AUTONOMOUS_BUILD_ENABLED is not true";
     if (this.maxProposalsPerDay === 0) return "Autonomous build daily proposal budget is set to zero";
     if (!this.providerConfigured) return "No local or OpenAI model provider is configured";
-    if (!this.localProviderConfigured && !this.allowBillableProviderUsage) return "Explicit billable-provider usage approval is not configured";
+    if (!this.localProviderConfigured && !this.allowBillableProviderUsage) {
+      return this.providerConfigured
+        ? "Local model zero-cost status is not explicitly confirmed (IRHCF_LOCAL_LLM_ZERO_COST_CONFIRMED)"
+        : "No local or OpenAI model provider is configured";
+    }
     if (!this.sandboxConfigured) return "Isolated sandbox runner is not configured";
     if (!this.allowZeroCostSandboxUsage && !this.allowBillableSandboxUsage) return "Explicit zero-cost sandbox confirmation or billable sandbox approval is required";
     if (typeof this.lifecycleRuntime?.start !== "function") return "Capability lifecycle runtime is unavailable";
@@ -118,9 +125,9 @@ class SelfImprovementBuildWorker {
     const outcome = candidateOutcome(record);
     await this.pool.query(
       `UPDATE self_improvement_proposals
-       SET build_status=$2, build_error=$3, updated_at=CURRENT_TIMESTAMP
+       SET build_status=$2, build_error=$3, build_evidence=$4::jsonb, updated_at=CURRENT_TIMESTAMP
        WHERE id=$1 AND build_status='RUNNING'`,
-      [proposalId, outcome.status, outcome.error]
+      [proposalId, outcome.status, outcome.error, JSON.stringify(outcome.releaseAssessment || null)]
     );
     return outcome;
   }
@@ -228,7 +235,7 @@ class SelfImprovementBuildWorker {
         `SELECT COUNT(*)::int AS count
          FROM self_improvement_proposals
          WHERE build_requested_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
-           AND build_status IN ('RUNNING','CANDIDATE_READY_FOR_REVIEW','BLOCKED','FAILED')`
+           AND build_status IN ('RUNNING','CANDIDATE_READY_FOR_REVIEW','BLOCKED','FAILED','RELEASE_BLOCKED','RELEASE_READINESS_APPROVED')`
       );
       const proposalsStarted = Number(budget.rows?.[0]?.count || 0);
       if (proposalsStarted >= this.maxProposalsPerDay) {
@@ -360,15 +367,18 @@ class SelfImprovementBuildWorker {
 
   start() {
     if (this.running) return this;
+    // The worker supervisor is active by default. Execution remains fail-closed:
+    // tick() will not touch the database, provider or sandbox until every
+    // explicit zero-cost/provider/sandbox authorization gate is satisfied.
     this.running = true;
-    if (!this.isAuthorized) {
-      this.logger.info?.("[SELF_IMPROVEMENT_BUILD] Disabled:", this.disabledReason);
-      return this;
-    }
     this.timer = setInterval(() => this.tick().catch(() => {}), this.pollIntervalMs);
     if (typeof this.timer.unref === "function") this.timer.unref();
+    if (!this.isAuthorized) {
+      this.logger.info?.("[SELF_IMPROVEMENT_BUILD] Active monitor; build execution gated:", this.disabledReason);
+    } else {
+      this.logger.info?.("[SELF_IMPROVEMENT_BUILD] Authorized lifecycle candidate worker started.");
+    }
     this.tick().catch(() => {});
-    this.logger.info?.("[SELF_IMPROVEMENT_BUILD] Lifecycle candidate worker started.");
     return this;
   }
 
