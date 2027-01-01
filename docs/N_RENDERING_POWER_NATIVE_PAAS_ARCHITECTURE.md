@@ -202,3 +202,8 @@ Every native service has a monotonically increasing specification version and an
 ## Project audit history
 
 The native control plane exposes bounded, paginated audit history for each project. Queries are scoped by both the authenticated platform owner and the project ownership relation; pagination limits are validated at the API boundary. The audit feed contains resource/action metadata and deliberately excludes secret values.
+
+
+## Immutable deployment configuration snapshots
+
+A deployment request captures the service specification version while holding the service row lock. The durable deployment and build records both retain that version and the complete normalized specification snapshot; subsequent edits cannot mutate an already queued build. Rollback reads the original successful deployment's stored build snapshot, spec version, health-check configuration, artifact digest and provenance. It does not accidentally combine an old image with the current service configuration. PostgreSQL integration tests exercise a service edit after a healthy deployment and verify that rollback restores the historical configuration snapshot.
