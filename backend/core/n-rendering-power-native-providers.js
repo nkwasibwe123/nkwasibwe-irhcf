@@ -49,10 +49,15 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
     if (kind === "builder") {
       const evidence = provider.isolationEvidence;
       const limits = evidence?.resourceLimits;
+      const evidenceKeys = ["profile", "verifiedAt", "auditReference", "hostBoundaryVerified", "networkEgressPolicy", "ephemeralWorkspace", "readOnlyRootFilesystem", "noNewPrivileges", "dropAllCapabilities", "dockerSocketMounted", "hostPathMounts", "credentialIsolation", "networkNamespaceIsolated", "processNamespaceIsolated", "mountNamespaceIsolated", "resourceLimits"];
+      const limitKeys = ["cpuMillis", "memoryMiB", "diskMiB", "pids"];
       const evidenceValid = evidence && typeof evidence === "object" && !Array.isArray(evidence) &&
+        Object.keys(evidence).length === evidenceKeys.length && Object.keys(evidence).every(key => evidenceKeys.includes(key)) &&
+        limits && typeof limits === "object" && !Array.isArray(limits) &&
+        Object.keys(limits).length === limitKeys.length && Object.keys(limits).every(key => limitKeys.includes(key)) &&
         ["rootless-container", "microvm", "gvisor", "kata"].includes(evidence.profile) &&
         typeof evidence.verifiedAt === "string" && !Number.isNaN(Date.parse(evidence.verifiedAt)) &&
-        typeof evidence.auditReference === "string" && evidence.auditReference.trim().length >= 8 && evidence.auditReference.length <= 240 &&
+        typeof evidence.auditReference === "string" && /^[a-zA-Z0-9:/._-]{8,240}$/.test(evidence.auditReference) &&
         evidence.hostBoundaryVerified === true && evidence.networkEgressPolicy === "deny-by-default" &&
         evidence.ephemeralWorkspace === true && evidence.readOnlyRootFilesystem === true &&
         evidence.noNewPrivileges === true && evidence.dropAllCapabilities === true &&
