@@ -15,7 +15,8 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
       if (sql.includes("SELECT s.id, s.environment_id, p.id AS project_id")) return { rowCount: 1, rows: [{ id: params[0], project_id: "project-1" }] };
       if (sql.includes("FROM n_rp_deployments d LEFT JOIN n_rp_builds b")) {
         const found = deployments.find(d => d.service_id === params[0] && d.idempotency_key === params[1]);
-        const build = found && builds.find(b => b.deployment_id === found.id);\n        return { rowCount: found ? 1 : 0, rows: found ? [{ ...found, build_id: build?.id, build_status: build?.status, idempotentReplay: true }] : [] };
+        const build = found && builds.find(b => b.deployment_id === found.id);
+        return { rowCount: found ? 1 : 0, rows: found ? [{ ...found, build_id: build?.id, build_status: build?.status, idempotentReplay: true }] : [] };
       }
       if (sql.includes("SELECT COALESCE(MAX(revision)")) return { rows: [{ revision: String(deployments.filter(d => d.service_id === params[0]).length + 1) }] };
       if (sql.includes("INSERT INTO n_rp_builds")) {
@@ -124,9 +125,12 @@ test("native deployment requests are durable, sequential and idempotent", async 
   const second = await store.createDeployment("7", "service-1", "request-key-0002", "main-def456");
   assert.equal(first.revision, 1);
   assert.equal(first.status, "queued");
-  assert.equal(first.idempotentReplay, false);\n  assert.ok(first.build_id);\n  assert.equal(first.build_status, "queued");
+  assert.equal(first.idempotentReplay, false);
+  assert.ok(first.build_id);
+  assert.equal(first.build_status, "queued");
   assert.equal(replay.id, first.id);
-  assert.equal(replay.idempotentReplay, true);\n  assert.equal(replay.build_id, first.build_id);
+  assert.equal(replay.idempotentReplay, true);
+  assert.equal(replay.build_id, first.build_id);
   assert.equal(second.revision, 2);
   assert.ok(pool.statements.some(x => x.sql.includes("deployment.queued")));
 });
