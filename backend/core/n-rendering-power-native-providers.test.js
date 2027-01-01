@@ -19,6 +19,8 @@ test("native provider registry validates interfaces and reports readiness withou
   registry.register("builder", { id: "local-builder", costClass: "zero-cost-local", isolationVerified: true, build() {}, inspect() {}, stop() {} });
   registry.register("runtime", { id: "local-runtime", costClass: "zero-cost-local", isolationVerified: true, deploy() {}, inspect() {}, healthCheck() {}, stop() {} });
   assert.equal(registry.list().length, 2);
+  assert.equal(registry.readiness().deployReady, false);
+  registry.register("ingress", { id: "local-ingress", costClass: "zero-cost-local", isolationVerified: true, publish() {}, inspect() {}, healthCheck() {}, unpublish() {} });
   assert.equal(registry.readiness().deployReady, true);
   assert.equal(registry.readiness().executionEnabled, false);
 });
