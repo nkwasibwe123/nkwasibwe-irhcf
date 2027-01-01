@@ -207,6 +207,48 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const cancellationEvents = await store.listDeploymentEvents("1", cancellable.id);
     assert.deepEqual(cancellationEvents.map(event => event.to_status), ["queued", "cancelled"]);
 
+    const metadataSecurityDeployment = await store.createDeployment("1", service.id, "integration-metadata-security-0001", "main-metadata-security");
+    const metadataSecurityBuild = await store.getBuild("1", metadataSecurityDeployment.id);
+    const metadataEventsBefore = await scoped.query(
+      "SELECT COUNT(*)::integer AS count FROM n_rp_build_events WHERE build_id=$1",
+      [metadataSecurityBuild.id]
+    );
+    for (const unsafeMetadata of [
+      { apiToken: "private-secret-value" },
+      { password: "private-secret-value" },
+      { reason: "Bearer abcdefghijklmnop" },
+      { source: { nested: "value" } },
+      { arbitrary: "unapproved-field" },
+      { reason: "x".repeat(161) }
+    ]) {
+      await assert.rejects(
+        () => store.transitionBuild(metadataSecurityBuild.id, "queued", "cancelled", unsafeMetadata),
+        error => error.code === "N_RP_INVALID_BUILD_EVENT_METADATA" && error.status === 400
+      );
+    }
+    const metadataEventsAfter = await scoped.query(
+      "SELECT COUNT(*)::integer AS count FROM n_rp_build_events WHERE build_id=$1",
+      [metadataSecurityBuild.id]
+    );
+    assert.equal(metadataEventsAfter.rows[0].count, metadataEventsBefore.rows[0].count,
+      "rejected metadata must not write an event or mutate build state");
+    assert.equal((await store.getBuild("1", metadataSecurityDeployment.id)).status, "queued");
+    await store.transitionBuild(metadataSecurityBuild.id, "queued", "cancelled", {
+      source: "native-build-worker",
+      reason: "owner_requested",
+      leaseRevoked: false
+    });
+    const persistedMetadata = await scoped.query(
+      "SELECT metadata FROM n_rp_build_events WHERE build_id=$1 AND event_type='build.cancelled'",
+      [metadataSecurityBuild.id]
+    );
+    assert.deepEqual(persistedMetadata.rows[0].metadata, {
+      source: "native-build-worker",
+      reason: "owner_requested",
+      leaseRevoked: false
+    });
+    assert.equal(JSON.stringify(persistedMetadata.rows).includes("private-secret-value"), false);
+
     const activeCancellation = await store.createDeployment("1", service.id, "integration-cancel-active-0001", "main-cancel-active");
     const activeCancellationLease = await store.claimNextBuild("worker-active-cancel");
     assert.equal(activeCancellationLease.deployment_id, activeCancellation.id);
