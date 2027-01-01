@@ -169,6 +169,10 @@ test("native deployment requests are durable, sequential and idempotent", async 
   assert.equal(replay.build_id, first.build_id);
   assert.equal(second.revision, 2);
   assert.ok(pool.statements.some(x => x.sql.includes("deployment.queued")));
+  const deploymentInsert = pool.statements.find(x => x.sql.includes("INSERT INTO n_rp_deployments") && x.sql.includes("spec_version_snapshot"));
+  assert.ok(deploymentInsert, "deployment insert must persist spec version snapshot");
+  const buildInsert = pool.statements.find(x => x.sql.includes("INSERT INTO n_rp_builds") && x.sql.includes("spec_version_snapshot"));
+  assert.ok(buildInsert, "build insert must persist spec version snapshot");
 });
 
 test("native deployment state transitions use compare-and-set and reject illegal transitions", async () => {
