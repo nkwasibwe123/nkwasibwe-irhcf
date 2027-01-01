@@ -86,8 +86,16 @@ const { createNRenderingPowerRouter } = require("./routes/n-rendering-power");
 const { createNativeNRenderingPowerRouter } = require("./routes/n-rendering-power-native");
 const { createNativeNRenderingPowerStore } = require("./core/n-rendering-power-native-store");
 const { createNativeProviderRegistry } = require("./core/n-rendering-power-native-providers");
+const { createNativeBuildQueueMonitor } = require("./core/n-rendering-power-build-monitor");
 const nativeNRenderingPowerStore = createNativeNRenderingPowerStore(pool);
 const nativeNRenderingPowerProviders = createNativeProviderRegistry();
+const nativeNRenderingPowerBuildMonitor = createNativeBuildQueueMonitor({
+  store: nativeNRenderingPowerStore,
+  providers: nativeNRenderingPowerProviders,
+  enabled: process.env.N_RP_BUILD_WORKER_ENABLED !== "false" && process.env.N_RP_BUILD_WORKER_ENABLED !== "0",
+  pollIntervalMs: Number(process.env.N_RP_BUILD_WORKER_POLL_INTERVAL_MS) || 30000,
+  logger: console
+});
 const githubAppClient = createGitHubAppClient();
 const { createSocialRouter, ensureSocialSchema } = require("./routes/social-routes");
 const { SelfImprovementWorker } = require("./core/self-improvement-worker");
@@ -33403,6 +33411,7 @@ const nInternetSyncWorker = nInternetSyncQueue
 
 const workerSupervisor = new WorkerSupervisor({
   workers: [
+    { name: "n-rendering-power-build-monitor", instance: nativeNRenderingPowerBuildMonitor },
     { name: "task-engine", instance: persistentTaskEngine },
     { name: "schedule", instance: scheduleWorker },
     { name: "self-improvement", instance: selfImprovementWorker },
