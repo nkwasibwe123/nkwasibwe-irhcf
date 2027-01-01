@@ -474,7 +474,7 @@ test("native build event metadata accepts only bounded allowlisted scalar fields
     attempt: 1,
     maxAttempts: 3
   });
-  const eventInsert = pool.statements.find(x => x.sql.includes("INSERT INTO n_rp_build_events") && x.sql.includes("build.cancelled"));
+  const eventInsert = pool.statements.find(x => x.sql.includes("INSERT INTO n_rp_build_events") && x.params[3] === "build.cancelled");
   assert.ok(eventInsert, "valid event metadata should be persisted");
   assert.equal(eventInsert.params[4], JSON.stringify({
     source: "native-build-worker",
