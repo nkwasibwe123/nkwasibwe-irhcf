@@ -135,6 +135,9 @@ function createNativeBuildWorker({
         let allowedRepositoryPath = null;
         const resolveAllowedSourceTarget = async inputUrl => {
           let candidate;
+          if (typeof inputUrl !== "string" || inputUrl.includes("\\\\")) {
+            throw Object.assign(new Error("Source URL is invalid."), { code: "N_RP_SOURCE_URL_INVALID" });
+          }
           try { candidate = new URL(inputUrl); }
           catch { throw Object.assign(new Error("Source URL is invalid."), { code: "N_RP_SOURCE_URL_INVALID" }); }
           const hostname = candidate.hostname.toLowerCase().replace(/\.$/, "");
@@ -155,7 +158,8 @@ function createNativeBuildWorker({
           if (!allowedSourceHosts?.has(hostname)) {
             throw Object.assign(new Error("Source transport host is outside the admitted repository source boundary."), { code: "N_RP_SOURCE_HOST_BLOCKED" });
           }
-          if (!allowedRepositoryPath || (requestPath !== allowedRepositoryPath && !requestPath.startsWith(allowedRepositoryPath + "/"))) {
+          if (!allowedRepositoryPath || !requestPath ||
+              (requestPath !== allowedRepositoryPath && !requestPath.startsWith(allowedRepositoryPath + "/"))) {
             throw Object.assign(new Error("Source transport path is outside the configured repository boundary."), { code: "N_RP_SOURCE_PATH_BLOCKED" });
           }
           return resolveSourceTarget(inputUrl);
