@@ -116,7 +116,8 @@ function createNativeProviderRegistry() {
       executionEnabled: false,
       reason: "Providers are interfaces only; an explicit operator-controlled execution enablement and host readiness check are still required."
     };
-    readiness.deployReady = readiness.buildReady && readiness.runtimeReady && readiness.ingressReady;
+    readiness.providerSetReady = readiness.buildReady && readiness.runtimeReady && readiness.ingressReady;
+    readiness.deployReady = readiness.providerSetReady && readiness.executionEnabled === true;
     return readiness;
   }
 
