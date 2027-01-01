@@ -156,6 +156,14 @@ function makeStore(pool) {
   return createNativeNRenderingPowerStore(pool, { buildLeaseController: controller });
 }
 
+test("native store keeps build claims disabled unless explicitly enabled by trusted configuration", async () => {
+  const store = createNativeNRenderingPowerStore(fakePool());
+  await assert.rejects(
+    () => store.claimNextBuild("production-worker"),
+    error => error.code === "N_RP_BUILD_CLAIM_DISABLED" && error.status === 503
+  );
+});
+
 test("native store creates additive owner-scoped schema and indexes", async () => {
   const pool = fakePool();
   const store = makeStore(pool);
