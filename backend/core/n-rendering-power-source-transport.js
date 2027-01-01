@@ -19,7 +19,7 @@ function normalizeHeaders(headers) {
   for (const [name, value] of Object.entries(headers)) {
     const key = name.toLowerCase();
     const textValue = Array.isArray(value) ? value.join(",") : value;
-    if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(key) || BLOCKED_HEADERS.has(key) ||
+    if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(key) || (BLOCKED_HEADERS.has(key) || /authorization|cookie|token|secret|credential|api[-_]?key/i.test(key)) ||
         !(typeof value === "string" || (Array.isArray(value) && value.every(item => typeof item === "string"))) ||
         textValue.length > 4096) {
       throw transportError("N_RP_SOURCE_HEADERS_INVALID", "Source request headers contain unsupported or sensitive values.");
