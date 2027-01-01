@@ -285,7 +285,7 @@ test("native release state machine requires provider-issued health attestation b
   const attestation = await registry.checkReleaseHealth("local-runtime", { releaseId: release.id, endpoint: starting.endpoint, artifactDigest: digest, healthCheckPath: "/health" });
   const promoted = await store.transitionRelease(release.id, "starting", "healthy", { healthAttestation: attestation });
   assert.equal(promoted.status, "healthy");
-  await assert.rejects(() => store.transitionRelease(release.id, "healthy", "unhealthy", { healthAttestation: attestation }), error => error.code === "N_RP_RUNTIME_HEALTH_ATTESTATION_MISMATCH" || error.code === "N_RP_INVALID_RELEASE_TRANSITION");
+  await assert.rejects(() => store.transitionRelease(release.id, "healthy", "unhealthy", { healthAttestation: attestation }), error => error.code === "N_RP_HEALTH_ATTESTATION_REPLAYED");
 });
 
 
