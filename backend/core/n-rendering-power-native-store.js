@@ -359,13 +359,18 @@ function createNativeNRenderingPowerStore(pool) {
     const builderId = String(artifact?.builderProviderId || "");
     const provenance = artifact?.provenance;
     if (!/^sha256:[a-f0-9]{64}$/.test(digest) ||
-        !/^[a-z0-9.-]+(?::[0-9]{1,5})?\/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$/.test(reference) ||
+        !/^[a-z0-9.-]+(?::[0-9]{1,5})?\/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$/.test(reference) || !reference.endsWith("@" + digest) ||
         (sbomDigest !== null && !/^sha256:[a-f0-9]{64}$/.test(sbomDigest)) ||
         !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(builderId) ||
-        !provenance || typeof provenance !== "object" || Array.isArray(provenance)) {
+        !provenance || typeof provenance !== "object" || Array.isArray(provenance) || provenance.builderId !== builderId || JSON.stringify(provenance).length > 32768 || /secret|token|password|credential|api.?key|private.?key/i.test(JSON.stringify(provenance))) {
       throw Object.assign(new Error("Build artifact must include verified SHA-256 digest, immutable OCI reference, builder identity and provenance."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
     }
     return withTransaction(async client => {
+      const current = await client.query("SELECT source_revision FROM n_rp_builds WHERE id=$1 AND status='building' FOR UPDATE", [buildId]);
+      if (!current.rowCount) throw Object.assign(new Error("Build must be in building state before an artifact can be recorded."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
+      if (provenance.sourceRevision !== undefined && provenance.sourceRevision !== current.rows[0].source_revision) {
+        throw Object.assign(new Error("Build provenance source revision does not match the queued source revision."), { status: 400, code: "N_RP_BUILD_PROVENANCE_MISMATCH" });
+      }
       const updated = await client.query(
         "UPDATE n_rp_builds SET status='succeeded', builder_provider_id=$2, artifact_digest=$3, artifact_reference=$4, sbom_digest=$5, provenance=$6::jsonb, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building' RETURNING id, deployment_id, status, artifact_digest, artifact_reference, sbom_digest",
         [buildId, builderId, digest, reference, sbomDigest, JSON.stringify(provenance)]
