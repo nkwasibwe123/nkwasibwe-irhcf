@@ -28,7 +28,7 @@ test("card page uses the NCC API mount and does not ask for sex-category data",(
   assert.match(source,/call\("\/api\/ncc\/card"\)/);
   assert.match(source,/call\("\/api\/ncc\/card\/issue"/);
   assert.doesNotMatch(source,/nccGateCategory|nccGateConsent|sexCode|publicSexCodeConsent/);
-  assert.match(source,/created automatically when your Nkwasibwe IRHCF account is created/);
+  assert.match(html,/created automatically when your Nkwasibwe IRHCF account is created/);
 });
 
 test("NCC social pages retain the signed-fetch bridge required by existing features",()=>{
