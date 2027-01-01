@@ -36,7 +36,11 @@ test("new-account card schema installs transactional automatic issuance and back
   assert.match(ddl,/CREATE TRIGGER users_auto_issue_ncc_card\s+AFTER INSERT ON users/);
   assert.match(ddl,/CREATE OR REPLACE FUNCTION ncc_validate_member_number_format/);
   assert.match(ddl,/BEFORE INSERT OR UPDATE ON ncc_member_cards/);
-  assert.match(ddl,/Keep legacy columns untouched/);
+  assert.match(ddl,/ALTER COLUMN sex_code DROP NOT NULL/);
+  assert.match(ddl,/ALTER COLUMN sex_code_public_consent DROP NOT NULL/);
+  assert.match(ddl,/ALTER COLUMN sex_code_public_consent DROP DEFAULT/);
+  assert.match(ddl,/pg_get_constraintdef\(oid\) ILIKE/);
+  assert.doesNotMatch(ddl,/DROP COLUMN\s+(?:IF EXISTS\s+)?(?:sex_code|sex_code_public_consent)/i,"historical values must be preserved");
   assert.match(ddl,/ncc_backfill/);
   assert.equal(statements.length,2,"device proof nonce schema is initialized after card schema");
 });
