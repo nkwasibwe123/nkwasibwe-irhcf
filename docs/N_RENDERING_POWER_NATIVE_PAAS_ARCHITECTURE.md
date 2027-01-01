@@ -1,0 +1,91 @@
+# N Rendering Power — Native PaaS Architecture
+
+## Product decision
+
+N Rendering Power (N-RP) is the NKWASIBWE-owned application platform and service runtime. It is not merely a dashboard or API client for Render.com. IRHCF must be able to deploy and operate its own workloads through N-RP without requiring a Render.com account or Render API key.
+
+The existing Render.com connector remains an optional, separately labelled migration/compatibility adapter. It must never be represented as the native N-RP compute, storage, networking, or deployment engine.
+
+## Product objective
+
+Build a self-owned platform with capability coverage comparable in breadth to a modern application PaaS: source-connected builds, container builds, deploys, web services, private services, static sites, background workers, scheduled jobs, managed data services, persistent/object storage, domains/TLS, secrets/configuration, logs, metrics, health checks, rollbacks, scaling, environments, projects, audit, and APIs.
+
+Comparable capability coverage is a roadmap and acceptance target, not a claim of exact implementation parity with Render or any other provider. Each capability must report planned, implemented, configured, verified, or production_ready separately.
+
+## Architecture
+
+### 1. Control plane
+- Native N-RP API and authenticated owner/team dashboard.
+- Tenants, projects, environments, services, deployments, resource quotas, service specifications, approvals and audit events.
+- Declarative service model and versioned deployment specification.
+- Reconciliation controller: desired state versus observed state, idempotent operations, retries, cancellation and drift reporting.
+- Provider/driver interfaces so compute, ingress, storage, database, metrics and build backends can be replaced without coupling product APIs to one host.
+- Render.com remains an optional adapter under providers/render; it is not the native provider.
+
+### 2. Build plane
+- Git repository and source archive inputs; webhook/polling integration; immutable source revision capture.
+- Reproducible build jobs, buildpacks and OCI/Dockerfile builds; dependency/build cache with explicit quotas.
+- Build logs, provenance, SBOM, image digest, test and vulnerability results.
+- Isolated ephemeral builders. Untrusted project code must never execute in the IRHCF API/control-plane process or on the production host.
+- Strict CPU, memory, disk, time, concurrency and network-egress limits; cancellation and cleanup.
+- No build execution until an isolated runner is configured and its isolation is independently verified.
+
+### 3. Runtime/data plane
+- Linux container runtime adapter first; immutable image deployments; service health and readiness probes.
+- Web services, private/internal services, static-site delivery, background workers and scheduled jobs.
+- Desired replica counts, placement constraints, resource limits, restart policy and graceful shutdown.
+- Internal service discovery and private networking; ingress/reverse proxy, routing, TLS and custom domains.
+- Persistent volumes and object storage through pluggable backends; explicit backup/restore and retention policies.
+- PostgreSQL and Redis-compatible Key Value service adapters with lifecycle, health, backup and restore workflows.
+- No assumption that an ephemeral filesystem is durable storage.
+
+### 4. Operations and developer experience
+- Live deployment timeline, build/runtime/request logs, structured events, metrics and alerts.
+- CPU, memory, disk, network, request rate, latency and error-rate visibility.
+- Health checks, deployment strategies, canary/rolling replacement where supported, rollback to verified immutable releases.
+- Environment variables and secret files encrypted at rest, scoped access, redaction, rotation and audit.
+- Projects, environments, service linking, deploy hooks, API tokens, webhooks and CLI.
+- Workflow/task orchestration and cron scheduling with retries, idempotency, concurrency controls and run history.
+- Autoscaling only when resource measurements and safe limits exist; no unbounded scaling.
+
+## Initial implementation sequence
+
+1. Foundation and contracts: native resource schema, tenant/owner authorization, service specification, capability registry, provider interfaces, audit, quotas and fail-closed state machine.
+2. Local development control plane: API, dashboard integration, SQLite/PostgreSQL adapter tests, fake drivers and deterministic reconciliation tests. No cloud resources.
+3. Secure build system: isolated Linux runner contract, source checkout, build logs, OCI image output, provenance and resource/network limits.
+4. First native runtime: one explicitly configured Linux host, container deployment, health checks, logs, restart, rollback and private service networking.
+5. Delivery: ingress, static sites, domains and TLS with ownership verification and cost gates.
+6. Data services: PostgreSQL, Key Value, persistent volumes, object storage, backup/restore and recovery drills.
+7. Operations and scale: metrics, alerts, quotas, safe autoscaling, multiple hosts/placement and disaster recovery.
+8. Compatibility/migration: optional Render.com import/export adapters, dependency graph, data transfer plans, cutover validation and rollback.
+
+A phase is not complete because files or UI exist. It requires tests, real driver integration evidence, security review, failure-path tests, documentation and explicit readiness status.
+
+## Zero-cost and safety policy
+
+- Development and default configuration must not create billable resources, paid API usage, paid runners, hosted databases, paid storage, paid domains or paid CI.
+- Use local development, open-source software and genuinely free/self-hosted resources where available. Open source, private IP, or self-hosted alone does not prove zero cost; electricity, hardware, network, storage and operations still have costs.
+- No cloud provisioning, paid plan upgrade, domain purchase, hardware purchase or billable operation without the owner's explicit prior approval of the specific cost.
+- A free tier is not assumed to provide durable, unlimited or production-grade compute/storage.
+- The platform must expose budgets, quotas, per-operation cost class and hard-stop policy. Unknown cost is blocked.
+- No secrets in build logs, browser responses, artifacts, telemetry or error payloads.
+- Untrusted builds run with least privilege, no host Docker socket exposure, no production credentials, denied network egress by default, and independently verified isolation.
+- Production promotion is separate from build success and requires verified release evidence and an authorized approval. Autonomous agents may propose and test candidates but cannot grant themselves production privileges or deploy autonomously.
+
+## First release acceptance criteria
+
+- N-RP starts and serves its own control-plane API without Render.com credentials or network access to Render.
+- A fake compute/build driver can run deterministic lifecycle tests without provisioning infrastructure.
+- Native resource CRUD, tenant isolation, authorization, audit, idempotency, quotas and fail-closed cost policy have automated tests.
+- The service model supports web, private, static, worker and cron types even if some runtime drivers remain marked planned.
+- UI and API clearly distinguish native N-RP resources from imported Render.com resources.
+- No capability is labelled verified or production-ready without integration evidence.
+- A native Linux host and isolated builder are required before claiming real deployments; until then the platform is control-plane-ready only.
+
+## Explicit non-goals for the first release
+
+- Claiming exact Render parity or unlimited global regions.
+- Using Render.com behind the scenes while describing the platform as independent.
+- Executing arbitrary customer code on the production API host.
+- Automatically creating paid infrastructure, changing plans, purchasing domains or enabling billable services.
+- Claiming production readiness based only on mocks, unit tests, UI presence or successful deployment of the IRHCF application itself.
