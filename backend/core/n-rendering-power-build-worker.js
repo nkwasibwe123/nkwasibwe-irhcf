@@ -10,9 +10,12 @@ function createNativeBuildWorker({
   pollIntervalMs = 5000,
   leaseTtlMs = 60000,
   heartbeatIntervalMs = 15000,
+  maxBuildDurationMs = 1800000,
   logger = console,
   setIntervalFn = setInterval,
-  clearIntervalFn = clearInterval
+  clearIntervalFn = clearInterval,
+  setTimeoutFn = setTimeout,
+  clearTimeoutFn = clearTimeout
 } = {}) {
   if (!store || typeof store.claimNextBuild !== "function" ||
       typeof store.heartbeatBuildLease !== "function" ||
@@ -29,10 +32,12 @@ function createNativeBuildWorker({
   const pollInterval = Math.max(1000, Math.min(300000, Number(pollIntervalMs) || 5000));
   const leaseTtl = Math.max(15000, Math.min(600000, Number(leaseTtlMs) || 60000));
   const heartbeatInterval = Math.max(1000, Math.min(Math.floor(leaseTtl / 2), Number(heartbeatIntervalMs) || 15000));
+  const maxBuildDuration = Math.max(60000, Math.min(7200000, Number(maxBuildDurationMs) || 1800000));
   let running = false;
   let timer = null;
   let inFlight = null;
   let activeAbortController = null;
+  let activeShutdownRequested = false;
   let lastResult = null;
   let lastError = null;
   let lastPollAt = null;
@@ -70,9 +75,11 @@ function createNativeBuildWorker({
       const lease = { workerId, leaseToken: claim.leaseToken };
       const controller = new AbortController();
       activeAbortController = controller;
+      activeShutdownRequested = false;
       let heartbeatFailure = null;
       let heartbeatInFlight = false;
       let heartbeatPromise = null;
+      let buildTimedOut = false;
       const heartbeatTimer = setIntervalFn(() => {
         if (heartbeatInFlight || heartbeatFailure || controller.signal.aborted) return;
         heartbeatInFlight = true;
@@ -84,6 +91,11 @@ function createNativeBuildWorker({
           .finally(() => { heartbeatInFlight = false; heartbeatPromise = null; });
       }, heartbeatInterval);
       if (typeof heartbeatTimer?.unref === "function") heartbeatTimer.unref();
+      const buildTimeoutTimer = setTimeoutFn(() => {
+        buildTimedOut = true;
+        controller.abort(Object.assign(new Error("Native build exceeded its maximum execution time."), { code: "N_RP_BUILD_TIMEOUT" }));
+      }, maxBuildDuration);
+      if (typeof buildTimeoutTimer?.unref === "function") buildTimeoutTimer.unref();
       try {
         const artifact = await builder.build(Object.freeze({
           buildId: claim.id,
@@ -92,10 +104,16 @@ function createNativeBuildWorker({
           serviceSpec: claim.spec_snapshot,
           serviceSpecVersion: claim.spec_version_snapshot,
           leaseGeneration: claim.lease_generation,
+          attempt: claim.attempt_count,
+          maxAttempts: claim.max_attempts,
+          serviceId: claim.service_id,
+          deploymentRevision: claim.revision,
+          maxBuildDurationMs: maxBuildDuration,
           signal: controller.signal
         }));
         if (heartbeatPromise) await heartbeatPromise;
         if (heartbeatFailure) throw heartbeatFailure;
+        if (buildTimedOut) throw Object.assign(new Error("Native build exceeded its maximum execution time."), { code: "N_RP_BUILD_TIMEOUT" });
         if (controller.signal.aborted) throw Object.assign(new Error("Build execution was aborted after lease loss or worker shutdown."), { code: "N_RP_BUILD_LEASE_LOST" });
         if (!artifact || artifact.builderProviderId !== builder.id) {
           throw Object.assign(new Error("Builder returned an artifact with a mismatched provider identity."), { code: "N_RP_INVALID_BUILDER_RESULT" });
@@ -105,9 +123,9 @@ function createNativeBuildWorker({
         lastResult = Object.freeze({ active: true, processed: true, executionStarted: true, succeeded: true, buildId: claim.id, artifactDigest: recorded.artifact_digest, checkedAt: new Date().toISOString() });
         return lastResult;
       } catch (error) {
-        const code = String(error?.code || "N_RP_BUILD_EXECUTION_FAILED").slice(0, 120);
+        const code = String(buildTimedOut ? "N_RP_BUILD_TIMEOUT" : error?.code || "N_RP_BUILD_EXECUTION_FAILED").slice(0, 120);
         lastError = code;
-        if (!heartbeatFailure && !controller.signal.aborted) {
+        if (!heartbeatFailure && !activeShutdownRequested) {
           try {
             await store.transitionBuild(claim.id, "building", "failed", { errorCode: code, source: "native-build-worker" }, lease);
           } catch (transitionError) {
@@ -119,7 +137,9 @@ function createNativeBuildWorker({
         return lastResult;
       } finally {
         clearIntervalFn(heartbeatTimer);
+        clearTimeoutFn(buildTimeoutTimer);
         activeAbortController = null;
+        activeShutdownRequested = false;
       }
     })();
     try {
@@ -141,13 +161,16 @@ function createNativeBuildWorker({
     running = false;
     if (timer) clearIntervalFn(timer);
     timer = null;
-    if (activeAbortController && !activeAbortController.signal.aborted) activeAbortController.abort(new Error("Native build worker is stopping."));
+    if (activeAbortController && !activeAbortController.signal.aborted) {
+      activeShutdownRequested = true;
+      activeAbortController.abort(new Error("Native build worker is stopping."));
+    }
   }
 
   function getRuntimeState() {
     return {
       active, running, mode: "execution-gated", workerId, pollIntervalMs: pollInterval,
-      leaseTtlMs: leaseTtl, heartbeatIntervalMs: heartbeatInterval,
+      leaseTtlMs: leaseTtl, heartbeatIntervalMs: heartbeatInterval, maxBuildDurationMs: maxBuildDuration,
       lastPollAt, lastError, lastResult,
       executionEnabled: providers.readiness().executionEnabled === true
     };
