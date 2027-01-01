@@ -157,3 +157,10 @@ The native release-record slice passed the Backend Node test workflow with the d
 ## Runtime release health gate
 
 The native runtime provider contract now requires `deploy`, `inspect`, `healthCheck` and `stop` methods. Release state transitions validate the provider identifier and credential-free HTTP(S) endpoint, and health observations accept only a strict allowlist of fields (healthy flag, status code, latency and check timestamp). Secret-like extra metadata is rejected. A healthy observation advances the deployment to `live`; a failed observation advances it to `failed`. This is the state-machine contract only: no provider has been registered, no health probe has run and no container has started.
+
+
+## Native encrypted service secrets
+
+Service-scoped secrets are stored using AES-256-GCM with a fresh 96-bit nonce per write and additional authenticated data bound to the service ID and secret name. The API lists names and timestamps only, never returns values, requires exact-name confirmation for deletion, and records audit metadata without secret contents. Internal execution code can decrypt secrets only through the store's execution-only accessor; no route exposes that accessor.
+
+Secret operations fail closed unless `N_RP_SECRET_ENCRYPTION_KEY` is configured as exactly 32 bytes (hex or base64). The key itself is never returned or logged. The current implementation does not yet provide key rotation, secret files, environment-group inheritance or runtime injection; those remain planned. The PostgreSQL integration test uses an ephemeral test key and verifies ciphertext storage, owner isolation, decryption binding and secret-free audit records.
