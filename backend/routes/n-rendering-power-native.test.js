@@ -94,6 +94,7 @@ test("native deployment API queues idempotently without starting execution", asy
   assert.equal(response.status, 202);
   assert.equal(response.body.queued, true);
   assert.equal(response.body.executionStarted, false);
+  assert.equal(response.body.sourceCheckoutStarted, false);
   assert.equal(response.body.buildStarted, false);
   assert.equal(response.body.provisioningStarted, false);
   assert.equal(created[0].userId, "42");
