@@ -291,6 +291,22 @@ test("native build queue is durable and rejects invalid state transitions and ar
 });
 
 
+test("native build artifacts reject unserializable provenance metadata without crashing", async () => {
+  const store = makeStore(fakePool());
+  const deployment = await store.createDeployment("7", "service-1", "build-provenance-cycle-01");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("provenance-cycle-worker");
+  const digest = "sha256:" + "d".repeat(64);
+  const provenance = testProvenance("local-builder", null);
+  provenance.self = provenance;
+  await assert.rejects(() => store.recordBuildArtifact(build.id, {
+    digest,
+    reference: "registry.local/nkwasibwe/api@" + digest,
+    builderProviderId: "local-builder",
+    provenance
+  }, lease), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
+});
+
 test("native build artifacts fail closed when signed provenance verification is not configured", async () => {
   const store = makeStore(fakePool(), false);
   const deployment = await store.createDeployment("7", "service-1", "build-provenance-key-01");
