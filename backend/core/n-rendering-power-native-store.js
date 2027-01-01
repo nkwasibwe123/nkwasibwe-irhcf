@@ -814,13 +814,22 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
+  function requireBuildLeaseShape(lease) {
+    if (!lease || typeof lease.workerId !== "string" || typeof lease.leaseToken !== "string" || lease.leaseToken.length < 32) {
+      throw Object.assign(new Error("An active build worker lease is required."), { status: 409, code: "N_RP_BUILD_LEASE_LOST" });
+    }
+  }
+
   async function transitionBuild(buildId, expectedStatus, nextStatus, metadata = {}, lease = {}) {
     const allowed = { queued: ["cancelled"], building: ["failed", "cancelled"], succeeded: [], failed: [], cancelled: [] };
     if (!allowed[expectedStatus]?.includes(nextStatus)) {
       throw Object.assign(new Error("Build state transition is not allowed."), { status: 409, code: "N_RP_INVALID_BUILD_TRANSITION" });
     }
     return withTransaction(async client => {
-      if (expectedStatus === "building") await buildLeases.assertLease(client, buildId, lease.workerId, lease.leaseToken);
+      if (expectedStatus === "building") {
+        requireBuildLeaseShape(lease);
+        await buildLeases.assertLease(client, buildId, lease.workerId, lease.leaseToken);
+      }
       const updated = await client.query(
         "UPDATE n_rp_builds SET status=$3, lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, deployment_id, status, source_revision, updated_at",
         [buildId, expectedStatus, nextStatus]
@@ -863,6 +872,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       throw Object.assign(new Error("Build artifact must include verified SHA-256 digest, immutable OCI reference, builder identity and provenance."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
     }
     return withTransaction(async client => {
+      requireBuildLeaseShape(lease);
       await buildLeases.assertLease(client, buildId, lease.workerId, lease.leaseToken);
       const current = await client.query("SELECT source_revision FROM n_rp_builds WHERE id=$1 AND status='building' FOR UPDATE", [buildId]);
       if (!current.rowCount) throw Object.assign(new Error("Build must be in building state before an artifact can be recorded."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
