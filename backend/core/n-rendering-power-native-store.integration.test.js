@@ -196,8 +196,8 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const exhaustedLease = await store.claimNextBuild("worker-exhausted-test");
     assert.equal(exhaustedLease.deployment_id, exhaustedDeployment.id);
     await scoped.query("UPDATE n_rp_builds SET attempt_count=max_attempts, lease_expires_at=CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE id=$1", [exhaustedLease.id]);
-    const exhausted = await store.failExhaustedBuilds(10);
-    assert.ok(exhausted.buildIds.includes(exhaustedLease.id));
+    const exhaustedAgain = await store.failExhaustedBuilds(10);
+    assert.ok(exhaustedAgain.buildIds.includes(exhaustedLease.id));
     assert.equal((await store.getBuild("1", exhaustedDeployment.id)).status, "failed");
     assert.equal((await store.getDeployment("1", exhaustedDeployment.id)).status, "failed");
     await assert.rejects(() => store.heartbeatBuildLease(exhaustedLease.id, "worker-exhausted-test", exhaustedLease.leaseToken), error => error.code === "N_RP_BUILD_LEASE_LOST");
