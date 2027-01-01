@@ -119,6 +119,33 @@ test("native build worker aborts artifact acceptance after heartbeat lease loss"
   assert.equal(store.calls.failures, 0, "a worker that lost its lease cannot write a terminal state");
 });
 
+test("native build worker times out long builds and records failure only while lease remains valid", async () => {
+  const store = fakeStore();
+  let timeout;
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: {
+        id: "gvisor-builder",
+        async build(input) {
+          timeout();
+          assert.equal(input.signal.aborted, true);
+          return { builderProviderId: "gvisor-builder" };
+        }
+      }
+    }),
+    setTimeoutFn(fn) { timeout = fn; return { unref() {} }; },
+    clearTimeoutFn() {},
+    maxBuildDurationMs: 60000
+  });
+  const result = await worker.processOnce();
+  assert.equal(result.succeeded, false);
+  assert.equal(result.errorCode, "N_RP_BUILD_TIMEOUT");
+  assert.equal(store.calls.records, 0);
+  assert.equal(store.calls.failures, 1);
+});
+
 test("native build worker rejects malformed worker identity and incomplete store contracts", () => {
   assert.throws(() => createNativeBuildWorker({ store: fakeStore(), providers: fakeProviders(), workerId: "x" }), /identity is invalid/);
   assert.throws(() => createNativeBuildWorker({ store: {}, providers: fakeProviders() }), /complete fenced build-store contract/);
