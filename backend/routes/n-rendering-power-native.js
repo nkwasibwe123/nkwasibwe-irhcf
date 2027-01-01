@@ -101,6 +101,25 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
       const events = await store.listDeploymentEvents(req.user.id, req.params.deploymentId);
       return res.json({ success: true, events });
     }));
+    router.post("/deployments/:deploymentId/cancel", run(async (req, res) => {
+      const deployment = await store.getDeployment(req.user.id, req.params.deploymentId);
+      if (!deployment) return res.status(404).json({ success: false, code: "N_RP_DEPLOYMENT_NOT_FOUND" });
+      if (!["queued", "building", "built"].includes(deployment.status)) {
+        return res.status(409).json({ success: false, code: "N_RP_DEPLOYMENT_NOT_CANCELLABLE", error: "Only queued, building or built deployments can be cancelled." });
+      }
+      let cancelled;
+      if (deployment.status === "queued" || deployment.status === "building") {
+        const build = await store.getBuild(req.user.id, deployment.id);
+        if (!build || !["queued", "building"].includes(build.status)) {
+          return res.status(409).json({ success: false, code: "N_RP_BUILD_NOT_CANCELLABLE" });
+        }
+        await store.transitionBuild(build.id, build.status, "cancelled");
+        cancelled = await store.getDeployment(req.user.id, deployment.id);
+      } else {
+        cancelled = await store.transitionDeployment(deployment.id, "built", "cancelled", { reason: "user_requested" });
+      }
+      return res.json({ success: true, deployment: cancelled, cancelled: true, executionStopped: false });
+    }));
     router.get("/builds/queue", run(async (_req, res) => res.json({ success: true, builds: await store.listQueuedBuilds(50), executionEnabled: false })));
     router.get("/deployments/:deploymentId/build", run(async (req, res) => {
       const deployment = await store.getDeployment(req.user.id, req.params.deploymentId);
