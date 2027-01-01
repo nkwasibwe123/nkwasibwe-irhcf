@@ -7,13 +7,14 @@ const { createNativeReleaseQueueMonitor } = require("./n-rendering-power-release
 test("native release queue monitor reports queue depth and never enables release execution", async () => {
   const monitor = createNativeReleaseQueueMonitor({
     store: { countQueuedReleases: async () => 3 },
-    providers: { readiness: () => ({ providerSetReady: true, runtimeReady: true, executionEnabled: false }) },
+    providers: { readiness: () => ({ providerSetReady: true, runtimeReady: true, executionEnabled: true }) },
     logger: { warn() {} }
   });
   const result = await monitor.pollOnce();
   assert.equal(result.queueCount, 3);
   assert.equal(result.runtimeProviderReady, true);
   assert.equal(result.providerSetReady, true);
+  assert.equal(result.providerExecutionGateOpen, true);
   assert.equal(result.executionEnabled, false);
   assert.equal(result.releaseExecutionEnabled, false);
   assert.equal(monitor.getRuntimeState().lastError, null);
