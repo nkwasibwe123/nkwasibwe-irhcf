@@ -54,8 +54,9 @@ function isPublicIPv6(address) {
   // Only globally allocated unicast space is admitted. This intentionally rejects
   // ULA, link-local, multicast, mapped, transition and unspecified ranges.
   if (first < 0x2000 || first > 0x3fff) return false;
-  if (first === 0x2001 && groups[1] === 0x0db8) return false; // documentation
-  if (first === 0x2001 && (groups[1] === 0x0002 || groups[1] === 0x0010 || (groups[1] & 0xfff0) === 0x0020)) return false;
+  if (first === 0x2001 && (groups[1] <= 0x01ff || groups[1] === 0x0db8)) return false; // IANA special-purpose and documentation
+  if (first === 0x2002) return false; // 6to4 transition
+  if (first === 0x3fff && groups[1] <= 0x0fff) return false; // documentation prefix
   return true;
 }
 
