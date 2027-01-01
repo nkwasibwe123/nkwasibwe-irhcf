@@ -57,6 +57,23 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
       const services = await store.listServices(req.user.id, req.params.environmentId);
       return res.json({ success: true, services });
     }));
+    router.get("/services/:serviceId", run(async (req, res) => {
+      const service = await store.getService(req.user.id, req.params.serviceId);
+      if (!service) return res.status(404).json({ success: false, code: "N_RP_SERVICE_NOT_FOUND" });
+      return res.json({ success: true, service });
+    }));
+    router.patch("/services/:serviceId/spec", run(async (req, res) => {
+      const validation = validateServiceSpec(req.body?.spec);
+      if (!validation.valid) return res.status(400).json({ success: false, ...validation });
+      const service = await store.updateServiceSpec(req.user.id, req.params.serviceId, req.body?.expectedVersion, validation.normalized);
+      return res.json({ success: true, service, deploymentRequired: true, executionStarted: false });
+    }));
+    router.get("/services/:serviceId/spec/revisions", run(async (req, res) => {
+      const service = await store.getService(req.user.id, req.params.serviceId);
+      if (!service) return res.status(404).json({ success: false, code: "N_RP_SERVICE_NOT_FOUND" });
+      const revisions = await store.listServiceSpecRevisions(req.user.id, req.params.serviceId);
+      return res.json({ success: true, revisions });
+    }));
     router.get("/services/:serviceId/secrets", run(async (req, res) => {
       const secrets = await store.listServiceSecretNames(req.user.id, req.params.serviceId);
       return res.json({ success: true, secrets: secrets.map(secret => ({ name: secret.name, created_at: secret.created_at, updated_at: secret.updated_at })) });
