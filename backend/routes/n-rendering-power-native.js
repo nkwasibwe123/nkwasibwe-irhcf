@@ -96,6 +96,12 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
       if (!build) return res.status(404).json({ success: false, code: "N_RP_BUILD_NOT_FOUND" });
       return res.json({ success: true, build, executionStarted: false });
     }));
+    router.get("/deployments/:deploymentId/build/events", run(async (req, res) => {
+      const deployment = await store.getDeployment(req.user.id, req.params.deploymentId);
+      if (!deployment) return res.status(404).json({ success: false, code: "N_RP_DEPLOYMENT_NOT_FOUND" });
+      const events = await store.listBuildEvents(req.user.id, req.params.deploymentId);
+      return res.json({ success: true, events });
+    }));
   }
   return router;
 }
