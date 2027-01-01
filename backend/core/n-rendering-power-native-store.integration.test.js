@@ -52,6 +52,22 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const workflowService = await store.createService("1", environment.id, { name: "workflow-runner", type: "workflow", runtime: "python" });
     assert.equal(workflowService.service_type, "workflow");
     assert.equal(workflowService.runtime, "python");
+    const quotaProject = await store.createProject("1", { slug: "quota-cross-project", name: "Quota Cross Project" });
+    const quotaEnvironment = await store.createEnvironment("1", quotaProject.id, { name: "production" });
+    await scoped.query("UPDATE n_rp_owner_resource_quotas SET max_services=3, max_instances=3, max_cpu_cores=3, max_memory_mib=4096, max_disk_mib=8192 WHERE owner_user_id=1");
+    const concurrentCreates = await Promise.allSettled([
+      store.createService("1", environment.id, { name: "quota-worker-a", type: "worker", runtime: "node" }),
+      store.createService("1", quotaEnvironment.id, { name: "quota-worker-b", type: "worker", runtime: "node" })
+    ]);
+    assert.equal(concurrentCreates.filter(result => result.status === "fulfilled").length, 1);
+    assert.equal(concurrentCreates.filter(result => result.status === "rejected" && result.reason.code === "N_RP_RESOURCE_QUOTA_EXCEEDED").length, 1);
+    const ownerQuota = await store.getOwnerResourceQuota("1");
+    assert.equal(ownerQuota.usage.services, 3);
+    assert.equal(ownerQuota.remaining.services, 0);
+    await assert.rejects(
+      () => store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node", numInstances: 2 }),
+      error => error.code === "N_RP_RESOURCE_QUOTA_EXCEEDED" && error.status === 429
+    );
     const updatedService = await store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node", healthCheckPath: "/health" });
     assert.equal(updatedService.spec_version, 2);
     await assert.rejects(
