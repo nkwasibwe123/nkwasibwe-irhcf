@@ -7,16 +7,36 @@ const { createNativeNRenderingPowerStore } = require("./n-rendering-power-native
 function fakePool({ projectExists = true, environmentExists = true } = {}) {
   const statements = [];
   const deployments = [];
+  const builds = [];
   const pool = {
     statements,
     async query(sql, params = []) {
       statements.push({ sql, params });
       if (sql.includes("SELECT s.id, s.environment_id, p.id AS project_id")) return { rowCount: 1, rows: [{ id: params[0], project_id: "project-1" }] };
-      if (sql.includes("FROM n_rp_deployments WHERE service_id=$1 AND idempotency_key=$2")) {
+      if (sql.includes("FROM n_rp_deployments d LEFT JOIN n_rp_builds b")) {
         const found = deployments.find(d => d.service_id === params[0] && d.idempotency_key === params[1]);
-        return { rowCount: found ? 1 : 0, rows: found ? [{ ...found, idempotentReplay: true }] : [] };
+        const build = found && builds.find(b => b.deployment_id === found.id);\n        return { rowCount: found ? 1 : 0, rows: found ? [{ ...found, build_id: build?.id, build_status: build?.status, idempotentReplay: true }] : [] };
       }
       if (sql.includes("SELECT COALESCE(MAX(revision)")) return { rows: [{ revision: String(deployments.filter(d => d.service_id === params[0]).length + 1) }] };
+      if (sql.includes("INSERT INTO n_rp_builds")) {
+        const row = { id: params[0], deployment_id: params[1], source_revision: params[2], spec_snapshot: params[3], status: "queued" };
+        builds.push(row); return { rowCount: 1, rows: [row] };
+      }
+      if (sql.includes("UPDATE n_rp_builds SET status=")) {
+        const row = builds.find(b => b.id === params[0] && b.status === params[1]);
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = params[2]; return { rowCount: 1, rows: [{ id: row.id, deployment_id: row.deployment_id, status: row.status }] };
+      }
+      if (sql.includes("UPDATE n_rp_builds SET status='succeeded'")) {
+        const row = builds.find(b => b.id === params[0] && b.status === "building");
+        if (!row) return { rowCount: 0, rows: [] };
+        row.status = "succeeded"; return { rowCount: 1, rows: [{ id: row.id, deployment_id: row.deployment_id, status: row.status, artifact_digest: params[2], artifact_reference: params[3], sbom_digest: params[4] }];
+      }
+      if (sql.includes("FROM n_rp_builds b JOIN n_rp_deployments d") && sql.includes("WHERE p.owner_user_id=$1 AND d.id=$2")) {
+        const row = builds.find(b => b.deployment_id === params[1]);
+        return { rows: row ? [{ ...row }] : [] };
+      }
+      if (sql.includes("FROM n_rp_builds b JOIN n_rp_deployments d") && sql.includes("WHERE b.status='queued'")) return { rows: builds.filter(b => b.status === "queued") };
       if (sql.includes("INSERT INTO n_rp_deployments")) {
         const row = { id: params[0], service_id: params[1], revision: params[2], idempotency_key: params[3], source_revision: params[4], status: "queued", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
         deployments.push(row); return { rowCount: 1, rows: [row] };
@@ -57,7 +77,7 @@ test("native store creates additive owner-scoped schema and indexes", async () =
   const store = createNativeNRenderingPowerStore(pool);
   await store.ensureSchema();
   const sql = pool.statements.map(x => x.sql).join("\n");
-  for (const table of ["n_rp_projects", "n_rp_environments", "n_rp_services", "n_rp_deployments", "n_rp_deployment_events", "n_rp_audit_events"]) assert.ok(sql.includes(table));
+  for (const table of ["n_rp_projects", "n_rp_environments", "n_rp_services", "n_rp_deployments", "n_rp_deployment_events", "n_rp_builds", "n_rp_build_events", "n_rp_audit_events"]) assert.ok(sql.includes(table));
   assert.match(sql, /CREATE TABLE IF NOT EXISTS/);
 });
 
@@ -104,9 +124,9 @@ test("native deployment requests are durable, sequential and idempotent", async 
   const second = await store.createDeployment("7", "service-1", "request-key-0002", "main-def456");
   assert.equal(first.revision, 1);
   assert.equal(first.status, "queued");
-  assert.equal(first.idempotentReplay, false);
+  assert.equal(first.idempotentReplay, false);\n  assert.ok(first.build_id);\n  assert.equal(first.build_status, "queued");
   assert.equal(replay.id, first.id);
-  assert.equal(replay.idempotentReplay, true);
+  assert.equal(replay.idempotentReplay, true);\n  assert.equal(replay.build_id, first.build_id);
   assert.equal(second.revision, 2);
   assert.ok(pool.statements.some(x => x.sql.includes("deployment.queued")));
 });
@@ -125,4 +145,27 @@ test("native deployment idempotency keys and source revisions are validated", as
   const store = createNativeNRenderingPowerStore(fakePool());
   await assert.rejects(() => store.createDeployment("7", "service-1", "short"), error => error.code === "N_RP_INVALID_IDEMPOTENCY_KEY");
   await assert.rejects(() => store.createDeployment("7", "service-1", "valid-key-0001", "bad revision!"), error => error.code === "N_RP_INVALID_SOURCE_REVISION");
+});
+
+
+test("native build queue is durable and rejects invalid state transitions and artifact metadata", async () => {
+  const store = createNativeNRenderingPowerStore(fakePool());
+  const deployment = await store.createDeployment("7", "service-1", "build-key-0001", "main-abc123");
+  const build = await store.getBuild("7", deployment.id);
+  assert.equal(build.status, "queued");
+  assert.equal(build.source_revision, "main-abc123");
+  assert.equal((await store.listQueuedBuilds()).length, 1);
+  await assert.rejects(() => store.transitionBuild(build.id, "queued", "succeeded"), error => error.code === "N_RP_INVALID_BUILD_TRANSITION");
+  await store.transitionBuild(build.id, "queued", "building", { worker: "unit-test" });
+  await assert.rejects(() => store.recordBuildArtifact(build.id, { digest: "sha256:bad", reference: "invalid", builderProviderId: "local-builder", provenance: {} }), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
+  const digest = "sha256:" + "a".repeat(64);
+  const result = await store.recordBuildArtifact(build.id, {
+    digest,
+    reference: "registry.local/nkwasibwe/api@" + digest,
+    builderProviderId: "local-builder",
+    sbomDigest: "sha256:" + "b".repeat(64),
+    provenance: { builderId: "local-builder", sourceRevision: "main-abc123" }
+  });
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.artifact_digest, digest);
 });
