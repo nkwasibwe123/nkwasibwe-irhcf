@@ -39,6 +39,10 @@ function createNativeBuildLeaseController(pool, options = {}) {
       ALTER TABLE n_rp_builds ADD COLUMN IF NOT EXISTS lease_generation BIGINT NOT NULL DEFAULT 0;
       CREATE INDEX IF NOT EXISTS idx_n_rp_builds_lease_queue
         ON n_rp_builds(status, lease_expires_at, created_at);
+      UPDATE n_rp_builds
+         SET lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=CURRENT_TIMESTAMP,
+             lease_heartbeat_at=NULL
+       WHERE status='building' AND lease_expires_at IS NULL;
     `);
   }
   async function claimNextBuild(worker, ttlMs = defaultTtlMs) {
