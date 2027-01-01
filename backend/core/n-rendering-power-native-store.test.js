@@ -274,15 +274,15 @@ test("native build artifacts enforce digest binding, source provenance and secre
   await assert.rejects(() => store.recordBuildArtifact(build.id, {
     digest, reference: "registry.local/nkwasibwe/api@sha256:" + "f".repeat(64),
     builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: "main-abc123" }
-  }), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
+  }, lease), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
   await assert.rejects(() => store.recordBuildArtifact(build.id, {
     digest, reference: "registry.local/nkwasibwe/api@" + digest,
     builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: "other-commit" }
-  }), error => error.code === "N_RP_BUILD_PROVENANCE_MISMATCH");
+  }, lease), error => error.code === "N_RP_BUILD_PROVENANCE_MISMATCH");
   await assert.rejects(() => store.recordBuildArtifact(build.id, {
     digest, reference: "registry.local/nkwasibwe/api@" + digest,
     builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: "main-abc123", apiToken: "must-not-persist" }
-  }), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
+  }, lease), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
 });
 
 
@@ -329,6 +329,20 @@ test("native release state machine requires provider-issued health attestation b
 });
 
 
+
+
+test("native build completion rejects missing or stale worker leases", async () => {
+  const store = makeStore(fakePool());
+  const deployment = await store.createDeployment("7", "service-1", "lease-fence-key-001");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("authorized-worker");
+  const digest = "sha256:" + "c".repeat(64);
+  const artifact = { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } };
+  await assert.rejects(() => store.recordBuildArtifact(build.id, artifact), error => error.code === "N_RP_BUILD_LEASE_LOST");
+  await assert.rejects(() => store.recordBuildArtifact(build.id, artifact, { workerId: "other-worker", leaseToken: lease.leaseToken }), error => error.code === "N_RP_BUILD_LEASE_LOST");
+  await store.recordBuildArtifact(build.id, artifact, lease);
+  await assert.rejects(() => store.transitionBuild(build.id, "building", "failed", {}, lease), error => error.code === "N_RP_INVALID_BUILD_TRANSITION");
+});
 
 test("native secret store fails closed when its encryption key is absent", async () => {
   const previous = process.env.N_RP_SECRET_ENCRYPTION_KEY;
