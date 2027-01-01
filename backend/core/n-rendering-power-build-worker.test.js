@@ -423,6 +423,88 @@ test("native build worker prevents source transport from fetching unrelated publ
   assert.equal(builderInput.sourceTarget.hostname, "github.com");
 });
 
+test("native build worker rejects encoded path separators, dot bytes, and malformed escapes", async () => {
+  const store = fakeStore({
+    async claimNextBuild(workerId, ttl) {
+      return {
+        id: "build-source-encoded-path", deployment_id: "deployment-1", leaseToken: "Y".repeat(48),
+        source_revision: "main-abc123", spec_snapshot: { runtime: "node", repo: "https://github.com/org/repo.git" },
+        spec_version_snapshot: 5, lease_generation: 2, attempt_count: 1, workerId, ttl
+      };
+    }
+  });
+  let transportCalls = 0;
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: {
+        id: "gvisor-builder",
+        async build(input) {
+          for (const path of [
+            "https://github.com/org%2Frepo/archive/main.zip",
+            "https://github.com/org/repo%2f..%2fother/archive/main.zip",
+            "https://github.com/org/repo/%2e%2e/other/archive/main.zip",
+            "https://github.com/org/repo/%5c..%5cother/archive/main.zip",
+            "https://github.com/org/repo/%ZZ/archive/main.zip",
+            "https://github.com/org/repo/%252e%252e/archive/main.zip"
+          ]) {
+            await assert.rejects(
+              () => input.fetchSource(path, { method: "GET" }),
+              error => error.code === "N_RP_SOURCE_PATH_BLOCKED"
+            );
+          }
+          const response = await input.fetchSource("https://github.com/org/repo/archive/main.zip", { method: "GET" });
+          assert.equal(response.statusCode, 200);
+          return { builderProviderId: "gvisor-builder", digest: "sha256:" + "f".repeat(64) };
+        }
+      }
+    }),
+    resolveSourceTarget: async url => ({
+      protocol: "https:", hostname: new URL(url).hostname, port: 443,
+      pathname: new URL(url).pathname, sourceUrl: url,
+      addresses: [{ address: "140.82.112.4", family: 4 }]
+    }),
+    fetchSourceTransport: async (url, options) => {
+      transportCalls++;
+      await options.resolveTarget(url);
+      return { statusCode: 200, headers: {}, body: Buffer.from("archive") };
+    }
+  });
+  const result = await worker.processOnce();
+  assert.equal(result.succeeded, true);
+  assert.equal(transportCalls, 1, "only the canonical repository path reaches the transport");
+});
+
+test("native build worker rejects encoded repository path configuration before builder execution", async () => {
+  const store = fakeStore({
+    async claimNextBuild(workerId, ttl) {
+      return {
+        id: "build-source-invalid-repository-path", deployment_id: "deployment-1", leaseToken: "Z".repeat(48),
+        source_revision: "main-abc123", spec_snapshot: { runtime: "node", repo: "https://github.com/org%2Frepo.git" },
+        spec_version_snapshot: 5, lease_generation: 2, attempt_count: 1, workerId, ttl
+      };
+    }
+  });
+  let builderCalls = 0;
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: { id: "gvisor-builder", async build() { builderCalls++; return { builderProviderId: "gvisor-builder" }; } }
+    }),
+    resolveSourceTarget: async url => ({
+      protocol: "https:", hostname: new URL(url).hostname, port: 443,
+      pathname: new URL(url).pathname, sourceUrl: url,
+      addresses: [{ address: "140.82.112.4", family: 4 }]
+    })
+  });
+  const result = await worker.processOnce();
+  assert.equal(result.succeeded, false);
+  assert.equal(result.errorCode, "N_RP_SOURCE_URL_INVALID");
+  assert.equal(builderCalls, 0);
+});
+
 test("native build worker grants the GitHub archive host exception only to GitHub repositories", async () => {
   const store = fakeStore({
     async claimNextBuild(workerId, ttl) {
