@@ -48,7 +48,7 @@ function createNativeBuildLeaseController(pool, options = {}) {
     const tokenHash = hashToken(token);
     return transaction(async client => {
       const selected = await client.query(
-        `SELECT b.id, b.deployment_id, b.source_revision, b.spec_snapshot, b.spec_version_snapshot,
+        `SELECT b.id, b.deployment_id, b.status, b.source_revision, b.spec_snapshot, b.spec_version_snapshot,
                 b.attempt_count, b.lease_generation
            FROM n_rp_builds b
           WHERE b.attempt_count < b.max_attempts
@@ -78,7 +78,7 @@ function createNativeBuildLeaseController(pool, options = {}) {
       if (!deployment.rowCount) throw Object.assign(new Error("Deployment is not eligible for a build lease."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
       await client.query(
         "INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,$2,'building','build.lease_claimed',$3::jsonb)",
-        [build.id, "queued", JSON.stringify({ workerId: owner, leaseGeneration: generation, attempt: updated.rows[0].attempt_count })]
+        [build.id, build.status, JSON.stringify({ workerId: owner, leaseGeneration: generation, attempt: updated.rows[0].attempt_count })]
       );
       return { ...updated.rows[0], workerId: owner, leaseToken: token };
     });
