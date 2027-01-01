@@ -17,9 +17,37 @@ function reviewTaskQuality({ task, result, verification } = {}) {
   const checks = [];
   const add = (code, passed, detail) => checks.push({ code, passed: passed === true, detail });
 
-  const hasResult = result !== null && result !== undefined &&
-    (typeof result !== "string" || result.trim().length > 0);
-  add("RESULT_PRESENT", hasResult, hasResult ? "A non-empty result was produced." : "No usable result was produced.");
+  const textCandidates = typeof result === "string"
+    ? [result]
+    : [
+        result?.response,
+        result?.response?.content,
+        result?.answer,
+        result?.output,
+        result?.content,
+        result?.result,
+        result?.result?.output_text
+      ];
+  const hasTextOutput = textCandidates.some(value =>
+    typeof value === "string" && value.trim().length > 0
+  );
+  const artifactItems = Array.isArray(result?.taskAction?.artifacts)
+    ? result.taskAction.artifacts
+    : [];
+  const hasVerifiedArtifactOutput = result?.taskAction?.required === true &&
+    result.taskAction.verified === true &&
+    artifactItems.some(item =>
+      SAFE_ARTIFACT_NAME.test(String(item?.name || "")) &&
+      !String(item?.name || "").includes("..") &&
+      item?.verified === true &&
+      typeof item.content === "string" &&
+      item.content.trim().length > 0
+    );
+  const hasResult = hasTextOutput || hasVerifiedArtifactOutput;
+  add("RESULT_PRESENT", hasResult,
+    hasResult
+      ? "A non-empty textual response or verified artifact output was produced."
+      : "No usable response content or verified artifact output was produced.");
 
   const providerSucceeded = result?.success !== false &&
     result?.result?.success !== false && !result?.error;
