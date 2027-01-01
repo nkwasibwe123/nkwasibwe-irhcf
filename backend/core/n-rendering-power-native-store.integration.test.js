@@ -61,6 +61,7 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     ]);
     assert.equal(concurrentCreates.filter(result => result.status === "fulfilled").length, 1);
     assert.equal(concurrentCreates.filter(result => result.status === "rejected" && result.reason.code === "N_RP_RESOURCE_QUOTA_EXCEEDED").length, 1);
+    const createdQuotaService = concurrentCreates.find(result => result.status === "fulfilled").value;
     const ownerQuota = await store.getOwnerResourceQuota("1");
     assert.equal(ownerQuota.usage.services, 3);
     assert.equal(ownerQuota.remaining.services, 0);
@@ -68,6 +69,9 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
       () => store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node", numInstances: 2 }),
       error => error.code === "N_RP_RESOURCE_QUOTA_EXCEEDED" && error.status === 429
     );
+    await scoped.query("DELETE FROM n_rp_services WHERE id=$1", [createdQuotaService.id]);
+    await scoped.query("DELETE FROM n_rp_projects WHERE id=$1", [quotaProject.id]);
+    await scoped.query("UPDATE n_rp_owner_resource_quotas SET max_services=100, max_instances=100, max_cpu_cores=64, max_memory_mib=262144, max_disk_mib=1048576 WHERE owner_user_id=1");
     const updatedService = await store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node", healthCheckPath: "/health" });
     assert.equal(updatedService.spec_version, 2);
     await assert.rejects(
