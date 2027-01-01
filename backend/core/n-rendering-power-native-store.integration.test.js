@@ -69,6 +69,15 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
       () => store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node", numInstances: 2 }),
       error => error.code === "N_RP_RESOURCE_QUOTA_EXCEEDED" && error.status === 429
     );
+    const updatedService = await store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node", healthCheckPath: "/health" });
+    assert.equal(updatedService.spec_version, 2);
+    await assert.rejects(
+      () => store.updateServiceSpec("1", service.id, 1, { name: "api", type: "web", runtime: "node" }),
+      error => error.code === "N_RP_SPEC_VERSION_CONFLICT"
+    );
+    const specRevisions = await store.listServiceSpecRevisions("1", service.id);
+    assert.deepEqual(specRevisions.map(revision => revision.version), [2, 1]);
+    assert.deepEqual(await store.listServiceSpecRevisions("2", service.id), []);
     const quotaOwnerProject = await store.createProject("3", { slug: "quota-owner", name: "Quota Owner" });
     const quotaOwnerEnvironment = await store.createEnvironment("3", quotaOwnerProject.id, { name: "production" });
     const quotaLargeService = await store.createService("3", quotaOwnerEnvironment.id, {
