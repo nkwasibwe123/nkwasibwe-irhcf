@@ -24,6 +24,7 @@ const { buildTaskArtifacts, requestedArtifacts } = require("./task-artifacts");
 const { buildRequestCapabilityPlan, buildUserRequirementManifest } = require("./request-capability-planner");
 const { createSoftwareFactoryRepositoryAdapter } = require("./software-factory-repository-adapter");
 const { createSoftwareFactoryCandidateService, isSoftwareFactoryMetadata } = require("./software-factory-candidate-service");
+const { reviewTaskQuality } = require("./quality-guardian");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
@@ -1326,6 +1327,31 @@ class TaskEngine {
 
         throw verificationError;
       }
+
+      // Independent deterministic quality review runs after the configured
+      // verifier and before any result/artifact is committed as COMPLETED.
+      const qualityGuardian = reviewTaskQuality({
+        task,
+        result: executionResult,
+        verification
+      });
+      if (!qualityGuardian.passed) {
+        const qualityError = new Error(
+          "Quality Guardian rejected the result: " + qualityGuardian.failures.join(", ")
+        );
+        qualityError.code = "TASK_QUALITY_GUARDIAN_REJECTED";
+        await this.finishAgentStep(
+          verifyStep.id,
+          "failed",
+          qualityGuardian,
+          qualityError.message
+        );
+        throw qualityError;
+      }
+      verification = {
+        ...(verification && typeof verification === "object" ? verification : { verified: true }),
+        qualityGuardian
+      };
 
       await this.assertTaskStillOwned(task.id);
 
