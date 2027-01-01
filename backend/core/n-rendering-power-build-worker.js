@@ -132,13 +132,18 @@ function createNativeBuildWorker({
         let sourceLookup = null;
         let redirectCount = 0;
         let allowedSourceHosts = null;
+        let allowedRepositoryPath = null;
         const resolveAllowedSourceTarget = async inputUrl => {
           let candidate;
           try { candidate = new URL(inputUrl); }
           catch { throw Object.assign(new Error("Source URL is invalid."), { code: "N_RP_SOURCE_URL_INVALID" }); }
           const hostname = candidate.hostname.toLowerCase().replace(/\.$/, "");
+          const requestPath = candidate.pathname.replace(/\/$/, "");
           if (!allowedSourceHosts?.has(hostname)) {
             throw Object.assign(new Error("Source transport host is outside the admitted repository source boundary."), { code: "N_RP_SOURCE_HOST_BLOCKED" });
+          }
+          if (!allowedRepositoryPath || (requestPath !== allowedRepositoryPath && !requestPath.startsWith(allowedRepositoryPath + "/"))) {
+            throw Object.assign(new Error("Source transport path is outside the configured repository boundary."), { code: "N_RP_SOURCE_PATH_BLOCKED" });
           }
           return resolveSourceTarget(inputUrl);
         };
@@ -151,6 +156,10 @@ function createNativeBuildWorker({
         if (sourceRepository) {
           const repositoryUrl = new URL(sourceRepository);
           const repositoryHostname = repositoryUrl.hostname.toLowerCase().replace(/\.$/, "");
+          allowedRepositoryPath = repositoryUrl.pathname.replace(/\/$/, "").replace(/\.git$/i, "");
+          if (!allowedRepositoryPath || allowedRepositoryPath === "/") {
+            throw Object.assign(new Error("Repository URL must identify a non-root repository path."), { code: "N_RP_SOURCE_URL_INVALID" });
+          }
           allowedSourceHosts = new Set([repositoryHostname]);
           if (repositoryHostname === "github.com") allowedSourceHosts.add("codeload.github.com");
           sourceTarget = cloneAndFreezeJson(await resolveAllowedSourceTarget(sourceRepository));
