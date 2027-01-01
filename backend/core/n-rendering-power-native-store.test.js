@@ -266,3 +266,19 @@ test("native release state machine validates provider endpoint and health before
   const healthy = await store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: true, statusCode: 200, latencyMs: 15 } });
   assert.equal(healthy.status, "healthy");
 });
+
+
+test("native secret store fails closed when its encryption key is absent", async () => {
+  const previous = process.env.N_RP_SECRET_ENCRYPTION_KEY;
+  delete process.env.N_RP_SECRET_ENCRYPTION_KEY;
+  try {
+    const store = createNativeNRenderingPowerStore(fakePool());
+    await assert.rejects(
+      () => store.putServiceSecret("7", "service-1", "API_TOKEN", "must-not-be-stored"),
+      error => error.code === "N_RP_SECRET_VAULT_NOT_CONFIGURED" && error.status === 503
+    );
+  } finally {
+    if (previous === undefined) delete process.env.N_RP_SECRET_ENCRYPTION_KEY;
+    else process.env.N_RP_SECRET_ENCRYPTION_KEY = previous;
+  }
+});
