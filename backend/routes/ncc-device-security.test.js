@@ -3,7 +3,8 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const crypto=require("node:crypto");
 const {Pool}=require("pg");
-const {ensureNccDeviceSchema,canonicalRequest,importP256PublicKey,createNccDeviceSigningMiddleware}=require("./ncc-device-security");
+const express=require("express");
+const {ensureNccDeviceSchema,createNccDeviceRouter,canonicalRequest,importP256PublicKey,createNccDeviceSigningMiddleware}=require("./ncc-device-security");
 const DEVICE_ID="123e4567-e89b-42d3-a456-426614174000",USER_ID=17;
 function keys(){const p=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"});return {privateKey:p.privateKey,publicJwk:p.publicKey.export({format:"jwk"})};}
 function response(){return {statusCode:200,body:null,status(n){this.statusCode=n;return this;},json(v){this.body=v;return this;}};}
@@ -50,6 +51,37 @@ test("PostgreSQL NCC schema and nonce replay guard work end-to-end",{skip:!testD
     await pool.query("UPDATE ncc_devices SET status='revoked',revoked_at=NOW() WHERE id=$1",[deviceId]);
     const revoked=response();await mw(signedDatabaseRequest(),revoked,()=>{});
     assert.equal(revoked.statusCode,403);assert.equal(revoked.body.code,"NCC_DEVICE_REVOKED");
+
+    const enrollmentKeys=keys();
+    const app=express();
+    app.use(express.json());
+    app.use("/api/ncc/devices",createNccDeviceRouter({pool,authenticateToken:(req,res,next)=>{req.user={id:userId};next();}}));
+    const httpServer=await new Promise(resolve=>{const server=app.listen(0,"127.0.0.1",()=>resolve(server));});
+    try{
+      const base="http://127.0.0.1:"+httpServer.address().port+"/api/ncc/devices";
+      const challengeResponse=await fetch(base+"/challenge",{method:"POST"});
+      assert.equal(challengeResponse.status,201);
+      const challenge=await challengeResponse.json();
+      assert.ok(challenge.challengeId&&challenge.challenge);
+      const proof=crypto.sign("sha256",Buffer.from(challenge.challenge,"utf8"),{key:enrollmentKeys.privateKey,dsaEncoding:"ieee-p1363"}).toString("base64url");
+      const enrollResponse=await fetch(base+"/enroll",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({challengeId:challenge.challengeId,publicKey:enrollmentKeys.publicJwk,signature:proof})});
+      assert.equal(enrollResponse.status,201);
+      const enrolled=await enrollResponse.json();
+      assert.equal(enrolled.enrolled,true);
+      assert.ok(crypto.randomUUID()!==enrolled.deviceId);
+      const replayEnrollment=await fetch(base+"/enroll",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({challengeId:challenge.challengeId,publicKey:enrollmentKeys.publicJwk,signature:proof})});
+      assert.equal(replayEnrollment.status,401);
+      const listedResponse=await fetch(base+"/");
+      assert.equal(listedResponse.status,200);
+      const listed=await listedResponse.json();
+      assert.ok(listed.devices.some(device=>device.id===enrolled.deviceId&&device.status==="active"));
+      const revokeResponse=await fetch(base+"/"+enrolled.deviceId,{method:"DELETE"});
+      assert.equal(revokeResponse.status,200);
+      const afterRevoke=await fetch(base+"/");
+      assert.equal((await afterRevoke.json()).devices.find(device=>device.id===enrolled.deviceId).status,"revoked");
+    }finally{
+      await new Promise((resolve,reject)=>httpServer.close(error=>error?reject(error):resolve()));
+    }
   }finally{
     if(pool)await pool.end();
     try{await admin.query("DROP SCHEMA IF EXISTS "+schema+" CASCADE");}finally{await admin.end();}
