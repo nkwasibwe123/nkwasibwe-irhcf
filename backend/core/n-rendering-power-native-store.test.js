@@ -13,6 +13,7 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
     async query(sql, params = []) {
       statements.push({ sql, params });
       if (sql.includes("SELECT s.id, s.environment_id, s.spec, p.id AS project_id")) return { rowCount: 1, rows: [{ id: params[0], project_id: "project-1" }] };
+      if (sql.includes("SELECT EXISTS (SELECT 1 FROM n_rp_deployments current")) { const current = deployments.find(d => d.id === params[0]); const hasNewer = current ? deployments.some(d => d.service_id === current.service_id && d.revision > current.revision) : false; return { rows: [{ has_newer: hasNewer }] }; }
       if (sql.includes("FROM n_rp_deployments d LEFT JOIN n_rp_builds b")) {
         const found = deployments.find(d => d.service_id === params[0] && d.idempotency_key === params[1]);
         const build = found && builds.find(b => b.deployment_id === found.id);
@@ -209,4 +210,16 @@ test("native build artifacts enforce digest binding, source provenance and secre
     digest, reference: "registry.local/nkwasibwe/api@" + digest,
     builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: "main-abc123", apiToken: "must-not-persist" }
   }), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
+});
+
+
+test("older deployment revisions cannot be promoted after a newer request exists", async () => {
+  const store = createNativeNRenderingPowerStore(fakePool());
+  const first = await store.createDeployment("7", "service-1", "ordered-key-0001");
+  const firstBuild = await store.getBuild("7", first.id);
+  await store.transitionBuild(firstBuild.id, "queued", "building");
+  const digest = "sha256:" + "1".repeat(64);
+  await store.recordBuildArtifact(firstBuild.id, { digest, reference: "registry.local/nkwasibwe/api@" + digest, builderProviderId: "local-builder", provenance: { builderId: "local-builder", sourceRevision: null } });
+  await store.createDeployment("7", "service-1", "ordered-key-0002");
+  await assert.rejects(() => store.transitionDeployment(first.id, "built", "deploying"), error => error.code === "N_RP_DEPLOYMENT_SUPERSEDED");
 });
