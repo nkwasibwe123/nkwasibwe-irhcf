@@ -266,6 +266,78 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
+  async function putServiceSecret(userId, serviceId, name, value) {
+    const owner = ownerId(userId);
+    const secretName = String(name || "");
+    if (!/^[A-Z][A-Z0-9_]{0,127}$/.test(secretName)) {
+      throw Object.assign(new Error("Secret names must use uppercase letters, digits and underscores."), { status: 400, code: "N_RP_INVALID_SECRET_NAME" });
+    }
+    const vault = getSecretVault();
+    const encrypted = vault.encrypt({ serviceId, name: secretName, value });
+    return withTransaction(async client => {
+      const service = await client.query(
+        "SELECT s.id, p.id AS project_id FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1 AND p.owner_user_id=$2 FOR UPDATE OF s",
+        [serviceId, owner]
+      );
+      if (!service.rowCount) throw Object.assign(new Error("Service not found."), { status: 404, code: "N_RP_SERVICE_NOT_FOUND" });
+      const result = await client.query(
+        "INSERT INTO n_rp_service_secrets(service_id, name, key_version, iv, ciphertext, auth_tag) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(service_id,name) DO UPDATE SET key_version=EXCLUDED.key_version, iv=EXCLUDED.iv, ciphertext=EXCLUDED.ciphertext, auth_tag=EXCLUDED.auth_tag, updated_at=CURRENT_TIMESTAMP RETURNING name, updated_at",
+        [serviceId, secretName, encrypted.keyVersion, encrypted.iv, encrypted.ciphertext, encrypted.authTag]
+      );
+      await client.query(
+        "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) VALUES($1,$2,'service_secret',$3,'secret.updated',$4::jsonb)",
+        [owner, service.rows[0].project_id, serviceId, JSON.stringify({ name: secretName, keyVersion: encrypted.keyVersion })]
+      );
+      return result.rows[0];
+    });
+  }
+
+  async function listServiceSecretNames(userId, serviceId) {
+    const result = await pool.query(
+      "SELECT sec.name, sec.created_at, sec.updated_at FROM n_rp_service_secrets sec JOIN n_rp_services s ON s.id=sec.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND s.id=$2 ORDER BY sec.name",
+      [ownerId(userId), serviceId]
+    );
+    return result.rows;
+  }
+
+  async function deleteServiceSecret(userId, serviceId, name) {
+    const owner = ownerId(userId);
+    const secretName = String(name || "");
+    if (!/^[A-Z][A-Z0-9_]{0,127}$/.test(secretName)) {
+      throw Object.assign(new Error("Secret name is invalid."), { status: 400, code: "N_RP_INVALID_SECRET_NAME" });
+    }
+    return withTransaction(async client => {
+      const result = await client.query(
+        "DELETE FROM n_rp_service_secrets sec USING n_rp_services s, n_rp_environments e, n_rp_projects p WHERE sec.service_id=s.id AND s.id=$1 AND sec.name=$2 AND e.id=s.environment_id AND p.id=e.project_id AND p.owner_user_id=$3 RETURNING sec.name",
+        [serviceId, secretName, owner]
+      );
+      if (!result.rowCount) throw Object.assign(new Error("Secret not found."), { status: 404, code: "N_RP_SECRET_NOT_FOUND" });
+      await client.query(
+        "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) SELECT p.owner_user_id, p.id, 'service_secret', $1, 'secret.deleted', $2::jsonb FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1",
+        [serviceId, JSON.stringify({ name: secretName })]
+      );
+      return { name: secretName, deleted: true };
+    });
+  }
+
+  async function getServiceSecretsForExecution(serviceId) {
+    const vault = getSecretVault();
+    const result = await pool.query(
+      "SELECT name, key_version, iv, ciphertext, auth_tag FROM n_rp_service_secrets WHERE service_id=$1 ORDER BY name",
+      [serviceId]
+    );
+    const secrets = {};
+    for (const row of result.rows) {
+      secrets[row.name] = vault.decrypt({
+        serviceId,
+        name: row.name,
+        encrypted: { keyVersion: row.key_version, iv: row.iv, ciphertext: row.ciphertext, authTag: row.auth_tag }
+      });
+    }
+    return secrets;
+  }
+
+
   async function createDeployment(userId, serviceId, idempotencyKey, sourceRevision = null) {
     const owner = ownerId(userId);
     const key = String(idempotencyKey || "").trim();
@@ -606,7 +678,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
-  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, createDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact };
+  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, putServiceSecret, listServiceSecretNames, deleteServiceSecret, getServiceSecretsForExecution, createDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents, listQueuedDeployments, getBuild, listQueuedBuilds, listBuildEvents, getRelease, listReleaseEvents, transitionRelease, transitionBuild, recordBuildArtifact };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
