@@ -169,8 +169,7 @@ test("native deployment cancellation cancels queued build metadata without claim
   let deploymentStatus = "queued";
   const store = {
     getDeployment: async (userId, id) => id === "d-cancel" ? { id, status: deploymentStatus } : null,
-    getBuild: async () => ({ id: "b-cancel", status: "queued" }),
-    transitionBuild: async (...args) => { transitions.push(args); deploymentStatus = "cancelled"; return { id: "b-cancel", status: "cancelled" }; }
+    cancelBuildRequest: async (...args) => { transitions.push(args); deploymentStatus = "cancelled"; return { id: "b-cancel", status: "cancelled" }; }
   };
   const app = makeApp("42", "42", store);
   const response = await call(app, "/api/n-rendering-power/native/deployments/d-cancel/cancel", { method: "POST", body: JSON.stringify({}) });
@@ -178,7 +177,7 @@ test("native deployment cancellation cancels queued build metadata without claim
   assert.equal(response.body.cancelled, true);
   assert.equal(response.body.deployment.status, "cancelled");
   assert.equal(response.body.executionStopped, false);
-  assert.deepEqual(transitions, [["b-cancel", "queued", "cancelled"]]);
+  assert.deepEqual(transitions, [["42", "d-cancel", "user_requested"]]);
 });
 
 test("native deployment cancellation rejects active releases and unknown deployments", async () => {
