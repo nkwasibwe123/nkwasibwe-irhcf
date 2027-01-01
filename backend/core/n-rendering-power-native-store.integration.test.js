@@ -6,6 +6,7 @@ const { randomUUID } = require("node:crypto");
 const { Pool } = require("pg");
 const { createNativeNRenderingPowerStore } = require("./n-rendering-power-native-store");
 const { createNativeSecretVault } = require("./n-rendering-power-secret-vault");
+const { createNativeProviderRegistry } = require("./n-rendering-power-native-providers");
 
 const databaseUrl = process.env.N_RENDERING_POWER_TEST_DATABASE_URL;
 
@@ -22,6 +23,12 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     await scoped.query("CREATE TABLE users (id INTEGER PRIMARY KEY)");
     await scoped.query("INSERT INTO users(id) VALUES (1), (2)");
     const store = createNativeNRenderingPowerStore(scoped, { secretVault: createNativeSecretVault(Buffer.alloc(32, 7)) });
+    const providers = createNativeProviderRegistry();
+    providers.register("runtime", {
+      id: "local-runtime", costClass: "zero-cost-local", isolationVerified: true,
+      deploy() {}, inspect() {}, stop() {},
+      healthCheck: async () => ({ healthy: true, statusCode: 200, latencyMs: 20 })
+    });
     await store.ensureSchema();
 
     const project = await store.createProject("1", { slug: "irhcf", name: "IRHCF" });
@@ -100,8 +107,9 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.equal(release.status, "queued");
     assert.equal(release.artifact_digest, newerDigest);
     assert.equal((await store.getRelease("2", newer.id)), null);
-    await store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "http://api.internal:3000" });
-    const healthy = await store.transitionRelease(release.id, "starting", "healthy", { healthCheck: { healthy: true, statusCode: 200, latencyMs: 21 } });
+    const releaseStarting = await store.transitionRelease(release.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "http://api.internal:3000" });
+    const releaseHealth = await providers.checkReleaseHealth("local-runtime", { releaseId: release.id, endpoint: releaseStarting.endpoint, artifactDigest: newerDigest, healthCheckPath: "/health" });
+    const healthy = await store.transitionRelease(release.id, "starting", "healthy", { healthAttestation: releaseHealth });
     assert.equal(healthy.status, "healthy");
     const releaseEvents = await store.listReleaseEvents("1", newer.id);
     assert.deepEqual(releaseEvents.map(event => event.to_status), ["queued", "starting", "healthy"]);
@@ -139,8 +147,9 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     const rollbackReplay = await store.createRollbackDeployment("1", service.id, newer.id, "integration-rollback-0001");
     assert.equal(rollbackReplay.id, rollback.id);
     assert.equal(rollbackReplay.idempotentReplay, true);
-    await store.transitionRelease(rollbackRelease.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "http://api.internal:3000" });
-    await store.transitionRelease(rollbackRelease.id, "starting", "healthy", { healthCheck: { healthy: true, statusCode: 200, latencyMs: 18 } });
+    const rollbackStarting = await store.transitionRelease(rollbackRelease.id, "queued", "starting", { runtimeProviderId: "local-runtime", endpoint: "http://api.internal:3000" });
+    const rollbackHealth = await providers.checkReleaseHealth("local-runtime", { releaseId: rollbackRelease.id, endpoint: rollbackStarting.endpoint, artifactDigest: newerDigest, healthCheckPath: "/health" });
+    await store.transitionRelease(rollbackRelease.id, "starting", "healthy", { healthAttestation: rollbackHealth });
     assert.equal((await store.getRelease("1", newer.id)).status, "rolled_back");
     assert.equal((await store.getDeployment("1", newer.id)).status, "rolled_back");
     assert.equal((await store.getDeployment("1", rollback.id)).status, "live");
