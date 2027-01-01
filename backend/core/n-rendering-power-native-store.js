@@ -19,6 +19,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   const buildLeases = options.buildLeaseController || createNativeBuildLeaseController(pool, options.buildLease || {});
+  const verifyBuildProvenance = options.verifyBuildProvenance;
 
   async function ensureSchema() {
     await pool.query(`
@@ -868,7 +869,11 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         !/^[a-z0-9.-]+(?::[0-9]{1,5})?\/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$/.test(reference) || !reference.endsWith("@" + digest) ||
         (sbomDigest !== null && !/^sha256:[a-f0-9]{64}$/.test(sbomDigest)) ||
         !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(builderId) ||
-        !provenance || typeof provenance !== "object" || Array.isArray(provenance) || provenance.builderId !== builderId || JSON.stringify(provenance).length > 32768 || /secret|token|password|credential|api.?key|private.?key/i.test(JSON.stringify(provenance))) {
+        !provenance || typeof provenance !== "object" || Array.isArray(provenance) || provenance.builderId !== builderId ||
+         typeof provenance.keyId !== "string" || !/^[a-zA-Z0-9._-]{3,80}$/.test(provenance.keyId) ||
+         typeof provenance.issuedAt !== "string" || Number.isNaN(Date.parse(provenance.issuedAt)) ||
+         typeof provenance.signature !== "string" || !/^[A-Za-z0-9_-]{80,120}$/.test(provenance.signature) ||
+         JSON.stringify(provenance).length > 32768 || /secret|token|password|credential|api.?key|private.?key/i.test(JSON.stringify(provenance))) {
       throw Object.assign(new Error("Build artifact must include verified SHA-256 digest, immutable OCI reference, builder identity and provenance."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
     }
     return withTransaction(async client => {
@@ -876,8 +881,20 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       await buildLeases.assertLease(client, buildId, lease.workerId, lease.leaseToken);
       const current = await client.query("SELECT source_revision FROM n_rp_builds WHERE id=$1 AND status='building' FOR UPDATE", [buildId]);
       if (!current.rowCount) throw Object.assign(new Error("Build must be in building state before an artifact can be recorded."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
-      if (provenance.sourceRevision !== undefined && provenance.sourceRevision !== current.rows[0].source_revision) {
+      if (provenance.sourceRevision !== current.rows[0].source_revision) {
         throw Object.assign(new Error("Build provenance source revision does not match the queued source revision."), { status: 400, code: "N_RP_BUILD_PROVENANCE_MISMATCH" });
+      }
+      if (typeof verifyBuildProvenance !== "function" || verifyBuildProvenance.configured !== true) {
+        throw Object.assign(new Error("Signed build provenance verification is not configured; artifact acceptance remains disabled."), { status: 503, code: "N_RP_BUILD_PROVENANCE_VERIFIER_NOT_CONFIGURED" });
+      }
+      const provenanceVerified = verifyBuildProvenance({
+        buildId,
+        sourceRevision: current.rows[0].source_revision,
+        artifact: { digest, reference, sbomDigest, builderProviderId: builderId },
+        provenance
+      }) === true;
+      if (!provenanceVerified) {
+        throw Object.assign(new Error("Build provenance signature is invalid or does not bind this build and artifact."), { status: 422, code: "N_RP_BUILD_PROVENANCE_INVALID" });
       }
       const updated = await client.query(
         "UPDATE n_rp_builds SET status='succeeded', lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL, builder_provider_id=$2, artifact_digest=$3, artifact_reference=$4, sbom_digest=$5, provenance=$6::jsonb, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building' RETURNING id, deployment_id, status, artifact_digest, artifact_reference, sbom_digest",
