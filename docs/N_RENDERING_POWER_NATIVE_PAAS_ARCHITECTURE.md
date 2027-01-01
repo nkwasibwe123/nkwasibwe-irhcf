@@ -295,3 +295,10 @@ The build queue monitor, release queue monitor and native build worker are regis
 Graceful shutdown first stops the shared supervisor timer so it cannot restart agents while the process is draining. The native build worker is then stopped before either queue monitor, and all N-RP agents are stopped before the PostgreSQL pool is closed. The build worker rejects new claims during drain, releases a claim that completes while shutdown is pending, aborts active provider work, and waits for the provider teardown path before returning. A provider that cannot confirm termination remains a visible termination-blocked condition; JavaScript cancellation alone is not proof that an external process has been killed.
 
 The supervisor and agents are in-process components. Multi-host high availability, independent failure-domain recovery, externally verified liveness and production 24/7 operation require deployment infrastructure and operational evidence that are not part of this control-plane change. The build execution gate and production claim gate remain closed by default; agent availability never overrides isolation, authorization or zero-cost policy.
+
+
+### Build-event metadata security boundary
+
+Build transition metadata is normalized before any state mutation or event insertion. Only a small explicit allowlist of flat scalar fields is accepted; unknown fields, secret-like field names, credential-shaped values, nested objects/arrays, oversized strings, excessive field counts and oversized serialized payloads are rejected with a typed validation error. The persistence layer therefore fails closed instead of relying on callers to redact metadata correctly.
+
+The PostgreSQL integration suite verifies that rejected metadata leaves both build state and event count unchanged, and that valid allowlisted metadata is persisted without secret values. This is defense in depth alongside the existing redacted audit feed and encrypted service-secret vault. It does not replace log redaction or runtime secret-injection controls, which remain separate requirements.
