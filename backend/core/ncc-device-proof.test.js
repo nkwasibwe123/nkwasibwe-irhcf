@@ -167,5 +167,5 @@ test("server supervises bounded NCC proof cleanup after NCC schemas are ready",(
   assert.ok(worker>=0&&supervisor>worker&&registration>supervisor&&schema>registration&&start>schema,
     "the cleanup worker must be registered before startup, and startup must follow NCC schema setup");
   assert.match(source,/nccDeviceNonceCleanupWorker/);
-  assert.doesNotMatch(source,/setInterval\\(cleanupNccDeviceProofData/);
+  assert.equal(source.includes("setInterval(cleanupNccDeviceProofData"),false);
 });
