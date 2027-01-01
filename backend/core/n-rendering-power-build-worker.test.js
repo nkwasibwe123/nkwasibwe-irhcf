@@ -209,6 +209,34 @@ test("native build worker blocks further claims when builder termination cannot 
   assert.equal(store.calls.claims, 1);
 });
 
+test("native build worker releases a claim that arrives while shutdown is draining", async () => {
+  let resolveClaim;
+  const claimPending = new Promise(resolve => { resolveClaim = resolve; });
+  const store = fakeStore({ claimNextBuild: async () => claimPending });
+  let buildCalls = 0;
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: { id: "gvisor-builder", async build() { buildCalls++; return { builderProviderId: "gvisor-builder" }; } }
+    })
+  });
+  const pending = worker.processOnce();
+  await new Promise(resolve => setImmediate(resolve));
+  const draining = worker.stop();
+  resolveClaim({
+    id: "build-shutdown-race", deployment_id: "deployment-1",
+    leaseToken: "L".repeat(48), source_revision: "main-abc123",
+    spec_snapshot: { runtime: "node" }, spec_version_snapshot: 3,
+    lease_generation: 2
+  });
+  await draining;
+  const result = await pending;
+  assert.equal(result.reason, "N_RP_BUILD_WORKER_STOPPING");
+  assert.equal(buildCalls, 0);
+  assert.equal(store.calls.releases, 1);
+});
+
 test("native build worker releases its lease during graceful shutdown", async () => {
   const store = fakeStore();
   let startedResolve;
