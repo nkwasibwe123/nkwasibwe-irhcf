@@ -33829,6 +33829,12 @@ async function startServer() {
       // Recover stopped in-process workers with bounded exponential backoff.
       workerSupervisor.start({ startImmediately: true });
       console.log("[WORKER SUPERVISOR] Background worker supervision is online.");
+      // Start N-RP background agents only after PostgreSQL schema initialization.
+      // They remain active for the lifetime of this server process; execution is
+      // still independently fail-closed by provider isolation and zero-cost gates.
+      nativeNRenderingPowerBuildMonitor.start();
+      nativeNRenderingPowerReleaseMonitor.start();
+      nativeNRenderingPowerBuildWorker.start();
       console.log("[N_RENDERING_POWER] Build queue monitor:", JSON.stringify(nativeNRenderingPowerBuildMonitor.getRuntimeState()));
       console.log("[N_RENDERING_POWER] Release queue monitor:", JSON.stringify(nativeNRenderingPowerReleaseMonitor.getRuntimeState()));
       console.log("[N_RENDERING_POWER] Build worker:", JSON.stringify(nativeNRenderingPowerBuildWorker.getRuntimeState()));
