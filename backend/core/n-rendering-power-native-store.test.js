@@ -23,6 +23,7 @@ function fakePool({ projectExists = true, environmentExists = true } = {}) {
         const row = { id: params[0], deployment_id: params[1], source_revision: params[2], spec_snapshot: params[3], status: "queued" };
         builds.push(row); return { rowCount: 1, rows: [row] };
       }
+      if (sql.includes("SELECT source_revision FROM n_rp_builds")) { const row = builds.find(b => b.id === params[0] && b.status === "building"); return { rowCount: row ? 1 : 0, rows: row ? [{ source_revision: row.source_revision }] : [] }; }
       if (sql.includes("UPDATE n_rp_builds SET status=$3")) {
         const row = builds.find(b => b.id === params[0] && b.status === params[1]);
         if (!row) return { rowCount: 0, rows: [] };
