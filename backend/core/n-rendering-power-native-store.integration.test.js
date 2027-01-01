@@ -104,6 +104,22 @@ test("native N-RP PostgreSQL integration: ownership, persistence, idempotency an
     assert.deepEqual(await store.listQueuedBuilds(50), []);
     const cancellationEvents = await store.listDeploymentEvents("1", cancellable.id);
     assert.deepEqual(cancellationEvents.map(event => event.to_status), ["queued", "cancelled"]);
+
+    const rollback = await store.createRollbackDeployment("1", service.id, newer.id, "integration-rollback-0001");
+    assert.equal(rollback.status, "deploying");
+    assert.equal(rollback.artifact_digest, newerDigest);
+    assert.equal(rollback.rollback_of, newer.id);
+    assert.equal((await store.getBuild("1", rollback.id)).status, "succeeded");
+    const rollbackRelease = await store.getRelease("1", rollback.id);
+    assert.equal(rollbackRelease.status, "queued");
+    assert.equal(rollbackRelease.artifact_digest, newerDigest);
+    const rollbackReplay = await store.createRollbackDeployment("1", service.id, newer.id, "integration-rollback-0001");
+    assert.equal(rollbackReplay.id, rollback.id);
+    assert.equal(rollbackReplay.idempotentReplay, true);
+    await assert.rejects(
+      () => store.createRollbackDeployment("2", service.id, newer.id, "foreign-rollback-0001"),
+      error => error.code === "N_RP_SERVICE_NOT_FOUND"
+    );
   } finally {
     if (scoped) await scoped.end();
     await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
