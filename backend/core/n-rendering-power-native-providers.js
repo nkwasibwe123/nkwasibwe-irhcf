@@ -49,7 +49,7 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
     if (kind === "builder") {
       const evidence = provider.isolationEvidence;
       const limits = evidence?.resourceLimits;
-      const evidenceKeys = ["profile", "verifiedAt", "auditReference", "hostBoundaryVerified", "networkEgressPolicy", "ephemeralWorkspace", "readOnlyRootFilesystem", "noNewPrivileges", "dropAllCapabilities", "dockerSocketMounted", "hostPathMounts", "credentialIsolation", "networkNamespaceIsolated", "processNamespaceIsolated", "mountNamespaceIsolated", "resourceLimits"];
+      const evidenceKeys = ["profile", "verifiedAt", "auditReference", "hostBoundaryVerified", "networkEgressPolicy", "ephemeralWorkspace", "readOnlyRootFilesystem", "noNewPrivileges", "dropAllCapabilities", "dockerSocketMounted", "hostPathMounts", "credentialIsolation", "networkNamespaceIsolated", "processNamespaceIsolated", "mountNamespaceIsolated", "resourceLimits", "keyId", "signature"];
       const limitKeys = ["cpuMillis", "memoryMiB", "diskMiB", "pids"];
       const evidenceValid = evidence && typeof evidence === "object" && !Array.isArray(evidence) &&
         Object.keys(evidence).length === evidenceKeys.length && Object.keys(evidence).every(key => evidenceKeys.includes(key)) &&
@@ -58,6 +58,8 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
         ["rootless-container", "microvm", "gvisor", "kata"].includes(evidence.profile) &&
         typeof evidence.verifiedAt === "string" && !Number.isNaN(Date.parse(evidence.verifiedAt)) &&
         typeof evidence.auditReference === "string" && /^[a-zA-Z0-9:/._-]{8,240}$/.test(evidence.auditReference) &&
+        typeof evidence.keyId === "string" && /^[a-zA-Z0-9._-]{3,80}$/.test(evidence.keyId) &&
+        typeof evidence.signature === "string" && /^[A-Za-z0-9_-]{80,120}$/.test(evidence.signature) &&
         evidence.hostBoundaryVerified === true && evidence.networkEgressPolicy === "deny-by-default" &&
         evidence.ephemeralWorkspace === true && evidence.readOnlyRootFilesystem === true &&
         evidence.noNewPrivileges === true && evidence.dropAllCapabilities === true &&
@@ -69,7 +71,7 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
         Number.isInteger(limits?.diskMiB) && limits.diskMiB >= 128 && limits.diskMiB <= 1048576 &&
         Number.isInteger(limits?.pids) && limits.pids >= 16 && limits.pids <= 8192;
       if (!evidenceValid) throw new Error("Builder registration blocked: isolation evidence is incomplete or outside safe bounds.");
-      if (typeof verifyBuilderIsolation !== "function" || verifyBuilderIsolation(provider, evidence) !== true) {
+      if (typeof verifyBuilderIsolation !== "function" || verifyBuilderIsolation.configured !== true || verifyBuilderIsolation(provider, evidence) !== true) {
         throw new Error("Builder registration blocked: an independent host isolation verifier has not approved this evidence.");
       }
     }
@@ -148,14 +150,14 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
     const count = kind => [...providers.values()].filter(provider => provider.kind === kind).length;
     const readiness = {
       buildReady: count("builder") > 0,
-      builderIsolationVerifierConfigured: typeof verifyBuilderIsolation === "function",
+      builderIsolationVerifierConfigured: verifyBuilderIsolation?.configured === true,
       runtimeReady: count("runtime") > 0,
       databaseReady: count("database") > 0,
       storageReady: count("storage") > 0,
       ingressReady: count("ingress") > 0,
       observabilityReady: count("observability") > 0,
       executionEnabled: false,
-      reason: typeof verifyBuilderIsolation !== "function"
+      reason: verifyBuilderIsolation?.configured !== true
         ? "Independent builder host isolation verifier is not configured; build execution remains blocked."
         : "Providers are interfaces only; an explicit operator-controlled execution enablement and host readiness check are still required."
     };
