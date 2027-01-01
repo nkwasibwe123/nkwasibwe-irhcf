@@ -47,6 +47,39 @@ function createNativeNRenderingPowerStore(pool) {
       CREATE INDEX IF NOT EXISTS idx_n_rp_services_environment
         ON n_rp_services(environment_id, created_at DESC);
 
+      CREATE TABLE IF NOT EXISTS n_rp_deployments (
+        id UUID PRIMARY KEY,
+        service_id UUID NOT NULL REFERENCES n_rp_services(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL CHECK (revision > 0),
+        idempotency_key TEXT NOT NULL CHECK (length(idempotency_key) BETWEEN 8 AND 128),
+        status TEXT NOT NULL DEFAULT 'queued'
+          CHECK (status IN ('queued','building','built','deploying','live','failed','cancelled','superseded','rolled_back')),
+        source_revision TEXT,
+        artifact_digest TEXT,
+        error_code TEXT,
+        error_summary TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(service_id, revision),
+        UNIQUE(service_id, idempotency_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_n_rp_deployments_service_created
+        ON n_rp_deployments(service_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_n_rp_deployments_queue
+        ON n_rp_deployments(status, created_at) WHERE status = 'queued';
+
+      CREATE TABLE IF NOT EXISTS n_rp_deployment_events (
+        id BIGSERIAL PRIMARY KEY,
+        deployment_id UUID NOT NULL REFERENCES n_rp_deployments(id) ON DELETE CASCADE,
+        from_status TEXT,
+        to_status TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_n_rp_deployment_events_deployment
+        ON n_rp_deployment_events(deployment_id, created_at);
+
       CREATE TABLE IF NOT EXISTS n_rp_audit_events (
         id BIGSERIAL PRIMARY KEY,
         owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -171,7 +204,91 @@ function createNativeNRenderingPowerStore(pool) {
     return result.rows;
   }
 
-  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices };
+  async function createDeployment(userId, serviceId, idempotencyKey, sourceRevision = null) {
+    const owner = ownerId(userId);
+    const key = String(idempotencyKey || "").trim();
+    if (key.length < 8 || key.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(key)) {
+      throw Object.assign(new Error("A valid idempotency key (8-128 safe characters) is required."), { status: 400, code: "N_RP_INVALID_IDEMPOTENCY_KEY" });
+    }
+    if (sourceRevision !== null && (typeof sourceRevision !== "string" || sourceRevision.length > 128 || !/^[A-Za-z0-9._/-]+$/.test(sourceRevision))) {
+      throw Object.assign(new Error("Source revision must be a safe identifier of at most 128 characters."), { status: 400, code: "N_RP_INVALID_SOURCE_REVISION" });
+    }
+    return withTransaction(async client => {
+      const service = await client.query(
+        "SELECT s.id, s.environment_id, p.id AS project_id FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1 AND p.owner_user_id=$2 FOR UPDATE OF s",
+        [serviceId, owner]
+      );
+      if (!service.rowCount) throw Object.assign(new Error("Service not found."), { status: 404, code: "N_RP_SERVICE_NOT_FOUND" });
+      const existing = await client.query(
+        "SELECT id, service_id, revision, status, source_revision, artifact_digest, created_at, updated_at FROM n_rp_deployments WHERE service_id=$1 AND idempotency_key=$2",
+        [serviceId, key]
+      );
+      if (existing.rowCount) return { ...existing.rows[0], idempotentReplay: true };
+      const revisionResult = await client.query("SELECT COALESCE(MAX(revision),0)+1 AS revision FROM n_rp_deployments WHERE service_id=$1", [serviceId]);
+      const revision = Number(revisionResult.rows[0].revision);
+      const id = randomUUID();
+      const result = await client.query(
+        "INSERT INTO n_rp_deployments(id, service_id, revision, idempotency_key, source_revision) VALUES($1,$2,$3,$4,$5) RETURNING id, service_id, revision, status, source_revision, artifact_digest, created_at, updated_at",
+        [id, serviceId, revision, key, sourceRevision]
+      );
+      await client.query("UPDATE n_rp_services SET lifecycle_state='queued', updated_at=CURRENT_TIMESTAMP WHERE id=$1", [serviceId]);
+      await client.query(
+        "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,NULL,'queued','deployment.queued',$2::jsonb)",
+        [id, JSON.stringify({ executionStarted: false, provisioningStarted: false })]
+      );
+      await client.query(
+        "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) VALUES($1,$2,'deployment',$3,'deployment.queued',$4::jsonb)",
+        [owner, service.rows[0].project_id, id, JSON.stringify({ serviceId, revision, executionStarted: false })]
+      );
+      return { ...result.rows[0], idempotentReplay: false };
+    });
+  }
+
+  async function listDeployments(userId, serviceId) {
+    const result = await pool.query(
+      "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, d.artifact_digest, d.error_code, d.error_summary, d.created_at, d.updated_at FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND s.id=$2 ORDER BY d.revision DESC",
+      [ownerId(userId), serviceId]
+    );
+    return result.rows;
+  }
+
+  async function getDeployment(userId, deploymentId) {
+    const result = await pool.query(
+      "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, d.artifact_digest, d.error_code, d.error_summary, d.created_at, d.updated_at FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2",
+      [ownerId(userId), deploymentId]
+    );
+    return result.rows[0] || null;
+  }
+
+  async function transitionDeployment(deploymentId, expectedStatus, nextStatus, metadata = {}) {
+    const { canTransitionDeployment } = require("./n-rendering-power-contracts");
+    if (!canTransitionDeployment(expectedStatus, nextStatus)) {
+      throw Object.assign(new Error("Deployment state transition is not allowed."), { status: 409, code: "N_RP_INVALID_DEPLOYMENT_TRANSITION" });
+    }
+    return withTransaction(async client => {
+      const updated = await client.query(
+        "UPDATE n_rp_deployments SET status=$3, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, service_id, revision, status, updated_at",
+        [deploymentId, expectedStatus, nextStatus]
+      );
+      if (!updated.rowCount) throw Object.assign(new Error("Deployment state changed or does not exist."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
+      const safeMetadata = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : {};
+      await client.query(
+        "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
+        [deploymentId, expectedStatus, nextStatus, `deployment.${nextStatus}`, JSON.stringify(safeMetadata)]
+      );
+      return updated.rows[0];
+    });
+  }
+
+  async function listDeploymentEvents(userId, deploymentId) {
+    const result = await pool.query(
+      "SELECT ev.id, ev.from_status, ev.to_status, ev.event_type, ev.metadata, ev.created_at FROM n_rp_deployment_events ev JOIN n_rp_deployments d ON d.id=ev.deployment_id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND d.id=$2 ORDER BY ev.created_at, ev.id",
+      [ownerId(userId), deploymentId]
+    );
+    return result.rows;
+  }
+
+  return { ensureSchema, createProject, listProjects, createEnvironment, listEnvironments, createService, listServices, createDeployment, listDeployments, getDeployment, transitionDeployment, listDeploymentEvents };
 }
 
 module.exports = { createNativeNRenderingPowerStore };
