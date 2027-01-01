@@ -576,7 +576,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) VALUES($1,$2,'deployment',$3,'deployment.rollback_requested',$4::jsonb)",
         [owner, service.rows[0].project_id, deploymentId, JSON.stringify({ targetDeploymentId, artifactDigest: source.artifact_digest })]
       );
-      return { id: deploymentId, service_id: serviceId, revision, status: "deploying", source_revision: source.source_revision, artifact_digest: source.artifact_digest, build_id: buildId, release_id: releaseId, rollback_of: targetDeploymentId, idempotentReplay: false };
+      return { id: deploymentId, service_id: serviceId, revision, status: "deploying", source_revision: source.source_revision, spec_version_snapshot: source.build_spec_version_snapshot, artifact_digest: source.artifact_digest, build_id: buildId, release_id: releaseId, rollback_of: targetDeploymentId, idempotentReplay: false };
     });
   }
 
