@@ -133,7 +133,13 @@ function createNativeBuildWorker({
       } catch (error) {
         const code = String(buildTimedOut ? "N_RP_BUILD_TIMEOUT" : error?.code || "N_RP_BUILD_EXECUTION_FAILED").slice(0, 120);
         lastError = code;
-        if (!heartbeatFailure && !activeShutdownRequested) {
+        if (activeShutdownRequested && typeof store.releaseBuildLease === "function") {
+          try {
+            await store.releaseBuildLease(claim.id, workerId, claim.leaseToken);
+          } catch (releaseError) {
+            lastError = String(releaseError?.code || code).slice(0, 120);
+          }
+        } else if (!heartbeatFailure && !activeShutdownRequested) {
           try {
             await store.transitionBuild(claim.id, "building", "failed", { errorCode: code, source: "native-build-worker" }, lease);
           } catch (transitionError) {
