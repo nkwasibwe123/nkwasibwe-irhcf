@@ -5,7 +5,7 @@ const { CAPABILITIES, CAPABILITY_STATES, validateServiceSpec, classifyOperationC
 
 test("native capability catalog covers core Render-like product categories without claiming parity", () => {
   const ids = new Set(CAPABILITIES.map(x => x.id));
-  for (const id of ["projects-environments", "git-builds", "docker-builds", "web-services", "private-services", "static-sites", "background-workers", "cron-jobs", "postgres", "key-value", "persistent-disks", "object-storage", "custom-domains", "environment-secrets", "logs-metrics", "health-rollbacks", "autoscaling", "blueprints", "api-cli-webhooks", "regions-placement"]) assert.ok(ids.has(id), id);
+  for (const id of ["projects-environments", "git-builds", "docker-builds", "web-services", "private-services", "static-sites", "background-workers", "cron-jobs", "postgres", "key-value", "persistent-disks", "object-storage", "custom-domains", "environment-secrets", "logs-metrics", "health-rollbacks", "autoscaling", "blueprints", "api-cli-webhooks", "regions-placement", "workspace-inventory", "service-runtime-inspection", "service-actions", "build-source-settings", "build-and-deploy-history", "environment-groups", "routing-header-rules", "notifications", "webhook-event-delivery", "postgres-backups-diagnostics", "disk-snapshots", "sandbox-group-resources", "observability-streams"]) assert.ok(ids.has(id), id);
   for (const item of CAPABILITIES) assert.ok(CAPABILITY_STATES.includes(item.state));
   assert.ok(CAPABILITIES.filter(x => x.state === "planned").length > 0);
 });
