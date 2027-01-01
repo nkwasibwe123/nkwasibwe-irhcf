@@ -17,6 +17,9 @@ function createNativeNRenderingPowerRouter({ authenticateToken, ownerDbUserId = 
   const run = handler => async (req, res, next) => {
     try { return await handler(req, res); } catch (error) {
       if (error?.code === "23505") return res.status(409).json({ success: false, code: "N_RP_RESOURCE_CONFLICT", error: "A resource with that name already exists in this scope." });
+      if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) {
+        return res.status(error.status).json({ success: false, code: error.code || "N_RP_REQUEST_REJECTED", error: error.message || "Request rejected." });
+      }
       return next(error);
     }
   };
