@@ -108,7 +108,7 @@ function createPinnedHttpsLookup(target) {
   return function pinnedLookup(requestedHostname, options, callback) {
     if (typeof options === "function") { callback = options; options = {}; }
     if (typeof callback !== "function") throw new TypeError("DNS lookup callback is required.");
-    if (String(requestedHostname || "").toLowerCase().replace(/\\.$/, "") !== hostname) {
+    if (String(requestedHostname || "").toLowerCase().replace(/\.$/, "") !== hostname) {
       return queueMicrotask(() => callback(Object.assign(new Error("Pinned source lookup hostname mismatch."), { code: "N_RP_SOURCE_PIN_MISMATCH" })));
     }
     const family = Number(options?.family) || 0;
