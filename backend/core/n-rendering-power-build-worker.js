@@ -213,7 +213,7 @@ function createNativeBuildWorker({
           builderStopPending = true;
           lastError = "N_RP_BUILD_TEARDOWN_UNCONFIRMED";
         }
-        lastResult = Object.freeze({ active: true, processed: true, executionStarted: true, succeeded: false, buildId: claim.id, errorCode: lastError, checkedAt: new Date().toISOString() });
+        lastResult = Object.freeze({ active: true, processed: true, executionStarted: true, succeeded: false, buildId: claim.id, errorCode: code, teardownErrorCode: lastError !== code ? lastError : null, checkedAt: new Date().toISOString() });
         logger.warn?.("[N_RENDERING_POWER] Native build failed:", lastError);
         return lastResult;
       } finally {
