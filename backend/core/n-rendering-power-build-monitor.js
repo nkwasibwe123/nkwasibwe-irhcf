@@ -29,24 +29,27 @@ function createNativeBuildQueueMonitor({
     if (inFlight) return inFlight;
     inFlight = (async () => {
       try {
-        const [builds, readiness] = await Promise.all([
+        const [builds, exactQueueCount, readiness] = await Promise.all([
           store.listQueuedBuilds(50),
+          typeof store.countQueuedBuilds === "function" ? store.countQueuedBuilds() : Promise.resolve(null),
           Promise.resolve(providers.readiness())
         ]);
-        const queueCount = Array.isArray(builds) ? builds.length : 0;
+        const queueSampleCount = Array.isArray(builds) ? builds.length : 0;
+        const queueCount = Number.isInteger(exactQueueCount) ? exactQueueCount : null;
         lastPollAt = new Date().toISOString();
         lastError = null;
         lastResult = Object.freeze({
           active: true,
           observed: true,
           queueCount,
+          queueSampleCount,
           executionEnabled: false,
           buildProviderReady: readiness.buildReady === true,
           blockedReason: "N_RP_BUILD_EXECUTION_DISABLED",
           checkedAt: lastPollAt
         });
         logger.info?.("[N_RENDERING_POWER] Build queue monitor:", JSON.stringify({
-          active: true, queueCount, executionEnabled: false,
+          active: true, queueCount, queueSampleCount, executionEnabled: false,
           buildProviderReady: readiness.buildReady === true
         }));
         return lastResult;
@@ -54,7 +57,7 @@ function createNativeBuildQueueMonitor({
         lastPollAt = new Date().toISOString();
         lastError = String(error?.code || "N_RP_BUILD_MONITOR_POLL_FAILED").slice(0, 120);
         lastResult = Object.freeze({
-          active: true, observed: false, queueCount: null, executionEnabled: false,
+          active: true, observed: false, queueCount: null, queueSampleCount: null, executionEnabled: false,
           blockedReason: "N_RP_BUILD_MONITOR_POLL_FAILED", checkedAt: lastPollAt
         });
         logger.warn?.("[N_RENDERING_POWER] Build queue monitor poll failed:", lastError);
