@@ -220,6 +220,9 @@
           <label for="nativeServiceRuntime">Runtime</label><select id="nativeServiceRuntime"></select>
           <label for="nativeServiceRepo">Public HTTPS Git repository</label><input id="nativeServiceRepo" type="url" maxlength="2048" placeholder="https://github.com/org/repository">
           <label for="nativeServiceBranch">Branch</label><input id="nativeServiceBranch" maxlength="255" placeholder="main">
+          <label for="nativeServiceSchedule">Cron schedule (five fields)</label><input id="nativeServiceSchedule" maxlength="100" placeholder="0 2 * * *">
+          <label for="nativeServiceHealthCheck">Health-check path</label><input id="nativeServiceHealthCheck" maxlength="512" placeholder="/health">
+          <label for="nativeServicePublishDir">Static publish directory</label><input id="nativeServicePublishDir" maxlength="512" placeholder="dist">
           <label for="nativeServiceBuildCommand">Build command</label><input id="nativeServiceBuildCommand" maxlength="2048" placeholder="npm ci && npm run build">
           <label for="nativeServiceStartCommand">Start command</label><input id="nativeServiceStartCommand" maxlength="2048" placeholder="npm start">
           <button class="nr-button nr-primary" type="submit" disabled>Create native service specification</button>
@@ -251,6 +254,6 @@
     <footer class="nr-footer"><span>Nkwasibwe IRHCF · N rendering power</span><span id="footerStatus">Provider not connected</span></footer>
   </main>
   <script src="n-rendering-power-migration.js?v=1.0.0" defer></script>
-  <script src="n-rendering-power.js?v=1.0.23" defer></script>
+  <script src="n-rendering-power.js?v=1.0.24" defer></script>
 </body>
 </html>
