@@ -108,14 +108,14 @@ const nativeNRenderingPowerProviders = createNativeProviderRegistry({
 const nativeNRenderingPowerBuildMonitor = createNativeBuildQueueMonitor({
   store: nativeNRenderingPowerStore,
   providers: nativeNRenderingPowerProviders,
-  enabled: process.env.N_RP_BUILD_WORKER_ENABLED !== "false" && process.env.N_RP_BUILD_WORKER_ENABLED !== "0",
+  enabled: true, // Always active; execution remains independently fail-closed.
   pollIntervalMs: Number(process.env.N_RP_BUILD_WORKER_POLL_INTERVAL_MS) || 30000,
   logger: console
 });
 const nativeNRenderingPowerReleaseMonitor = createNativeReleaseQueueMonitor({
   store: nativeNRenderingPowerStore,
   providers: nativeNRenderingPowerProviders,
-  enabled: process.env.N_RP_RELEASE_MONITOR_ENABLED !== "false" && process.env.N_RP_RELEASE_MONITOR_ENABLED !== "0",
+  enabled: true, // Always-on queue monitor; release execution remains separately gated.
   pollIntervalMs: Number(process.env.N_RP_RELEASE_MONITOR_POLL_INTERVAL_MS) || 30000,
   logger: console
 });
@@ -123,7 +123,7 @@ const nativeNRenderingPowerBuildWorker = createNativeBuildWorker({
   store: nativeNRenderingPowerStore,
   providers: nativeNRenderingPowerProviders,
   workerId: process.env.N_RP_BUILD_WORKER_ID || undefined,
-  enabled: process.env.N_RP_BUILD_WORKER_ENABLED !== "false" && process.env.N_RP_BUILD_WORKER_ENABLED !== "0",
+  enabled: true, // Always active; execution remains independently fail-closed.
   pollIntervalMs: Number(process.env.N_RP_BUILD_WORKER_POLL_INTERVAL_MS) || 5000,
   leaseTtlMs: Number(process.env.N_RP_BUILD_WORKER_LEASE_TTL_MS) || 60000,
   heartbeatIntervalMs: Number(process.env.N_RP_BUILD_WORKER_HEARTBEAT_MS) || 15000,
@@ -33448,9 +33448,9 @@ const nInternetSyncWorker = nInternetSyncQueue
 
 const workerSupervisor = new WorkerSupervisor({
   workers: [
-    ...(nativeNRenderingPowerBuildMonitor.getRuntimeState().active ? [{ name: "n-rendering-power-build-monitor", instance: nativeNRenderingPowerBuildMonitor }] : []),
-    ...(nativeNRenderingPowerReleaseMonitor.getRuntimeState().active ? [{ name: "n-rendering-power-release-monitor", instance: nativeNRenderingPowerReleaseMonitor }] : []),
-    ...(nativeNRenderingPowerBuildWorker.getRuntimeState().active ? [{ name: "n-rendering-power-build-worker", instance: nativeNRenderingPowerBuildWorker }] : []),
+    { name: "n-rendering-power-build-monitor", instance: nativeNRenderingPowerBuildMonitor },
+    { name: "n-rendering-power-release-monitor", instance: nativeNRenderingPowerReleaseMonitor },
+    { name: "n-rendering-power-build-worker", instance: nativeNRenderingPowerBuildWorker },
     { name: "task-engine", instance: persistentTaskEngine },
     { name: "schedule", instance: scheduleWorker },
     { name: "self-improvement", instance: selfImprovementWorker },
