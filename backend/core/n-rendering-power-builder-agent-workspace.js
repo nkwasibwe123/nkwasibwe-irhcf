@@ -62,6 +62,11 @@ function createIsolatedBuilderWorkspaceProvider({
       payload: Object.freeze(payload),
       deadlineMs: 30000
     }), { signal });
+    // A transport may resolve concurrently with cancellation. Never treat a
+    // late success as permission to continue a cancelled workspace operation.
+    if (signal?.aborted) {
+      throw providerError("N_RP_BUILDER_AGENT_ABORTED", "Builder workspace request was aborted.");
+    }
     if (!result || typeof result !== "object" || result.ok !== true) {
       const code = typeof result?.code === "string" && /^[A-Z0-9_]{3,100}$/.test(result.code)
         ? result.code : "N_RP_BUILDER_AGENT_REQUEST_FAILED";
