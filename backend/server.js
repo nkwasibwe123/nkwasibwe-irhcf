@@ -32929,6 +32929,11 @@ const persistentTaskEngine =
               specialistTeam.completed,
             failed:
               specialistTeam.failed
+            agentMemoryProposals: {
+              saved: Number(agentMemoryProposals?.saved || 0),
+              skipped: Number(agentMemoryProposals?.skipped || 0),
+              approvalRequired: true
+            }
           }
         });
 
