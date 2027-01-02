@@ -512,7 +512,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   function requireSecretValue(value) {
-    if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > 65536 || value.includes("\\0")) {
+    if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > 65536 || value.includes("\0")) {
       throw Object.assign(new Error("Secret values must be non-empty strings of at most 64 KiB without NUL bytes."), { status: 400, code: "N_RP_INVALID_SECRET_VALUE" });
     }
     return value;
@@ -528,7 +528,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return withTransaction(async client => {
       const service = await client.query(
         "SELECT s.id, p.id AS project_id FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1 AND p.owner_user_id=$2 FOR UPDATE OF s",
-        [serviceId, owner]
+        [safeServiceId, owner]
       );
       if (!service.rowCount) throw Object.assign(new Error("Service not found."), { status: 404, code: "N_RP_SERVICE_NOT_FOUND" });
       const result = await client.query(
@@ -544,9 +544,10 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function listServiceSecretNames(userId, serviceId) {
+    const safeServiceId = requireSecretServiceId(serviceId);
     const result = await pool.query(
       "SELECT sec.name, sec.created_at, sec.updated_at FROM n_rp_service_secrets sec JOIN n_rp_services s ON s.id=sec.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND s.id=$2 ORDER BY sec.name",
-      [ownerId(userId), serviceId]
+      [ownerId(userId), safeServiceId]
     );
     return result.rows;
   }
