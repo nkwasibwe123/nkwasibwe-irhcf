@@ -397,3 +397,9 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Added a configurable total per-file byte ceiling (default 512 MiB, bounded to 2 GiB) in addition to the existing per-RPC chunk ceiling (default 4 MiB, maximum 4 MiB).
 - Added regression cases for mismatched commit metadata and aggregate file-size limits across multiple chunks. Tests remain unrun pending the dedicated verification phase.
 - These checks provide control-plane integrity evidence; the remote agent must still enforce its own disk quotas and verify received bytes before atomic publication.
+
+## Additional builder-agent integrity and cleanup hardening — verification pending
+- File commit digest comparison now uses a non-destructive hash snapshot, so rejecting mismatched metadata does not finalize the stream hash and a subsequent correct commit can still be attempted.
+- Archive extraction now retries isolated staging discard once after a cleanup transport/provider failure. If both attempts fail, it returns the explicit `N_RP_ARCHIVE_CLEANUP_UNCONFIRMED` error instead of silently hiding a potentially orphaned staging workspace.
+- Added regression cases for retry-safe file commit metadata and transient/persistent staging cleanup failures. These tests are included in the existing N Rendering Power test script and have not been run.
+- The builder-agent transport must enforce the supplied 30-second RPC deadline, and the actual isolated agent must apply bounded workspace lifetime/TTL cleanup for abandoned capabilities. The adapter itself does not enforce remote deadlines or provide a microVM runtime.
