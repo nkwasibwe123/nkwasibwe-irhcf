@@ -21,12 +21,24 @@ function isConsumedNativeRuntimeHealthAttestation(value) {
 const REQUIRED_PROVIDER_METHODS = Object.freeze(["build", "deploy", "inspect", "stop"]);
 const PROVIDER_KINDS = Object.freeze(["builder", "runtime", "database", "storage", "ingress", "observability"]);
 
+function assertPlainOwnDataRecord(value, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(label + ' must be a plain own-data record.');
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) throw new TypeError(label + ' must not use a custom prototype.');
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== 'string') throw new TypeError(label + ' must not contain symbol keys.');
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) throw new TypeError(label + ' must not contain accessor properties.');
+  }
+}
+
 function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
   const providers = new Map();
 
   function register(kind, provider) {
     if (!PROVIDER_KINDS.includes(kind)) throw new TypeError("Unknown native provider kind.");
-    if (!provider || typeof provider.id !== "string" || !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(provider.id)) {
+    assertPlainOwnDataRecord(provider, "Native provider");
+    if (typeof provider.id !== "string" || !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(provider.id)) {
       throw new TypeError("Provider requires a stable safe identifier.");
     }
     const requiredMethods = {
@@ -48,6 +60,10 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
     if (provider.costClass !== "zero-cost-local") throw new Error("Provider registration blocked: non-local providers require a separate explicit cost-approval workflow.");
     if (kind === "builder") {
       const evidence = provider.isolationEvidence;
+      if (evidence && typeof evidence === 'object' && !Array.isArray(evidence)) {
+        assertPlainOwnDataRecord(evidence, 'Builder isolation evidence');
+        if (evidence.resourceLimits && typeof evidence.resourceLimits === 'object' && !Array.isArray(evidence.resourceLimits)) assertPlainOwnDataRecord(evidence.resourceLimits, 'Builder resource limits');
+      }
       const limits = evidence?.resourceLimits;
       const evidenceKeys = ["profile", "verifiedAt", "auditReference", "hostBoundaryVerified", "networkEgressPolicy", "ephemeralWorkspace", "readOnlyRootFilesystem", "noNewPrivileges", "dropAllCapabilities", "dockerSocketMounted", "hostPathMounts", "credentialIsolation", "networkNamespaceIsolated", "processNamespaceIsolated", "mountNamespaceIsolated", "resourceLimits", "keyId", "signature"];
       const limitKeys = ["cpuMillis", "memoryMiB", "diskMiB", "pids"];
