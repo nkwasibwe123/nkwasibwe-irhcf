@@ -545,3 +545,11 @@ Native store project and environment creation now requires plain own-data input 
 - Deployment creation applies the same service-identifier validation before any database access and consistently uses the validated identifier for owner-scoped lookup, idempotency lookup, revision allocation, persistence, lifecycle update and audit metadata.
 - Regression cases cover boxed strings and coercion-bearing objects, and assert rejection occurs before database access.
 - Verification remains pending; the regression tests have been added but intentionally not executed during the build phase.
+
+
+### Rollback request input boundary (verification pending)
+
+- Rollback requests now validate service IDs and target deployment IDs as primitive safe strings before opening a transaction; caller-provided objects and boxed strings are rejected without coercion.
+- Rollback idempotency keys must be primitive strings before trimming or pattern validation. The previous implicit string conversion has been removed to prevent caller-controlled coercion.
+- All rollback database lookups, inserts, lifecycle updates and returned service identity use the validated service ID.
+- Regression coverage verifies hostile objects, boxed strings, malformed identifiers and non-string idempotency keys are rejected before database access. Tests remain unrun until the dedicated verification phase.
