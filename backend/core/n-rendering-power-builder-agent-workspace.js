@@ -125,42 +125,69 @@ function createIsolatedBuilderWorkspaceProvider({
         throw providerError("N_RP_BUILDER_AGENT_RESPONSE_INVALID", "Builder agent returned an invalid file-writer capability.");
       }
       const writer = Object.freeze({});
-      writers.set(writer, { workspaceId: workspaceId(token), writerId: data.writerId, state: "open", bytes: 0, hash: createHash("sha256") });
+      writers.set(writer, {
+        workspaceId: workspaceId(token), writerId: data.writerId, state: "open",
+        bytes: 0, queuedBytes: 0, hash: createHash("sha256"),
+        pending: Promise.resolve(), writeError: null, commitRequested: false
+      });
       return {
-        async write(chunk) {
+        write(chunk) {
           const state = writers.get(writer);
-          if (!state || state.state !== "open") throw providerError("N_RP_BUILDER_AGENT_WRITER_CLOSED", "File writer is no longer open.");
+          if (!state || state.state !== "open" || state.commitRequested) {
+            throw providerError("N_RP_BUILDER_AGENT_WRITER_CLOSED", "File writer is no longer open for writes.");
+          }
           if (!Buffer.isBuffer(chunk) && !(chunk instanceof Uint8Array)) {
             throw providerError("N_RP_BUILDER_AGENT_CHUNK_INVALID", "File writer accepts byte chunks only.");
           }
           const bytes = Buffer.from(chunk);
           if (bytes.length > maxChunkBytes) throw providerError("N_RP_BUILDER_AGENT_CHUNK_LIMIT", "File chunk exceeds the configured bound.");
-          if (state.bytes + bytes.length > maxFileBytes) throw providerError("N_RP_BUILDER_AGENT_FILE_LIMIT", "File exceeds the configured uncompressed byte bound.");
-          await request("workspace.file.write", {
-            workspaceId: state.workspaceId, writerId: state.writerId,
-            bytesBase64: bytes.toString("base64")
-          }, options.signal);
-          state.hash.update(bytes);
-          state.bytes += bytes.length;
+          if (state.queuedBytes + bytes.length > maxFileBytes) throw providerError("N_RP_BUILDER_AGENT_FILE_LIMIT", "File exceeds the configured uncompressed byte bound.");
+          state.queuedBytes += bytes.length;
+          const operation = state.pending.then(async () => {
+            if (state.writeError) throw state.writeError;
+            await request("workspace.file.write", {
+              workspaceId: state.workspaceId, writerId: state.writerId,
+              bytesBase64: bytes.toString("base64")
+            }, options.signal);
+            state.hash.update(bytes);
+            state.bytes += bytes.length;
+          });
+          state.pending = operation.catch(error => {
+            state.writeError = error;
+            throw error;
+          });
+          return operation;
         },
         async commit(metadata) {
           const state = writers.get(writer);
-          if (!state || state.state !== "open") throw providerError("N_RP_BUILDER_AGENT_WRITER_CLOSED", "File writer is no longer open.");
-          if (!metadata || !Number.isSafeInteger(metadata.bytes) ||
-              !/^[a-f0-9]{64}$/.test(String(metadata.sha256 || "")) ||
-              metadata.bytes !== state.bytes || metadata.sha256 !== state.hash.copy().digest("hex")) {
-            throw providerError("N_RP_BUILDER_AGENT_METADATA_INVALID", "File commit metadata does not match the bytes streamed through this writer.");
+          if (!state || state.state !== "open" || state.commitRequested) {
+            throw providerError("N_RP_BUILDER_AGENT_WRITER_CLOSED", "File writer is no longer open.");
           }
-          await request("workspace.file.commit", {
-            workspaceId: state.workspaceId, writerId: state.writerId,
-            bytes: metadata.bytes, sha256: metadata.sha256
-          }, options.signal);
-          state.state = "committed";
+          state.commitRequested = true;
+          try {
+            await state.pending;
+            if (state.writeError) throw state.writeError;
+            if (!metadata || !Number.isSafeInteger(metadata.bytes) ||
+                !/^[a-f0-9]{64}$/.test(String(metadata.sha256 || "")) ||
+                metadata.bytes !== state.bytes || metadata.sha256 !== state.hash.copy().digest("hex")) {
+              throw providerError("N_RP_BUILDER_AGENT_METADATA_INVALID", "File commit metadata does not match the bytes streamed through this writer.");
+            }
+            await request("workspace.file.commit", {
+              workspaceId: state.workspaceId, writerId: state.writerId,
+              bytes: metadata.bytes, sha256: metadata.sha256
+            }, options.signal);
+            state.state = "committed";
+          } catch (error) {
+            state.commitRequested = false;
+            throw error;
+          }
         },
         async abort() {
           const state = writers.get(writer);
           if (!state || state.state !== "open") return;
+          state.commitRequested = true;
           try {
+            await state.pending.catch(() => {});
             await request("workspace.file.abort", {
               workspaceId: state.workspaceId, writerId: state.writerId
             });
