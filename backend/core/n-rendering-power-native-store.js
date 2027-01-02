@@ -776,10 +776,18 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         [safeDeploymentId, expectedStatus, nextStatus]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Deployment state changed or does not exist."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
-      const safeMetadata = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : {};
+      if (metadata != null && !isPlainDataRecord(metadata, Object.getOwnPropertyNames(metadata))) {
+        throw Object.assign(new Error("Deployment event metadata must be a plain data record without accessors or symbols."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA" });
+      }
+      const safeMetadata = metadata == null ? {} : metadata;
+      let metadataJson;
+      try { metadataJson = JSON.stringify(safeMetadata); } catch { metadataJson = ""; }
+      if (!metadataJson || Buffer.byteLength(metadataJson, "utf8") > 8192) {
+        throw Object.assign(new Error("Deployment event metadata is invalid or exceeds the size limit."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA" });
+      }
       await client.query(
         "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
-        [safeDeploymentId, expectedStatus, nextStatus, `deployment.${nextStatus}`, JSON.stringify(safeMetadata)]
+        [safeDeploymentId, expectedStatus, nextStatus, `deployment.${nextStatus}`, metadataJson]
       );
       if (nextStatus === "deploying") {
         const build = await client.query(
@@ -857,9 +865,17 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     if (!allowed[expectedStatus]?.includes(nextStatus)) {
       throw Object.assign(new Error("Runtime release state transition is not allowed."), { status: 409, code: "N_RP_INVALID_RELEASE_TRANSITION" });
     }
-    const input = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : {};
-    const providerId = input.runtimeProviderId == null ? (input.healthAttestation?.providerId || null) : String(input.runtimeProviderId);
-    const endpoint = input.endpoint == null ? (input.healthAttestation?.endpoint || null) : String(input.endpoint);
+    if (metadata != null && !isPlainDataRecord(metadata, ["runtimeProviderId", "endpoint", "healthAttestation", "reason"])) {
+      throw Object.assign(new Error("Release metadata must be a plain data record with supported fields only."), { status: 400, code: "N_RP_INVALID_RELEASE_METADATA" });
+    }
+    const input = metadata == null ? {} : metadata;
+    const attestedProviderId = input.healthAttestation?.providerId;
+    const attestedEndpoint = input.healthAttestation?.endpoint;
+    const providerId = input.runtimeProviderId == null ? (typeof attestedProviderId === "string" ? attestedProviderId : null) : input.runtimeProviderId;
+    const endpoint = input.endpoint == null ? (typeof attestedEndpoint === "string" ? attestedEndpoint : null) : input.endpoint;
+    if ((providerId !== null && typeof providerId !== "string") || (endpoint !== null && typeof endpoint !== "string")) {
+      throw Object.assign(new Error("Runtime provider and endpoint metadata must be strings."), { status: 400, code: "N_RP_INVALID_RELEASE_METADATA" });
+    }
     if (nextStatus === "starting" && (!providerId || !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(providerId))) {
       throw Object.assign(new Error("Starting a release requires a valid registered runtime provider identifier."), { status: 400, code: "N_RP_INVALID_RUNTIME_PROVIDER" });
     }
@@ -997,16 +1013,16 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   function normalizeBuildEventMetadata(metadata) {
-    const allowedKeys = new Set(["errorCode", "source", "reason", "worker", "workerId", "attempt", "maxAttempts", "leaseRevoked"]);
+    const allowedKeys = ["errorCode", "source", "reason", "worker", "workerId", "attempt", "maxAttempts", "leaseRevoked"];
     if (metadata == null) return {};
-    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
-      throw Object.assign(new Error("Build event metadata must be a flat object."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
+    if (!isPlainDataRecord(metadata, allowedKeys)) {
+      throw Object.assign(new Error("Build event metadata must be a plain data record with supported fields only."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
     }
-    const entries = Object.entries(metadata);
+    const entries = Object.keys(metadata).map(key => [key, Object.getOwnPropertyDescriptor(metadata, key).value]);
     if (entries.length > 8) throw Object.assign(new Error("Build event metadata has too many fields."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
     const safe = {};
     for (const [key, value] of entries) {
-      if (!allowedKeys.has(key) || /secret|token|password|credential|api.?key|private.?key/i.test(key)) {
+      if (!allowedKeys.includes(key) || /secret|token|password|credential|api.?key|private.?key/i.test(key)) {
         throw Object.assign(new Error("Build event metadata contains an unsupported or sensitive field."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
       }
       if (typeof value === "string") {
