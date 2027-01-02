@@ -139,6 +139,34 @@ test("source transport rejects excessive declared content length before reading 
   );
 });
 
+test("source transport rejects response streams that close before completion", async () => {
+  await assert.rejects(
+    () => fetchPinnedHttpsSource("https://example.org/archive", {
+      resolveTarget: async input => ({
+        sourceUrl: input, hostname: "example.org", protocol: "https:",
+        addresses: [{ address: "93.184.216.34", family: 4 }]
+      }),
+      requestImpl: (options, callback) => {
+        const request = new EventEmitter();
+        request.setTimeout = () => {};
+        request.destroy = error => request.emit("error", error);
+        request.end = () => queueMicrotask(() => {
+          const response = new EventEmitter();
+          response.statusCode = 200;
+          response.headers = {};
+          response.complete = false;
+          response.resume = () => {};
+          callback(response);
+          response.emit("data", Buffer.from("partial"));
+          response.emit("close");
+        });
+        return request;
+      }
+    }),
+    error => error.code === "N_RP_SOURCE_RESPONSE_TRUNCATED"
+  );
+});
+
 test("source transport rejects ambiguous and malformed Content-Length headers", async () => {
   const resolveTarget = async input => ({
     sourceUrl: input, hostname: "example.org", protocol: "https:",
