@@ -267,7 +267,11 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   function ownerId(value) {
-    const parsed = Number(value);
+    // Do not coerce arbitrary objects: Number(value) can execute attacker-controlled
+    // valueOf/toString hooks before the identity reaches an owner-scoped query.
+    const parsed = typeof value === "number"
+      ? value
+      : (typeof value === "string" && /^[1-9][0-9]{0,15}$/.test(value) ? Number(value) : NaN);
     if (!Number.isSafeInteger(parsed) || parsed <= 0) throw Object.assign(new Error("Authenticated owner identity is invalid."), { status: 401, code: "N_RP_INVALID_OWNER" });
     return parsed;
   }
