@@ -87,10 +87,13 @@ function parseZipArchive(archive, options = {}) {
     if ((flags & 0x0001) || (flags & 0x0040) || (flags & 0x2000)) {
       throw zipError("N_RP_ARCHIVE_ZIP_ENCRYPTION_BLOCKED", "Encrypted ZIP entries are not permitted.");
     }
-    if (flags & ~0x080e) {
+    if (flags & 0x0008) {
+      throw zipError("N_RP_ARCHIVE_ZIP_FLAGS_UNSUPPORTED", "ZIP data-descriptor entries are not supported.");
+    }
+    if (flags & ~0x0806) {
       throw zipError("N_RP_ARCHIVE_ZIP_FLAGS_UNSUPPORTED", "ZIP entry uses unsupported general-purpose flags.");
     }
-    if (![0, 8].includes(method)) {
+    if (![0, 8].includes(method) || (method === 0 && (flags & 0x0006))) {
       throw zipError("N_RP_ARCHIVE_ZIP_METHOD_UNSUPPORTED", "Only stored and DEFLATE ZIP entries are supported.");
     }
     const nameBytes = bytes.subarray(cursor + 46, cursor + 46 + nameLength);
@@ -120,10 +123,9 @@ function parseZipArchive(archive, options = {}) {
         !bytes.subarray(localNameStart, localNameStart + localNameLength).equals(nameBytes)) {
       throw zipError("N_RP_ARCHIVE_ZIP_LOCAL_HEADER_INVALID", "ZIP local and central entry metadata do not match.");
     }
-    if (!(flags & 0x0008) &&
-        (bytes.readUInt32LE(localOffset + 14) !== crc ||
+    if (bytes.readUInt32LE(localOffset + 14) !== crc ||
          bytes.readUInt32LE(localOffset + 18) !== compressedSize ||
-         bytes.readUInt32LE(localOffset + 22) !== uncompressedSize)) {
+        bytes.readUInt32LE(localOffset + 22) !== uncompressedSize) {
       throw zipError("N_RP_ARCHIVE_ZIP_LOCAL_HEADER_INVALID", "ZIP local size or checksum fields do not match the central directory.");
     }
     localRanges.push([localOffset, dataOffset + compressedSize]);
