@@ -109,3 +109,33 @@ test("native build lease generation fails closed at PostgreSQL BIGINT exhaustion
   );
   assert.equal(pool.statements.some(item => item.sql.includes("lease_token_hash=$2")), false);
 });
+
+
+test("exhausted lease cleanup cannot overwrite a deployment that left the build lifecycle", async () => {
+  const statements = [];
+  const client = {
+    async query(sql, params = []) {
+      statements.push({ sql, params });
+      if (sql.includes("SELECT b.id, b.deployment_id") && sql.includes("attempt_count >= b.max_attempts")) {
+        return { rowCount: 1, rows: [{ id: "build-expired", deployment_id: "deployment-advanced", service_id: "service-1", attempt_count: 3, max_attempts: 3 }] };
+      }
+      if (sql.includes("UPDATE n_rp_deployments SET status='failed'")) return { rowCount: 0, rows: [] };
+      return { rowCount: 1, rows: [] };
+    },
+    release() {}
+  };
+  const pool = {
+    async query(sql, params) { return client.query(sql, params); },
+    async connect() {
+      return { ...client, query: client.query.bind(client) };
+    }
+  };
+  const leases = createNativeBuildLeaseController(pool, { claimEnabled: true });
+  await assert.rejects(
+    () => leases.failExhaustedBuilds(),
+    error => error.code === "N_RP_DEPLOYMENT_STATE_CONFLICT" && error.status === 409
+  );
+  assert.ok(statements.some(item => item.sql === "ROLLBACK"));
+  const guardedUpdate = statements.find(item => item.sql.includes("UPDATE n_rp_deployments SET status='failed'"));
+  assert.match(guardedUpdate.sql, /status IN \\('queued','building'\\)/);
+});
