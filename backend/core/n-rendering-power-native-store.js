@@ -813,6 +813,12 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     if (!canTransitionDeployment(expectedStatus, nextStatus)) {
       throw Object.assign(new Error("Deployment state transition is not allowed."), { status: 409, code: "N_RP_INVALID_DEPLOYMENT_TRANSITION" });
     }
+    const safeMetadata = metadata == null ? Object.create(null) : cloneSafeJsonData(metadata);
+    let metadataJson;
+    try { metadataJson = JSON.stringify(safeMetadata); } catch { metadataJson = ""; }
+    if (!metadataJson || Buffer.byteLength(metadataJson, "utf8") > 8192) {
+      throw Object.assign(new Error("Deployment event metadata is invalid or exceeds the size limit."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA" });
+    }
     return withTransaction(async client => {
       if (nextStatus === "deploying") {
         const newer = await client.query(
@@ -826,12 +832,6 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         [safeDeploymentId, expectedStatus, nextStatus]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Deployment state changed or does not exist."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
-      const safeMetadata = metadata == null ? Object.create(null) : cloneSafeJsonData(metadata);
-      let metadataJson;
-      try { metadataJson = JSON.stringify(safeMetadata); } catch { metadataJson = ""; }
-      if (!metadataJson || Buffer.byteLength(metadataJson, "utf8") > 8192) {
-        throw Object.assign(new Error("Deployment event metadata is invalid or exceeds the size limit."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA" });
-      }
       await client.query(
         "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
         [safeDeploymentId, expectedStatus, nextStatus, `deployment.${nextStatus}`, metadataJson]
