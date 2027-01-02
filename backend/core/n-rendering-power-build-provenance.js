@@ -61,8 +61,19 @@ function validDigest(value, nullable = false) {
   return (nullable && value === null) || (typeof value === "string" && /^sha256:[a-f0-9]{64}$/.test(value));
 }
 
+function isPlainDataRecord(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  if (Object.getOwnPropertySymbols(value).length) return false;
+  return Object.keys(value).every(key => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return Boolean(descriptor && "value" in descriptor);
+  });
+}
+
 function validArtifact(artifact) {
-  if (!artifact || typeof artifact !== "object" || Array.isArray(artifact)) return false;
+  if (!isPlainDataRecord(artifact)) return false;
   const keys = Object.keys(artifact);
   const allowed = ["digest", "reference", "sbomDigest", "builderProviderId"];
   return keys.every(key => allowed.includes(key)) &&
@@ -76,7 +87,7 @@ function validArtifact(artifact) {
 }
 
 function validProvenance(provenance, expectedKeyId, sourceRevision, builderId) {
-  if (!provenance || typeof provenance !== "object" || Array.isArray(provenance)) return false;
+  if (!isPlainDataRecord(provenance)) return false;
   const allowed = ["builderId", "sourceRevision", "keyId", "issuedAt", "signature"];
   if (Object.keys(provenance).length !== allowed.length ||
       Object.keys(provenance).some(key => !allowed.includes(key))) return false;
