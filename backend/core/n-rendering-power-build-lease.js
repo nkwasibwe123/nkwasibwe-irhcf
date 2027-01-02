@@ -153,7 +153,16 @@ function createNativeBuildLeaseController(pool, options = {}) {
       );
       for (const build of expired.rows) {
         await client.query("UPDATE n_rp_builds SET status='failed', lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL, error_code='N_RP_BUILD_ATTEMPTS_EXHAUSTED', error_summary='Build worker lease expired after maximum attempts.', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building'", [build.id]);
-        await client.query("UPDATE n_rp_deployments SET status='failed', error_code='N_RP_BUILD_ATTEMPTS_EXHAUSTED', error_summary='Build worker lease expired after maximum attempts.', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building'", [build.deployment_id]);
+        const deployment = await client.query(
+          "UPDATE n_rp_deployments SET status='failed', error_code='N_RP_BUILD_ATTEMPTS_EXHAUSTED', error_summary='Build worker lease expired after maximum attempts.', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status IN ('queued','building') RETURNING id",
+          [build.deployment_id]
+        );
+        if (!deployment.rowCount) {
+          throw Object.assign(new Error("Deployment left the build lifecycle while exhausted lease cleanup was running."), {
+            status: 409,
+            code: "N_RP_DEPLOYMENT_STATE_CONFLICT"
+          });
+        }
         await client.query("INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,'building','failed','build.attempts_exhausted',$2::jsonb)", [build.id, JSON.stringify({ attempts: build.attempt_count, maxAttempts: build.max_attempts, reason: "lease_expired" })]);
         await client.query("INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,'building','failed','deployment.build_attempts_exhausted',$2::jsonb)", [build.deployment_id, JSON.stringify({ buildId: build.id, attempts: build.attempt_count, maxAttempts: build.max_attempts })]);
         await client.query("UPDATE n_rp_services SET lifecycle_state='failed', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$2)", [build.service_id, build.deployment_id]);
