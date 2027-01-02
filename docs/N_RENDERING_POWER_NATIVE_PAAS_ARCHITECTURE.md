@@ -475,3 +475,9 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 ## Exhausted build lease lifecycle fencing — verification pending
 - Expired build attempts are now marked failed only while their deployment remains in an eligible queued/building state. If the deployment has advanced or been cancelled, the guarded update fails and the surrounding transaction rolls back instead of overwriting the newer deployment state.
 - Added regression coverage for a deployment that leaves the build lifecycle during exhausted-lease cleanup. Tests remain deferred to the dedicated verification phase.
+
+
+## Persisted build-attempt budget validation — verification pending
+- Build lease claims now validate persisted `attempt_count` and `max_attempts` values before generating or persisting a bearer token. Negative, unsafe-integer, zero, out-of-policy and already-exhausted budgets fail closed with `N_RP_BUILD_ATTEMPT_BUDGET_INVALID`.
+- Expired-lease cleanup independently validates that a persisted attempt budget is well-formed and genuinely exhausted before changing build or deployment state. Corrupt counters trigger transaction rollback.
+- Added regression cases for corrupt claim counters and corrupt exhausted-lease cleanup. These tests have not been run and remain reserved for the dedicated verification phase.
