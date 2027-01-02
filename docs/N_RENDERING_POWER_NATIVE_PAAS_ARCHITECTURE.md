@@ -403,3 +403,11 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Archive extraction now retries isolated staging discard once after a cleanup transport/provider failure. If both attempts fail, it returns the explicit `N_RP_ARCHIVE_CLEANUP_UNCONFIRMED` error instead of silently hiding a potentially orphaned staging workspace.
 - Added regression cases for retry-safe file commit metadata and transient/persistent staging cleanup failures. These tests are included in the existing N Rendering Power test script and have not been run.
 - The builder-agent transport must enforce the supplied 30-second RPC deadline, and the actual isolated agent must apply bounded workspace lifetime/TTL cleanup for abandoned capabilities. The adapter itself does not enforce remote deadlines or provide a microVM runtime.
+
+## Builder-agent RPC cancellation and lifecycle contract
+- The control-plane adapter rejects an RPC response that arrives after its AbortSignal has fired; a late transport success cannot authorize subsequent file/workspace operations.
+- The transport must enforce the adapter's 30-second request deadline itself. The deadline field is a protocol requirement, not a local timeout guarantee.
+- The isolated agent must enforce workspace TTL/expiry, per-workspace and aggregate disk quotas, per-file limits, writer ownership, request idempotency keyed by request ID, and cleanup of abandoned workspaces after control-plane disconnects.
+- Agent responses must not expose host paths, process handles, shell access, container sockets, or arbitrary command execution. Workspace and writer IDs are opaque capabilities scoped to the attested agent.
+- Cancellation of an in-flight create/open operation can still leave remote resources if the agent creates them before the transport observes cancellation. The agent therefore must make create/open idempotent and TTL-bound, and must reconcile abandoned capabilities independently.
+- Regression coverage was added for a successful RPC response arriving after cancellation. Verification remains deferred to the dedicated post-build test phase.
