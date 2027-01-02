@@ -846,6 +846,7 @@ function analyzeTask(task, context = {}) {
 
   const { understandIntent, buildDependencyPlan } = require("./intent-understanding");
   const intent = understandIntent(normalizedTask);
+  const { buildReasoningFrame } = require("./reasoning-frame");
 
   // Use the deeper intent layer to recover clearly expressed multilingual
   // tasks that the legacy classifier does not yet recognize. Never override
@@ -911,6 +912,7 @@ function analyzeTask(task, context = {}) {
     classification,
 
     intent,
+    reasoning: buildReasoningFrame({ task: normalizedTask, classification, constraints: intent.constraints, riskFlags: intent.riskFlags, capabilities }),
     dependencyPlan: buildDependencyPlan({ classification, capabilities, plan, riskFlags: intent.riskFlags }),
 
     chatProfile: chatProfile ? { ...chatProfile, capabilities: [...(chatProfile.capabilities || [])] } : null,
