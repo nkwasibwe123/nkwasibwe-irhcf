@@ -20,9 +20,10 @@ function validateBuilderArtifact(artifact, builderId) {
   const prototype = Object.getPrototypeOf(artifact);
   if (prototype !== Object.prototype && prototype !== null) fail();
   if (Object.getOwnPropertySymbols(artifact).length) fail();
-  const keys = Object.keys(artifact);
+  const keys = Object.getOwnPropertyNames(artifact);
   const allowed = ["digest", "reference", "sbomDigest", "builderProviderId", "provenance"];
-  if (keys.some(key => !allowed.includes(key))) fail();
+  if (keys.some(key => !allowed.includes(key)) ||
+      ["digest", "reference", "builderProviderId", "provenance"].some(key => !keys.includes(key))) fail();
   for (const key of keys) {
     const descriptor = Object.getOwnPropertyDescriptor(artifact, key);
     if (!descriptor || !("value" in descriptor)) fail();
@@ -36,7 +37,7 @@ function validateBuilderArtifact(artifact, builderId) {
       builderProviderId !== builderId || !provenance || typeof provenance !== "object" || Array.isArray(provenance)) fail();
   const provenancePrototype = Object.getPrototypeOf(provenance);
   if (provenancePrototype !== Object.prototype && provenancePrototype !== null) fail();
-  const provenanceKeys = Object.keys(provenance);
+  const provenanceKeys = Object.getOwnPropertyNames(provenance);
   if (Object.getOwnPropertySymbols(provenance).length ||
       provenanceKeys.length !== 5 ||
       provenanceKeys.some(key => !["builderId", "sourceRevision", "keyId", "issuedAt", "signature"].includes(key))) fail();
@@ -46,8 +47,8 @@ function validateBuilderArtifact(artifact, builderId) {
   }
   if (provenance.builderId !== builderId ||
       typeof provenance.sourceRevision !== "string" ||
-      typeof provenance.keyId !== "string" ||
-      typeof provenance.issuedAt !== "string" ||
+      typeof provenance.keyId !== "string" || !/^[A-Za-z0-9._-]{3,80}$/.test(provenance.keyId) ||
+      typeof provenance.issuedAt !== "string" || provenance.issuedAt.length > 64 || Number.isNaN(Date.parse(provenance.issuedAt)) ||
       typeof provenance.signature !== "string" || !/^[A-Za-z0-9_-]{86}$/.test(provenance.signature)) fail();
   return cloneAndFreezeJson(artifact);
 }
