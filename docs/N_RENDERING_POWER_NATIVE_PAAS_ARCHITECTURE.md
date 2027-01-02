@@ -588,3 +588,8 @@ Build state transitions and artifact recording now validate and snapshot worker 
 ### Native release and artifact input snapshots (verification pending)
 
 Release-transition metadata and build artifact/provenance records are copied from own data-property descriptors into internal snapshots before validation or transaction acquisition. The store does not read caller-controlled record properties through ordinary property access, preventing proxy `get` traps or changing property behavior from substituting values between validation and persistence. Nested provenance is separately snapshotted and validated. Regression coverage uses proxy records with throwing `get` traps and confirms that invalid descriptor values are rejected without executing those traps or reaching the database. Tests remain unexecuted until the dedicated verification phase.
+
+
+### Build-event metadata and cancellation reason boundary (verification pending)
+
+Build-event metadata is enumerated and copied from own data-property descriptors before scalar and size validation, avoiding ordinary property reads on caller-controlled records. Owner-requested build cancellation now rejects secret-like reason strings (for example, credential assignments) rather than persisting them into event history. Regression coverage exercises proxy records with throwing `get` traps and secret-like cancellation reasons, asserting rejection before database access. Tests remain deferred to the dedicated verification phase.
