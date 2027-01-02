@@ -105,7 +105,8 @@ async function runSpecialistTeam({
   sharedContext = "",
   maxSpecialists = 6,
   zeroCostOnly = false,
-  onCheckpoint = null
+  onCheckpoint = null,
+  resumeFrom = null
 } = {}) {
   if (!executionEngine || typeof executionEngine.execute !== "function") {
     throw new Error("Multi-agent execution requires the central execution engine.");
@@ -241,7 +242,8 @@ async function runSpecialistTeam({
     taskId,
     context: { taskRunId, sharedContext: clean(sharedContext, 1000), zeroCostOnly: zeroCostOnly === true },
     maxConcurrency: softwareBuild ? 2 : 4,
-    requireReview: false
+    requireReview: false,
+    resumeFrom
   });
   const results = workforceResult.agentTasks.map(item => {
     const specialist = selected.find(candidate => candidate.id === item.agent);
