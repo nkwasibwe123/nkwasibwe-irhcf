@@ -450,3 +450,10 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - The build worker applies the same own-property boundary and validates provenance key ID and timestamp shape before passing a cloned, frozen record to the store.
 - Added regression coverage for accessor-backed artifact fields, symbol keys and unexpected provenance fields. Tests remain deferred to the dedicated verification phase.
 
+## Pinned source transport hardening — verification pending
+- Source request headers must now be plain data records. Symbol keys, accessor-backed properties, duplicate case-insensitive names, sensitive credential-like names, CR/LF/NUL injection and non-string values are rejected without invoking getters.
+- HTTP response status codes are validated; an excessive or malformed declared Content-Length is rejected before body buffering, and the streaming byte counter remains the authoritative response-size bound.
+- Interrupted/aborted responses that close before completion are rejected instead of returning partial source archives.
+- Added regression cases for hostile header records, header injection and oversized declared response lengths. Tests remain deferred to the dedicated verification phase.
+- The transport remains a bounded HTTPS fetch primitive only; it is not a complete Git checkout/build pipeline and does not enable execution on the API host.
+
