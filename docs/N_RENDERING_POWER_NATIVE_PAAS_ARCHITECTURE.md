@@ -613,3 +613,8 @@ Runtime health-check targets and provider results are copied from own data-prope
 ## Release metadata size and content boundary (verification pending)
 
 Release-transition provider identifiers are bounded printable primitive strings, and runtime endpoints are limited to 2,048 characters and reject control/whitespace characters before URL parsing or transaction acquisition. Release event reasons are limited to 200 characters, reject control characters and secret-like assignments or bearer-token content, and are never implicitly coerced. Regression coverage checks oversized endpoints, newline-bearing endpoints and unsafe/oversized reasons. Tests remain deferred to the dedicated verification phase.
+
+
+### Native release endpoint and reason bounds (verification pending)
+
+Runtime release endpoints are now limited to 2,048 characters and reject whitespace/control characters (including C1 controls), missing hostnames, credentials, query strings and fragments. Release-event reasons reject C0/C1 control characters, excessive length and common credential-bearing patterns before transaction acquisition. Regression cases cover oversized endpoints, tab/newline-like endpoint content and C1 control characters in reasons. Tests remain deferred to the dedicated verification phase.
