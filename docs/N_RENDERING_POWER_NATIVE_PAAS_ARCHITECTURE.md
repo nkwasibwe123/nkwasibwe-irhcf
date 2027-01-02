@@ -537,3 +537,11 @@ Native store project and environment creation now requires plain own-data input 
 - Secret writes bind the validated service identifier consistently for ownership lookup and persistence.
 - NUL-byte validation explicitly checks the actual U+0000 character; regression cases cover NUL bytes and invalid listing identifiers.
 - Tests remain deferred to the dedicated verification phase.
+
+
+### Service identity boundary follow-up
+
+- Service specification updates now validate the service identifier as a primitive safe string before entering the owner-scoped transaction; this also fixes the previously undefined validated-identifier reference in the update lookup.
+- Deployment creation applies the same service-identifier validation before any database access and consistently uses the validated identifier for owner-scoped lookup, idempotency lookup, revision allocation, persistence, lifecycle update and audit metadata.
+- Regression cases cover boxed strings and coercion-bearing objects, and assert rejection occurs before database access.
+- Verification remains pending; the regression tests have been added but intentionally not executed during the build phase.
