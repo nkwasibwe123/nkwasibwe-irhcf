@@ -901,7 +901,7 @@ class TaskEngine {
     const stopLeaseHeartbeat = this.startTaskLeaseHeartbeat(task.id, controller);
     const deadlinePolicy = task.metadata?.lifecycleControls?.deadlinePolicy || {};
     let deadlineTimer = null;
-    if (Number.isFinite(Number(deadlinePolicy.timeoutMs))) {
+    if (deadlinePolicy.timeoutMs !== null && deadlinePolicy.timeoutMs !== undefined && Number.isFinite(Number(deadlinePolicy.timeoutMs))) {
       if (Number(deadlinePolicy.timeoutMs) <= 0) {
         const expired = new Error("Task execution deadline has already expired.");
         expired.code = "TASK_DEADLINE_EXCEEDED";
