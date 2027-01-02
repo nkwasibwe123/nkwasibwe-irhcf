@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { parseTarArchive, createTarParser, BLOCK } = require("./n-rendering-power-tar-parser");
+const { extractTarArchive } = require("./n-rendering-power-archive-extractor");
 
 function octal(value, length) {
   return value.toString(8).padStart(length - 1, "0") + "\0";
@@ -84,4 +85,33 @@ test("POSIX TAR parser rejects non-zero trailing bytes after end marker", () => 
   const archive = makeTar([{ path: "index.html", data: Buffer.from("x") }]);
   const extended = Buffer.concat([archive, Buffer.from([1])]);
   assert.throws(() => parseTarArchive(extended), { code: "N_RP_ARCHIVE_TAR_TRUNCATED" });
+});
+
+
+test("validated TAR extraction promotes only a complete staged tree", async () => {
+  const archive = makeTar([{ path: "public/index.html", data: Buffer.from("hello") }]);
+  const calls = [];
+  const sink = {
+    async createStaging() { calls.push("stage"); return { id: "stage-1" }; },
+    async createDirectory(_stage, path) { calls.push("dir:" + path); },
+    async createFile(_stage, path) {
+      calls.push("file:" + path);
+      const chunks = [];
+      return {
+        async write(chunk) { chunks.push(Buffer.from(chunk)); },
+        async commit(meta) {
+          assert.equal(Buffer.concat(chunks).toString(), "hello");
+          assert.equal(meta.bytes, 5);
+          assert.match(meta.sha256, /^[a-f0-9]{64}$/);
+          calls.push("commit");
+        },
+        async abort() { calls.push("abort"); }
+      };
+    },
+    async promote() { calls.push("promote"); },
+    async discard() { calls.push("discard"); }
+  };
+  const result = await extractTarArchive(archive, { sink, chunkSize: 2 });
+  assert.equal(result.promoted, true);
+  assert.deepEqual(calls, ["stage", "dir:public", "file:public/index.html", "commit", "promote"]);
 });
