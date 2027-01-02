@@ -1,6 +1,6 @@
 "use strict";
 
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { normalizeArchiveEntryPath } = require("./n-rendering-power-archive-policy");
 
 function providerError(code, message) {
@@ -30,7 +30,8 @@ const REQUIRED_OPERATIONS = Object.freeze([
 function createIsolatedBuilderWorkspaceProvider({
   agent,
   verifyIsolation,
-  maxChunkBytes = 4 * 1024 * 1024
+  maxChunkBytes = 4 * 1024 * 1024,
+  maxFileBytes = 512 * 1024 * 1024
 } = {}) {
   if (!agent || typeof agent.request !== "function" ||
       typeof agent.id !== "string" ||
@@ -41,6 +42,9 @@ function createIsolatedBuilderWorkspaceProvider({
   }
   if (!Number.isSafeInteger(maxChunkBytes) || maxChunkBytes < 1 || maxChunkBytes > 4 * 1024 * 1024) {
     throw providerError("N_RP_BUILDER_AGENT_CONFIGURATION_INVALID", "Builder agent chunk bound is invalid.");
+  }
+  if (!Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1 || maxFileBytes > 2 * 1024 * 1024 * 1024) {
+    throw providerError("N_RP_BUILDER_AGENT_CONFIGURATION_INVALID", "Builder agent file bound is invalid.");
   }
   if (!Array.isArray(agent.operations) ||
       REQUIRED_OPERATIONS.some(operation => !agent.operations.includes(operation))) {
@@ -116,7 +120,7 @@ function createIsolatedBuilderWorkspaceProvider({
         throw providerError("N_RP_BUILDER_AGENT_RESPONSE_INVALID", "Builder agent returned an invalid file-writer capability.");
       }
       const writer = Object.freeze({});
-      writers.set(writer, { workspaceId: workspaceId(token), writerId: data.writerId, state: "open" });
+      writers.set(writer, { workspaceId: workspaceId(token), writerId: data.writerId, state: "open", bytes: 0, hash: createHash("sha256") });
       return {
         async write(chunk) {
           const state = writers.get(writer);
@@ -126,17 +130,21 @@ function createIsolatedBuilderWorkspaceProvider({
           }
           const bytes = Buffer.from(chunk);
           if (bytes.length > maxChunkBytes) throw providerError("N_RP_BUILDER_AGENT_CHUNK_LIMIT", "File chunk exceeds the configured bound.");
+          if (state.bytes + bytes.length > maxFileBytes) throw providerError("N_RP_BUILDER_AGENT_FILE_LIMIT", "File exceeds the configured uncompressed byte bound.");
           await request("workspace.file.write", {
             workspaceId: state.workspaceId, writerId: state.writerId,
             bytesBase64: bytes.toString("base64")
           }, options.signal);
+          state.hash.update(bytes);
+          state.bytes += bytes.length;
         },
         async commit(metadata) {
           const state = writers.get(writer);
           if (!state || state.state !== "open") throw providerError("N_RP_BUILDER_AGENT_WRITER_CLOSED", "File writer is no longer open.");
           if (!metadata || !Number.isSafeInteger(metadata.bytes) ||
-              !/^[a-f0-9]{64}$/.test(String(metadata.sha256 || ""))) {
-            throw providerError("N_RP_BUILDER_AGENT_METADATA_INVALID", "File commit requires verified byte count and SHA-256.");
+              !/^[a-f0-9]{64}$/.test(String(metadata.sha256 || "")) ||
+              metadata.bytes !== state.bytes || metadata.sha256 !== state.hash.digest("hex")) {
+            throw providerError("N_RP_BUILDER_AGENT_METADATA_INVALID", "File commit metadata does not match the bytes streamed through this writer.");
           }
           await request("workspace.file.commit", {
             workspaceId: state.workspaceId, writerId: state.writerId,
