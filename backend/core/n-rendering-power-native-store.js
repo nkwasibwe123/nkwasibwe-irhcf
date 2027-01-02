@@ -1000,10 +1000,16 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
           ["builderId", "sourceRevision", "keyId", "issuedAt", "signature"])) {
       throw Object.assign(new Error("Build artifact and provenance must be plain data records with the exact supported fields."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
     }
-    const digest = String(artifact.digest || "");
-    const reference = String(artifact.reference || "");
-    const sbomDigest = artifact.sbomDigest == null ? null : String(artifact.sbomDigest);
-    const builderId = String(artifact.builderProviderId || "");
+    if (typeof artifact.digest !== "string" || typeof artifact.reference !== "string" ||
+        typeof artifact.builderProviderId !== "string" ||
+        (artifact.sbomDigest !== undefined && artifact.sbomDigest !== null && typeof artifact.sbomDigest !== "string") ||
+        (artifact.provenance.sourceRevision !== null && typeof artifact.provenance.sourceRevision !== "string")) {
+      throw Object.assign(new Error("Build artifact fields must use their canonical string and nullable-string types."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
+    }
+    const digest = artifact.digest;
+    const reference = artifact.reference;
+    const sbomDigest = artifact.sbomDigest == null ? null : artifact.sbomDigest;
+    const builderId = artifact.builderProviderId;
     const provenance = artifact.provenance;
     let provenanceJson = "";
     try { provenanceJson = JSON.stringify(provenance); } catch { provenanceJson = ""; }
@@ -1014,7 +1020,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         !provenance || typeof provenance !== "object" || Array.isArray(provenance) || provenance.builderId !== builderId ||
          typeof provenance.keyId !== "string" || !/^[a-zA-Z0-9._-]{3,80}$/.test(provenance.keyId) ||
          typeof provenance.issuedAt !== "string" || Number.isNaN(Date.parse(provenance.issuedAt)) ||
-         typeof provenance.signature !== "string" || !/^[A-Za-z0-9_-]{80,120}$/.test(provenance.signature) ||
+         typeof provenance.signature !== "string" || !/^[A-Za-z0-9_-]{86}$/.test(provenance.signature) ||
          !provenanceJson || provenanceJson.length > 32768 || /secret|token|password|credential|api.?key|private.?key/i.test(provenanceJson)) {
       throw Object.assign(new Error("Build artifact must include verified SHA-256 digest, immutable OCI reference, builder identity and provenance."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
     }
