@@ -229,3 +229,36 @@ test("runtime health target and provider result snapshots never invoke proxy get
     error => error.code === "N_RP_INVALID_HEALTH_TARGET" && error.status === 400
   );
 });
+
+test("runtime health targets enforce bounded release IDs, endpoints and normalized health paths", async () => {
+  const registry = createNativeProviderRegistry();
+  let healthCalls = 0;
+  registry.register("runtime", {
+    id: "runtime-target-bounds", costClass: "zero-cost-local", isolationVerified: true,
+    deploy() {}, inspect() {}, stop() {},
+    healthCheck: async () => { healthCalls++; return { healthy: true, statusCode: 200 }; }
+  });
+  const digest = "sha256:" + "e".repeat(64);
+  const base = { releaseId: "release-bounds", endpoint: "http://service.internal:3000", artifactDigest: digest };
+  const invalidTargets = [
+    { ...base, releaseId: "x" },
+    { ...base, releaseId: "release with spaces" },
+    { ...base, endpoint: "http://service.internal/" + "a".repeat(2050) },
+    { ...base, endpoint: "http://service.internal/health\\nprobe" },
+    { ...base, healthCheckPath: "/api/../admin" },
+    { ...base, healthCheckPath: "/%2e%2e/admin" },
+    { ...base, healthCheckPath: "/health?token=secret" },
+    { ...base, healthCheckPath: "/health#fragment" },
+    { ...base, healthCheckPath: "/health\\\\admin" }
+  ];
+  for (const target of invalidTargets) {
+    await assert.rejects(
+      () => registry.checkReleaseHealth("runtime-target-bounds", target),
+      error => error.status === 400 && error.code === "N_RP_INVALID_HEALTH_TARGET"
+    );
+  }
+  assert.equal(healthCalls, 0, "invalid targets must be rejected before invoking the runtime provider");
+  const valid = await registry.checkReleaseHealth("runtime-target-bounds", { ...base, healthCheckPath: "/health/live" });
+  assert.equal(valid.result.healthy, true);
+  assert.equal(healthCalls, 1);
+});
