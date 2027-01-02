@@ -100,3 +100,17 @@ test("canonical provenance JSON rejects unsupported and non-finite values", () =
   assert.throws(() => canonicalJson([Number.NaN]), /non-finite numbers/);
   assert.throws(() => canonicalJson({ value: 1n }), /unsupported object value/);
 });
+
+
+test("canonical provenance JSON rejects sparse arrays, cycles and accessor properties", () => {
+  const sparse = [];
+  sparse.length = 2;
+  sparse[1] = "value";
+  assert.throws(() => canonicalJson(sparse), /dense/);
+  const cyclic = {};
+  cyclic.self = cyclic;
+  assert.throws(() => canonicalJson(cyclic), /cyclic/);
+  const accessor = {};
+  Object.defineProperty(accessor, "value", { enumerable: true, get() { throw new Error("must not execute"); } });
+  assert.throws(() => canonicalJson(accessor), /accessors/);
+});
