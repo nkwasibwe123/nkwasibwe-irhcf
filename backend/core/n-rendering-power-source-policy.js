@@ -120,18 +120,40 @@ async function resolvePinnedHttpsTarget(input, { lookup = dns.lookup } = {}) {
 }
 
 function createPinnedHttpsLookup(target) {
-  const candidateHostname = typeof target?.hostname === "string"
-    ? target.hostname.toLowerCase().replace(/\.$/, "")
+  let targetRecordValid = false;
+  try {
+    if (target && typeof target === "object" && !Array.isArray(target)) {
+      const prototype = Object.getPrototypeOf(target);
+      const keys = Object.getOwnPropertyNames(target);
+      targetRecordValid = (prototype === Object.prototype || prototype === null) &&
+        Object.getOwnPropertySymbols(target).length === 0 &&
+        keys.every(key => ["protocol", "hostname", "port", "pathname", "sourceUrl", "addresses"].includes(key)) &&
+        ["protocol", "hostname", "addresses"].every(key => {
+          const descriptor = Object.getOwnPropertyDescriptor(target, key);
+          return !!descriptor && "value" in descriptor;
+        }) &&
+        keys.every(key => {
+          const descriptor = Object.getOwnPropertyDescriptor(target, key);
+          return !!descriptor && "value" in descriptor;
+        });
+    }
+  } catch { targetRecordValid = false; }
+  const candidateHostname = targetRecordValid && typeof target.hostname === "string"
+    ? target.hostname.toLowerCase().replace(/\\.$/, "")
     : "";
-  if (!target || target.protocol !== "https:" ||
+  const blockedSuffixes = [".localhost", ".local", ".internal", ".test", ".invalid", ".example", ".onion", ".arpa"];
+  if (!targetRecordValid || target.protocol !== "https:" ||
+      (target.port !== undefined && target.port !== 443) ||
       !candidateHostname || isIP(candidateHostname) !== 0 ||
+      candidateHostname === "localhost" || blockedSuffixes.some(suffix => candidateHostname.endsWith(suffix)) ||
       !candidateHostname.includes(".") ||
       !candidateHostname.split(".").every(label =>
         label.length > 0 && label.length <= 63 &&
         /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) ||
       !Array.isArray(target.addresses) || !target.addresses.length ||
       target.addresses.length > 32 ||
-      target.addresses.some(item => {
+      target.addresses.some((item, index) => {
+        if (!Object.prototype.hasOwnProperty.call(target.addresses, index)) return true;
         try {
           if (!item || typeof item !== "object" || Array.isArray(item)) return true;
           const prototype = Object.getPrototypeOf(item);
