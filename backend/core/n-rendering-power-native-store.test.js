@@ -965,3 +965,25 @@ test("native release metadata bounds endpoints and rejects control characters be
   }
   assert.equal(pool.statements.length, 0, "oversized or unsafe release metadata must be rejected before database access");
 });
+
+
+test("native release endpoint and reason reject oversized and non-printable metadata before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const invalid = [
+    { runtimeProviderId: "provider-123", endpoint: "https://runtime.example/" + "a".repeat(2048) },
+    { runtimeProviderId: "provider-123", endpoint: "https://runtime.example/\u0009health" },
+    { runtimeProviderId: "provider-123", endpoint: "https://runtime.example/\u0085health" },
+    { runtimeProviderId: "provider-123", reason: "operator\u0085 supplied reason" }
+  ];
+  for (const metadata of invalid) {
+    await assert.rejects(
+      () => store.transitionRelease("release-1", "queued", "starting", metadata),
+      error => error.status === 400 && (
+        error.code === "N_RP_INVALID_RUNTIME_ENDPOINT" ||
+        error.code === "N_RP_INVALID_RELEASE_REASON"
+      )
+    );
+  }
+  assert.equal(pool.statements.length, 0, "unsafe release metadata must be rejected before database access");
+});
