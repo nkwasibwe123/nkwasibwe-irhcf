@@ -2331,6 +2331,54 @@ await pool.query(`
   `);
 
   // ============================================================
+  // CENTRAL INTELLIGENCE — USER TOOL PERMISSIONS AND TASK APPROVALS
+  // ============================================================
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS user_tool_permissions (
+      id BIGSERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      tool_name TEXT NOT NULL,
+      permission TEXT NOT NULL DEFAULT 'allow'
+        CHECK (permission IN ('allow','deny')),
+      granted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      reason TEXT,
+      expires_at TIMESTAMPTZ,
+      revoked_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (user_id, tool_name),
+      CHECK (length(tool_name) BETWEEN 1 AND 100)
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_tool_permissions_active
+      ON user_tool_permissions (user_id, tool_name, expires_at)
+      WHERE revoked_at IS NULL;
+
+    CREATE TABLE IF NOT EXISTS task_approval_requests (
+      id BIGSERIAL PRIMARY KEY,
+      task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      action TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending','approved','rejected','revoked','expired')),
+      reason TEXT,
+      requested_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      decision_reason TEXT,
+      expires_at TIMESTAMPTZ NOT NULL,
+      decided_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (task_id, user_id, action),
+      CHECK (length(action) BETWEEN 1 AND 120)
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_approval_owner_status
+      ON task_approval_requests (user_id, status, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_task_approval_task
+      ON task_approval_requests (task_id, action);
+  `);
+
+  // ============================================================
   // SCHEMA VERIFICATION
   // ============================================================
 
@@ -2343,6 +2391,8 @@ await pool.query(`
     "knowledge",
     "tasks",
     "task_idempotency_keys",
+    "user_tool_permissions",
+    "task_approval_requests",
     "task_runs",
     "agent_runs",
     "agent_steps",
