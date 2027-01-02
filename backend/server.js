@@ -122,7 +122,7 @@ const { createPostgresProviderQuotaStore } = require("./core/provider-quota-post
 const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = require("./core/chat-provider-fallback");
 const { registerTextProviders } = require("./core/provider-adapters");
 const { selectProviders } = require("./core/provider-router");
-const { verifyModelExecutionResult } = require("./core/model-output-verifier");
+const { evaluateOutput } = require("./core/independent-output-evaluator");
 const { selectMemoryContext } = require("./core/memory-context-selector");
 const { readOpenAIAsyncIterable, readOpenAICompatibleSSE, readGeminiSSE } = require("./core/provider-streaming");
 const adapterRegistry = new AdapterRegistry();
@@ -162,8 +162,29 @@ const executionEngine = new ExecutionEngine({
       ? candidates.find(candidate => candidate.provider === preferred.name)
       : candidates[0] || null;
   },
-  verifier: async ({ execution }) =>
-    verifyModelExecutionResult(execution)
+  verifier: async ({ execution, metadata = {} }) => {
+    const result = execution?.result && typeof execution.result === "object"
+      ? execution.result
+      : {};
+    const taskType = String(metadata?.taskType || metadata?.intentType || "general");
+    const sources = Array.isArray(metadata?.researchSources)
+      ? metadata.researchSources
+      : Array.isArray(result?.sources)
+        ? result.sources
+        : [];
+    const researchPerformed = metadata?.researchPerformed === true ||
+      result?.researchPerformed === true ||
+      (sources.length > 0 && result?.webSearchPerformed === true);
+
+    return evaluateOutput({
+      execution,
+      taskType,
+      researchRequired: metadata?.researchRequired === true || taskType === "research",
+      researchPerformed,
+      sources,
+      claimAssessment: result?.claimAssessment || metadata?.claimAssessment || null
+    });
+  }
 });
 const { CapabilityRegistry } = require("./capabilities/registry");
 const capabilityRegistry = new CapabilityRegistry(pool);
