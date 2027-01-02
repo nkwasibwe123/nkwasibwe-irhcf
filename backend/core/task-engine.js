@@ -26,7 +26,7 @@ const { analyzeTask } = require("./task-orchestrator");
 const { createSoftwareFactoryRepositoryAdapter } = require("./software-factory-repository-adapter");
 const { createSoftwareFactoryCandidateService, isSoftwareFactoryMetadata } = require("./software-factory-candidate-service");
 const { reviewTaskQuality } = require("./quality-guardian");
-const { createRequestFingerprint, normalizeExecutionDeadline } = require("./task-lifecycle-controls");
+const { createRequestFingerprint, normalizeExecutionDeadline, createAuditEvent } = require("./task-lifecycle-controls");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
@@ -213,6 +213,28 @@ class TaskEngine {
       : 10000;
   }
 
+  async recordLifecycleEvent(event, queryable = this.pool) {
+    const safeEvent = createAuditEvent(event);
+    try {
+      await queryable.query(
+        `INSERT INTO audit_events
+          (user_id, action, platform, resource, status, risk, metadata, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
+        [
+          safeEvent.userId && /^\\d+$/.test(safeEvent.userId) ? Number(safeEvent.userId) : null,
+          safeEvent.eventType, "task_engine", safeEvent.taskId, safeEvent.outcome,
+          safeEvent.details.risk || null,
+          safeJson({ schemaVersion: safeEvent.schemaVersion, actorType: safeEvent.actorType, details: safeEvent.details }),
+          safeEvent.occurredAt
+        ]
+      );
+      return true;
+    } catch (error) {
+      console.error("[TASK ENGINE] Lifecycle audit persistence failed:", error?.message || error);
+      return false;
+    }
+  }
+
   async createTask({
     userId,
     task,
@@ -283,7 +305,14 @@ class TaskEngine {
     };
 
     const cleanIdempotencyKey = idempotencyKey == null ? "" : safeText(idempotencyKey, 200);
-    if (!cleanIdempotencyKey) return insertTask(this.pool);
+    if (!cleanIdempotencyKey) {
+      const created = await insertTask(this.pool);
+      await this.recordLifecycleEvent({
+        eventType: "task.created", taskId: created?.id, userId, actorType: "user",
+        outcome: "accepted", details: { status: created?.status, requestFingerprint }
+      });
+      return created;
+    }
     if (cleanIdempotencyKey.length < 8) {
       const error = new Error("Idempotency-Key must contain at least 8 characters.");
       error.code = "INVALID_IDEMPOTENCY_KEY";
@@ -330,6 +359,10 @@ class TaskEngine {
          WHERE user_id = $1 AND idempotency_key = $2`,
         [userId, cleanIdempotencyKey, created.id]
       );
+      await this.recordLifecycleEvent({
+        eventType: "task.created", taskId: created?.id, userId, actorType: "user",
+        outcome: "accepted", details: { status: created?.status, requestFingerprint, idempotent: true }
+      }, client);
       await client.query("COMMIT");
       return created;
     } catch (error) {
@@ -601,6 +634,13 @@ class TaskEngine {
       [taskId, userId, status, safeText(message, DEFAULTS.progressMessageMax), safeJson(metadata), allowedSourceStates]
     );
     const updated = result.rows[0] || null;
+    if (updated) {
+      await this.recordLifecycleEvent({
+        eventType: "task." + String(status).toLowerCase(), taskId, userId,
+        actorType: "user", outcome: "accepted",
+        details: { fromStates: allowedSourceStates, toStatus: status }
+      });
+    }
     if (updated && [TASK_STATES.PAUSED, TASK_STATES.CANCELLED].includes(status)) {
       const interruption = new Error(
         status === TASK_STATES.PAUSED ? "Task paused by user." : "Task cancelled by user."
@@ -659,6 +699,11 @@ class TaskEngine {
         ]
       );
 
+      await this.recordLifecycleEvent({
+        eventType: "task.claimed", taskId: task.id, userId: task.user_id,
+        actorType: "worker", outcome: "accepted",
+        details: { workerId: this.workerId, attempt: Number(updated.rows[0]?.attempts || 0) }
+      }, client);
       await client.query("COMMIT");
       return updated.rows[0] || null;
     } catch (error) {
