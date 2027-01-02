@@ -653,27 +653,34 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function createRollbackDeployment(userId, serviceId, targetDeploymentId, idempotencyKey) {
     const owner = ownerId(userId);
-    const key = String(idempotencyKey || "").trim();
+    const safeServiceId = requireSecretServiceId(serviceId);
+    if (typeof targetDeploymentId !== "string" || targetDeploymentId.length < 1 || targetDeploymentId.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(targetDeploymentId)) {
+      throw Object.assign(new Error("A valid target deployment identifier is required."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_ID" });
+    }
+    if (typeof idempotencyKey !== "string") {
+      throw Object.assign(new Error("A valid idempotency key (8-128 safe characters) is required."), { status: 400, code: "N_RP_INVALID_IDEMPOTENCY_KEY" });
+    }
+    const key = idempotencyKey.trim();
     if (key.length < 8 || key.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(key)) {
       throw Object.assign(new Error("A valid idempotency key (8-128 safe characters) is required."), { status: 400, code: "N_RP_INVALID_IDEMPOTENCY_KEY" });
     }
     return withTransaction(async client => {
       const service = await client.query(
         "SELECT s.id, s.spec, s.spec_version, p.id AS project_id FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1 AND p.owner_user_id=$2 FOR UPDATE OF s",
-        [serviceId, owner]
+        [safeServiceId, owner]
       );
       if (!service.rowCount) throw Object.assign(new Error("Service not found."), { status: 404, code: "N_RP_SERVICE_NOT_FOUND" });
       const replay = await client.query(
         "SELECT id, service_id, revision, status, source_revision, artifact_digest, created_at, updated_at FROM n_rp_deployments WHERE service_id=$1 AND idempotency_key=$2",
-        [serviceId, key]
+        [safeServiceId, key]
       );
       if (replay.rowCount) return { ...replay.rows[0], idempotentReplay: true };
       const target = await client.query(
         "SELECT d.id, d.source_revision, d.spec_version_snapshot, r.artifact_digest, b.spec_snapshot, b.spec_version_snapshot AS build_spec_version_snapshot, b.artifact_reference, b.sbom_digest, b.builder_provider_id, b.provenance FROM n_rp_deployments d JOIN n_rp_releases r ON r.deployment_id=d.id JOIN n_rp_builds b ON b.deployment_id=d.id JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE d.id=$1 AND d.service_id=$2 AND p.owner_user_id=$3 AND d.status='live' AND r.status='healthy'",
-        [targetDeploymentId, serviceId, owner]
+        [targetDeploymentId, safeServiceId, owner]
       );
       if (!target.rowCount) throw Object.assign(new Error("Rollback target must be a healthy live deployment of this service."), { status: 409, code: "N_RP_ROLLBACK_TARGET_NOT_HEALTHY" });
-      const revisionResult = await client.query("SELECT COALESCE(MAX(revision),0)+1 AS revision FROM n_rp_deployments WHERE service_id=$1", [serviceId]);
+      const revisionResult = await client.query("SELECT COALESCE(MAX(revision),0)+1 AS revision FROM n_rp_deployments WHERE service_id=$1", [safeServiceId]);
       const revision = Number(revisionResult.rows[0].revision);
       const deploymentId = randomUUID();
       const buildId = randomUUID();
@@ -681,7 +688,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       const source = target.rows[0];
       await client.query(
         "INSERT INTO n_rp_deployments(id, service_id, revision, idempotency_key, status, source_revision, artifact_digest, spec_version_snapshot) VALUES($1,$2,$3,$4,'deploying',$5,$6,$7)",
-        [deploymentId, serviceId, revision, key, source.source_revision, source.artifact_digest, source.build_spec_version_snapshot]
+        [deploymentId, safeServiceId, revision, key, source.source_revision, source.artifact_digest, source.build_spec_version_snapshot]
       );
       await client.query(
         "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,NULL,'queued','deployment.rollback_queued',$2::jsonb)",
@@ -701,7 +708,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       );
       await client.query(
         "INSERT INTO n_rp_releases(id, deployment_id, service_id, artifact_digest, health_check_path, rollback_of_deployment_id) VALUES($1,$2,$3,$4,$5,$6)",
-        [releaseId, deploymentId, serviceId, source.artifact_digest, typeof source.spec_snapshot?.healthCheckPath === "string" ? source.spec_snapshot.healthCheckPath : null, targetDeploymentId]
+        [releaseId, deploymentId, safeServiceId, source.artifact_digest, typeof source.spec_snapshot?.healthCheckPath === "string" ? source.spec_snapshot.healthCheckPath : null, targetDeploymentId]
       );
       await client.query(
         "INSERT INTO n_rp_release_events(release_id, from_status, to_status, event_type, metadata) VALUES($1,NULL,'queued','release.rollback_queued',$2::jsonb)",
@@ -711,12 +718,12 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,'built','deploying','deployment.rollback_rollout_queued',$2::jsonb)",
         [deploymentId, JSON.stringify({ releaseId, targetDeploymentId, executionStarted: false })]
       );
-      await client.query("UPDATE n_rp_services SET lifecycle_state='deploying', updated_at=CURRENT_TIMESTAMP WHERE id=$1", [serviceId]);
+      await client.query("UPDATE n_rp_services SET lifecycle_state='deploying', updated_at=CURRENT_TIMESTAMP WHERE id=$1", [safeServiceId]);
       await client.query(
         "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) VALUES($1,$2,'deployment',$3,'deployment.rollback_requested',$4::jsonb)",
         [owner, service.rows[0].project_id, deploymentId, JSON.stringify({ targetDeploymentId, artifactDigest: source.artifact_digest })]
       );
-      return { id: deploymentId, service_id: serviceId, revision, status: "deploying", source_revision: source.source_revision, spec_version_snapshot: source.build_spec_version_snapshot, artifact_digest: source.artifact_digest, build_id: buildId, release_id: releaseId, rollback_of: targetDeploymentId, idempotentReplay: false };
+      return { id: deploymentId, service_id: safeServiceId, revision, status: "deploying", source_revision: source.source_revision, spec_version_snapshot: source.build_spec_version_snapshot, artifact_digest: source.artifact_digest, build_id: buildId, release_id: releaseId, rollback_of: targetDeploymentId, idempotentReplay: false };
     });
   }
 
