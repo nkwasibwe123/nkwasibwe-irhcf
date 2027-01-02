@@ -579,3 +579,7 @@ Native build-event metadata now requires a plain own-data record with only suppo
 ## Deployment event metadata cloning boundary (verification pending)
 
 Deployment transition metadata is now recursively cloned into fresh JSON-only data before a transaction is opened. The clone rejects accessors (including nested accessors), symbols, custom prototypes, sparse or extended arrays, cycles, non-finite numbers, executable values and reserved object keys; it bounds nesting, field count, string length and serialized size. Persistence serializes only the cloned data, so caller-defined `toJSON` hooks cannot execute. Regression tests cover `toJSON`, nested getters, cyclic objects and custom prototypes and assert rejection before database access. These tests remain unexecuted until the dedicated verification phase.
+
+## Build worker lease input boundary (verification pending)
+
+Build state transitions and artifact recording now validate and snapshot worker lease inputs before opening a database transaction. Lease records must be plain own-data records with exactly the supported worker identity and lease token fields; worker IDs and tokens are primitive, bounded strings. Accessors, inherited properties, boxed strings and malformed tokens are rejected without invoking coercion hooks. Regression coverage asserts that invalid lease inputs do not reach database access. Tests remain pending the dedicated verification phase.
