@@ -950,7 +950,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         if (!deployment.rowCount) throw Object.assign(new Error("Deployment is not awaiting runtime health promotion."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
         await client.query(
           "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,'deploying',$2,$3,$4::jsonb)",
-          [updated.rows[0].deployment_id, deploymentStatus, `deployment.${deploymentStatus}`, JSON.stringify({ releaseId })]
+          [updated.rows[0].deployment_id, deploymentStatus, `deployment.${deploymentStatus}`, JSON.stringify({ releaseId: safeReleaseId })]
         );
         await client.query(
           "UPDATE n_rp_services SET lifecycle_state=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$3)",
@@ -1176,7 +1176,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       const deployment = await client.query(
         `UPDATE n_rp_deployments SET status='cancelled', updated_at=CURRENT_TIMESTAMP
           WHERE id=$1 AND status IN ('queued','building') RETURNING id, service_id`,
-        [deploymentId]
+        [safeDeploymentId]
       );
       if (!deployment.rowCount) throw Object.assign(new Error("Deployment state changed during cancellation."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
       await client.query(
@@ -1189,7 +1189,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       );
       await client.query(
         "UPDATE n_rp_services SET lifecycle_state='stopped', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$2)",
-        [build.service_id, deploymentId]
+        [build.service_id, safeDeploymentId]
       );
       return updated.rows[0];
     });
