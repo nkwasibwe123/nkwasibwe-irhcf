@@ -430,3 +430,9 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Ed25519 signatures must use canonical 64-byte base64url encoding. Verification still binds the signature to the build ID, source revision, builder identity, artifact digest/reference and SBOM digest.
 - Canonical JSON now fails closed on unsupported values, non-finite numbers and non-plain objects instead of producing ambiguous signing payloads.
 - Added regression coverage for malformed artifact metadata, unexpected fields, invalid build IDs and unsupported canonical JSON values. Tests remain deferred to the dedicated verification phase.
+
+
+## Canonical provenance input hardening — verification pending
+- Canonical JSON now rejects cyclic objects, sparse arrays, array extra-properties, symbol keys, accessor properties, non-plain objects and nesting deeper than 32 levels. Accessor getters are never invoked while constructing the signed representation.
+- Artifact and provenance records must be plain data records with own data properties only, before any field validation is performed.
+- Added regression tests for sparse arrays, cyclic records and accessor-backed properties. Tests remain deferred to the dedicated verification phase.
