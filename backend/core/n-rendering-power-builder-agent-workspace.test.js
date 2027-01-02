@@ -167,3 +167,37 @@ test("builder workspace provider enforces a total file byte bound across chunks"
   });
   await writer.abort();
 });
+
+
+test("builder workspace provider serializes concurrent writes in invocation order", async () => {
+  const { agent, calls, files } = makeAgent();
+  const originalRequest = agent.request.bind(agent);
+  let releaseFirst;
+  let firstWriteStarted;
+  const started = new Promise(resolve => { firstWriteStarted = resolve; });
+  agent.request = async (request, options) => {
+    if (request.operation === "workspace.file.write" && request.payload.bytesBase64 === Buffer.from("first").toString("base64")) {
+      firstWriteStarted();
+      await new Promise(resolve => { releaseFirst = resolve; });
+    }
+    return originalRequest(request, options);
+  };
+  const provider = createIsolatedBuilderWorkspaceProvider({ agent, verifyIsolation: () => true });
+  const workspace = await provider.createStaging();
+  const writer = await provider.createFile(workspace, "ordered.txt", {
+    exclusive: true, noFollow: true, confined: true, mode: "write-new"
+  });
+  const first = writer.write(Buffer.from("first"));
+  await started;
+  const second = writer.write(Buffer.from("second"));
+  const content = Buffer.from("firstsecond");
+  const commit = writer.commit({
+    bytes: content.length,
+    sha256: createHash("sha256").update(content).digest("hex")
+  });
+  releaseFirst();
+  await Promise.all([first, second, commit]);
+  assert.equal(Buffer.concat(files.get("writer_1234567890")).toString(), "firstsecond");
+  assert.deepEqual(calls.filter(item => item.request.operation === "workspace.file.write")
+    .map(item => Buffer.from(item.request.payload.bytesBase64, "base64").toString()), ["first", "second"]);
+});
