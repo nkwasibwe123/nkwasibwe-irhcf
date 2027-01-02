@@ -597,3 +597,9 @@ Build-event metadata is enumerated and copied from own data-property descriptors
 ## Build cancellation reason boundary (verification pending)
 
 Owner-initiated build cancellation now accepts only a primitive string reason, applies a strict 120-character limit, rejects control characters and common secret-bearing patterns, and persists only the validated value. Invalid values are rejected before opening a database transaction. Regression coverage includes coercive objects, credential-like strings, control characters and oversized reasons. Tests remain unexecuted until the dedicated verification phase.
+
+### Build cancellation reason filter correction (verification pending)
+
+- Corrected the cancellation-reason control-character and credential-pattern checks to use actual regular-expression whitespace/control escapes, so newline, tab, bearer-token and credential-assignment content is rejected rather than accidentally matching literal backslash sequences.
+- Removed a redundant second secret-pattern check; the consolidated pre-transaction check remains bounded and fail-closed.
+- Extended regression cases to include real newline and tab characters plus credential assignments. Tests have been added but remain unexecuted until the dedicated verification phase.
