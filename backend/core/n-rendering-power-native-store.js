@@ -490,9 +490,9 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     });
   }
 
-  function requireNativeResourceId(value) {
+  function requireNativeResourceId(value, code = "N_RP_INVALID_DEPLOYMENT_ID", label = "deployment") {
     if (typeof value !== "string" || value.length < 1 || value.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(value)) {
-      throw Object.assign(new Error("A valid deployment identifier is required."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_ID" });
+      throw Object.assign(new Error(`A valid ${label} identifier is required.`), { status: 400, code });
     }
     return value;
   }
