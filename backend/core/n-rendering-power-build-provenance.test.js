@@ -82,3 +82,20 @@ test("provenance verifier fails closed when its trusted clock is invalid or thro
   assert.equal(throwingClock.configured, true);
   assert.equal(throwingClock(args), false);
 });
+
+
+test("provenance verifier rejects malformed artifact references, digests and unknown fields", () => {
+  const f = fixture();
+  const args = { buildId: "build-1", sourceRevision: "main-abc123", artifact: f.artifact, provenance: f.provenance };
+  assert.equal(f.verifier({ ...args, artifact: { ...f.artifact, digest: "sha256:bad" } }), false);
+  assert.equal(f.verifier({ ...args, artifact: { ...f.artifact, reference: "registry.local/app latest" } }), false);
+  assert.equal(f.verifier({ ...args, artifact: { ...f.artifact, reference: "registry.local/app", extra: true } }), false);
+  assert.equal(f.verifier({ ...args, provenance: { ...f.provenance, unexpected: "field" } }), false);
+  assert.equal(f.verifier({ ...args, buildId: "bad id" }), false);
+});
+
+test("canonical provenance JSON rejects unsupported and non-finite values", () => {
+  assert.throws(() => canonicalJson({ value: undefined }), /unsupported object value/);
+  assert.throws(() => canonicalJson([Number.NaN]), /non-finite numbers/);
+  assert.throws(() => canonicalJson({ value: 1n }), /unsupported object value/);
+});
