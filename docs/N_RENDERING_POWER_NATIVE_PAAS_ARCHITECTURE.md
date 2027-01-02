@@ -504,3 +504,8 @@ Release health-check requests and provider responses are now required to be plai
 ### Owner resource quota input integrity
 
 Aggregate resource quota evaluation now rejects non-plain records, accessor properties, symbol keys, custom prototypes, sparse service arrays, and unsupported or non-integer quota overrides. Owner service records and nested service specs are validated before their fields are consumed. This prevents getter execution and ambiguous quota configuration from influencing admission calculations. Regression cases were added; they remain unexecuted until the dedicated verification phase.
+
+
+### Project and environment input boundaries
+
+Native store project and environment creation now requires plain own-data input records with exact allowlisted fields and string values. Accessors, symbols, custom prototypes, and unknown properties are rejected before any field read or database mutation. Regression coverage verifies getters are not invoked and invalid requests do not reach PostgreSQL. Tests remain scheduled for the dedicated verification phase.
