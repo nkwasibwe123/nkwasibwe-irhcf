@@ -1,5 +1,6 @@
 "use strict";
 
+const { createHash } = require("node:crypto");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createIsolatedBuilderWorkspaceProvider, REQUIRED_OPERATIONS } = require("./n-rendering-power-builder-agent-workspace");
@@ -60,7 +61,7 @@ test("builder workspace provider exposes confined opaque workspaces and commits 
   assert.equal(staging.workspaceId, undefined);
   const writer = await sink.createFile(staging, "public/index.html");
   await writer.write(Buffer.from("agent-workspace"));
-  await writer.commit({ bytes: 15, sha256: "a".repeat(64) });
+  await writer.commit({ bytes: 15, sha256: createHash("sha256").update("agent-workspace").digest("hex") });
   await sink.promote(staging);
   assert.equal(Buffer.concat(files.get("writer_1234567890")).toString(), "agent-workspace");
   assert.deepEqual(calls.map(item => item.request.operation), [
@@ -100,4 +101,34 @@ test("builder workspace provider propagates cancellation to the agent transport"
     code: "N_RP_BUILDER_AGENT_ABORTED"
   });
   assert.equal(calls.length, 0);
+});
+
+test("builder workspace provider rejects file commit metadata that does not match streamed bytes", async () => {
+  const { agent } = makeAgent();
+  const provider = createIsolatedBuilderWorkspaceProvider({ agent, verifyIsolation: () => true });
+  const workspace = await provider.createStaging();
+  const writer = await provider.createFile(workspace, "index.html", {
+    exclusive: true, noFollow: true, confined: true, mode: "write-new"
+  });
+  await writer.write(Buffer.from("actual-content"));
+  await assert.rejects(writer.commit({ bytes: 14, sha256: "0".repeat(64) }), {
+    code: "N_RP_BUILDER_AGENT_METADATA_INVALID"
+  });
+  await writer.abort();
+});
+
+test("builder workspace provider enforces a total file byte bound across chunks", async () => {
+  const { agent } = makeAgent();
+  const provider = createIsolatedBuilderWorkspaceProvider({
+    agent, verifyIsolation: () => true, maxChunkBytes: 8, maxFileBytes: 10
+  });
+  const workspace = await provider.createStaging();
+  const writer = await provider.createFile(workspace, "index.html", {
+    exclusive: true, noFollow: true, confined: true, mode: "write-new"
+  });
+  await writer.write(Buffer.alloc(8));
+  await assert.rejects(writer.write(Buffer.alloc(3)), {
+    code: "N_RP_BUILDER_AGENT_FILE_LIMIT"
+  });
+  await writer.abort();
 });
