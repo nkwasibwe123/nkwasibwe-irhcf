@@ -657,3 +657,95 @@ test("native build worker bounds a hanging builder stop and keeps execution gate
   assert.equal(next.reason, "N_RP_BUILDER_STOP_PENDING");
   assert.equal(store.calls.claims, 1);
 });
+
+
+test("native build worker rejects unsafe artifact records before persistence", async () => {
+  const cases = [
+    () => ({ builderProviderId: "gvisor-builder" }),
+    () => {
+      const value = {
+        digest: "sha256:" + "a".repeat(64),
+        reference: "registry.local/app@sha256:" + "a".repeat(64),
+        builderProviderId: "gvisor-builder",
+        provenance: { builderId: "gvisor-builder", sourceRevision: "main-abc123", keyId: "test-key", issuedAt: new Date().toISOString(), signature: "A".repeat(86) }
+      };
+      Object.defineProperty(value, "reference", { enumerable: true, get() { throw new Error("getter must not execute"); } });
+      return value;
+    },
+    () => {
+      const value = {
+        digest: "sha256:" + "a".repeat(64),
+        reference: "registry.local/app@sha256:" + "a".repeat(64),
+        builderProviderId: "gvisor-builder",
+        provenance: { builderId: "gvisor-builder", sourceRevision: "main-abc123", keyId: "test-key", issuedAt: new Date().toISOString(), signature: "A".repeat(86) },
+        unexpected: true
+      };
+      return value;
+    }
+  ];
+  for (let index = 0; index < cases.length; index++) {
+    const store = fakeStore({
+      async claimNextBuild(workerId, ttl) {
+        return {
+          id: "build-invalid-artifact-" + index, deployment_id: "deployment-1", leaseToken: "Z".repeat(48),
+          source_revision: "main-abc123", spec_snapshot: { runtime: "node" },
+          spec_version_snapshot: 3, lease_generation: 2, workerId, ttl
+        };
+      }
+    });
+    const worker = createNativeBuildWorker({
+      store,
+      providers: fakeProviders({
+        executionEnabled: true,
+        builder: { id: "gvisor-builder", async build() { return cases[index](); }, async stop() { return { terminated: true, reaped: true }; } }
+      })
+    });
+    const result = await worker.processOnce();
+    assert.equal(result.succeeded, false);
+    assert.equal(result.errorCode, "N_RP_INVALID_BUILDER_RESULT");
+    assert.equal(store.calls.records, 0);
+    assert.equal(store.calls.failures, 1);
+  }
+});
+
+test("native build worker freezes validated artifact data before passing it to the store", async () => {
+  let received;
+  const store = fakeStore({
+    async claimNextBuild(workerId, ttl) {
+      return {
+        id: "build-frozen-artifact", deployment_id: "deployment-1", leaseToken: "Q".repeat(48),
+        source_revision: "main-abc123", spec_snapshot: { runtime: "node" },
+        spec_version_snapshot: 3, lease_generation: 2, workerId, ttl
+      };
+    },
+    async recordBuildArtifact(_id, artifact) {
+      received = artifact;
+      return { artifact_digest: artifact.digest };
+    }
+  });
+  const digest = "sha256:" + "b".repeat(64);
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: {
+        id: "gvisor-builder",
+        async build() {
+          return {
+            digest,
+            reference: "registry.local/app@" + digest,
+            builderProviderId: "gvisor-builder",
+            provenance: {
+              builderId: "gvisor-builder", sourceRevision: "main-abc123",
+              keyId: "test-key", issuedAt: new Date().toISOString(), signature: "A".repeat(86)
+            }
+          };
+        }
+      }
+    })
+  });
+  const result = await worker.processOnce();
+  assert.equal(result.succeeded, true);
+  assert.equal(Object.isFrozen(received), true);
+  assert.equal(Object.isFrozen(received.provenance), true);
+});
