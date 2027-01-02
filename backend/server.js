@@ -124,6 +124,8 @@ const { registerTextProviders } = require("./core/provider-adapters");
 const { selectProviders } = require("./core/provider-router");
 const { evaluateOutput } = require("./core/independent-output-evaluator");
 const { selectMemoryContext } = require("./core/memory-context-selector");
+const { createCentralAuthorizationStore } = require("./core/central-authorization-store");
+const { createCentralAuthorizationRouter } = require("./routes/central-authorization");
 const { readOpenAIAsyncIterable, readOpenAICompatibleSSE, readGeminiSSE } = require("./core/provider-streaming");
 const adapterRegistry = new AdapterRegistry();
 
@@ -33396,6 +33398,13 @@ app.use(
 app.use(
   "/api/self-improvement",
   createSelfImprovementRouter({ pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker, selfImprovementBuildWorker })
+);
+
+const centralAuthorizationStore = createCentralAuthorizationStore({ pool });
+
+app.use(
+  "/api/central-intelligence",
+  createCentralAuthorizationRouter({ store: centralAuthorizationStore, authenticateToken })
 );
 
 app.use(
