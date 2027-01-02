@@ -29,7 +29,9 @@ function isPublicIPv4(address) {
 }
 
 function parseIPv6(address) {
-  let value = String(address).toLowerCase().split("%")[0];
+  // Scoped IPv6 literals are interface-local identifiers, never valid public DNS pins.
+  if (typeof address !== "string" || address.includes("%")) return null;
+  let value = address.toLowerCase();
   if (value.includes(".")) {
     const lastColon = value.lastIndexOf(":");
     const v4 = ipv4Bytes(value.slice(lastColon + 1));
@@ -82,9 +84,29 @@ async function resolvePinnedHttpsTarget(input, { lookup = dns.lookup } = {}) {
   let records;
   try { records = await lookup(hostname, { all: true, verbatim: true }); }
   catch { throw Object.assign(new Error("Source hostname could not be resolved safely."), { code: "N_RP_SOURCE_DNS_FAILED" }); }
-  if (!Array.isArray(records) || records.length === 0 ||
-      records.some(record => !record || !isPublicRoutableAddress(record.address) || ![4, 6].includes(record.family) || isIP(record.address) !== record.family)) {
+  const validDnsRecords = Array.isArray(records) && records.length > 0 && records.length <= 32 &&
+    records.every((record, index) => {
+      try {
+        if (!Object.prototype.hasOwnProperty.call(records, index) || !record || typeof record !== "object" || Array.isArray(record)) return false;
+        const prototype = Object.getPrototypeOf(record);
+        if (prototype !== Object.prototype && prototype !== null) return false;
+        if (Object.getOwnPropertySymbols(record).length) return false;
+        const keys = Object.getOwnPropertyNames(record);
+        if (keys.some(key => key !== "address" && key !== "family")) return false;
+        const address = Object.getOwnPropertyDescriptor(record, "address");
+        const family = Object.getOwnPropertyDescriptor(record, "family");
+        if (!address || !family || !("value" in address) || !("value" in family)) return false;
+        return typeof address.value === "string" && !address.value.includes("%") &&
+          isPublicRoutableAddress(address.value) && [4, 6].includes(family.value) &&
+          isIP(address.value) === family.value;
+      } catch { return false; }
+    });
+  if (!validDnsRecords) {
     throw Object.assign(new Error("Source hostname resolves to a non-public or invalid address; checkout is blocked."), { code: "N_RP_SOURCE_ADDRESS_BLOCKED" });
+  }
+  const uniqueAddresses = new Set(records.map(record => record.address));
+  if (uniqueAddresses.size !== records.length) {
+    throw Object.assign(new Error("Source hostname returned duplicate DNS addresses."), { code: "N_RP_SOURCE_ADDRESS_BLOCKED" });
   }
   const addresses = Object.freeze(records.map(record => Object.freeze({ address: record.address, family: record.family })));
   return Object.freeze({
@@ -108,10 +130,23 @@ function createPinnedHttpsLookup(target) {
         label.length > 0 && label.length <= 63 &&
         /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) ||
       !Array.isArray(target.addresses) || !target.addresses.length ||
-      target.addresses.some(item =>
-        !item || ![4, 6].includes(item.family) ||
-        isIP(item.address) !== item.family ||
-        !isPublicRoutableAddress(item.address))) {
+      target.addresses.length > 32 ||
+      target.addresses.some(item => {
+        try {
+          if (!item || typeof item !== "object" || Array.isArray(item)) return true;
+          const prototype = Object.getPrototypeOf(item);
+          if (prototype !== Object.prototype && prototype !== null) return true;
+          if (Object.getOwnPropertySymbols(item).length) return true;
+          const keys = Object.getOwnPropertyNames(item);
+          if (keys.some(key => key !== "address" && key !== "family")) return true;
+          const address = Object.getOwnPropertyDescriptor(item, "address");
+          const family = Object.getOwnPropertyDescriptor(item, "family");
+          return !address || !family || !("value" in address) || !("value" in family) ||
+            typeof address.value !== "string" || address.value.includes("%") ||
+            ![4, 6].includes(family.value) || isIP(address.value) !== family.value ||
+            !isPublicRoutableAddress(address.value);
+        } catch { return true; }
+      })) {
     throw new TypeError("A validated pinned HTTPS target is required.");
   }
   // Copy and freeze the admitted addresses so callers cannot mutate the pin
