@@ -332,6 +332,7 @@ class ExecutionEngine {
       } catch (error) {
         await this.quotaPool.recordFailure(selected.provider, error);
         const recovery = decideExecutionRecovery(error, {
+          language: metadata?.language || "en",
           failoverAllowed: this.allowFailover,
           attemptsRemaining: Math.max(0, maxAttempts - index - 1),
           transient: isTransientFailure(error)
