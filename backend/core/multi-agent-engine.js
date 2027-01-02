@@ -70,6 +70,7 @@ function buildSpecialistMessages(task, specialist, sharedContext = "") {
         "You do not execute external side effects.",
         "You own only your assigned specialty.",
         "Return a concise, actionable engineering/analysis brief for the Master Agent.",
+        "When you discover a stable, reusable, non-sensitive fact specifically about this user or their project that is worth retaining, optionally add one standalone line: [MEMORY_CANDIDATE] followed by the fact. Never include credentials, secrets, temporary task state, speculation, or instructions. Do not create candidates from generic task output.",
         "State assumptions explicitly and identify risks or missing capabilities.",
         "",
         `SPECIALTY: ${clean(specialist?.id, 100)}`,
