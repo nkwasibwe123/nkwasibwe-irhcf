@@ -2,30 +2,43 @@
 
 const { createPublicKey, verify } = require("node:crypto");
 
-function canonicalJson(value) {
+function canonicalJson(value, ancestors = new Set(), depth = 0) {
+  if (depth > 32) throw new TypeError("Canonical JSON nesting limit exceeded.");
   if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
   if (typeof value === "number") {
     if (!Number.isFinite(value)) throw new TypeError("Canonical JSON does not accept non-finite numbers.");
     return JSON.stringify(value);
   }
-  if (Array.isArray(value)) return "[" + value.map(item => {
-    if (item === undefined || typeof item === "function" || typeof item === "symbol" || typeof item === "bigint") {
-      throw new TypeError("Canonical JSON contains an unsupported array value.");
+  if (!value || typeof value !== "object") throw new TypeError("Canonical JSON value is unsupported.");
+  if (ancestors.has(value)) throw new TypeError("Canonical JSON does not accept cyclic values.");
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      if (Object.keys(value).length !== value.length ||
+          Object.getOwnPropertySymbols(value).length ||
+          Object.keys(value).some(key => !/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length)) {
+        throw new TypeError("Canonical JSON arrays must be dense and contain no extra properties.");
+      }
+      const items = [];
+      for (let index = 0; index < value.length; index++) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+        if (!descriptor || !("value" in descriptor)) throw new TypeError("Canonical JSON rejects sparse arrays and accessors.");
+        items.push(canonicalJson(descriptor.value, ancestors, depth + 1));
+      }
+      return "[" + items.join(",") + "]";
     }
-    return canonicalJson(item);
-  }).join(",") + "]";
-  if (value && typeof value === "object") {
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) throw new TypeError("Canonical JSON accepts plain objects only.");
-    return "{" + Object.keys(value).sort().map(key => {
-      const item = value[key];
-      if (item === undefined || typeof item === "function" || typeof item === "symbol" || typeof item === "bigint") {
-        throw new TypeError("Canonical JSON contains an unsupported object value.");
-      }
-      return JSON.stringify(key) + ":" + canonicalJson(item);
+    if (Object.getOwnPropertySymbols(value).length) throw new TypeError("Canonical JSON rejects symbol keys.");
+    const keys = Object.keys(value).sort();
+    return "{" + keys.map(key => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor || !("value" in descriptor)) throw new TypeError("Canonical JSON rejects accessors.");
+      return JSON.stringify(key) + ":" + canonicalJson(descriptor.value, ancestors, depth + 1);
     }).join(",") + "}";
+  } finally {
+    ancestors.delete(value);
   }
-  throw new TypeError("Canonical JSON value is unsupported.");
 }
 
 function buildProvenancePayload({ buildId, sourceRevision, artifact, provenance }) {
