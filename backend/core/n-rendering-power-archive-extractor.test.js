@@ -77,6 +77,29 @@ test("archive extraction discards staging when file commit fails", async () => {
   assert.equal(harness.calls.includes("promote"), false);
 });
 
+test("archive extraction retries one transient staging cleanup failure", async () => {
+  const harness = createHarness({ chunksByPath: { "app/index.js": [Buffer.from("ab")] } });
+  const discard = harness.sink.discard;
+  let attempts = 0;
+  harness.sink.discard = async (...args) => {
+    attempts += 1;
+    if (attempts === 1) throw new Error("transient cleanup transport failure");
+    return discard(...args);
+  };
+  await assert.rejects(extractValidatedArchive(Buffer.from("archive"), harness), {
+    code: "N_RP_ARCHIVE_STREAM_SIZE_MISMATCH"
+  });
+  assert.equal(attempts, 2);
+});
+
+test("archive extraction reports cleanup as unconfirmed when bounded retries fail", async () => {
+  const harness = createHarness({ chunksByPath: { "app/index.js": [Buffer.from("ab")] } });
+  harness.sink.discard = async () => { throw new Error("cleanup unavailable"); };
+  await assert.rejects(extractValidatedArchive(Buffer.from("archive"), harness), {
+    code: "N_RP_ARCHIVE_CLEANUP_UNCONFIRMED"
+  });
+});
+
 test("archive extraction rejects a pre-aborted signal before parsing", async () => {
   const harness = createHarness();
   const controller = new AbortController();
