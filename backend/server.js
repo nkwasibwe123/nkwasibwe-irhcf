@@ -32868,7 +32868,30 @@ const persistentTaskEngine =
               "Long-running IRHCF project execution.",
             maxSpecialists:
               recommendedSpecialistCount(taskAnalysis.agentTeam),
-            zeroCostOnly: metadata?.zeroCostOnly === true || metadata?.researchAutoBuild?.zeroCostOnly === true
+            zeroCostOnly: metadata?.zeroCostOnly === true || metadata?.researchAutoBuild?.zeroCostOnly === true,
+            onCheckpoint: async event => {
+              const phase = event?.event === "independent_review"
+                ? "SPECIALIST_REVIEW"
+                : "SPECIALIST_WORKFORCE";
+              const total = Math.max(1, Number(taskAnalysis.agentTeam?.specialists?.length) || 1);
+              const progress = event?.event === "independent_review"
+                ? 44
+                : Math.min(43, 26 + Math.round((Number(event?.attempts || 0) / total) * 12));
+              await updateProgress({
+                progress,
+                message: event?.event === "independent_review"
+                  ? "Independent specialist review checkpoint recorded."
+                  : "Autonomous specialist workforce checkpoint: " + String(event?.agent || event?.agentTaskId || "agent") + " — " + String(event?.status || "updated") + ".",
+                checkpoint: {
+                  phase,
+                  agentTaskId: event?.agentTaskId || null,
+                  agent: event?.agent || null,
+                  agentStatus: event?.status || null,
+                  attempts: event?.attempts || 0,
+                  review: event?.review || null
+                }
+              });
+            }
           });
 
         await updateProgress({
