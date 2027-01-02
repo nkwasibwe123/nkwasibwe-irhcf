@@ -560,3 +560,10 @@ Native store project and environment creation now requires plain own-data input 
 - Owner-scoped service-revision and deployment listings validate service identifiers as primitive canonical strings before database access.
 - Deployment, build, release and event-history lookups validate deployment identifiers; boxed strings and coercion-bearing objects are rejected without invoking conversion hooks.
 - Regression coverage asserts malformed identifiers are rejected before any PostgreSQL query. Tests remain deferred to the dedicated verification phase.
+
+
+### Native project and environment identifier boundary (verification pending)
+
+- Project IDs are validated before audit-history and environment-list/create queries. Environment IDs are validated before service create/list queries.
+- Service detail lookup now validates owner and service identity before PostgreSQL access; validated identifiers are consistently used in owner-scoped queries and writes.
+- Regression coverage includes boxed strings and coercion-bearing objects and asserts rejection before database access. Tests remain deferred to the dedicated verification phase.
