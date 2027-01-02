@@ -984,7 +984,9 @@ class TaskEngine {
           updateProgress: async (update) =>
             this.updateProgress(task.id, update)
         });
+        if (controller.signal.aborted) throw controller.signal.reason || new Error("Task execution interrupted.");
       } catch (executionError) {
+        if (executionError?.code === "TASK_DEADLINE_EXCEEDED") throw executionError;
         // Deterministic website scaffolding is safe to complete locally when
         // every AI provider fails. Never disguise the provider failure: attach
         // its code/message and mark that the verified fallback was used.
