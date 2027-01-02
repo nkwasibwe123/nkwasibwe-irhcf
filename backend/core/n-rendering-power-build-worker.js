@@ -23,6 +23,7 @@ function createNativeBuildWorker({
   leaseTtlMs = 60000,
   heartbeatIntervalMs = 15000,
   maxBuildDurationMs = 1800000,
+  builderStopTimeoutMs = 30000,
   resolveSourceTarget = resolvePinnedHttpsTarget,
   fetchSourceTransport = fetchPinnedHttpsSource,
   logger = console,
@@ -47,6 +48,7 @@ function createNativeBuildWorker({
   const leaseTtl = Math.max(15000, Math.min(600000, Number(leaseTtlMs) || 60000));
   const heartbeatInterval = Math.max(1000, Math.min(Math.floor(leaseTtl / 2), Number(heartbeatIntervalMs) || 15000));
   const maxBuildDuration = Math.max(60000, Math.min(7200000, Number(maxBuildDurationMs) || 1800000));
+  const builderStopTimeout = Math.max(10, Math.min(120000, Number(builderStopTimeoutMs) || 30000));
   let running = false;
   let stopping = false;
   let timer = null;
@@ -78,7 +80,7 @@ function createNativeBuildWorker({
     });
     let timeoutHandle;
     const timeoutPromise = new Promise(resolve => {
-      timeoutHandle = setTimeoutFn(() => resolve(null), 30000);
+      timeoutHandle = setTimeoutFn(() => resolve(null), builderStopTimeout);
       if (typeof timeoutHandle?.unref === "function") timeoutHandle.unref();
     });
     try {
