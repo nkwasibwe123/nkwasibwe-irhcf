@@ -77,6 +77,9 @@ class ExecutionEngine {
     }
 
     this.adapterRegistry = adapterRegistry;
+    // Optional typed tool registry. Tool calls remain deny-by-default unless
+    // a per-user permission resolver is explicitly configured there.
+    this.toolRegistry = arguments[0]?.toolRegistry || null;
     this.providerSelector = providerSelector;
     this.verifier = verifier;
     this.costPolicyEnv = costPolicyEnv || process.env;
@@ -157,6 +160,32 @@ class ExecutionEngine {
         (item) => item.name !== selected.name
       )
     ];
+  }
+
+  async executeTool({
+    name,
+    input,
+    userId,
+    taskId = null,
+    consent = null,
+    metadata = {}
+  } = {}) {
+    if (!this.toolRegistry || typeof this.toolRegistry.execute !== "function") {
+      const error = new Error("Typed tool registry is not configured.");
+      error.code = "TOOL_REGISTRY_UNAVAILABLE";
+      throw error;
+    }
+
+    // The registry independently validates the schema and resolves the
+    // authenticated user's permissions. This wrapper grants no authority.
+    return this.toolRegistry.execute({
+      name,
+      input,
+      userId,
+      taskId,
+      consent,
+      metadata
+    });
   }
 
   async execute({
