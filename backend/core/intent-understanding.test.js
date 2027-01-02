@@ -33,3 +33,9 @@ test("dependency plan is ordered, explicit and fail-closed", () => {
   assert.equal(result.policy.requireHumanApprovalForHighImpact, true);
   assert.equal(result.policy.paidProviderFallbackAllowed, false);
 });
+
+test("media nouns in ordinary conversation do not trigger generation intents", () => {
+  assert.equal(understandIntent("I watched a video yesterday").classification.type, "general");
+  assert.equal(understandIntent("This image looks beautiful").classification.type, "general");
+  assert.equal(understandIntent("I like listening to music").classification.type, "general");
+});
