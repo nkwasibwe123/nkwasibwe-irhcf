@@ -480,6 +480,28 @@ test("native secret store fails closed when its encryption key is absent", async
 });
 
 
+test("native read-only lookups reject malformed identifiers before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const hostile = { toString() { throw new Error("coercion must not run"); }, valueOf() { throw new Error("coercion must not run"); } };
+  const boxed = new String("service-1");
+  const calls = [
+    () => store.listServiceSpecRevisions("7", hostile),
+    () => store.listServiceSpecRevisions("7", boxed),
+    () => store.listDeployments("7", hostile),
+    () => store.listDeployments("7", boxed),
+    () => store.getDeployment("7", hostile),
+    () => store.getBuild("7", hostile),
+    () => store.getRelease("7", hostile),
+    () => store.listDeploymentEvents("7", hostile),
+    () => store.listReleaseEvents("7", hostile),
+    () => store.listBuildEvents("7", hostile)
+  ];
+  for (const call of calls) {
+    await assert.rejects(call, error => error.status === 400 && ["N_RP_INVALID_SERVICE_ID", "N_RP_INVALID_DEPLOYMENT_ID"].includes(error.code));
+  }
+  assert.equal(pool.statements.length, 0, "invalid lookup identifiers must be rejected before database access");
+});
 test("native build event metadata rejects secrets, unknown fields, nested values and oversized strings", async () => {
   const pool = fakePool();
   const store = makeStore(pool);
