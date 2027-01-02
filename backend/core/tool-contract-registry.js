@@ -169,6 +169,12 @@ class ToolContractRegistry {
     const abortFromCaller = () => controller.abort(signal?.reason || new Error("Tool execution was cancelled."));
     if (signal?.aborted) abortFromCaller();
     else signal?.addEventListener?.("abort", abortFromCaller, { once: true });
+    if (controller.signal.aborted) {
+      const error = new Error("Tool execution was cancelled before it started.");
+      error.code = "TOOL_EXECUTION_CANCELLED";
+      signal?.removeEventListener?.("abort", abortFromCaller);
+      throw error;
+    }
 
     const timeout = new Promise((_, reject) => {
       timer = setTimeout(() => {
