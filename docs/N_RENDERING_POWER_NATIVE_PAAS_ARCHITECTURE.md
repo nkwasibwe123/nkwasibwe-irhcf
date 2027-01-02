@@ -359,3 +359,13 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - ZIP parsing is limited to classic single-disk archives using stored or DEFLATE compression. ZIP64, encrypted ZIPs, multi-disk ZIPs and uncommon filename encodings are intentionally unsupported. TAR.GZ remains unsupported.
 - Added tests for stored/DEFLATE extraction, CRC failure, traversal, encryption, unsupported methods, symlink rejection, malformed directory records and input bounds. No tests have been run; they remain scheduled for the dedicated verification phase.
 - The parser does not write to the API host filesystem. A separately attested isolated builder and confined link-safe staging sink remain mandatory; build execution is still disabled.
+
+
+## Isolated archive sink capability adapter — verification pending
+
+- Added an adapter that accepts only a builder provider whose isolation evidence is independently verified by the configured verifier. It exposes opaque staging tokens to the extraction coordinator; the underlying workspace handle is not returned to callers.
+- All entry paths pass through the shared archive path normalizer. The adapter rejects duplicate/case-colliding paths, file-as-parent conflicts, traversal and writes after staging is closed.
+- The provider contract explicitly requires exclusive, no-follow, confined directory/file creation and atomic promotion. File writers are wrapped to enforce byte-only writes, abort/commit lifecycle and prevention of promotion while a writer remains open.
+- Staging discard is routed back to the isolated provider with recursive, no-follow and confined requirements. The adapter itself has no host filesystem implementation and cannot make an unverified provider safe.
+- Added contract tests for missing isolation verification, confinement flags, path collisions/traversal, active-writer promotion and opaque staging handles. Tests have not been run and remain in the dedicated verification phase.
+- This completes the policy adapter boundary only. A concrete microVM/gVisor/Kata provider must implement and independently attest the underlying workspace primitives, including race-free no-follow path resolution and atomic publication. No such provider is configured; build execution remains disabled.
