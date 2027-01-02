@@ -682,3 +682,42 @@ test("native deployment creation rejects invalid service identifiers before data
   assert.equal(coercionCalls, 0);
   assert.equal(pool.statements.length, before, "invalid service identifiers must not reach the database");
 });
+
+
+test("native rollback rejects hostile service and target deployment identifiers before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let coercionCalls = 0;
+  const hostile = { toString() { coercionCalls++; return "service-1"; } };
+  const before = pool.statements.length;
+  for (const serviceId of [hostile, new String("service-1"), "", "bad service"]) {
+    await assert.rejects(
+      () => store.createRollbackDeployment("7", serviceId, "deployment-1", "rollback-key-001"),
+      error => error.code === "N_RP_INVALID_SERVICE_ID" && error.status === 400
+    );
+  }
+  for (const targetId of [hostile, new String("deployment-1"), "", "bad target"]) {
+    await assert.rejects(
+      () => store.createRollbackDeployment("7", "service-1", targetId, "rollback-key-001"),
+      error => error.code === "N_RP_INVALID_DEPLOYMENT_ID" && error.status === 400
+    );
+  }
+  assert.equal(coercionCalls, 0);
+  assert.equal(pool.statements.length, before, "invalid identifiers must be rejected before database access");
+});
+
+test("native rollback rejects non-string idempotency keys without coercion or database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let coercionCalls = 0;
+  const hostile = { toString() { coercionCalls++; return "rollback-key-001"; } };
+  const before = pool.statements.length;
+  for (const key of [hostile, new String("rollback-key-001"), null, 123]) {
+    await assert.rejects(
+      () => store.createRollbackDeployment("7", "service-1", "deployment-1", key),
+      error => error.code === "N_RP_INVALID_IDEMPOTENCY_KEY" && error.status === 400
+    );
+  }
+  assert.equal(coercionCalls, 0);
+  assert.equal(pool.statements.length, before, "invalid keys must be rejected before database access");
+});
