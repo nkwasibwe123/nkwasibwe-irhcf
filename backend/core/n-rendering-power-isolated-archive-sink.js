@@ -68,6 +68,14 @@ function createIsolatedArchiveSink({ provider, verifyIsolation } = {}) {
       if (!workspace || typeof workspace !== "object") {
         throw sinkError("N_RP_ARCHIVE_STAGING_FAILED", "Isolated builder did not return a workspace capability.");
       }
+      if (signal?.aborted) {
+        try {
+          await provider.discard(workspace, { recursive: true, noFollow: true, confined: true });
+        } catch {
+          throw sinkError("N_RP_ARCHIVE_CLEANUP_UNCONFIRMED", "Aborted archive staging could not be confirmed as discarded.");
+        }
+        throw sinkError("N_RP_ARCHIVE_EXTRACTION_ABORTED", "Archive staging was aborted.");
+      }
       const token = Object.freeze({ providerId: provider.id, sequence: ++sequence });
       sessions.set(token, {
         workspace,
@@ -83,21 +91,37 @@ function createIsolatedArchiveSink({ provider, verifyIsolation } = {}) {
       const session = getSession(token);
       if (signal?.aborted) throw sinkError("N_RP_ARCHIVE_EXTRACTION_ABORTED", "Archive directory creation was aborted.");
       const path = reservePath(session, inputPath, "directory");
-      await provider.createDirectory(session.workspace, path, {
-        signal, exclusive: true, noFollow: true, confined: true
-      });
+      try {
+        await provider.createDirectory(session.workspace, path, {
+          signal, exclusive: true, noFollow: true, confined: true
+        });
+      } catch (error) {
+        session.paths.delete(path.toLowerCase());
+        session.types.delete(path.toLowerCase());
+        throw error;
+      }
     },
 
     async createFile(token, inputPath, { signal } = {}) {
       const session = getSession(token);
       if (signal?.aborted) throw sinkError("N_RP_ARCHIVE_EXTRACTION_ABORTED", "Archive file creation was aborted.");
       const path = reservePath(session, inputPath, "file");
-      const writer = await provider.createFile(session.workspace, path, {
-        signal, exclusive: true, noFollow: true, confined: true, mode: "write-new"
-      });
-      if (!writer || typeof writer.write !== "function" ||
-          typeof writer.commit !== "function" || typeof writer.abort !== "function") {
-        throw sinkError("N_RP_ARCHIVE_SINK_UNAVAILABLE", "Isolated builder returned an invalid confined file writer.");
+      let writer;
+      try {
+        writer = await provider.createFile(session.workspace, path, {
+          signal, exclusive: true, noFollow: true, confined: true, mode: "write-new"
+        });
+        if (!writer || typeof writer.write !== "function" ||
+            typeof writer.commit !== "function" || typeof writer.abort !== "function") {
+          if (writer && typeof writer.abort === "function") {
+            try { await writer.abort(); } catch { /* staging discard remains the final cleanup boundary */ }
+          }
+          throw sinkError("N_RP_ARCHIVE_SINK_UNAVAILABLE", "Isolated builder returned an invalid confined file writer.");
+        }
+      } catch (error) {
+        session.paths.delete(path.toLowerCase());
+        session.types.delete(path.toLowerCase());
+        throw error;
       }
       session.activeWriters += 1;
       let state = "open";
@@ -150,9 +174,14 @@ function createIsolatedArchiveSink({ provider, verifyIsolation } = {}) {
       session.state = "discarding";
       try {
         await provider.discard(session.workspace, { recursive: true, noFollow: true, confined: true });
+      } catch (error) {
+        session.state = "cleanup-unconfirmed";
+        throw sinkError("N_RP_ARCHIVE_CLEANUP_UNCONFIRMED", "Isolated builder did not confirm archive staging cleanup.");
       } finally {
-        session.state = "discarded";
-        sessions.delete(token);
+        if (session.state !== "cleanup-unconfirmed") {
+          session.state = "discarded";
+          sessions.delete(token);
+        }
       }
     }
   });
