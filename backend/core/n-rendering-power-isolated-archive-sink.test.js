@@ -90,3 +90,46 @@ test("isolated archive sink discards staging without exposing workspace handles"
   assert.equal(calls.at(-1)[0], "discard");
   assert.equal(calls.at(-1)[1].noFollow, true);
 });
+
+test("isolated archive sink releases a path reservation after provider creation fails", async () => {
+  const { provider } = makeProvider();
+  let fail = true;
+  const original = provider.createDirectory;
+  provider.createDirectory = async (...args) => {
+    if (fail) { fail = false; throw Object.assign(new Error("temporary"), { code: "TEMPORARY" }); }
+    return original(...args);
+  };
+  const sink = createIsolatedArchiveSink({ provider, verifyIsolation: () => true });
+  const staging = await sink.createStaging();
+  await assert.rejects(sink.createDirectory(staging, "public"), { code: "TEMPORARY" });
+  await sink.createDirectory(staging, "public");
+  await sink.discard(staging);
+});
+
+test("isolated archive sink reports failed cleanup and permits a later cleanup retry", async () => {
+  const { provider, calls } = makeProvider();
+  let fail = true;
+  provider.discard = async (_workspace, options) => {
+    calls.push(["discard-attempt", options]);
+    if (fail) { fail = false; throw new Error("cleanup unavailable"); }
+  };
+  const sink = createIsolatedArchiveSink({ provider, verifyIsolation: () => true });
+  const staging = await sink.createStaging();
+  await assert.rejects(sink.discard(staging), { code: "N_RP_ARCHIVE_CLEANUP_UNCONFIRMED" });
+  await sink.discard(staging);
+  assert.equal(calls.filter(call => call[0] === "discard-attempt").length, 2);
+});
+
+test("isolated archive sink discards a workspace if cancellation arrives during allocation", async () => {
+  const { provider, calls } = makeProvider();
+  const controller = new AbortController();
+  provider.createStaging = async () => {
+    controller.abort();
+    return { workspace: true };
+  };
+  const sink = createIsolatedArchiveSink({ provider, verifyIsolation: () => true });
+  await assert.rejects(sink.createStaging({ signal: controller.signal }), {
+    code: "N_RP_ARCHIVE_EXTRACTION_ABORTED"
+  });
+  assert.equal(calls.some(call => call[0] === "discard"), false);
+});
