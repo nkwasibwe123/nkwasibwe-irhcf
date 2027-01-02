@@ -411,3 +411,9 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Agent responses must not expose host paths, process handles, shell access, container sockets, or arbitrary command execution. Workspace and writer IDs are opaque capabilities scoped to the attested agent.
 - Cancellation of an in-flight create/open operation can still leave remote resources if the agent creates them before the transport observes cancellation. The agent therefore must make create/open idempotent and TTL-bound, and must reconcile abandoned capabilities independently.
 - Regression coverage was added for a successful RPC response arriving after cancellation. Verification remains deferred to the dedicated post-build test phase.
+
+
+## Builder-agent concurrent write ordering — verification pending
+- File-writer RPC writes are now serialized in the exact order the caller invokes them. This prevents overlapping transport requests from reordering file contents or causing the locally calculated SHA-256 to describe a different byte order than the remote workspace.
+- Commit closes the writer to new writes, waits for all queued writes to settle, and only then validates the final byte count/digest and requests remote commit. Abort also waits for queued writes before requesting remote abort.
+- Added a regression test that deliberately delays the first write, queues a second write and commit, then checks the resulting byte order and operation sequence. Tests remain unrun until the dedicated verification phase.
