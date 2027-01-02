@@ -649,3 +649,36 @@ test("native secret listing rejects non-primitive service identifiers before dat
   await assert.rejects(() => store.listServiceSecretNames("7", new String("service-1")), error => error.code === "N_RP_INVALID_SERVICE_ID");
   assert.equal(pool.statements.length, before);
 });
+
+
+test("native service spec updates reject invalid service identifiers before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let coercionCalls = 0;
+  const hostileId = { toString() { coercionCalls++; return "service-1"; } };
+  const before = pool.statements.length;
+  for (const serviceId of [hostileId, new String("service-1"), "", "has spaces"]) {
+    await assert.rejects(
+      () => store.updateServiceSpec("7", serviceId, 1, { name: "service-1", type: "web", runtime: "node" }),
+      error => error.code === "N_RP_INVALID_SERVICE_ID" && error.status === 400
+    );
+  }
+  assert.equal(coercionCalls, 0);
+  assert.equal(pool.statements.length, before, "invalid service identifiers must not reach the database");
+});
+
+test("native deployment creation rejects invalid service identifiers before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let coercionCalls = 0;
+  const hostileId = { toString() { coercionCalls++; return "service-1"; } };
+  const before = pool.statements.length;
+  for (const serviceId of [hostileId, new String("service-1"), "", "has spaces"]) {
+    await assert.rejects(
+      () => store.createDeployment("7", serviceId, "deployment-key-001"),
+      error => error.code === "N_RP_INVALID_SERVICE_ID" && error.status === 400
+    );
+  }
+  assert.equal(coercionCalls, 0);
+  assert.equal(pool.statements.length, before, "invalid service identifiers must not reach the database");
+});
