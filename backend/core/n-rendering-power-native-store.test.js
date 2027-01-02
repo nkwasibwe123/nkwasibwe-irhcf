@@ -550,3 +550,25 @@ test("native store rejects unknown project and environment input properties", as
   await assert.rejects(() => store.createProject("7", { slug: "valid-project", name: "Valid", extra: true }), error => error.code === "N_RP_INVALID_PROJECT");
   await assert.rejects(() => store.createEnvironment("7", "project-1", { name: "production", extra: true }), error => error.code === "N_RP_INVALID_ENVIRONMENT");
 });
+
+
+test("native store rejects coercive owner identities without invoking user-controlled hooks", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let coercionCalls = 0;
+  const hostileOwner = {
+    valueOf() { coercionCalls++; return 7; },
+    toString() { coercionCalls++; return "7"; }
+  };
+  const before = pool.statements.length;
+  for (const owner of [hostileOwner, Object.create({ toString() { coercionCalls++; return "7"; } }), " 7", "7.0", "7e0", "0", -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(
+      () => store.listProjects(owner),
+      error => error.code === "N_RP_INVALID_OWNER" && error.status === 401
+    );
+  }
+  assert.equal(coercionCalls, 0, "owner validation must not execute caller-controlled coercion hooks");
+  assert.equal(pool.statements.length, before, "invalid owner identities must be rejected before database access");
+  assert.equal((await store.listProjects("7")).length, 0, "canonical decimal owner strings remain supported");
+  assert.equal((await store.listProjects(7)).length, 0, "safe integer owner IDs remain supported");
+});
