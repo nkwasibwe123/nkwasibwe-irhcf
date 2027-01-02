@@ -13735,6 +13735,9 @@ async function executeAIProvider(
       },
       metadata: {
         providerOptions: options,
+        ...(typeof options.taskType === "string" ? { taskType: options.taskType } : {}),
+        ...(typeof options.intentType === "string" ? { intentType: options.intentType } : {}),
+        ...(typeof options.mediaType === "string" ? { mediaType: options.mediaType } : {}),
         ...(options.zeroCostOnly === true ? { zeroCostOnly: true } : {})
       }
     });
