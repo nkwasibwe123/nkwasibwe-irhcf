@@ -32855,6 +32855,14 @@ const persistentTaskEngine =
             }
           );
 
+        // Reuse only records whose owner and per-record context consent
+        // were already verified by the existing persistent memory loader.
+        // Memory remains untrusted context and never grants permissions.
+        const consentedAgentMemories =
+          await loadAgentMemoryContext(userId);
+        const agentMemoryContext =
+          formatAgentMemoryContext(consentedAgentMemories);
+
         const specialistTeam =
           await runSpecialistTeam({
             task: executionTask,
@@ -32864,9 +32872,10 @@ const persistentTaskEngine =
             taskId,
             taskRunId,
             resumeFrom: checkpoint?.agentWorkforce || null,
-            sharedContext:
-              repairContext ||
-              "Long-running IRHCF project execution.",
+            sharedContext: [
+              repairContext || "Long-running IRHCF project execution.",
+              agentMemoryContext
+            ].filter(Boolean).join("\n\n"),
             maxSpecialists:
               recommendedSpecialistCount(taskAnalysis.agentTeam),
             zeroCostOnly: metadata?.zeroCostOnly === true || metadata?.researchAutoBuild?.zeroCostOnly === true,
