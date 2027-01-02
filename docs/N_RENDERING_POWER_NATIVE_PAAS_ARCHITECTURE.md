@@ -471,3 +471,7 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - PostgreSQL `BIGINT` lease generations are incremented with JavaScript `BigInt` and persisted as decimal strings, avoiding precision loss above `Number.MAX_SAFE_INTEGER`.
 - Negative, malformed or exhausted generations fail closed before a new lease token is persisted; the signed 64-bit PostgreSQL upper bound is enforced.
 - Added regression coverage for increments beyond JavaScript's safe integer range and PostgreSQL `BIGINT` exhaustion. Tests remain deferred to the dedicated verification phase.
+
+## Exhausted build lease lifecycle fencing — verification pending
+- Expired build attempts are now marked failed only while their deployment remains in an eligible queued/building state. If the deployment has advanced or been cancelled, the guarded update fails and the surrounding transaction rolls back instead of overwriting the newer deployment state.
+- Added regression coverage for a deployment that leaves the build lifecycle during exhausted-lease cleanup. Tests remain deferred to the dedicated verification phase.
