@@ -3,6 +3,7 @@
 const { validateArchiveEntries } = require("./n-rendering-power-archive-policy");
 const { createHash } = require("node:crypto");
 const { createTarParser } = require("./n-rendering-power-tar-parser");
+const { createZipParser } = require("./n-rendering-power-zip-parser");
 
 function extractionError(code, message) {
   return Object.assign(new Error(message), { code });
@@ -110,10 +111,16 @@ async function extractValidatedArchive(archive, { parser, sink, signal, limits }
   }
 }
 
-async function extractTarArchive(archive, { sink, signal, limits, chunkSize } = {}) {
+async function extractTarArchive(archive, { sink, signal, limits, chunkSize, maxArchiveBytes } = {}) {
   return extractValidatedArchive(archive, {
-    parser: createTarParser({ limits, chunkSize }), sink, signal, limits
+    parser: createTarParser({ limits, chunkSize, maxArchiveBytes }), sink, signal, limits
   });
 }
 
-module.exports = { extractValidatedArchive, extractTarArchive };
+async function extractZipArchive(archive, { sink, signal, limits, maxArchiveBytes } = {}) {
+  return extractValidatedArchive(archive, {
+    parser: createZipParser({ limits, maxArchiveBytes }), sink, signal, limits
+  });
+}
+
+module.exports = { extractValidatedArchive, extractTarArchive, extractZipArchive };
