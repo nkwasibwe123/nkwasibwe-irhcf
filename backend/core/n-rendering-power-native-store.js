@@ -1252,7 +1252,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       throw Object.assign(new Error("Build cancellation reason must be a primitive string."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
     }
     const safeReason = reason == null || reason === "" ? "user_requested" : reason;
-    if (safeReason.length > 120 || /[\u0000-\u001f\u007f]/.test(safeReason) ||
+    if (safeReason.length > 120 || /[\u0000-\u001f\u007f-\u009f]/.test(safeReason) ||
         /(?:bearer\s+|password\s*[:=]|token\s*[:=]|secret\s*[:=]|credential\s*[:=]|api[_-]?key\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(safeReason)) {
       throw Object.assign(new Error("Build cancellation reason must be bounded, printable and free of secret-like content."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
     }
