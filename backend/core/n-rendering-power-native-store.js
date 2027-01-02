@@ -869,8 +869,9 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       throw Object.assign(new Error("Release metadata must be a plain data record with supported fields only."), { status: 400, code: "N_RP_INVALID_RELEASE_METADATA" });
     }
     const input = metadata == null ? {} : metadata;
-    const attestedProviderId = input.healthAttestation?.providerId;
-    const attestedEndpoint = input.healthAttestation?.endpoint;
+    const trustedAttestation = isNativeRuntimeHealthAttestation(input.healthAttestation) ? input.healthAttestation : null;
+    const attestedProviderId = trustedAttestation ? trustedAttestation.providerId : null;
+    const attestedEndpoint = trustedAttestation ? trustedAttestation.endpoint : null;
     const providerId = input.runtimeProviderId == null ? (typeof attestedProviderId === "string" ? attestedProviderId : null) : input.runtimeProviderId;
     const endpoint = input.endpoint == null ? (typeof attestedEndpoint === "string" ? attestedEndpoint : null) : input.endpoint;
     if ((providerId !== null && typeof providerId !== "string") || (endpoint !== null && typeof endpoint !== "string")) {
