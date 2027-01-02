@@ -14,6 +14,44 @@ function cloneAndFreezeJson(value) {
   return freeze(clone);
 }
 
+function validateBuilderArtifact(artifact, builderId) {
+  const fail = () => { throw Object.assign(new Error("Builder returned an incomplete or unsafe artifact record."), { code: "N_RP_INVALID_BUILDER_RESULT" }); };
+  if (!artifact || typeof artifact !== "object" || Array.isArray(artifact)) fail();
+  const prototype = Object.getPrototypeOf(artifact);
+  if (prototype !== Object.prototype && prototype !== null) fail();
+  if (Object.getOwnPropertySymbols(artifact).length) fail();
+  const keys = Object.keys(artifact);
+  const allowed = ["digest", "reference", "sbomDigest", "builderProviderId", "provenance"];
+  if (keys.some(key => !allowed.includes(key))) fail();
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(artifact, key);
+    if (!descriptor || !("value" in descriptor)) fail();
+  }
+  const { digest, reference, sbomDigest, builderProviderId, provenance } = artifact;
+  if (typeof digest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(digest) ||
+      typeof reference !== "string" || reference.length > 1024 ||
+      !/^[a-z0-9.-]+(?::[0-9]{1,5})?\/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$/.test(reference) ||
+      !reference.endsWith("@" + digest) ||
+      (sbomDigest !== undefined && sbomDigest !== null && (typeof sbomDigest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(sbomDigest))) ||
+      builderProviderId !== builderId || !provenance || typeof provenance !== "object" || Array.isArray(provenance)) fail();
+  const provenancePrototype = Object.getPrototypeOf(provenance);
+  if (provenancePrototype !== Object.prototype && provenancePrototype !== null) fail();
+  const provenanceKeys = Object.keys(provenance);
+  if (Object.getOwnPropertySymbols(provenance).length ||
+      provenanceKeys.length !== 5 ||
+      provenanceKeys.some(key => !["builderId", "sourceRevision", "keyId", "issuedAt", "signature"].includes(key))) fail();
+  for (const key of provenanceKeys) {
+    const descriptor = Object.getOwnPropertyDescriptor(provenance, key);
+    if (!descriptor || !("value" in descriptor)) fail();
+  }
+  if (provenance.builderId !== builderId ||
+      typeof provenance.sourceRevision !== "string" ||
+      typeof provenance.keyId !== "string" ||
+      typeof provenance.issuedAt !== "string" ||
+      typeof provenance.signature !== "string" || !/^[A-Za-z0-9_-]{86}$/.test(provenance.signature)) fail();
+  return cloneAndFreezeJson(artifact);
+}
+
 function createNativeBuildWorker({
   store,
   providers,
@@ -269,10 +307,11 @@ function createNativeBuildWorker({
         if (heartbeatFailure) throw heartbeatFailure;
         if (buildTimedOut) throw Object.assign(new Error("Native build exceeded its maximum execution time."), { code: "N_RP_BUILD_TIMEOUT" });
         if (controller.signal.aborted) throw Object.assign(new Error("Build execution was aborted after lease loss or worker shutdown."), { code: "N_RP_BUILD_LEASE_LOST" });
-        if (!artifact || artifact.builderProviderId !== builder.id) {
-          throw Object.assign(new Error("Builder returned an artifact with a mismatched provider identity."), { code: "N_RP_INVALID_BUILDER_RESULT" });
+        const validatedArtifact = validateBuilderArtifact(artifact, builder.id);
+        if (validatedArtifact.provenance.sourceRevision !== claim.source_revision) {
+          throw Object.assign(new Error("Builder provenance does not match the queued source revision."), { code: "N_RP_BUILD_PROVENANCE_MISMATCH" });
         }
-        const recorded = await store.recordBuildArtifact(claim.id, artifact, lease);
+        const recorded = await store.recordBuildArtifact(claim.id, validatedArtifact, lease);
         lastError = null;
         lastResult = Object.freeze({ active: true, processed: true, executionStarted: true, succeeded: true, buildId: claim.id, artifactDigest: recorded.artifact_digest, checkedAt: new Date().toISOString() });
         return lastResult;
