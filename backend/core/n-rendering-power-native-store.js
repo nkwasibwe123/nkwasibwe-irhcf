@@ -452,7 +452,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return withTransaction(async client => {
       const current = await client.query(
         "SELECT s.id, s.environment_id, s.name, s.service_type, s.runtime, s.spec_version, e.project_id FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1 AND p.owner_user_id=$2 FOR UPDATE OF s",
-        [serviceId, owner]
+        [safeServiceId, owner]
       );
       if (!current.rowCount) throw Object.assign(new Error("Service not found."), { status: 404, code: "N_RP_SERVICE_NOT_FOUND" });
       const row = current.rows[0];
@@ -497,14 +497,34 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return result.rows;
   }
 
-  async function putServiceSecret(userId, serviceId, name, value) {
-    const owner = ownerId(userId);
-    const secretName = String(name || "");
-    if (!/^[A-Z][A-Z0-9_]{0,127}$/.test(secretName)) {
+  function requireSecretServiceId(serviceId) {
+    if (typeof serviceId !== "string" || serviceId.length < 1 || serviceId.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(serviceId)) {
+      throw Object.assign(new Error("A valid service identifier is required."), { status: 400, code: "N_RP_INVALID_SERVICE_ID" });
+    }
+    return serviceId;
+  }
+
+  function requireSecretName(name) {
+    if (typeof name !== "string" || !/^[A-Z][A-Z0-9_]{0,127}$/.test(name)) {
       throw Object.assign(new Error("Secret names must use uppercase letters, digits and underscores."), { status: 400, code: "N_RP_INVALID_SECRET_NAME" });
     }
+    return name;
+  }
+
+  function requireSecretValue(value) {
+    if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > 65536 || value.includes("\\0")) {
+      throw Object.assign(new Error("Secret values must be non-empty strings of at most 64 KiB without NUL bytes."), { status: 400, code: "N_RP_INVALID_SECRET_VALUE" });
+    }
+    return value;
+  }
+
+  async function putServiceSecret(userId, serviceId, name, value) {
+    const owner = ownerId(userId);
+    const safeServiceId = requireSecretServiceId(serviceId);
+    const secretName = requireSecretName(name);
+    const secretValue = requireSecretValue(value);
     const vault = getSecretVault();
-    const encrypted = vault.encrypt({ serviceId, name: secretName, value });
+    const encrypted = vault.encrypt({ serviceId: safeServiceId, name: secretName, value: secretValue });
     return withTransaction(async client => {
       const service = await client.query(
         "SELECT s.id, p.id AS project_id FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1 AND p.owner_user_id=$2 FOR UPDATE OF s",
@@ -513,11 +533,11 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       if (!service.rowCount) throw Object.assign(new Error("Service not found."), { status: 404, code: "N_RP_SERVICE_NOT_FOUND" });
       const result = await client.query(
         "INSERT INTO n_rp_service_secrets(service_id, name, key_version, iv, ciphertext, auth_tag) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(service_id,name) DO UPDATE SET key_version=EXCLUDED.key_version, iv=EXCLUDED.iv, ciphertext=EXCLUDED.ciphertext, auth_tag=EXCLUDED.auth_tag, updated_at=CURRENT_TIMESTAMP RETURNING name, updated_at",
-        [serviceId, secretName, encrypted.keyVersion, encrypted.iv, encrypted.ciphertext, encrypted.authTag]
+        [safeServiceId, secretName, encrypted.keyVersion, encrypted.iv, encrypted.ciphertext, encrypted.authTag]
       );
       await client.query(
         "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) VALUES($1,$2,'service_secret',$3,'secret.updated',$4::jsonb)",
-        [owner, service.rows[0].project_id, serviceId, JSON.stringify({ name: secretName, keyVersion: encrypted.keyVersion })]
+        [owner, service.rows[0].project_id, safeServiceId, JSON.stringify({ name: secretName, keyVersion: encrypted.keyVersion })]
       );
       return result.rows[0];
     });
@@ -533,34 +553,33 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function deleteServiceSecret(userId, serviceId, name) {
     const owner = ownerId(userId);
-    const secretName = String(name || "");
-    if (!/^[A-Z][A-Z0-9_]{0,127}$/.test(secretName)) {
-      throw Object.assign(new Error("Secret name is invalid."), { status: 400, code: "N_RP_INVALID_SECRET_NAME" });
-    }
+    const safeServiceId = requireSecretServiceId(serviceId);
+    const secretName = requireSecretName(name);
     return withTransaction(async client => {
       const result = await client.query(
         "DELETE FROM n_rp_service_secrets sec USING n_rp_services s, n_rp_environments e, n_rp_projects p WHERE sec.service_id=s.id AND s.id=$1 AND sec.name=$2 AND e.id=s.environment_id AND p.id=e.project_id AND p.owner_user_id=$3 RETURNING sec.name",
-        [serviceId, secretName, owner]
+        [safeServiceId, secretName, owner]
       );
       if (!result.rowCount) throw Object.assign(new Error("Secret not found."), { status: 404, code: "N_RP_SECRET_NOT_FOUND" });
       await client.query(
         "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) SELECT p.owner_user_id, p.id, 'service_secret', $1, 'secret.deleted', $2::jsonb FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1",
-        [serviceId, JSON.stringify({ name: secretName })]
+        [safeServiceId, JSON.stringify({ name: secretName })]
       );
       return { name: secretName, deleted: true };
     });
   }
 
   async function getServiceSecretsForExecution(serviceId) {
+    const safeServiceId = requireSecretServiceId(serviceId);
     const vault = getSecretVault();
     const result = await pool.query(
       "SELECT name, key_version, iv, ciphertext, auth_tag FROM n_rp_service_secrets WHERE service_id=$1 ORDER BY name",
-      [serviceId]
+      [safeServiceId]
     );
     const secrets = {};
     for (const row of result.rows) {
       secrets[row.name] = vault.decrypt({
-        serviceId,
+        serviceId: safeServiceId,
         name: row.name,
         encrypted: { keyVersion: row.key_version, iv: row.iv, ciphertext: row.ciphertext, authTag: row.auth_tag }
       });
