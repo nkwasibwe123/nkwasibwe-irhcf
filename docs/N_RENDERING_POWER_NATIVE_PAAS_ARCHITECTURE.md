@@ -349,3 +349,13 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - TAR has no standard per-file content checksum; the parser validates TAR header checksums and the extraction coordinator computes a content digest. ZIP and compressed TAR (for example .tar.gz) are not supported by this parser.
 - The parser and sink do not run in the API host and do not open host filesystem paths. The isolated builder must supply a confined, link-safe sink and enforce process/resource isolation. No build execution is enabled.
 - Tests were added to cover valid TAR parsing and staging, header corruption, truncation, missing end markers, traversal paths, and link/extension rejection. They have not been run; verification remains reserved for the dedicated phase.
+
+
+## ZIP archive parsing — implementation added, verification pending
+
+- Added a bounded ZIP reader for single-disk, non-ZIP64 archives with stored and raw-DEFLATE entries. ZIP input size, entry count, expanded entry size, aggregate expanded size, compression ratio and normalized paths are checked through the shared archive policy.
+- The reader validates end-of-central-directory layout, central/local header agreement, UTF-8 entry names, local-record non-overlap, and per-file CRC-32 while streaming file content. Encrypted entries, symlinks, special filesystem entries, unsupported methods, multi-disk and ZIP64 formats are rejected.
+- Added `extractZipArchive`, which uses the common staging coordinator; extracted bytes are hashed with SHA-256 before the sink commits a file and atomically promotes the complete tree.
+- ZIP parsing is limited to classic single-disk archives using stored or DEFLATE compression. ZIP64, encrypted ZIPs, multi-disk ZIPs and uncommon filename encodings are intentionally unsupported. TAR.GZ remains unsupported.
+- Added tests for stored/DEFLATE extraction, CRC failure, traversal, encryption, unsupported methods, symlink rejection, malformed directory records and input bounds. No tests have been run; they remain scheduled for the dedicated verification phase.
+- The parser does not write to the API host filesystem. A separately attested isolated builder and confined link-safe staging sink remain mandatory; build execution is still disabled.
