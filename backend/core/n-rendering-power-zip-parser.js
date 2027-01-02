@@ -2,6 +2,7 @@
 
 const { Readable } = require("node:stream");
 const { createInflateRaw } = require("node:zlib");
+const { TextDecoder } = require("node:util");
 const { validateArchiveEntries } = require("./n-rendering-power-archive-policy");
 
 const LOCAL = 0x04034b50;
@@ -59,6 +60,8 @@ function parseZipArchive(archive, options = {}) {
   }
   const rawEntries = [];
   const manifestEntries = [];
+  const localRanges = [];
+  const utf8 = new TextDecoder("utf-8", { fatal: true });
   let cursor = centralOffset;
   for (let index = 0; index < totalEntries; index += 1) {
     if (cursor + 46 > endOffset || bytes.readUInt32LE(cursor) !== CENTRAL) {
@@ -91,8 +94,9 @@ function parseZipArchive(archive, options = {}) {
       throw zipError("N_RP_ARCHIVE_ZIP_METHOD_UNSUPPORTED", "Only stored and DEFLATE ZIP entries are supported.");
     }
     const nameBytes = bytes.subarray(cursor + 46, cursor + 46 + nameLength);
-    const path = nameBytes.toString(flags & 0x0800 ? "utf8" : "utf8");
-    if (path.includes("\ufffd")) throw zipError("N_RP_ARCHIVE_ZIP_NAME_INVALID", "ZIP entry name is not valid UTF-8.");
+    let path;
+    try { path = utf8.decode(nameBytes); }
+    catch { throw zipError("N_RP_ARCHIVE_ZIP_NAME_INVALID", "ZIP entry name is not valid UTF-8."); }
     const isDirectory = path.endsWith("/");
     const unixMode = madeBy >> 8 === 3 ? (externalAttributes >>> 16) & 0xffff : 0;
     const fileType = unixMode & 0xf000;
@@ -116,6 +120,13 @@ function parseZipArchive(archive, options = {}) {
         !bytes.subarray(localNameStart, localNameStart + localNameLength).equals(nameBytes)) {
       throw zipError("N_RP_ARCHIVE_ZIP_LOCAL_HEADER_INVALID", "ZIP local and central entry metadata do not match.");
     }
+    if (!(flags & 0x0008) &&
+        (bytes.readUInt32LE(localOffset + 14) !== crc ||
+         bytes.readUInt32LE(localOffset + 18) !== compressedSize ||
+         bytes.readUInt32LE(localOffset + 22) !== uncompressedSize)) {
+      throw zipError("N_RP_ARCHIVE_ZIP_LOCAL_HEADER_INVALID", "ZIP local size or checksum fields do not match the central directory.");
+    }
+    localRanges.push([localOffset, dataOffset + compressedSize]);
     rawEntries.push(Object.freeze({
       path, type, uncompressedSize, compressedSize, crc, method, dataOffset,
       flags, localOffset
@@ -124,6 +135,12 @@ function parseZipArchive(archive, options = {}) {
     cursor = recordEnd;
   }
   if (cursor !== endOffset) throw zipError("N_RP_ARCHIVE_ZIP_DIRECTORY_INVALID", "ZIP central directory size does not match its entries.");
+  localRanges.sort((a, b) => a[0] - b[0]);
+  for (let index = 1; index < localRanges.length; index += 1) {
+    if (localRanges[index][0] < localRanges[index - 1][1]) {
+      throw zipError("N_RP_ARCHIVE_ZIP_LOCAL_HEADER_INVALID", "ZIP local entry records overlap.");
+    }
+  }
   const manifest = validateArchiveEntries(manifestEntries, options.limits);
   return Object.freeze({ bytes, rawEntries: Object.freeze(rawEntries), manifest });
 }
