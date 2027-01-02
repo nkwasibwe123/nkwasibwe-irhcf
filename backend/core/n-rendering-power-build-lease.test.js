@@ -139,3 +139,48 @@ test("exhausted lease cleanup cannot overwrite a deployment that left the build 
   const guardedUpdate = statements.find(item => item.sql.includes("UPDATE n_rp_deployments SET status='failed'"));
   assert.match(guardedUpdate.sql, /status IN \\('queued','building'\\)/);
 });
+
+
+test("native build claim rejects corrupt persisted attempt counters before issuing a lease", async () => {
+  const pool = leasePool();
+  const originalQuery = pool.query.bind(pool);
+  pool.query = async (sql, params = []) => {
+    const result = await originalQuery(sql, params);
+    if (sql.includes("SELECT b.id, b.deployment_id") && result.rowCount) {
+      result.rows[0].attempt_count = -1;
+      result.rows[0].max_attempts = 3;
+    }
+    return result;
+  };
+  const leases = createNativeBuildLeaseController(pool, { claimEnabled: true });
+  await assert.rejects(
+    () => leases.claimNextBuild("worker-corrupt"),
+    error => error.code === "N_RP_BUILD_ATTEMPT_BUDGET_INVALID" && error.status === 409
+  );
+  assert.equal(pool.statements.some(item => item.sql.includes("lease_token_hash=$2")), false);
+});
+
+test("native exhausted-build cleanup rejects corrupt attempt counters and rolls back", async () => {
+  const statements = [];
+  const client = {
+    async query(sql, params = []) {
+      statements.push({ sql, params });
+      if (sql.includes("SELECT b.id, b.deployment_id") && sql.includes("attempt_count >= b.max_attempts")) {
+        return { rowCount: 1, rows: [{ id: "build-corrupt", deployment_id: "deployment-1", service_id: "service-1", attempt_count: 2, max_attempts: 3 }] };
+      }
+      return { rowCount: 1, rows: [] };
+    },
+    release() {}
+  };
+  const pool = {
+    async query(sql, params) { return client.query(sql, params); },
+    async connect() { return { ...client, query: client.query.bind(client) }; }
+  };
+  const leases = createNativeBuildLeaseController(pool, { claimEnabled: true });
+  await assert.rejects(
+    () => leases.failExhaustedBuilds(),
+    error => error.code === "N_RP_BUILD_ATTEMPT_BUDGET_INVALID" && error.status === 409
+  );
+  assert.ok(statements.some(item => item.sql === "ROLLBACK"));
+  assert.equal(statements.some(item => item.sql.includes("SET status='failed'")), false);
+});
