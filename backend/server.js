@@ -144,8 +144,15 @@ const executionEngine = new ExecutionEngine({
       : null;
     if (selected) return selected;
 
-    // Preserve the existing provider registry fallback for actions whose
-    // capability contract is not represented by the model capability matrix.
+    const requestedTaskType = String(metadata?.taskType || metadata?.intentType || "general").toLowerCase();
+    if (requestedTaskType !== "general" && requestedTaskType !== "unknown") {
+      const error = new Error("No configured zero-cost model provider satisfies the requested task capabilities.");
+      error.code = "NO_COMPATIBLE_MODEL_PROVIDER";
+      throw error;
+    }
+
+    // Preserve the existing provider registry fallback for general text tasks
+    // whose capability contract is not represented by the model matrix.
     const preferred = available.find(provider =>
       candidates.some(candidate => candidate.provider === provider.name)
     );
