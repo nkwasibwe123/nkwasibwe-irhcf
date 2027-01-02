@@ -78,6 +78,9 @@ test("ZIP parser rejects encrypted and unsupported compression entries", () => {
   assert.throws(() => parseZipArchive(makeZip("file", "x", { method: 99 })), {
     code: "N_RP_ARCHIVE_ZIP_METHOD_UNSUPPORTED"
   });
+  assert.throws(() => parseZipArchive(makeZip("file", "x", { flags: 0x0008 })), {
+    code: "N_RP_ARCHIVE_ZIP_FLAGS_UNSUPPORTED"
+  });
 });
 
 test("ZIP parser rejects Unix symlink entries", () => {
