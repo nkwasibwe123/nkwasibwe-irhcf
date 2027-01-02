@@ -133,7 +133,7 @@ async function runSpecialistTeam({
 
   const { createAgentWorkforce } = require("./agent-workforce");
   const workforce = createAgentWorkforce({
-    executeAgent: async ({ agent, attempt }) => {
+    executeAgent: async ({ agent, attempt, dependencies }) => {
       const specialist = selected.find(item => item.id === agent);
       if (!specialist) throw new Error("Selected specialist is unavailable: " + agent);
       const execution = await executionEngine.execute({
