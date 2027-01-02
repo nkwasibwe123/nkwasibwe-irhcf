@@ -59,7 +59,7 @@ function understandIntent(input, options = {}) {
     : 0.35;
   const riskFlags = detectSignals(text, HIGH_IMPACT);
   const constraints = [];
-  if (/\b(urgent|asap|by today|nonaha|vuba)\b/i.test(text)) constraints.push("time_sensitive");
+  if (/\b(urgent|asap|today|by today|nonaha|vuba)\b/i.test(text)) constraints.push("time_sensitive");
   if (/\b(private|confidential|sensitive|ibanga|bwite)\b/i.test(text)) constraints.push("privacy_sensitive");
   if (/\b(no cost|free|zero cost|ubuntu|nta mafaranga|kubuntu)\b/i.test(text)) constraints.push("zero_cost");
   if (/\b(offline|without internet|nta internet)\b/i.test(text)) constraints.push("offline_required");
