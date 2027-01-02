@@ -45,6 +45,34 @@ function normalizeHeaders(headers) {
   return Object.freeze(output);
 }
 
+function resolveTargetBounded(resolveTarget, input, timeoutMs, signal) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener?.("abort", onAbort);
+      error ? reject(error) : resolve(value);
+    };
+    const onAbort = () => finish(
+      transportError("N_RP_SOURCE_REQUEST_ABORTED", "Source target resolution was aborted.")
+    );
+    const timer = setTimeout(() => finish(
+      transportError("N_RP_SOURCE_TIMEOUT", "Source target resolution exceeded its time limit.")
+    ), timeoutMs);
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener?.("abort", onAbort, { once: true });
+    Promise.resolve().then(() => resolveTarget(input)).then(
+      value => finish(null, value),
+      () => finish(transportError("N_RP_SOURCE_RESOLUTION_FAILED", "Source target could not be resolved safely."))
+    );
+  });
+}
+
 function requestOnce(url, target, lookup, options) {
   const { method, headers, signal, timeoutMs, maxBytes, requestImpl } = options;
   return new Promise((resolve, reject) => {
@@ -161,12 +189,14 @@ async function fetchPinnedHttpsSource(input, {
   let currentUrl = String(input);
   for (let redirects = 0; ; redirects += 1) {
     if (signal?.aborted) throw transportError("N_RP_SOURCE_REQUEST_ABORTED", "Source request was aborted.");
-    const target = await resolveTarget(currentUrl);
+    const target = await resolveTargetBounded(resolveTarget, currentUrl, timeoutMs, signal);
+    if (signal?.aborted) throw transportError("N_RP_SOURCE_REQUEST_ABORTED", "Source request was aborted.");
     const lookup = createPinnedHttpsLookup(target);
     const url = new URL(target.sourceUrl);
     const result = await requestOnce(url, target, lookup, {
       method: normalizedMethod, headers: safeHeaders, signal, timeoutMs, maxBytes, requestImpl
     });
+    if (signal?.aborted) throw transportError("N_RP_SOURCE_REQUEST_ABORTED", "Source request was aborted.");
     if (!REDIRECT_STATUSES.has(result.statusCode)) return result;
     if (!result.redirect || redirects >= maxRedirects) {
       throw transportError("N_RP_SOURCE_REDIRECT_LIMIT", "Source redirect limit exceeded or redirect location is missing.");
