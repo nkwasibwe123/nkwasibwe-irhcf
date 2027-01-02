@@ -2309,6 +2309,28 @@ await pool.query(`
   `);
 
   // ============================================================
+  // TASK IDEMPOTENCY LEDGER
+  // ============================================================
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS task_idempotency_keys (
+      id BIGSERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      idempotency_key TEXT NOT NULL,
+      request_fingerprint TEXT NOT NULL,
+      task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (user_id, idempotency_key),
+      CHECK (length(idempotency_key) BETWEEN 8 AND 200),
+      CHECK (length(request_fingerprint) BETWEEN 16 AND 128)
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_idempotency_task
+      ON task_idempotency_keys (task_id)
+      WHERE task_id IS NOT NULL;
+  `);
+
+  // ============================================================
   // SCHEMA VERIFICATION
   // ============================================================
 
@@ -2320,6 +2342,7 @@ await pool.query(`
     "long_term_memory",
     "knowledge",
     "tasks",
+    "task_idempotency_keys",
     "task_runs",
     "agent_runs",
     "agent_steps",
