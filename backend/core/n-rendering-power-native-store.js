@@ -915,7 +915,16 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     if (metadata != null && !isPlainDataRecord(metadata, ["runtimeProviderId", "endpoint", "healthAttestation", "reason"])) {
       throw Object.assign(new Error("Release metadata must be a plain data record with supported fields only."), { status: 400, code: "N_RP_INVALID_RELEASE_METADATA" });
     }
-    const input = metadata == null ? {} : metadata;
+    const input = Object.create(null);
+    if (metadata != null) {
+      for (const key of Object.getOwnPropertyNames(metadata)) {
+        const descriptor = Object.getOwnPropertyDescriptor(metadata, key);
+        if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+          throw Object.assign(new Error("Release metadata accessors are not supported."), { status: 400, code: "N_RP_INVALID_RELEASE_METADATA" });
+        }
+        input[key] = descriptor.value;
+      }
+    }
     const trustedAttestation = isNativeRuntimeHealthAttestation(input.healthAttestation) ? input.healthAttestation : null;
     const attestedProviderId = trustedAttestation ? trustedAttestation.providerId : null;
     const attestedEndpoint = trustedAttestation ? trustedAttestation.endpoint : null;
@@ -1136,23 +1145,41 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     const safeBuildId = requireNativeResourceId(buildId, "N_RP_INVALID_BUILD_ID", "build");
     if (!isPlainDataRecord(artifact,
       ["digest", "reference", "sbomDigest", "builderProviderId", "provenance"],
-      ["digest", "reference", "builderProviderId", "provenance"]) ||
-        !isPlainDataRecord(artifact.provenance,
-          ["builderId", "sourceRevision", "keyId", "issuedAt", "signature"],
-          ["builderId", "sourceRevision", "keyId", "issuedAt", "signature"])) {
+      ["digest", "reference", "builderProviderId", "provenance"])) {
       throw Object.assign(new Error("Build artifact and provenance must be plain data records with the exact supported fields."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
     }
-    if (typeof artifact.digest !== "string" || typeof artifact.reference !== "string" ||
-        typeof artifact.builderProviderId !== "string" ||
-        (artifact.sbomDigest !== undefined && artifact.sbomDigest !== null && typeof artifact.sbomDigest !== "string") ||
-        (artifact.provenance.sourceRevision !== null && typeof artifact.provenance.sourceRevision !== "string")) {
+    const artifactSnapshot = Object.create(null);
+    for (const key of Object.getOwnPropertyNames(artifact)) {
+      const descriptor = Object.getOwnPropertyDescriptor(artifact, key);
+      if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+        throw Object.assign(new Error("Build artifact accessors are not supported."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
+      }
+      artifactSnapshot[key] = descriptor.value;
+    }
+    const rawProvenance = artifactSnapshot.provenance;
+    if (!isPlainDataRecord(rawProvenance,
+      ["builderId", "sourceRevision", "keyId", "issuedAt", "signature"],
+      ["builderId", "sourceRevision", "keyId", "issuedAt", "signature"])) {
+      throw Object.assign(new Error("Build provenance must be a plain data record with the exact supported fields."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
+    }
+    const provenance = Object.create(null);
+    for (const key of Object.getOwnPropertyNames(rawProvenance)) {
+      const descriptor = Object.getOwnPropertyDescriptor(rawProvenance, key);
+      if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+        throw Object.assign(new Error("Build provenance accessors are not supported."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
+      }
+      provenance[key] = descriptor.value;
+    }
+    const digest = artifactSnapshot.digest;
+    const reference = artifactSnapshot.reference;
+    const sbomDigest = artifactSnapshot.sbomDigest == null ? null : artifactSnapshot.sbomDigest;
+    const builderId = artifactSnapshot.builderProviderId;
+    if (typeof digest !== "string" || typeof reference !== "string" ||
+        typeof builderId !== "string" ||
+        (artifactSnapshot.sbomDigest !== undefined && artifactSnapshot.sbomDigest !== null && typeof artifactSnapshot.sbomDigest !== "string") ||
+        (provenance.sourceRevision !== null && typeof provenance.sourceRevision !== "string")) {
       throw Object.assign(new Error("Build artifact fields must use their canonical string and nullable-string types."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
     }
-    const digest = artifact.digest;
-    const reference = artifact.reference;
-    const sbomDigest = artifact.sbomDigest == null ? null : artifact.sbomDigest;
-    const builderId = artifact.builderProviderId;
-    const provenance = artifact.provenance;
     let provenanceJson = "";
     try { provenanceJson = JSON.stringify(provenance); } catch { provenanceJson = ""; }
     if (!/^sha256:[a-f0-9]{64}$/.test(digest) ||
