@@ -781,3 +781,37 @@ test("native rollback rejects non-string idempotency keys without coercion or da
   assert.equal(coercionCalls, 0);
   assert.equal(pool.statements.length, before, "invalid keys must be rejected before database access");
 });
+
+test("native build and release metadata reject accessors, symbols and coercive values before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let getterCalls = 0;
+  let coercionCalls = 0;
+  const buildAccessor = {};
+  Object.defineProperty(buildAccessor, "reason", { enumerable: true, get() { getterCalls++; return "unsafe"; } });
+  const buildSymbol = { source: "worker" };
+  buildSymbol[Symbol("unexpected")] = "hidden";
+  const releaseAccessor = {};
+  Object.defineProperty(releaseAccessor, "runtimeProviderId", { enumerable: true, get() { getterCalls++; return "provider-1"; } });
+  const releaseCoercion = { runtimeProviderId: { toString() { coercionCalls++; return "provider-1"; } } };
+  const before = pool.statements.length;
+  await assert.rejects(
+    () => store.transitionBuild("build-1", "queued", "cancelled", buildAccessor),
+    error => error.code === "N_RP_INVALID_BUILD_EVENT_METADATA" && error.status === 400
+  );
+  await assert.rejects(
+    () => store.transitionBuild("build-1", "queued", "cancelled", buildSymbol),
+    error => error.code === "N_RP_INVALID_BUILD_EVENT_METADATA" && error.status === 400
+  );
+  await assert.rejects(
+    () => store.transitionRelease("release-1", "queued", "starting", releaseAccessor),
+    error => error.code === "N_RP_INVALID_RELEASE_METADATA" && error.status === 400
+  );
+  await assert.rejects(
+    () => store.transitionRelease("release-1", "queued", "starting", releaseCoercion),
+    error => error.code === "N_RP_INVALID_RELEASE_METADATA" && error.status === 400
+  );
+  assert.equal(getterCalls, 0, "accessor properties must never be invoked");
+  assert.equal(coercionCalls, 0, "caller-defined coercion hooks must never be invoked");
+  assert.equal(pool.statements.length, before, "invalid metadata must be rejected before database access");
+});
