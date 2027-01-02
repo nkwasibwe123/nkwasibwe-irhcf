@@ -622,3 +622,8 @@ Runtime release endpoints are now limited to 2,048 characters and reject whitesp
 ## Native runtime health target boundary (verification pending)
 
 Provider-issued runtime health checks now validate release identifiers against a bounded primitive-string format, cap endpoint length, reject control/whitespace characters and require credential-free HTTP(S) endpoints with a hostname and no query or fragment. Health-check paths are bounded and reject traversal segments, encoded dot/slash/backslash forms, query strings, fragments, control characters and backslashes before the provider is invoked. Regression coverage verifies invalid targets are rejected without calling the provider. Tests remain unexecuted until the dedicated verification phase.
+
+
+## Native provider lookup identifier boundary (verification pending)
+
+The provider registry now validates provider kind and ID types before constructing lookup keys. Runtime health checks require a primitive provider ID matching the registered safe identifier format; boxed strings, coercive objects, malformed values and overlong IDs are rejected before registry lookup or provider invocation. The general registry lookup returns no provider for invalid lookup inputs instead of implicitly coercing them into map keys. Regression tests cover coercion-bearing objects, boxed strings and malformed identifiers. Tests remain deferred to the dedicated verification phase.
