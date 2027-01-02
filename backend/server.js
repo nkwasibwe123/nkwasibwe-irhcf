@@ -123,6 +123,7 @@ const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = requir
 const { registerTextProviders } = require("./core/provider-adapters");
 const { selectProviders } = require("./core/provider-router");
 const { verifyModelExecutionResult } = require("./core/model-output-verifier");
+const { selectMemoryContext } = require("./core/memory-context-selector");
 const { readOpenAIAsyncIterable, readOpenAICompatibleSSE, readGeminiSSE } = require("./core/provider-streaming");
 const adapterRegistry = new AdapterRegistry();
 
@@ -11764,101 +11765,72 @@ async function loadAgentConversationContext(
 async function loadAgentMemoryContext(
   userId
 ) {
-
-  if (!userId) {
-
-    return [];
-
-  }
+  if (!userId) return [];
 
   try {
-
-    const result =
-      await pool.query(
+    // Memory from either layer is eligible only after the user explicitly
+    // enables context use on that individual record (metadata.contextConsent).
+    // SQL ownership predicates prevent cross-account retrieval before selection.
+    const [userResult, longTermResult] = await Promise.all([
+      pool.query(
         `SELECT
-           id,
-           memory_key,
-           memory_value,
-           memory_type,
-           importance,
-           metadata,
-           created_at,
-           updated_at
+           id, user_id, memory_key, memory_value, memory_type,
+           importance, metadata, created_at, updated_at
          FROM user_memory
          WHERE user_id = $1
-         ORDER BY
-           importance DESC,
-           updated_at DESC,
-           id DESC
+         ORDER BY importance DESC, updated_at DESC, id DESC
          LIMIT $2`,
+        [userId, AGENT_CONFIG.MAX_MEMORY_ITEMS]
+      ),
+      pool.query(
+        `SELECT
+           id, user_id, content, memory_type, importance,
+           source, metadata, created_at, updated_at
+         FROM long_term_memory
+         WHERE user_id = $1
+         ORDER BY importance DESC, updated_at DESC, id DESC
+         LIMIT $2`,
+        [userId, AGENT_CONFIG.MAX_LONG_TERM_MEMORY_ITEMS || AGENT_CONFIG.MAX_MEMORY_ITEMS]
+      )
+    ]);
 
-        [
-          userId,
+    const records = [
+      ...userResult.rows.map(item => ({
+        ...item,
+        content: item.memory_value,
+        source: item.metadata?.source || "user_memory",
+        memory_layer: "user"
+      })),
+      ...longTermResult.rows.map(item => ({
+        ...item,
+        memory_layer: "long_term"
+      }))
+    ];
 
-          AGENT_CONFIG
-            .MAX_MEMORY_ITEMS
+    const selected = selectMemoryContext({
+      userId,
+      memories: records,
+      maxItems: Math.min(AGENT_CONFIG.MAX_MEMORY_ITEMS || 8, 8),
+      maxChars: 6000
+    });
 
-        ]
-
-      );
-
-    return result.rows.map(
-      item => ({
-
-        id:
-          item.id,
-
-        memory:
-          safeAgentString(
-            item.memory_value,
-            5000
-          ),
-
-        memory_key:
-          safeAgentString(
-            item.memory_key,
-            500
-          ),
-
-        memory_type:
-          safeAgentString(
-            item.memory_type,
-            100
-          ),
-
-        importance:
-          Number(
-            item.importance || 1
-          ),
-
-        metadata:
-          item.metadata || {},
-
-        created_at:
-          item.created_at,
-
-        updated_at:
-          item.updated_at
-
-      })
-    );
-
+    return selected.items.map(item => ({
+      memory: safeAgentString(item.content, 5000),
+      memory_type: item.type,
+      source: item.source,
+      provenance: item.provenance,
+      trust: item.trust,
+      updated_at: item.updatedAt,
+      metadata: { contextConsent: true }
+    }));
   } catch (error) {
-
-    // Memory is optional.
-    //
-    // A memory failure must NEVER turn
-    // a normal AI chat request into HTTP 500.
-
-    console.error(
-      "Agent memory loading error:",
-      error
-    );
-
+    // Memory is optional. A memory failure must never turn a normal chat
+    // request into HTTP 500 or bypass the explicit-consent requirement.
+    console.error("Agent memory loading error:", {
+      code: String(error?.code || "MEMORY_CONTEXT_LOAD_FAILED").slice(0, 100)
+    });
     return [];
-
   }
-
 }
 
 // ============================================================
