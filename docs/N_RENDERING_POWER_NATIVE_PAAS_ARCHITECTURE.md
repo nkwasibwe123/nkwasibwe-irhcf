@@ -489,3 +489,8 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Concurrent poll requests now share one in-flight observation, preventing duplicate overlapping store/provider reads.
 - Polling status and monitor-only execution-disabled state are exposed consistently; errors return a stable blocked observation without enabling release execution.
 - Added regression coverage for invalid counts, getter-backed readiness and concurrent polling. Tests remain deferred to the dedicated verification phase.
+
+
+### Provider registration record integrity
+
+Native provider registration now accepts only plain records with own data properties. Symbol keys, custom prototypes, and accessor properties are rejected before provider fields are inspected or copied, preventing registration-time getters from executing. Builder isolation evidence and its resource-limit record receive the same own-data validation before any evidence fields are read. Regression coverage was added for provider-level and nested evidence getters, symbol keys, and custom prototypes. These changes are implementation-only until the dedicated verification phase; they do not enable build or release execution.
