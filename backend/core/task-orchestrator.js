@@ -76,7 +76,9 @@ function containsAny(text, keywords) {
 function classifyTask(task) {
   const { understandIntent } = require("./intent-understanding");
   const understood = understandIntent(task);
-  if (understood && understood.classification && understood.classification.confidence >= 0.82 &&
+  if (understood && understood.classification &&
+      understood.classification.decision === "route" &&
+      understood.classification.confidence >= 0.62 &&
       understood.classification.type !== "general") {
     return understood.classification;
   }
