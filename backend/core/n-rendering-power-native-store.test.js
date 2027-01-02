@@ -307,6 +307,47 @@ test("native build artifacts reject unserializable provenance metadata without c
   }, lease), error => error.code === "N_RP_INVALID_BUILD_ARTIFACT");
 });
 
+test("native store rejects accessor, symbol and unexpected artifact fields without invoking getters", async () => {
+  const store = makeStore(fakePool());
+  const deployment = await store.createDeployment("7", "service-1", "build-artifact-shape-01");
+  const build = await store.getBuild("7", deployment.id);
+  const lease = await store.claimNextBuild("artifact-shape-worker");
+  const digest = "sha256:" + "7".repeat(64);
+  let getterCalls = 0;
+  const accessorArtifact = {
+    reference: "registry.local/nkwasibwe/api@" + digest,
+    builderProviderId: "local-builder",
+    provenance: testProvenance("local-builder", null)
+  };
+  Object.defineProperty(accessorArtifact, "digest", { enumerable: true, get() { getterCalls += 1; return digest; } });
+  await assert.rejects(
+    () => store.recordBuildArtifact(build.id, accessorArtifact, lease),
+    error => error.code === "N_RP_INVALID_BUILD_ARTIFACT" && error.status === 400
+  );
+  assert.equal(getterCalls, 0, "artifact getters must never execute");
+  const symbolArtifact = {
+    digest,
+    reference: "registry.local/nkwasibwe/api@" + digest,
+    builderProviderId: "local-builder",
+    provenance: testProvenance("local-builder", null),
+    [Symbol("unexpected")]: "blocked"
+  };
+  await assert.rejects(
+    () => store.recordBuildArtifact(build.id, symbolArtifact, lease),
+    error => error.code === "N_RP_INVALID_BUILD_ARTIFACT"
+  );
+  const extraProvenance = { ...testProvenance("local-builder", null), untrusted: true };
+  await assert.rejects(
+    () => store.recordBuildArtifact(build.id, {
+      digest,
+      reference: "registry.local/nkwasibwe/api@" + digest,
+      builderProviderId: "local-builder",
+      provenance: extraProvenance
+    }, lease),
+    error => error.code === "N_RP_INVALID_BUILD_ARTIFACT"
+  );
+});
+
 test("native build artifacts fail closed when signed provenance verification is not configured", async () => {
   const store = makeStore(fakePool(), false);
   const deployment = await store.createDeployment("7", "service-1", "build-provenance-key-01");
