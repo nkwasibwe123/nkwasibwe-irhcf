@@ -121,6 +121,7 @@ const { ProviderQuotaPool } = require("./core/provider-quota-pool");
 const { createPostgresProviderQuotaStore } = require("./core/provider-quota-postgres-store");
 const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = require("./core/chat-provider-fallback");
 const { registerTextProviders } = require("./core/provider-adapters");
+const { selectProviders } = require("./core/provider-router");
 const { readOpenAIAsyncIterable, readOpenAICompatibleSSE, readGeminiSSE } = require("./core/provider-streaming");
 const adapterRegistry = new AdapterRegistry();
 
@@ -128,8 +129,23 @@ const providerQuotaPool = new ProviderQuotaPool({ store: createPostgresProviderQ
 const executionEngine = new ExecutionEngine({
   adapterRegistry,
   quotaPool: providerQuotaPool,
-  providerSelector: async ({ candidates }) => {
+  providerSelector: async ({ candidates, capabilities = [], metadata = {} }) => {
     const available = getAvailableProviders();
+    const compatible = selectProviders({
+      providers: available,
+      taskType: metadata?.taskType || metadata?.intentType || "general",
+      capabilities,
+      mediaType: metadata?.mediaType || null,
+      env: process.env
+    });
+    const selectedName = compatible.selected?.provider;
+    const selected = selectedName
+      ? candidates.find(candidate => candidate.provider === selectedName)
+      : null;
+    if (selected) return selected;
+
+    // Preserve the existing provider registry fallback for actions whose
+    // capability contract is not represented by the model capability matrix.
     const preferred = available.find(provider =>
       candidates.some(candidate => candidate.provider === provider.name)
     );
