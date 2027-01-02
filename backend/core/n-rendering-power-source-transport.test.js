@@ -192,6 +192,29 @@ test("source transport fails closed on redirect limit and abort signal", async (
   );
 });
 
+test("source transport bounds DNS resolution even when the resolver never settles", async () => {
+  await assert.rejects(
+    () => fetchPinnedHttpsSource("https://example.org/archive", {
+      timeoutMs: 1000,
+      resolveTarget: () => new Promise(() => {})
+    }),
+    error => error.code === "N_RP_SOURCE_TIMEOUT"
+  );
+});
+
+test("source transport cancels an in-flight target resolution", async () => {
+  const controller = new AbortController();
+  const pending = fetchPinnedHttpsSource("https://example.org/archive", {
+    signal: controller.signal,
+    resolveTarget: () => new Promise(() => {})
+  });
+  setTimeout(() => controller.abort(), 5);
+  await assert.rejects(
+    () => pending,
+    error => error.code === "N_RP_SOURCE_REQUEST_ABORTED"
+  );
+});
+
 test("source transport applies an absolute timeout even when the request never responds", async () => {
   await assert.rejects(
     () => fetchPinnedHttpsSource("https://example.org/archive", {
