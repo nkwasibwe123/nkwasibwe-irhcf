@@ -117,8 +117,11 @@ async function runSpecialistTeam({
   const specialistLimit = softwareBuild ? Math.min(4, Number(maxSpecialists) || 4) : maxSpecialists;
   const selected = selectSpecialists(team, specialistLimit, task);
 
-  const executeSpecialist = async (specialist) => {
-    try {
+  const { createAgentWorkforce } = require("./agent-workforce");
+  const workforce = createAgentWorkforce({
+    executeAgent: async ({ agent, attempt }) => {
+      const specialist = selected.find(item => item.id === agent);
+      if (!specialist) throw new Error("Selected specialist is unavailable: " + agent);
       const execution = await executionEngine.execute({
         action: "generate_text",
         capabilities: ["response_generation"],
@@ -130,82 +133,91 @@ async function runSpecialistTeam({
           messages: buildSpecialistMessages(task, specialist, sharedContext),
           options: { temperature: 0.2, maxTokens: softwareBuild ? 500 : 350 }
         },
-        metadata: { source: "multi-agent-team", specialist: specialist.id, ...(zeroCostOnly === true ? { zeroCostOnly: true } : {}) }
+        metadata: {
+          source: "multi-agent-workforce",
+          specialist: specialist.id,
+          attempt,
+          ...(zeroCostOnly === true ? { zeroCostOnly: true } : {})
+        }
       });
 
-      // A provider can return diagnostic text alongside a failure envelope.
-      // Never convert that error payload into a successful specialist brief.
       const failure = execution?.success === false
         ? (execution.error || execution.message || "Execution engine reported failure.")
         : execution?.result?.success === false
           ? (execution.result.error || execution.result.message || "Provider reported failure.")
-          : execution?.error
-            ? execution.error
-            : null;
+          : execution?.error || null;
       if (failure) {
-        const failureMessage = typeof failure === "string"
+        const error = new Error(typeof failure === "string"
           ? failure
-          : failure.message || failure.code || JSON.stringify(failure);
-        return {
-          specialist: specialist.id, description: specialist.description,
-          provider: execution?.provider || null, model: execution?.model || null,
-          status: "failed", error: clean(failureMessage, 1000)
-        };
+          : failure.message || failure.code || JSON.stringify(failure));
+        error.code = failure?.code || execution?.error?.code || "SPECIALIST_EXECUTION_FAILED";
+        error.retryable = ["ETIMEDOUT", "ECONNRESET", "PROVIDER_UNAVAILABLE", "PROVIDER_EXECUTION_TIMEOUT", "RATE_LIMITED"].includes(error.code);
+        throw error;
       }
 
       const rawBrief = execution?.result?.choices?.[0]?.message?.content ??
         execution?.result?.output_text ?? execution?.result?.content ?? execution?.result;
       const brief = typeof rawBrief === "string" ? clean(rawBrief, 2500) :
         rawBrief == null ? "" : clean(JSON.stringify(rawBrief), 2500);
-
       if (execution?.verification?.verified === false) {
-        return {
-          specialist: specialist.id, description: specialist.description,
-          provider: execution?.provider || null, model: execution?.model || null,
-          status: "failed", error: clean(execution.verification.reason || "Specialist output failed verification.", 1000)
-        };
+        throw new Error(clean(execution.verification.reason || "Specialist output failed verification.", 1000));
       }
-      if (!brief) {
-        return {
-          specialist: specialist.id, description: specialist.description,
-          provider: execution?.provider || null, model: execution?.model || null,
-          status: "failed", error: "Specialist provider returned an empty brief."
-        };
-      }
+      if (!brief) throw new Error("Specialist provider returned an empty brief.");
       return {
-        specialist: specialist.id, description: specialist.description,
-        provider: execution?.provider || null, model: execution?.model || null,
-        brief, status: "completed"
+        success: true, specialist: specialist.id, description: specialist.description,
+        provider: execution?.provider || null, model: execution?.model || null, brief
       };
-    } catch (error) {
-      return {
-        specialist: specialist.id, description: specialist.description, status: "failed",
-        error: clean(error?.message || String(error), 1000)
-      };
+    },
+    checkpoint: async event => {
+      if (typeof onCheckpoint === "function") await onCheckpoint(event);
     }
-  };
+  });
 
-  let results;
-  if (softwareBuild) {
-    // Small batches avoid a burst of requests against providers with low free-tier
-    // token-per-minute quotas. Results still follow the deterministic team order.
-    results = [];
-    for (let index = 0; index < selected.length; index += 2) {
-      const batch = selected.slice(index, index + 2);
-      results.push(...await Promise.all(batch.map(executeSpecialist)));
-    }
-  } else {
-    // Other tasks retain parallel execution for lower wall-clock latency.
-    results = await Promise.all(selected.map(executeSpecialist));
-  }
-
+  const plan = selected.map((specialist, index) => ({
+    id: specialist.id,
+    agent: specialist.id,
+    title: specialist.id,
+    description: specialist.description,
+    order: index + 1,
+    risk: "read_only",
+    maxAttempts: 2
+  }));
+  const workforceResult = await workforce.run({
+    plan,
+    task: clean(task, 4000),
+    userId: userId || "system",
+    taskId,
+    context: { taskRunId, sharedContext: clean(sharedContext, 1000), zeroCostOnly: zeroCostOnly === true },
+    maxConcurrency: softwareBuild ? 2 : 4,
+    requireReview: false
+  });
+  const results = workforceResult.agentTasks.map(item => {
+    const specialist = selected.find(candidate => candidate.id === item.agent);
+    const output = item.output || {};
+    return {
+      specialist: item.agent,
+      description: specialist?.description || "",
+      provider: output.provider || null,
+      model: output.model || null,
+      ...(item.status === "completed"
+        ? { brief: output.brief, status: "completed" }
+        : { status: "failed", error: item.error || "Specialist did not complete." })
+    };
+  });
   return {
     mode: "specialist_team",
+    orchestration: "autonomous_workforce",
     teamTypes: Array.isArray(team?.teamTypes) ? team.teamTypes : [],
     supervisors: Array.isArray(team?.supervisors) ? team.supervisors : [],
     selectedSpecialists: selected.map(item => item.id),
     completed: results.filter(item => item.status === "completed").length,
     failed: results.filter(item => item.status === "failed").length,
+    workforce: {
+      status: workforceResult.status,
+      total: workforceResult.total,
+      maxConcurrency: workforceResult.maxConcurrency,
+      agentTasks: workforceResult.agentTasks
+    },
     results
   };
 }
