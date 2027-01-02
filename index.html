@@ -232,6 +232,15 @@
             <form id="workspaceChatForm" class="workspace-chat-form"><label class="sr-only" for="workspaceChatInput">Ubutumwa bwa service</label><textarea id="workspaceChatInput" rows="2" maxlength="12000" placeholder="Baza cyangwa saba ikintu kijyanye n'iyi service…"></textarea><button id="workspaceChatSend" class="task-primary-button" type="submit">Send</button></form>
             <p class="workspace-chat-note">Uru ni uruganiriro rwihariye rwa service. Ntiruvanga ubutumwa n'uruganiriro rusange.</p>
           </section>
+          <section id="agentMemoryProposalPanel" class="workspace-chat-panel" hidden aria-labelledby="agentMemoryProposalTitle">
+            <div class="workspace-chat-heading">
+              <div><p class="dashboard-eyebrow">OWNER-CONTROLLED KNOWLEDGE</p><h3 id="agentMemoryProposalTitle">Agent memory proposals</h3><p>Ubumenyi agents zivumbura ntibukoreshwa kugeza igihe nyir'account abyemereye.</p></div>
+              <button id="agentMemoryProposalRefresh" class="task-secondary-button" type="button">Refresh proposals</button>
+            </div>
+            <p id="agentMemoryProposalStatus" class="workspace-chat-note" role="status" aria-live="polite">Proposals zitegereje icyemezo cyawe zizagaragara hano.</p>
+            <div id="agentMemoryProposalList" class="recent-activity-list" aria-live="polite"></div>
+            <p class="workspace-chat-note">Emeza gusa amakuru wasuzumye kandi wizera. Kwemeza bituma proposal ishobora gukoreshwa mu context y'indi mirimo; ntibihindura uburenganzira bwo gukora actions.</p>
+          </section>
           <section id="handOfGodOwnerPanel" class="workspace-chat-panel" hidden aria-labelledby="handOfGodOwnerTitle">
             <div class="workspace-chat-heading"><div><p class="dashboard-eyebrow">AUTHENTICATED ACCOUNT</p><h3 id="handOfGodOwnerTitle">HAND OF GOD – Owner Verification</h3><p>Amakuru asomwa na server hakoreshejwe session yawe yemewe. Nta token igaragazwa.</p></div><button id="handOfGodOwnerRefresh" class="task-secondary-button" type="button">Refresh</button></div>
             <div class="workspace-activity-chart">
