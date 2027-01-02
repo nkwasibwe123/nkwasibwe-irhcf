@@ -90,7 +90,8 @@ function createCentralAuthorizationStore({ pool, clock = () => new Date() } = {}
     const result = await pool.query(
       `INSERT INTO task_approval_requests
         (task_id,user_id,action,status,reason,requested_by,expires_at)
-       VALUES ($1,$2,$3,'pending',$4,$5,$6)
+       SELECT $1,$2,$3,'pending',$4,$5,$6
+       WHERE EXISTS (SELECT 1 FROM tasks WHERE id=$1 AND user_id=$2)
        ON CONFLICT (task_id,user_id,action) DO UPDATE SET
          status=CASE WHEN task_approval_requests.status='pending'
            AND task_approval_requests.expires_at>CURRENT_TIMESTAMP THEN 'pending' ELSE 'pending' END,
@@ -100,6 +101,7 @@ function createCentralAuthorizationStore({ pool, clock = () => new Date() } = {}
        RETURNING id, task_id, user_id, action, status, reason, expires_at, created_at`,
       [task, owner, verb, reason == null ? null : String(reason).slice(0, 1000), actor, expiry]
     );
+    if (!result.rows[0]) throw new Error("Approval request must belong to the authenticated task owner.");
     return result.rows[0];
   }
 
