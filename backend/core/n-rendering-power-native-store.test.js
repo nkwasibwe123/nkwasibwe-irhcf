@@ -525,3 +525,28 @@ test("native build event metadata accepts only bounded allowlisted scalar fields
     maxAttempts: 3
   }));
 });
+
+
+test("native store rejects accessor-backed project and environment input without invoking getters", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let projectGetterCalls = 0;
+  const project = { name: "Safe project" };
+  Object.defineProperty(project, "slug", { enumerable: true, get() { projectGetterCalls++; return "unsafe-project"; } });
+  const before = pool.statements.length;
+  await assert.rejects(() => store.createProject("7", project), error => error.code === "N_RP_INVALID_PROJECT" && error.status === 400);
+  assert.equal(projectGetterCalls, 0);
+  assert.equal(pool.statements.length, before, "invalid project input must not reach the database");
+  let environmentGetterCalls = 0;
+  const environment = {};
+  Object.defineProperty(environment, "name", { enumerable: true, get() { environmentGetterCalls++; return "production"; } });
+  await assert.rejects(() => store.createEnvironment("7", "project-1", environment), error => error.code === "N_RP_INVALID_ENVIRONMENT" && error.status === 400);
+  assert.equal(environmentGetterCalls, 0);
+  assert.equal(pool.statements.length, before, "invalid environment input must not reach the database");
+});
+
+test("native store rejects unknown project and environment input properties", async () => {
+  const store = makeStore(fakePool());
+  await assert.rejects(() => store.createProject("7", { slug: "valid-project", name: "Valid", extra: true }), error => error.code === "N_RP_INVALID_PROJECT");
+  await assert.rejects(() => store.createEnvironment("7", "project-1", { name: "production", extra: true }), error => error.code === "N_RP_INVALID_ENVIRONMENT");
+});
