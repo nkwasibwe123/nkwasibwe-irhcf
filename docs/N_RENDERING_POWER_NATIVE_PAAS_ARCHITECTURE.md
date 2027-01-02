@@ -456,4 +456,4 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Interrupted/aborted responses that close before completion are rejected instead of returning partial source archives.
 - Added regression cases for hostile header records, header injection and oversized declared response lengths. Tests remain deferred to the dedicated verification phase.
 - The transport remains a bounded HTTPS fetch primitive only; it is not a complete Git checkout/build pipeline and does not enable execution on the API host.
-
+- DNS/target resolution is now bounded by the same per-hop deadline and AbortSignal as the HTTP request; a resolver that never settles cannot hold the source-fetch promise open indefinitely. Cancellation is rechecked after resolution and after each response.
