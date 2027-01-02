@@ -63,6 +63,7 @@ function toErrorRecord(error) {
 class ExecutionEngine {
   constructor({
     adapterRegistry,
+    toolRegistry = null,
     providerSelector = null,
     verifier = null,
     allowFailover = true,
@@ -79,7 +80,7 @@ class ExecutionEngine {
     this.adapterRegistry = adapterRegistry;
     // Optional typed tool registry. Tool calls remain deny-by-default unless
     // a per-user permission resolver is explicitly configured there.
-    this.toolRegistry = arguments[0]?.toolRegistry || null;
+    this.toolRegistry = toolRegistry;
     this.providerSelector = providerSelector;
     this.verifier = verifier;
     this.costPolicyEnv = costPolicyEnv || process.env;
