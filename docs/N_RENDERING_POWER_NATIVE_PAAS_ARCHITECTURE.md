@@ -388,3 +388,12 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - A failed discard is surfaced as `N_RP_ARCHIVE_CLEANUP_UNCONFIRMED` instead of being silently treated as successful. The opaque token remains available for a subsequent cleanup retry.
 - Added regression cases for path-reservation recovery, cancellation during staging allocation and cleanup retry. These tests are not run yet; verification remains deferred until the build phase is complete.
 - The adapter still depends on the isolated provider to guarantee actual filesystem confinement and cleanup; a failed remote discard is not proof that the workspace has been removed.
+
+
+## Builder agent streamed-file integrity enforcement — verification pending
+
+- The builder-agent workspace adapter now independently counts every successfully transmitted file byte and computes SHA-256 over the exact byte stream accepted by the RPC transport.
+- Commit is rejected unless the supplied byte count and digest exactly match the adapter's stream accounting. A caller cannot use a syntactically valid but incorrect digest to commit a file.
+- Added a configurable total per-file byte ceiling (default 512 MiB, bounded to 2 GiB) in addition to the existing per-RPC chunk ceiling (default 4 MiB, maximum 4 MiB).
+- Added regression cases for mismatched commit metadata and aggregate file-size limits across multiple chunks. Tests remain unrun pending the dedicated verification phase.
+- These checks provide control-plane integrity evidence; the remote agent must still enforce its own disk quotas and verify received bytes before atomic publication.
