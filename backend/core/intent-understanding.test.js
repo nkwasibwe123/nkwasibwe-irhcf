@@ -38,6 +38,32 @@ test("dependency plan is ordered, explicit and fail-closed", () => {
   assert.equal(result.nodes[2].verification.evidenceRequired, true);
 });
 
+test("dependency graph encodes stage prerequisites and bounded parallel groups", () => {
+  const result = buildDependencyPlan({
+    classification: { type: "software_build" },
+    capabilities: ["requirements_analysis", "task_decomposition", "web_research", "code_generation", "testing", "verification"],
+    plan: [
+      { name: "Understand" },
+      { name: "Plan" },
+      { name: "Research" },
+      { name: "Build" },
+      { name: "Test" },
+      { name: "Repair" },
+      { name: "Verify" },
+      { name: "Deliver" }
+    ]
+  });
+  assert.deepEqual(result.nodes[2].dependsOn, ["step-2"]);
+  assert.deepEqual(result.nodes[3].dependsOn, ["step-2", "step-3"]);
+  assert.deepEqual(result.nodes[4].dependsOn, ["step-3", "step-4"]);
+  assert.deepEqual(result.nodes[5].dependsOn, ["step-5"]);
+  assert.deepEqual(result.nodes[6].dependsOn, ["step-5", "step-6"]);
+  assert.deepEqual(result.nodes[7].dependsOn, ["step-7"]);
+  assert.ok(result.nodes[3].requiredCapabilities.includes("code_generation"));
+  assert.equal(result.strategy, "dependency_graph");
+  assert.ok(result.parallelGroups.every(group => group.length > 0));
+});
+
 test("media nouns in ordinary conversation do not trigger generation intents", () => {
   assert.equal(understandIntent("I watched a video yesterday").classification.type, "general");
   assert.equal(understandIntent("This image looks beautiful").classification.type, "general");
