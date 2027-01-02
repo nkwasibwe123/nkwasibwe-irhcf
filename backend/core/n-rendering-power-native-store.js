@@ -23,6 +23,56 @@ function isPlainDataRecord(value, allowedKeys, requiredKeys = []) {
   }
 }
 
+function cloneSafeJsonData(value, depth = 0, seen = new Set()) {
+  if (depth > 8) throw Object.assign(new Error("Metadata nesting exceeds the supported depth."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA" });
+  if (value === null || typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    if (value.length > 2048 || /(?:bearer\\s+|password\\s*[:=]|token\\s*[:=]|api[_-]?key\\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(value)) {
+      throw Object.assign(new Error("Metadata contains an unsafe string value."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA" });
+    }
+    return value;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (!value || typeof value !== "object" || seen.has(value)) {
+    throw Object.assign(new Error("Metadata must contain only finite JSON data without cycles."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA" });
+  }
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const keys = Object.keys(value);
+      if (Object.getOwnPropertySymbols(value).length || keys.length !== value.length ||
+          keys.some((key, index) => key !== String(index))) {
+        throw new Error("Sparse arrays and extra array properties are not supported.");
+      }
+      const result = [];
+      for (let index = 0; index < value.length; index++) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+        if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, "value")) throw new Error("Metadata accessors are not supported.");
+        result.push(cloneSafeJsonData(descriptor.value, depth + 1, seen));
+      }
+      return result;
+    }
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) throw new Error("Metadata objects must be plain records.");
+    if (Object.getOwnPropertySymbols(value).length) throw new Error("Metadata symbol properties are not supported.");
+    const result = Object.create(null);
+    const keys = Object.getOwnPropertyNames(value);
+    if (keys.length > 64) throw new Error("Metadata has too many fields.");
+    for (const key of keys) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") throw new Error("Metadata contains a forbidden key.");
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, "value")) throw new Error("Metadata accessors are not supported.");
+      result[key] = cloneSafeJsonData(descriptor.value, depth + 1, seen);
+    }
+    return result;
+  } catch (error) {
+    if (error.code) throw error;
+    throw Object.assign(new Error(error.message || "Metadata is not safe JSON data."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA" });
+  } finally {
+    seen.delete(value);
+  }
+}
+
 function createNativeNRenderingPowerStore(pool, options = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
     throw new Error("Native N-RP store requires a PostgreSQL pool.");
@@ -776,10 +826,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         [safeDeploymentId, expectedStatus, nextStatus]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Deployment state changed or does not exist."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
-      if (metadata != null && !isPlainDataRecord(metadata, null)) {
-        throw Object.assign(new Error("Deployment event metadata must be a plain data record without accessors or symbols."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA" });
-      }
-      const safeMetadata = metadata == null ? {} : metadata;
+      const safeMetadata = metadata == null ? Object.create(null) : cloneSafeJsonData(metadata);
       let metadataJson;
       try { metadataJson = JSON.stringify(safeMetadata); } catch { metadataJson = ""; }
       if (!metadataJson || Buffer.byteLength(metadataJson, "utf8") > 8192) {
