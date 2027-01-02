@@ -464,3 +464,5 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Scoped IPv6 addresses (zone identifiers) are rejected because interface-scoped addresses are not valid public network pins.
 - Duplicate DNS answers and implausibly large answer sets are rejected; the pinned lookup independently repeats strict record-shape, family and routability checks before snapshotting addresses.
 - Added regression coverage for scoped IPv6, duplicate answers, accessors, symbols, extra fields and sparse DNS arrays. Tests remain deferred to the dedicated verification phase.
+
+- The pinned-lookup constructor also validates the target envelope itself as a plain own-data record, rejects accessor-backed metadata, internal hostnames, non-default ports and sparse address arrays before reading the target fields.
