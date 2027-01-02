@@ -182,8 +182,9 @@ function buildDependencyPlan({ classification = {}, capabilities = [], plan = []
     const stepText = (name + " " + action).toLowerCase();
     const sideEffecting = stage === "side_effect" || /publish|payment|transfer|delete|deploy|send|grant access|external action/.test(stepText);
     const approvalRequired = sideEffecting && requiresHumanApproval;
-    const inferredCapabilities = stageCapabilities[stage] || [];
-    const requiredCapabilities = [...new Set(inferredCapabilities.filter(capability => caps.includes(capability)))];
+    const requiredCapabilities = [...new Set(stageCapabilities[stage] || [])];
+    const availableCapabilities = requiredCapabilities.filter(capability => caps.includes(capability));
+    const missingCapabilities = requiredCapabilities.filter(capability => !caps.includes(capability));
     return {
       id: "step-" + (index + 1),
       order: index + 1,
@@ -193,6 +194,9 @@ function buildDependencyPlan({ classification = {}, capabilities = [], plan = []
       status: "planned",
       dependsOn: dependencyIndexes.map(dependencyIndex => "step-" + (dependencyIndex + 1)),
       requiredCapabilities,
+      availableCapabilities,
+      missingCapabilities,
+      capabilityReady: missingCapabilities.length === 0,
       successCriteria: [
         "The step's stated objective is satisfied.",
         "Its output is present and structurally valid."
