@@ -13,66 +13,30 @@
  */
 
 const PROVIDER_CAPABILITIES = Object.freeze({
-  openai: {
-    text: true,
-    reasoning: true,
-    toolCalling: true,
-    multimodalInput: true,
-    imageGeneration: true,
-    audio: true,
-    video: false,
-    webResearch: true,
-    longRunning: true
-  },
-
-  gemini: {
-    text: true,
-    reasoning: true,
-    toolCalling: true,
-    multimodalInput: true,
-    imageGeneration: true,
-    audio: true,
-    video: true,
-    webResearch: true,
-    longRunning: true
-  },
-
-  groq: {
-    text: true,
-    reasoning: true,
-    toolCalling: true,
-    multimodalInput: false,
-    imageGeneration: false,
-    audio: false,
-    video: false,
-    webResearch: true,
-    longRunning: true
-  },
-
-  local: {
-    text: true,
-    reasoning: true,
-    toolCalling: false,
-    multimodalInput: false,
-    imageGeneration: false,
-    audio: false,
-    video: false,
-    webResearch: false,
-    longRunning: true
-  }
+  // Registered provider adapters currently expose generate_text only.
+  // Do not infer image/audio/video/research/tool capabilities from a vendor name.
+  openai: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  gemini: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  groq: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  local: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  openrouter: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  sambanova: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  cloudflare: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  cohere: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  nvidia: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false }
 });
 
 const TASK_PROVIDER_REQUIREMENTS = Object.freeze({
   general: ["text"],
-  reasoning: ["text", "reasoning"],
-  research: ["text", "webResearch"],
-  software: ["text", "reasoning", "toolCalling"],
+  reasoning: ["text"],
+  research: ["text"],
+  software: ["text"],
   multimodal: ["text", "multimodalInput"],
   image: ["imageGeneration"],
   audio: ["audio"],
   video: ["video"],
   media: ["text", "multimodalInput"],
-  long_running: ["text", "longRunning"]
+  long_running: ["text"]
 });
 
 function normalize(value) {
