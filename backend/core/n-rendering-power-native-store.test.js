@@ -631,3 +631,21 @@ test("native execution secret retrieval validates service identity before databa
   await assert.rejects(() => store.getServiceSecretsForExecution({ toString() { throw new Error("must not run"); } }), error => error.code === "N_RP_INVALID_SERVICE_ID");
   assert.equal(pool.statements.length, before);
 });
+
+
+test("native secret values reject actual NUL bytes and allow escaped printable characters", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const before = pool.statements.length;
+  await assert.rejects(() => store.putServiceSecret("7", "service-1", "API_TOKEN", "abc\\0def"), error => error.code === "N_RP_INVALID_SECRET_VALUE");
+  await assert.rejects(() => store.putServiceSecret("7", "service-1", "API_TOKEN", "abc\\u0000def"), error => error.code === "N_RP_INVALID_SECRET_VALUE");
+  assert.equal(pool.statements.length, before);
+});
+
+test("native secret listing rejects non-primitive service identifiers before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const before = pool.statements.length;
+  await assert.rejects(() => store.listServiceSecretNames("7", new String("service-1")), error => error.code === "N_RP_INVALID_SERVICE_ID");
+  assert.equal(pool.statements.length, before);
+});
