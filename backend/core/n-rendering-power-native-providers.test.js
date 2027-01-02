@@ -196,3 +196,36 @@ test("runtime health checks reject accessor-backed targets and provider results 
   await assert.rejects(() => registry.checkReleaseHealth("runtime-accessors", { releaseId: "release-safe", endpoint: "http://service.internal", artifactDigest: "sha256:" + "c".repeat(64) }), error => error.code === "N_RP_INVALID_PROVIDER_HEALTH_RESULT");
   assert.equal(resultGetterCalls, 0);
 });
+
+
+test("runtime health target and provider result snapshots never invoke proxy get traps", async () => {
+  const registry = createNativeProviderRegistry();
+  let getTrapCalls = 0;
+  registry.register("runtime", {
+    id: "runtime-proxy-safe", costClass: "zero-cost-local", isolationVerified: true,
+    deploy() {}, inspect() {}, stop() {},
+    healthCheck: async target => {
+      assert.equal(target.releaseId, "release-proxy");
+      return new Proxy({ healthy: true, statusCode: 204, latencyMs: 4 }, {
+        get() { getTrapCalls++; throw new Error("provider result get trap must not run"); }
+      });
+    }
+  });
+  const target = new Proxy({
+    releaseId: "release-proxy",
+    endpoint: "http://service.internal",
+    artifactDigest: "sha256:" + "d".repeat(64)
+  }, {
+    get() { getTrapCalls++; throw new Error("target get trap must not run"); }
+  });
+  const attestation = await registry.checkReleaseHealth("runtime-proxy-safe", target);
+  assert.equal(attestation.releaseId, "release-proxy");
+  assert.equal(attestation.result.healthy, true);
+  assert.equal(attestation.result.statusCode, 204);
+  assert.equal(getTrapCalls, 0, "health-check validation must use own data descriptors");
+  const extraField = { releaseId: "release-proxy", endpoint: "http://service.internal", artifactDigest: "sha256:" + "d".repeat(64), extra: true };
+  await assert.rejects(
+    () => registry.checkReleaseHealth("runtime-proxy-safe", extraField),
+    error => error.code === "N_RP_INVALID_HEALTH_TARGET" && error.status === 400
+  );
+});
