@@ -191,7 +191,7 @@ function isProviderHealthy(provider, {
   const status = normalize(provider.healthStatus || provider.health_status || "");
   if (status && !["healthy", "available", "ok"].includes(status)) return false;
   const rawCheckedAt = provider.healthCheckedAt || provider.health_checked_at || provider.lastHealthCheckAt;
-  if (requireFreshHealth && !rawCheckedAt) return false;
+  if (requireFreshHealth && (!rawCheckedAt || !["healthy", "available", "ok"].includes(status))) return false;
   if (maxHealthAgeMs !== null && maxHealthAgeMs !== undefined) {
     const checkedAt = new Date(rawCheckedAt || "").getTime();
     const maxAge = Number(maxHealthAgeMs);
