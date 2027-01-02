@@ -9413,6 +9413,70 @@ app.patch(
 
 
 // ============================================================
+// APPROVE AN AGENT MEMORY PROPOSAL
+// ============================================================
+//
+// Agent discoveries remain excluded from future context until the
+// authenticated account owner explicitly approves the individual proposal.
+// Approval is scoped to the current user's own pending agent proposal.
+//
+
+app.post(
+  "/api/memory/:memoryId/approve-agent-proposal",
+  authenticateToken,
+  async (req, res) => {
+    try {
+      const result = await pool.query(
+        `UPDATE user_memory
+         SET metadata = (
+           COALESCE(metadata, '{}'::jsonb)
+           || jsonb_build_object(
+             'approvalStatus', 'approved',
+             'contextConsent', true,
+             'requiresUserApproval', false,
+             'approvedAt', CURRENT_TIMESTAMP
+           )
+         ),
+         updated_at = CURRENT_TIMESTAMP
+         WHERE id = $1
+           AND user_id = $2
+           AND metadata->>'source' = 'agent_workforce'
+           AND metadata->>'approvalStatus' = 'pending'
+           AND COALESCE(metadata->>'requiresUserApproval', 'true') = 'true'
+         RETURNING id, user_id, memory_key, memory_value, memory_type,
+                   importance, metadata, created_at, updated_at`,
+        [req.params.memoryId, req.user.id]
+      );
+
+      if (!result.rows.length) {
+        return res.status(404).json({
+          success: false,
+          error: "Pending agent memory proposal not found for this account.",
+          code: "AGENT_MEMORY_PROPOSAL_NOT_FOUND"
+        });
+      }
+
+      const memory = buildUserMemoryResponse(result.rows[0]);
+      await systemLog("info", "memory", "Agent memory proposal explicitly approved", {
+        userId: req.user.id,
+        memoryId: memory.id,
+        source: "agent_workforce"
+      });
+
+      return res.json({ success: true, memory, contextConsent: true });
+    } catch (error) {
+      console.error("Approve agent memory proposal error:", error);
+      return res.status(500).json({
+        success: false,
+        error: "Could not approve agent memory proposal.",
+        code: "AGENT_MEMORY_APPROVAL_FAILED"
+      });
+    }
+  }
+);
+
+
+// ============================================================
 // DELETE USER MEMORY
 // ============================================================
 
@@ -32928,7 +32992,7 @@ const persistentTaskEngine =
             completed:
               specialistTeam.completed,
             failed:
-              specialistTeam.failed
+              specialistTeam.failed,
             agentMemoryProposals: {
               saved: Number(agentMemoryProposals?.saved || 0),
               skipped: Number(agentMemoryProposals?.skipped || 0),
