@@ -131,5 +131,5 @@ test("isolated archive sink discards a workspace if cancellation arrives during 
   await assert.rejects(sink.createStaging({ signal: controller.signal }), {
     code: "N_RP_ARCHIVE_EXTRACTION_ABORTED"
   });
-  assert.equal(calls.some(call => call[0] === "discard"), false);
+  assert.equal(calls.some(call => call[0] === "discard"), true);
 });
