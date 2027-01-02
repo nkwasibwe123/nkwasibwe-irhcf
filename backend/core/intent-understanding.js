@@ -54,9 +54,22 @@ function understandIntent(input, options = {}) {
   })).filter(intent => intent.matches > 0)
     .sort((a, b) => b.priority - a.priority || b.matches - a.matches);
   const winner = ranked[0];
+  const runnerUp = ranked[1] || null;
+  // This is a deterministic rule-match score, not a statistically calibrated
+  // probability. Keep it conservative and expose ambiguity rather than
+  // presenting keyword matches as certainty.
+  const winnerEvidence = winner ? Math.min(3, winner.matches) : 0;
+  const runnerEvidence = runnerUp ? Math.min(3, runnerUp.matches) : 0;
+  const priorityMargin = winner && runnerUp ? winner.priority - runnerUp.priority : winner ? winner.priority : 0;
+  const ambiguity = Boolean(winner && runnerUp &&
+    (priorityMargin <= 10 || (winnerEvidence === runnerEvidence && priorityMargin < 25)));
   const confidence = winner
-    ? Math.min(0.99, 0.78 + Math.min(0.18, winner.matches * 0.06) + (ranked.length === 1 ? 0.03 : 0))
+    ? Math.max(0.35, Math.min(0.88,
+        0.48 + winnerEvidence * 0.09 +
+        Math.min(0.12, Math.max(0, priorityMargin) / 250) -
+        (ambiguity ? 0.16 : 0)))
     : 0.35;
+  const decision = !winner ? "general" : ambiguity || confidence < 0.62 ? "abstain" : "route";
   const riskFlags = detectSignals(text, HIGH_IMPACT);
   const constraints = [];
   if (/\b(urgent|asap|today|by today|nonaha|vuba)\b/i.test(text)) constraints.push("time_sensitive");
@@ -72,17 +85,31 @@ function understandIntent(input, options = {}) {
     classification: winner ? {
       type: winner.type,
       confidence,
-      reason: "Matched " + winner.matches + " intent signal(s) using deterministic multilingual rules."
+      confidenceKind: "heuristic_score_not_probability",
+      decision,
+      ambiguity,
+      evidenceCount: winner.matches,
+      competingIntent: runnerUp ? runnerUp.type : null,
+      reason: "Matched " + winner.matches + " intent signal(s) using deterministic multilingual rules; score is not a calibrated probability."
     } : {
       type: "general",
       confidence: 0.35,
+      confidenceKind: "heuristic_score_not_probability",
+      decision: "general",
+      ambiguity: false,
+      evidenceCount: 0,
+      competingIntent: null,
       reason: "No specialized intent was sufficiently supported; preserve the request as general conversation."
     },
     entities: [],
     constraints,
     riskFlags,
-    needsClarification,
-    clarificationReason: needsClarification ? "The request contains no sufficiently clear primary intent." : null,
+    needsClarification: needsClarification || decision === "abstain",
+    clarificationReason: needsClarification
+      ? "The request contains no sufficiently clear primary intent."
+      : decision === "abstain"
+        ? "Intent signals are too weak or competing; do not automatically route to a specialized executor."
+        : null,
     alternatives: ranked.slice(1, 4).map(item => ({ type: item.type, score: item.priority }))
   };
 }
