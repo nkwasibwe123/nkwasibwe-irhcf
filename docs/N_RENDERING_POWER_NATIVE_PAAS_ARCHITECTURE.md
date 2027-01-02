@@ -583,3 +583,8 @@ Deployment transition metadata is now recursively cloned into fresh JSON-only da
 ## Build worker lease input boundary (verification pending)
 
 Build state transitions and artifact recording now validate and snapshot worker lease inputs before opening a database transaction. Lease records must be plain own-data records with exactly the supported worker identity and lease token fields; worker IDs and tokens are primitive, bounded strings. Accessors, inherited properties, boxed strings and malformed tokens are rejected without invoking coercion hooks. Regression coverage asserts that invalid lease inputs do not reach database access. Tests remain pending the dedicated verification phase.
+
+
+### Native release and artifact input snapshots (verification pending)
+
+Release-transition metadata and build artifact/provenance records are copied from own data-property descriptors into internal snapshots before validation or transaction acquisition. The store does not read caller-controlled record properties through ordinary property access, preventing proxy `get` traps or changing property behavior from substituting values between validation and persistence. Nested provenance is separately snapshotted and validated. Regression coverage uses proxy records with throwing `get` traps and confirms that invalid descriptor values are rejected without executing those traps or reaching the database. Tests remain unexecuted until the dedicated verification phase.
