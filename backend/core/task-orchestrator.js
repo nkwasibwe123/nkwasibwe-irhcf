@@ -868,6 +868,15 @@ function analyzeTask(task, context = {}) {
   const capabilityEvaluation =
     evaluateCapabilities(capabilities);
 
+  const { assessPreflight } = require("./central-intelligence-preflight");
+  const preflight = assessPreflight({
+    task: normalizedTask,
+    intent,
+    capabilities,
+    capabilityEvaluation,
+    constraints: intent.constraints
+  });
+
   const routing =
     routeTask(classification, capabilities);
 
@@ -914,6 +923,7 @@ function analyzeTask(task, context = {}) {
     intent,
     reasoning: buildReasoningFrame({ task: normalizedTask, classification, constraints: intent.constraints, riskFlags: intent.riskFlags, capabilities }),
     dependencyPlan: buildDependencyPlan({ classification, capabilities, plan, riskFlags: intent.riskFlags }),
+    preflight,
 
     chatProfile: chatProfile ? { ...chatProfile, capabilities: [...(chatProfile.capabilities || [])] } : null,
 
