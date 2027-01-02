@@ -104,7 +104,8 @@ async function runSpecialistTeam({
   taskRunId = null,
   sharedContext = "",
   maxSpecialists = 6,
-  zeroCostOnly = false
+  zeroCostOnly = false,
+  onCheckpoint = null
 } = {}) {
   if (!executionEngine || typeof executionEngine.execute !== "function") {
     throw new Error("Multi-agent execution requires the central execution engine.");
@@ -116,6 +117,19 @@ async function runSpecialistTeam({
   // truncated briefs, so keep this path to four specialists and two concurrent calls.
   const specialistLimit = softwareBuild ? Math.min(4, Number(maxSpecialists) || 4) : maxSpecialists;
   const selected = selectSpecialists(team, specialistLimit, task);
+  if (!selected.length) {
+    return {
+      mode: "specialist_team",
+      orchestration: "autonomous_workforce",
+      teamTypes: Array.isArray(team?.teamTypes) ? team.teamTypes : [],
+      supervisors: Array.isArray(team?.supervisors) ? team.supervisors : [],
+      selectedSpecialists: [],
+      completed: 0,
+      failed: 0,
+      workforce: { status: "no_specialists_available", total: 0, maxConcurrency: 0, agentTasks: [] },
+      results: []
+    };
+  }
 
   const { createAgentWorkforce } = require("./agent-workforce");
   const workforce = createAgentWorkforce({
