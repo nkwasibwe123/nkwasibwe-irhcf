@@ -3,11 +3,29 @@
 const { createPublicKey, verify } = require("node:crypto");
 
 function canonicalJson(value) {
-  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
-  if (value && typeof value === "object") {
-    return "{" + Object.keys(value).sort().map(key => JSON.stringify(key) + ":" + canonicalJson(value[key])).join(",") + "}";
+  if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new TypeError("Canonical JSON does not accept non-finite numbers.");
+    return JSON.stringify(value);
   }
-  return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(item => {
+    if (item === undefined || typeof item === "function" || typeof item === "symbol" || typeof item === "bigint") {
+      throw new TypeError("Canonical JSON contains an unsupported array value.");
+    }
+    return canonicalJson(item);
+  }).join(",") + "]";
+  if (value && typeof value === "object") {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) throw new TypeError("Canonical JSON accepts plain objects only.");
+    return "{" + Object.keys(value).sort().map(key => {
+      const item = value[key];
+      if (item === undefined || typeof item === "function" || typeof item === "symbol" || typeof item === "bigint") {
+        throw new TypeError("Canonical JSON contains an unsupported object value.");
+      }
+      return JSON.stringify(key) + ":" + canonicalJson(item);
+    }).join(",") + "}";
+  }
+  throw new TypeError("Canonical JSON value is unsupported.");
 }
 
 function buildProvenancePayload({ buildId, sourceRevision, artifact, provenance }) {
@@ -26,6 +44,37 @@ function buildProvenancePayload({ buildId, sourceRevision, artifact, provenance 
   };
 }
 
+function validDigest(value, nullable = false) {
+  return (nullable && value === null) || (typeof value === "string" && /^sha256:[a-f0-9]{64}$/.test(value));
+}
+
+function validArtifact(artifact) {
+  if (!artifact || typeof artifact !== "object" || Array.isArray(artifact)) return false;
+  const keys = Object.keys(artifact);
+  const allowed = ["digest", "reference", "sbomDigest", "builderProviderId"];
+  return keys.every(key => allowed.includes(key)) &&
+    validDigest(artifact.digest) &&
+    (artifact.sbomDigest === undefined || validDigest(artifact.sbomDigest, true)) &&
+    typeof artifact.reference === "string" && artifact.reference.length > 0 &&
+    artifact.reference.length <= 1024 && !/[\s\u0000-\u001f\u007f]/.test(artifact.reference) &&
+    typeof artifact.builderProviderId === "string" &&
+    /^[a-z0-9][a-z0-9._-]{1,62}$/i.test(artifact.builderProviderId);
+}
+
+function validProvenance(provenance, expectedKeyId, sourceRevision, builderId) {
+  if (!provenance || typeof provenance !== "object" || Array.isArray(provenance)) return false;
+  const allowed = ["builderId", "sourceRevision", "keyId", "issuedAt", "signature"];
+  if (Object.keys(provenance).length !== allowed.length ||
+      Object.keys(provenance).some(key => !allowed.includes(key))) return false;
+  return provenance.keyId === expectedKeyId &&
+    provenance.builderId === builderId &&
+    provenance.sourceRevision === sourceRevision &&
+    typeof provenance.issuedAt === "string" &&
+    provenance.issuedAt.length <= 64 &&
+    typeof provenance.signature === "string" &&
+    /^[A-Za-z0-9_-]{86}$/.test(provenance.signature);
+}
+
 function createNativeBuildProvenanceVerifier({ publicKey, keyId, maxAgeMs = 86400000, now = () => Date.now() } = {}) {
   let parsedKey = null;
   try {
@@ -37,17 +86,15 @@ function createNativeBuildProvenanceVerifier({ publicKey, keyId, maxAgeMs = 8640
     parsedKey = null;
   }
   const expectedKeyId = String(keyId || "").trim();
-  const configured = Boolean(parsedKey && expectedKeyId && typeof now === "function");
+  const configured = Boolean(parsedKey && /^[a-zA-Z0-9._-]{3,80}$/.test(expectedKeyId) && typeof now === "function");
   const maxAge = Number.isFinite(Number(maxAgeMs)) ? Math.max(60000, Math.min(2592000000, Number(maxAgeMs))) : 86400000;
 
   const verifier = ({ buildId, sourceRevision, artifact, provenance } = {}) => {
-    if (!configured || typeof buildId !== "string" || !buildId ||
-        !artifact || typeof artifact !== "object" || !provenance || typeof provenance !== "object" ||
-        Array.isArray(provenance) || provenance.keyId !== expectedKeyId ||
-        provenance.builderId !== artifact.builderProviderId ||
-        provenance.sourceRevision !== sourceRevision ||
-        typeof provenance.issuedAt !== "string" ||
-        typeof provenance.signature !== "string" || !/^[A-Za-z0-9_-]{80,120}$/.test(provenance.signature)) return false;
+    if (!configured || typeof buildId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{2,127}$/.test(buildId) ||
+        typeof sourceRevision !== "string" || sourceRevision.length < 1 || sourceRevision.length > 512 ||
+        /[\u0000-\u001f\u007f]/.test(sourceRevision) ||
+        !validArtifact(artifact) ||
+        !validProvenance(provenance, expectedKeyId, sourceRevision, artifact.builderProviderId)) return false;
     const issuedAt = Date.parse(provenance.issuedAt);
     let currentTime;
     try { currentTime = now(); } catch { return false; }
@@ -56,7 +103,7 @@ function createNativeBuildProvenanceVerifier({ publicKey, keyId, maxAgeMs = 8640
     if (age > maxAge || age < -300000) return false;
     let signature;
     try { signature = Buffer.from(provenance.signature, "base64url"); } catch { return false; }
-    if (signature.length !== 64) return false;
+    if (signature.length !== 64 || signature.toString("base64url") !== provenance.signature) return false;
     try {
       const payload = Buffer.from(canonicalJson(buildProvenancePayload({ buildId, sourceRevision, artifact, provenance })));
       return verify(null, payload, parsedKey, signature);
