@@ -135,7 +135,7 @@ function buildDependencyPlan({ classification = {}, capabilities = [], plan = []
     intent: String(classification.type || "general"),
     nodes: normalized,
     criticalPath: normalized.map(node => node.id),
-    parallelGroups: normalized.length ? [normalized.map(node => node.id).filter((id, index) => index === 0)] : [],
+    parallelGroups: normalized.map(node => [node.id]),
     policy: {
       authorizeExternalActionsSeparately: true,
       requireIndependentVerification: true,
