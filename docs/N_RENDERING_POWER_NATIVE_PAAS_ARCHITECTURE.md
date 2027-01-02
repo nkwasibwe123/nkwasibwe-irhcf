@@ -457,3 +457,10 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Added regression cases for hostile header records, header injection and oversized declared response lengths. Tests remain deferred to the dedicated verification phase.
 - The transport remains a bounded HTTPS fetch primitive only; it is not a complete Git checkout/build pipeline and does not enable execution on the API host.
 - DNS/target resolution is now bounded by the same per-hop deadline and AbortSignal as the HTTP request; a resolver that never settles cannot hold the source-fetch promise open indefinitely. Cancellation is rechecked after resolution and after each response.
+
+
+## DNS pin record validation hardening — verification pending
+- DNS resolver output is treated as untrusted input: each answer must be a dense-array element containing only own data properties `address` and `family`; accessors, symbols, extra properties, sparse slots, invalid prototypes and malformed families fail closed without invoking getters.
+- Scoped IPv6 addresses (zone identifiers) are rejected because interface-scoped addresses are not valid public network pins.
+- Duplicate DNS answers and implausibly large answer sets are rejected; the pinned lookup independently repeats strict record-shape, family and routability checks before snapshotting addresses.
+- Added regression coverage for scoped IPv6, duplicate answers, accessors, symbols, extra fields and sparse DNS arrays. Tests remain deferred to the dedicated verification phase.
