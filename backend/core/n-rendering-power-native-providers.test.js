@@ -174,3 +174,25 @@ test("builder isolation evidence rejects accessor-backed nested records without 
   assert.equal(getterCalls, 0);
   assert.deepEqual(registry.list(), []);
 });
+
+
+test("runtime health checks reject accessor-backed targets and provider results without invoking getters", async () => {
+  const registry = createNativeProviderRegistry();
+  let targetGetterCalls = 0;
+  let resultGetterCalls = 0;
+  registry.register("runtime", {
+    id: "runtime-accessors", costClass: "zero-cost-local", isolationVerified: true,
+    deploy() {}, inspect() {}, stop() {},
+    healthCheck: async () => {
+      const result = { statusCode: 200 };
+      Object.defineProperty(result, "healthy", { enumerable: true, get() { resultGetterCalls++; return true; } });
+      return result;
+    }
+  });
+  const target = { releaseId: "release-safe", endpoint: "http://service.internal", artifactDigest: "sha256:" + "c".repeat(64) };
+  Object.defineProperty(target, "healthCheckPath", { enumerable: true, get() { targetGetterCalls++; return "/health"; } });
+  await assert.rejects(() => registry.checkReleaseHealth("runtime-accessors", target), error => error.code === "N_RP_INVALID_HEALTH_TARGET");
+  assert.equal(targetGetterCalls, 0);
+  await assert.rejects(() => registry.checkReleaseHealth("runtime-accessors", { releaseId: "release-safe", endpoint: "http://service.internal", artifactDigest: "sha256:" + "c".repeat(64) }), error => error.code === "N_RP_INVALID_PROVIDER_HEALTH_RESULT");
+  assert.equal(resultGetterCalls, 0);
+});
