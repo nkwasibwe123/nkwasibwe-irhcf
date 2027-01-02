@@ -589,3 +589,45 @@ test("native deployment creation rejects coercive idempotency keys without invok
   assert.equal(coercionCalls, 0, "idempotency validation must not execute caller-controlled coercion hooks");
   assert.equal(pool.statements.length, before, "invalid idempotency keys must be rejected before database access");
 });
+
+
+test("native service secrets reject coercive names, values and service IDs before encryption or database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let coercionCalls = 0;
+  const hostile = { toString() { coercionCalls++; return "API_TOKEN"; }, valueOf() { coercionCalls++; return "secret"; } };
+  const before = pool.statements.length;
+  for (const [serviceId, name, value, code] of [
+    ["service-1", hostile, "safe-secret", "N_RP_INVALID_SECRET_NAME"],
+    ["service-1", "API_TOKEN", hostile, "N_RP_INVALID_SECRET_VALUE"],
+    ["service-1", "API_TOKEN", new String("secret"), "N_RP_INVALID_SECRET_VALUE"],
+    ["service-1", "API_TOKEN", "", "N_RP_INVALID_SECRET_VALUE"],
+    ["service-1", "API_TOKEN", "x".repeat(65537), "N_RP_INVALID_SECRET_VALUE"],
+    [{ toString() { coercionCalls++; return "service-1"; } }, "API_TOKEN", "safe-secret", "N_RP_INVALID_SERVICE_ID"],
+    ["service-1", "api_token", "safe-secret", "N_RP_INVALID_SECRET_NAME"]
+  ]) {
+    await assert.rejects(
+      () => store.putServiceSecret("7", serviceId, name, value),
+      error => error.code === code && error.status === 400
+    );
+  }
+  assert.equal(coercionCalls, 0, "secret input validation must not execute caller-controlled coercion hooks");
+  assert.equal(pool.statements.length, before, "invalid secret inputs must be rejected before database access");
+});
+
+test("native secret deletion rejects coercive identifiers and names before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const before = pool.statements.length;
+  await assert.rejects(() => store.deleteServiceSecret("7", "service-1", new String("API_TOKEN")), error => error.code === "N_RP_INVALID_SECRET_NAME");
+  await assert.rejects(() => store.deleteServiceSecret("7", { toString() { throw new Error("must not run"); } }, "API_TOKEN"), error => error.code === "N_RP_INVALID_SERVICE_ID");
+  assert.equal(pool.statements.length, before);
+});
+
+test("native execution secret retrieval validates service identity before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const before = pool.statements.length;
+  await assert.rejects(() => store.getServiceSecretsForExecution({ toString() { throw new Error("must not run"); } }), error => error.code === "N_RP_INVALID_SERVICE_ID");
+  assert.equal(pool.statements.length, before);
+});
