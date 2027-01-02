@@ -426,7 +426,7 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 
 
 ## Strict signed build provenance schema — verification pending
-- Provenance verification now rejects malformed or oversized build identifiers and source revisions, non-SHA-256 artifact/SBOM digests, unsafe artifact references, invalid builder identifiers, and unknown artifact or provenance fields.
+- Provenance verification now rejects malformed or oversized build identifiers and source revisions, non-SHA-256 artifact/SBOM digests, unsafe or non-digest-pinned artifact references (the immutable reference must end with the signed artifact digest), invalid builder identifiers, and unknown artifact or provenance fields.
 - Ed25519 signatures must use canonical 64-byte base64url encoding. Verification still binds the signature to the build ID, source revision, builder identity, artifact digest/reference and SBOM digest.
 - Canonical JSON now fails closed on unsupported values, non-finite numbers and non-plain objects instead of producing ambiguous signing payloads.
 - Added regression coverage for malformed artifact metadata, unexpected fields, invalid build IDs and unsupported canonical JSON values. Tests remain deferred to the dedicated verification phase.
