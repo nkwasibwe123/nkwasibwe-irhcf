@@ -144,7 +144,16 @@ async function runSpecialistTeam({
         taskId,
         taskRunId,
         input: {
-          messages: buildSpecialistMessages(task, specialist, sharedContext),
+          messages: buildSpecialistMessages(
+            task,
+            specialist,
+            [
+              clean(sharedContext, 800),
+              ...Object.entries(dependencies || {}).map(([dependencyId, value]) =>
+                "[UPSTREAM AGENT " + dependencyId + "]\\n" + clean(value?.brief || value, 1800)
+              )
+            ].filter(Boolean).join("\\n\\n")
+          ),
           options: { temperature: 0.2, maxTokens: softwareBuild ? 500 : 350 }
         },
         metadata: {
@@ -187,15 +196,44 @@ async function runSpecialistTeam({
     }
   });
 
-  const plan = selected.map((specialist, index) => ({
-    id: specialist.id,
-    agent: specialist.id,
-    title: specialist.id,
-    description: specialist.description,
-    order: index + 1,
-    risk: "read_only",
-    maxAttempts: 2
-  }));
+  const selectedIds = new Set(selected.map(item => item.id));
+  const plan = selected.map((specialist, index) => {
+    const dependencies = [];
+    const addIfSelected = id => {
+      if (id !== specialist.id && selectedIds.has(id) && !dependencies.includes(id)) dependencies.push(id);
+    };
+    if (softwareBuild) {
+      if (["architecture", "frontend", "backend", "security", "testing", "verification"].includes(specialist.id)) addIfSelected("requirements");
+      if (["backend", "frontend"].includes(specialist.id)) addIfSelected("architecture");
+      if (specialist.id === "security") {
+        addIfSelected("backend");
+        addIfSelected("frontend");
+      }
+      if (specialist.id === "testing") {
+        addIfSelected("backend");
+        addIfSelected("frontend");
+      }
+      if (specialist.id === "verification") {
+        addIfSelected("security");
+        addIfSelected("testing");
+      }
+    } else if (["source_evaluation", "fact_checking", "synthesis", "verification"].includes(specialist.id)) {
+      addIfSelected("research");
+      if (specialist.id === "fact_checking") addIfSelected("source_evaluation");
+      if (specialist.id === "synthesis") addIfSelected("fact_checking");
+      if (specialist.id === "verification") addIfSelected("synthesis");
+    }
+    return {
+      id: specialist.id,
+      agent: specialist.id,
+      title: specialist.id,
+      description: specialist.description,
+      dependsOn: dependencies,
+      order: index + 1,
+      risk: "read_only",
+      maxAttempts: 2
+    };
+  });
   const workforceResult = await workforce.run({
     plan,
     task: clean(task, 4000),
