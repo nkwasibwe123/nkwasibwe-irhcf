@@ -57,6 +57,7 @@ function validArtifact(artifact) {
     (artifact.sbomDigest === undefined || validDigest(artifact.sbomDigest, true)) &&
     typeof artifact.reference === "string" && artifact.reference.length > 0 &&
     artifact.reference.length <= 1024 && !/[\s\u0000-\u001f\u007f]/.test(artifact.reference) &&
+    artifact.reference.endsWith("@" + artifact.digest) &&
     typeof artifact.builderProviderId === "string" &&
     /^[a-z0-9][a-z0-9._-]{1,62}$/i.test(artifact.builderProviderId);
 }
