@@ -339,3 +339,13 @@ A separate streamed-entry verifier now consumes decoded file chunks, enforces ex
 The archive extraction orchestration is implemented as a parser/sink-independent policy layer in `backend/core/n-rendering-power-archive-extractor.js`. It validates the complete manifest before staging, streams each file while enforcing declared and configured byte limits, computes SHA-256 digests, aborts incomplete writes, discards failed staging trees, and only promotes a fully completed tree through an atomic sink contract.
 
 This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet. A trusted parser adapter must validate archive structure and checksums; an isolated sink must use exclusive link-safe writes confined to a private staging root and atomically promote that root. Both adapters must run inside the independently attested builder, not the API process. Until those adapters and their host-level isolation behavior are implemented and verified, archive extraction and source-to-OCI builds remain blocked and are not production-ready.
+
+
+## POSIX TAR parsing — implementation added, verification pending
+
+- Added a read-only POSIX ustar/basic TAR parser with header-checksum validation, strict block alignment, mandatory two-block end markers, bounded archive input, safe numeric fields and rejection of non-zero trailing data.
+- Only regular files and directories are accepted. Symbolic/hard links, devices, FIFOs, PAX/GNU extension records and unsupported type flags are rejected. Entry paths and expanded sizes are passed through the shared archive policy before staging.
+- Added a concrete `extractTarArchive` entry point that connects the TAR parser to the isolated staging extraction coordinator. File streams are chunked and SHA-256 digests are computed before sink commit.
+- TAR has no standard per-file content checksum; the parser validates TAR header checksums and the extraction coordinator computes a content digest. ZIP and compressed TAR (for example .tar.gz) are not supported by this parser.
+- The parser and sink do not run in the API host and do not open host filesystem paths. The isolated builder must supply a confined, link-safe sink and enforce process/resource isolation. No build execution is enabled.
+- Tests were added to cover valid TAR parsing and staging, header corruption, truncation, missing end markers, traversal paths, and link/extension rejection. They have not been run; verification remains reserved for the dedicated phase.
