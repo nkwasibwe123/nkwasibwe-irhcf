@@ -115,3 +115,24 @@ test("validated TAR extraction promotes only a complete staged tree", async () =
   assert.equal(result.promoted, true);
   assert.deepEqual(calls, ["stage", "dir:public", "file:public/index.html", "commit", "promote"]);
 });
+
+
+test("POSIX TAR parser enforces a bounded archive input size", () => {
+  const archive = makeTar([{ path: "index.html", data: Buffer.from("x") }]);
+  assert.throws(() => parseTarArchive(archive, { maxArchiveBytes: BLOCK * 2 }), {
+    code: "N_RP_ARCHIVE_LIMIT_EXCEEDED"
+  });
+});
+
+test("POSIX TAR parser only opens entry objects returned by its own inspection", async () => {
+  const archive = makeTar([{ path: "index.html", data: Buffer.from("x") }]);
+  const parser = createTarParser();
+  const entries = await parser.inspect(archive);
+  const cloned = { ...entries[0] };
+  await assert.rejects(parser.openEntry(archive, cloned), {
+    code: "N_RP_ARCHIVE_TAR_ENTRY_NOT_FOUND"
+  });
+  const chunks = [];
+  for await (const chunk of await parser.openEntry(archive, entries[0])) chunks.push(chunk);
+  assert.equal(Buffer.concat(chunks).toString(), "x");
+});
