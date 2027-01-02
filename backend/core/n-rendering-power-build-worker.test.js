@@ -681,6 +681,16 @@ test("native build worker rejects unsafe artifact records before persistence", a
         unexpected: true
       };
       return value;
+    },
+    () => {
+      const value = {
+        digest: "sha256:" + "a".repeat(64),
+        reference: "registry.local/app@sha256:" + "a".repeat(64),
+        builderProviderId: "gvisor-builder",
+        provenance: { builderId: "gvisor-builder", sourceRevision: "main-abc123", keyId: "test-key", issuedAt: new Date().toISOString(), signature: "A".repeat(86) }
+      };
+      Object.defineProperty(value, "hidden", { value: "not-allowed", enumerable: false });
+      return value;
     }
   ];
   for (let index = 0; index < cases.length; index++) {
