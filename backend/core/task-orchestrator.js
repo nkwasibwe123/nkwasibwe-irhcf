@@ -74,6 +74,12 @@ function containsAny(text, keywords) {
  */
 
 function classifyTask(task) {
+  const { understandIntent } = require("./intent-understanding");
+  const understood = understandIntent(task);
+  if (understood && understood.classification && understood.classification.confidence >= 0.82 &&
+      understood.classification.type !== "general") {
+    return understood.classification;
+  }
   const text = lowerText(task);
 
   if (!text) {
@@ -838,6 +844,8 @@ function analyzeTask(task, context = {}) {
     };
   }
 
+  const { understandIntent, buildDependencyPlan } = require("./intent-understanding");
+  const intent = understandIntent(normalizedTask);
   const capabilities = detectCapabilities(normalizedTask, classification);
   for (const capability of Array.isArray(chatProfile?.capabilities) ? chatProfile.capabilities : []) {
     const normalizedCapability = String(capability || "").trim().toLowerCase();
@@ -891,6 +899,9 @@ function analyzeTask(task, context = {}) {
     },
 
     classification,
+
+    intent,
+    dependencyPlan: buildDependencyPlan({ classification, capabilities, plan }),
 
     chatProfile: chatProfile ? { ...chatProfile, capabilities: [...(chatProfile.capabilities || [])] } : null,
 
