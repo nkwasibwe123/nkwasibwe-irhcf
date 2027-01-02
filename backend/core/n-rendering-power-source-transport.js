@@ -85,10 +85,14 @@ function requestOnce(url, target, lookup, options) {
         }
         const rawLength = response.headers?.["content-length"];
         if (rawLength !== undefined) {
-          const lengthText = Array.isArray(rawLength) ? rawLength[0] : String(rawLength);
-          if (!/^(0|[1-9][0-9]*)$/.test(lengthText) || Number(lengthText) > maxBytes) {
+          const lengthText = rawLength;
+          let declaredTooLarge = true;
+          if (typeof lengthText === "string" && /^[0-9]+$/.test(lengthText)) {
+            try { declaredTooLarge = BigInt(lengthText) > BigInt(maxBytes); } catch { declaredTooLarge = true; }
+          }
+          if (declaredTooLarge) {
             response.resume?.();
-            finish(transportError("N_RP_SOURCE_RESPONSE_TOO_LARGE", "Source response declared an invalid or excessive content length."));
+            finish(transportError("N_RP_SOURCE_RESPONSE_TOO_LARGE", "Source response declared an invalid, duplicate or excessive content length."));
             return;
           }
         }
