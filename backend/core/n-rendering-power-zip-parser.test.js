@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { deflateRawSync } = require("node:zlib");
 const { parseZipArchive, createZipParser } = require("./n-rendering-power-zip-parser");
+const { extractZipArchive } = require("./n-rendering-power-archive-extractor");
 
 const CRC_TABLE = new Uint32Array(256);
 for (let n = 0; n < 256; n += 1) {
@@ -108,4 +109,33 @@ test("ZIP parser enforces archive input bounds and rejects malformed directories
   assert.throws(() => parseZipArchive(malformed), {
     code: "N_RP_ARCHIVE_ZIP_DIRECTORY_INVALID"
   });
+});
+
+
+test("ZIP extraction verifies streamed content before atomic staging promotion", async () => {
+  const archive = makeZip("public/index.html", "zip site", { method: 8 });
+  const calls = [];
+  let written = "";
+  const sink = {
+    async createStaging() { calls.push("stage"); return { id: "zip-stage" }; },
+    async createDirectory(_stage, path) { calls.push("dir:" + path); },
+    async createFile(_stage, path) {
+      calls.push("file:" + path);
+      return {
+        async write(chunk) { written += chunk.toString(); },
+        async commit(meta) {
+          assert.equal(meta.bytes, 8);
+          assert.match(meta.sha256, /^[a-f0-9]{64}$/);
+          calls.push("commit");
+        },
+        async abort() { calls.push("abort"); }
+      };
+    },
+    async promote() { calls.push("promote"); },
+    async discard() { calls.push("discard"); }
+  };
+  const result = await extractZipArchive(archive, { sink });
+  assert.equal(result.promoted, true);
+  assert.equal(written, "zip site");
+  assert.deepEqual(calls, ["stage", "file:public/index.html", "commit", "promote"]);
 });
