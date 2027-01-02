@@ -6,6 +6,23 @@ const { createNativeSecretVault } = require("./n-rendering-power-secret-vault");
 const { isNativeRuntimeHealthAttestation, consumeNativeRuntimeHealthAttestation, isConsumedNativeRuntimeHealthAttestation } = require("./n-rendering-power-native-providers");
 const { DEFAULT_OWNER_RESOURCE_QUOTAS, sumUsage, evaluateOwnerResourceQuota } = require("./n-rendering-power-resource-quotas");
 
+function isPlainDataRecord(value, allowedKeys, requiredKeys = []) {
+  try {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+    if (Object.getOwnPropertySymbols(value).length) return false;
+    const keys = Object.getOwnPropertyNames(value);
+    if (keys.some(key => !allowedKeys.includes(key)) || requiredKeys.some(key => !keys.includes(key))) return false;
+    return keys.every(key => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return !!descriptor && Object.prototype.hasOwnProperty.call(descriptor, "value");
+    });
+  } catch {
+    return false;
+  }
+}
+
 function createNativeNRenderingPowerStore(pool, options = {}) {
   if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
     throw new Error("Native N-RP store requires a PostgreSQL pool.");
@@ -975,11 +992,19 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function recordBuildArtifact(buildId, artifact, lease = {}) {
-    const digest = String(artifact?.digest || "");
-    const reference = String(artifact?.reference || "");
-    const sbomDigest = artifact?.sbomDigest == null ? null : String(artifact.sbomDigest);
-    const builderId = String(artifact?.builderProviderId || "");
-    const provenance = artifact?.provenance;
+    if (!isPlainDataRecord(artifact,
+      ["digest", "reference", "sbomDigest", "builderProviderId", "provenance"],
+      ["digest", "reference", "builderProviderId", "provenance"]) ||
+        !isPlainDataRecord(artifact.provenance,
+          ["builderId", "sourceRevision", "keyId", "issuedAt", "signature"],
+          ["builderId", "sourceRevision", "keyId", "issuedAt", "signature"])) {
+      throw Object.assign(new Error("Build artifact and provenance must be plain data records with the exact supported fields."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
+    }
+    const digest = String(artifact.digest || "");
+    const reference = String(artifact.reference || "");
+    const sbomDigest = artifact.sbomDigest == null ? null : String(artifact.sbomDigest);
+    const builderId = String(artifact.builderProviderId || "");
+    const provenance = artifact.provenance;
     let provenanceJson = "";
     try { provenanceJson = JSON.stringify(provenance); } catch { provenanceJson = ""; }
     if (!/^sha256:[a-f0-9]{64}$/.test(digest) ||
