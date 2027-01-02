@@ -26,6 +26,7 @@ const { analyzeTask } = require("./task-orchestrator");
 const { createSoftwareFactoryRepositoryAdapter } = require("./software-factory-repository-adapter");
 const { createSoftwareFactoryCandidateService, isSoftwareFactoryMetadata } = require("./software-factory-candidate-service");
 const { reviewTaskQuality } = require("./quality-guardian");
+const { createRequestFingerprint, normalizeExecutionDeadline, createAuditEvent } = require("./task-lifecycle-controls");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
@@ -212,13 +213,56 @@ class TaskEngine {
       : 10000;
   }
 
+  async recordLifecycleEvent(event, queryable = this.pool) {
+    const safeEvent = createAuditEvent(event);
+    try {
+      await queryable.query(
+        `INSERT INTO audit_events
+          (user_id, action, platform, resource, status, risk, metadata, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
+        [
+          safeEvent.userId && /^\\d+$/.test(safeEvent.userId) ? Number(safeEvent.userId) : null,
+          safeEvent.eventType, "task_engine", safeEvent.taskId, safeEvent.outcome,
+          safeEvent.details.risk || null,
+          safeJson({ schemaVersion: safeEvent.schemaVersion, actorType: safeEvent.actorType, details: safeEvent.details }),
+          safeEvent.occurredAt
+        ]
+      );
+      return true;
+    } catch (error) {
+      // Inside a caller-owned transaction, propagate failure so the task and
+      // its audit record either commit together or both roll back.
+      if (queryable !== this.pool) throw error;
+      console.error("[TASK ENGINE] Lifecycle audit persistence failed:", error?.message || error);
+      return false;
+    }
+  }
+
+  async persistRequiredApprovals(queryable, task, userId, taskAnalysis) {
+    const approvals = Array.isArray(taskAnalysis?.approvalRequirements?.approvals)
+      ? taskAnalysis.approvalRequirements.approvals : [];
+    const unique = [...new Map(approvals
+      .filter(item => item?.required === true && typeof item.action === "string")
+      .map(item => [item.action, item])).values()];
+    for (const item of unique) {
+      await queryable.query(
+        `INSERT INTO task_approval_requests
+          (task_id, user_id, action, status, reason, requested_by, expires_at)
+         VALUES ($1, $2, $3, 'pending', $4, $2, CURRENT_TIMESTAMP + INTERVAL '7 days')
+         ON CONFLICT (task_id, user_id, action) DO NOTHING`,
+        [task.id, userId, String(item.action).slice(0, 120), String(item.reason || "High-impact task requires explicit approval.").slice(0, 1000)]
+      );
+    }
+    return unique.length;
+  }
   async createTask({
     userId,
     task,
     sessionId = null,
     priority = 1,
     metadata = {},
-    maxAttempts = this.defaultMaxAttempts
+    maxAttempts = this.defaultMaxAttempts,
+    idempotencyKey = null
   }) {
     const cleanTask = String(task ?? "");
 
@@ -236,10 +280,16 @@ class TaskEngine {
       throw new Error("Task text exceeds the 100000-character storage limit; nothing was truncated.");
     }
 
+    const requestFingerprint = createRequestFingerprint({ userId, sessionId, task: cleanTask });
+    const deadlinePolicy = normalizeExecutionDeadline({
+      deadlineAt: metadata?.taskDeadlineAt,
+      executionTimeoutMs: metadata?.taskExecutionTimeoutMs
+    });
     const requirementManifest = buildUserRequirementManifest(cleanTask);
     const taskMetadata = safeJson({
       ...metadata,
       originalUserRequest: cleanTask,
+      lifecycleControls: { requestFingerprint, deadlinePolicy },
       userRequirementManifest: requirementManifest,
       // Preserve deterministic multi-agent analysis for the executor. This
       // is planning context only; execution and authorization remain in the
@@ -260,52 +310,102 @@ class TaskEngine {
       Math.max(1, Math.trunc(Number(maxAttempts) || this.defaultMaxAttempts))
     );
 
-    const result = await this.pool.query(
-      `INSERT INTO tasks
-        (
-          user_id,
-          task,
-          status,
-          priority,
-          attempts,
-          max_attempts,
-          session_id,
-          progress,
-          checkpoint,
-          metadata,
-          next_run_at,
-          created_at,
-          updated_at
-        )
-       VALUES
-        (
-          $1,
-          $2,
-          $3,
-          $4,
-          0,
-          $5,
-          $6,
-          0,
-          '{}'::jsonb,
-          $7,
-          CURRENT_TIMESTAMP,
-          CURRENT_TIMESTAMP,
-          CURRENT_TIMESTAMP
-        )
-       RETURNING *`,
-      [
-        userId,
-        cleanTask,
-        TASK_STATES.PLANNED,
-        normalizePriority(priority),
-        attemptsLimit,
-        sessionId ? safeText(sessionId, 255) : null,
-        taskMetadata
-      ]
-    );
+    const insertTask = async (queryable) => {
+      const result = await queryable.query(
+        `INSERT INTO tasks
+          (user_id, task, status, priority, attempts, max_attempts, session_id,
+           progress, checkpoint, metadata, next_run_at, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 0, $5, $6, 0, '{}'::jsonb, $7,
+                 CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+         RETURNING *`,
+        [userId, cleanTask, TASK_STATES.PLANNED, normalizePriority(priority),
+         attemptsLimit, sessionId ? safeText(sessionId, 255) : null, taskMetadata]
+      );
+      return result.rows[0];
+    };
 
-    return result.rows[0];
+    const cleanIdempotencyKey = idempotencyKey == null ? "" : safeText(idempotencyKey, 200);
+    if (!cleanIdempotencyKey) {
+      // Task creation and all required approval rows must commit atomically.
+      // Otherwise an approval-write failure could leave a high-impact task
+      // queued with no approval rows for the worker gate to discover.
+      const client = await this.pool.connect();
+      try {
+        await client.query("BEGIN");
+        const created = await insertTask(client);
+        await this.persistRequiredApprovals(client, created, userId, taskMetadata.taskAnalysis);
+        await this.recordLifecycleEvent({
+          eventType: "task.created", taskId: created?.id, userId, actorType: "user",
+          outcome: "accepted", details: { status: created?.status, requestFingerprint }
+        }, client);
+        await client.query("COMMIT");
+        return created;
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+    if (cleanIdempotencyKey.length < 8) {
+      const error = new Error("Idempotency-Key must contain at least 8 characters.");
+      error.code = "INVALID_IDEMPOTENCY_KEY";
+      throw error;
+    }
+
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO task_idempotency_keys (user_id, idempotency_key, request_fingerprint)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, idempotency_key) DO NOTHING`,
+        [userId, cleanIdempotencyKey, requestFingerprint]
+      );
+      const reservation = await client.query(
+        `SELECT request_fingerprint, task_id FROM task_idempotency_keys
+         WHERE user_id = $1 AND idempotency_key = $2 FOR UPDATE`,
+        [userId, cleanIdempotencyKey]
+      );
+      const existing = reservation.rows[0];
+      if (!existing) throw new Error("Unable to reserve task idempotency key.");
+      if (existing.request_fingerprint !== requestFingerprint) {
+        const error = new Error("Idempotency-Key was already used for a different task request.");
+        error.code = "IDEMPOTENCY_KEY_CONFLICT";
+        throw error;
+      }
+      if (existing.task_id != null) {
+        const prior = await client.query(
+          "SELECT * FROM tasks WHERE id = $1 AND user_id = $2 LIMIT 1",
+          [existing.task_id, userId]
+        );
+        if (!prior.rows[0]) {
+          const error = new Error("The task associated with this idempotency key no longer exists.");
+          error.code = "IDEMPOTENCY_RESULT_UNAVAILABLE";
+          throw error;
+        }
+        await client.query("COMMIT");
+        return prior.rows[0];
+      }
+      const created = await insertTask(client);
+      await this.persistRequiredApprovals(client, created, userId, taskMetadata.taskAnalysis);
+      await client.query(
+        `UPDATE task_idempotency_keys SET task_id = $3, updated_at = CURRENT_TIMESTAMP
+         WHERE user_id = $1 AND idempotency_key = $2`,
+        [userId, cleanIdempotencyKey, created.id]
+      );
+      await this.recordLifecycleEvent({
+        eventType: "task.created", taskId: created?.id, userId, actorType: "user",
+        outcome: "accepted", details: { status: created?.status, requestFingerprint, idempotent: true }
+      }, client);
+      await client.query("COMMIT");
+      return created;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async saveTaskArtifacts(task, executionResult) {
@@ -569,6 +669,13 @@ class TaskEngine {
       [taskId, userId, status, safeText(message, DEFAULTS.progressMessageMax), safeJson(metadata), allowedSourceStates]
     );
     const updated = result.rows[0] || null;
+    if (updated) {
+      await this.recordLifecycleEvent({
+        eventType: "task." + String(status).toLowerCase(), taskId, userId,
+        actorType: "user", outcome: "accepted",
+        details: { fromStates: allowedSourceStates, toStatus: status }
+      });
+    }
     if (updated && [TASK_STATES.PAUSED, TASK_STATES.CANCELLED].includes(status)) {
       const interruption = new Error(
         status === TASK_STATES.PAUSED ? "Task paused by user." : "Task cancelled by user."
@@ -627,6 +734,11 @@ class TaskEngine {
         ]
       );
 
+      await this.recordLifecycleEvent({
+        eventType: "task.claimed", taskId: task.id, userId: task.user_id,
+        actorType: "worker", outcome: "accepted",
+        details: { workerId: this.workerId, attempt: Number(updated.rows[0]?.attempts || 0) }
+      }, client);
       await client.query("COMMIT");
       return updated.rows[0] || null;
     } catch (error) {
@@ -892,12 +1004,51 @@ class TaskEngine {
     const taskKey = String(task.id);
     this.activeTaskControllers.set(taskKey, controller);
     const stopLeaseHeartbeat = this.startTaskLeaseHeartbeat(task.id, controller);
+    const deadlinePolicy = task.metadata?.lifecycleControls?.deadlinePolicy || {};
+    let deadlineTimer = null;
+    if (deadlinePolicy.timeoutMs !== null && deadlinePolicy.timeoutMs !== undefined && Number.isFinite(Number(deadlinePolicy.timeoutMs))) {
+      if (Number(deadlinePolicy.timeoutMs) <= 0) {
+        const expired = new Error("Task execution deadline has already expired.");
+        expired.code = "TASK_DEADLINE_EXCEEDED";
+        controller.abort(expired);
+      } else {
+        deadlineTimer = setTimeout(() => {
+          const expired = new Error("Task execution deadline exceeded.");
+          expired.code = "TASK_DEADLINE_EXCEEDED";
+          controller.abort(expired);
+        }, Math.min(86400000, Number(deadlinePolicy.timeoutMs)));
+        if (typeof deadlineTimer.unref === "function") deadlineTimer.unref();
+      }
+    }
     let taskRun = null;
     let agentRun = null;
     let executionStep = null;
     let stagedCandidateId = null;
 
     try {
+      const approvalGate = await this.pool.query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE status='approved' AND expires_at>CURRENT_TIMESTAMP)::int AS approved
+         FROM task_approval_requests WHERE task_id=$1 AND user_id=$2`,
+        [task.id, task.user_id]
+      );
+      const approvalTotal = Number(approvalGate.rows?.[0]?.total || 0);
+      const approvalApproved = Number(approvalGate.rows?.[0]?.approved || 0);
+      if (approvalTotal > 0 && approvalApproved < approvalTotal) {
+        await this.pool.query(
+          `UPDATE tasks SET status=$3, worker_id=NULL, locked_at=NULL,
+             progress_message='Waiting for the required task approvals.', updated_at=CURRENT_TIMESTAMP
+           WHERE id=$1 AND user_id=$2 AND worker_id=$4 AND status=$5`,
+          [task.id, task.user_id, TASK_STATES.WAITING_FOR_USER, this.workerId, TASK_STATES.RUNNING]
+        );
+        await this.recordLifecycleEvent({
+          eventType: 'task.approval_required', taskId: task.id, userId: task.user_id,
+          actorType: 'worker', outcome: 'blocked',
+          details: { required: approvalTotal, approved: approvalApproved }
+        });
+        return;
+      }
+
       // Persist visible progress before creating run/agent records. If the
       // database rejects a run insert, the user must still see the real error
       // instead of a task stuck at 0% with only "Worker claimed task".
@@ -961,7 +1112,9 @@ class TaskEngine {
           updateProgress: async (update) =>
             this.updateProgress(task.id, update)
         });
+        if (controller.signal.aborted) throw controller.signal.reason || new Error("Task execution interrupted.");
       } catch (executionError) {
+        if (executionError?.code === "TASK_DEADLINE_EXCEEDED") throw executionError;
         // Deterministic website scaffolding is safe to complete locally when
         // every AI provider fails. Never disguise the provider failure: attach
         // its code/message and mark that the verified fallback was used.
@@ -1427,6 +1580,11 @@ class TaskEngine {
         interrupted.code = "TASK_INTERRUPTED";
         throw interrupted;
       }
+      await this.recordLifecycleEvent({
+        eventType: "task.completed", taskId: task.id, userId: task.user_id,
+        actorType: "worker", outcome: "verified",
+        details: { status: completed.rows[0].status, verificationPassed: true }
+      });
 
       await this.finishTaskRun(
         taskRun.id,
@@ -1522,6 +1680,7 @@ class TaskEngine {
       return this.handleTaskFailure(task, message);
     } finally {
       stopLeaseHeartbeat();
+      if (deadlineTimer) clearTimeout(deadlineTimer);
       if (this.activeTaskControllers.get(taskKey) === controller) {
         this.activeTaskControllers.delete(taskKey);
       }
@@ -1655,6 +1814,13 @@ class TaskEngine {
       ]
     );
 
+    if (failed.rows?.[0]) {
+      await this.recordLifecycleEvent({
+        eventType: "task.failed", taskId: task.id, userId: task.user_id,
+        actorType: "worker", outcome: "failed",
+        details: { status: failed.rows[0].status, attempts, maxAttempts, errorCode: error?.code || "TASK_FAILED" }
+      });
+    }
     return failed.rows?.[0] || this.getTask(task.id, task.user_id);
   }
 
@@ -1922,6 +2088,26 @@ function createTaskRouter({
       });
       const suppliedMetadata = req.body?.metadata && typeof req.body.metadata === "object" &&
         !Array.isArray(req.body.metadata) ? req.body.metadata : {};
+      // Recompute security-sensitive analysis on the server. Never trust a
+      // client-supplied taskAnalysis object to bypass clarification or policy.
+      const taskAnalysis = analyzeTask(taskText, {
+        userId: req.user.id,
+        sessionId: req.body?.sessionId || null,
+        chatProfile: suppliedMetadata.chatProfile || null
+      });
+      const clarification = taskAnalysis?.preflight?.clarification;
+      if (clarification?.required === true) {
+        return res.status(422).json({
+          success: false,
+          code: clarification.code || "TASK_CLARIFICATION_REQUIRED",
+          error: "The task needs clarification before it can be queued.",
+          clarification: {
+            required: true,
+            question: String(clarification.question || "Please clarify the requested task.").slice(0, 500)
+          },
+          taskCreated: false
+        });
+      }
       const created = await engine.createTask({
         userId: req.user.id,
         task: taskText,
@@ -1929,14 +2115,11 @@ function createTaskRouter({
         priority: req.body?.priority,
         metadata: {
           ...suppliedMetadata,
-          taskAnalysis: suppliedMetadata.taskAnalysis || analyzeTask(taskText, {
-            userId: req.user.id,
-            sessionId: req.body?.sessionId || null,
-            chatProfile: suppliedMetadata.chatProfile || null
-          }),
+          taskAnalysis,
           requestCapabilityPlan: capabilityPlan
         },
-        maxAttempts: req.body?.maxAttempts
+        maxAttempts: req.body?.maxAttempts,
+        idempotencyKey: req.get("Idempotency-Key") || null
       });
 
       return res.status(201).json({

@@ -74,6 +74,14 @@ function containsAny(text, keywords) {
  */
 
 function classifyTask(task) {
+  const { understandIntent } = require("./intent-understanding");
+  const understood = understandIntent(task);
+  if (understood && understood.classification &&
+      understood.classification.decision === "route" &&
+      understood.classification.confidence >= 0.62 &&
+      understood.classification.type !== "general") {
+    return understood.classification;
+  }
   const text = lowerText(task);
 
   if (!text) {
@@ -838,6 +846,20 @@ function analyzeTask(task, context = {}) {
     };
   }
 
+  const { understandIntent, buildDependencyPlan } = require("./intent-understanding");
+  const intent = understandIntent(normalizedTask);
+  const { buildReasoningFrame } = require("./reasoning-frame");
+
+  // Use the deeper intent layer to recover clearly expressed multilingual
+  // tasks that the legacy classifier does not yet recognize. Never override
+  // an explicit non-general classification or a user-selected specialist mode.
+  if (classification.type === "general" &&
+      intent.classification.type !== "general" &&
+      intent.classification.decision === "route" &&
+      intent.classification.confidence >= 0.62) {
+    classification = { ...intent.classification };
+  }
+
   const capabilities = detectCapabilities(normalizedTask, classification);
   for (const capability of Array.isArray(chatProfile?.capabilities) ? chatProfile.capabilities : []) {
     const normalizedCapability = String(capability || "").trim().toLowerCase();
@@ -848,6 +870,18 @@ function analyzeTask(task, context = {}) {
 
   const capabilityEvaluation =
     evaluateCapabilities(capabilities);
+
+  const { buildApprovalRequirements } = require("./human-approval-gates");
+  const approvalRequirements = buildApprovalRequirements({ riskFlags: intent.riskFlags });
+
+  const { assessPreflight } = require("./central-intelligence-preflight");
+  const preflight = assessPreflight({
+    task: normalizedTask,
+    intent,
+    capabilities,
+    capabilityEvaluation,
+    constraints: intent.constraints
+  });
 
   const routing =
     routeTask(classification, capabilities);
@@ -891,6 +925,12 @@ function analyzeTask(task, context = {}) {
     },
 
     classification,
+
+    intent,
+    reasoning: buildReasoningFrame({ task: normalizedTask, classification, constraints: intent.constraints, riskFlags: intent.riskFlags, capabilities }),
+    dependencyPlan: buildDependencyPlan({ classification, capabilities, plan, riskFlags: intent.riskFlags }),
+    preflight,
+    approvalRequirements,
 
     chatProfile: chatProfile ? { ...chatProfile, capabilities: [...(chatProfile.capabilities || [])] } : null,
 
@@ -978,7 +1018,10 @@ function summarizePlan(taskAnalysis) {
       taskAnalysis.verification || {
         required: true,
         checks: []
-      }
+      },
+
+    preflight:
+      taskAnalysis.preflight || null
   };
 }
 

@@ -75,3 +75,26 @@ test("free quota cloud providers remain eligible when quota and terms are verifi
     assert.equal(isProviderAllowedByBudget({ name, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true }, env), true);
   }
 });
+
+test("text adapters are selected for text-backed research without claiming web access", () => {
+  const providers = [
+    { name: "local", configured: true, available: true, priority: 1 }
+  ];
+  const research = selectProviders({ providers, taskType: "research", env: localEnv });
+  assert.equal(research.selected.provider, "local");
+  assert.deepEqual(research.requirements, ["text"]);
+  assert.equal(research.selected.capabilities.webResearch, false);
+});
+
+test("model router fails closed for media capabilities not implemented by text adapters", () => {
+  const providers = [
+    { name: "local", configured: true, available: true },
+    { name: "gemini", configured: true, available: true, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true }
+  ];
+  for (const taskType of ["video", "image", "audio", "multimodal"]) {
+    const result = selectProviders({ providers, taskType, env: localEnv });
+    assert.equal(result.canExecute, false, taskType);
+    assert.equal(result.selected, null, taskType);
+    assert.deepEqual(result.candidates, [], taskType);
+  }
+});

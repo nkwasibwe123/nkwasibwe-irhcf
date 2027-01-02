@@ -16,7 +16,8 @@
 
 const { validateExecutionRequest } = require("./execution-gate");
 const { isProviderAllowedByBudget } = require("./cost-policy");
-const { ProviderQuotaPool } = require("./provider-quota-pool");
+const { ProviderQuotaPool, isTransientFailure } = require("./provider-quota-pool");
+const { decideExecutionRecovery } = require("./execution-recovery-policy");
 
 const DEFAULT_PROVIDER_TIMEOUT_MS = 25000;
 const MIN_PROVIDER_TIMEOUT_MS = 1000;
@@ -63,6 +64,7 @@ function toErrorRecord(error) {
 class ExecutionEngine {
   constructor({
     adapterRegistry,
+    toolRegistry = null,
     providerSelector = null,
     verifier = null,
     allowFailover = true,
@@ -77,6 +79,9 @@ class ExecutionEngine {
     }
 
     this.adapterRegistry = adapterRegistry;
+    // Optional typed tool registry. Tool calls remain deny-by-default unless
+    // a per-user permission resolver is explicitly configured there.
+    this.toolRegistry = toolRegistry;
     this.providerSelector = providerSelector;
     this.verifier = verifier;
     this.costPolicyEnv = costPolicyEnv || process.env;
@@ -157,6 +162,34 @@ class ExecutionEngine {
         (item) => item.name !== selected.name
       )
     ];
+  }
+
+  async executeTool({
+    name,
+    input,
+    userId,
+    taskId = null,
+    consent = null,
+    signal = null,
+    metadata = {}
+  } = {}) {
+    if (!this.toolRegistry || typeof this.toolRegistry.execute !== "function") {
+      const error = new Error("Typed tool registry is not configured.");
+      error.code = "TOOL_REGISTRY_UNAVAILABLE";
+      throw error;
+    }
+
+    // The registry independently validates the schema and resolves the
+    // authenticated user's permissions. This wrapper grants no authority.
+    return this.toolRegistry.execute({
+      name,
+      input,
+      userId,
+      taskId,
+      consent,
+      signal,
+      metadata
+    });
   }
 
   async execute({
@@ -298,22 +331,26 @@ class ExecutionEngine {
         };
       } catch (error) {
         await this.quotaPool.recordFailure(selected.provider, error);
+        const recovery = decideExecutionRecovery(error, {
+          language: metadata?.language || "en",
+          failoverAllowed: this.allowFailover,
+          attemptsRemaining: Math.max(0, maxAttempts - index - 1),
+          transient: isTransientFailure(error)
+        });
         failures.push({
           adapter: selected.name,
           provider: selected.provider,
-          ...toErrorRecord(error)
+          ...toErrorRecord(error),
+          recovery
         });
 
-        if (
-          error?.code ===
-          "EXECUTION_VERIFICATION_FAILED"
-        ) {
+        if (error?.code === "EXECUTION_VERIFICATION_FAILED") {
+          error.recovery = recovery;
           throw error;
         }
 
-        if (!this.allowFailover) {
-          break;
-        }
+        // Only bounded, transient failures may advance to another eligible provider.
+        if (recovery.action !== "try_next_eligible_provider") break;
       }
     }
 
@@ -323,6 +360,7 @@ class ExecutionEngine {
     error.code = "ALL_ADAPTERS_FAILED";
     error.failures = failures;
     error.attemptedAdapters = attempted;
+    error.recovery = failures[failures.length - 1]?.recovery || null;
     throw error;
   }
 }

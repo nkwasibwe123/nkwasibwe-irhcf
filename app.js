@@ -9066,6 +9066,8 @@ function showDashboardHome() {
   if (workspaceChatPanel) workspaceChatPanel.hidden = true;
   if (workspaceActivityCenter) workspaceActivityCenter.hidden = true;
   const ownerPanel = document.getElementById("handOfGodOwnerPanel");
+  const agentMemoryPanel = document.getElementById("agentMemoryProposalPanel");
+  if (agentMemoryPanel) agentMemoryPanel.hidden = category !== "agents";
   if (ownerPanel) ownerPanel.hidden = true;
   if (dashboardCategories) dashboardCategories.hidden = false;
   if (dashboardGrid) dashboardGrid.hidden = true;
@@ -9183,7 +9185,84 @@ function showDashboardWorkspace(category) {
   if (taskManager) taskManager.hidden = true;
   setDashboardStatus("Workspace: " + workspace.title);
   if (category === "handOfGodOwner") void refreshHandOfGodOwnerStatus();
+  if (category === "agents") void refreshAgentMemoryProposals();
   if (category !== "handOfGodOwner") void refreshWorkspaceActivities();
+}
+
+async function refreshAgentMemoryProposals() {
+  const panel = document.getElementById("agentMemoryProposalPanel");
+  const list = document.getElementById("agentMemoryProposalList");
+  const status = document.getElementById("agentMemoryProposalStatus");
+  if (!panel || !list || !status) return;
+  list.replaceChildren();
+  if (!authToken) {
+    status.textContent = "Banza winjire muri konti yawe kugira ngo urebe proposals zawe.";
+    return;
+  }
+  status.textContent = "Turimo kuzana proposals…";
+  try {
+    const data = await apiRequest("/api/memory/agent-proposals?limit=30", { method: "GET" });
+    if (!data?.success) throw new Error(data?.error || "Proposals ntizabonetse.");
+    const proposals = Array.isArray(data.proposals) ? data.proposals : [];
+    if (!proposals.length) {
+      status.textContent = "Nta proposal itegereje kwemezwa ihari.";
+      return;
+    }
+    status.textContent = proposals.length + " proposal(s) zitegereje icyemezo cyawe.";
+    for (const proposal of proposals) {
+      const card = document.createElement("article");
+      card.className = "workspace-activity-chart";
+      const content = document.createElement("p");
+      content.textContent = String(proposal.memory_value || "").slice(0, 1200);
+      const details = document.createElement("p");
+      details.className = "workspace-chat-note";
+      details.textContent = "Specialist: " + String(proposal.metadata?.specialist || "—") +
+        " · Task: " + String(proposal.metadata?.taskId || "—") +
+        " · Byabonetse: " + (proposal.created_at ? new Date(proposal.created_at).toLocaleString() : "—");
+      const actions = document.createElement("div");
+      actions.className = "workspace-chat-heading";
+      const approve = document.createElement("button");
+      approve.type = "button";
+      approve.className = "task-primary-button";
+      approve.textContent = "Emeza";
+      approve.addEventListener("click", () => void reviewAgentMemoryProposal(proposal.id, "approve", approve, reject));
+      const reject = document.createElement("button");
+      reject.type = "button";
+      reject.className = "task-secondary-button";
+      reject.textContent = "Anga";
+      reject.addEventListener("click", () => void reviewAgentMemoryProposal(proposal.id, "reject", approve, reject));
+      actions.append(approve, reject);
+      card.append(content, details, actions);
+      list.appendChild(card);
+    }
+  } catch (error) {
+    status.textContent = "Ntibyashobotse kuzana proposals: " + String(error?.message || error);
+  }
+}
+
+async function reviewAgentMemoryProposal(memoryId, decision, approveButton, rejectButton) {
+  const status = document.getElementById("agentMemoryProposalStatus");
+  if (!status) return;
+  const label = decision === "approve" ? "kwemeza" : "kwanga";
+  if (!window.confirm("Uremeza " + label + " iyi memory proposal?")) return;
+  if (approveButton) approveButton.disabled = true;
+  if (rejectButton) rejectButton.disabled = true;
+  status.textContent = "Icyemezo kirimo koherezwa…";
+  try {
+    const data = await apiRequest("/api/memory/agent-proposals/" + encodeURIComponent(String(memoryId)) + "/review", {
+      method: "POST",
+      body: JSON.stringify({ decision })
+    });
+    if (!data?.success) throw new Error(data?.error || "Icyemezo nticyabashije kubikwa.");
+    status.textContent = decision === "approve"
+      ? "Proposal yemejwe; ishobora gukoreshwa mu agent context mu mirimo izakurikiraho."
+      : "Proposal yanze; ntizakoreshwa mu agent context.";
+    await refreshAgentMemoryProposals();
+  } catch (error) {
+    status.textContent = "Ntibyashobotse gufata icyemezo: " + String(error?.message || error);
+    if (approveButton) approveButton.disabled = false;
+    if (rejectButton) rejectButton.disabled = false;
+  }
 }
 
 async function refreshHandOfGodOwnerStatus() {
@@ -11282,6 +11361,8 @@ if (dashboardCategories) {
 }
 
 if (activityRefreshButton) activityRefreshButton.addEventListener("click", () => void refreshDashboardActivities());
+const agentMemoryProposalRefresh = document.getElementById("agentMemoryProposalRefresh");
+if (agentMemoryProposalRefresh) agentMemoryProposalRefresh.addEventListener("click", () => void refreshAgentMemoryProposals());
 if (workspaceActivityRefresh) workspaceActivityRefresh.addEventListener("click", () => void refreshWorkspaceActivities());
 document.querySelectorAll("[data-workspace-activity-filter]").forEach(b=>b.addEventListener("click",()=>{activeWorkspaceActivityFilter=["all","succeeded","failed","running"].includes(b.dataset.workspaceActivityFilter)?b.dataset.workspaceActivityFilter:"all";renderWorkspaceActivities();}));
 document.querySelectorAll("[data-activity-filter]").forEach((button) => {

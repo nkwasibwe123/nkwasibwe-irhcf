@@ -13,66 +13,30 @@
  */
 
 const PROVIDER_CAPABILITIES = Object.freeze({
-  openai: {
-    text: true,
-    reasoning: true,
-    toolCalling: true,
-    multimodalInput: true,
-    imageGeneration: true,
-    audio: true,
-    video: false,
-    webResearch: true,
-    longRunning: true
-  },
-
-  gemini: {
-    text: true,
-    reasoning: true,
-    toolCalling: true,
-    multimodalInput: true,
-    imageGeneration: true,
-    audio: true,
-    video: true,
-    webResearch: true,
-    longRunning: true
-  },
-
-  groq: {
-    text: true,
-    reasoning: true,
-    toolCalling: true,
-    multimodalInput: false,
-    imageGeneration: false,
-    audio: false,
-    video: false,
-    webResearch: true,
-    longRunning: true
-  },
-
-  local: {
-    text: true,
-    reasoning: true,
-    toolCalling: false,
-    multimodalInput: false,
-    imageGeneration: false,
-    audio: false,
-    video: false,
-    webResearch: false,
-    longRunning: true
-  }
+  // Registered provider adapters currently expose generate_text only.
+  // Do not infer image/audio/video/research/tool capabilities from a vendor name.
+  openai: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  gemini: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  groq: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  local: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  openrouter: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  sambanova: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  cloudflare: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  cohere: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false },
+  nvidia: { text: true, reasoning: false, toolCalling: false, multimodalInput: false, imageGeneration: false, audio: false, video: false, webResearch: false, longRunning: false }
 });
 
 const TASK_PROVIDER_REQUIREMENTS = Object.freeze({
   general: ["text"],
-  reasoning: ["text", "reasoning"],
-  research: ["text", "webResearch"],
-  software: ["text", "reasoning", "toolCalling"],
+  reasoning: ["text"],
+  research: ["text"],
+  software: ["text"],
   multimodal: ["text", "multimodalInput"],
   image: ["imageGeneration"],
   audio: ["audio"],
   video: ["video"],
   media: ["text", "multimodalInput"],
-  long_running: ["text", "longRunning"]
+  long_running: ["text"]
 });
 
 function normalize(value) {
@@ -218,11 +182,59 @@ function calculateProviderScore(
   return score;
 }
 
+function isProviderHealthy(provider, {
+  now = Date.now(),
+  requireFreshHealth = false,
+  maxHealthAgeMs = null
+} = {}) {
+  if (!provider || provider.available === false) return false;
+  const status = normalize(provider.healthStatus || provider.health_status || "");
+  if (status && !["healthy", "available", "ok"].includes(status)) return false;
+  const rawCheckedAt = provider.healthCheckedAt || provider.health_checked_at || provider.lastHealthCheckAt;
+  if (requireFreshHealth && (!rawCheckedAt || !["healthy", "available", "ok"].includes(status))) return false;
+  if (maxHealthAgeMs !== null && maxHealthAgeMs !== undefined) {
+    const checkedAt = new Date(rawCheckedAt || "").getTime();
+    const maxAge = Number(maxHealthAgeMs);
+    if (!Number.isFinite(checkedAt) || !Number.isFinite(maxAge) || maxAge < 0 || now - checkedAt > maxAge) return false;
+  }
+  return true;
+}
+
+function satisfiesRoutingConstraints(provider, constraints = {}) {
+  const requirements = constraints && typeof constraints === "object" ? constraints : {};
+  const name = normalize(provider?.name);
+  if (!isProviderHealthy(provider, {
+    requireFreshHealth: requirements.requireFreshHealth === true,
+    maxHealthAgeMs: requirements.maxHealthAgeMs
+  })) return false;
+  if (Array.isArray(requirements.allowedProviders) && requirements.allowedProviders.length &&
+      !requirements.allowedProviders.map(normalize).includes(name)) return false;
+  if (Array.isArray(requirements.excludedProviders) &&
+      requirements.excludedProviders.map(normalize).includes(name)) return false;
+  if (requirements.localOnly === true || requirements.noExternalProcessing === true) {
+    if (name !== "local" && provider?.local !== true) return false;
+  }
+  if (requirements.noRetention === true && provider?.noRetention !== true) return false;
+  if (requirements.dataResidency) {
+    if (normalize(provider?.dataResidency || provider?.data_residency) !== normalize(requirements.dataResidency)) return false;
+  }
+  if (Number.isFinite(Number(requirements.maxLatencyMs))) {
+    const latency = Number(provider?.latencyMs ?? provider?.latency_ms);
+    if (!Number.isFinite(latency) || latency > Number(requirements.maxLatencyMs)) return false;
+  }
+  if (Number.isFinite(Number(requirements.minQualityScore))) {
+    const quality = Number(provider?.qualityScore ?? provider?.quality_score);
+    if (!Number.isFinite(quality) || quality < Number(requirements.minQualityScore)) return false;
+  }
+  return true;
+}
+
 function selectProviders({
   providers = [],
   taskType = "general",
   capabilities = [],
   mediaType = null,
+  routingConstraints = {},
   env = process.env
 } = {}) {
   const requirements = inferRequirements({
@@ -241,7 +253,8 @@ function selectProviders({
         provider &&
         provider.configured !== false &&
         provider.available !== false &&
-        isProviderAllowedByBudget(provider, env)
+        isProviderAllowedByBudget(provider, env) &&
+        satisfiesRoutingConstraints(provider, routingConstraints)
     )
     .map((provider) => ({
       provider: provider.name,
@@ -289,6 +302,8 @@ function buildProviderMatrix(providers = [], { env = process.env } = {}) {
       Boolean(provider.configured),
     available:
       Boolean(provider.available),
+    healthStatus: normalize(provider.healthStatus || provider.health_status || "unknown") || "unknown",
+    healthCheckedAt: provider.healthCheckedAt || provider.health_checked_at || null,
     costClass: normalizeCostClass(provider),
     allowedByBudget: isProviderAllowedByBudget(provider, env),
     capabilities:
@@ -306,6 +321,8 @@ module.exports = {
   isProviderAllowedByBudget,
   inferRequirements,
   providerSupports,
+  satisfiesRoutingConstraints,
+  isProviderHealthy,
   calculateProviderScore,
   selectProviders,
   buildProviderMatrix

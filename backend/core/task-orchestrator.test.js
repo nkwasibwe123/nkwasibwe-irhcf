@@ -116,3 +116,11 @@ test("automation and agent modes request the durable specialist workflow", () =>
   assert.equal(agent.classification.type, "project_autopilot");
   assert.ok(agent.routing.agents.some(item => item.role === "planner"));
 });
+
+test("high-confidence Kinyarwanda research intent is promoted into orchestration", () => {
+  const { analyzeTask } = require("./task-orchestrator");
+  const result = analyzeTask("Shakisha amakuru kuri renewable energy");
+  assert.equal(result.classification.type, "research");
+  assert.equal(result.intent.classification.type, "research");
+  assert.ok(result.routing.agents.some(agent => agent.role === "research"));
+});

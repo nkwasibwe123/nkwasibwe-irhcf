@@ -869,8 +869,11 @@ test("pause invalidates the worker lease and aborts its local executor", async (
   let params = [];
   const engine = new TaskEngine({
     pool: { async query(statement, values) {
-      sql = statement; params = values;
-      return { rows: [{ id: 81, status: TASK_STATES.PAUSED, worker_id: null }] };
+      if (/UPDATE tasks/i.test(statement)) {
+        sql = statement; params = values;
+        return { rows: [{ id: 81, status: TASK_STATES.PAUSED, worker_id: null }] };
+      }
+      return { rows: [] };
     } },
     workerId: "worker-pause"
   });
@@ -899,8 +902,11 @@ test("cancel invalidates the lease and aborts active execution", async () => {
   let sql = "";
   const engine = new TaskEngine({
     pool: { async query(statement) {
-      sql = statement;
-      return { rows: [{ id: 83, status: TASK_STATES.CANCELLED, worker_id: null }] };
+      if (/UPDATE tasks/i.test(statement)) {
+        sql = statement;
+        return { rows: [{ id: 83, status: TASK_STATES.CANCELLED, worker_id: null }] };
+      }
+      return { rows: [] };
     } },
     workerId: "worker-cancel"
   });
@@ -1195,7 +1201,8 @@ test("task submission stores and returns a fast missing-capability expansion pla
 
   await handler({
     body: { task: "Build an e-commerce storefront with a shopping cart", metadata: { source: "chat" } },
-    user: { id: 22 }
+    user: { id: 22 },
+    get: () => null
   }, response);
 
   assert.equal(response.statusCode, 201);

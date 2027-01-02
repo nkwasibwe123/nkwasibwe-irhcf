@@ -94,7 +94,7 @@ test("zero-cost execution falls back only to explicitly verified free-quota prov
     },
     adapterRegistry: registry(adapters, async ({ adapter }) => {
       attempted.push(adapter);
-      if (adapter === "local-text") throw new Error("local model unavailable");
+      if (adapter === "local-text") { const error = new Error("local model unavailable"); error.retryable = true; throw error; }
       return { provider: "groq", result: { choices: [{ message: { content: "free result" } }] } };
     })
   });
@@ -181,4 +181,45 @@ test("engine reports retry timing instead of hammering providers when all are co
     assert.equal(error.providerStatuses[0].provider, "groq");
     return true;
   });
+});
+
+test("non-retryable provider errors stop immediately without cross-provider fallback", async () => {
+  const attempted = [];
+  const adapters = [{ name: "groq-text", provider: "groq" }, { name: "gemini-text", provider: "gemini" }];
+  const engine = new ExecutionEngine({
+    adapterRegistry: registry(adapters, async ({ adapter }) => {
+      attempted.push(adapter);
+      const error = new Error("Invalid request: unsupported parameter");
+      error.status = 400;
+      throw error;
+    }),
+    providerTimeoutMs: 1000
+  });
+  await assert.rejects(engine.execute(request), error => {
+    assert.equal(error.code, "ALL_ADAPTERS_FAILED");
+    assert.equal(error.failures.length, 1);
+    assert.equal(error.failures[0].status, 400);
+    return true;
+  });
+  assert.deepEqual(attempted, ["groq-text"]);
+});
+
+test("explicitly retryable provider errors may fail over", async () => {
+  const attempted = [];
+  const adapters = [{ name: "groq-text", provider: "groq" }, { name: "gemini-text", provider: "gemini" }];
+  const engine = new ExecutionEngine({
+    adapterRegistry: registry(adapters, async ({ adapter }) => {
+      attempted.push(adapter);
+      if (adapter === "groq-text") {
+        const error = new Error("Temporary upstream connection reset");
+        error.retryable = true;
+        throw error;
+      }
+      return { provider: "gemini", result: { choices: [{ message: { content: "Recovered answer." } }] } };
+    }),
+    providerTimeoutMs: 1000
+  });
+  const result = await engine.execute(request);
+  assert.equal(result.provider, "gemini");
+  assert.deepEqual(attempted, ["groq-text", "gemini-text"]);
 });
