@@ -170,7 +170,7 @@ function createIsolatedArchiveSink({ provider, verifyIsolation } = {}) {
 
     async discard(token) {
       const session = token && typeof token === "object" ? sessions.get(token) : null;
-      if (!session || session.state !== "staging") return;
+      if (!session || !["staging", "cleanup-unconfirmed"].includes(session.state)) return;
       session.state = "discarding";
       try {
         await provider.discard(session.workspace, { recursive: true, noFollow: true, confined: true });
