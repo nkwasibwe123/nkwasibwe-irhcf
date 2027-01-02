@@ -141,16 +141,22 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
     }
     const provider = get("runtime", providerId);
     if (!provider) throw Object.assign(new Error("Runtime health check requires a registered native runtime provider."), { status: 503, code: "N_RP_RUNTIME_PROVIDER_NOT_REGISTERED" });
-    if (typeof safeTarget.releaseId !== "string" || typeof safeTarget.endpoint !== "string" ||
+    if (typeof safeTarget.releaseId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/.test(safeTarget.releaseId) ||
+        typeof safeTarget.endpoint !== "string" || safeTarget.endpoint.length > 2048 ||
+        /[\u0000-\u0020\u007f-\u009f]/.test(safeTarget.endpoint) ||
         typeof safeTarget.artifactDigest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(safeTarget.artifactDigest)) {
-      throw Object.assign(new Error("Runtime health check target is incomplete."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
+      throw Object.assign(new Error("Runtime health check target is incomplete or outside its input bounds."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
     }
     let endpoint;
     try { endpoint = new URL(safeTarget.endpoint); } catch { endpoint = null; }
-    if (!endpoint || !["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+    if (!endpoint || !["http:", "https:"].includes(endpoint.protocol) || !endpoint.hostname ||
+        endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
       throw Object.assign(new Error("Runtime health target must be a credential-free HTTP(S) endpoint without query or fragment."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
     }
-    if (safeTarget.healthCheckPath != null && (typeof safeTarget.healthCheckPath !== "string" || !safeTarget.healthCheckPath.startsWith("/") || safeTarget.healthCheckPath.startsWith("//") || safeTarget.healthCheckPath.includes("..") || safeTarget.healthCheckPath.length > 512 || /[\\\\\r\n]/.test(safeTarget.healthCheckPath))) {
+    if (safeTarget.healthCheckPath != null &&
+        (typeof safeTarget.healthCheckPath !== "string" || safeTarget.healthCheckPath.length > 512 ||
+         !safeTarget.healthCheckPath.startsWith("/") || safeTarget.healthCheckPath.startsWith("//") ||
+         /(?:^|\/)\.\.(?:\/|$)|%2e|%2f|%5c|[\u0000-\u0020\u007f-\u009f?#\\]/i.test(safeTarget.healthCheckPath))) {
       throw Object.assign(new Error("Runtime health-check path is invalid."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" });
     }
     const result = await provider.healthCheck(Object.freeze({
