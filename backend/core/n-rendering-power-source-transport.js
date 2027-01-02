@@ -33,14 +33,13 @@ function normalizeHeaders(headers) {
     }
     const key = name.toLowerCase();
     const value = descriptor.value;
-    const textValue = Array.isArray(value) ? value.join(",") : value;
+    const textValue = value;
     if (seen.has(key) || !/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(key) ||
         BLOCKED_HEADERS.has(key) || /authorization|cookie|token|secret|credential|api[-_]?key/i.test(key) ||
-        !(typeof value === "string" || (Array.isArray(value) && value.every(item => typeof item === "string"))) ||
-        textValue.length > 4096 || /[\\r\\n\\0]/.test(textValue)) {
+        typeof value !== "string" || textValue.length > 4096 || /[\\r\\n\\0]/.test(textValue)) {
       throw transportError("N_RP_SOURCE_HEADERS_INVALID", "Source request headers contain unsupported, duplicate or sensitive values.");
     }
-    output[key] = Array.isArray(value) ? Object.freeze([...value]) : value;
+    output[key] = value;
     seen.add(key);
   }
   return Object.freeze(output);
