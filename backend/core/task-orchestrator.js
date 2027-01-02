@@ -1011,7 +1011,10 @@ function summarizePlan(taskAnalysis) {
       taskAnalysis.verification || {
         required: true,
         checks: []
-      }
+      },
+
+    preflight:
+      taskAnalysis.preflight || null
   };
 }
 
