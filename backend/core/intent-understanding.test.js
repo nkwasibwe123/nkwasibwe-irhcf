@@ -27,11 +27,15 @@ test("dependency plan is ordered, explicit and fail-closed", () => {
   const result = buildDependencyPlan({
     classification: { type: "software_build" },
     capabilities: ["code_generation"],
-    plan: [{ name: "Inspect" }, { name: "Build" }, { name: "Verify" }]
+    plan: [{ name: "Inspect" }, { name: "Authorized Action", action: "Transfer funds" }, { name: "Verify" }],
+    riskFlags: ["financial"]
   });
   assert.deepEqual(result.nodes[2].dependsOn, ["step-2"]);
   assert.equal(result.policy.requireHumanApprovalForHighImpact, true);
   assert.equal(result.policy.paidProviderFallbackAllowed, false);
+  assert.equal(result.nodes[1].execution.requiresHumanApproval, true);
+  assert.equal(result.nodes[1].execution.retry.maxAttempts, 1);
+  assert.equal(result.nodes[2].verification.evidenceRequired, true);
 });
 
 test("media nouns in ordinary conversation do not trigger generation intents", () => {
