@@ -603,3 +603,8 @@ Owner-initiated build cancellation now accepts only a primitive string reason, a
 - Corrected the cancellation-reason control-character and credential-pattern checks to use actual regular-expression whitespace/control escapes, so newline, tab, bearer-token and credential-assignment content is rejected rather than accidentally matching literal backslash sequences.
 - Removed a redundant second secret-pattern check; the consolidated pre-transaction check remains bounded and fail-closed.
 - Extended regression cases to include real newline and tab characters plus credential assignments. Tests have been added but remain unexecuted until the dedicated verification phase.
+
+
+### Native runtime health-check snapshot boundary (verification pending)
+
+Runtime health-check targets and provider results are copied from own data-property descriptors into fresh internal records before any field is consumed. Target records accept only the documented release, endpoint, health-check path and artifact digest fields; required fields and primitive types are checked on the snapshot. Provider result records likewise accept only health, status, latency and check-time fields. This prevents proxy `get` traps or mutable caller/provider property behavior from changing values between validation and attestation creation. Regression coverage checks proxy-backed targets/results and rejects unsupported target fields. Tests remain unexecuted until the dedicated verification phase.
