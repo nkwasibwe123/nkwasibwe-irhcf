@@ -443,3 +443,10 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Unknown artifact/provenance fields, accessor properties, symbols, mismatched builder identity, malformed SHA-256 values, non-immutable OCI references, malformed signatures and source-revision mismatches are rejected before persistence.
 - Accepted artifact and provenance data are cloned and deeply frozen before crossing into the store boundary, reducing post-validation mutation races.
 - Regression tests cover malformed records, getters that must not execute, unknown fields, and frozen persistence input. These tests are intentionally pending the dedicated verification phase.
+
+## Persistence-layer artifact record hardening — verification pending
+- The PostgreSQL store now independently validates artifact and provenance inputs as plain data records before reading fields or serializing provenance.
+- Both records reject symbol keys, accessors, non-plain prototypes, missing required fields and unknown own properties (including non-enumerable properties). Getter-backed values are never evaluated.
+- The build worker applies the same own-property boundary and validates provenance key ID and timestamp shape before passing a cloned, frozen record to the store.
+- Added regression coverage for accessor-backed artifact fields, symbol keys and unexpected provenance fields. Tests remain deferred to the dedicated verification phase.
+
