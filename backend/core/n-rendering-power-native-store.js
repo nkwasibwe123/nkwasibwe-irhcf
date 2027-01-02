@@ -463,20 +463,20 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       if (normalizedSpec.name !== row.name || normalizedSpec.type !== row.service_type || normalizedSpec.runtime !== row.runtime) {
         throw Object.assign(new Error("Service name, type and runtime are immutable after creation; create a new service to change them."), { status: 409, code: "N_RP_SERVICE_IDENTITY_IMMUTABLE" });
       }
-      await assertOwnerResourceQuota(client, owner, normalizedSpec, serviceId);
+      await assertOwnerResourceQuota(client, owner, normalizedSpec, safeServiceId);
       const nextVersion = row.spec_version + 1;
       const updated = await client.query(
         "UPDATE n_rp_services SET spec=$3::jsonb, spec_version=$4, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND spec_version=$2 RETURNING id, environment_id, name, service_type, runtime, spec, spec_version, lifecycle_state, updated_at",
-        [serviceId, expectedVersion, JSON.stringify(normalizedSpec), nextVersion]
+        [safeServiceId, expectedVersion, JSON.stringify(normalizedSpec), nextVersion]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Service specification changed concurrently."), { status: 409, code: "N_RP_SPEC_VERSION_CONFLICT" });
       await client.query(
         "INSERT INTO n_rp_service_spec_revisions(service_id, version, spec, created_by) VALUES($1,$2,$3::jsonb,$4)",
-        [serviceId, nextVersion, JSON.stringify(normalizedSpec), owner]
+        [safeServiceId, nextVersion, JSON.stringify(normalizedSpec), owner]
       );
       await client.query(
         "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) VALUES($1,$2,'service',$3,'service.spec_updated',$4::jsonb)",
-        [owner, row.project_id, serviceId, JSON.stringify({ fromVersion: expectedVersion, toVersion: nextVersion })]
+        [owner, row.project_id, safeServiceId, JSON.stringify({ fromVersion: expectedVersion, toVersion: nextVersion })]
       );
       return updated.rows[0];
     });
