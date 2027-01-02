@@ -930,8 +930,9 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     const attestedEndpoint = trustedAttestation ? trustedAttestation.endpoint : null;
     const providerId = input.runtimeProviderId == null ? (typeof attestedProviderId === "string" ? attestedProviderId : null) : input.runtimeProviderId;
     const endpoint = input.endpoint == null ? (typeof attestedEndpoint === "string" ? attestedEndpoint : null) : input.endpoint;
-    if ((providerId !== null && typeof providerId !== "string") || (endpoint !== null && typeof endpoint !== "string")) {
-      throw Object.assign(new Error("Runtime provider and endpoint metadata must be strings."), { status: 400, code: "N_RP_INVALID_RELEASE_METADATA" });
+    if ((providerId !== null && (typeof providerId !== "string" || providerId.length > 63 || /[\\u0000-\\u0020\\u007f]/.test(providerId))) ||
+        (endpoint !== null && (typeof endpoint !== "string" || endpoint.length > 2048 || /[\\u0000-\\u0020\\u007f]/.test(endpoint)))) {
+      throw Object.assign(new Error("Runtime provider and endpoint metadata must be bounded printable primitive strings."), { status: 400, code: "N_RP_INVALID_RELEASE_METADATA" });
     }
     if (nextStatus === "starting" && (!providerId || !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(providerId))) {
       throw Object.assign(new Error("Starting a release requires a valid registered runtime provider identifier."), { status: 400, code: "N_RP_INVALID_RUNTIME_PROVIDER" });
@@ -957,7 +958,9 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         throw Object.assign(new Error("Health result does not match requested release state."), { status: 400, code: "N_RP_HEALTH_STATE_MISMATCH" });
       }
     }
-    if (input.reason !== undefined && (typeof input.reason !== "string" || input.reason.length > 200 || /token|password|secret|credential|api.?key/i.test(input.reason))) {
+    if (input.reason !== undefined && (typeof input.reason !== "string" || input.reason.length > 200 ||
+        /[\\u0000-\\u001f\\u007f]/.test(input.reason) ||
+        /(?:bearer\\s+|token\\s*[:=]|password\\s*[:=]|secret\\s*[:=]|credential\\s*[:=]|api[_-]?key\\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(input.reason))) {
       throw Object.assign(new Error("Release reason must be short and must not contain secret-like content."), { status: 400, code: "N_RP_INVALID_RELEASE_REASON" });
     }
     return withTransaction(async client => {
