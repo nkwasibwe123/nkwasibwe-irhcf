@@ -1013,6 +1013,10 @@ class TaskEngine {
     let stagedCandidateId = null;
 
     try {
+      // Recheck durable ownership before creating runs or invoking the executor.
+      // A task cancelled after claim must never perform work or enter retry handling.
+      await this.assertTaskStillOwned(task.id);
+
       const approvalGate = await this.pool.query(
         `SELECT COUNT(*)::int AS total,
                 COUNT(*) FILTER (WHERE status='approved' AND expires_at>CURRENT_TIMESTAMP)::int AS approved
