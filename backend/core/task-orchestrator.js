@@ -855,7 +855,8 @@ function analyzeTask(task, context = {}) {
   // an explicit non-general classification or a user-selected specialist mode.
   if (classification.type === "general" &&
       intent.classification.type !== "general" &&
-      intent.classification.confidence >= 0.8) {
+      intent.classification.decision === "route" &&
+      intent.classification.confidence >= 0.62) {
     classification = { ...intent.classification };
   }
 
