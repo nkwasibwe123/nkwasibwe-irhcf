@@ -1,0 +1,117 @@
+"use strict";
+
+/**
+ * Central Intelligence — deterministic intent understanding and planning.
+ * This layer is deliberately provider-free: it must work offline, cannot
+ * spend money, and never authorizes tools or external side effects.
+ */
+
+const { detectAgentLanguage } = require("./language-detection");
+
+const INTENTS = Object.freeze([
+  { type: "software_build", priority: 100, patterns: [/\b(build|create|make|develop)\s+(me\s+)?(a\s+)?(website|web app|web application|mobile app|application|software|platform|system)\b/i, /\b(nkorera|ubaka|kora|tunganya)\s+(website|urubuga|app|application|porogaramu|sisitemu)\b/i, /\b(website|urubuga|app)\s+yuzuye\b/i] },
+  { type: "software_engineering", priority: 95, patterns: [/\b(debug|fix|repair|refactor|test|compile|deploy|program|code|api|backend|frontend|database|bug|error)\b/i, /\bkosora|gukemura ikibazo|ikosa rya code\b/i] },
+  { type: "research", priority: 85, patterns: [/\b(research|investigate|find information|look up|search for|compare sources|fact check)\b/i, /\b(shakisha|sesengura amakuru|korera ubushakashatsi|gereranya amakuru)\b/i] },
+  { type: "video", priority: 82, patterns: [/\b(video|film|clip|reel|shorts|videwo|amashusho ya video)\b/i] },
+  { type: "image", priority: 81, patterns: [/\b(image|photo|picture|logo|poster|thumbnail|ifoto|ishusho)\b/i] },
+  { type: "audio", priority: 80, patterns: [/\b(audio|music|song|voice|sound|podcast|indirimbo|amajwi)\b/i] },
+  { type: "content_creation", priority: 70, patterns: [/\b(write|draft|rewrite|summarize|translate|article|email|message|andika|sobanura|hindura mu)\b/i] },
+  { type: "automation", priority: 65, patterns: [/\b(automate|schedule|monitor|remind|repeat every|send automatically|genzura buri)\b/i] },
+  { type: "business", priority: 60, patterns: [/\b(business plan|market analysis|revenue model|customer research|ubucuruzi|umushinga w'ubucuruzi)\b/i] },
+  { type: "planning", priority: 50, patterns: [/\b(plan|roadmap|steps|strategy|organize|schedule a project|tegura|gahunda)\b/i] }
+]);
+
+const HIGH_IMPACT = Object.freeze([
+  { name: "financial", patterns: [/\b(pay|purchase|buy|transfer|refund|payout|send money|kwishyura|kohereza amafaranga|gura)\b/i] },
+  { name: "external_publication", patterns: [/\b(publish|post publicly|send email|send message|upload publicly|tangaza|ohereza ubutumwa)\b/i] },
+  { name: "destructive", patterns: [/\b(delete|remove permanently|drop database|overwrite|erase|gusiba burundu)\b/i] },
+  { name: "production_change", patterns: [/\b(deploy to production|release|merge to main|production deploy)\b/i] },
+  { name: "credential_or_access", patterns: [/\b(password|secret|api key|permission|grant access|credential|ijambo ry'ibanga)\b/i] }
+]);
+
+function cleanText(value) {
+  return String(value ?? "").normalize("NFKC").replace(/\s+/g, " ").trim().slice(0, 100000);
+}
+
+function detectSignals(text, definitions) {
+  return definitions.filter(item => item.patterns.some(pattern => pattern.test(text))).map(item => item.name || item.type);
+}
+
+function understandIntent(input, options = {}) {
+  const text = cleanText(input);
+  if (!text) return {
+    version: "2.0.0",
+    language: "en",
+    classification: { type: "unknown", confidence: 0, reason: "No task was provided." },
+    entities: [], constraints: [], riskFlags: [], needsClarification: true,
+    clarificationReason: "A non-empty request is required."
+  };
+
+  const language = detectAgentLanguage(text);
+  const ranked = INTENTS.map(intent => ({
+    ...intent,
+    matches: intent.patterns.filter(pattern => pattern.test(text)).length
+  })).filter(intent => intent.matches > 0)
+    .sort((a, b) => b.priority - a.priority || b.matches - a.matches);
+  const winner = ranked[0];
+  const confidence = winner
+    ? Math.min(0.99, 0.78 + Math.min(0.18, winner.matches * 0.06) + (ranked.length === 1 ? 0.03 : 0))
+    : 0.35;
+  const riskFlags = detectSignals(text, HIGH_IMPACT);
+  const constraints = [];
+  if (/\b(urgent|asap|by today|nonaha|vuba)\b/i.test(text)) constraints.push("time_sensitive");
+  if (/\b(private|confidential|sensitive|ibanga|bwite)\b/i.test(text)) constraints.push("privacy_sensitive");
+  if (/\b(no cost|free|zero cost|ubuntu|nta mafaranga|kubuntu)\b/i.test(text)) constraints.push("zero_cost");
+  if (/\b(offline|without internet|nta internet)\b/i.test(text)) constraints.push("offline_required");
+
+  const ambiguous = !winner || (ranked.length > 1 && ranked[0].priority === ranked[1].priority);
+  const needsClarification = Boolean(options.requireClarificationForAmbiguous && ambiguous);
+  return {
+    version: "2.0.0",
+    language,
+    classification: winner ? {
+      type: winner.type,
+      confidence,
+      reason: "Matched " + winner.matches + " intent signal(s) using deterministic multilingual rules."
+    } : {
+      type: "general",
+      confidence: 0.35,
+      reason: "No specialized intent was sufficiently supported; preserve the request as general conversation."
+    },
+    entities: [],
+    constraints,
+    riskFlags,
+    needsClarification,
+    clarificationReason: needsClarification ? "The request contains no sufficiently clear primary intent." : null,
+    alternatives: ranked.slice(1, 4).map(item => ({ type: item.type, score: item.priority }))
+  };
+}
+
+function buildDependencyPlan({ classification = {}, capabilities = [], plan = [] } = {}) {
+  const steps = Array.isArray(plan) ? plan : [];
+  const normalized = steps.map((step, index) => ({
+    id: "step-" + (index + 1),
+    order: index + 1,
+    name: String(step?.name || "Step " + (index + 1)),
+    action: String(step?.action || ""),
+    status: "planned",
+    dependsOn: index ? ["step-" + index] : [],
+    requiredCapabilities: index === 0 ? [] : (Array.isArray(capabilities) ? [...capabilities] : [])
+  }));
+  return {
+    version: "1.0.0",
+    strategy: "dependency_ordered",
+    intent: String(classification.type || "general"),
+    nodes: normalized,
+    criticalPath: normalized.map(node => node.id),
+    parallelGroups: normalized.length ? [["step-1"], ...normalized.slice(1).map(node => [node.id])] : [],
+    policy: {
+      authorizeExternalActionsSeparately: true,
+      requireIndependentVerification: true,
+      requireHumanApprovalForHighImpact: true,
+      paidProviderFallbackAllowed: false
+    }
+  };
+}
+
+module.exports = { INTENTS, understandIntent, buildDependencyPlan };
