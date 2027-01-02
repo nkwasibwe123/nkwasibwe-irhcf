@@ -219,7 +219,8 @@ class TaskEngine {
     sessionId = null,
     priority = 1,
     metadata = {},
-    maxAttempts = this.defaultMaxAttempts
+    maxAttempts = this.defaultMaxAttempts,
+    idempotencyKey = null
   }) {
     const cleanTask = String(task ?? "");
 
@@ -267,52 +268,76 @@ class TaskEngine {
       Math.max(1, Math.trunc(Number(maxAttempts) || this.defaultMaxAttempts))
     );
 
-    const result = await this.pool.query(
-      `INSERT INTO tasks
-        (
-          user_id,
-          task,
-          status,
-          priority,
-          attempts,
-          max_attempts,
-          session_id,
-          progress,
-          checkpoint,
-          metadata,
-          next_run_at,
-          created_at,
-          updated_at
-        )
-       VALUES
-        (
-          $1,
-          $2,
-          $3,
-          $4,
-          0,
-          $5,
-          $6,
-          0,
-          '{}'::jsonb,
-          $7,
-          CURRENT_TIMESTAMP,
-          CURRENT_TIMESTAMP,
-          CURRENT_TIMESTAMP
-        )
-       RETURNING *`,
-      [
-        userId,
-        cleanTask,
-        TASK_STATES.PLANNED,
-        normalizePriority(priority),
-        attemptsLimit,
-        sessionId ? safeText(sessionId, 255) : null,
-        taskMetadata
-      ]
-    );
+    const insertTask = async (queryable) => {
+      const result = await queryable.query(
+        `INSERT INTO tasks
+          (user_id, task, status, priority, attempts, max_attempts, session_id,
+           progress, checkpoint, metadata, next_run_at, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 0, $5, $6, 0, '{}'::jsonb, $7,
+                 CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+         RETURNING *`,
+        [userId, cleanTask, TASK_STATES.PLANNED, normalizePriority(priority),
+         attemptsLimit, sessionId ? safeText(sessionId, 255) : null, taskMetadata]
+      );
+      return result.rows[0];
+    };
 
-    return result.rows[0];
+    const cleanIdempotencyKey = idempotencyKey == null ? "" : safeText(idempotencyKey, 200);
+    if (!cleanIdempotencyKey) return insertTask(this.pool);
+    if (cleanIdempotencyKey.length < 8) {
+      const error = new Error("Idempotency-Key must contain at least 8 characters.");
+      error.code = "INVALID_IDEMPOTENCY_KEY";
+      throw error;
+    }
+
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO task_idempotency_keys (user_id, idempotency_key, request_fingerprint)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, idempotency_key) DO NOTHING`,
+        [userId, cleanIdempotencyKey, requestFingerprint]
+      );
+      const reservation = await client.query(
+        `SELECT request_fingerprint, task_id FROM task_idempotency_keys
+         WHERE user_id = $1 AND idempotency_key = $2 FOR UPDATE`,
+        [userId, cleanIdempotencyKey]
+      );
+      const existing = reservation.rows[0];
+      if (!existing) throw new Error("Unable to reserve task idempotency key.");
+      if (existing.request_fingerprint !== requestFingerprint) {
+        const error = new Error("Idempotency-Key was already used for a different task request.");
+        error.code = "IDEMPOTENCY_KEY_CONFLICT";
+        throw error;
+      }
+      if (existing.task_id != null) {
+        const prior = await client.query(
+          "SELECT * FROM tasks WHERE id = $1 AND user_id = $2 LIMIT 1",
+          [existing.task_id, userId]
+        );
+        if (!prior.rows[0]) {
+          const error = new Error("The task associated with this idempotency key no longer exists.");
+          error.code = "IDEMPOTENCY_RESULT_UNAVAILABLE";
+          throw error;
+        }
+        await client.query("COMMIT");
+        return prior.rows[0];
+      }
+      const created = await insertTask(client);
+      await client.query(
+        `UPDATE task_idempotency_keys SET task_id = $3, updated_at = CURRENT_TIMESTAMP
+         WHERE user_id = $1 AND idempotency_key = $2`,
+        [userId, cleanIdempotencyKey, created.id]
+      );
+      await client.query("COMMIT");
+      return created;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async saveTaskArtifacts(task, executionResult) {
@@ -1962,7 +1987,8 @@ function createTaskRouter({
           }),
           requestCapabilityPlan: capabilityPlan
         },
-        maxAttempts: req.body?.maxAttempts
+        maxAttempts: req.body?.maxAttempts,
+        idempotencyKey: req.get("Idempotency-Key") || null
       });
 
       return res.status(201).json({
