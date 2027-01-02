@@ -529,3 +529,11 @@ Native store project and environment creation now requires plain own-data input 
 - Secret values must be non-empty primitive strings, contain no NUL byte, and remain within a 64 KiB UTF-8 byte bound before encryption or database access.
 - Execution-time secret retrieval validates the service identifier before querying storage.
 - Regression tests cover coercive objects, boxed strings, empty/oversized values, invalid names and service IDs, and assert rejection occurs before database access. These tests are added but intentionally not run during the build phase.
+
+
+### Secret listing and byte-boundary correction (verification pending)
+
+- Secret-name listing now validates service identifiers using the same primitive/canonical boundary as secret writes, deletes and retrieval.
+- Secret writes bind the validated service identifier consistently for ownership lookup and persistence.
+- NUL-byte validation explicitly checks the actual U+0000 character; regression cases cover NUL bytes and invalid listing identifiers.
+- Tests remain deferred to the dedicated verification phase.
