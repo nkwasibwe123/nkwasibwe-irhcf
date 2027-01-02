@@ -860,3 +860,41 @@ test("build lease inputs reject accessors and coercive worker identities before 
   assert.equal(getterCalls, 0, "lease getters must not execute");
   assert.equal(pool.statements.length, 0, "invalid lease input must be rejected before transaction/database access");
 });
+
+
+test("native release and artifact records are snapshotted without invoking proxy get traps", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let getTrapCalls = 0;
+  const releaseTarget = { runtimeProviderId: 7 };
+  const release = new Proxy(releaseTarget, {
+    get() { getTrapCalls++; throw new Error("proxy get trap must not run"); }
+  });
+  const provenance = {
+    builderId: "builder-123",
+    sourceRevision: "revision-123",
+    keyId: "key-123",
+    issuedAt: "2027-01-02T00:00:00.000Z",
+    signature: "A".repeat(86)
+  };
+  const artifactTarget = {
+    digest: 7,
+    reference: "registry.example/app@sha256:" + "a".repeat(64),
+    builderProviderId: "builder-123",
+    provenance
+  };
+  const artifact = new Proxy(artifactTarget, {
+    get() { getTrapCalls++; throw new Error("proxy get trap must not run"); }
+  });
+  const before = pool.statements.length;
+  await assert.rejects(
+    () => store.transitionRelease("release-1", "queued", "starting", release),
+    error => error.code === "N_RP_INVALID_RELEASE_METADATA" && error.status === 400
+  );
+  await assert.rejects(
+    () => store.recordBuildArtifact("build-1", artifact, { workerId: "worker-123", leaseToken: "L".repeat(48) }),
+    error => error.code === "N_RP_INVALID_BUILD_ARTIFACT" && error.status === 400
+  );
+  assert.equal(getTrapCalls, 0, "native store must use own data descriptors rather than proxy get operations");
+  assert.equal(pool.statements.length, before, "invalid snapshotted records must be rejected before database access");
+});
