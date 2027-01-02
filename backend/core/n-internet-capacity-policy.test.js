@@ -67,6 +67,17 @@ test("duplicate provider accounts are not double-counted", () => {
   assert.equal(result.reports[1].state, "duplicate_provider_account_excluded");
 });
 
+test("an invalid entry cannot reserve a provider account key ahead of a valid entry", () => {
+  const policy = createNInternetCapacityPolicy({ now: () => NOW });
+  const result = policy.evaluate([
+    uplink({ ownerApproved: false }),
+    uplink({ id: "fiber-b", providerAccountKey: "PROVIDER-ACCOUNT-001" })
+  ]);
+  assert.equal(result.totalAllocatableBytes, 10 * GiB);
+  assert.equal(result.reports[0].duplicateProviderAccount, false);
+  assert.equal(result.reports[1].eligible, true);
+});
+
 test("stale probes, revoked approval, and exhausted balance allocate zero", () => {
   const policy = createNInternetCapacityPolicy({ now: () => NOW });
   const result = policy.evaluate([
@@ -75,6 +86,22 @@ test("stale probes, revoked approval, and exhausted balance allocate zero", () =
     uplink({ id: "cell-c", providerRemainingBytes: 1 * GiB, reservedBytes: 1 * GiB, providerAccountKey: "provider-account-003" })
   ]);
   assert.equal(result.totalAllocatableBytes, 0);
+});
+
+test("invalid clock values cannot mark probes fresh", () => {
+  const policy = createNInternetCapacityPolicy({ now: () => NaN });
+  const result = policy.evaluate([uplink()]);
+  assert.equal(result.totalAllocatableBytes, 0);
+  assert.equal(result.reports[0].probeFresh, false);
+});
+
+test("aggregate byte counts saturate safely instead of losing integer precision", () => {
+  const policy = createNInternetCapacityPolicy({ now: () => NOW });
+  const first = uplink({ providerRemainingBytes: Number.MAX_SAFE_INTEGER, reservedBytes: 0, maxAllocatableBytes: Number.MAX_SAFE_INTEGER });
+  const second = uplink({ id: "fiber-b", providerAccountKey: "provider-account-002", providerRemainingBytes: Number.MAX_SAFE_INTEGER, reservedBytes: 0, maxAllocatableBytes: Number.MAX_SAFE_INTEGER });
+  const result = policy.evaluate([first, second]);
+  assert.equal(result.totalAllocatableBytes, Number.MAX_SAFE_INTEGER);
+  assert.equal(result.capacityOverflow, true);
 });
 
 test("rejects invalid policy options and byte counters", () => {
