@@ -571,7 +571,10 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function createDeployment(userId, serviceId, idempotencyKey, sourceRevision = null) {
     const owner = ownerId(userId);
-    const key = String(idempotencyKey || "").trim();
+    if (typeof idempotencyKey !== "string") {
+      throw Object.assign(new Error("A valid idempotency key (8-128 safe characters) is required."), { status: 400, code: "N_RP_INVALID_IDEMPOTENCY_KEY" });
+    }
+    const key = idempotencyKey.trim();
     if (key.length < 8 || key.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(key)) {
       throw Object.assign(new Error("A valid idempotency key (8-128 safe characters) is required."), { status: 400, code: "N_RP_INVALID_IDEMPOTENCY_KEY" });
     }
