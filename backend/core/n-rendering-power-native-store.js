@@ -274,8 +274,10 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function createProject(userId, input) {
     const owner = ownerId(userId);
-    const slug = String(input?.slug || "").trim().toLowerCase();
-    const name = String(input?.name || "").trim();
+    if (!isPlainDataRecord(input, ["slug", "name"], ["slug", "name"])) throw Object.assign(new Error("Project input must be a plain record containing only slug and name."), { status: 400, code: "N_RP_INVALID_PROJECT" });
+    if (typeof input.slug !== "string" || typeof input.name !== "string") throw Object.assign(new Error("Project slug and name must be strings."), { status: 400, code: "N_RP_INVALID_PROJECT" });
+    const slug = input.slug.trim().toLowerCase();
+    const name = input.name.trim();
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug) || !name || name.length > 120) {
       throw Object.assign(new Error("Project requires a valid slug and a name of 1-120 characters."), { status: 400, code: "N_RP_INVALID_PROJECT" });
     }
@@ -313,7 +315,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function createEnvironment(userId, projectId, input) {
     const owner = ownerId(userId);
-    const name = String(input?.name || "").trim().toLowerCase();
+    if (!isPlainDataRecord(input, ["name"], ["name"]) || typeof input.name !== "string") throw Object.assign(new Error("Environment input must be a plain record containing a string name."), { status: 400, code: "N_RP_INVALID_ENVIRONMENT" });
+    const name = input.name.trim().toLowerCase();
     if (!/^(production|staging|development|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$/.test(name)) {
       throw Object.assign(new Error("Environment name is invalid."), { status: 400, code: "N_RP_INVALID_ENVIRONMENT" });
     }
