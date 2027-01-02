@@ -567,3 +567,7 @@ Native store project and environment creation now requires plain own-data input 
 - Project IDs are validated before audit-history and environment-list/create queries. Environment IDs are validated before service create/list queries.
 - Service detail lookup now validates owner and service identity before PostgreSQL access; validated identifiers are consistently used in owner-scoped queries and writes.
 - Regression coverage includes boxed strings and coercion-bearing objects and asserts rejection before database access. Tests remain deferred to the dedicated verification phase.
+
+## Native mutation identifier boundary (verification pending)
+
+The native store now validates deployment, release and build identifiers at the start of state-changing operations, before transaction acquisition or database access. Deployment transitions and build cancellation use the validated deployment identifier consistently; release transitions use a validated release identifier; build transitions and artifact recording use a validated build identifier through lease checks, database writes and provenance verification. Invalid primitives, boxed strings and coercion-bearing objects are rejected without invoking caller-defined coercion hooks. Build-cancellation reasons must be strings and are no longer implicitly coerced. Regression tests cover malformed identifiers and assert that no database call occurs. These tests have been added but deliberately remain unexecuted until the dedicated verification phase.
