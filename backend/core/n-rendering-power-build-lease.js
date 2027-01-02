@@ -66,7 +66,19 @@ function createNativeBuildLeaseController(pool, options = {}) {
       );
       if (!selected.rowCount) return null;
       const build = selected.rows[0];
-      const generation = Number(build.lease_generation || 0) + 1;
+      let generation;
+      try {
+        const previousGeneration = BigInt(build.lease_generation ?? 0);
+        if (previousGeneration < 0n || previousGeneration >= 9223372036854775807n) {
+          throw new Error("lease generation is outside PostgreSQL BIGINT range");
+        }
+        generation = (previousGeneration + 1n).toString();
+      } catch {
+        throw Object.assign(new Error("Build lease generation is invalid or exhausted."), {
+          status: 409,
+          code: "N_RP_BUILD_LEASE_GENERATION_INVALID"
+        });
+      }
       const updated = await client.query(
         `UPDATE n_rp_builds
             SET status='building', lease_token_hash=$2, lease_owner=$3,
