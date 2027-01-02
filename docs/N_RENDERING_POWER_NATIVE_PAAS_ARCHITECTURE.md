@@ -553,3 +553,10 @@ Native store project and environment creation now requires plain own-data input 
 - Rollback idempotency keys must be primitive strings before trimming or pattern validation. The previous implicit string conversion has been removed to prevent caller-controlled coercion.
 - All rollback database lookups, inserts, lifecycle updates and returned service identity use the validated service ID.
 - Regression coverage verifies hostile objects, boxed strings, malformed identifiers and non-string idempotency keys are rejected before database access. Tests remain unrun until the dedicated verification phase.
+
+
+### Native read-only lookup identifier boundary (verification pending)
+
+- Owner-scoped service-revision and deployment listings validate service identifiers as primitive canonical strings before database access.
+- Deployment, build, release and event-history lookups validate deployment identifiers; boxed strings and coercion-bearing objects are rejected without invoking conversion hooks.
+- Regression coverage asserts malformed identifiers are rejected before any PostgreSQL query. Tests remain deferred to the dedicated verification phase.
