@@ -58,6 +58,7 @@ function evaluateOutput({
 
   return {
     passed,
+    verified: passed,
     status,
     taskType: String(taskType || "general").slice(0, 80),
     checks: { structural, evidence, claimVerification },
