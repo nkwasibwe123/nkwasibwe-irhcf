@@ -600,7 +600,7 @@ Owner-initiated build cancellation now accepts only a primitive string reason, a
 
 ### Build cancellation reason filter correction (verification pending)
 
-- Corrected the cancellation-reason control-character and credential-pattern checks to use actual regular-expression whitespace/control escapes, so newline, tab, bearer-token and credential-assignment content is rejected rather than accidentally matching literal backslash sequences.
+- Corrected the cancellation-reason control-character and credential-pattern checks to use actual regular-expression whitespace/control escapes, so newline, tab, bearer-token and credential-assignment content is rejected rather than accidentally matching literal backslash sequences. The control-character range also includes C1 controls (U+0080–U+009F).
 - Removed a redundant second secret-pattern check; the consolidated pre-transaction check remains bounded and fail-closed.
 - Extended regression cases to include real newline and tab characters plus credential assignments. Tests have been added but remain unexecuted until the dedicated verification phase.
 
