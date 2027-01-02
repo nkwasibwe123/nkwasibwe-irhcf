@@ -466,3 +466,8 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Added regression coverage for scoped IPv6, duplicate answers, accessors, symbols, extra fields and sparse DNS arrays. Tests remain deferred to the dedicated verification phase.
 
 - The pinned-lookup constructor also validates the target envelope itself as a plain own-data record, rejects accessor-backed metadata, internal hostnames, non-default ports and sparse address arrays before reading the target fields.
+
+## Build lease generation precision hardening — verification pending
+- PostgreSQL `BIGINT` lease generations are incremented with JavaScript `BigInt` and persisted as decimal strings, avoiding precision loss above `Number.MAX_SAFE_INTEGER`.
+- Negative, malformed or exhausted generations fail closed before a new lease token is persisted; the signed 64-bit PostgreSQL upper bound is enforced.
+- Added regression coverage for increments beyond JavaScript's safe integer range and PostgreSQL `BIGINT` exhaustion. Tests remain deferred to the dedicated verification phase.
