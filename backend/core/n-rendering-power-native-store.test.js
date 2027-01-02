@@ -572,3 +572,20 @@ test("native store rejects coercive owner identities without invoking user-contr
   assert.equal((await store.listProjects("7")).length, 0, "canonical decimal owner strings remain supported");
   assert.equal((await store.listProjects(7)).length, 0, "safe integer owner IDs remain supported");
 });
+
+
+test("native deployment creation rejects coercive idempotency keys without invoking hooks", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let coercionCalls = 0;
+  const hostileKey = { toString() { coercionCalls++; return "valid-key-0001"; }, valueOf() { coercionCalls++; return "valid-key-0001"; } };
+  const before = pool.statements.length;
+  for (const key of [hostileKey, new String("valid-key-0001"), 123, "", " short ", "invalid key 0001"]) {
+    await assert.rejects(
+      () => store.createDeployment("7", "service-1", key),
+      error => error.code === "N_RP_INVALID_IDEMPOTENCY_KEY" && error.status === 400
+    );
+  }
+  assert.equal(coercionCalls, 0, "idempotency validation must not execute caller-controlled coercion hooks");
+  assert.equal(pool.statements.length, before, "invalid idempotency keys must be rejected before database access");
+});
