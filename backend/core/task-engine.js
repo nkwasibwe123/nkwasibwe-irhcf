@@ -1013,6 +1013,29 @@ class TaskEngine {
     let stagedCandidateId = null;
 
     try {
+      const approvalGate = await this.pool.query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE status='approved' AND expires_at>CURRENT_TIMESTAMP)::int AS approved
+         FROM task_approval_requests WHERE task_id=$1 AND user_id=$2`,
+        [task.id, task.user_id]
+      );
+      const approvalTotal = Number(approvalGate.rows?.[0]?.total || 0);
+      const approvalApproved = Number(approvalGate.rows?.[0]?.approved || 0);
+      if (approvalTotal > 0 && approvalApproved < approvalTotal) {
+        await this.pool.query(
+          `UPDATE tasks SET status=$3, worker_id=NULL, locked_at=NULL,
+             progress_message='Waiting for the required task approvals.', updated_at=CURRENT_TIMESTAMP
+           WHERE id=$1 AND user_id=$2 AND worker_id=$4 AND status=$5`,
+          [task.id, task.user_id, TASK_STATES.WAITING_FOR_USER, this.workerId, TASK_STATES.RUNNING]
+        );
+        await this.recordLifecycleEvent({
+          eventType: 'task.approval_required', taskId: task.id, userId: task.user_id,
+          actorType: 'worker', outcome: 'blocked',
+          details: { required: approvalTotal, approved: approvalApproved }
+        });
+        return;
+      }
+
       // Persist visible progress before creating run/agent records. If the
       // database rejects a run insert, the user must still see the real error
       // instead of a task stuck at 0% with only "Worker claimed task".
