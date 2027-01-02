@@ -122,6 +122,7 @@ const { createPostgresProviderQuotaStore } = require("./core/provider-quota-post
 const { buildOfflineSmallTalkResponse, createProviderUnavailableError } = require("./core/chat-provider-fallback");
 const { registerTextProviders } = require("./core/provider-adapters");
 const { selectProviders } = require("./core/provider-router");
+const { verifyModelExecutionResult } = require("./core/model-output-verifier");
 const { readOpenAIAsyncIterable, readOpenAICompatibleSSE, readGeminiSSE } = require("./core/provider-streaming");
 const adapterRegistry = new AdapterRegistry();
 
@@ -160,12 +161,8 @@ const executionEngine = new ExecutionEngine({
       ? candidates.find(candidate => candidate.provider === preferred.name)
       : candidates[0] || null;
   },
-  verifier: async ({ execution }) => ({
-    verified: Boolean(execution?.result),
-    reason: execution?.result
-      ? "Provider returned a response."
-      : "Provider returned no response."
-  })
+  verifier: async ({ execution }) =>
+    verifyModelExecutionResult(execution)
 });
 const { CapabilityRegistry } = require("./capabilities/registry");
 const capabilityRegistry = new CapabilityRegistry(pool);
