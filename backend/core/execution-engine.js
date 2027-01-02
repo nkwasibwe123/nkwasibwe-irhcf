@@ -16,7 +16,7 @@
 
 const { validateExecutionRequest } = require("./execution-gate");
 const { isProviderAllowedByBudget } = require("./cost-policy");
-const { ProviderQuotaPool } = require("./provider-quota-pool");
+const { ProviderQuotaPool, isTransientFailure } = require("./provider-quota-pool");
 
 const DEFAULT_PROVIDER_TIMEOUT_MS = 25000;
 const MIN_PROVIDER_TIMEOUT_MS = 1000;
@@ -311,7 +311,8 @@ class ExecutionEngine {
           throw error;
         }
 
-        if (!this.allowFailover) {
+        // Stop on auth, policy, validation and unknown errors; only transient failures may fail over.
+        if (!this.allowFailover || !isTransientFailure(error)) {
           break;
         }
       }
