@@ -230,6 +230,9 @@ class TaskEngine {
       );
       return true;
     } catch (error) {
+      // Inside a caller-owned transaction, propagate failure so the task and
+      // its audit record either commit together or both roll back.
+      if (queryable !== this.pool) throw error;
       console.error("[TASK ENGINE] Lifecycle audit persistence failed:", error?.message || error);
       return false;
     }
