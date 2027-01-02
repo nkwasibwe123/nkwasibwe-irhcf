@@ -116,6 +116,8 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
   }
 
   async function checkReleaseHealth(providerId, target) {
+    try { assertPlainOwnDataRecord(target, "Runtime health-check target"); }
+    catch (error) { throw Object.assign(new Error("Runtime health-check target is not a safe data record."), { status: 400, code: "N_RP_INVALID_HEALTH_TARGET" }); }
     const provider = get("runtime", providerId);
     if (!provider) throw Object.assign(new Error("Runtime health check requires a registered native runtime provider."), { status: 503, code: "N_RP_RUNTIME_PROVIDER_NOT_REGISTERED" });
     if (!target || typeof target !== "object" || typeof target.releaseId !== "string" ||
@@ -137,8 +139,9 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
       artifactDigest: target.artifactDigest
     }));
     const allowed = new Set(["healthy", "statusCode", "latencyMs", "checkedAt"]);
-    if (!result || typeof result !== "object" || Array.isArray(result) ||
-        Object.keys(result).some(key => !allowed.has(key)) || typeof result.healthy !== "boolean" ||
+    try { assertPlainOwnDataRecord(result, "Runtime health-check result"); }
+    catch (error) { throw Object.assign(new Error("Native runtime provider returned an unsafe health-check record."), { status: 502, code: "N_RP_INVALID_PROVIDER_HEALTH_RESULT" }); }
+    if (Object.keys(result).some(key => !allowed.has(key)) || typeof result.healthy !== "boolean" ||
         (result.statusCode !== undefined && (!Number.isInteger(result.statusCode) || result.statusCode < 100 || result.statusCode > 599)) ||
         (result.latencyMs !== undefined && (!Number.isFinite(result.latencyMs) || result.latencyMs < 0 || result.latencyMs > 600000)) ||
         (result.checkedAt !== undefined && (typeof result.checkedAt !== "string" || Number.isNaN(Date.parse(result.checkedAt))))) {
