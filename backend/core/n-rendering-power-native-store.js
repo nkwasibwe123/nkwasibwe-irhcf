@@ -758,6 +758,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function transitionDeployment(deploymentId, expectedStatus, nextStatus, metadata = {}) {
+    const safeDeploymentId = requireNativeResourceId(deploymentId);
     const { canTransitionDeployment } = require("./n-rendering-power-contracts");
     if (!canTransitionDeployment(expectedStatus, nextStatus)) {
       throw Object.assign(new Error("Deployment state transition is not allowed."), { status: 409, code: "N_RP_INVALID_DEPLOYMENT_TRANSITION" });
@@ -766,24 +767,24 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       if (nextStatus === "deploying") {
         const newer = await client.query(
           "SELECT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$1) AS has_newer",
-          [deploymentId]
+          [safeDeploymentId]
         );
         if (newer.rows[0]?.has_newer) throw Object.assign(new Error("A newer deployment exists; this revision cannot be promoted."), { status: 409, code: "N_RP_DEPLOYMENT_SUPERSEDED" });
       }
       const updated = await client.query(
         "UPDATE n_rp_deployments SET status=$3, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, service_id, revision, status, updated_at",
-        [deploymentId, expectedStatus, nextStatus]
+        [safeDeploymentId, expectedStatus, nextStatus]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Deployment state changed or does not exist."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
       const safeMetadata = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : {};
       await client.query(
         "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
-        [deploymentId, expectedStatus, nextStatus, `deployment.${nextStatus}`, JSON.stringify(safeMetadata)]
+        [safeDeploymentId, expectedStatus, nextStatus, `deployment.${nextStatus}`, JSON.stringify(safeMetadata)]
       );
       if (nextStatus === "deploying") {
         const build = await client.query(
           "SELECT d.artifact_digest, s.spec FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id WHERE d.id=$1 FOR UPDATE OF d",
-          [deploymentId]
+          [safeDeploymentId]
         );
         const digest = build.rows[0]?.artifact_digest;
         if (!/^sha256:[a-f0-9]{64}$/.test(String(digest || ""))) {
@@ -793,7 +794,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         const healthCheckPath = typeof build.rows[0].spec?.healthCheckPath === "string" ? build.rows[0].spec.healthCheckPath : null;
         await client.query(
           "INSERT INTO n_rp_releases(id, deployment_id, service_id, artifact_digest, health_check_path) VALUES($1,$2,$3,$4,$5)",
-          [releaseId, deploymentId, updated.rows[0].service_id, digest, healthCheckPath]
+          [releaseId, safeDeploymentId, updated.rows[0].service_id, digest, healthCheckPath]
         );
         await client.query(
           "INSERT INTO n_rp_release_events(release_id, from_status, to_status, event_type, metadata) VALUES($1,NULL,'queued','release.queued',$2::jsonb)",
@@ -806,7 +807,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       }
       await client.query(
         "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) SELECT p.owner_user_id, p.id, 'deployment', $1, $2, $3::jsonb FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE d.id=$1",
-        [deploymentId, `deployment.${nextStatus}`, JSON.stringify({ from: expectedStatus, to: nextStatus })]
+        [safeDeploymentId, `deployment.${nextStatus}`, JSON.stringify({ from: expectedStatus, to: nextStatus })]
       );
       return updated.rows[0];
     });
@@ -846,6 +847,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
 
   async function transitionRelease(releaseId, expectedStatus, nextStatus, metadata = {}) {
+    const safeReleaseId = requireNativeResourceId(releaseId, "N_RP_INVALID_RELEASE_ID", "release");
     const allowed = {
       queued: ["starting", "failed", "stopped"],
       starting: ["healthy", "unhealthy", "failed", "stopped"],
@@ -890,11 +892,11 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         const attestation = input.healthAttestation;
         const current = await client.query(
           "SELECT id, runtime_provider_id, endpoint, artifact_digest FROM n_rp_releases WHERE id=$1 FOR UPDATE",
-          [releaseId]
+          [safeReleaseId]
         );
         if (!current.rowCount) throw Object.assign(new Error("Release state changed or does not exist."), { status: 409, code: "N_RP_RELEASE_STATE_CONFLICT" });
         const issuedAt = Date.parse(attestation.issuedAt);
-        if (attestation.releaseId !== releaseId || attestation.providerId !== current.rows[0].runtime_provider_id ||
+        if (attestation.releaseId !== safeReleaseId || attestation.providerId !== current.rows[0].runtime_provider_id ||
             attestation.endpoint !== current.rows[0].endpoint || attestation.artifactDigest !== current.rows[0].artifact_digest ||
             !Number.isFinite(issuedAt) || Date.now() - issuedAt > 60000 || issuedAt > Date.now() + 5000) {
           throw Object.assign(new Error("Runtime health attestation is stale or does not match this exact release, provider, endpoint and artifact."), { status: 409, code: "N_RP_RUNTIME_HEALTH_ATTESTATION_MISMATCH" });
@@ -905,7 +907,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       }
       const updated = await client.query(
         "UPDATE n_rp_releases SET status=$3, runtime_provider_id=COALESCE($4,runtime_provider_id), endpoint=COALESCE($5,endpoint), health_check_result=COALESCE($6::jsonb,health_check_result), ready_at=CASE WHEN $3='healthy' THEN CURRENT_TIMESTAMP ELSE ready_at END, stopped_at=CASE WHEN $3='stopped' THEN CURRENT_TIMESTAMP ELSE stopped_at END, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, deployment_id, service_id, status, runtime_provider_id, endpoint, health_check_result, rollback_of_deployment_id",
-        [releaseId, expectedStatus, nextStatus, providerId, endpoint, health ? JSON.stringify(health) : null]
+        [safeReleaseId, expectedStatus, nextStatus, providerId, endpoint, health ? JSON.stringify(health) : null]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Release state changed or does not exist."), { status: 409, code: "N_RP_RELEASE_STATE_CONFLICT" });
       const eventMetadata = {
@@ -916,7 +918,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       };
       await client.query(
         "INSERT INTO n_rp_release_events(release_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
-        [releaseId, expectedStatus, nextStatus, `release.${nextStatus}`, JSON.stringify(eventMetadata)]
+        [safeReleaseId, expectedStatus, nextStatus, `release.${nextStatus}`, JSON.stringify(eventMetadata)]
       );
       if (nextStatus === "healthy" && updated.rows[0].rollback_of_deployment_id) {
         const targetDeploymentId = updated.rows[0].rollback_of_deployment_id;
@@ -1025,6 +1027,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function transitionBuild(buildId, expectedStatus, nextStatus, metadata = {}, lease = {}) {
+    const safeBuildId = requireNativeResourceId(buildId, "N_RP_INVALID_BUILD_ID", "build");
     const safeMetadata = normalizeBuildEventMetadata(metadata);
     const allowed = { queued: ["cancelled"], building: ["failed", "cancelled"], succeeded: [], failed: [], cancelled: [] };
     if (!allowed[expectedStatus]?.includes(nextStatus)) {
@@ -1033,16 +1036,16 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return withTransaction(async client => {
       if (expectedStatus === "building") {
         requireBuildLeaseShape(lease);
-        await buildLeases.assertLease(client, buildId, lease.workerId, lease.leaseToken);
+        await buildLeases.assertLease(client, safeBuildId, lease.workerId, lease.leaseToken);
       }
       const updated = await client.query(
         "UPDATE n_rp_builds SET status=$3, lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, deployment_id, status, source_revision, updated_at",
-        [buildId, expectedStatus, nextStatus]
+        [safeBuildId, expectedStatus, nextStatus]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Build state changed or does not exist."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
       await client.query(
         "INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,$2,$3,$4,$5::jsonb)",
-        [buildId, expectedStatus, nextStatus, `build.${nextStatus}`, JSON.stringify(safeMetadata)]
+        [safeBuildId, expectedStatus, nextStatus, `build.${nextStatus}`, JSON.stringify(safeMetadata)]
       );
       const deploymentState = ({ building: "building", failed: "failed", cancelled: "cancelled" })[nextStatus];
       if (deploymentState) {
@@ -1063,6 +1066,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function recordBuildArtifact(buildId, artifact, lease = {}) {
+    const safeBuildId = requireNativeResourceId(buildId, "N_RP_INVALID_BUILD_ID", "build");
     if (!isPlainDataRecord(artifact,
       ["digest", "reference", "sbomDigest", "builderProviderId", "provenance"],
       ["digest", "reference", "builderProviderId", "provenance"]) ||
@@ -1097,7 +1101,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     }
     return withTransaction(async client => {
       requireBuildLeaseShape(lease);
-      await buildLeases.assertLease(client, buildId, lease.workerId, lease.leaseToken);
+      await buildLeases.assertLease(client, safeBuildId, lease.workerId, lease.leaseToken);
       const current = await client.query("SELECT source_revision FROM n_rp_builds WHERE id=$1 AND status='building' FOR UPDATE", [buildId]);
       if (!current.rowCount) throw Object.assign(new Error("Build must be in building state before an artifact can be recorded."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
       if (provenance.sourceRevision !== current.rows[0].source_revision) {
@@ -1117,12 +1121,12 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       }
       const updated = await client.query(
         "UPDATE n_rp_builds SET status='succeeded', lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL, builder_provider_id=$2, artifact_digest=$3, artifact_reference=$4, sbom_digest=$5, provenance=$6::jsonb, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building' RETURNING id, deployment_id, status, artifact_digest, artifact_reference, sbom_digest",
-        [buildId, builderId, digest, reference, sbomDigest, provenanceJson]
+        [safeBuildId, builderId, digest, reference, sbomDigest, provenanceJson]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Build must be in building state before an artifact can be recorded."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
       await client.query(
         "INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,'building','succeeded','build.artifact_recorded',$2::jsonb)",
-        [buildId, JSON.stringify({ builderProviderId: builderId, artifactDigest: digest, sbomDigest })]
+        [safeBuildId, JSON.stringify({ builderProviderId: builderId, artifactDigest: digest, sbomDigest })]
       );
       const deployment = await client.query(
         "UPDATE n_rp_deployments SET status='built', artifact_digest=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building' RETURNING id, service_id",
@@ -1140,7 +1144,9 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function cancelBuildRequest(ownerUserId, deploymentId, reason = "user_requested") {
     const owner = ownerId(ownerUserId);
-    const safeReason = String(reason || "user_requested").slice(0, 120);
+    const safeDeploymentId = requireNativeResourceId(deploymentId);
+    if (reason !== undefined && reason !== null && typeof reason !== "string") throw Object.assign(new Error("Build cancellation reason must be a string."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
+    const safeReason = (reason || "user_requested").slice(0, 120);
     return withTransaction(async client => {
       const current = await client.query(
         `SELECT b.id, b.status, d.id AS deployment_id, d.service_id
@@ -1151,7 +1157,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
            JOIN n_rp_projects p ON p.id=e.project_id
           WHERE p.owner_user_id=$1 AND d.id=$2
           FOR UPDATE OF b, d`,
-        [owner, deploymentId]
+        [owner, safeDeploymentId]
       );
       if (!current.rowCount) return null;
       const build = current.rows[0];
@@ -1179,7 +1185,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       );
       await client.query(
         "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,$2,'cancelled','deployment.owner_cancelled',$3::jsonb)",
-        [deploymentId, build.status, JSON.stringify({ reason: safeReason, buildId: build.id })]
+        [safeDeploymentId, build.status, JSON.stringify({ reason: safeReason, buildId: build.id })]
       );
       await client.query(
         "UPDATE n_rp_services SET lifecycle_state='stopped', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$2)",
