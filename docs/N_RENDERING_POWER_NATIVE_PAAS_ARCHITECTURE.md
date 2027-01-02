@@ -379,3 +379,12 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 - Cancellation is forwarded to the injected agent transport. The adapter itself does not create a microVM, gVisor or Kata boundary and does not claim the agent's filesystem implementation is safe. The remote agent must enforce race-free path resolution, no-follow semantics, quotas, atomic promotion, process teardown and network isolation inside its independently attested boundary.
 - Added adapter tests for missing isolation verification, missing protocol capabilities, opaque workspace handles, confined file creation, chunk bounds and cancellation; wired the tests into root/backend N Rendering Power scripts. Tests have not been run and remain part of the dedicated verification phase.
 - No agent endpoint, credentials, host runtime or production provider has been configured. Build execution remains disabled.
+
+
+## Isolated archive sink failure recovery hardening — verification pending
+
+- If cancellation arrives while the isolated provider allocates staging, the adapter now requests recursive, no-follow, confined discard before returning the cancellation error.
+- Failed directory/file creation releases the adapter's path reservation so a safe retry is not incorrectly reported as a duplicate. If a provider returns a malformed writer with an abort method, the adapter attempts to abort it before surfacing the contract error.
+- A failed discard is surfaced as `N_RP_ARCHIVE_CLEANUP_UNCONFIRMED` instead of being silently treated as successful. The opaque token remains available for a subsequent cleanup retry.
+- Added regression cases for path-reservation recovery, cancellation during staging allocation and cleanup retry. These tests are not run yet; verification remains deferred until the build phase is complete.
+- The adapter still depends on the isolated provider to guarantee actual filesystem confinement and cleanup; a failed remote discard is not proof that the workspace has been removed.
