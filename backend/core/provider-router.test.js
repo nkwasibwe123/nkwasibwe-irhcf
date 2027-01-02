@@ -75,3 +75,25 @@ test("free quota cloud providers remain eligible when quota and terms are verifi
     assert.equal(isProviderAllowedByBudget({ name, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true }, env), true);
   }
 });
+
+test("model router selects only providers that satisfy task capability requirements", () => {
+  const providers = [
+    { name: "local", configured: true, available: true, priority: 1 },
+    { name: "openai", configured: true, available: true, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true, priority: 2 },
+    { name: "gemini", configured: true, available: true, costClass: "free_quota", freeQuotaAvailable: true, termsVerified: true, priority: 3 }
+  ];
+  const video = selectProviders({ providers, taskType: "video", env: { IRHCF_ZERO_COST_MODE: "true" } });
+  assert.equal(video.selected.provider, "gemini");
+  assert.deepEqual(video.requirements, ["video"]);
+});
+
+test("model router fails closed when no configured provider supports a specialized task", () => {
+  const result = selectProviders({
+    providers: [{ name: "local", configured: true, available: true }],
+    taskType: "video",
+    env: localEnv
+  });
+  assert.equal(result.canExecute, false);
+  assert.equal(result.selected, null);
+  assert.deepEqual(result.candidates, []);
+});
