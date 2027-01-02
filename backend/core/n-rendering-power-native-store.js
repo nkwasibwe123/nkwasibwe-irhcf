@@ -1245,8 +1245,14 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   async function cancelBuildRequest(ownerUserId, deploymentId, reason = "user_requested") {
     const owner = ownerId(ownerUserId);
     const safeDeploymentId = requireNativeResourceId(deploymentId);
-    if (reason !== undefined && reason !== null && typeof reason !== "string") throw Object.assign(new Error("Build cancellation reason must be a string."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
-    const safeReason = (reason || "user_requested").slice(0, 120);
+    if (reason !== undefined && reason !== null && typeof reason !== "string") {
+      throw Object.assign(new Error("Build cancellation reason must be a primitive string."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
+    }
+    const safeReason = reason == null || reason === "" ? "user_requested" : reason;
+    if (safeReason.length > 120 || /[\\u0000-\\u001f\\u007f]/.test(safeReason) ||
+        /(?:bearer\\s+|password\\s*[:=]|token\\s*[:=]|secret\\s*[:=]|credential\\s*[:=]|api[_-]?key\\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(safeReason)) {
+      throw Object.assign(new Error("Build cancellation reason must be bounded, printable and free of secret-like content."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
+    }
     if (/(?:bearer\\s+|password\\s*[:=]|token\\s*[:=]|api[_-]?key\\s*[:=]|secret\\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(safeReason)) {
       throw Object.assign(new Error("Build cancellation reason must not contain secret-like content."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
     }
