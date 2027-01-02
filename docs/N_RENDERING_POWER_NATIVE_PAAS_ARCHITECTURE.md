@@ -521,3 +521,11 @@ Native store project and environment creation now requires plain own-data input 
 - Deployment creation now requires the idempotency key to be a primitive string before trimming or validating its safe character set. Objects and boxed strings are rejected without coercion.
 - This prevents caller-controlled toString()/valueOf() execution at the deployment request boundary and ensures invalid key types fail before database access.
 - Added regression coverage for hostile coercion hooks and malformed key types. Tests remain deferred to the dedicated verification phase.
+
+
+### Secret input boundary hardening (verification pending)
+
+- Native secret write/delete paths now accept only primitive, canonical service identifiers and uppercase secret names; boxed strings and coercive objects are rejected without invoking caller-controlled conversion hooks.
+- Secret values must be non-empty primitive strings, contain no NUL byte, and remain within a 64 KiB UTF-8 byte bound before encryption or database access.
+- Execution-time secret retrieval validates the service identifier before querying storage.
+- Regression tests cover coercive objects, boxed strings, empty/oversized values, invalid names and service IDs, and assert rejection occurs before database access. These tests are added but intentionally not run during the build phase.
