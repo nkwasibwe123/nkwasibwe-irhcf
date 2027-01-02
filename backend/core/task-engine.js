@@ -2033,6 +2033,26 @@ function createTaskRouter({
       });
       const suppliedMetadata = req.body?.metadata && typeof req.body.metadata === "object" &&
         !Array.isArray(req.body.metadata) ? req.body.metadata : {};
+      // Recompute security-sensitive analysis on the server. Never trust a
+      // client-supplied taskAnalysis object to bypass clarification or policy.
+      const taskAnalysis = analyzeTask(taskText, {
+        userId: req.user.id,
+        sessionId: req.body?.sessionId || null,
+        chatProfile: suppliedMetadata.chatProfile || null
+      });
+      const clarification = taskAnalysis?.preflight?.clarification;
+      if (clarification?.required === true) {
+        return res.status(422).json({
+          success: false,
+          code: clarification.code || "TASK_CLARIFICATION_REQUIRED",
+          error: "The task needs clarification before it can be queued.",
+          clarification: {
+            required: true,
+            question: String(clarification.question || "Please clarify the requested task.").slice(0, 500)
+          },
+          taskCreated: false
+        });
+      }
       const created = await engine.createTask({
         userId: req.user.id,
         task: taskText,
@@ -2040,11 +2060,7 @@ function createTaskRouter({
         priority: req.body?.priority,
         metadata: {
           ...suppliedMetadata,
-          taskAnalysis: suppliedMetadata.taskAnalysis || analyzeTask(taskText, {
-            userId: req.user.id,
-            sessionId: req.body?.sessionId || null,
-            chatProfile: suppliedMetadata.chatProfile || null
-          }),
+          taskAnalysis,
           requestCapabilityPlan: capabilityPlan
         },
         maxAttempts: req.body?.maxAttempts,
