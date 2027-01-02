@@ -815,3 +815,25 @@ test("native build and release metadata reject accessors, symbols and coercive v
   assert.equal(coercionCalls, 0, "caller-defined coercion hooks must never be invoked");
   assert.equal(pool.statements.length, before, "invalid metadata must be rejected before database access");
 });
+
+test("deployment transition metadata rejects executable JSON hooks and nested accessors before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  let getterCalls = 0;
+  let jsonHookCalls = 0;
+  const toJson = { toJSON() { jsonHookCalls++; return { hidden: true }; } };
+  const nested = {};
+  Object.defineProperty(nested, "value", { enumerable: true, get() { getterCalls++; return "unsafe"; } });
+  const cyclic = {};
+  cyclic.self = cyclic;
+  const cases = [toJson, { nested }, cyclic, Object.assign(Object.create({ inherited: true }), { reason: "unsafe" })];
+  for (const metadata of cases) {
+    await assert.rejects(
+      () => store.transitionDeployment("deployment-1", "queued", "cancelled", metadata),
+      error => error.status === 400 && error.code === "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA"
+    );
+  }
+  assert.equal(getterCalls, 0, "nested accessors must never be invoked");
+  assert.equal(jsonHookCalls, 0, "toJSON hooks must never be invoked");
+  assert.equal(pool.statements.length, 0, "unsafe metadata must be rejected before transaction/database access");
+});
