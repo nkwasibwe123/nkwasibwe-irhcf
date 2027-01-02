@@ -139,6 +139,23 @@ test("source transport rejects excessive declared content length before reading 
   );
 });
 
+test("source transport rejects ambiguous and malformed Content-Length headers", async () => {
+  const resolveTarget = async input => ({
+    sourceUrl: input, hostname: "example.org", protocol: "https:",
+    addresses: [{ address: "93.184.216.34", family: 4 }]
+  });
+  for (const contentLength of [["2", "3"], "2,3", "not-a-number", "999999999999999999999999999999999999999"]) {
+    await assert.rejects(
+      () => fetchPinnedHttpsSource("https://example.org/archive", {
+        maxBytes: 10,
+        resolveTarget,
+        requestImpl: fakeRequest([{ statusCode: 200, headers: { "content-length": contentLength }, body: "ok" }], [])
+      }),
+      error => error.code === "N_RP_SOURCE_RESPONSE_TOO_LARGE"
+    );
+  }
+});
+
 test("source transport rejects oversized response bodies", async () => {
   const seen = [];
   await assert.rejects(
