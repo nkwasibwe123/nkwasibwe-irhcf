@@ -846,6 +846,16 @@ function analyzeTask(task, context = {}) {
 
   const { understandIntent, buildDependencyPlan } = require("./intent-understanding");
   const intent = understandIntent(normalizedTask);
+
+  // Use the deeper intent layer to recover clearly expressed multilingual
+  // tasks that the legacy classifier does not yet recognize. Never override
+  // an explicit non-general classification or a user-selected specialist mode.
+  if (classification.type === "general" &&
+      intent.classification.type !== "general" &&
+      intent.classification.confidence >= 0.8) {
+    classification = { ...intent.classification };
+  }
+
   const capabilities = detectCapabilities(normalizedTask, classification);
   for (const capability of Array.isArray(chatProfile?.capabilities) ? chatProfile.capabilities : []) {
     const normalizedCapability = String(capability || "").trim().toLowerCase();
