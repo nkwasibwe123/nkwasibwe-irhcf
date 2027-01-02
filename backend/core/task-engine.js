@@ -238,6 +238,23 @@ class TaskEngine {
     }
   }
 
+  async persistRequiredApprovals(queryable, task, userId, taskAnalysis) {
+    const approvals = Array.isArray(taskAnalysis?.approvalRequirements?.approvals)
+      ? taskAnalysis.approvalRequirements.approvals : [];
+    const unique = [...new Map(approvals
+      .filter(item => item?.required === true && typeof item.action === "string")
+      .map(item => [item.action, item])).values()];
+    for (const item of unique) {
+      await queryable.query(
+        `INSERT INTO task_approval_requests
+          (task_id, user_id, action, status, reason, requested_by, expires_at)
+         VALUES ($1, $2, $3, 'pending', $4, $2, CURRENT_TIMESTAMP + INTERVAL '7 days')
+         ON CONFLICT (task_id, user_id, action) DO NOTHING`,
+        [task.id, userId, String(item.action).slice(0, 120), String(item.reason || "High-impact task requires explicit approval.").slice(0, 1000)]
+      );
+    }
+    return unique.length;
+  }
   async createTask({
     userId,
     task,
@@ -310,6 +327,7 @@ class TaskEngine {
     const cleanIdempotencyKey = idempotencyKey == null ? "" : safeText(idempotencyKey, 200);
     if (!cleanIdempotencyKey) {
       const created = await insertTask(this.pool);
+      await this.persistRequiredApprovals(this.pool, created, userId, taskMetadata.taskAnalysis);
       await this.recordLifecycleEvent({
         eventType: "task.created", taskId: created?.id, userId, actorType: "user",
         outcome: "accepted", details: { status: created?.status, requestFingerprint }
@@ -357,6 +375,7 @@ class TaskEngine {
         return prior.rows[0];
       }
       const created = await insertTask(client);
+      await this.persistRequiredApprovals(client, created, userId, taskMetadata.taskAnalysis);
       await client.query(
         `UPDATE task_idempotency_keys SET task_id = $3, updated_at = CURRENT_TIMESTAMP
          WHERE user_id = $1 AND idempotency_key = $2`,
