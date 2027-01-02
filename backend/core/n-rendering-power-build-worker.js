@@ -64,6 +64,42 @@ function createNativeBuildWorker({
     return entry ? providers.get("builder", entry.id) : null;
   }
 
+  async function stopBuilderWithBound(builder, context) {
+    if (typeof builder.stop !== "function") return false;
+    builderStopPending = true;
+    const stopPromise = Promise.resolve().then(() => builder.stop(context));
+    activeBuilderStopPromise = stopPromise;
+    stopPromise.then(result => {
+      builderStopPending = !(result?.terminated === true && result?.reaped === true);
+      if (activeBuilderStopPromise === stopPromise) activeBuilderStopPromise = null;
+    }, () => {
+      builderStopPending = true;
+      if (activeBuilderStopPromise === stopPromise) activeBuilderStopPromise = null;
+    });
+    let timeoutHandle;
+    const timeoutPromise = new Promise(resolve => {
+      timeoutHandle = setTimeoutFn(() => resolve(null), 30000);
+      if (typeof timeoutHandle?.unref === "function") timeoutHandle.unref();
+    });
+    try {
+      const result = await Promise.race([stopPromise, timeoutPromise]);
+      const confirmed = result?.terminated === true && result?.reaped === true;
+      if (result === null) {
+        // Keep the unresolved stop promise visible. A late confirmed teardown
+        // clears the gate; until then no subsequent build may be claimed.
+        builderStopPending = true;
+        return false;
+      }
+      builderStopPending = !confirmed;
+      return confirmed;
+    } catch {
+      builderStopPending = true;
+      return false;
+    } finally {
+      if (timeoutHandle) clearTimeoutFn(timeoutHandle);
+    }
+  }
+
   async function processOnce() {
     if (!active) return { active: false, processed: false, executionStarted: false, reason: "N_RP_BUILD_WORKER_DISABLED" };
     if (builderStopPending || activeBuilderStopPromise) return { active: true, processed: false, executionStarted: false, blocked: true, reason: "N_RP_BUILDER_STOP_PENDING" };
@@ -243,20 +279,14 @@ function createNativeBuildWorker({
         lastError = code;
         let teardownConfirmed = !buildExecutionStarted || buildProviderSettled;
         if ((buildTimedOut || heartbeatFailure || activeShutdownRequested) && typeof builder.stop === "function") {
-          builderStopPending = true;
-          try {
-            const stopResult = await builder.stop({
-              buildId: claim.id,
-              deploymentId: claim.deployment_id,
-              leaseGeneration: claim.lease_generation,
-              reason: buildTimedOut ? "timeout" : heartbeatFailure ? "lease_lost" : "worker_shutdown"
-            });
-            teardownConfirmed = teardownConfirmed || (stopResult?.terminated === true && stopResult?.reaped === true);
-            if (teardownConfirmed) builderStopPending = false;
-            else lastError = "N_RP_BUILDER_STOP_UNCONFIRMED";
-          } catch (stopError) {
-            lastError = String(stopError?.code || "N_RP_BUILDER_STOP_FAILED").slice(0, 120);
-          }
+          const stopConfirmed = await stopBuilderWithBound(builder, {
+            buildId: claim.id,
+            deploymentId: claim.deployment_id,
+            leaseGeneration: claim.lease_generation,
+            reason: buildTimedOut ? "timeout" : heartbeatFailure ? "lease_lost" : "worker_shutdown"
+          });
+          teardownConfirmed = teardownConfirmed || stopConfirmed;
+          if (!stopConfirmed) lastError = "N_RP_BUILDER_STOP_UNCONFIRMED";
         }
         if (activeShutdownRequested) {
           if (teardownConfirmed && typeof store.releaseBuildLease === "function") {
@@ -319,9 +349,8 @@ function createNativeBuildWorker({
     if (pending) {
       try { await pending; } catch { /* processOnce records its own bounded error state. */ }
     }
-    if (activeBuilderStopPromise) {
-      try { await activeBuilderStopPromise; } catch { /* teardown state remains visible */ }
-    }
+    // A provider stop request is bounded inside processOnce. Do not await an
+    // unresolved provider promise here; runtime state keeps the teardown gate visible.
     return getRuntimeState();
   }
 
