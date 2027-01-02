@@ -494,3 +494,8 @@ This does **not** mean ZIP/TAR parsing or filesystem extraction is available yet
 ### Provider registration record integrity
 
 Native provider registration now accepts only plain records with own data properties. Symbol keys, custom prototypes, and accessor properties are rejected before provider fields are inspected or copied, preventing registration-time getters from executing. Builder isolation evidence and its resource-limit record receive the same own-data validation before any evidence fields are read. Regression coverage was added for provider-level and nested evidence getters, symbol keys, and custom prototypes. These changes are implementation-only until the dedicated verification phase; they do not enable build or release execution.
+
+
+### Runtime health-check data integrity
+
+Release health-check requests and provider responses are now required to be plain own-data records. Accessor properties, symbol keys, and custom prototypes are rejected before any fields are read, preventing untrusted request objects or provider responses from executing getters during validation or attestation creation. Regressions cover both target and provider-result getters and assert that they are never invoked. Verification remains deferred; this hardening does not activate runtime deployment or release execution.
