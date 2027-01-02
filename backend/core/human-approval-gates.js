@@ -32,6 +32,11 @@ const APPROVAL_RULES = Object.freeze({
     action: "credential_or_permission_change",
     label: "Credential or permission change",
     reason: "The action may expose credentials or expand access."
+  },
+  credential_or_access: {
+    action: "credential_or_permission_change",
+    label: "Credential or permission change",
+    reason: "The action may expose credentials or expand access."
   }
 });
 
