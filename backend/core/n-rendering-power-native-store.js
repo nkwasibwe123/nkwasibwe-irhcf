@@ -803,7 +803,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       }
       const serviceState = ({ queued: "queued", building: "building", built: "built", deploying: "deploying", live: "live", failed: "failed", cancelled: "stopped" })[nextStatus];
       if (serviceState) {
-        await client.query("UPDATE n_rp_services SET lifecycle_state=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$3)", [updated.rows[0].service_id, serviceState, deploymentId]);
+        await client.query("UPDATE n_rp_services SET lifecycle_state=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM n_rp_deployments current JOIN n_rp_deployments newer ON newer.service_id=current.service_id AND newer.revision>current.revision WHERE current.id=$3)", [updated.rows[0].service_id, serviceState, safeDeploymentId]);
       }
       await client.query(
         "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) SELECT p.owner_user_id, p.id, 'deployment', $1, $2, $3::jsonb FROM n_rp_deployments d JOIN n_rp_services s ON s.id=d.service_id JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE d.id=$1",
@@ -1102,7 +1102,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return withTransaction(async client => {
       requireBuildLeaseShape(lease);
       await buildLeases.assertLease(client, safeBuildId, lease.workerId, lease.leaseToken);
-      const current = await client.query("SELECT source_revision FROM n_rp_builds WHERE id=$1 AND status='building' FOR UPDATE", [buildId]);
+      const current = await client.query("SELECT source_revision FROM n_rp_builds WHERE id=$1 AND status='building' FOR UPDATE", [safeBuildId]);
       if (!current.rowCount) throw Object.assign(new Error("Build must be in building state before an artifact can be recorded."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
       if (provenance.sourceRevision !== current.rows[0].source_revision) {
         throw Object.assign(new Error("Build provenance source revision does not match the queued source revision."), { status: 400, code: "N_RP_BUILD_PROVENANCE_MISMATCH" });
@@ -1111,7 +1111,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         throw Object.assign(new Error("Signed build provenance verification is not configured; artifact acceptance remains disabled."), { status: 503, code: "N_RP_BUILD_PROVENANCE_VERIFIER_NOT_CONFIGURED" });
       }
       const provenanceVerified = verifyBuildProvenance({
-        buildId,
+        buildId: safeBuildId,
         sourceRevision: current.rows[0].source_revision,
         artifact: { digest, reference, sbomDigest, builderProviderId: builderId },
         provenance
