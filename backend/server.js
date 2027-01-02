@@ -126,11 +126,17 @@ const { evaluateOutput } = require("./core/independent-output-evaluator");
 const { selectMemoryContext } = require("./core/memory-context-selector");
 const { createCentralAuthorizationStore } = require("./core/central-authorization-store");
 const { createCentralAuthorizationRouter } = require("./routes/central-authorization");
+const { ToolContractRegistry } = require("./core/tool-contract-registry");
 const { readOpenAIAsyncIterable, readOpenAICompatibleSSE, readGeminiSSE } = require("./core/provider-streaming");
 const adapterRegistry = new AdapterRegistry();
 
+const centralAuthorizationStore = createCentralAuthorizationStore({ pool });
+const centralToolRegistry = new ToolContractRegistry({
+  authorize: ({ userId, tool }) => centralAuthorizationStore.authorizeTool({ userId, tool })
+});
 const providerQuotaPool = new ProviderQuotaPool({ store: createPostgresProviderQuotaStore(pool) });
 const executionEngine = new ExecutionEngine({
+  toolRegistry: centralToolRegistry,
   adapterRegistry,
   quotaPool: providerQuotaPool,
   providerSelector: async ({ candidates, capabilities = [], metadata = {} }) => {
@@ -33399,8 +33405,6 @@ app.use(
   "/api/self-improvement",
   createSelfImprovementRouter({ pool, authenticateToken, taskEngine: persistentTaskEngine, selfImprovementWorker, selfImprovementBuildWorker })
 );
-
-const centralAuthorizationStore = createCentralAuthorizationStore({ pool });
 
 app.use(
   "/api/central-intelligence",
