@@ -1055,9 +1055,12 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   function requireBuildLeaseShape(lease) {
-    if (!lease || typeof lease.workerId !== "string" || typeof lease.leaseToken !== "string" || lease.leaseToken.length < 32) {
-      throw Object.assign(new Error("A valid build worker identity and lease token are required."), { status: 401, code: "N_RP_BUILD_LEASE_INVALID" });
+    if (!isPlainDataRecord(lease, ["workerId", "leaseToken"], ["workerId", "leaseToken"]) ||
+        typeof lease.workerId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{2,127}$/.test(lease.workerId) ||
+        typeof lease.leaseToken !== "string" || lease.leaseToken.length < 32 || lease.leaseToken.length > 4096) {
+      throw Object.assign(new Error("A valid plain build worker lease record is required."), { status: 401, code: "N_RP_BUILD_LEASE_INVALID" });
     }
+    return { workerId: lease.workerId, leaseToken: lease.leaseToken };
   }
 
   function normalizeBuildEventMetadata(metadata) {
@@ -1097,10 +1100,10 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     if (!allowed[expectedStatus]?.includes(nextStatus)) {
       throw Object.assign(new Error("Build state transition is not allowed."), { status: 409, code: "N_RP_INVALID_BUILD_TRANSITION" });
     }
+    const safeLease = expectedStatus === "building" ? requireBuildLeaseShape(lease) : null;
     return withTransaction(async client => {
-      if (expectedStatus === "building") {
-        requireBuildLeaseShape(lease);
-        await buildLeases.assertLease(client, safeBuildId, lease.workerId, lease.leaseToken);
+      if (safeLease) {
+        await buildLeases.assertLease(client, safeBuildId, safeLease.workerId, safeLease.leaseToken);
       }
       const updated = await client.query(
         "UPDATE n_rp_builds SET status=$3, lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status=$2 RETURNING id, deployment_id, status, source_revision, updated_at",
@@ -1163,9 +1166,9 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
          !provenanceJson || provenanceJson.length > 32768 || /secret|token|password|credential|api.?key|private.?key/i.test(provenanceJson)) {
       throw Object.assign(new Error("Build artifact must include verified SHA-256 digest, immutable OCI reference, builder identity and provenance."), { status: 400, code: "N_RP_INVALID_BUILD_ARTIFACT" });
     }
+    const safeLease = requireBuildLeaseShape(lease);
     return withTransaction(async client => {
-      requireBuildLeaseShape(lease);
-      await buildLeases.assertLease(client, safeBuildId, lease.workerId, lease.leaseToken);
+      await buildLeases.assertLease(client, safeBuildId, safeLease.workerId, safeLease.leaseToken);
       const current = await client.query("SELECT source_revision FROM n_rp_builds WHERE id=$1 AND status='building' FOR UPDATE", [safeBuildId]);
       if (!current.rowCount) throw Object.assign(new Error("Build must be in building state before an artifact can be recorded."), { status: 409, code: "N_RP_BUILD_STATE_CONFLICT" });
       if (provenance.sourceRevision !== current.rows[0].source_revision) {
