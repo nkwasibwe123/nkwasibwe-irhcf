@@ -919,3 +919,23 @@ test("build event metadata snapshots proxy descriptors and cancellation rejects 
   assert.equal(getTrapCalls, 0, "metadata validation must use own descriptors, not proxy get operations");
   assert.equal(pool.statements.length, before, "unsafe build metadata must be rejected before database access");
 });
+
+test("build cancellation reasons reject secret-like, control-character and oversized values before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const invalidReasons = [
+    { toString() { throw new Error("coercion must not run"); } },
+    "token=example-secret-value",
+    "password:example-secret-value",
+    "Bearer example-secret-value",
+    "line one\\nline two",
+    "x".repeat(121)
+  ];
+  for (const reason of invalidReasons) {
+    await assert.rejects(
+      store.cancelBuildRequest("7", "deployment-1", reason),
+      error => error.status === 400 && error.code === "N_RP_INVALID_BUILD_EVENT_METADATA"
+    );
+  }
+  assert.equal(pool.statements.length, 0, "unsafe cancellation reasons must be rejected before database access");
+});
