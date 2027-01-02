@@ -618,3 +618,7 @@ Release-transition provider identifiers are bounded printable primitive strings,
 ### Native release endpoint and reason bounds (verification pending)
 
 Runtime release endpoints are now limited to 2,048 characters and reject whitespace/control characters (including C1 controls), missing hostnames, credentials, query strings and fragments. Release-event reasons reject C0/C1 control characters, excessive length and common credential-bearing patterns before transaction acquisition. Regression cases cover oversized endpoints, tab/newline-like endpoint content and C1 control characters in reasons. Tests remain deferred to the dedicated verification phase.
+
+## Native runtime health target boundary (verification pending)
+
+Provider-issued runtime health checks now validate release identifiers against a bounded primitive-string format, cap endpoint length, reject control/whitespace characters and require credential-free HTTP(S) endpoints with a hostname and no query or fragment. Health-check paths are bounded and reject traversal segments, encoded dot/slash/backslash forms, query strings, fragments, control characters and backslashes before the provider is invoked. Regression coverage verifies invalid targets are rejected without calling the provider. Tests remain unexecuted until the dedicated verification phase.
