@@ -593,3 +593,7 @@ Release-transition metadata and build artifact/provenance records are copied fro
 ### Build-event metadata and cancellation reason boundary (verification pending)
 
 Build-event metadata is enumerated and copied from own data-property descriptors before scalar and size validation, avoiding ordinary property reads on caller-controlled records. Owner-requested build cancellation now rejects secret-like reason strings (for example, credential assignments) rather than persisting them into event history. Regression coverage exercises proxy records with throwing `get` traps and secret-like cancellation reasons, asserting rejection before database access. Tests remain deferred to the dedicated verification phase.
+
+## Build cancellation reason boundary (verification pending)
+
+Owner-initiated build cancellation now accepts only a primitive string reason, applies a strict 120-character limit, rejects control characters and common secret-bearing patterns, and persists only the validated value. Invalid values are rejected before opening a database transaction. Regression coverage includes coercive objects, credential-like strings, control characters and oversized reasons. Tests remain unexecuted until the dedicated verification phase.
