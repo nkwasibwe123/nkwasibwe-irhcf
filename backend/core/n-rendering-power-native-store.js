@@ -13,7 +13,7 @@ function isPlainDataRecord(value, allowedKeys, requiredKeys = []) {
     if (prototype !== Object.prototype && prototype !== null) return false;
     if (Object.getOwnPropertySymbols(value).length) return false;
     const keys = Object.getOwnPropertyNames(value);
-    if (keys.some(key => !allowedKeys.includes(key)) || requiredKeys.some(key => !keys.includes(key))) return false;
+    if ((allowedKeys && keys.some(key => !allowedKeys.includes(key))) || requiredKeys.some(key => !keys.includes(key))) return false;
     return keys.every(key => {
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       return !!descriptor && Object.prototype.hasOwnProperty.call(descriptor, "value");
@@ -776,7 +776,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         [safeDeploymentId, expectedStatus, nextStatus]
       );
       if (!updated.rowCount) throw Object.assign(new Error("Deployment state changed or does not exist."), { status: 409, code: "N_RP_DEPLOYMENT_STATE_CONFLICT" });
-      if (metadata != null && !isPlainDataRecord(metadata, Object.getOwnPropertyNames(metadata))) {
+      if (metadata != null && !isPlainDataRecord(metadata, null)) {
         throw Object.assign(new Error("Deployment event metadata must be a plain data record without accessors or symbols."), { status: 400, code: "N_RP_INVALID_DEPLOYMENT_EVENT_METADATA" });
       }
       const safeMetadata = metadata == null ? {} : metadata;
