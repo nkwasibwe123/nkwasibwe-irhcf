@@ -308,42 +308,47 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function listAuditEvents(userId, projectId, limit = 50, offset = 0) {
+    const owner = ownerId(userId);
+    const safeProjectId = requireNativeResourceId(projectId, "N_RP_INVALID_PROJECT_ID", "project");
     const safeLimit = Number.isInteger(limit) ? Math.max(1, Math.min(100, limit)) : 50;
     const safeOffset = Number.isInteger(offset) ? Math.max(0, Math.min(10000, offset)) : 0;
     const result = await pool.query(
       "SELECT a.id, a.resource_type, a.resource_id, a.action, a.metadata, a.created_at FROM n_rp_audit_events a JOIN n_rp_projects p ON p.id=a.project_id WHERE a.owner_user_id=$1 AND p.owner_user_id=$1 AND p.id=$2 ORDER BY a.created_at DESC, a.id DESC LIMIT $3 OFFSET $4",
-      [ownerId(userId), projectId, safeLimit, safeOffset]
+      [owner, safeProjectId, safeLimit, safeOffset]
     );
     return result.rows;
   }
 
   async function createEnvironment(userId, projectId, input) {
     const owner = ownerId(userId);
+    const safeProjectId = requireNativeResourceId(projectId, "N_RP_INVALID_PROJECT_ID", "project");
     if (!isPlainDataRecord(input, ["name"], ["name"]) || typeof input.name !== "string") throw Object.assign(new Error("Environment input must be a plain record containing a string name."), { status: 400, code: "N_RP_INVALID_ENVIRONMENT" });
     const name = input.name.trim().toLowerCase();
     if (!/^(production|staging|development|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$/.test(name)) {
       throw Object.assign(new Error("Environment name is invalid."), { status: 400, code: "N_RP_INVALID_ENVIRONMENT" });
     }
     return withTransaction(async client => {
-      const project = await client.query("SELECT id FROM n_rp_projects WHERE id=$1 AND owner_user_id=$2 FOR UPDATE", [projectId, owner]);
+      const project = await client.query("SELECT id FROM n_rp_projects WHERE id=$1 AND owner_user_id=$2 FOR UPDATE", [safeProjectId, owner]);
       if (!project.rowCount) throw Object.assign(new Error("Project not found."), { status: 404, code: "N_RP_PROJECT_NOT_FOUND" });
       const id = randomUUID();
       const result = await client.query(
         "INSERT INTO n_rp_environments(id, project_id, name) VALUES($1,$2,$3) RETURNING id, project_id, name, created_at",
-        [id, projectId, name]
+        [id, safeProjectId, name]
       );
       await client.query(
         "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action) VALUES($1,$2,'environment',$3,'environment.created')",
-        [owner, projectId, id]
+        [owner, safeProjectId, id]
       );
       return result.rows[0];
     });
   }
 
   async function listEnvironments(userId, projectId) {
+    const owner = ownerId(userId);
+    const safeProjectId = requireNativeResourceId(projectId, "N_RP_INVALID_PROJECT_ID", "project");
     const result = await pool.query(
       "SELECT e.id, e.project_id, e.name, e.created_at FROM n_rp_environments e JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND p.id=$2 ORDER BY e.created_at",
-      [ownerId(userId), projectId]
+      [owner, safeProjectId]
     );
     return result.rows;
   }
@@ -412,17 +417,18 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function createService(userId, environmentId, normalizedSpec) {
     const owner = ownerId(userId);
+    const safeEnvironmentId = requireNativeResourceId(environmentId, "N_RP_INVALID_ENVIRONMENT_ID", "environment");
     return withTransaction(async client => {
       const env = await client.query(
         "SELECT e.id, p.id AS project_id FROM n_rp_environments e JOIN n_rp_projects p ON p.id=e.project_id WHERE e.id=$1 AND p.owner_user_id=$2 FOR UPDATE",
-        [environmentId, owner]
+        [safeEnvironmentId, owner]
       );
       if (!env.rowCount) throw Object.assign(new Error("Environment not found."), { status: 404, code: "N_RP_ENVIRONMENT_NOT_FOUND" });
       await assertOwnerResourceQuota(client, owner, normalizedSpec);
       const id = randomUUID();
       const result = await client.query(
         "INSERT INTO n_rp_services(id, environment_id, name, service_type, runtime, spec) VALUES($1,$2,$3,$4,$5,$6::jsonb) RETURNING id, environment_id, name, service_type, runtime, spec_version, lifecycle_state, created_at",
-        [id, environmentId, normalizedSpec.name, normalizedSpec.type, normalizedSpec.runtime, JSON.stringify(normalizedSpec)]
+        [id, safeEnvironmentId, normalizedSpec.name, normalizedSpec.type, normalizedSpec.runtime, JSON.stringify(normalizedSpec)]
       );
       await client.query(
         "INSERT INTO n_rp_service_spec_revisions(service_id, version, spec, created_by) VALUES($1,1,$2::jsonb,$3)",
@@ -437,6 +443,8 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function getService(userId, serviceId) {
+    const owner = ownerId(userId);
+    const safeServiceId = requireSecretServiceId(serviceId);
     const result = await pool.query(
       "SELECT s.id, s.environment_id, s.name, s.service_type, s.runtime, s.spec, s.spec_version, s.lifecycle_state, s.created_at, s.updated_at FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND s.id=$2",
       [owner, safeServiceId]
@@ -499,9 +507,11 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
   }
 
   async function listServices(userId, environmentId) {
+    const owner = ownerId(userId);
+    const safeEnvironmentId = requireNativeResourceId(environmentId, "N_RP_INVALID_ENVIRONMENT_ID", "environment");
     const result = await pool.query(
       "SELECT s.id, s.environment_id, s.name, s.service_type, s.runtime, s.spec, s.spec_version, s.lifecycle_state, s.created_at, s.updated_at FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE p.owner_user_id=$1 AND e.id=$2 ORDER BY s.created_at DESC",
-      [ownerId(userId), environmentId]
+      [owner, safeEnvironmentId]
     );
     return result.rows;
   }
