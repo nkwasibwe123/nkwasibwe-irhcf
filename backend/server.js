@@ -16711,6 +16711,104 @@ async function deleteLongTermMemory(userId, memoryId) {
 // ============================================================
 
 // ============================================================
+// AGENT MEMORY PROPOSAL REVIEW API
+// Proposals are private to the authenticated owner and never
+// enter model context until explicitly approved.
+// ============================================================
+
+app.get("/api/memory/agent-proposals", authenticateToken, async (req, res) => {
+  try {
+    const requestedLimit = Number(req.query?.limit);
+    const limit = Number.isFinite(requestedLimit)
+      ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 50)
+      : 20;
+    const result = await pool.query(
+      `SELECT id, memory_key, memory_value, memory_type, importance,
+              metadata, created_at, updated_at
+       FROM user_memory
+       WHERE user_id = $1
+         AND metadata->>'source' = 'agent_workforce'
+         AND metadata->>'approvalStatus' = 'pending'
+       ORDER BY created_at DESC, id DESC
+       LIMIT $2`,
+      [req.user.id, limit]
+    );
+    return res.json({ success: true, proposals: result.rows });
+  } catch (error) {
+    console.error("[AGENT_MEMORY] Proposal list failed:", error);
+    return res.status(500).json({
+      success: false,
+      error: "Could not load agent memory proposals.",
+      code: "AGENT_MEMORY_PROPOSAL_LIST_FAILED"
+    });
+  }
+});
+
+app.post("/api/memory/agent-proposals/:memoryId/review", authenticateToken, async (req, res) => {
+  const decision = String(req.body?.decision || "").trim().toLowerCase();
+  if (!["approve", "reject"].includes(decision)) {
+    return res.status(400).json({
+      success: false,
+      error: "Decision must be approve or reject.",
+      code: "AGENT_MEMORY_DECISION_INVALID"
+    });
+  }
+
+  const memoryId = Number(req.params.memoryId);
+  if (!Number.isSafeInteger(memoryId) || memoryId <= 0) {
+    return res.status(400).json({
+      success: false,
+      error: "A valid memory proposal ID is required.",
+      code: "AGENT_MEMORY_ID_INVALID"
+    });
+  }
+
+  try {
+    const approved = decision === "approve";
+    const result = await pool.query(
+      `UPDATE user_memory
+       SET metadata = jsonb_set(
+             jsonb_set(COALESCE(metadata, '{}'::jsonb),
+                       '{approvalStatus}', to_jsonb($3::text), true),
+             '{contextConsent}', to_jsonb($4::boolean), true
+           ),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1
+         AND user_id = $2
+         AND metadata->>'source' = 'agent_workforce'
+         AND metadata->>'approvalStatus' = 'pending'
+       RETURNING id, memory_key, memory_value, memory_type, importance,
+                 metadata, created_at, updated_at`,
+      [memoryId, req.user.id, approved ? "approved" : "rejected", approved]
+    );
+
+    if (!result.rows.length) {
+      return res.status(404).json({
+        success: false,
+        error: "Pending agent memory proposal not found.",
+        code: "AGENT_MEMORY_PROPOSAL_NOT_FOUND"
+      });
+    }
+
+    return res.json({
+      success: true,
+      decision,
+      proposal: result.rows[0],
+      message: approved
+        ? "Proposal approved. It may now be selected for future agent context."
+        : "Proposal rejected. It will remain excluded from agent context."
+    });
+  } catch (error) {
+    console.error("[AGENT_MEMORY] Proposal review failed:", error);
+    return res.status(500).json({
+      success: false,
+      error: "Could not review agent memory proposal.",
+      code: "AGENT_MEMORY_PROPOSAL_REVIEW_FAILED"
+    });
+  }
+});
+
+// ============================================================
 // LIST LONG-TERM MEMORY API
 // ============================================================
 
