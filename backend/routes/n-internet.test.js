@@ -176,6 +176,8 @@ test("N-Internet node audit route returns a bounded owner-only event page",async
   const base="http://127.0.0.1:"+server.address().port+"/api/n-internet/node-events";
   const response=await fetch(base+"?limit=5");
   assert.equal(response.status,200);
+   assert.equal(response.headers.get("cache-control"),"private, no-store");
+   assert.equal(response.headers.get("cache-control"),"private, no-store");
   const body=await response.json();
   assert.equal(receivedLimit,5);
   assert.equal(body.events[0].event_type,"node_approved");
@@ -422,6 +424,161 @@ test("N-Internet sync status is owner-only and reports durable queue without ena
    await new Promise(resolve=>deniedServer.close(resolve));
   }
  }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
+
+test("owner-only lab simulator never reports live internet or activates quota",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ let userId="42";
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:userId};next();},
+  ownerDbUserId:"42"
+ }));
+ const server=app.listen(0);
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/lab/simulation";
+  const response=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+   uplink:{present:true,authenticated:true,healthy:true},
+   core:{healthy:true},
+   ran:{healthy:true,siteAuthorized:true,spectrumAuthorized:true},
+   safety:{costApproved:true,regulatoryApproved:true,securityApproved:true},
+   requestedQuotaBytes:3000000000
+  })});
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(body.mode,"LAB_SIMULATION");
+  assert.equal(body.result.synthetic,true);
+  assert.equal(body.result.state,"CORE_READY");
+  assert.equal(body.result.internetLive,false);
+  assert.equal(body.result.radioTransmissionEnabled,false);
+  assert.equal(body.result.forwardingEnabled,false);
+  assert.equal(body.result.quotaGrantActivated,false);
+  assert.equal(body.result.grantedQuotaBytes,0);
+  const invalid=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({shellCommand:"ip route add default"})});
+  assert.equal(invalid.status,400);
+  userId="99";
+  const denied=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+  assert.equal(denied.status,403);
+ }finally{
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
+
+test("authenticated satellite status exposes detector and connector without claiming live service",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:"42"};next();},
+  getStatus:()=>({success:true,overallState:"foundation_only",networkForwardingActive:false})
+ }));
+ const server=app.listen(0);
+ try{
+  const response=await fetch("http://127.0.0.1:"+server.address().port+"/api/n-internet/satellite/status");
+  assert.equal(response.status,200);
+   assert.equal(response.headers.get("cache-control"),"private, no-store");
+  const body=await response.json();
+  assert.equal(body.detector.state,"NOT_CONFIGURED");
+  assert.equal(body.detector.signalLock,false);
+  assert.equal(body.connector.state,"NOT_CONFIGURED");
+  assert.equal(body.connector.internetLive,false);
+  assert.equal(body.internetLive,false);
+  assert.equal(body.networkForwardingActive,false);
+  assert.equal(body.quotaGrantActivated,false);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+ 
+test("gateway readiness endpoint is owner-only and never enables forwarding",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ let userId="42";
+ const evidence={
+  providerAuthenticated:true,terminalOnline:true,uplinkHealthy:true,gatewayReachable:true,
+  coreHealthy:true,ranHealthy:true,siteAuthorized:true,spectrumAuthorized:true,
+  meterReconciled:true,costApproved:true,regulatoryApproved:true,securityApproved:true,
+  emergencyStopActive:false,observedAt:new Date().toISOString()
+ };
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:userId};next();},
+  ownerDbUserId:"42",getGatewayReadinessEvidence:()=>evidence
+ }));
+ const server=app.listen(0);
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/gateway/readiness";
+  const response=await fetch(url);
+  assert.equal(response.status,200);
+   assert.equal(response.headers.get("cache-control"),"private, no-store");
+  const body=await response.json();
+  assert.equal(body.gatewayReadiness.readinessEvidenceComplete,true);
+  assert.equal(body.gatewayReadiness.networkForwardingActive,false);
+  assert.equal(body.gatewayReadiness.internetLive,false);
+  userId="99";
+  const denied=await fetch(url);
+  assert.equal(denied.status,403);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+test("satellite ephemeris prediction is owner-only and fails closed without observer configuration",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ const previousLat=process.env.N_INTERNET_SATELLITE_OBSERVER_LAT;
+ const previousLon=process.env.N_INTERNET_SATELLITE_OBSERVER_LON;
+ delete process.env.N_INTERNET_SATELLITE_OBSERVER_LAT;
+ delete process.env.N_INTERNET_SATELLITE_OBSERVER_LON;
+ let userId="42";
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:userId};next();},
+  ownerDbUserId:"42"
+ }));
+ const server=app.listen(0);
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/satellite/ephemeris/predict";
+  const response=await fetch(url,{method:"POST"});
+  assert.equal(response.status,503);
+   assert.equal(response.headers.get("cache-control"),"private, no-store");
+  const body=await response.json();
+  assert.equal(body.code,"N_INTERNET_SATELLITE_OBSERVER_NOT_CONFIGURED");
+  assert.equal(body.signalLock,false);
+  userId="99";
+  const denied=await fetch(url,{method:"POST"});
+  assert.equal(denied.status,403);
+ }finally{
+  if(previousLat===undefined)delete process.env.N_INTERNET_SATELLITE_OBSERVER_LAT;else process.env.N_INTERNET_SATELLITE_OBSERVER_LAT=previousLat;
+  if(previousLon===undefined)delete process.env.N_INTERNET_SATELLITE_OBSERVER_LON;else process.env.N_INTERNET_SATELLITE_OBSERVER_LON=previousLon;
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
+
+test("satellite ephemeris prediction rejects out-of-range observer coordinates",async()=>{
+ const express=require("express");
+ const {createNInternetRouter}=require("./n-internet");
+ const previousLat=process.env.N_INTERNET_SATELLITE_OBSERVER_LAT;
+ const previousLon=process.env.N_INTERNET_SATELLITE_OBSERVER_LON;
+ process.env.N_INTERNET_SATELLITE_OBSERVER_LAT="91";
+ process.env.N_INTERNET_SATELLITE_OBSERVER_LON="30";
+ const app=express();app.use(express.json());
+ app.use("/api/n-internet",createNInternetRouter({
+  authenticateToken:(req,res,next)=>{req.user={id:"42"};next();},
+  ownerDbUserId:"42"
+ }));
+ const server=app.listen(0);
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/n-internet/satellite/ephemeris/predict";
+  const response=await fetch(url,{method:"POST"});
+  assert.equal(response.status,503);
+  const body=await response.json();
+  assert.equal(body.code,"N_INTERNET_SATELLITE_OBSERVER_INVALID");
+  assert.equal(body.signalLock,false);
+  assert.equal(body.internetLive,false);
+ }finally{
+  if(previousLat===undefined)delete process.env.N_INTERNET_SATELLITE_OBSERVER_LAT;else process.env.N_INTERNET_SATELLITE_OBSERVER_LAT=previousLat;
+  if(previousLon===undefined)delete process.env.N_INTERNET_SATELLITE_OBSERVER_LON;else process.env.N_INTERNET_SATELLITE_OBSERVER_LON=previousLon;
   await new Promise(resolve=>server.close(resolve));
  }
 });

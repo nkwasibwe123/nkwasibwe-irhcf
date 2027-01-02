@@ -5,6 +5,11 @@ const net = require("node:net");
 const path = require("node:path");
 const { createNInternetNodeRegistry } = require("../core/n-internet-node-registry");
 const { createNInternetDailyQuotaLedger } = require("../core/n-internet-daily-quota-ledger");
+const { simulateNetwork } = require("../core/n-internet-network-simulator");
+const { getSatelliteDetectorStatus, getSatelliteConnectorStatus } = require("../core/n-internet-satellite-adapters");
+const { fetchSatelliteEphemeris } = require("../core/n-internet-satellite-ephemeris-source");
+const { createSatellitePassPredictor } = require("../core/n-internet-satellite-pass-predictor");
+const { evaluateGatewayReadiness } = require("../core/n-internet-gateway-readiness");
 
 const TRANSPORT_ENV = [
   ["wireguard", "N_INTERNET_WIREGUARD_ENABLED"],
@@ -146,7 +151,8 @@ function createNInternetRouter({
   edgeCache = null,
   syncQueue = null,
   syncWorker = null,
-  gatewayAgentStore = null
+  gatewayAgentStore = null,
+  getGatewayReadinessEvidence = () => null
 } = {}) {
   if (typeof authenticateToken !== "function") {
     throw new TypeError("N-Internet routes require authentication.");
@@ -239,6 +245,105 @@ function createNInternetRouter({
   });
 
   router.use(authenticateToken);
+
+  // Owner-only software simulation. Synthetic inputs can never activate a real network.
+  router.post("/lab/simulation", ownerOnly, (req,res) => {
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+    const allowed = new Set(["uplink","core","ran","safety","requestedQuotaBytes"]);
+    if (Object.keys(body).some(key => !allowed.has(key))) {
+      return res.status(400).json({ success:false, code:"N_INTERNET_SIMULATION_INVALID_INPUT", error:"Only documented simulation fields are accepted." });
+    }
+    try {
+      const result = simulateNetwork(body);
+      return res.json({
+        success:true,
+        mode:"LAB_SIMULATION",
+        notice:"Synthetic simulation only. This endpoint does not test live internet, transmit radio, forward packets, or grant quota.",
+        result
+      });
+    } catch (error) {
+      return res.status(400).json({ success:false, code:"N_INTERNET_SIMULATION_FAILED", error:String(error?.message || error).slice(0,200) });
+    }
+  });
+
+  // Owner-only ephemeris retrieval and orbital visibility prediction.
+  // The configured hostname must be explicitly allowlisted; redirects are rejected.
+  // This predicts geometry only and never claims RF lock or internet service.
+  router.post("/satellite/ephemeris/predict", ownerOnly, async (req,res) => {
+    res.set("Cache-Control","private, no-store");
+    const sourceUrl = String(process.env.N_INTERNET_SATELLITE_EPHEMERIS_SOURCE_URL || "");
+    const allowedHosts = String(process.env.N_INTERNET_SATELLITE_EPHEMERIS_ALLOWED_HOSTS || "")
+      .split(",").map(value => value.trim()).filter(Boolean);
+    const latitudeDeg = Number(process.env.N_INTERNET_SATELLITE_OBSERVER_LAT);
+    const longitudeDeg = Number(process.env.N_INTERNET_SATELLITE_OBSERVER_LON);
+    if (!Number.isFinite(latitudeDeg) || !Number.isFinite(longitudeDeg)) {
+      return res.status(503).json({success:false,code:"N_INTERNET_SATELLITE_OBSERVER_NOT_CONFIGURED",signalLock:false,internetLive:false});
+    }
+    if (latitudeDeg < -90 || latitudeDeg > 90 || longitudeDeg < -180 || longitudeDeg > 180) {
+      return res.status(503).json({success:false,code:"N_INTERNET_SATELLITE_OBSERVER_INVALID",signalLock:false,internetLive:false});
+    }
+    try {
+      const now = Date.now();
+      const ephemeris = await fetchSatelliteEphemeris({
+        url:sourceUrl, allowedHosts, now
+      });
+      if (!ephemeris.fetched || ephemeris.freshCount < 1) {
+        return res.status(503).json({
+          success:false,code:"N_INTERNET_SATELLITE_EPHEMERIS_UNAVAILABLE",
+          ephemerisState:ephemeris.state,signalLock:false,internetLive:false
+        });
+      }
+      const predictor = createSatellitePassPredictor({now});
+      const prediction = predictor({
+        records:ephemeris.records,
+        observer:{latitudeDeg,longitudeDeg}
+      });
+      return res.json({
+        success:true,
+        ephemeris:{state:ephemeris.state,freshCount:ephemeris.freshCount,fetchedAt:ephemeris.fetchedAt},
+        prediction,
+        signalLock:false,internetLive:false,networkForwardingActive:false,
+        note:"Predicted orbital visibility is not receiver detection, RF lock, satellite terminal connectivity, or live internet."
+      });
+    } catch (error) {
+      return res.status(503).json({
+        success:false,code:"N_INTERNET_SATELLITE_PREDICTION_FAILED",
+        error:String(error?.message||error).slice(0,160),
+        signalLock:false,internetLive:false
+      });
+    }
+  });
+
+  // Owner-only gateway readiness report. Evidence must come from trusted server-side telemetry.
+  // This route never changes routes, starts forwarding, or activates a quota.
+  router.get("/gateway/readiness", ownerOnly, (req,res) => {
+    res.set("Cache-Control","private, no-store");
+    try {
+      const evidence = typeof getGatewayReadinessEvidence === "function" ? getGatewayReadinessEvidence() : null;
+      const report = evaluateGatewayReadiness(evidence);
+      return res.json({ success:true, gatewayReadiness:report });
+    } catch (error) {
+      return res.status(503).json({ success:false, code:"N_INTERNET_GATEWAY_READINESS_UNAVAILABLE", error:String(error?.message || error).slice(0,160), networkForwardingActive:false });
+    }
+  });
+
+  // Read-only satellite integration status. No RF scan, provider login,
+  // terminal control, packet forwarding or quota activation occurs here.
+  router.get("/satellite/status", (req,res) => {
+    res.set("Cache-Control","private, no-store");
+    try {
+      return res.json({
+        success:true,
+        detector:getSatelliteDetectorStatus(),
+        connector:getSatelliteConnectorStatus(),
+        internetLive:false,
+        networkForwardingActive:false,
+        quotaGrantActivated:false
+      });
+    } catch (error) {
+      return res.status(503).json({success:false,code:"N_INTERNET_SATELLITE_STATUS_UNAVAILABLE",error:String(error?.message||error).slice(0,200)});
+    }
+  });
 
   router.get("/status", (req, res) => {
     try {

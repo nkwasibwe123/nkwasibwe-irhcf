@@ -1,6 +1,9 @@
 "use strict";
 (() => {
-  // This page is hosted on a separate Render Static Site. Use the backend origin,\n  // not the page origin, so API requests do not hit the static-site 404 handler.\n  const API_BASE=String(window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com").replace(/\\/+$/,"");\n  const API=API_BASE+"/api/n-internet";
+  // This page is hosted on a separate Render Static Site. Use the backend origin,
+  // not the page origin, so API requests do not hit the static-site 404 handler.
+  const API_BASE=String(window.IRHCF_API_BASE_URL||"https://nkwasibwe-irhcf.onrender.com").replace(/\/+$/,"");
+  const API=API_BASE+"/api/n-internet";
   const token=(()=>{try{return localStorage.getItem("nkwasibwe_auth_token")||"";}catch(_){return "";}})();
   const $=id=>document.getElementById(id);
   let refreshInProgress=false;
@@ -193,6 +196,77 @@
     }
   }
 
+
+  async function loadSatelliteStatus(){
+    const button=$("refreshSatelliteButton");
+    if(button)button.disabled=true;
+    $("satelliteMessage").textContent="Loading authenticated satellite detector and connector status…";
+    try{
+      const result=await api("/satellite/status");
+      const detector=result.detector||{};
+      const connector=result.connector||{};
+      const detected=Array.isArray(detector.detectedSatellites)?detector.detectedSatellites:[];
+      $("satDetectorState").textContent=String(detector.state||"unknown");
+      $("satDetectedCount").textContent=String(detected.length);
+      $("satConnectorState").textContent=String(connector.state||"unknown");
+      $("satUplinkState").textContent=connector.uplinkHealthy===true?"VERIFIED HEALTHY":"NOT VERIFIED";
+      $("satelliteOutput").textContent=JSON.stringify(result,null,2);
+      $("satelliteMessage").textContent=detector.signalLock===true&&connector.uplinkHealthy===true
+        ?"Receiver lock and connector health reported. Gateway traffic still requires independent reconciliation."
+        :"No verified satellite internet is active. Configuration and orbital visibility alone do not prove receiver lock or internet service.";
+    }catch(error){
+      $("satDetectorState").textContent="UNAVAILABLE";
+      $("satDetectedCount").textContent="0";
+      $("satConnectorState").textContent="UNAVAILABLE";
+      $("satUplinkState").textContent="NOT VERIFIED";
+      $("satelliteOutput").textContent="Satellite status unavailable: "+String(error.message||error).slice(0,220);
+      $("satelliteMessage").textContent="Sign in and ensure the backend satellite status route is available.";
+    }finally{
+      if(button)button.disabled=false;
+    }
+  }
+
+  async function loadGatewayReadiness(){
+    const button=$("refreshGatewayReadinessButton");
+    if(button)button.disabled=true;
+    $("gatewayReadinessMessage").textContent="Checking owner-only gateway evidence…";
+    try{
+      const result=await api("/gateway/readiness");
+      const report=result.gatewayReadiness||{};
+      const blockers=Array.isArray(report.blockers)?report.blockers:[];
+      $("gatewayReadinessState").textContent=String(report.state||"UNKNOWN");
+      $("gatewayReadinessBlockers").textContent=String(blockers.length);
+      $("gatewayReadinessOutput").textContent=JSON.stringify(result,null,2);
+      $("gatewayReadinessMessage").textContent=report.readinessEvidenceComplete===true
+        ?"Evidence gate complete. This is not a live-service or forwarding activation."
+        :"Gateway remains blocked. Missing, stale or unverified evidence must be resolved before any separately authorized field acceptance.";
+    }catch(error){
+      $("gatewayReadinessState").textContent="UNAVAILABLE";
+      $("gatewayReadinessBlockers").textContent="—";
+      $("gatewayReadinessOutput").textContent="Gateway readiness unavailable: "+String(error.message||error).slice(0,220);
+      $("gatewayReadinessMessage").textContent="Owner access or trusted server-side gateway evidence is unavailable.";
+    }finally{
+      if(button)button.disabled=false;
+    }
+  }
+
+  async function predictSatellitePasses(){
+    const button=$("predictSatellitePassesButton");
+    if(button)button.disabled=true;
+    $("satellitePredictionMessage").textContent="Requesting owner-only orbital prediction from fresh ephemeris data…";
+    $("satellitePredictionOutput").textContent="Loading prediction…";
+    try{
+      const result=await api("/satellite/ephemeris/predict",{method:"POST",body:JSON.stringify({})});
+      $("satellitePredictionOutput").textContent=JSON.stringify(result,null,2);
+      $("satellitePredictionMessage").textContent="Orbital geometry prediction returned. This is not RF lock, terminal connectivity or live internet.";
+    }catch(error){
+      $("satellitePredictionOutput").textContent="Prediction unavailable: "+String(error.message||error).slice(0,220);
+      $("satellitePredictionMessage").textContent="No orbital prediction is available. Check owner access and the configured ephemeris source/observer settings.";
+    }finally{
+      if(button)button.disabled=false;
+    }
+  }
+
   async function refresh(){
     if(refreshInProgress)return;
     refreshInProgress=true;
@@ -200,6 +274,10 @@
     $("statusMessage").textContent="Loading network status and registered nodes…";
     try{
       if(!token)throw new Error("Sign in to Nkwasibwe IRHCF before managing N-Internet.");
+      $("satellitePanel").hidden=false;
+      await loadSatelliteStatus();
+      $("gatewayReadinessPanel").hidden=false;
+      await loadGatewayReadiness();
       const status=await api("/status");
       $("overallState").textContent=String(status.overallState||"unknown");
       $("forwardingState").textContent=status.networkForwardingActive===true?"ACTIVE":"DISABLED";
@@ -208,6 +286,7 @@
       const data=await api("/nodes");
       if(data.success!==true)throw new Error("Node registry did not return a valid response.");
       $("cacheDiagnosticsPanel").hidden=false;
+      $("labSimulationPanel").hidden=false;
       await loadCacheDiagnostics();
       $("ownerControls").hidden=false;
       $("enrollNodePanel").hidden=false;
@@ -229,6 +308,7 @@
       setBadge("connected","Owner verified");
     }catch(error){
       $("cacheDiagnosticsPanel").hidden=true;
+      $("labSimulationPanel").hidden=true;
       $("ownerControls").hidden=true;
       $("enrollNodePanel").hidden=true;
       $("nodesPanel").hidden=true;
@@ -241,7 +321,39 @@
     }
   }
 
+
+  function checked(id){return $(id).checked===true;}
+  $("labSimulationForm").addEventListener("submit",async event=>{
+    event.preventDefault();
+    const button=$("labSimulationForm").querySelector('button[type="submit"]');
+    const message=$("labSimulationMessage");
+    if(button)button.disabled=true;
+    message.textContent="Running software-only topology simulation…";
+    $("labSimulationOutput").textContent="Waiting for simulation result…";
+    try{
+      const requestedQuotaBytes=Number($("simQuota").value);
+      const payload={
+        uplink:{present:checked("simUplinkPresent"),authenticated:checked("simUplinkAuth"),healthy:checked("simUplinkHealthy")},
+        core:{healthy:checked("simCoreHealthy")},
+        ran:{healthy:checked("simRanHealthy"),siteAuthorized:checked("simSiteAuthorized"),spectrumAuthorized:checked("simSpectrumAuthorized")},
+        safety:{costApproved:checked("simCostApproved"),regulatoryApproved:checked("simRegulatoryApproved"),securityApproved:checked("simSecurityApproved")},
+        requestedQuotaBytes:Number.isSafeInteger(requestedQuotaBytes)&&requestedQuotaBytes>=0?requestedQuotaBytes:0
+      };
+      const result=await api("/lab/simulation",{method:"POST",body:JSON.stringify(payload)});
+      $("labSimulationOutput").textContent=JSON.stringify(result,null,2);
+      message.textContent="Simulation complete. Synthetic only: internet live = false; forwarding = false; granted quota = 0 bytes.";
+    }catch(error){
+      $("labSimulationOutput").textContent="Simulation unavailable: "+String(error.message||error).slice(0,220);
+      message.textContent="The lab simulation could not be completed.";
+    }finally{
+      if(button)button.disabled=false;
+    }
+  });
+
   $("refreshButton").addEventListener("click",()=>void refresh());
+  $("refreshSatelliteButton").addEventListener("click",()=>void loadSatelliteStatus());
+  $("refreshGatewayReadinessButton").addEventListener("click",()=>void loadGatewayReadiness());
+  $("predictSatellitePassesButton").addEventListener("click",()=>void predictSatellitePasses());
   $("refreshCacheDiagnosticsButton").addEventListener("click",()=>void loadCacheDiagnostics());
   $("loadWireGuardPlanButton").addEventListener("click",()=>void loadWireGuardPlan());
 

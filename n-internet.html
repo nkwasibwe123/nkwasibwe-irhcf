@@ -32,6 +32,63 @@
       <pre id="diagnosticsOutput" class="nr-output" aria-live="polite">Diagnostics have not loaded.</pre>
     </section>
 
+
+
+    <section id="satellitePanel" class="nr-panel" hidden>
+      <div class="nr-section-heading"><div><h2>Satellite Detector & Connector</h2><p>Read-only status: orbital source, receiver, provider terminal and verified uplink.</p></div><button id="refreshSatelliteButton" class="nr-button nr-secondary" type="button">Refresh satellite</button></div>
+      <div class="nr-stat-grid">
+        <div class="nr-stat"><span>Detector</span><strong id="satDetectorState">—</strong><small>Visibility is not RF lock</small></div>
+        <div class="nr-stat"><span>Satellites detected</span><strong id="satDetectedCount">0</strong><small>Only measured results count</small></div>
+        <div class="nr-stat"><span>Connector</span><strong id="satConnectorState">—</strong><small>Provider authentication</small></div>
+        <div class="nr-stat"><span>Internet uplink</span><strong id="satUplinkState">—</strong><small>Requires gateway verification</small></div>
+      </div>
+      <p id="satelliteMessage" class="nr-muted" role="status" aria-live="polite">Satellite status has not loaded.</p>
+      <pre id="satelliteOutput" class="nr-output" aria-live="polite">No satellite status report.</pre>
+      <div class="nr-section-heading"><div><h3>Orbital pass prediction</h3><p>Owner-only geometry estimate from fresh TLE data; not RF detection or internet status.</p></div><button id="predictSatellitePassesButton" class="nr-button nr-secondary" type="button">Predict satellite passes</button></div>
+      <p id="satellitePredictionMessage" class="nr-muted" role="status" aria-live="polite">No orbital prediction has been requested.</p>
+      <pre id="satellitePredictionOutput" class="nr-output" aria-live="polite">Prediction not run.</pre>
+      <p class="nr-muted">Detector status does not scan radio frequencies. A compatible physical receiver and fresh orbital data are required. Connector status does not activate a paid provider service or grant data.</p>
+    </section>
+
+    <section id="gatewayReadinessPanel" class="nr-panel" hidden>
+      <div class="nr-section-heading"><div><h2>Gateway readiness gate</h2><p>Owner-only, read-only review of trusted upstream, core, RAN, regulatory, cost and security evidence.</p></div><button id="refreshGatewayReadinessButton" class="nr-button nr-secondary" type="button">Check readiness</button></div>
+      <div class="nr-stat-grid">
+        <div class="nr-stat"><span>Readiness</span><strong id="gatewayReadinessState">—</strong><small>Evidence gate only</small></div>
+        <div class="nr-stat"><span>Blockers</span><strong id="gatewayReadinessBlockers">—</strong><small>Missing or stale evidence</small></div>
+      </div>
+      <p id="gatewayReadinessMessage" class="nr-muted" role="status" aria-live="polite">Gateway readiness has not been checked.</p>
+      <pre id="gatewayReadinessOutput" class="nr-output" aria-live="polite">No gateway readiness report.</pre>
+      <p class="nr-muted">Even a complete report does not activate internet, radio transmission, packet forwarding or subscriber quota.</p>
+    </section>
+
+    <section id="labSimulationPanel" class="nr-panel" hidden>
+      <div class="nr-section-heading"><div><h2>Satellite + Tower Network Lab</h2><p>Gerageza topology ukoresheje synthetic inputs. Iyi simulator ntigerageza internet nyayo cyangwa radio signal.</p></div><span class="nr-badge" data-state="unknown">LAB ONLY</span></div>
+      <form id="labSimulationForm" class="ni-form">
+        <fieldset><legend>Satellite backhaul (simulation)</legend>
+          <label class="ni-check"><input id="simUplinkPresent" type="checkbox"> Uplink exists</label>
+          <label class="ni-check"><input id="simUplinkAuth" type="checkbox"> Provider authenticated</label>
+          <label class="ni-check"><input id="simUplinkHealthy" type="checkbox"> Uplink healthy</label>
+        </fieldset>
+        <fieldset><legend>Network Core</legend>
+          <label class="ni-check"><input id="simCoreHealthy" type="checkbox"> Core healthy</label>
+        </fieldset>
+        <fieldset><legend>Radio sites / Towers</legend>
+          <label class="ni-check"><input id="simRanHealthy" type="checkbox"> RAN healthy</label>
+          <label class="ni-check"><input id="simSiteAuthorized" type="checkbox"> Site authorization verified</label>
+          <label class="ni-check"><input id="simSpectrumAuthorized" type="checkbox"> Spectrum authorization verified</label>
+        </fieldset>
+        <fieldset><legend>Safety approvals (simulation only)</legend>
+          <label class="ni-check"><input id="simCostApproved" type="checkbox"> Cost approved</label>
+          <label class="ni-check"><input id="simRegulatoryApproved" type="checkbox"> Regulatory approval verified</label>
+          <label class="ni-check"><input id="simSecurityApproved" type="checkbox"> Security approved</label>
+        </fieldset>
+        <label for="simQuota">Requested quota (bytes; simulation only)</label>
+        <input id="simQuota" type="number" min="0" max="9007199254740991" step="1" value="3000000000">
+        <button class="nr-button nr-primary" type="submit">Run lab simulation</button>
+        <p id="labSimulationMessage" class="nr-muted" role="status" aria-live="polite">No simulation has been run.</p>
+      </form>
+      <pre id="labSimulationOutput" class="nr-output" aria-live="polite">Synthetic simulation output will appear here.</pre>
+    </section>
     <section id="cacheDiagnosticsPanel" class="nr-panel" hidden>
       <div class="nr-section-heading"><div><h2>Edge cache diagnostics</h2><p>Owner-only, read-only integrity and capacity checks. Health checks never delete or repair cache objects.</p></div><button id="refreshCacheDiagnosticsButton" class="nr-button nr-secondary" type="button">Refresh cache</button></div>
       <div class="nr-stat-grid">
@@ -108,6 +165,6 @@
 
     <footer class="nr-footer"><span>Nkwasibwe IRHCF · N-Internet</span><span id="footerStatus">Not verified</span></footer>
   </main>
-  <script src="n-internet.js?v=1.0.0" defer></script>
+  <script src="n-internet.js?v=1.0.1" defer></script>
 </body>
 </html>
