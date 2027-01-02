@@ -103,6 +103,22 @@ test("builder workspace provider propagates cancellation to the agent transport"
   assert.equal(calls.length, 0);
 });
 
+test("builder workspace provider rejects a late successful RPC response after cancellation", async () => {
+  const { agent, calls } = makeAgent();
+  let finishRequest;
+  agent.request = request => {
+    calls.push({ request });
+    return new Promise(resolve => { finishRequest = resolve; });
+  };
+  const provider = createIsolatedBuilderWorkspaceProvider({ agent, verifyIsolation: () => true });
+  const controller = new AbortController();
+  const pending = provider.createStaging({ signal: controller.signal });
+  await new Promise(resolve => setImmediate(resolve));
+  controller.abort();
+  finishRequest({ ok: true, data: { workspaceId: "workspace_1234567890" } });
+  await assert.rejects(pending, { code: "N_RP_BUILDER_AGENT_ABORTED" });
+});
+
 test("builder workspace provider rejects file commit metadata that does not match streamed bytes", async () => {
   const { agent } = makeAgent();
   const provider = createIsolatedBuilderWorkspaceProvider({ agent, verifyIsolation: () => true });
