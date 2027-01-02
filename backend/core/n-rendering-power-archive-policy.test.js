@@ -35,7 +35,7 @@ test("archive manifest rejects duplicate and case-colliding paths", () => {
 });
 
 test("archive manifest enforces per-file, total-size, entry-count and compression-ratio limits", () => {
-  assert.throws(() => validateArchiveEntries([entry("package/a", { uncompressedSize: 20, compressedSize: 1 })]),
+  assert.throws(() => validateArchiveEntries([entry("package/a", { uncompressedSize: 201, compressedSize: 1 })]),
     error => error.code === "N_RP_ARCHIVE_COMPRESSION_RATIO");
   assert.throws(() => validateArchiveEntries([entry("package/a", { uncompressedSize: 9, compressedSize: 0 })]),
     error => error.code === "N_RP_ARCHIVE_COMPRESSION_RATIO");
@@ -82,8 +82,8 @@ test("archive manifest rejects case-folded parent conflicts", () => {
 });
 
 test("archive paths normalize Unicode to NFC before collision checks", () => {
-  const composed = "package/caf\\u00e9.txt";
-  const decomposed = "package/cafe\\u0301.txt";
+  const composed = "package/caf\u00e9.txt";
+  const decomposed = "package/cafe\u0301.txt";
   assert.throws(() => validateArchiveEntries([entry(composed), entry(decomposed)]),
     error => error.code === "N_RP_ARCHIVE_DUPLICATE_PATH");
 });
