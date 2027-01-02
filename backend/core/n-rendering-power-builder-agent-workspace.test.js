@@ -117,6 +117,25 @@ test("builder workspace provider rejects file commit metadata that does not matc
   await writer.abort();
 });
 
+test("builder workspace provider can retry a valid commit after rejecting mismatched metadata", async () => {
+  const { agent, calls } = makeAgent();
+  const provider = createIsolatedBuilderWorkspaceProvider({ agent, verifyIsolation: () => true });
+  const workspace = await provider.createStaging();
+  const writer = await provider.createFile(workspace, "index.html", {
+    exclusive: true, noFollow: true, confined: true, mode: "write-new"
+  });
+  const content = Buffer.from("retry-safe-digest");
+  await writer.write(content);
+  await assert.rejects(writer.commit({ bytes: content.length, sha256: "0".repeat(64) }), {
+    code: "N_RP_BUILDER_AGENT_METADATA_INVALID"
+  });
+  await writer.commit({
+    bytes: content.length,
+    sha256: createHash("sha256").update(content).digest("hex")
+  });
+  assert.equal(calls.filter(item => item.request.operation === "workspace.file.commit").length, 1);
+});
+
 test("builder workspace provider enforces a total file byte bound across chunks", async () => {
   const { agent } = makeAgent();
   const provider = createIsolatedBuilderWorkspaceProvider({
