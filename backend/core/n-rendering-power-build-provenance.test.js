@@ -89,6 +89,7 @@ test("provenance verifier rejects malformed artifact references, digests and unk
   const args = { buildId: "build-1", sourceRevision: "main-abc123", artifact: f.artifact, provenance: f.provenance };
   assert.equal(f.verifier({ ...args, artifact: { ...f.artifact, digest: "sha256:bad" } }), false);
   assert.equal(f.verifier({ ...args, artifact: { ...f.artifact, reference: "registry.local/app latest" } }), false);
+  assert.equal(f.verifier({ ...args, artifact: { ...f.artifact, reference: "registry.local/app@sha256:" + "c".repeat(64) } }), false);
   assert.equal(f.verifier({ ...args, artifact: { ...f.artifact, reference: "registry.local/app", extra: true } }), false);
   assert.equal(f.verifier({ ...args, provenance: { ...f.provenance, unexpected: "field" } }), false);
   assert.equal(f.verifier({ ...args, buildId: "bad id" }), false);
