@@ -66,6 +66,16 @@ function createNativeBuildLeaseController(pool, options = {}) {
       );
       if (!selected.rowCount) return null;
       const build = selected.rows[0];
+      const attemptCount = Number(build.attempt_count);
+      const attemptLimit = Number(build.max_attempts);
+      if (!Number.isSafeInteger(attemptCount) || attemptCount < 0 ||
+          !Number.isSafeInteger(attemptLimit) || attemptLimit < 1 || attemptLimit > 20 ||
+          attemptCount >= attemptLimit) {
+        throw Object.assign(new Error("Persisted build attempt counters are invalid; refusing to issue a worker lease."), {
+          status: 409,
+          code: "N_RP_BUILD_ATTEMPT_BUDGET_INVALID"
+        });
+      }
       let generation;
       try {
         const previousGeneration = BigInt(build.lease_generation ?? 0);
@@ -152,6 +162,16 @@ function createNativeBuildLeaseController(pool, options = {}) {
         [safeLimit]
       );
       for (const build of expired.rows) {
+        const attemptCount = Number(build.attempt_count);
+        const attemptLimit = Number(build.max_attempts);
+        if (!Number.isSafeInteger(attemptCount) || attemptCount < 1 ||
+            !Number.isSafeInteger(attemptLimit) || attemptLimit < 1 || attemptLimit > 20 ||
+            attemptCount < attemptLimit) {
+          throw Object.assign(new Error("Persisted exhausted-build attempt counters are invalid; refusing cleanup."), {
+            status: 409,
+            code: "N_RP_BUILD_ATTEMPT_BUDGET_INVALID"
+          });
+        }
         await client.query("UPDATE n_rp_builds SET status='failed', lease_token_hash=NULL, lease_owner=NULL, lease_expires_at=NULL, lease_heartbeat_at=NULL, error_code='N_RP_BUILD_ATTEMPTS_EXHAUSTED', error_summary='Build worker lease expired after maximum attempts.', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='building'", [build.id]);
         const deployment = await client.query(
           "UPDATE n_rp_deployments SET status='failed', error_code='N_RP_BUILD_ATTEMPTS_EXHAUSTED', error_summary='Build worker lease expired after maximum attempts.', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status IN ('queued','building') RETURNING id",
