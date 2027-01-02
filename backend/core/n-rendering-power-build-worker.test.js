@@ -621,3 +621,39 @@ test("native build worker rejects malformed worker identity and incomplete store
   assert.throws(() => createNativeBuildWorker({ store: fakeStore(), providers: fakeProviders(), workerId: "x" }), /identity is invalid/);
   assert.throws(() => createNativeBuildWorker({ store: {}, providers: fakeProviders() }), /complete fenced build-store contract/);
 });
+
+
+test("native build worker bounds a hanging builder stop and keeps execution gated", async () => {
+  const store = fakeStore();
+  let timeout;
+  let stopCalls = 0;
+  const worker = createNativeBuildWorker({
+    store,
+    providers: fakeProviders({
+      executionEnabled: true,
+      builder: {
+        id: "gvisor-builder",
+        async build() { timeout(); return new Promise(() => {}); },
+        async stop() { stopCalls++; return new Promise(() => {}); }
+      }
+    }),
+    setTimeoutFn(fn, delay) {
+      if (delay === 60000) { timeout = fn; return { unref() {} }; }
+      return setTimeout(fn, delay);
+    },
+    clearTimeoutFn(handle) { if (handle && typeof handle === "object" && handle.hasRef) clearTimeout(handle); },
+    setIntervalFn() { return { unref() {} }; },
+    clearIntervalFn() {},
+    builderStopTimeoutMs: 10
+  });
+  const result = await Promise.race([
+    worker.processOnce(),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("builder stop deadline was not enforced")), 500))
+  ]);
+  assert.equal(result.errorCode, "N_RP_BUILD_TIMEOUT");
+  assert.equal(stopCalls, 1);
+  assert.equal(worker.getRuntimeState().terminationBlocked, true);
+  const next = await worker.processOnce();
+  assert.equal(next.reason, "N_RP_BUILDER_STOP_PENDING");
+  assert.equal(store.calls.claims, 1);
+});
