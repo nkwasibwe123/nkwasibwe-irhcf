@@ -10,6 +10,7 @@
  * No provider, paid service, database, or infrastructure is created here.
  */
 
+const crypto = require("node:crypto");
 const AGENT_ID = /^[a-z][a-z0-9_]{1,63}$/;
 const TERMINAL = new Set(["completed", "failed", "blocked", "cancelled"]);
 
@@ -80,17 +81,30 @@ function createAgentWorkforce({
 
   async function run({
     plan, task, userId, taskId = null, context = {},
-    maxConcurrency = 2, signal = null, requireReview = true
+    maxConcurrency = 2, signal = null, requireReview = true, resumeFrom = null
   } = {}) {
     const tasks = validateAgentPlan(plan);
     if (!clean(task, 4000)) throw new Error("A non-empty parent task is required.");
     if (!userId) throw new Error("Authenticated user id is required.");
     const concurrency = boundedInteger(maxConcurrency, 2, 1, 4);
-    const states = new Map(tasks.map(item => [item.id, {
-      id: item.id, agent: item.agent, status: "pending", attempts: 0,
-      startedAt: null, completedAt: null, output: null, error: null
-    }]));
-    const outputs = new Map();
+    const planFingerprint = crypto.createHash("sha256").update(JSON.stringify(tasks)).digest("hex");
+    if (resumeFrom?.planFingerprint && resumeFrom.planFingerprint !== planFingerprint) {
+      throw new Error("Saved workforce checkpoint does not match the current agent plan.");
+    }
+    const savedStates = new Map((Array.isArray(resumeFrom?.agentTasks) ? resumeFrom.agentTasks : [])
+      .filter(item => item && typeof item.id === "string").map(item => [item.id, item]));
+    const states = new Map(tasks.map(item => {
+      const saved = savedStates.get(item.id);
+      const reusable = saved && saved.agent === item.agent && saved.status === "completed" && saved.output != null;
+      return [item.id, reusable ? {
+        id: item.id, agent: item.agent, status: "completed", attempts: boundedInteger(saved.attempts, 1, 1, 3),
+        startedAt: saved.startedAt || null, completedAt: saved.completedAt || null, output: saved.output, error: null
+      } : {
+        id: item.id, agent: item.agent, status: "pending", attempts: boundedInteger(saved?.attempts, 0, 0, 3),
+        startedAt: null, completedAt: null, output: null, error: saved?.error || null
+      }];
+    }));
+    const outputs = new Map([...states.entries()].filter(([, value]) => value.status === "completed").map(([id, value]) => [id, value.output]));
     const startedAt = clock().toISOString();
     let active = 0;
     let stopped = false;
@@ -101,7 +115,8 @@ function createAgentWorkforce({
       await checkpoint({
         taskId, userId, agentTaskId: item.id, agent: item.agent,
         status: next.status, attempts: next.attempts,
-        error: next.error, at: clock().toISOString()
+        error: next.error, at: clock().toISOString(),
+        workforce: { schemaVersion: 1, planFingerprint, agentTasks: tasks.map(taskItem => ({ ...states.get(taskItem.id) })) }
       });
     };
 
@@ -208,7 +223,7 @@ function createAgentWorkforce({
     const reviewPassed = !requireReview || review.status === "approved";
     return {
       status: allCompleted && reviewPassed ? "completed" : failed.length ? "partial" : "review_required",
-      startedAt, completedAt: clock().toISOString(),
+      planFingerprint, startedAt, completedAt: clock().toISOString(),
       total: tasks.length, completed: completed.length, failed: failed.length,
       maxConcurrency: concurrency, review,
       agentTasks: tasks.map(item => states.get(item.id))
