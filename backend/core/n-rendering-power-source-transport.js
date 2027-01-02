@@ -11,22 +11,39 @@ function transportError(code, message) {
 }
 
 function normalizeHeaders(headers) {
-  if (headers === undefined) return {};
+  if (headers === undefined) return Object.freeze({});
   if (!headers || typeof headers !== "object" || Array.isArray(headers)) {
     throw transportError("N_RP_SOURCE_HEADERS_INVALID", "Source request headers are invalid.");
   }
-  const output = {};
-  for (const [name, value] of Object.entries(headers)) {
-    const key = name.toLowerCase();
-    const textValue = Array.isArray(value) ? value.join(",") : value;
-    if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(key) || (BLOCKED_HEADERS.has(key) || /authorization|cookie|token|secret|credential|api[-_]?key/i.test(key)) ||
-        !(typeof value === "string" || (Array.isArray(value) && value.every(item => typeof item === "string"))) ||
-        textValue.length > 4096) {
-      throw transportError("N_RP_SOURCE_HEADERS_INVALID", "Source request headers contain unsupported or sensitive values.");
-    }
-    output[key] = value;
+  let keys;
+  try {
+    const prototype = Object.getPrototypeOf(headers);
+    if (prototype !== Object.prototype && prototype !== null) throw new Error("invalid prototype");
+    if (Object.getOwnPropertySymbols(headers).length) throw new Error("symbol keys are not supported");
+    keys = Object.getOwnPropertyNames(headers);
+  } catch {
+    throw transportError("N_RP_SOURCE_HEADERS_INVALID", "Source request headers must be a plain data record.");
   }
-  return output;
+  const output = Object.create(null);
+  const seen = new Set();
+  for (const name of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(headers, name);
+    if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      throw transportError("N_RP_SOURCE_HEADERS_INVALID", "Accessor-backed source headers are not permitted.");
+    }
+    const key = name.toLowerCase();
+    const value = descriptor.value;
+    const textValue = Array.isArray(value) ? value.join(",") : value;
+    if (seen.has(key) || !/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(key) ||
+        BLOCKED_HEADERS.has(key) || /authorization|cookie|token|secret|credential|api[-_]?key/i.test(key) ||
+        !(typeof value === "string" || (Array.isArray(value) && value.every(item => typeof item === "string"))) ||
+        textValue.length > 4096 || /[\\r\\n\\0]/.test(textValue)) {
+      throw transportError("N_RP_SOURCE_HEADERS_INVALID", "Source request headers contain unsupported, duplicate or sensitive values.");
+    }
+    output[key] = Array.isArray(value) ? Object.freeze([...value]) : value;
+    seen.add(key);
+  }
+  return Object.freeze(output);
 }
 
 function requestOnce(url, target, lookup, options) {
@@ -62,6 +79,20 @@ function requestOnce(url, target, lookup, options) {
         signal
       }, response => {
         const statusCode = Number(response.statusCode) || 0;
+        if (!Number.isInteger(statusCode) || statusCode < 100 || statusCode > 599) {
+          response.resume?.();
+          finish(transportError("N_RP_SOURCE_STATUS_INVALID", "Source server returned an invalid HTTP status."));
+          return;
+        }
+        const rawLength = response.headers?.["content-length"];
+        if (rawLength !== undefined) {
+          const lengthText = Array.isArray(rawLength) ? rawLength[0] : String(rawLength);
+          if (!/^(0|[1-9][0-9]*)$/.test(lengthText) || Number(lengthText) > maxBytes) {
+            response.resume?.();
+            finish(transportError("N_RP_SOURCE_RESPONSE_TOO_LARGE", "Source response declared an invalid or excessive content length."));
+            return;
+          }
+        }
         if (REDIRECT_STATUSES.has(statusCode)) {
           const location = response.headers?.location;
           response.resume?.();
@@ -83,6 +114,10 @@ function requestOnce(url, target, lookup, options) {
         response.on("end", () => finish(null, {
           statusCode, headers: response.headers || {}, body: Buffer.concat(chunks, received)
         }));
+        response.on("aborted", () => finish(transportError("N_RP_SOURCE_RESPONSE_TRUNCATED", "Source response was interrupted before completion.")));
+        response.on("close", () => {
+          if (!response.complete) finish(transportError("N_RP_SOURCE_RESPONSE_TRUNCATED", "Source response closed before completion."));
+        });
         response.on("error", () => finish(transportError("N_RP_SOURCE_TRANSPORT_FAILED", "Source response failed.")));
       });
     } catch {
