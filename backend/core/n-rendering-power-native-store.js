@@ -940,7 +940,9 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     if (endpoint !== null) {
       let parsed;
       try { parsed = new URL(endpoint); } catch { parsed = null; }
-      if (!parsed || !["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      if (endpoint.length > 2048 || /[\\u0000-\\u0020\\u007f-\\u009f]/.test(endpoint) ||
+          !parsed || !["http:", "https:"].includes(parsed.protocol) || !parsed.hostname ||
+          parsed.username || parsed.password || parsed.search || parsed.hash) {
         throw Object.assign(new Error("Runtime endpoint must be a credential-free HTTP(S) URL without query or fragment."), { status: 400, code: "N_RP_INVALID_RUNTIME_ENDPOINT" });
       }
     }
@@ -959,7 +961,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
       }
     }
     if (input.reason !== undefined && (typeof input.reason !== "string" || input.reason.length > 200 ||
-        /[\\u0000-\\u001f\\u007f]/.test(input.reason) ||
+        /[\\u0000-\\u001f\\u007f-\\u009f]/.test(input.reason) ||
         /(?:bearer\\s+|token\\s*[:=]|password\\s*[:=]|secret\\s*[:=]|credential\\s*[:=]|api[_-]?key\\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(input.reason))) {
       throw Object.assign(new Error("Release reason must be short and must not contain secret-like content."), { status: 400, code: "N_RP_INVALID_RELEASE_REASON" });
     }
