@@ -178,6 +178,27 @@ test("native store creates additive owner-scoped schema and indexes", async () =
   assert.match(sql, /CREATE TABLE IF NOT EXISTS/);
 });
 
+test("native deployment, release and build mutation identifiers are validated before database access", async () => {
+  const pool = fakePool();
+  const store = makeStore(pool);
+  const hostile = { toString() { throw new Error("coercion must not run"); }, valueOf() { throw new Error("coercion must not run"); } };
+  const boxed = new String("resource-1");
+  const calls = [
+    [() => store.transitionDeployment(hostile, "queued", "cancelled"), "N_RP_INVALID_DEPLOYMENT_ID"],
+    [() => store.transitionDeployment(boxed, "queued", "cancelled"), "N_RP_INVALID_DEPLOYMENT_ID"],
+    [() => store.transitionRelease(hostile, "queued", "stopped"), "N_RP_INVALID_RELEASE_ID"],
+    [() => store.transitionRelease(boxed, "queued", "stopped"), "N_RP_INVALID_RELEASE_ID"],
+    [() => store.transitionBuild(hostile, "queued", "cancelled"), "N_RP_INVALID_BUILD_ID"],
+    [() => store.transitionBuild(boxed, "queued", "cancelled"), "N_RP_INVALID_BUILD_ID"],
+    [() => store.recordBuildArtifact(hostile, null), "N_RP_INVALID_BUILD_ID"],
+    [() => store.recordBuildArtifact(boxed, null), "N_RP_INVALID_BUILD_ID"],
+    [() => store.cancelBuildRequest("7", hostile), "N_RP_INVALID_DEPLOYMENT_ID"],
+    [() => store.cancelBuildRequest("7", boxed), "N_RP_INVALID_DEPLOYMENT_ID"]
+  ];
+  for (const [call, code] of calls) await assert.rejects(call, error => error.status === 400 && error.code === code);
+  assert.equal(pool.statements.length, 0, "invalid deployment/release/build identifiers must be rejected before database access");
+});
+
 test("native project and environment identifiers are validated before database access", async () => {
   const pool = fakePool();
   const store = makeStore(pool);
