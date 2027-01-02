@@ -118,6 +118,7 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
   }
 
   function get(kind, id) {
+    if (!PROVIDER_KINDS.includes(kind) || typeof id !== "string" || !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(id)) return null;
     return providers.get(`${kind}:${id}`) || null;
   }
 
@@ -131,6 +132,9 @@ function createNativeProviderRegistry({ verifyBuilderIsolation } = {}) {
   }
 
   async function checkReleaseHealth(providerId, target) {
+    if (typeof providerId !== "string" || !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(providerId)) {
+      throw Object.assign(new Error("Runtime provider identifier must be a safe primitive string."), { status: 400, code: "N_RP_INVALID_RUNTIME_PROVIDER" });
+    }
     let safeTarget;
     try {
       safeTarget = snapshotPlainOwnDataRecord(target, "Runtime health-check target",
