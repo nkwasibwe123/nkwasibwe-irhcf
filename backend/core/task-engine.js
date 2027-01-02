@@ -26,6 +26,7 @@ const { analyzeTask } = require("./task-orchestrator");
 const { createSoftwareFactoryRepositoryAdapter } = require("./software-factory-repository-adapter");
 const { createSoftwareFactoryCandidateService, isSoftwareFactoryMetadata } = require("./software-factory-candidate-service");
 const { reviewTaskQuality } = require("./quality-guardian");
+const { createRequestFingerprint, normalizeExecutionDeadline } = require("./task-lifecycle-controls");
 
 const TASK_STATES = Object.freeze({
   PLANNED: "PLANNED",
@@ -236,10 +237,16 @@ class TaskEngine {
       throw new Error("Task text exceeds the 100000-character storage limit; nothing was truncated.");
     }
 
+    const requestFingerprint = createRequestFingerprint({ userId, sessionId, task: cleanTask });
+    const deadlinePolicy = normalizeExecutionDeadline({
+      deadlineAt: metadata?.taskDeadlineAt,
+      executionTimeoutMs: metadata?.taskExecutionTimeoutMs
+    });
     const requirementManifest = buildUserRequirementManifest(cleanTask);
     const taskMetadata = safeJson({
       ...metadata,
       originalUserRequest: cleanTask,
+      lifecycleControls: { requestFingerprint, deadlinePolicy },
       userRequirementManifest: requirementManifest,
       // Preserve deterministic multi-agent analysis for the executor. This
       // is planning context only; execution and authorization remain in the
@@ -892,6 +899,22 @@ class TaskEngine {
     const taskKey = String(task.id);
     this.activeTaskControllers.set(taskKey, controller);
     const stopLeaseHeartbeat = this.startTaskLeaseHeartbeat(task.id, controller);
+    const deadlinePolicy = task.metadata?.lifecycleControls?.deadlinePolicy || {};
+    let deadlineTimer = null;
+    if (Number.isFinite(Number(deadlinePolicy.timeoutMs))) {
+      if (Number(deadlinePolicy.timeoutMs) <= 0) {
+        const expired = new Error("Task execution deadline has already expired.");
+        expired.code = "TASK_DEADLINE_EXCEEDED";
+        controller.abort(expired);
+      } else {
+        deadlineTimer = setTimeout(() => {
+          const expired = new Error("Task execution deadline exceeded.");
+          expired.code = "TASK_DEADLINE_EXCEEDED";
+          controller.abort(expired);
+        }, Math.min(86400000, Number(deadlinePolicy.timeoutMs)));
+        if (typeof deadlineTimer.unref === "function") deadlineTimer.unref();
+      }
+    }
     let taskRun = null;
     let agentRun = null;
     let executionStep = null;
@@ -1522,6 +1545,7 @@ class TaskEngine {
       return this.handleTaskFailure(task, message);
     } finally {
       stopLeaseHeartbeat();
+      if (deadlineTimer) clearTimeout(deadlineTimer);
       if (this.activeTaskControllers.get(taskKey) === controller) {
         this.activeTaskControllers.delete(taskKey);
       }
