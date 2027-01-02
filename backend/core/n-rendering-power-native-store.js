@@ -446,6 +446,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function updateServiceSpec(userId, serviceId, expectedVersion, normalizedSpec) {
     const owner = ownerId(userId);
+    const safeServiceId = requireSecretServiceId(serviceId);
     if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
       throw Object.assign(new Error("A positive expected spec version is required."), { status: 400, code: "N_RP_INVALID_SPEC_VERSION" });
     }
@@ -591,6 +592,7 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
 
   async function createDeployment(userId, serviceId, idempotencyKey, sourceRevision = null) {
     const owner = ownerId(userId);
+    const safeServiceId = requireSecretServiceId(serviceId);
     if (typeof idempotencyKey !== "string") {
       throw Object.assign(new Error("A valid idempotency key (8-128 safe characters) is required."), { status: 400, code: "N_RP_INVALID_IDEMPOTENCY_KEY" });
     }
@@ -604,20 +606,20 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     return withTransaction(async client => {
       const service = await client.query(
         "SELECT s.id, s.environment_id, s.spec, s.spec_version, p.id AS project_id FROM n_rp_services s JOIN n_rp_environments e ON e.id=s.environment_id JOIN n_rp_projects p ON p.id=e.project_id WHERE s.id=$1 AND p.owner_user_id=$2 FOR UPDATE OF s",
-        [serviceId, owner]
+        [safeServiceId, owner]
       );
       if (!service.rowCount) throw Object.assign(new Error("Service not found."), { status: 404, code: "N_RP_SERVICE_NOT_FOUND" });
       const existing = await client.query(
         "SELECT d.id, d.service_id, d.revision, d.status, d.source_revision, d.spec_version_snapshot, d.artifact_digest, d.created_at, d.updated_at, b.id AS build_id, b.status AS build_status FROM n_rp_deployments d LEFT JOIN n_rp_builds b ON b.deployment_id=d.id WHERE d.service_id=$1 AND d.idempotency_key=$2",
-        [serviceId, key]
+        [safeServiceId, key]
       );
       if (existing.rowCount) return { ...existing.rows[0], idempotentReplay: true };
-      const revisionResult = await client.query("SELECT COALESCE(MAX(revision),0)+1 AS revision FROM n_rp_deployments WHERE service_id=$1", [serviceId]);
+      const revisionResult = await client.query("SELECT COALESCE(MAX(revision),0)+1 AS revision FROM n_rp_deployments WHERE service_id=$1", [safeServiceId]);
       const revision = Number(revisionResult.rows[0].revision);
       const id = randomUUID();
       const result = await client.query(
         "INSERT INTO n_rp_deployments(id, service_id, revision, idempotency_key, source_revision, spec_version_snapshot) VALUES($1,$2,$3,$4,$5,$6) RETURNING id, service_id, revision, status, source_revision, spec_version_snapshot, artifact_digest, created_at, updated_at",
-        [id, serviceId, revision, key, sourceRevision, service.rows[0].spec_version]
+        [id, safeServiceId, revision, key, sourceRevision, service.rows[0].spec_version]
       );
       const buildId = randomUUID();
       await client.query(
@@ -628,14 +630,14 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
         "INSERT INTO n_rp_build_events(build_id, from_status, to_status, event_type, metadata) VALUES($1,NULL,'queued','build.queued',$2::jsonb)",
         [buildId, JSON.stringify({ executionStarted: false, sourceCheckoutStarted: false })]
       );
-      await client.query("UPDATE n_rp_services SET lifecycle_state='queued', updated_at=CURRENT_TIMESTAMP WHERE id=$1", [serviceId]);
+      await client.query("UPDATE n_rp_services SET lifecycle_state='queued', updated_at=CURRENT_TIMESTAMP WHERE id=$1", [safeServiceId]);
       await client.query(
         "INSERT INTO n_rp_deployment_events(deployment_id, from_status, to_status, event_type, metadata) VALUES($1,NULL,'queued','deployment.queued',$2::jsonb)",
         [id, JSON.stringify({ executionStarted: false, provisioningStarted: false })]
       );
       await client.query(
         "INSERT INTO n_rp_audit_events(owner_user_id, project_id, resource_type, resource_id, action, metadata) VALUES($1,$2,'deployment',$3,'deployment.queued',$4::jsonb)",
-        [owner, service.rows[0].project_id, id, JSON.stringify({ serviceId, revision, executionStarted: false })]
+        [owner, service.rows[0].project_id, id, JSON.stringify({ serviceId: safeServiceId, revision, executionStarted: false })]
       );
       return { ...result.rows[0], build_id: buildId, build_status: "queued", idempotentReplay: false };
     });
