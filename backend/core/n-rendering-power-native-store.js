@@ -1078,7 +1078,13 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     if (!isPlainDataRecord(metadata, allowedKeys)) {
       throw Object.assign(new Error("Build event metadata must be a plain data record with supported fields only."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
     }
-    const entries = Object.keys(metadata).map(key => [key, Object.getOwnPropertyDescriptor(metadata, key).value]);
+    const entries = Object.getOwnPropertyNames(metadata).map(key => {
+      const descriptor = Object.getOwnPropertyDescriptor(metadata, key);
+      if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+        throw Object.assign(new Error("Build event metadata accessors are not supported."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
+      }
+      return [key, descriptor.value];
+    });
     if (entries.length > 8) throw Object.assign(new Error("Build event metadata has too many fields."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
     const safe = {};
     for (const [key, value] of entries) {
@@ -1241,6 +1247,9 @@ function createNativeNRenderingPowerStore(pool, options = {}) {
     const safeDeploymentId = requireNativeResourceId(deploymentId);
     if (reason !== undefined && reason !== null && typeof reason !== "string") throw Object.assign(new Error("Build cancellation reason must be a string."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
     const safeReason = (reason || "user_requested").slice(0, 120);
+    if (/(?:bearer\\s+|password\\s*[:=]|token\\s*[:=]|api[_-]?key\\s*[:=]|secret\\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(safeReason)) {
+      throw Object.assign(new Error("Build cancellation reason must not contain secret-like content."), { status: 400, code: "N_RP_INVALID_BUILD_EVENT_METADATA" });
+    }
     return withTransaction(async client => {
       const current = await client.query(
         `SELECT b.id, b.status, d.id AS deployment_id, d.service_id
