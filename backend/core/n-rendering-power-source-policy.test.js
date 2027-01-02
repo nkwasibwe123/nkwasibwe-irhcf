@@ -132,3 +132,44 @@ test("pinned lookup constructor normalizes a trailing-dot hostname consistently"
       error ? reject(error) : resolve({ address, family })));
   assert.deepEqual(result, { address: "93.184.216.34", family: 4 });
 });
+
+
+test("source resolver rejects scoped IPv6 DNS answers and duplicate addresses", async () => {
+  for (const records of [
+    [{ address: "2606:4700:4700::1111%eth0", family: 6 }],
+    [{ address: "8.8.8.8", family: 4 }, { address: "8.8.8.8", family: 4 }]
+  ]) {
+    await assert.rejects(
+      () => resolvePinnedHttpsTarget("https://github.com/org/repo.git", { lookup: async () => records }),
+      error => error.code === "N_RP_SOURCE_ADDRESS_BLOCKED"
+    );
+  }
+});
+
+test("source resolver rejects DNS record accessors, symbols, extra fields and sparse arrays without invoking getters", async () => {
+  let getterCalls = 0;
+  const accessor = { family: 4 };
+  Object.defineProperty(accessor, "address", { enumerable: true, get() { getterCalls += 1; return "8.8.8.8"; } });
+  const symbolRecord = { address: "8.8.8.8", family: 4, [Symbol("hidden")]: true };
+  const extraRecord = { address: "8.8.8.8", family: 4, hostname: "attacker" };
+  const sparse = new Array(1);
+  for (const records of [[accessor], [symbolRecord], [extraRecord], sparse]) {
+    await assert.rejects(
+      () => resolvePinnedHttpsTarget("https://github.com/org/repo.git", { lookup: async () => records }),
+      error => error.code === "N_RP_SOURCE_ADDRESS_BLOCKED"
+    );
+  }
+  assert.equal(getterCalls, 0);
+});
+
+test("pinned lookup rejects accessor-backed and symbol-bearing address records", () => {
+  let getterCalls = 0;
+  const accessor = { family: 4 };
+  Object.defineProperty(accessor, "address", { enumerable: true, get() { getterCalls += 1; return "8.8.8.8"; } });
+  assert.throws(() => createPinnedHttpsLookup({ protocol: "https:", hostname: "example.org", addresses: [accessor] }), /validated pinned HTTPS target/);
+  assert.throws(() => createPinnedHttpsLookup({
+    protocol: "https:", hostname: "example.org",
+    addresses: [{ address: "8.8.8.8", family: 4, [Symbol("hidden")]: true }]
+  }), /validated pinned HTTPS target/);
+  assert.equal(getterCalls, 0);
+});
